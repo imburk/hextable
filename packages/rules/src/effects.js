@@ -12,6 +12,8 @@
 import { BRANCHES, COLOURS, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
 import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
+// A save names the creature whose DC it is (`by`), so that `view-events.js` can leave a creature the party does not know of out of what a player is sent (DEBT T332, T333).
+const byOf = (actor) => (typeof actor === 'string' ? { by: actor } : {});
 import { effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, turnKey, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 import { apart, FT } from './space.js';
@@ -766,12 +768,12 @@ function exec(s, ev, kit, f, step, at) {
     // Careful Spell: a creature its caster protects succeeds, and takes nothing where it would take half.
     // `sure`: creatures that succeed on this effect's saves without rolling (Contact Patron: its caster).
     if (f.src.sure?.includes(t.id)) {
-      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, sure: true, ...srcOf(s, f.actor, f.src?.fx) });
+      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, sure: true, ...byOf(f.actor), ...srcOf(s, f.actor, f.src?.fx) });
       keepSaved(s, f, t);
       return step.half ? branch('onFail', { half: true }) : branch('onSuccess', { half: false });
     }
     if (f.src.careful?.includes(t.id)) {
-      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, careful: true, ...srcOf(s, f.actor, f.src?.fx) });
+      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, careful: true, ...byOf(f.actor), ...srcOf(s, f.actor, f.src?.fx) });
       keepSaved(s, f, t);
       return step.half ? undefined : branch('onSuccess', { half: false });
     }
@@ -795,7 +797,7 @@ function exec(s, ev, kit, f, step, at) {
     }
     if (byType) {
       const success = byType === 'succeed';
-      const saved = { type: 'save', id: t.id, abil: step.save, dc, roll: 0, total: success ? dc : 0, success, auto: kit.creatureType(t), ...srcOf(s, f.actor, f.src?.fx) };
+      const saved = { type: 'save', id: t.id, abil: step.save, dc, roll: 0, total: success ? dc : 0, success, auto: kit.creatureType(t), ...byOf(f.actor), ...srcOf(s, f.actor, f.src?.fx) };
       ev.push(saved);
       if (!success) kit.resistFailure?.(s, t, saved, { onFail: step.onFail, half: !!step.half }, ev, saved);
       if (saved.success) keepSaved(s, f, t);
@@ -806,13 +808,13 @@ function exec(s, ev, kit, f, step, at) {
     // a creature's own action or a feature does not say, so it stays unknown and the DM is told (rolls.js `savingThrow`).
     const magical = f.src.magic ?? (f.src.spell || (f.src.fx && effectsOf(s).find((x) => x.id === f.src.fx)?.spell) ? true : f.src.object !== undefined ? false : undefined);
     let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical, e);      // cover is judged from where the effect starts; `e` made it (for a point: rolls.js `knownCover`)
-    let saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, ...srcOf(s, f.actor, f.src?.fx) };
+    let saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, ...byOf(f.actor), ...srcOf(s, f.actor, f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);                                            // a single-use modifier the save took ends now, after it
     // A failed save against Charmed or Frightened may be rolled again (Countercharm).
     if (!sv.success && kit.rerollSave) {
       const again = kit.rerollSave(s, t, step.save, dc, step.onFail, f.src.origin ?? e, ev, magical, e);
-      if (again) { const { used: u2, ...sv2 } = again; sv = sv2; saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, reroll: true, ...srcOf(s, f.actor, f.src?.fx) }; ev.push(saved); useUp(s, ev, u2 ?? []); }
+      if (again) { const { used: u2, ...sv2 } = again; sv = sv2; saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, reroll: true, ...byOf(f.actor), ...srcOf(s, f.actor, f.src?.fx) }; ev.push(saved); useUp(s, ev, u2 ?? []); }
     }
     // Legendary Resistance (engine/rolls.js): the last word on the save, after every reroll; a resisted one goes on as a success.
     kit.resistFailure?.(s, t, sv, { onFail: step.onFail, half: !!step.half }, ev, saved);

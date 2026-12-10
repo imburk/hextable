@@ -529,7 +529,7 @@ function words(ev) {
       // A failed save rolled again for a use of a feature (Indomitable, Disciplined Survivor): `reroll` is { name, was, add? } (`true` for a plain reroll, Countercharm).
       const again = ev.reroll && typeof ev.reroll === 'object' ? ` ${ev.reroll.name}: rolled again, the first roll was ${ev.reroll.was}${ev.reroll.add ? ` and ${signed(ev.reroll.add)} is added` : ''}.` : ev.reroll ? ' Rolled again.' : '';
       if (!('roll' in ev)) return [`${n(ev.id)} makes a ${ev.abil.toUpperCase()} save${ev.dc === undefined ? '' : ` against DC ${ev.dc}`}${cv}. ${ev.success ? 'Saved.' : 'Failed.'}${again}`];
-      return [`${n(ev.id)} ${ev.roll ? `rolls a ${ev.abil.toUpperCase()} save: ${ev.total} vs DC ${ev.dc}${cv}.` : `automatically fails the ${ev.abil.toUpperCase()} save.`} ${ev.success ? 'Saved.' : 'Failed.'}${again}`];
+      return [`${n(ev.id)} ${ev.roll ? `rolls a ${ev.abil.toUpperCase()} save: ${ev.total}${ev.dc === undefined ? '' : ` vs DC ${ev.dc}`}${cv}.` : `automatically fails the ${ev.abil.toUpperCase()} save.`} ${ev.success ? 'Saved.' : 'Failed.'}${again}`];
     }
     case 'down': return [`${n(ev.id)} drops to 0 Hit Points and is dying.`, 'bad'];
     case 'died': return [`${n(ev.id)} dies.`, 'bad'];

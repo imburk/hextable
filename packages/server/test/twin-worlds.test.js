@@ -7297,10 +7297,9 @@ for (const [state, dice] of [["alive", "1d5000"], ["alive", "9999d6"], ["alive",
 // The DC of a save is the caster's own spell save DC. The save of a party creature is sent with it, but not when the creature it is the DC of is one the party does not know of: two such casters, one the
 // better, would be told apart by it. The DM casts Sacred Flame (a Dexterity save) from a creature in the dark that the party does not know of, at the party's wizard, who fails it whatever is rolled.
 // Hidden world: a caster with Wisdom 16 (DC 13); plain world: one with Wisdom 8 (DC 9) in the same place and under the same name, or (dead, gone) nobody. The save is the same roll and the same failure in both,
-// and only its DC differs. Without the `by` guard of `view-events.js` `save` the alive case fails on the save's `dc`, and nothing in the engine's save names its caster except a Shove (`strikeOption`) and a
-// Reaction spell (`castReaction`): an ordinary spell's save (effects.js) has no `by`, so this case is a `todo`, DEBT T333.
+// and only its DC differs. Without the `by` guard of `view-events.js` `save` the alive case fails on the save's `dc` (DEBT T333: the save step of `effects.js` names its caster in `by`).
 for (const who of ["alive", "dead", "gone"]) {
-  test(`a save a hidden caster makes a party creature roll (${who}): its DC is not sent, the same bytes whoever the caster is`, { todo: who === "alive" ? "T333: an ordinary spell's save names no caster, so its DC cannot be told to be a hidden creature's" : false }, () => {
+  test(`a save a hidden caster makes a party creature roll (${who}): its DC is not sent, the same bytes whoever the caster is`, () => {
     const caster = (wis) => (w) => {
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
       const g = byName(w, "Ghost");

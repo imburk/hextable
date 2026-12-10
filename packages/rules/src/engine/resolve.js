@@ -395,7 +395,7 @@ function teleport(s, t, step, to0, ev, own = true) {
     const dc = fx.zone.src?.dc;
     if (dc === undefined) { ev.push({ type: 'manual', actor: t.id, name: fx.name, partial: true, text: `${fx.name} calls for a Charisma save from ${t.name} to teleport ${fx.zone.ward.reverse ? 'out of' : 'into'} the circle, and no DC is known. The DM applies it.` }); continue; }
     const { used, ...sv } = savingThrow(s, t, 'cha', dc, null, null, null, null, ev, null, true);      // a spell's circle
-    const saved = { type: 'save', id: t.id, abil: 'cha', dc, ...sv };
+    const saved = { type: 'save', id: t.id, abil: 'cha', dc, ...sv, ...(s.entities[fx.source] ? { by: fx.source } : {}) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
     resistFailure(s, t, sv, { matters: true }, ev, saved);                // Legendary Resistance (rolls.js): the teleportation would be stopped
@@ -512,7 +512,7 @@ function upfall(s, t, f, ev) {
     // The cover from the point is read as for a spell's save step (#1472, T242 (2)): the zone's caster is handed, so that where the party knows of neither it nor the target the real state holds (rolls.js `knownCover`).
     const by = s.entities[f.actor] ?? s.entities[fx.source] ?? null;
     const { used, ...sv } = savingThrow(s, t, 'dex', f.src.dc, null, f.src.origin ?? z.origin, null, null, ev, null, true, by);
-    const saved = { type: 'save', id: t.id, abil: 'dex', dc: f.src.dc, ...sv, against: f.src.name, ...srcOf(s, f.actor, f.src?.fx) };
+    const saved = { type: 'save', id: t.id, abil: 'dex', dc: f.src.dc, ...sv, against: f.src.name, ...(typeof f.actor === 'string' ? { by: f.actor } : {}), ...srcOf(s, f.actor, f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
     resistFailure(s, t, sv, { matters: true }, ev, saved);
@@ -1781,7 +1781,7 @@ export function wardCheck(s, e, t, ev, what = 'attack') {
   for (const fx of effectsOf(s)) for (const p of fx.parts) {
     if (p.ended || p.target !== t.id || !p.ward) continue;
     const { used, ...sv } = savingThrow(s, e, p.ward.save, p.ward.dc, null, null, null, null, ev, null, fx.spell ? true : undefined);
-    const saved = { type: 'save', id: e.id, abil: p.ward.save, dc: p.ward.dc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };
+    const saved = { type: 'save', id: e.id, abil: p.ward.save, dc: p.ward.dc, ...sv, against: fx.name, ...(s.entities[fx.source] ? { by: fx.source } : {}), ...srcOf(s, fx.source, fx.id) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
     resistFailure(s, e, sv, { matters: true }, ev, saved);              // Legendary Resistance (rolls.js): its attack or spell would be lost
