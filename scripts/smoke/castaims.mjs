@@ -29,7 +29,7 @@ export default async function castaims(browser, url) {
         const chars = [
           { name: 'Ria', class: 'wizard', level: 17, spells: ['telekinesis'], at: { q: -4, r: 3, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 20, wis: 12, cha: 10 } },
           { name: 'Mira', class: 'wizard', level: 5, spells: ['fog-cloud'], at: { q: 0, r: -5, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 } },
-          { name: 'Fenn', class: 'druid', level: 9, spells: ['plant-growth'], at: { q: 4, r: 3, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 18, cha: 10 } },
+          { name: 'Fenn', class: 'druid', level: 9, spells: ['plant-growth', 'healing-word'], at: { q: 4, r: 3, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 18, cha: 10 } },
         ];
         let ria, fenn, rat, mira;       // `rat` is the creature Telekinesis moves
 
@@ -127,6 +127,63 @@ export default async function castaims(browser, url) {
           const back = await view();
           if (back.shaded !== small.shaded) throw new Error(`level 1 again: ${back.shaded} cells, was ${small.shaded}`);
           await closePanels(page);
+        });
+
+        await run.do('#1599: a spell that helps, tapped on a foe drawn in front of a wounded friend, picks the friend', async () => {
+          await page.keyboard.press('Escape'); await wait(page, () => window.hextable.mode.kind === 'move');       // Fog Cloud's aim is still armed; the die would wait on a tap
+          // Mira (hurt) stands farthest from the camera, a tall foe (an ogre) in the cell nearest it, Fenn off to one side; Fenn arms Healing Word and the tap lands on the ogre's body
+          const set = await page.evaluate(async ([m, f]) => {
+            const h = window.hextable, S = h.state, R = h.R, G = (await import('./shared/grid.js')).gridOf(S.map), mm = S.entities[m], w = G.toWorld(mm.pos);
+            R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22; R.cam.pitch = 0.6;
+            await new Promise((r) => setTimeout(r, 700));
+            const free = (c) => S.map.levels[0].tiles[`${c.q},${c.r}`] && !Object.values(S.entities).some((o) => o.pos.q === c.q && o.pos.r === c.r);
+            const y = (c) => R.screenOf({ ...c, z: 0 })?.y ?? -1, x = (c) => R.screenOf({ ...c, z: 0 })?.x ?? -1, mx = x(mm.pos);
+            const near = G.neighbors(mm.pos).filter(free).sort((a, b) => y(b) - y(a))[0];
+            const side = G.range(mm.pos, 4).filter((c) => G.dist(c, mm.pos) === 3 && free(c) && (c.q !== near.q || c.r !== near.r)).sort((a, b) => Math.abs(x(b) - mx) - Math.abs(x(a) - mx))[0];
+            await h.act({ type: 'setHp', actor: m, hp: 1 });
+            await h.act({ type: 'place', actor: f, to: { q: side.q, r: side.r, z: 0 } });
+            await h.act({ type: 'spawn', monster: 'ogre', at: { q: near.q, r: near.r, z: 0 }, name: 'Brute' });
+            return { ogre: Object.values(h.state.entities).find((o) => o.name === 'Brute')?.id ?? null };
+          }, [mira ?? await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Mira').id), fenn]);
+          if (!set.ogre) throw new Error('the ogre was not made');
+          const miraId = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Mira').id);
+          await chip(page, 'Fenn');
+          await panelTab(page, 'spells');
+          await page.click('#ap-spells [data-row="spell:healing-word"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'healing-word');
+          await closePanels(page);
+          await idle(); await sleep(700);
+          // find a tap on the ogre's body whose ray also meets Mira behind it: the renderer's own pick says so (`along`)
+          await page.evaluate(async ([o, m]) => {       // choosing Fenn moved the camera to Fenn: back to the foe and the friend behind it, low
+            const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), a = G.toWorld(h.state.entities[o].pos), b = G.toWorld(h.state.entities[m].pos);
+            h.R.cam.x = (a.x + b.x) / 2; h.R.cam.z = (a.z + b.z) / 2; h.R.cam.goal = null; h.R.cam.dist = 22; h.R.cam.pitch = 0.6;
+          }, [set.ogre, miraId]);
+          await sleep(700);
+          const base = await page.evaluate(([o]) => window.hextable.R.screenOf(window.hextable.state.entities[o].pos), [set.ogre]);
+          let found = null;
+          await page.evaluate(() => { const R = window.hextable.R; window.__tap = R.onTap; window.__hit = null; R.onTap = (h) => { window.__hit = h; }; });
+          try {
+            const tried = [];
+            for (let dy = 40; dy >= -260 && !found; dy -= 6) {
+              if (!(await onCanvas(page, base.x, base.y + dy))) { tried.push(`${dy}:off`); continue; }
+              await page.evaluate(() => { window.__hit = null; });
+              await tapAt(page, touch, base.x, base.y + dy);
+              await sleep(120);
+              const hit = await page.evaluate(() => window.__hit);
+              tried.push(`${dy}:${(hit?.along ?? []).map((x) => x === set.ogre ? 'ogre' : x === miraId ? 'mira' : 'other').join('>')}`);
+              if (hit && hit.id === set.ogre && (hit.along ?? []).includes(miraId)) found = { dy, along: hit.along };
+            }
+            if (!found) throw new Error(`no tap on the ogre has Mira behind it along the ray (base ${JSON.stringify(base)}; tried ${tried.join(' ')})`);
+          } finally { await page.evaluate(() => { window.hextable.R.onTap = window.__tap; }); }
+          if (!found) throw new Error('no tap on the ogre has Mira behind it along the ray: the renderer never listed her');
+          await tapAt(page, touch, base.x, base.y + found.dy);
+          await wait(page, () => (window.hextable.mode.picked ?? []).length === 1);
+          const got = await state(page, (S, a) => ({ picked: window.hextable.mode.picked[0], ogre: a[0], mira: a[1] }), [set.ogre, miraId]);
+          if (got.picked !== got.mira) throw new Error(`the healing tap on the foe in front picked ${got.picked === got.ogre ? 'the foe' : got.picked}: ${JSON.stringify({ got, found })}`);
+          await shot('0b-tap-friend-behind-foe');
+          await page.evaluate(async ([o, m]) => { const h = window.hextable; h.R.cam.pitch = 0.95; await h.act({ type: 'remove', actor: o }); await h.act({ type: 'setHp', actor: m, hp: h.state.entities[m].maxHp }); }, [set.ogre, miraId]);
+          await wait(page, (o) => !window.hextable.state.entities[o], set.ogre);
+          await chip(page, 'Ria');
         });
 
         await run.do('a rat joins: the fight starts, and it is the wizard\'s turn', async () => {
