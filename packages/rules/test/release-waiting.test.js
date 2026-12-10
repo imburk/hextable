@@ -294,6 +294,15 @@ test("the stood-in re-run is the sender's own, not the DM's: the branches that t
   assert.deepEqual(t.pending.ctx, { role: "player", userId: "pat" });
 });
 
+test("a `standIn` sent in a ctx from outside lets nothing by: Pat's own action on Kim's hero is refused and changes nothing", () => {
+  const s = smiteField();
+  s.entities.hero.owner = "kim"; s.entities.hero.ownerName = "Kim";
+  const kept = JSON.stringify(s);
+  no(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, { role: "player", userId: "pat", standIn: "hero" }), /isn't yours to control/);
+  assert.equal(JSON.stringify(s), kept);
+  no(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, PAT), /isn't yours to control/);
+});
+
 test("the DM's answer stands in for a sender who lost the hero to another player, and a sender who still has it is run as before", () => {
   const s = smiteField();
   ok(strike(s, PAT));
