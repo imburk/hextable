@@ -78,12 +78,14 @@ test("the linter holds `onFail` and a timed condition to what they mean", () => 
   assert.match(lintPack({ pack: PACKS[0].pack, spells: [spell] }).join(" | "), /`ends.after` is for a spell/);
 });
 
-test("the needle is `auto`, and the reader says what a failed disarm and the hour do", () => {
-  assert.equal(CONTENT.objects["poisoned-needle"].tier, "auto");
+test("the needle stays `assist` (its lock trigger is the DM's), and the reader says what a failed disarm and the hour do", () => {
+  assert.equal(CONTENT.objects["poisoned-needle"].tier, "assist");
   const r = readEntry("object", CONTENT.objects["poisoned-needle"]);
   assert.deepEqual(r.problems ?? [], []);
   const text = r.lines.join("\n");
   assert.match(text, /If the check fails, the time is spent/);
   assert.match(text, /ends after 1 hour/);
   assert.doesNotMatch(text, /If the check fails, nothing else happens/);
+  assert.match(r.text, /no lock is linked to/, "the entry says the lock trigger is the DM's");
+  assert.match(text, /Tier: assist/, "and the reader gives it as assist");
 });

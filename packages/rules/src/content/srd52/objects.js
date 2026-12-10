@@ -235,14 +235,16 @@ export const objects = [
     text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (each creature struck rolls its own number of darts, after its save, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. The plate is found by a Search (DC 15 Perception). A second Search of the walls (DC 15 Perception) finds the dart holes, and plugging them all disarms it; the DM handles that, and is told of it when the plate is found. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
   },
   {
-    id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'auto', checked: true,
+    id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
     states: {
       hidden: { name: 'unnoticed', blocks: [], hidden: true },
       found: { name: 'spotted', blocks: [] },
       sprung: { name: 'sprung', blocks: [] },
       safe: { name: 'disarmed', blocks: [] },
     },
-    initial: 'hidden', find: { to: 'found' }, dc: { find: 15, save: 11 },
+    initial: 'hidden', dc: { find: 15, save: 11 },
+    // The SRD's first trigger, "opens the lock with any object other than the proper key", is the DM's: no lock is linked to this object, so a pick, force or Knock on the lock never reaches it (#1577, DEBT T307 (4)).
+    find: { to: 'found', action: 'search', skill: 'perception', note: 'Needle found. No lock is linked to it: a pick or force on the lock, or Knock, is the DM\'s to rule (Knock does not set it off); use Open the lock without the key to set it off.' },
     use: [
       // "A successful DC 15 Dexterity (Sleight of Hand) check" disarms it, and "on a failed check, the creature triggers the trap": `onFail` goes to `sprung` and runs the same save as opening the lock does (#1577).
       {
@@ -255,7 +257,7 @@ export const objects = [
         effects: [{ save: 'con', half: true, onFail: [{ damage: '1d10', type: 'poison' }, { condition: 'poisoned', ends: { after: '1 hour' } }] }],
       },
     ],
-    text: 'A needle in a lock. Opening the lock any way but the key sets it off, and so does a failed attempt to disarm it (a DC 15 Dexterity (Sleight of Hand) check, once the needle is found): DC 11 Constitution save or 1d10 Poison and Poisoned for 1 hour (half damage on a save, and none of the condition). The hour is kept by the engine. The needle is an object of its own, so the "open the lock without the key" use stands for a pick or force on the lock it sits in; opening it with the key, or by magic such as Knock, is not a use of the needle, so it does not go off. A Nuisance at levels 1-4.',
+    text: 'A needle in a lock. A failed attempt to disarm it (a DC 15 Dexterity (Sleight of Hand) check, once the needle is found) sets it off: DC 11 Constitution save or 1d10 Poison and Poisoned for 1 hour (half damage on a save, and none of the condition); the engine keeps the hour. Opening the lock any way but the key also sets it off, but the needle is an object of its own that no lock is linked to, so a pick or force on the lock, and a Knock (which does not set it off), are the DM\'s: the DM uses "Open the lock without the key" on it. The DM is told this when the needle is found. A Nuisance at levels 1-4.',
   },
   {
     id: 'rolling-stone', name: 'Rolling Stone', kind: 'thing', source: 'SRD 5.2.1', tier: 'manual', checked: true,

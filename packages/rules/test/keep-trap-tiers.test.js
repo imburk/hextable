@@ -1,5 +1,5 @@
 // Cliff Keep traps, their tiers (#1549, DEBT T272, T307): the seven SRD sample traps the keep places, each played through `apply()` from the finding to the effect and the disarming, and what each still hands to the DM.
-//   - One trap is raised: after #1523, #1530 and #1540 every one of them was run for its trigger, its save and damage, its reset and its Iron Spike, but not one was run in full by the SRD text; #1577 built the needle's failed disarm and its hour, and it is `auto`. The other six keep their tier, and an entry's tier says so honestly.
+//   - No trap is raised: after #1523, #1530 and #1540 every one of them was run for its trigger, its save and damage, its reset and its Iron Spike, but not one was run in full by the SRD text; #1577 built the needle's failed disarm and its hour, but its lock trigger is still the DM's. An entry's tier says so honestly.
 //   - Each test below plays what the engine does, then pins the one thing it does not (a `manual` step, a missing use), so that a later change that builds it fails
 //     the test and its comment says to raise the tier then. `trap-study.test.js` holds the same tripwire for the five that are found by a Study or a Search and wedged with a spike (they must not be `auto`).
 //   - What each test plays is on the DM's tools too: the DM's `setObject` for "or a similar object".
@@ -44,11 +44,13 @@ const withDice = (s, act, want) => {
   throw new Error("no seed gave the wanted outcome");
 };
 
-test("every entry still lints, and six of the seven are not raised: each keeps a part of the SRD text the engine does not run; the Poisoned Needle is (#1577)", () => {
+test("every entry still lints, and no one of the seven is raised: each keeps a part of the SRD text the engine does not run", () => {
   assert.deepEqual(lintPack(PACKS[0]), []);
-  for (const id of ["collapsing-roof", "falling-net", "fire-casting-statue", "hidden-pit", "spiked-pit", "poisoned-darts"]) assert.equal(CONTENT.objects[id].tier, "assist", id);
-  // Raised in #1577: a failed disarm sets the needle off and its Poisoned condition ends after an hour, so nothing of the SRD's needle is the DM's but the lock it sits in (`open-lock` stands for opening it any way but the key; Knock is not a use of the needle).
-  assert.equal(CONTENT.objects["poisoned-needle"].tier, "auto");
+  for (const id of ["collapsing-roof", "falling-net", "fire-casting-statue", "hidden-pit", "spiked-pit", "poisoned-darts", "poisoned-needle"]) assert.equal(CONTENT.objects[id].tier, "assist", id);
+  // #1577 built the needle's failed disarm and its hour, but not the SRD's first trigger ("opens the lock with any object other than the proper key"): no lock is linked to the needle, so a pick, force or Knock on the lock never reaches it
+  // and the DM rules on it (told when the needle is found). It stays `assist` (DEBT T307 (4)); raise it when a lock can set a needle off.
+  assert.equal(CONTENT.objects["poisoned-needle"].tier, "assist");
+  assert.match(of(search(floorWithNeedle()), "manual").map((e) => e.text).join(" "), /No lock is linked to it/, "the DM is told of the lock trigger when the needle is found");
   assert.equal(CONTENT.objects["rolling-stone"].tier, "manual");
 });
 
@@ -143,7 +145,9 @@ test("Poisoned Darts: found by a Search, 1d3 darts of 1d6 Poison on a failed DC 
   assert.match(manuals(hit.r).join(" "), /darts' path/);
 });
 
-test("Poisoned Needle: found by a Search, a DC 15 Sleight of Hand disarms it, a failed check or opening the lock otherwise sets it off (DC 11 Constitution, 1d10 Poison, Poisoned for an hour); it is `auto` (trap-needle.test.js)", () => {
+function floorWithNeedle() { const s = floor([thing("n", "poisoned-needle", 0, 0, EASY)]); walkTo(s, -1, 0); return s; }
+
+test("Poisoned Needle: found by a Search, a DC 15 Sleight of Hand disarms it, a failed check or opening the lock otherwise sets it off (DC 11 Constitution, 1d10 Poison, Poisoned for an hour); the lock trigger stays the DM's (trap-needle.test.js)", () => {
   const s0 = floor([thing("n", "poisoned-needle", 0, 0, EASY)]);
   walkTo(s0, -1, 0);
   assert.equal(of(search(s0), "check")[0].found, 1);

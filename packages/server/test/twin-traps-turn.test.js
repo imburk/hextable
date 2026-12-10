@@ -189,7 +189,7 @@ for (const who of WHO) test(`darts' Cone with a creature the party does not know
 // ---------- a creature the party does not know of that works the Poisoned Needle they see (#1577) ----------
 // The needle at 0,0 is found (the party sees it). Lurker, which the party does not know of and the DM works, stands beside it and tries to disarm it: a failed check now sets the needle off, so its save, its damage and
 // the Poisoned condition are rolled on the one stream of dice, and the needle changes state in a room the party sees. Both are what a creature the party does not know of must not change (DEBT T272 (5), T274: the `object`
-// event of a thing the party sees is sent whoever worked it, and the dice are one stream), so `alive` is a todo with those numbers; `dead` and `nobody` pass and guard the rest. The check fails on every seed here (DC 15 is
+// event of a thing the party sees is sent whoever worked it, and the dice are one stream), so `alive` is a todo with those numbers (it was so before #1577: the failed-disarm check's dice already differed on main, the same family; the failure branch adds a save and damage); `dead` and `nobody` pass and guard the rest. The check fails on every seed here (DC 15 is
 // raised to 40 on the placed object), so the failed branch is what is played.
 const needle = (who) => (w) => {
   const s = w.state;

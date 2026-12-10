@@ -2128,8 +2128,8 @@ function lintCondition(e, say) {
   if (fn) say(`contains a function at ${fn}; content is data only`);
 }
 
-// A check an object asks for: an ability, optionally a skill or a tool, and a default DC.
 const hasDiceTimes = (steps) => { let yes = false; walkSteps(steps, (st) => { if (st && typeof st.times === 'string') yes = true; }); return yes; };
+// A check an object asks for: an ability, optionally a skill or a tool, and a default DC.
 function lintCheck(c, say) {
   if (!c || !ABILITIES.includes(c.ability)) return say('a check needs an ability');
   if (c.skill !== undefined && !Object.hasOwn(SKILLS, c.skill)) say(`unknown skill "${c.skill}"`);
