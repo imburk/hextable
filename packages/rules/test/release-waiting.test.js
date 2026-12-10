@@ -476,3 +476,163 @@ test("T340: applying a step does not change the tray a pin holds, and an `o` op 
   assert.ok(g.undo(t));
   assert.equal(t.entities.hero.stranger, undefined);
 });
+
+// DEBT T346 (#1607). A rewind to a pin puts the whole state back; the tray is carried by card as an undo does it: a card the history made since the pin goes, a card made outside it stays.
+// A pin as the server takes it when a fight begins: the state as it is, kept with `track`.
+const pin = (s, h) => h.track({ type: "startEncounter" }, [{ type: "encounterStart" }], mark(s), s);
+const leaveNote = (s) => { ok(strike(s, PAT)); ok(apply(s, { type: "release", entity: "hero", gone: true }, DM)); ok(answer(s, null, DM)); };
+const numbersOk = (s) => {
+  const ns = s.todo.cards.map((c) => c.n);
+  assert.equal(new Set(ns).size, ns.length, "no two cards share a number");
+  assert.ok(s.todo.n >= Math.max(0, ...ns, ...s.todo.cards.map((c) => c.up)), "the counter is above every number");
+};
+
+test("T346: a note made after the fight's pin survives a rewind to the fight, its undo and redo; a card the history made does not", () => {
+  const s = smiteField(), h = createHistory();
+  step(s, h, "made", () => manual(s, "Before the fight"));
+  pin(s, h);
+  step(s, h, "made", () => manual(s, "History card"));
+  leaveNote(s);                                                    // the note made outside history
+  step(s, h, "made", () => manual(s, "Later history card"));
+  assert.deepEqual(names(s), ["Before the fight", "History card", "A seat that left", "Later history card"]);
+  const outsideN = s.todo.cards[2].n;
+  const was = JSON.stringify(s);
+  assert.ok(h.rewind(s, "fight"));
+  assert.deepEqual(names(s), ["Before the fight", "A seat that left"], "the history's cards went, the note stayed");
+  assert.equal(s.todo.cards[1].n, outsideN, "under its own number");
+  numbersOk(s);
+  const rewound = JSON.stringify(s);
+  // The undo of the rewind brings back all of it, the note once.
+  assert.ok(h.undo(s));
+  assert.equal(JSON.stringify(s), was, "byte for byte");
+  assert.ok(h.redo(s));
+  assert.equal(JSON.stringify(s), rewound, "byte for byte");
+  // A note made after the rewind is kept by its undo, and by the redo after that.
+  manual(s, "After the rewind");
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["Before the fight", "History card", "A seat that left", "Later history card", "After the rewind"]);
+  assert.ok(h.redo(s));
+  assert.deepEqual(names(s), ["Before the fight", "A seat that left", "After the rewind"]);
+  numbersOk(s);
+  // The note is still not the history's: a second rewind to the same pin, and one after an undo and redo of the first, carry it.
+  assert.ok(h.undo(s));
+  assert.ok(h.rewind(s, "fight"));
+  assert.deepEqual(names(s), ["Before the fight", "A seat that left", "After the rewind"]);
+  numbersOk(s);
+});
+
+test("T346: a rewind where no card was made outside history is the same as it was, with the tray or without one", () => {
+  const s = smiteField(), h = createHistory();
+  delete s.todo;
+  pin(s, h);
+  step(s, h, "made", () => manual(s, "History card"));
+  const was = JSON.stringify(s);
+  assert.ok(h.rewind(s, "fight"));
+  assert.equal(s.todo, undefined, "no tray, as at the pin");
+  assert.ok(h.undo(s));
+  assert.equal(JSON.stringify(s), was, "byte for byte");
+  assert.ok(h.redo(s));
+  assert.equal(s.todo, undefined);
+  // And with a tray at the pin and a card the history made after it.
+  const t = smiteField(), g = createHistory();
+  manual(t, "Old");
+  pin(t, g);
+  const pinned = JSON.stringify(t.todo);
+  step(t, g, "made", () => manual(t, "New"));
+  assert.ok(g.rewind(t, "fight"));
+  assert.equal(JSON.stringify(t.todo), pinned);
+});
+
+test("T346: a note made while the pin held no tray survives the rewind, and an undo of the rewind keeps a note made after it", () => {
+  const s = smiteField(), h = createHistory();
+  delete s.todo;
+  step(s, h, "other", () => { s.clock = (s.clock ?? 0) + 1; });
+  pin(s, h);
+  step(s, h, "made", () => manual(s, "History card"));
+  leaveNote(s);
+  assert.ok(h.rewind(s, "fight"));
+  assert.deepEqual(names(s), ["A seat that left"]);
+  numbersOk(s);
+  manual(s, "After");
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["History card", "A seat that left", "After"]);
+  numbersOk(s);
+  assert.ok(h.redo(s));
+  assert.deepEqual(names(s), ["A seat that left", "After"]);
+});
+
+test("T346: a carried note whose number a pinned card has is renumbered, above every number", () => {
+  const s = smiteField(), h = createHistory();
+  step(s, h, "made", () => manual(s, "Pinned card"));              // number 1
+  step(s, h, "other", () => { s.clock = (s.clock ?? 0) + 1; });
+  pin(s, h);
+  assert.ok(h.undo(s)); assert.ok(h.undo(s));                       // back before the card: the counter is back at 0 and number 1 is free
+  assert.deepEqual(names(s), []);
+  leaveNote(s);                                                    // takes number 1 again
+  assert.equal(s.todo.cards[0].n, 1);
+  assert.ok(h.rewind(s, "fight"));
+  assert.deepEqual(names(s), ["Pinned card", "A seat that left"]);
+  numbersOk(s);
+  assert.notEqual(s.todo.cards[1].n, 1, "renumbered");
+  assert.equal(s.todo.cards[0].n, 1, "the pinned card keeps its own");
+  // Done names one card.
+  step(s, h, "settled", () => ok(apply(s, { type: "todoDone", n: s.todo.cards[1].n }, DM)));
+  assert.deepEqual(names(s), ["Pinned card"]);
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["Pinned card", "A seat that left"]);
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["A seat that left"]);
+});
+
+test("T346: a history dumped and restored still finds the note; a dump from before this reads no note and replaces the tray as it did", () => {
+  const s = smiteField(), h = createHistory();
+  step(s, h, "made", () => manual(s, "Before the fight"));
+  pin(s, h);
+  leaveNote(s);
+  step(s, h, "made", () => manual(s, "Later history card"));
+  const d = JSON.parse(JSON.stringify(h.dump()));
+  const a = structuredClone(s), b = structuredClone(s);
+  const back = createHistory(), old = createHistory();
+  assert.equal(back.restore(d), true);
+  assert.ok(back.rewind(a, "fight"));
+  assert.deepEqual(names(a), ["Before the fight", "A seat that left"]);
+  delete d.todo;
+  assert.equal(old.restore(d), true);
+  assert.ok(old.rewind(b, "fight"));
+  assert.deepEqual(names(b), ["Before the fight"], "a history that never read the tray finds no card made outside it");
+  // A damaged reading is not kept either, and refuses nothing else.
+  for (const bad of [{ tray: "1", outside: [] }, { tray: [1], outside: ["1"] }, [], null, 3]) {
+    const x = JSON.parse(JSON.stringify(h.dump()));
+    x.todo = bad;
+    const g = createHistory();
+    assert.equal(g.restore(x), true, JSON.stringify(bad));
+    const c = structuredClone(s);
+    assert.ok(g.rewind(c, "fight"));
+    assert.deepEqual(names(c), ["Before the fight"]);
+  }
+});
+
+test("T346: a note made before the pin is not carried twice by a rewind, with a recorded step after it or none", () => {
+  for (const recorded of [true, false]) {
+    const s = smiteField(), h = createHistory();
+    step(s, h, "first", () => { s.clock = (s.clock ?? 0) + 1; });  // the history has read the tray (empty)
+    manual(s, "H0");
+    leaveNote(s);                                                  // outside history, before the pin
+    if (recorded) step(s, h, "other", () => { s.clock = (s.clock ?? 0) + 1; });
+    pin(s, h);
+    step(s, h, "made", () => manual(s, "History card"));
+    const was = JSON.stringify(s);
+    assert.ok(h.rewind(s, "fight"));
+    assert.deepEqual(names(s), ["H0", "A seat that left"], `recorded: ${recorded}`);
+    numbersOk(s);
+    assert.ok(h.undo(s));
+    assert.equal(JSON.stringify(s), was);
+    assert.ok(h.redo(s));
+    assert.deepEqual(names(s), ["H0", "A seat that left"]);
+    // It is still outside the history: a second rewind keeps it once.
+    assert.ok(h.undo(s));
+    assert.ok(h.rewind(s, "fight"));
+    assert.deepEqual(names(s), ["H0", "A seat that left"]);
+    numbersOk(s);
+  }
+});
