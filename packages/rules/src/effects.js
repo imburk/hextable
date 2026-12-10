@@ -359,6 +359,31 @@ export function spellProfile(def) {
   };
 }
 
+// What a class feature's action is for, read from its steps the way `spellProfile` reads a spell's (DEBT T339; it is not `actionProfile`, which counts a `move` step as harm): the tap
+// that aims a feature at one creature takes the first foe the ray meets for one that harms and the first friend for one that helps.
+//   harmful  an attack, a save (not one asked only of a creature on another side), damage, a fall, a kill, a condition that is not a benefit, or a modifier that hinders or works
+//            only against its target (a mark): it is aimed at a foe
+//   helps    no harm, and a heal (not a drain), Temporary Hit Points, a cure, a revival, a condition that is a benefit, a modifier that helps, or a pool of healing (`pool`: Lay on Hands)
+// With neither, or with a choice still to make (a feature with `modes` and no mode named, a mode the data does not have), the feature has no side and a tap keeps the creature the ray met first.
+// A mode reads its own steps (`modes[].effects`) and its own target where it has them, else the action's. `single` is whether it is aimed at exactly one creature, `far` how far (reach or range, in feet).
+export function featureProfile(action, modeId) {
+  const none = { harmful: false, helps: false, single: false, far: null };
+  if (!action || typeof action !== 'object') return none;
+  const modes = Array.isArray(action.modes) ? action.modes : null, mode = modes && modeId !== undefined ? modes.find((m) => m.id === modeId) : null;
+  if (modes && !mode) return none;
+  const steps = Array.isArray(mode?.effects) ? mode.effects : Array.isArray(action.effects) ? action.effects : [], c = (mode?.target ?? action.target)?.creature;
+  let harmful = false, helps = !!(mode?.pool ?? action.pool);
+  walk(steps, (st) => {
+    const k = stepKind(st);
+    if (k === 'attack' || (k === 'save' && !(st.when ?? []).includes('target.enemy')) || k === 'damage' || k === 'fall' || k === 'kill') harmful = true;
+    else if (k === 'condition') { if (BENEFICIAL_CONDITIONS.includes(st.condition)) helps = true; else harmful = true; }
+    else if (k === 'modifier') { if (st.modifier.against || hinders(st.modifier)) harmful = true; else helps = true; }
+    else if ((k === 'heal' && !isDrain(st)) || k === 'tempHp' || k === 'cure' || k === 'revive') helps = true;
+  });
+  const many = c && c.count !== undefined && c.count !== 1;
+  return { harmful, helps: helps && !harmful, single: !!c && !many, far: c ? c.reach ?? c.range?.[1] ?? null : null };
+}
+
 // A spell's later action with steps and an aim of its own (`again: { time, target, range, effects, higher? }`; docs/specs/rules-expansion.md, "a later action with steps and an aim of its own", #1021),
 // as a spell profile of its own: the spell's id, name and level, and the later action's aim, range, steps and growth. Nothing else of the spell is in it (no zone, no choice, no duration: what its steps
 // make joins the effect the cast began). null for a spell whose later action runs the spell's own steps. The engine aims and scales the later action from it as it does a cast from the spell's profile.

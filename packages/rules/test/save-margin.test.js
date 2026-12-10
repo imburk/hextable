@@ -18,7 +18,7 @@ const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 // ---------- the linter and the reader ----------
 
 const action = (effects) => ({ id: "x", name: "X", target: { creature: { reach: 5 } }, effects, text: "A test action." });
-const lint = (effects, base = "pseudodragon") => lintEntry("monsters", { ...structuredClone(CONTENT.monsters[base]), actions: [action(effects)] }, { strict: false });
+const lint = (effects, base = "pseudodragon") => lintEntry("monsters", { ...structuredClone(CONTENT.monsters[base]), actions: [action(effects)], tier: "assist" }, { strict: false });      // "assist": a test action may hold a manual step, which an `auto` entry may not
 const SAVE = { save: "con", dc: 12 };
 const POISON = { condition: "poisoned" };
 const SLEEP = { condition: "unconscious", whileCond: "poisoned", ends: { on: "damaged" }, failedBy: 5 };
@@ -72,12 +72,12 @@ test("the Pseudodragon and the Homunculus carry the margin, lint clean, and the 
     assert.match(text, /as soon as the creature takes any damage/, id);
     assert.deepEqual(readEntry("monster", d, {}).problems, [], id);
     assert.equal(d.checked, true, id);
-    assert.equal(d.tier, "assist", `${id}: the hour, the minute and the shake are still the DM's`);
+    assert.equal(d.tier, "auto", `${id}: the hour and the minute are the engine's (#1610), and the shake that wakes the Pseudodragon's sleeper (#1612)`);
   }
   assert.match(JSON.stringify(readEntry("monster", CONTENT.monsters.homunculus, {})), /failed by less than 5/);
   const sting = CONTENT.monsters.pseudodragon.actions.find((a) => a.id === "sting").effects[0];
   assert.deepEqual([sting.save, sting.dc, sting.half], ["con", 12, false]);
-  assert.deepEqual(sting.onFail.find((x) => x.condition === "unconscious"), { condition: "unconscious", whileCond: "poisoned", ends: { on: "damaged" }, failedBy: 5 });
+  assert.deepEqual(sting.onFail.find((x) => x.condition === "unconscious"), { condition: "unconscious", whileCond: "poisoned", ends: { on: "damaged", shake: true }, failedBy: 5 });
   const bite = CONTENT.monsters.homunculus.actions.find((a) => a.id === "bite").effects[0].onHit;
   assert.equal(bite[0].damage, "+1");
   assert.equal(bite[1].dc, 12);
@@ -144,8 +144,8 @@ test("Pseudodragon: failed by 4 leaves the Poisoned alone; by 5 or more it adds 
 test("Pseudodragon: the Unconscious is held by the Poisoned and ends with it, or on damage; the poison damage of the Sting itself does not wake", () => {
   let { s, w, r } = withMargin("pseudodragon", sting, 5);
   assert.ok(w.cond.unconscious, "the 2d4 poison of the same Sting is dealt before the condition: it does not wake it");
-  assert.ok(r.events.some((e) => e.type === "manual" && /1 hour/.test(e.text)), "the DM is told the Poisoned is for an hour and is theirs to take off");
-  assert.ok(r.events.some((e) => e.type === "manual" && /within 5 feet of it can take an action to wake/.test(e.text)), "and the shake is theirs");
+  assert.ok(!r.events.some((e) => e.type === "manual" && /1 hour|Nothing ends it yet/.test(e.text)), "the hour is the engine's (#1610): the DM is told nothing of it");
+  assert.ok(!r.events.some((e) => e.type === "manual" && /wake|shake/.test(e.text)), "the shake that wakes it is the engine's (#1612): the DM is told nothing");
   assert.equal(partsOf(s, w.id, "unconscious").length, 1);
   // Damage wakes it, and the Poisoned stays.
   ok(apply(s, { type: "harm", actor: w.id, amount: 1, dtype: "slashing" }, DM));
@@ -237,9 +237,9 @@ test("Homunculus: failed by 4 is Poisoned until the end of its next turn; by 5 o
 
   g = hit("homunculus", bite, 5);
   assert.ok(g.w.cond.poisoned && g.w.cond.unconscious, "failed by exactly 5");
-  assert.equal(partsOf(g.s, g.w.id, "poisoned").length, 0, "no turn ends it: a minute is the DM's to time");
+  assert.equal(partsOf(g.s, g.w.id, "poisoned").length, 1, "the minute is the engine's (#1610): a lasting effect of its own holds the Poisoned");
   assert.equal(partsOf(g.s, g.w.id, "unconscious").length, 1);
-  assert.ok(g.r.events.some((e) => e.type === "manual" && /1 minute/.test(e.text)), "the DM is told of the minute");
+  assert.ok(!g.r.events.some((e) => e.type === "manual" && /minute|Poisoned|Nothing ends it/.test(e.text)), "the DM is told nothing of a minute to time or a Poisoned to take off (the Unconscious's own rider text is the condition's)");
   for (let i = 0; i < 3; i++) { turnOf(g.s, g.m.id); ok(apply(g.s, { type: "endTurn", actor: g.m.id }, DM)); }
   assert.ok(g.w.cond.poisoned && g.w.cond.unconscious, "still there rounds later");
   ok(apply(g.s, { type: "harm", actor: g.w.id, amount: 3, dtype: "fire" }, DM));
@@ -264,4 +264,97 @@ test("a save made for half damage: the failure steps run at half, and a guarded 
   assert.ok(saves(r)[0].success);
   assert.ok(r.events.some((e) => e.type === "damage" && e.target === w.id), "the half damage is dealt");
   assert.ok(!w.cond.poisoned && !w.cond.prone, "neither guarded step runs without a failure");
+});
+
+// ---------- the hour and the minute (#1610, DEBT T345 (1)) ----------
+// `ends.after` on a condition step of a creature's action: the clock of a lasting effect of its own (rolls.js `timedKid`) holds the Poisoned, and the Unconscious that lasts "while Poisoned" goes with it.
+const round = (s) => s.encounter.round;
+const playRounds = (s, n) => { const to = round(s) + n; for (let i = 0; i < 6000 && s.encounter && round(s) < to; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(round(s), to); };
+const noneLeft = (s, id) => assert.ok(!effectsOf(s).some((x) => x.parts.some((p) => p.target === id && !p.ended)), "nothing of the action is left on it");
+
+test("Pseudodragon: the Poisoned lasts an hour, by the clock, and the Unconscious goes when it does (the clock of a fight: 600 rounds)", () => {
+  const { s, w } = withMargin("pseudodragon", sting, 7);
+  assert.ok(w.cond.poisoned && w.cond.unconscious);
+  const fx = effectsOf(s).find((x) => x.parts.some((p) => p.target === w.id && p.cond === "poisoned"));
+  assert.equal(fx.lasts, "1 hour");
+  assert.equal(fx.timed, true, "no Dispel Magic ends what a creature's action laid");
+  assert.equal(w.cond.poisoned.effect, fx.id);
+  playRounds(s, 599);
+  assert.ok(w.cond.poisoned && w.cond.unconscious, "still there a round before the hour is out");
+  playRounds(s, 2);
+  assert.ok(!w.cond.poisoned && !w.cond.unconscious, "an hour on: the Poisoned is gone and the Unconscious with it");
+  noneLeft(s, w.id);
+});
+
+test("Pseudodragon: out of a fight the hour is world time (advanceTime); the fight's end carries it over", () => {
+  const { s, w } = withMargin("pseudodragon", sting, 7);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  assert.ok(w.cond.poisoned && w.cond.unconscious, "the fight ending leaves it");
+  ok(apply(s, { type: "advanceTime", minutes: 59 }, DM));
+  assert.ok(w.cond.poisoned && w.cond.unconscious, "59 minutes on");
+  ok(apply(s, { type: "advanceTime", minutes: 2 }, DM));
+  assert.ok(!w.cond.poisoned && !w.cond.unconscious, "an hour on");
+  noneLeft(s, w.id);
+});
+
+test("Pseudodragon: waking it with damage leaves the Poisoned to its hour, and the DM taking the Poisoned off or ending the effect ends it early", () => {
+  let { s, w } = withMargin("pseudodragon", sting, 7);
+  ok(apply(s, { type: "harm", actor: w.id, amount: 1, dtype: "slashing" }, DM));
+  assert.ok(w.cond.poisoned && !w.cond.unconscious);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  ok(apply(s, { type: "advanceTime", minutes: 61 }, DM));
+  assert.ok(!w.cond.poisoned, "the hour ends the Poisoned all the same");
+  ({ s, w } = withMargin("pseudodragon", sting, 7));
+  ok(apply(s, { type: "condition", actor: w.id, condition: "poisoned", on: false }, DM));
+  assert.ok(!w.cond.poisoned && !w.cond.unconscious);
+  noneLeft(s, w.id);
+  ({ s, w } = withMargin("pseudodragon", sting, 7));
+  const fx = effectsOf(s).find((x) => x.parts.some((p) => p.target === w.id && p.cond === "poisoned"));
+  ok(apply(s, { type: "endEffect", effect: fx.id }, DM));
+  assert.ok(!w.cond.poisoned && !w.cond.unconscious, "the effect ended by hand takes both");
+});
+
+test("Pseudodragon: failed by less than 5 is the same hour of Poisoned, with no Unconscious; the DM is told nothing to take off", () => {
+  const { s, w, r } = hit("pseudodragon", sting, 3);
+  assert.ok(w.cond.poisoned && !w.cond.unconscious);
+  assert.ok(!r.events.some((e) => e.type === "manual" && /Nothing ends it yet|1 hour/.test(e.text)));
+  ok(apply(s, { type: "endEncounter" }, DM));
+  ok(apply(s, { type: "advanceTime", minutes: 61 }, DM));
+  assert.ok(!w.cond.poisoned);
+});
+
+test("Homunculus: failed by 5 or more is Poisoned for a minute, and the Unconscious goes with it; a failure by 4 is not timed by the minute", () => {
+  let g = hit("homunculus", bite, 5);
+  assert.ok(g.w.cond.poisoned && g.w.cond.unconscious);
+  assert.equal(effectsOf(g.s).find((x) => x.parts.some((p) => p.target === g.w.id && p.cond === "poisoned")).lasts, "1 minute");
+  playRounds(g.s, 9);
+  assert.ok(g.w.cond.poisoned && g.w.cond.unconscious, "nine rounds on");
+  playRounds(g.s, 2);
+  assert.ok(!g.w.cond.poisoned && !g.w.cond.unconscious, "a minute on: both gone");
+  noneLeft(g.s, g.w.id);
+  g = hit("homunculus", bite, 6);
+  ok(apply(g.s, { type: "endEncounter" }, DM));
+  ok(apply(g.s, { type: "advanceTime", minutes: 2 }, DM));
+  assert.ok(!g.w.cond.poisoned && !g.w.cond.unconscious, "out of a fight too");
+  g = hit("homunculus", bite, 4);
+  assert.ok(!effectsOf(g.s).some((x) => x.lasts === "1 minute"), "the short Poisoned has no minute");
+});
+
+test("a second creature stung in a later turn has its own hour, from its own moment", () => {
+  const { s, m, w } = withMargin("pseudodragon", sting, 7);
+  const f = s.entities.fighter;
+  Object.assign(f, { hp: 900, maxHp: 900, ac: 0, saveBonus: { con: -100 } });
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: 1, r: -1 } }, DM));
+  playRounds(s, 5);
+  turnOf(s, m.id);
+  ok(apply(s, { type: "act", actor: m.id, action: "sting", target: "fighter" }, DM));
+  assert.ok(f.cond.poisoned, "the fighter failed its save");
+  const hour = effectsOf(s).filter((x) => x.lasts === "1 hour");
+  assert.equal(hour.length, 2, "one effect for each creature");
+  assert.notEqual(hour[0].id, hour[1].id);
+  assert.notDeepEqual(hour[0].until, hour[1].until, "each from its own round");
+  playRounds(s, 596);
+  assert.ok(!w.cond.poisoned && f.cond.poisoned, "the first hour is out and the second is not yet");
+  playRounds(s, 5);
+  assert.ok(!f.cond.poisoned);
 });

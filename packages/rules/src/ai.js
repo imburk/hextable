@@ -455,13 +455,24 @@ function avgOf(dice) {
 // What one creature is worth to a spell's steps: the expected damage, or for healing the expected Hit Points regained
 // (before they are capped at what the target is missing). `hit` is the chance of an attack roll landing (it depends on
 // the attack's kind), `heal` what the caster's spellcasting modifier adds to a healing roll.
-function worth(steps, hit, heal) {
+// A step under a save's failure that runs only for a margin (`failedBy` / `failedByLess`, #1605; effects.js `exec`) is worth its share of the failures, not all of them (#1610, DEBT T345 (3)): the AI reads no save bonus,
+// so it takes a failed save to miss its DC by a margin spread evenly over 1 to 10 (`MARGIN_SPAN`): `failedBy: 5` is run by 0.6 of the failures, `failedByLess: 5` by 0.4, both together by the width of the band.
+// Deterministic like the flat factors above: no save bonus, no roll.
+const MARGIN_SPAN = 10;
+function share(st) {
+  if (st.failedBy === undefined && st.failedByLess === undefined) return 1;
+  const from = st.failedBy ?? 1, to = st.failedByLess ?? MARGIN_SPAN + 1;
+  return Math.min(1, Math.max(0, (Math.min(to, MARGIN_SPAN + 1) - Math.max(from, 1)) / MARGIN_SPAN));
+}
+export function worth(steps, hit, heal) {
   let t = 0;
   for (const st of steps ?? []) {
-    if ('damage' in st) t += avgOf(st.damage) * (st.times ?? 1);
-    else if ('heal' in st) t += avgOf(st.heal) + (st.addMod ? heal : 0);
-    else if ('attack' in st) { const p = hit(st.attack); t += p * worth(st.onHit, hit, heal) + (1 - p) * worth(st.onMiss, hit, heal); }
-    else if ('save' in st) { const f = st.half ? FAIL_HALF : FAIL; t += f * worth(st.onFail, hit, heal) + (1 - FAIL) * worth(st.onSuccess, hit, heal); }
+    let v = 0;
+    if ('damage' in st) v = avgOf(st.damage) * (st.times ?? 1);
+    else if ('heal' in st) v = avgOf(st.heal) + (st.addMod ? heal : 0);
+    else if ('attack' in st) { const p = hit(st.attack); v = p * worth(st.onHit, hit, heal) + (1 - p) * worth(st.onMiss, hit, heal); }
+    else if ('save' in st) { const f = st.half ? FAIL_HALF : FAIL; v = f * worth(st.onFail, hit, heal) + (1 - FAIL) * worth(st.onSuccess, hit, heal); }
+    t += share(st) * v;
   }
   return t;
 }

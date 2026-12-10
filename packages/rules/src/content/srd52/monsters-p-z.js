@@ -1380,30 +1380,27 @@ export const monsters = [
                 type: "poison"
               },
               {
-                condition: "poisoned"
+                condition: "poisoned",
+                ends: {
+                  after: "1 hour"
+                }
               },
               {
                 condition: "unconscious",
                 whileCond: "poisoned",
                 ends: {
-                  on: "damaged"
+                  on: "damaged",
+                  shake: true
                 },
-                failedBy: 5
-              },
-              {
-                manual: "The Poisoned condition lasts 1 hour: the engine does not time it, so the DM takes it off then (an Unconscious creature wakes with it)."
-              },
-              {
-                manual: "The save failed by 5 or more, so the target is Unconscious while Poisoned; the engine ends that when the target takes damage. A creature within 5 feet of it can take an action to wake it: the DM takes the Unconscious condition off then.",
                 failedBy: 5
               }
             ]
           }
         ],
-        text: "Constitution save (DC 12) or take 2d4 poison damage and be Poisoned; failing by 5 or more also leaves the target Unconscious while it is Poisoned."
+        text: "Constitution save (DC 12) or take 2d4 poison damage and be Poisoned for 1 hour; failing by 5 or more also leaves the target Unconscious while it is Poisoned, until it takes damage or a creature within 5 feet takes an action to wake it."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A tiny, cat-sized dragon with a venomous tail."
   },

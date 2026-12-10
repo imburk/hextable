@@ -178,11 +178,38 @@ test("Harpy: a creature immune to Charmed is not Incapacitated; the DM waking on
 
 // ---------- the two that need a margin (#1605, DEBT T328) ----------
 
-test("Pseudodragon and Homunculus: their Unconscious is `whileCond: \"poisoned\"` on a save failed by 5 or more (#1605: it was a manual line while the vocabulary had no margin); the hour and the minute stay the DM's", () => {
-  for (const [id, a] of [["pseudodragon", "sting"], ["homunculus", "bite"]]) {
+test("Pseudodragon and Homunculus: their Unconscious is `whileCond: \"poisoned\"` on a save failed by 5 or more (#1605: it was a manual line while the vocabulary had no margin); the hour and the minute are the engine's (#1610)", () => {
+  for (const [id, a, after, manual] of [["pseudodragon", "sting", "1 hour", 0], ["homunculus", "bite", "1 minute", 0]]) {
     const def = CONTENT.monsters[id].actions.find((x) => x.id === a), text = JSON.stringify(def.effects);
     assert.match(text, /"whileCond":"poisoned"/, id);
     assert.match(text, /"failedBy":5/, id);
-    assert.match(text, /by 5 or more/, `${id}: the manual line about the longer Poisoned remains`);
+    assert.match(text, new RegExp(`"ends":\\{"after":"${after}"\\}`), `${id}: the Poisoned is timed`);
+    assert.equal((text.match(/"manual"/g) ?? []).length, manual, `${id}: nothing is left to the DM (the Pseudodragon's shake to wake is the engine's since #1612)`);
   }
+});
+
+// ---------- `ends.after` in a creature's action (#1610, DEBT T345 (1)) ----------
+
+test("ends.after is allowed on a condition step of a creature's action, alone or with a repeated save, and refused elsewhere than a condition step", () => {
+  const after = (extra) => ({ condition: "poisoned", ends: { after: "1 hour", ...extra } });
+  assert.deepEqual(lint([{ ...SAVE, onFail: [after({})] }]), []);
+  assert.deepEqual(lint([{ ...SAVE, onFail: [after({ on: "save", save: "con", at: "turnEnd" })] }]), [], "with a repeated save: whichever comes first");
+  const bad = (effects) => lint(effects).filter((m) => /ends\.after|ends: \{ on/.test(m));
+  assert.ok(bad([{ ...SAVE, onFail: [{ condition: "poisoned", ends: { after: "soon" } }] }]).length, "a timed duration");
+  assert.ok(bad([{ ...SAVE, onFail: [{ condition: "poisoned", ends: { after: "until dispelled" } }] }]).length, "a timed duration");
+  assert.ok(bad([{ ...SAVE, onFail: [{ condition: "poisoned", ends: { after: "1 hour", on: "turnEnd" } }] }]).length, "alone or with a save");
+  assert.ok(bad([{ ...SAVE, onFail: [{ modifier: { on: "speed", op: "set", value: 0 }, ends: { after: "1 hour" } }] }]).length, "a condition step only");
+  // A spell that lasts still times its conditions out already.
+  const spell = structuredClone(CONTENT.spells["hypnotic-pattern"]);
+  spell.effects[0].onFail[0].ends = { after: "1 minute" };
+  assert.ok(lintEntry("spells", spell, { strict: false }).some((m) => /ends\.after/.test(m)), "not in a spell that lasts");
+});
+
+test("a condition held while a timed one lasts: only a follower that ends on damage itself (the Sting), not the Chuul's Paralyzed, whose Poisoned the clock holds apart from the action's effect", () => {
+  const timed = { condition: "poisoned", ends: { after: "1 hour" } };
+  assert.deepEqual(lint([{ ...SAVE, onFail: [timed, { condition: "unconscious", whileCond: "poisoned", ends: { on: "damaged" } }] }]), []);
+  const chuul = structuredClone(CONTENT.monsters.chuul), a = chuul.actions.find((x) => x.id === "paralyzing-tentacles");
+  a.effects[0].onFail[0].ends.after = "1 minute";
+  assert.ok(lintEntry("monsters", chuul, { strict: false }).some((m) => /whileCond/.test(m)), "the Chuul's Paralyzed cannot follow it yet (DEBT T348)");
+  assert.ok(CONTENT.monsters.chuul.actions.find((x) => x.id === "paralyzing-tentacles").effects[0].onFail.some((x) => x.manual), "so the Chuul's minute is still the DM's");
 });

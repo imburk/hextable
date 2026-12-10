@@ -7,7 +7,7 @@ import { CONTENT, MONSTER_ACTIONS, MONSTERS, SPELLS } from '../content/index.js'
 import { ABILITIES, nearProblem, nearRun, rolledProblem, SKILLS } from '../content/schema.js';
 import { begin, scaleSteps, sharedRolls, walk as walkSteps } from '../effects.js';
 import { leaveForm, takeForm } from '../forms.js';
-import { breakConcentration, breakFree, effectsOf, escapeParts, endEffect, startEffect, tick, turnKey, useUp } from '../durations.js';
+import { breakConcentration, breakFree, effectsOf, escapeParts, endEffect, shakeParts, shaken, startEffect, tick, turnKey, useUp } from '../durations.js';
 import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
@@ -195,6 +195,29 @@ function escapeSpell(s, e, a, held, ev) {
   const success = r.total >= hold.fx.escapeDc;
   ev.push({ type: 'check', id: e.id, ability: SKILLS.athletics, skill: 'athletics', ...r, escape: hold.fx.source ?? 'someone', effect: hold.fx.name, dc: hold.fx.escapeDc, success });
   if (success) breakFree(s, ev, hold.fx, hold.p);
+}
+// Shaking a creature awake (#1612; SRD: Sleep "someone within 5 feet of it takes an action to shake it out of the spell's effect", Hypnotic Pattern, Eyebite's Asleep, the Pseudodragon's Sting): the `use` action with
+// `shake: <creature id>`, `{ type: 'use', actor, shake }`. The shaker is another creature, up and able to act (not Incapacitated, so not Unconscious), within 5 feet of the sleeper and not behind a wall; the SRD names the
+// distance where it says "within 5 feet" and, where it says only "someone", the engine takes the same (the shaker must touch it). In a fight it takes the shaker's action on its turn; out of one it costs nothing. It ends, on the
+// sleeper, every part whose ending says `shake: true` (durations.js `shaken`, as damage ends the same part); a creature that has none is refused, nothing changes, and the refusal says the DM wakes what the engine does not keep.
+// A creature the shaker does not know of is "No such creature", as for `stabilize`. docs/specs/rules-expansion.md, "Build notes: shaking a creature awake".
+function shakeAwake(s, a, ctx, ev) {
+  const e = ent(s, a.actor); control(s, e, ctx);
+  (a.object === undefined && a.item === undefined && a.verb === undefined) || fail('Shaking a creature awake takes no object, item or verb.');
+  const t = typeof a.shake === 'string' && Object.hasOwn(s.entities, a.shake) ? s.entities[a.shake] : fail('No such creature.');
+  ctx.role === 'dm' || (!unknown(s, t) && canSee(s, e, t) !== 'no' && !hiddenFrom(t, e) && !(e.side === 'party' && t.hidden)) || fail('No such creature.');      // `!hiddenFrom(t, e)` mirrors `helpEscape`; `t.hidden` on the party's side catches a companion's husk (`unknown` is for foes). A creature the party does not know of or cannot see is not there
+  t.id !== e.id || fail(`${e.name} can't shake itself awake: another creature does.`);
+  up(e) || fail(`${e.name} is down.`);
+  able(e);
+  t.dead && fail(`${t.name} is dead.`);
+  walled(s, e, t);
+  apart(s, e, t) * FT <= 5 || fail(`${t.name} is out of reach: shaking a creature awake is done within 5 feet.`);
+  shakeParts(s, t.id).length || fail(`Nothing on ${t.name} ends when it is shaken. What the engine does not keep (a sleep the DM laid by hand) the DM ends.`);
+  const fighting = !!s.encounter && inFight(s, e.id);
+  if (fighting) need(s, e, 'action');
+  if (fighting) s.encounter.budget.action--;
+  ev.push({ type: 'std', id: e.id, action: 'Shake awake' });
+  shaken(s, ev, t);
 }
 // A hand-typed character (no sheet: the four starters) lists what it carries in `gear`, and the engine cannot tell worn
 // from carried. If that lists armour with Disadvantage on Stealth, the DM is told on the check, to apply it if it is worn.
@@ -548,7 +571,9 @@ export const handlers = {
 
   // Do something with an object in reach: open a door, pull a lever. { type: 'use', actor, object, verb }
   // With `item` instead of `object`, use a magic item the creature has (useItem, below).
+  // With `shake` (a creature's id) instead, shake a creature awake (`shakeAwake`, above): { type: 'use', actor, shake }.
   use(s, a, ctx, ev) {
+    if (a.shake !== undefined) return shakeAwake(s, a, ctx, ev);
     if (a.item !== undefined) return useItem(s, a, ctx, ev);
     const e = ent(s, a.actor); control(s, e, ctx);
     up(e) || fail(`${e.name} is down.`);

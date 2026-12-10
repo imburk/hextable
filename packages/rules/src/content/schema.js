@@ -763,6 +763,8 @@ function walkSteps(steps, visit) {
 }
 // `whileCond` in a creature's action (#1589): the condition it names is put on by a condition step before it, in the same list or one that holds it (never a branch beside it), and that step has an ending the engine keeps
 // (a turn boundary, a repeated save, damage: they make the action's lasting effect that holds both, rolls.js `boundEffect`). A step with no such ending has no part for the engine to end the held condition with.
+// A condition with `ends.after` is not one (#1610): the clock holds it in an effect of its own (`timedKid`), not in the action's, and `laidWhile` (effects.js) asks the action's effect for the part a follower needs, so only a follower that
+// ends on damage itself (above) may follow it. The Chuul's Paralyzed, which follows a Poisoned that ends on a save and after a minute, stays the DM's minute (DEBT T348).
 // Unless the step that holds it ends on damage itself (#1605: the Pseudodragon's Unconscious, held to a Poisoned the DM takes off): that ending makes the lasting effect, and the condition it follows may be any earlier condition step of the action.
 const WHILE_ENDS = ['turnStart', 'turnEnd', 'save', 'damaged'];
 function lintMonsterWhile(steps, say, puts = new Set(), any = new Set()) {
@@ -1008,8 +1010,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     // (the condition it follows decides), no `whileIn`, no hold and no `cureSave`. On an `eachTurn` step too (#1566: Ensnaring Strike's 1d6 "While Restrained", Eyebite's Panicked): the turn's steps are not laid when the creature does not have the condition, and stop when it ends.
     // In a creature's action (#1589, docs/specs/rules-expansion.md, "Build notes: a monster's condition held while another lasts"): a condition step only, after the step in the same action that puts the condition it names on, and that one has an ending the engine keeps (checked by `lintMonsterWhile`).
     // `ends: { on: "damaged" }` beside it, in a creature's action only (#1605: the Pseudodragon's and the Homunculus's Unconscious "which ends early if the target takes damage"): the step ends on its own with damage as well as with the condition it follows.
-    const whileDamaged = inMonster && kind === 'condition' && step.ends !== null && typeof step.ends === 'object' && !Array.isArray(step.ends) && Object.keys(step.ends).length === 1 && step.ends.on === 'damaged';
-    if (step.whileCond !== undefined && !((kind === 'modifier' || kind === 'eachTurn' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && (!inMonster || kind === 'condition') && (step.ends === undefined || whileDamaged) && step.to === undefined)) say(`\`whileCond\` is a condition (not Exhaustion, not Grappled), on ${inMonster ? 'a condition step that is not that condition, of a creature\'s action' : 'a modifier step, an `eachTurn` step, or a condition step that is not that condition, of a spell'} with no \`ends\` (a creature's action may have \`ends: { on: "damaged" }\` and nothing else), \`to\`, \`whileIn\`, \`cureSave\` or hold key`);
+    const whileDamaged = inMonster && kind === 'condition' && step.ends !== null && typeof step.ends === 'object' && !Array.isArray(step.ends) && step.ends.on === 'damaged' && Object.keys(step.ends).every((k) => k === 'on' || k === 'shake');
+    if (step.whileCond !== undefined && !((kind === 'modifier' || kind === 'eachTurn' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && (!inMonster || kind === 'condition') && (step.ends === undefined || whileDamaged) && step.to === undefined)) say(`\`whileCond\` is a condition (not Exhaustion, not Grappled), on ${inMonster ? 'a condition step that is not that condition, of a creature\'s action' : 'a modifier step, an `eachTurn` step, or a condition step that is not that condition, of a spell'} with no \`ends\` (a creature's action may have \`ends: { on: "damaged" }\`, with \`shake: true\` if it has one, and nothing else), \`to\`, \`whileIn\`, \`cureSave\` or hold key`);
     if (kind === 'move' && step.largest !== undefined && !SIZES.includes(step.largest)) say(`\`largest\` is one of ${SIZES.join(', ')}`);
     // What ends a condition or a modifier on its own: a turn boundary of the target or the source
     // ("until the end of your next turn"), or a repeat save.
@@ -1017,11 +1019,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       const ends = step.ends;
       if (ends !== undefined) {
         // `after: "1 minute"` (Divine Word, Sunburst): the condition of an instant spell times out. A condition step only, a duration of rounds, minutes, hours or days, alone or with a repeated save (`on: "save"`, whichever comes first);
-        // in a spell that lasts, the spell's own length is the limit already, so `after` is for an instant spell, or for a step a map object runs (the Poisoned Needle's hour, #1577). docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
+        // in a spell that lasts, the spell's own length is the limit already, so `after` is for an instant spell, for a step a map object runs (the Poisoned Needle's hour, #1577), or for a step of a creature's action (the Pseudodragon's hour, #1610). docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
         if (ends?.after !== undefined) {
           if (kind !== 'condition') say('`ends.after` is for a condition step');
           else if (!(isDuration(ends.after) && /^\d/.test(ends.after))) say('`ends.after` is a timed duration such as "1 minute", "10 minutes" or "1 hour"');
-          else if (!seen.instantOk && !seen.objectOk) say('`ends.after` is for a spell with duration "instant" or a step of a map object: a spell that lasts times its conditions out already');
+          else if (!seen.instantOk && !seen.objectOk && !inMonster) say('`ends.after` is for a spell with duration "instant", a step of a map object or a creature\'s action: a spell that lasts times its conditions out already');
           else if (ends.on !== undefined && ends.on !== 'save') say('`ends.after` stands alone or goes with `on: "save"`');
         }
         if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'acts'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged, armour or acts');
@@ -1047,6 +1049,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (ends?.of !== undefined && !['target', 'source', 'caster'].includes(ends.of)) say('`ends.of` must be target, source or caster');
         // `orDamaged: true`: it also ends when its creature takes any damage (Knock Out: a repeated save, or damage).
         if (ends?.orDamaged !== undefined && !(ends.orDamaged === true && ends.on === 'save')) say('`ends.orDamaged` is true, on an ending on a save');
+        // `shake: true` (#1612, docs/specs/rules-expansion.md, "Build notes: shaking a creature awake"): the part also ends when another creature within 5 feet takes an action to shake its creature awake (engine/features.js `use` with `shake`),
+        // as it ends on damage. On a condition step that ends on damage (Hypnotic Pattern's Charmed, Eyebite's Unconscious, the Pseudodragon's) or at the end of its creature's turn (Sleep's Incapacitated: the spell ends on the target).
+        if (ends?.shake !== undefined && !(ends.shake === true && kind === 'condition' && (ends.on === 'damaged' || ends.on === 'turnEnd'))) say('`ends.shake` is true, on a condition step whose ending is `on: "damaged"` or `on: "turnEnd"`');
         // `keeps: true` (Heat Metal, Eyebite): when this part ends, the spell it is part of goes on, though nothing is left on any creature. Only on a turn boundary or on damage.
         if (ends?.keeps !== undefined && !(ends.keeps === true && ['turnStart', 'turnEnd', 'damaged'].includes(ends.on))) say('`ends.keeps` is true, on an ending at a turn boundary (turnStart or turnEnd) or on damage (Eyebite\'s Asleep: the spell goes on after the creature wakes)');
       }
@@ -4355,7 +4360,7 @@ const SHAPES = {
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find'] },
-  ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
+  ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'shift', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
@@ -4931,7 +4936,7 @@ const HOMEBREW_TYPES_BASE = ({
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b' },
-  ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
+  ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b', shake: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
   again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', shift: 'b', unsaved: 'b', bolts: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },

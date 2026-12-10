@@ -483,6 +483,27 @@ export function damaged(s, ev, t, by = null, kit = null) {
   }
 }
 
+// What a shake would end on a creature (`ends: { shake: true }`, #1612): its live parts that say they end when another creature takes an action to shake it awake (Sleep, Hypnotic Pattern, Eyebite's Asleep, the
+// Pseudodragon's Unconscious). Each is { fx, p }. The engine's `use` asks it before it spends anything.
+export function shakeParts(s, id) {
+  const out = [];
+  for (const fx of effectsOf(s)) for (const p of fx.parts) if (!p.ended && p.target === id && p.ends?.shake === true) out.push({ fx, p });
+  return out;
+}
+// The shake is done: every such part on the creature ends as it would on damage (`damaged` above: its own part, the parts held only while it, `whole` the whole effect, `keeps` the spell goes on after it), and
+// an effect left with nothing ends. Returns the names of what was ended, once each.
+export function shaken(s, ev, t) {
+  const names = [];
+  for (const { fx, p } of shakeParts(s, t.id)) {
+    if (p.ended || !effectsOf(s).includes(fx)) continue;
+    if (!names.includes(fx.name)) names.push(fx.name);
+    if (p.ends.whole === true) { endEffect(s, ev, fx, 'a creature was shaken awake'); continue; }
+    endPart(s, ev, fx, p);
+    if (spent(fx)) endEffect(s, ev, fx, 'a creature was shaken awake');
+  }
+  return names;
+}
+
 // Parts used up (a modifier with `uses: 1` that has just applied: Guiding Bolt's Advantage).
 export function useUp(s, ev, parts) {
   for (const p of parts) {

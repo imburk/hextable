@@ -1311,6 +1311,8 @@ export function failureMatters(s, t, site = {}) {
   let matters = false, unread = false;
   const m = modifiers(s, t, 'damage.taken', { target: t });
   const has = (list, own, k) => list === true || list.includes(k) || (own ?? []).includes(k);
+  // A step with a margin guard (`failedBy` / `failedByLess`, #1605) is read as if it always ran: `failureMatters` is not told the save's margin, so a guarded step that this failure would not reach
+  // (a Poisoned that matters only for a failure by 5 or more) still makes it matter, and a use of Legendary Resistance may be spent where the failure cost nothing. That errs towards spending, the safe side for the creature, and is left so on purpose (#1610, DEBT T345 (4)).
   walkSteps(steps, (st) => {
     const kind = STEPS.find((k) => k in st);
     if (kind === 'manual') unread = true;
