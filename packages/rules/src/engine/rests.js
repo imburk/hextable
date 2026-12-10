@@ -271,10 +271,11 @@ export const handlers = {
     }
     const from = s.clock;
     s.clock += 60;
-    ev.push({ type: 'rest', short: true });
+    // Another Short Rest ends the one before; an `open` one stays open for Hit Point Dice (`spendHitDie`) until it is closed (docs/specs/rules-expansion.md).
+    // `open: true` says this one stays open, so the log can say it begins; `closeRest` says when it is over (#1582).
+    ev.push({ type: 'rest', short: true, ...(a.open ? { open: true } : {}) });
     dawn(s, from, ev);
     tick(s, ev);
-    // Another Short Rest ends the one before; an `open` one stays open for Hit Point Dice (`spendHitDie`) until it is closed (docs/specs/rules-expansion.md).
     delete s.restOpen;
     if (a.open) s.restOpen = { ids: up };
   },
@@ -293,10 +294,12 @@ export const handlers = {
     spendDie(s, e, ev, a.size === undefined ? undefined : dieSize(e, a.size));
   },
   // The DM closes the open Short Rest.
-  closeRest(s, a, ctx) {
+  closeRest(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can close a rest.');
     s.restOpen || fail('No rest is open.');
     delete s.restOpen;
+    // Its own event type, not a second `rest`: history.js pins the last rest at every `rest` event, and the end of one must not move that pin (#1582).
+    ev.push({ type: 'restClosed', short: true });
   },
   advanceTime(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can advance time.');
