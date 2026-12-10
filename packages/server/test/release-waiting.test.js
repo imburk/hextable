@@ -3,7 +3,9 @@
 //   - a player's own release of the hero whose action waits is refused, to that player alone, and nothing is sent to anyone else;
 //   - the DM's release of a hero that is only asked is allowed: the player is no longer sent the question, and the DM's answer finishes the other player's action;
 //   - a player who leaves while a question about their hero waits (the server releases the leaving player's heroes with the DM's role): a hero that is only asked is released
-//     and the DM answers; a hero whose action is the leaver's is refused the release, so the hero stays theirs until the DM has answered and frees it by hand (DEBT T329).
+//     and the DM answers; a hero whose action is the leaver's is refused the release, so the hero stays theirs, the DM is told in the log, and the server releases it as the DM
+//     once no question waits on it: after the answer, after an undo of the action, and when a saved table is read in again (DEBT T329, #1592). The server keeps no list for this:
+//     a hero is owed a release when its owner is no seat at the table, which is true again after a restart.
 // No hidden thing is added by this: the refusal is sent to the player whose hero it is and says nothing the question's own prompt did not.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -17,7 +19,8 @@ function client(tables) {
 }
 // The DM, and Pat and Kim seated. The wizard is Pat's, with Shield on Ask, and the fighter Kim's, beside it; a foe far off keeps the fight going.
 function table() {
-  const tables = createTables({ seed: () => 5 });
+  const saved = {};
+  const tables = createTables({ seed: () => 5, save: (t) => { saved[t.code] = JSON.stringify(t); } });
   const dm = client(tables), pat = client(tables), kim = client(tables);
   dm.say({ t: "host", name: "Dana" });
   const code = dm.last("welcome").code;
@@ -46,7 +49,7 @@ function table() {
   assert.equal(current(s), "fighter");
   must(kim, { type: "attack", actor: "fighter", target: "wizard", attack: "longsword" });
   assert.equal(s.pending.ask.reactor, "wizard", "Pat's wizard is asked about Shield, on Kim's attack");
-  return { tables, t, s, dm, pat, kim, who, act, must };
+  return { tables, t, s, dm, pat, kim, who, act, must, saved, code };
 }
 
 test("Kim's hero, whose attack waits, cannot be given up by Kim; only Kim is told why", () => {
@@ -82,12 +85,83 @@ test("Pat leaves while the question about their wizard waits: the server's relea
   assert.ok(kim.raw.findLast((m) => m.t === "update").events.some((e) => e.type === "attack" && e.actor === "fighter"), "Kim's attack finished");
 });
 
-test("Kim leaves while her own attack waits: the server's release is refused, so the action can still be answered; the DM then frees the fighter by hand (DEBT T329)", () => {
-  const { s, dm, kim, who, must } = table();
+const eventsOf = (c, from) => c.raw.slice(from).filter((m) => m.t === "update").flatMap((m) => m.events ?? []);
+
+test("Kim leaves while her own attack waits: the release is refused, the DM is told in the log, and the answer frees the fighter at once (DEBT T329)", () => {
+  const { s, dm, pat, kim, who, must } = table();
+  const was = { pat: pat.raw.length, dm: dm.raw.length };
   kim.say({ t: "leave" });
   assert.equal(s.entities.fighter.owner, who.Kim, "still Kim's: the action waiting is hers, run again as her seat");
+  const told = eventsOf(dm, was.dm).filter((e) => e.type === "manual");
+  assert.equal(told.length, 1, "the DM is told once");
+  assert.match(told[0].text, /^Kim left the table, but .+ is still theirs/);
+  assert.equal(pat.raw.slice(was.pat).filter((m) => m.t === "update").length, 0, "Pat is sent no update for it");
+  const patAt = pat.raw.length;
   must(dm, { type: "react", prompt: s.pending.n, take: null });
   assert.equal(s.pending, undefined, "the table is not left waiting");
-  must(dm, { type: "release", entity: "fighter" });
+  assert.equal(s.entities.fighter.owner, null, "the server released the hero as soon as nothing waited on it");
+  assert.equal(s.entities.fighter.ownerName, null);
+  const fromPat = eventsOf(pat, patAt), fromDm = eventsOf(dm, was.dm);
+  assert.equal(fromPat.filter((e) => e.type === "released").length, 1, "Pat gets the released event the DM's own release would have sent");
+  assert.ok(fromPat.every((e) => e.type !== "manual"), "and no note");
+  assert.ok(fromDm.some((e) => e.type === "released" && e.id === "fighter"));
+});
+
+test("Kim leaves while her attack waits, and the DM undoes the attack: the fighter is released", () => {
+  const { s, dm, pat, who, kim, must } = table();
+  kim.say({ t: "leave" });
+  assert.equal(s.entities.fighter.owner, who.Kim);
+  const patAt = pat.raw.length;
+  dm.say({ t: "undo" });
+  assert.equal(s.pending, undefined, "the attack is taken back");
   assert.equal(s.entities.fighter.owner, null);
+  assert.equal(eventsOf(pat, patAt).filter((e) => e.type === "released").length, 1);
+  must(dm, { type: "endTurn", actor: "fighter" });        // the table plays on
+});
+
+test("Kim leaves and the DM undoes after answering: the release stays (it is never undone), and a second undo takes the attack back", () => {
+  const { s, dm, kim, must, act } = table();
+  kim.say({ t: "leave" });
+  must(dm, { type: "react", prompt: s.pending.n, take: null });
+  assert.equal(s.entities.fighter.owner, null);
+  dm.say({ t: "undo" });
+  assert.ok(s.pending, "the question waits again");
+  assert.equal(s.entities.fighter.owner, null, "a release is never undone (history.js): the DM undoes the attack to leave no question waiting");
+  assert.match(act(dm, { type: "react", prompt: s.pending.n, take: null }), /isn't yours to control/, "DEBT T330: the answer is refused until the attack is undone too");
+  dm.say({ t: "undo" });
+  assert.equal(s.pending, undefined);
+});
+
+test("while the question still waits the hero is held, and an action that does not answer it does not free it", () => {
+  const { s, dm, who, kim, must } = table();
+  kim.say({ t: "leave" });
+  must(dm, { type: "say", text: "Hold on" });
+  assert.equal(s.entities.fighter.owner, who.Kim);
+  assert.ok(s.pending);
+});
+
+test("a saved table is read in again: the release is re-derived", () => {
+  const { s, dm, kim, saved, code, who } = table();
+  const token = dm.last("welcome").token;
+  kim.say({ t: "leave" });
+  const file = JSON.parse(saved[code]);
+  assert.equal(file.state.entities.fighter.owner, who.Kim);
+  // Read in while the question waits: still held, and released by the DM's answer.
+  const again = createTables({ seed: () => 5, load: () => [JSON.parse(JSON.stringify(file))], save: () => {} });
+  const t2 = again.get(code);
+  assert.equal(t2.state.entities.fighter.owner, who.Kim, "a question waits on it");
+  const dm2 = client(again);
+  dm2.say({ t: "resume", code, token });
+  assert.equal(dm2.last("welcome")?.role, "dm");
+  dm2.say({ t: "act", action: { type: "react", prompt: t2.state.pending.n, take: null } });
+  assert.equal(dm2.raw.find((m) => m.t === "error"), undefined);
+  assert.equal(t2.state.pending, undefined);
+  assert.equal(t2.state.entities.fighter.owner, null, "released after the answer, on the table read in again");
+  // Read in with no question waiting (the server stopped between the answer and the release): released at once.
+  const none = JSON.parse(JSON.stringify(file));
+  delete none.state.pending;
+  const later = createTables({ seed: () => 5, load: () => [none], save: () => {} });
+  assert.equal(later.get(code).state.entities.fighter.owner, null);
+  assert.equal(later.get(code).state.entities.fighter.ownerName, null);
+  assert.ok(s.pending, "the first table is untouched");
 });
