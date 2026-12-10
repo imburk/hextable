@@ -591,6 +591,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   let drag = null, dragged = false;
   const handle = $('drawer-handle'), head = $('drawer-head');
   function start(ev) {
+    dragged = false;      // a new press is a new gesture: the click after an earlier drag (60 ms below) has come and gone, so a tap now is a tap (#1618)
     if (ev.target.closest('button:not(#drawer-handle)') || !isOpen) return;
     drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: performance.now(), d: 0, el: ev.currentTarget };
     try { ev.currentTarget.setPointerCapture?.(ev.pointerId); } catch { /* a pointer that is already gone */ }
