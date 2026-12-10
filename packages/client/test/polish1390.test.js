@@ -86,7 +86,7 @@ test('Shield against a critical hit says it will not turn the hit; against an or
 test('the log says a Short Rest that stays open begins and closing it finishes it; one over at once, and a Long Rest, finish as told', async () => {
   const { restLine } = await imp('logview.js');
   assert.equal(restLine({ type: 'rest', short: true, open: true }), 'The party begins a Short Rest.');
-  assert.equal(restLine({ type: 'rest', short: true, done: true }), 'The party finishes a Short Rest.');
+  assert.equal(restLine({ type: 'restClosed', short: true }), 'The party finishes a Short Rest.');
   assert.equal(restLine({ type: 'rest', short: true }), 'The party finishes a Short Rest.');
   assert.equal(restLine({ type: 'rest' }), 'The party finishes a Long Rest.');
   assert.equal(restLine({ type: 'time', minutes: 5 }), null);

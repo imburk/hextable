@@ -298,9 +298,8 @@ export const handlers = {
     ctx.role === 'dm' || fail('Only the DM can close a rest.');
     s.restOpen || fail('No rest is open.');
     delete s.restOpen;
-    // Told as a `rest` with `done`, as no other line type may be added from here (the log's kinds are classified in feedback.js). Only this one says so: history.js pins a
-    // rewind point at every `rest` event, and a rest that ends because time passes must not move it (T325).
-    ev.push({ type: 'rest', short: true, done: true });
+    // Its own event type, not a second `rest`: history.js pins the last rest at every `rest` event, and the end of one must not move that pin (#1582).
+    ev.push({ type: 'restClosed', short: true });
   },
   advanceTime(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can advance time.');

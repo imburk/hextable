@@ -27,9 +27,10 @@ const TALK = new Set(['say', 'note', 'privateNote', 'checkAsked']);
 // but a thing that happened ("reached level 2"), which reads as "Brenna reached level 2."
 export const stdLine = (name, action) => (/^reached level \d+$/.test(String(action)) ? `${name} ${action}.` : `${name} uses ${action}.`);
 
-// The line for a rest (#1582): a Short Rest that stays open for Hit Point Dice (`rest` with `open`) begins, and is finished when the DM closes it (`rest` with `done`); one that
+// The line for a rest (#1582): a Short Rest that stays open for Hit Point Dice (`rest` with `open`) begins, and is finished when the DM closes it (`restClosed`); one that
 // is over at once is finished as it is told. A Long Rest is finished as it is told. Null for an event that is not a rest.
 export function restLine(ev) {
+  if (ev?.type === 'restClosed') return 'The party finishes a Short Rest.';
   if (ev?.type !== 'rest') return null;
   return ev.short ? `The party ${ev.open ? 'begins' : 'finishes'} a Short Rest.` : 'The party finishes a Long Rest.';
 }
