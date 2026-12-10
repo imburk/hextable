@@ -19,7 +19,7 @@ import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
 import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
-import { ARENA_RADIUS, control, current, ent, fail, inFight, living, pocketOf, spot, up } from './shared.js';
+import { ARENA_RADIUS, control, current, ent, fail, inFight, living, ownerOf, pocketOf, spot, up } from './shared.js';
 import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
@@ -55,7 +55,7 @@ export const handlers = {
     }
     // A companion has no player of its own: it goes with its master's (docs/specs/companions.md, Decision 1).
     !e.bond || fail(`${e.name} goes with ${s.entities[e.bond.to]?.name ?? 'its master'}'s player.`);
-    if (e.owner && (a.user || null) !== e.owner) keepWhileWaiting(s, e, ctx);       // the DM giving an owned hero to another player, or to nobody, is a release (#1591)
+    if (ownerOf(s, e) && ownerOf(s, e) !== (a.user || null)) keepWhileWaiting(s, e, ctx);       // the DM giving an owned hero to another player, or to nobody, is a release (#1591)
     e.owner = a.user || null; e.ownerName = a.userName || null;
     ev.push({ type: 'claimed', id: e.id, userName: e.ownerName });
   },
