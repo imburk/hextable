@@ -128,6 +128,28 @@ async function table(browser, url, label, dmOpts, plOpts) {
         if (await state(dm, (S, h) => !!S.entities[h].cond?.prone, hero)) throw new Error('Prone landed on the hero');
         await closeMenu(dm);
       });
+
+      // #1390: the Turns list is not rebuilt under a finger. The mouse goes down on a row's Damage button, an update arrives (another creature's Hit Points change), the mouse comes up: the tap lands.
+      await run.do('the Turns list: a Damage tap lands although an update arrives while the pointer is down on the row', async () => {
+        await openTab(dm, 'turns'); await waitShown(dm, '#tracker');
+        if (await shown(dm, '#tr-edit') && (await dm.locator('#tr-edit').getAttribute('aria-pressed')) !== 'true') await dm.locator('#tr-edit').click();
+        const foe = await dm.evaluate(() => { const s = window.hextable.state; return s.encounter.order.map((o) => s.entities[o.id]).find((e) => e && e.side === 'foe' && e.hp > 1)?.id; });
+        if (!foe) throw new Error('no foe with Hit Points to hit in the fight');
+        await dm.fill('#tr-amt', '1');
+        const btn = dm.locator(`#tr-list li[data-id="${foe}"] [data-do="dmg"]`);
+        await btn.scrollIntoViewIfNeeded();
+        const box = await btn.boundingBox();
+        if (!box) throw new Error(`the Damage button has no box: ${await dm.evaluate((i) => JSON.stringify({ edit: document.querySelector('#tr-edit')?.getAttribute('aria-pressed'), cls: document.querySelector('#tracker')?.className, row: !!document.querySelector(`#tr-list li[data-id="${i}"]`), btn: !!document.querySelector(`#tr-list li[data-id="${i}"] [data-do=dmg]`), w: innerWidth }), foe)}`);
+        const hp0 = await state(dm, (S, i) => S.entities[i].hp, foe);
+        await dm.evaluate(() => { const l = document.querySelector('#tr-list'); window.__rowsBefore = l.querySelector('li'); });
+        await dm.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await dm.mouse.down();
+        await dm.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'fighter', hp: 4 }));      // an update the DM's tracker draws
+        await wait(dm, () => window.hextable.state.entities.fighter.hp === 4);
+        await new Promise((r) => setTimeout(r, 200));
+        if (!(await dm.evaluate(() => document.querySelector('#tr-list').contains(window.__rowsBefore)))) throw new Error('the list was rebuilt while the pointer was down');
+        await dm.mouse.up();
+        await wait(dm, ([i, h]) => window.hextable.state.entities[i].hp < h, [foe, hp0]);
+      });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });
 }
