@@ -480,3 +480,28 @@ export const choiceView = (page, group) => page.evaluate((g) => {
     inDrawer: !!box && document.getElementById('drawer').contains(box), first: box?.parentElement?.firstElementChild?.id ?? '', pane: box?.parentElement?.id ?? '',
     all, usable: all.filter((o) => !o.off).map((o) => o.v), on: all.find((o) => o.on)?.v ?? '', minH: btns.length ? Math.min(...btns.map((b) => b.getBoundingClientRect().height)) : 0 };
 }, group);
+
+// Ends turns, one at a time, until the turn is `who`'s (#1578). Each step is made in the page in one go: it reads whose turn it is and sends that creature's endTurn only if
+// it is not `who`'s, so a read gone stale can never end the turn we are waiting for; then it waits for the turn to be someone else's (a refused endTurn or a lost one fails here,
+// naming the creature, not forty steps later). With `leave` the turn it starts on is ended even if it is `who`'s (the next lap). `also` are other windows (a player's) that must show
+// the same turn before it returns, so a wait for what the turn brings does not run against a window still a step behind.
+export async function passTo(page, who, { leave = false, also = [], timeout = 20000 } = {}) {
+  const idle = (p) => wait(p, () => window.hextable.waiting === 0 && !window.hextable.timeline.busy(), null, timeout);
+  const at = (p, w) => wait(p, (x) => { const E = window.hextable.state.encounter; return !!E && E.order[E.turn]?.id === x; }, w, timeout);
+  for (let i = 0; i < 60; i++) {
+    await idle(page);
+    const cur = await page.evaluate(([w, force]) => {
+      const E = window.hextable.state.encounter;
+      if (!E) return { over: true };
+      const c = E.order[E.turn]?.id;
+      if (c === w && !force) return { at: true, cur: c };
+      window.hextable.act({ type: 'endTurn', actor: c });
+      return { cur: c };
+    }, [who, leave && i === 0]);
+    if (cur.over) throw new Error('the fight ended while turns were passed');
+    if (cur.at) { for (const p of also) await at(p, who); return; }
+    await wait(page, (c) => { const E = window.hextable.state.encounter; return !E || E.order[E.turn]?.id !== c; }, cur.cur, timeout);
+  }
+  throw new Error(`it never became ${who}'s turn`);
+}
+
