@@ -70,7 +70,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { initLogView, kindOf, stdLine, objectLogWords } from './logview.js';
+import { initLogView, kindOf, stdLine, objectLogWords, restLine } from './logview.js';
 import { showSkills, foeFirst } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote } from './refresh.js';
@@ -547,7 +547,7 @@ function words(ev) {
     case 'stood': return [`${n(ev.id)} stands up (half their Speed).`];
     case 'chronicle': return [`Chronicle: ${ev.title}`, 'head'];
     case 'time': return [`Time passes. It is now ${clockText(ev.t ?? S.clock)}.`];
-    case 'rest': return [`The party ${ev.short ? 'takes a Short' : 'finishes a Long'} Rest.`, 'good'];      // #1390: one event opens a Short Rest that stays open for Hit Point Dice and one that is over at once, and nothing closes it: so it is not said to be finished
+    case 'rest': case 'restClosed': return [restLine(ev), 'good'];                    // #1582: `open` says a Short Rest stays open for Hit Point Dice (it begins, and `restClosed` finishes it); any other is finished as it is told
     case 'tempHp': return ev.kept ? [`${n(ev.id)} keeps ${ev.tempHp} Temporary Hit Points.`, ''] : ev.amount > 0 ? [`${n(ev.id)} gains ${ev.amount} Temporary Hit Points.`, 'good'] : [`${n(ev.id)} loses their Temporary Hit Points.`, ''];
     case 'claimed': return [`${ev.userName || 'The DM'} now plays ${n(ev.id)}.`];
     case 'released': return [`${n(ev.id)} is free for someone to play.`];
