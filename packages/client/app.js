@@ -71,7 +71,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
 import { initLogView, kindOf, stdLine, objectLogWords } from './logview.js';
-import { showSkills } from './pickui.js';
+import { showSkills, foeFirst } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
@@ -1401,7 +1401,7 @@ function refresh() {
           const most = spellMost(e, sp), picked = mode.picked ?? [];
           if (picked.length || (hl.allies || hl.targets).length) multi = { most, n: picked.length };
           if (imbueOf(sp) && mode.holder) { hint = `${sp.name} on ${name(mode.holder)}: choose the weapon, then tap the die`; go = true; }
-          else if (picked.length) hint = `${sp.name}: ${picked.map(name).join(', ')}. ${sp.repeat ? 'Tap a target again for another dart' : most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;
+          else if (picked.length) hint = `${sp.name}: ${picked.map((x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '')).join(', ')}. ${sp.repeat ? 'Tap a target again for another dart' : most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;
           else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [])}` : `${sp.name}: nobody within ${sp.range} ft`;
         }
         // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
@@ -1970,10 +1970,18 @@ function stoneTap(e, sp, hex) {
   mode.wall = got;
   refresh();
 }
+// #1387: an attack, or a spell that harms, aimed at one creature takes the first foe the tap's ray meets, not a friend drawn in front of it; a friend is picked
+// only where the ray meets no foe. `ids` are the creatures the pending action may target.
+function foeUnderTap(e, hit) {
+  const aims = mode.kind === 'attack' || mode.kind === 'action' || (mode.kind === 'spell' && SPELLS[mode.id]?.harmful && !SPELLS[mode.id].area);
+  if (!aims || !e || !hit.id || (hit.along?.length ?? 0) < 2) return hit.id;
+  let ids; try { ids = mode.kind === 'spell' ? spellTargets(e, aimOf()) : targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : { action: mode.id }); } catch { return hit.id; }
+  return foeFirst(hit.along, hit.id, { valid: (x) => ids.includes(x) && !!S.entities[x] && !S.entities[x].melded, foe: (x) => hostile(S.entities[x], e) });
+}
 R.onTap = (hit) => {
-  const { hex, id } = hit;
+  const { hex } = hit;
   if (!S || !T || skipping()) return;
-  const e = S.entities[selId], seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
+  const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
   const inZone = [...new Set(R.zonesAt(hex))];
   if (inZone.length && mode.kind === 'move') toast(inZone.join(', '), true);      // a lasting zone's name, for a tap (hover shows it on a mouse)
   if (WT.tap(hex)) return;
