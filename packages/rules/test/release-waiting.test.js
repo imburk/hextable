@@ -434,3 +434,45 @@ test("T340: an ordinary undo of a step that made a card still takes that card aw
   assert.deepEqual(names(s), ["Old note"]);
   assert.equal(JSON.stringify(s), was, "byte for byte, the counter too");
 });
+
+test("T340: undo, a note made outside history, then redo: every card number is its own", () => {
+  const s = smiteField(), h = createHistory();
+  step(s, h, "made", () => manual(s, "Step note"));
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), []);
+  ok(strike(s, PAT));
+  ok(apply(s, { type: "release", entity: "hero", gone: true }, DM));          // the note takes the number the step's card had
+  assert.deepEqual(names(s), ["A seat that left"]);
+  assert.ok(h.redo(s));
+  assert.deepEqual(names(s).sort(), ["A seat that left", "Step note"]);
+  const ns = s.todo.cards.map((c) => c.n);
+  assert.equal(new Set(ns).size, ns.length, "no two cards share a number");
+  assert.ok(s.todo.n >= Math.max(...ns, ...s.todo.cards.map((c) => c.up)), "the counter is above every number");
+  // Done names one card only (the question is answered first: Done waits for it).
+  ok(answer(s, null, DM));
+  ok(apply(s, { type: "todoDone", n: s.todo.cards.find((c) => c.name === "Step note").n }, DM));
+  assert.deepEqual(names(s), ["A seat that left"]);
+  // And the undo of the step again still keeps the note.
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["A seat that left"]);
+});
+
+test("T340: applying a step does not change the tray a pin holds, and an `o` op keeps no other key", () => {
+  const s = smiteField(), h = createHistory();
+  manual(s, "Old note");
+  const before = mark(s);
+  s.todo.cards = [];
+  h.record(before, s, "settled");
+  const pinned = JSON.stringify(before.tree.todo);
+  assert.ok(h.undo(s));
+  s.todo.cards[0].count = 9;                                 // the state's own tray, changed in place after the undo
+  assert.equal(JSON.stringify(before.tree.todo), pinned, "the tray in the mark is not shared with the state");
+  // An `o` op (a step that only moved a key) puts the keys as they were and keeps no other, as before: only the tray is kept.
+  const t = smiteField(), g = createHistory();
+  const was = mark(t), hero = t.entities.hero, owner = hero.owner;
+  delete hero.owner; hero.owner = owner;
+  g.record(was, t, "owner moved");
+  hero.stranger = 1;
+  assert.ok(g.undo(t));
+  assert.equal(t.entities.hero.stranger, undefined);
+});

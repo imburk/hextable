@@ -86,16 +86,21 @@ function applyChanges(state, ops) {
       const o = at(state, op.p), was = { ...o };
       for (const k of Object.keys(o)) delete o[k];
       for (const k of op.o) o[k] = was[k];
-      for (const k of Object.keys(was)) if (!op.o.includes(k)) o[k] = was[k];      // a key the step does not know (a tray that stays, below) keeps its place at the end
+      if (!op.p.length && !op.o.includes('todo') && Object.hasOwn(was, 'todo')) o.todo = was.todo;      // only a tray that stays (below) is kept, at the end; every other key goes as the step says
       continue;
     }
     if (op.k) {                                          // the to-do tray, by card (above)
       const gone = new Set(op.k.from), now = state.todo;
       const stay = isObj(now) && Array.isArray(now.cards) ? now.cards.filter((c) => !(isObj(c) && gone.has(c.n))) : [];
-      if (!stay.length) { if (op.k.to === null) delete state.todo; else state.todo = op.k.to; continue; }
-      const t = isObj(op.k.to) && Array.isArray(op.k.to.cards) ? op.k.to : { n: 0, cards: [] };
-      t.cards = [...t.cards, ...stay];
-      t.n = Math.max(Number.isInteger(t.n) ? t.n : 0, ...stay.map((c) => Math.max(Number.isInteger(c.n) ? c.n : 0, Number.isInteger(c.up) ? c.up : 0)));
+      if (!stay.length) { if (op.k.to === null) delete state.todo; else state.todo = structuredClone(op.k.to); continue; }
+      const t = isObj(op.k.to) && Array.isArray(op.k.to.cards) ? structuredClone(op.k.to) : { n: 0, cards: [] };      // a copy: `to` may be shared with a pin's tree
+      const num = (x) => (Number.isInteger(x) ? x : 0);
+      // A card that stays may carry a number that a card of `to` has (made while the step was undone, then the step redone): it is renumbered, above every number there is.
+      const taken = new Set(t.cards.map((c) => c?.n));
+      let top = Math.max(num(t.n), ...t.cards.map((c) => Math.max(num(c?.n), num(c?.up))), ...stay.map((c) => Math.max(num(c.n), num(c.up))));
+      const kept = stay.map((c) => { if (!taken.has(c.n)) return c; const m = ++top; return { ...c, n: m, up: m }; });
+      t.cards = [...t.cards, ...kept];
+      t.n = top;
       state.todo = t;
       continue;
     }
