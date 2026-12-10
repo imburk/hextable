@@ -231,6 +231,7 @@ export function lintMap(doc, extra = []) {
         if (l.fires !== undefined && l.fires !== true) bad.push(`Object "${o.id}" has a link whose \`fires\` is not true (leave it out for a link that only sets a state).`);
         const live = l.fires === true ? firings(odef).filter((x) => x.to === l.sets) : null;
         if (live && !live.length) bad.push(`Object "${o.id}" has a link that fires "${other.id}", whose kind has no trigger with steps that leads to "${l.sets}".`);
+        else if (live?.some((x) => x.cone !== undefined) && other.aim === undefined) bad.push(`Object "${o.id}" has a link that fires "${other.id}", which breathes a Cone and has no \`aim\` (the ${G.word.one} it faces).`);
         // #1585: `uses` names the ways of opening this object (its `use` ids) that set the linked one off, and only they do: a pick, never the proper key (`key`), never Knock or a force or the DM's hand. The SRD's needle springs when a creature "opens the lock with any object other than the proper key".
         if (l.uses !== undefined) {
           const ids = Array.isArray(l.uses) && l.uses.length && l.uses.every((x) => typeof x === 'string') ? l.uses : null;
@@ -244,7 +245,6 @@ export function lintMap(doc, extra = []) {
             else if ((u.to ?? null) !== l.when) bad.push(`Object "${o.id}" has a link that follows "${l.when}" naming the use "${id}", which leads to "${u.to}".`);
           }
         }
-        else if (live?.some((x) => x.cone !== undefined) && other.aim === undefined) bad.push(`Object "${o.id}" has a link that fires "${other.id}", which breathes a Cone and has no \`aim\` (the ${G.word.one} it faces).`);
       }
     }
     if (o.links !== undefined && !Array.isArray(o.links)) bad.push(`Object "${o.id}": links must be a list.`);

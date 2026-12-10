@@ -364,3 +364,16 @@ test("a plate wired to a trap that cannot go off now is not noticed as a trap, n
   put(s, "fighter", -5, 2);
   assert.deepEqual(of(walkTo(s, -4, 2), "noticed").map((e) => e.object), ["live"], "the statue is wedged: its plate is only a plate");
 });
+
+test("the Cone-without-aim lint runs for a link with `uses` too (#1585)", () => {
+  const lint = (aim) => lintMap(doc([{ ...STATUE(), aim }, thing("c", "chest", 1, 1, { state: "locked", key: "k", links: [{ object: "st", when: "closed", sets: "pressed", fires: true, uses: ["pick"] }] })])).join(" | ");
+  assert.equal(lint({ q: 3, r: 0 }), "");
+  assert.match(lint(undefined), /fires "st", which breathes a Cone and has no `aim`/);
+});
+
+test("`planBlocker` refuses an object that comes to block, and not one that blocks already (#1585)", async () => {
+  const { planBlocker } = await import("../src/engine/world.js");
+  const s = floor([thing("crate", "crate", 0, 0, { state: "broken" }), thing("c", "chest", 1, 1, { state: "closed" })]);
+  assert.equal(planBlocker(s, [[obj(s, "crate"), "standing"]]), "blocks", "a broken crate set standing would fill its hex");
+  assert.equal(planBlocker(s, [[obj(s, "c"), "open"]]), null, "a chest that fills its hex already is not shutting anyone in by opening");
+});
