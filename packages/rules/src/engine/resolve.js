@@ -544,6 +544,8 @@ ON.tallyFail = (s, ev, fx, p, t) => {
     // The source is gone from the game (a creature the party did not know of that left, #1615): a frame runs no step without a creature to act (effects.js `exec`), and the target must not be made the source of what its own failure lays
     // (it would be told as the creature's own, and named in what players are sent). The steps are condition steps only (the linter holds it), so each is laid directly, still by the effect's own source (`f.actor`, a creature that is not there: nobody's giver).
     const f = { actor: typeof fx.source === 'string' ? fx.source : null, target: t.id, src };
+    // (A step with `ends.on: "turnEnd"` is not made new where the creature has the condition already, as `exec` does for a later action of one lasting effect, effects.js: this runs once, at a failure, not as an action again; `condition` gives
+    // the effect a second part for a condition the creature has, as it does for any holder.)
     for (const st of steps) condition(s, t, st.condition, ev, f, st);
   }
   if (p.ends.stays === true) for (const q of fx.parts.slice(had)) q.stays = true;
