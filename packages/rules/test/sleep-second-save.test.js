@@ -2,6 +2,8 @@
 // If the target fails the second save, the target has the Unconscious condition for the duration"), the brass dragons' Sleep Breath ("Second Failure: ... Unconscious for 1 minute" or "10 minutes") and the Incubus's Nightmare
 // ("If the target has 20 Hit Points or fewer, it has the Unconscious condition for 1 hour, until it takes damage, or until a creature within 5 feet of it takes an action to wake it. Otherwise ... 18 (4d8) Psychic damage").
 // The numbers are those of reference/srd52/srd52-flow.txt. docs/specs/rules-expansion.md, "Build notes: the second save of Sleep".
+// Checked by reverting packages/rules/src to the base of the branch: all 14 tests here fail without the change, as do the brass-dragon tests added to monster-repeat-saves.test.js and reader-truth.test.js and the one in reader.test.js
+// (the `numbersIn` change in reader-kinds.test.js only matters with the Incubus's data, and no test there fails without it on the old data).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CONTENT, SPELLS } from "../src/content/index.js";

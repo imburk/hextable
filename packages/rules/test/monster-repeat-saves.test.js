@@ -14,7 +14,10 @@ const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 // Fix round 1 of #422 (the review's M1): of the fifteen, these nine are of the SRD's other kind: the save is repeated ONCE (at the end of the
 // target's next turn) and a second failure brings a lasting condition (Petrified, Unconscious, Paralyzed). The vocabulary cannot say that, so
 // their entries carry no automatic repeat: the condition stays, and a `manual` step tells the DM what happens at the end of that turn.
-const ONCE = new Set(["basilisk", "medusa", "gorgon", "brass-dragon-wyrmling", "young-brass-dragon", "adult-brass-dragon", "ancient-brass-dragon", "adult-silver-dragon", "ancient-silver-dragon"]);
+// #1615: the four brass dragons left this set. Their Sleep Breath is the engine's now (`ends.second`: the save repeated once at the end of the target's next turn, and on a failure the Unconscious); they are pinned below in their own loop.
+const ONCE = new Set(["basilisk", "medusa", "gorgon", "adult-silver-dragon", "ancient-silver-dragon"]);
+const BRASS = new Set(["brass-dragon-wyrmling", "young-brass-dragon", "adult-brass-dragon", "ancient-brass-dragon"]);
+const AFTER = { "brass-dragon-wyrmling": "1 minute", "young-brass-dragon": "1 minute", "adult-brass-dragon": "10 minutes", "ancient-brass-dragon": "10 minutes" };
 const LASTING = { basilisk: /Petrified/, medusa: /Petrified/, gorgon: /Petrified/, "brass-dragon-wyrmling": /Unconscious for 1 minute/, "young-brass-dragon": /Unconscious for 1 minute/, "adult-brass-dragon": /Unconscious for 10 minutes/, "ancient-brass-dragon": /Unconscious for 10 minutes/, "adult-silver-dragon": /Paralyzed/, "ancient-silver-dragon": /Paralyzed/ };
 const SRD = [
   ["basilisk", "petrifying-gaze", "con", 12, "restrained", "area"],
@@ -52,12 +55,14 @@ function field(monster) {
 const turnOf = (s, id) => { for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(current(s), id); };
 const partsOn = (s, id) => (s.effects ?? []).flatMap((fx) => fx.parts).filter((p) => p.target === id && p.ends?.on === "save" && !p.ended);
 
-test("six monsters end a condition on a repeated save each turn; the other nine of the fifteen carry no automatic repeat", () => {
+test("six monsters end a condition on a repeated save each turn; the other nine of the fifteen repeat it once (five the DM's, the four brass dragons the engine's)", () => {
   const found = new Set();
   for (const m of Object.values(CONTENT.monsters)) for (const a of m.actions) walk(a.effects ?? [], (st) => { if (st.ends?.on === "save") found.add(`${m.id}/${a.id}`); });
-  assert.deepEqual([...found].sort(), SRD.filter(([m]) => !ONCE.has(m)).map(([m, a]) => `${m}/${a}`).sort());
+  assert.deepEqual([...found].sort(), SRD.filter(([m]) => !ONCE.has(m) && !BRASS.has(m)).map(([m, a]) => `${m}/${a}`).sort());
   assert.equal(new Set(SRD.map(([m]) => m)).size, 15);
-  assert.equal(ONCE.size, 9);
+  assert.equal(ONCE.size + BRASS.size, 9);
+  // the brass dragons' repeat is `ends.second`, not `ends.on: "save"`
+  for (const id of BRASS) assert.equal(JSON.stringify(CONTENT.monsters[id].actions.find((a) => a.id === "sleep-breath")).includes('"second":true'), true, id);
 });
 
 // The nine of the "once" kind: the condition goes on at the SRD's DC, no repeat is ever rolled, the DM is told once what happens.
@@ -83,7 +88,43 @@ for (const [monster, action, save, dc, cond, aim] of SRD.filter(([m]) => ONCE.ha
   });
 }
 
-for (const [monster, action, save, dc, cond, aim] of SRD.filter(([m]) => !ONCE.has(m))) {
+// The four brass dragons (#1615): Incapacitated until the end of the target's next turn, when it repeats the save once, at the SRD's DC; a second failure is Unconscious for 1 or 10 minutes, a success ends it.
+for (const [monster, action, save, dc, cond, aim] of SRD.filter(([m]) => BRASS.has(m))) {
+  test(`${monster}: ${action} puts on ${cond}; the ${save.toUpperCase()} save is repeated once at the end of its next turn against DC ${dc}; a second failure is Unconscious for ${AFTER[monster]}, a success ends it`, () => {
+    const { s, m, w } = field(monster);
+    w.saveBonus = { [save]: -100 };
+    turnOf(s, m.id);
+    const r = ok(apply(s, { type: "act", actor: m.id, action, hex: w.pos }, DM));
+    assert.ok(w.cond[cond], `${cond} is on the wizard`);
+    assert.equal(r.events.find((e) => e.type === "save" && e.id === w.id).dc, dc);
+    assert.ok(!r.events.some((e) => e.type === "manual" && e.actor === m.id && /not repeated every turn|does not roll it/.test(e.text)), "the DM is told nothing to roll: the engine does");
+    const [part, ...more] = (s.effects ?? []).flatMap((fx) => fx.parts).filter((p) => p.target === w.id && p.cond === cond && !p.ended);
+    assert.equal(more.length, 0);
+    assert.deepEqual([part.ends.on, part.ends.second, part.ends.save, part.dc], ["turnEnd", true, save, dc], "the SRD's DC, kept on the part");
+    assert.equal(partsOn(s, w.id).length, 0, "it is not a repeat every turn");
+    turnOf(s, w.id);
+    const out = ok(apply(s, { type: "endTurn", actor: w.id }, DM)).events.filter((x) => x.type === "save" && x.id === w.id && x.against);
+    assert.equal(out.length, 1, "one repeated save");
+    assert.deepEqual([out[0].abil, out[0].dc, out[0].success], [save, dc, false]);
+    assert.ok(w.cond.unconscious && !(s.effects ?? []).some((fx) => fx.parts.some((p) => p.target === w.id && p.cond === cond && !p.ended)), "the second failure: Unconscious, the Incapacitated over");
+    assert.equal((s.effects ?? []).find((fx) => fx.parts.some((p) => p.target === w.id && p.cond === "unconscious" && !p.ended)).lasts, AFTER[monster]);
+    // once, not every turn
+    for (let i = 0; i < 3; i++) { turnOf(s, w.id); assert.equal(ok(apply(s, { type: "endTurn", actor: w.id }, DM)).events.some((x) => x.type === "save" && x.id === w.id), false, "no further save"); }
+    // a success: nothing more
+    const g = field(monster);
+    g.w.saveBonus = { [save]: -100 };
+    turnOf(g.s, g.m.id);
+    ok(apply(g.s, { type: "act", actor: g.m.id, action, hex: g.w.pos }, DM));
+    assert.ok(g.w.cond[cond]);
+    g.w.saveBonus = { [save]: 100 };
+    turnOf(g.s, g.w.id);
+    const pass = ok(apply(g.s, { type: "endTurn", actor: g.w.id }, DM)).events.find((x) => x.type === "save" && x.id === g.w.id && x.against);
+    assert.deepEqual([pass.dc, pass.success], [dc, true]);
+    assert.ok(!g.w.cond[cond] && !g.w.cond.unconscious, "a success ends it and nothing follows");
+  });
+}
+
+for (const [monster, action, save, dc, cond, aim] of SRD.filter(([m]) => !ONCE.has(m) && !BRASS.has(m))) {
   test(`${monster}: ${action} puts on ${cond}; the ${save.toUpperCase()} save at the end of each turn is against DC ${dc}; a failure keeps it, a success ends it`, () => {
     const { s, m, w } = field(monster);
     w.saveBonus = { [save]: -100 };
