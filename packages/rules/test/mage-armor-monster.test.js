@@ -95,6 +95,7 @@ test("a monster that counts Mage Armor, in another form, is judged by the form: 
   const { s, ids: [id] } = table(["mage"]);
   const e = s.entities[id];
   e.form = { block: "wolf" };
+  e.reactions = { counterspell: "never" };   // the Mage's Protective Magic (#1598) would counter the level 1 spell before the note; this test is about the note
   const r = ok(armor(s, "wizard", id));
   assert.match(manuals(r)[0].text, /is in a form/);
 });
