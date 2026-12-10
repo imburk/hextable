@@ -25,13 +25,13 @@ const SLEEP = { condition: "unconscious", whileCond: "poisoned", ends: { on: "da
 const margins = (effects) => lint(effects).filter((m) => /failedBy/.test(m));
 const whiles = (effects) => lint(effects).filter((m) => /whileCond/.test(m));
 
-test("failedBy and failedByLess: directly in a save's onFail, a whole number of 1 to 30, consistent", () => {
+test("failedBy and failedByLess: directly in a save's onFail, a whole number of 1 to 10, consistent", () => {
   assert.deepEqual(lint([{ ...SAVE, onFail: [POISON, SLEEP] }]), []);
   assert.deepEqual(lint([{ ...SAVE, onFail: [{ damage: "1d4", type: "poison", failedByLess: 5 }, { damage: "2d4", type: "poison", failedBy: 5 }] }]), []);
   assert.deepEqual(lint([{ ...SAVE, half: true, onFail: [{ damage: "2d4", type: "poison" }, { condition: "poisoned", failedBy: 5, failedByLess: 9 }] }]), [], "a band; a half-damage save too");
   assert.deepEqual(lint([{ ...SAVE, onFail: [{ manual: "Say it.", failedBy: 5 }] }]), [], "a manual line, said only for that margin");
   assert.ok(margins([{ ...SAVE, onFail: [{ condition: "poisoned", failedBy: 0 }] }]).length, "0");
-  assert.ok(margins([{ ...SAVE, onFail: [{ condition: "poisoned", failedBy: 31 }] }]).length, "31");
+  assert.ok(margins([{ ...SAVE, onFail: [{ condition: "poisoned", failedBy: 11 }] }]).length, "11");
   assert.ok(margins([{ ...SAVE, onFail: [{ condition: "poisoned", failedBy: 2.5 }] }]).length, "a fraction");
   assert.ok(margins([{ ...SAVE, onFail: [{ condition: "poisoned", failedBy: "5" }] }]).length, "a string");
   assert.ok(margins([{ ...SAVE, onFail: [{ condition: "poisoned", failedByLess: 0 }] }]).length, "less than 0");

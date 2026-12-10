@@ -1151,9 +1151,9 @@ class Reading {
   // A step's `failedBy` and `failedByLess` (effects.js `exec`, #1605): under a save's failure, the step runs by how far the save missed its DC (the DC less the save's total, once any reroll, rescue die or Legendary Resistance has had its word).
   marginOf(st, at, o) {
     if (st.failedBy === undefined && st.failedByLess === undefined) return '';
-    const ok = (v) => isInt(v) && v >= 1 && v <= 30;
+    const ok = (v) => isInt(v) && v >= 1 && v <= 10;
     if ((st.failedBy !== undefined && !ok(st.failedBy)) || (st.failedByLess !== undefined && !ok(st.failedByLess)) || o?.inFail !== true || (st.failedBy !== undefined && st.failedByLess !== undefined && st.failedBy >= st.failedByLess)) {
-      this.bad(`Step ${at}: \`failedBy\` and \`failedByLess\` are whole numbers of 1 to 30, on a step directly in a save's failure steps.`);
+      this.bad(`Step ${at}: \`failedBy\` and \`failedByLess\` are whole numbers of 1 to 10, on a step directly in a save's failure steps.`);
       return ' (with an unreadable margin)';
     }
     if (st.failedBy !== undefined) this.num(`${at}.failedBy`, st.failedBy, 'points');
