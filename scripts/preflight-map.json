@@ -13,7 +13,7 @@
       "packages/rules/test/shake-awake.test.js"
     ],
     "smoke": [],
-    "why": "#1612: the entries that end on a shake (`ends.shake`) and the `use` action with `shake` are played together there; eyebite.test.js still says the shake is the DM's"
+    "why": "#1612: the entries that end on a shake (`ends.shake`) and the `use` action with `shake` are played together there; eyebite.test.js asserts the Asleep ends on a shake"
   },
   {
     "when": [

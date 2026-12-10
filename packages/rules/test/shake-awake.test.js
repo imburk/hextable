@@ -109,6 +109,23 @@ test("refused from 10 feet, by the sleeper itself, by an Incapacitated or Uncons
   assert.ok(!w.cond.unconscious);
 });
 
+test("a player is refused a creature the party does not know of, in the words for one that does not exist; nothing changes", () => {
+  const { s, m, w, f } = field("pseudodragon");
+  f.owner = "pat";
+  ok(apply(s, { type: "endEncounter" }, DM));      // the DM can hide a creature only outside a fight
+  // A monster the DM hid, asleep by the DM's hand, and the Pseudodragon after the DM hid it: both beside the fighter.
+  const ogre = ok(apply(s, { type: "spawn", monster: "ogre", at: { q: -2, r: 1 }, hidden: true }, DM)).events[0].id;
+  ok(apply(s, { type: "condition", actor: ogre, condition: "unconscious", on: true }, DM));
+  const gone = apply(structuredClone(s), shake(f.id, "nobody"), PAT);
+  assert.equal(gone.ok, false);
+  bad(s, shake(f.id, ogre), new RegExp(`^${gone.error}$`), PAT);
+  ok(apply(s, { type: "reveal", actor: m.id, hidden: true }, DM));
+  assert.ok(s.entities[m.id].hidden, "the Pseudodragon is hidden now");
+  bad(s, shake(f.id, m.id), new RegExp(`^${gone.error}$`), PAT);
+  // The DM, who knows of it, is told the truth (nothing the engine holds on the ogre).
+  bad(s, shake(f.id, ogre), /Nothing on/, DM);
+});
+
 test("a sleep the DM laid by hand has nothing the engine can end: the shake is refused and says the DM wakes it", () => {
   const { s, w, f } = field("pseudodragon");
   ok(apply(s, { type: "condition", actor: w.id, condition: "unconscious", on: true }, DM));

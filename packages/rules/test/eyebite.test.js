@@ -1,5 +1,5 @@
 // Eyebite (SRD 5.2.1, level 6): a choice of effect for each target, a later action at another creature that never goes back to one that saved against this casting,
-// and Asleep's ending on damage (#1050; docs/specs/rules-expansion.md, "Build notes: Eyebite"). What stays with the DM: the shake that wakes, the Panicked creature's Dash.
+// and Asleep's ending on damage (#1050; docs/specs/rules-expansion.md, "Build notes: Eyebite"). Asleep also ends when another creature within 5 feet takes an action to shake it awake (#1612). What stays with the DM: the Panicked creature's Dash.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lintEntry } from "../src/content/schema.js";
@@ -60,6 +60,19 @@ test("lint: `again.unsaved` is true, for a later action at a new aim of a spell 
   assert.match(probs(one({ effects: [{ save: "wis", onFail: [{ condition: "unconscious", ifChoice: ["prone"] }] }] })), /ifChoice/);
 });
 
+test("Asleep: a creature within 5 feet that takes an action to shake it awake wakes it, and the spell goes on (#1612)", () => {
+  const s = field(), g = weak(s, 3, 0);
+  fight(s); turnOf(s, "wizard");
+  ok(cast(s, g.id, "unconscious"));
+  assert.ok(g.cond.unconscious, "asleep");
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: 2, r: 0 } }, DM));
+  later(s, "fighter");
+  const r = ok(apply(s, { type: "use", actor: "fighter", shake: g.id }, DM));
+  assert.ok(!g.cond.unconscious, "a shake wakes it");
+  assert.ok(r.events.some((e) => e.type === "condEnd" && e.id === g.id && e.cond === "unconscious"));
+  assert.ok(fxOf(s), "the spell goes on after a shake as after damage: `ends.keeps`");
+});
+
 test("Asleep: Unconscious until it takes damage, and the spell and its later action go on after it wakes", () => {
   const s = field(), g = weak(s, 3, 0), h = weak(s, 4, 1);
   fight(s); turnOf(s, "wizard");
@@ -69,7 +82,7 @@ test("Asleep: Unconscious until it takes damage, and the spell and its later act
   assert.ok(g.cond.unconscious, "asleep");
   assert.equal(r.events.find((e) => e.type === "cast").choice, "unconscious");
   assert.ok(!g.cond.frightened && !g.cond.poisoned, "only the chosen effect");
-  assert.ok(r.events.some((e) => e.type === "manual"), "the shake awake is the DM's");
+  assert.ok(!r.events.some((e) => e.type === "manual" && /shake it awake|DM (judges|wakes)/.test(e.text)), "the shake awake is the engine's (#1612): no line tells the DM to wake it");
   // Damage wakes it, and the effect outlasts the part.
   ok(apply(s, { type: "harm", actor: g.id, amount: 1, dtype: "bludgeoning" }, DM));
   assert.ok(!g.cond.unconscious, "any damage wakes it");

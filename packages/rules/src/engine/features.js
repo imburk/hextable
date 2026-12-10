@@ -205,7 +205,7 @@ function shakeAwake(s, a, ctx, ev) {
   const e = ent(s, a.actor); control(s, e, ctx);
   (a.object === undefined && a.item === undefined && a.verb === undefined) || fail('Shaking a creature awake takes no object, item or verb.');
   const t = typeof a.shake === 'string' && Object.hasOwn(s.entities, a.shake) ? s.entities[a.shake] : fail('No such creature.');
-  ctx.role === 'dm' || (!unknown(s, t) && canSee(s, e, t) !== 'no') || fail('No such creature.');
+  ctx.role === 'dm' || (!unknown(s, t) && canSee(s, e, t) !== 'no' && !hiddenFrom(t, e) && !(e.side === 'party' && t.hidden)) || fail('No such creature.');      // as `helpEscape`: a creature the party does not know of, or one hidden from the shaker, is not there
   t.id !== e.id || fail(`${e.name} can't shake itself awake: another creature does.`);
   up(e) || fail(`${e.name} is down.`);
   able(e);
