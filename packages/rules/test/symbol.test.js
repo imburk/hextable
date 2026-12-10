@@ -385,3 +385,63 @@ test("Symbol of Sleep: left alone the sleeper wakes after the 10 minutes, and no
   minutes(s, 1);
   for (const id of ["fighter", "rogue", "wizard"]) assert.ok(!s.entities[id].cond.unconscious, `${id} wakes`);
 });
+
+// ---------- an elf and a human in a real Sleep Sphere (#1620, review of #1617) ----------
+// "Magic can't put you to sleep" (the Elf's Trance): the Symbol's save says `sleep: "magic"`, so the elf succeeds on it without a roll, and the human beside it rolls (and, with the DC raised, fails).
+const sheet = (name, species) => ({ name, class: "fighter", level: 1, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 1, cha: 8 }, skills: species.id === "human" ? ["athletics", "perception", "insight"] : ["athletics", "perception"], choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword"], species });
+const sheeted = (s, name, species, at) => s.entities[ok(apply(s, { type: "setSheet", sheet: sheet(name, species), at: { ...at, z: 0 } }, DM)).events.find((e) => e.type === "spawned").id];
+
+test("Symbol of Sleep: an elf in the Sphere succeeds on the save without a roll and is not Unconscious; a human beside it rolls, fails and sleeps", () => {
+  const s = field();
+  const elf = sheeted(s, "Elara", { id: "elf", lineage: "high-elf", ability: "int", choices: { "keen-senses": "insight" } }, { q: -3, r: 2 });
+  const man = sheeted(s, "Hob", { id: "human" }, { q: -2, r: 2 });
+  ok(cast(s, "sleep"));
+  fxOf(s).glyph.src.dc = 99;
+  const go = ok(walk(s, "fighter", -6));
+  const [esv] = saves(go.events, elf.id), [msv] = saves(go.events, man.id);
+  assert.ok(esv && msv, "both made the save");
+  assert.deepEqual([esv.success, esv.roll], [true, 0], "the elf: an automatic success, no d20");
+  assert.equal(msv.success, false, "the human failed");
+  assert.ok(msv.roll >= 1 && msv.roll <= 20, "and rolled the d20");
+  assert.ok(!elf.cond.unconscious, "the elf is awake");
+  assert.equal(kids(s, elf.id).length, 0, "and has no child effect");
+  assert.ok(man.cond.unconscious, "the human sleeps");
+  assert.ok(s.entities.fighter.cond.unconscious, "so does the fighter");
+});
+
+// ---------- a Symbol inscribed before #1617 (#1620, DEBT T361) ----------
+// `inscribe` copies the SYMBOL table's steps into `fx.glyph.steps`; a glyph saved before #1617 holds the old Sleep steps (an Unconscious with no ending and the DM's line). It goes off by the table's steps, as one inscribed now does.
+const OLD_SLEEP = [{ save: "wis", onFail: [{ condition: "unconscious" },
+  { manual: "Symbol (Sleep): the creature is Unconscious for 10 minutes. It wakes if it takes damage or if another creature takes an action to shake it awake: the engine does not wake it, the DM does." }] }];
+
+test("a Symbol of Sleep inscribed with the old steps goes off by the table's: the sleeper wakes on damage, and the DM is not told to wake it", () => {
+  const s = field();
+  ok(cast(s, "sleep"));
+  assert.deepEqual(fxOf(s).glyph.steps[0].onFail[0].ends, { on: "damaged", shake: true }, "inscribed now: the new steps");
+  fxOf(s).glyph.steps = structuredClone(OLD_SLEEP);              // the saved game of before
+  const go = ok(walk(s, "fighter", -6));
+  assert.ok(s.entities.fighter.cond.unconscious, "it sleeps");
+  const p = sleeper(s, "fighter").parts.find((x) => x.cond === "unconscious");
+  assert.deepEqual(p.ends, { on: "damaged", shake: true }, "with the ending of the table's steps");
+  assert.ok(!go.events.some((e) => e.type === "manual" && /wakes if it takes damage|shake/.test(e.text)), "no line for the DM to wake it");
+  ok(apply(s, { type: "harm", actor: "fighter", amount: 3, dtype: "slashing" }, DM));
+  assert.ok(!s.entities.fighter.cond.unconscious, "damage wakes it");
+});
+
+test("a Symbol's steps are the table's for every kind, and a Glyph of Warding that stores a spell keeps its own copy", () => {
+  const s = field();
+  ok(cast(s, "pain"));
+  fxOf(s).glyph.steps = [{ save: "wis", onFail: [{ condition: "stunned" }] }];      // a copy that says something else
+  ok(walk(s, "fighter", -6));
+  assert.ok(s.entities.fighter.cond.incapacitated && !s.entities.fighter.cond.stunned, "Pain: the table says Incapacitated, whatever the copy says");
+  const r = field();
+  r.entities.wizard.spells.push("glyph-of-warding");
+  ok(apply(r, { type: "cast", actor: "wizard", spell: "glyph-of-warding", slot: 7, choice: "fire", at: AT }, DM));
+  const fx = r.effects.find((x) => x.spell === "glyph-of-warding" && x.glyph);
+  assert.equal(fx.glyph.kind, "rune");
+  assert.deepEqual(fx.glyph.steps, [{ save: "dex", half: true, onFail: [{ damage: "9d8", type: "fire" }] }], "a rune's steps are its own, worked out at its slot");
+  fx.glyph.steps[0].onFail[0].damage = "1d1";
+  fx.glyph.src.dc = 99;
+  ok(walk(r, "fighter", -6));
+  assert.equal(r.entities.fighter.hp, 299, "it goes off by its own copy: 1d1 of fire, not the 9d8 of the slot (the save is failed: the DC is raised)");
+});

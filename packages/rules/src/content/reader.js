@@ -2216,7 +2216,7 @@ export const MONSTER_FIELDS = {
 };
 export const TRAIT_FIELDS = { id: 'skip', name: 'skip', text: 'skip', modifiers: 'modifiers', reaction: 'reaction', dragFree: 'dragFree', flyby: 'flyby', cast: 'cast' };
 export const ACTION_FIELDS = { id: 'skip', name: 'skip', text: 'skip', time: 'head', target: 'aim', effects: 'steps', uses: 'limits', recharge: 'limits', multiattack: 'multi' };
-export const CREATURE_FIELDS = ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'];
+export const CREATURE_FIELDS = ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held'];
 export const AREA_FIELDS = ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'];
 export const MONSTER_TIER_WORDS = {
   auto: 'Tier: auto. The engine runs every trait and action of this creature as listed above.',
@@ -2714,6 +2714,7 @@ class MonsterReading extends Reading {
     if (c.types !== undefined) this.bad(`${at}: \`types\` on a creature target is for a spell; the engine does not apply it to a creature's action, which works on a creature of any type.`);
     // Aimed at the dead is a spell's too (`target.creature.dead`, Revivify): a creature's action is never aimed at a dead creature.
     if (c.dead !== undefined) this.bad(`${at}: \`dead\` on a creature target is for a spell; the engine does not aim a creature's action at a dead creature.`);
+    if (c.held !== undefined && c.held !== true) this.bad(`${at}: \`held\` is true or left out.`);
     const first = Array.isArray(steps) && isObj(steps[0]) ? steps[0] : null;
     const bits = [`It is aimed at ${n > 1 ? `up to ${n} creatures` : 'one creature'}`];
     if (reach) bits.push(`within ${reach} feet`);
@@ -2723,6 +2724,7 @@ class MonsterReading extends Reading {
       this.bad(`${at}: a creature target has neither \`reach\` nor \`range\`, which the engine needs to aim it.`);
     }
     this.line(`${bits.join(' ')}. The target cannot be the creature itself, and a wall between them keeps it from being picked${c.repeat === true ? '; the same creature may be picked more than once' : ''}${isInt(c.within) ? `; every target after the first must be within ${c.within} feet of the first` : ''}.`);
+    if (c.held === true) this.line('It can be aimed only at a creature the user holds Grappled (the Grappled condition lists the user among its holders): aimed at another, it is refused and nothing is spent, and the monster AI does not choose it.');
     if (!reach && !band) {
       this.line('The engine cannot aim this action: using it is refused with a sentence, and the monster AI skips it. This entry should not be approved.');
       this.dm(`The action at ${at}: it has neither a reach nor a range.`);

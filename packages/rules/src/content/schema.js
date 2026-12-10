@@ -1488,6 +1488,8 @@ function lintTarget(target, say, nearOk = false, typesOk = false, dispelOk = fal
     // (SRD "Invalid Targets"): the cast is spent and nothing happens to it (engine/casting.js).
     // `dead: true`: the spell is aimed at a creature that is dead, and at no other (Revivify). Every other spell refuses a dead target. It needs a `revive` step (checked with the spell).
     if (c.dead !== undefined && !(c.dead === true && typesOk)) say('`dead` on a creature target is `true`, and for a spell only');
+    // `held: true` (#1620, DEBT T359: the Chuul's Paralyzing Tentacles, "one creature Grappled by the chuul"): the action may be aimed only at a creature the actor holds Grappled. A creature's action only, never a spell's; docs/specs/rules-expansion.md, "Build notes: a target the actor holds".
+    if (c.held !== undefined && !(c.held === true && !typesOk)) say('`held` on a creature target is `true`, and for a creature\'s action only: it may be aimed only at a creature the actor holds Grappled');
     if (c.types !== undefined && !typesOk) say('`types` on a creature target is for a spell (an area\'s `types` is for any action)');
     else if (c.types !== undefined && !(Array.isArray(c.types) && c.types.length && allOf(CREATURE_TYPES)(c.types) && new Set(c.types).size === c.types.length)) say('`types` lists creature types');
   }
@@ -4369,7 +4371,7 @@ const SHAPES = {
   target: { what: 'a target', keys: ['self', 'creature', 'area', 'near', 'object', 'wall'] },
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
   ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
-  creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
+  creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held'] },
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find', 'sleep'] },
@@ -4945,7 +4947,7 @@ const HOMEBREW_TYPES_BASE = ({
   target: { self: 'b', creature: 'o', area: 'o', near: 'i', object: 'o', wall: 'o' },
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
   ring: { size: 'i', height: 'i' },
-  creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
+  creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b', held: 'b' },
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b', sleep: 'b' },

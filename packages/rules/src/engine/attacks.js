@@ -7,7 +7,7 @@ import { checkHitChoices } from '../hitchoices.js';
 import { canReact, checkInstructions, instruction, reactionsOf, underEffect } from '../reactions.js';
 import { able, ask, control, current, ent, fail, featOf, ft, hostile, inFight, need, payAction, RuleError, steering, tellDM, unblocked, up, walled } from './shared.js';
 import { grantOf, rollMode, withGrant } from './rolls.js';
-import { targetable, aimAction, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
+import { targetable, aimAction, heldRefusal, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { attackRefusal, freshAction, handsFull, isLoading, isUnarmed, steadiest } from '../weapons.js';
@@ -74,6 +74,8 @@ export function actionSpent(e, def) {
 // creatures at most (1 if left out). While it holds that many, it can't be used on another creature until one is let go or escapes.
 // Why `def` can't be used on `targets` ('' if it can); the monster AI asks this too, so it never picks an action the engine would refuse.
 export function partRefusal(s, e, def, targets) {
+  const held = heldRefusal(s, e, def, targets);
+  if (held) return held;
   let n = 0;
   walk(def.effects, (st) => { if (st?.condition === 'grappled' && st.escape !== undefined) n = Math.max(n, st.holds ?? 1); });
   if (!n || !targets) return '';

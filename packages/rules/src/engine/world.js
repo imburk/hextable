@@ -16,7 +16,7 @@ import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, obj
 import { itemName } from '../derive.js';
 import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
-import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
+import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded, judge } from '../modifiers.js';
 import { castAbilOf, clear, controllerOf, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
 
 // ---------- grapples ----------
@@ -2470,6 +2470,15 @@ export function targetsFor(s, e, { attack, spell, action }) {
 
 // Who or what an action is aimed at: { targets, hexes, origin }. `targets` is null for an area
 // the engine cannot lay out (a line, a cube), which the DM then applies.
+// An action that may be aimed only at a creature the actor holds (`target.creature.held`, #1620, DEBT T359: the Chuul's Paralyzing Tentacles, "one creature Grappled by the chuul"):
+// why it can't be aimed at `targets` ('' if it can). It reads the same judgement a modifier does (`target.grappledBySelf`, modifiers.js): who holds whom is on the held creature's Grappled condition.
+// A Grappled condition with no holds listed (one the DM put on) cannot be judged, so the action is not run on it: the DM applies it by hand. The sentence names only the actor and the target,
+// both creatures the sender has already named, never who else holds the target, so it tells nothing the sender has not been shown. The monster AI asks this too, through `partRefusal`.
+export function heldRefusal(s, e, def, targets) {
+  if (!def.target?.creature?.held || !targets) return '';
+  const t = targets.find((x) => judge('target.grappledBySelf', { attacker: e, target: x }, s) !== true);
+  return t ? `${t.name} is not Grappled by ${e.name}: ${def.name} works only on a creature ${e.name} holds.` : '';
+}
 export function aimAction(s, e, def, a, all = false, ctx = null) {
   const t = def.target;
   if (t.self) return { targets: [e], hexes: null, origin: null };
@@ -2481,6 +2490,7 @@ export function aimAction(s, e, def, a, all = false, ctx = null) {
     for (const id of a.targets ?? [a.target]) { const x = ent(s, id); !x.dead || fail(`${x.name} is already dead.`); }
     const targets = creatures(s, e, def.name, { range: far, harmful: true, repeat: c.repeat, within: c.within, most: c.count ?? 1 }, a);
     if (c.reach !== undefined) for (const x of targets) { const why = shellRefusal(s, e, x, c.reach); if (why) fail(why); }      // Antilife Shell: no 5-foot reaching through it
+    { const why = heldRefusal(s, e, def, targets); if (why) fail(why); }
     return { targets, hexes: null, origin: null };
   }
   if (actionProfile(def).aim !== 'area') return { targets: null, hexes: null, origin: null };

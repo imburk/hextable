@@ -29,7 +29,9 @@ function field(monster, at = { q: 1, r: 0 }) {
 }
 const turnOf = (s, id) => { for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(current(s), id); };
 const held = (s, id, c) => effectsOf(s).flatMap((x) => x.parts).filter((p) => p.target === id && p.whileCond === c && !p.ended);
-const tentacles = (s, m, w) => { turnOf(s, m.id); return ok(apply(s, { type: "act", actor: m.id, action: "paralyzing-tentacles", target: w.id }, DM)); };
+// Paralyzing Tentacles works only on a creature the Chuul holds (#1620, DEBT T359): the Pincer's hold is set on the target as a hit would leave it (the hit itself is chuul-target.test.js's).
+const hold = (m, w) => { w.cond.grappled = { source: m.id, holds: [{ by: m.id, with: "pincer", escape: 14, range: 10 }] }; };
+const tentacles = (s, m, w) => { turnOf(s, m.id); if (!w.cond.grappled) hold(m, w); return ok(apply(s, { type: "act", actor: m.id, action: "paralyzing-tentacles", target: w.id }, DM)); };
 const song = (s, m, w) => { turnOf(s, m.id); return ok(apply(s, { type: "act", actor: m.id, action: "luring-song", hex: w.pos }, DM)); };
 const endOwnTurn = (s, w) => { turnOf(s, w.id); return ok(apply(s, { type: "endTurn", actor: w.id }, DM)).events; };
 
