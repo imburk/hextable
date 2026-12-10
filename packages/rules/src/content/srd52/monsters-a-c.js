@@ -8840,7 +8840,7 @@ export const monsters = [
           dc: 17,
           groups: [{ spells: ["counterspell", "shield"], day: 3 }]
         },
-        text: "Reaction, 3 a day between them: casts Counterspell or Shield when that spell's trigger happens, with its Spellcasting ability. Taken by its standing instruction for each spell, as a hero's Reaction spells are."
+        text: "Reaction, 3 a day between them: casts Counterspell or Shield when that spell's trigger happens, with its Spellcasting ability. Taken by its standing instruction for each spell, as a hero's Reaction spells are. Its Shield starts at \"only if it turns the hit into a miss\" and its Counterspell at \"spells of level 1 or higher\", so a cantrip does not spend one of the three uses; the DM may set either to never, always or ask."
       }
     ],
     actions: [

@@ -51,6 +51,8 @@ export const OPPORTUNITY_GRAPPLE = 'opportunity-attack-grapple';
 // creatures the DM is told and decides by hand.
 export const WHEN = {
   always: 'Always', never: 'Never', miss: 'Only if it turns the hit into a miss', ask: 'Ask',
+  // A reaction spell set off by a cast (Counterspell): taken against a spell of level 1 or higher, never against a cantrip (#1594, DEBT T295 (2)).
+  leveled: 'Spells of level 1 or higher',
   // Legendary Resistance (docs/specs/legendary.md, Decision 6): spent by itself only when failing the save would change something for its creature.
   matters: 'Only if the failure matters',
 };
@@ -154,8 +156,11 @@ export function reactionsOf(e) {
     if (!r) continue;
     const ac = acGain(sp.def);
     // Such a spell that adds to Armor Class (the Archmage's Shield, from Protective Magic) starts at `miss`, as Parry does: a use is spent only on a hit it turns,
-    // so the AI-run monster uses it as a careful DM would and spends nothing on a hit it cannot change. Anything else (its Counterspell) stays `never` until the DM sets it.
-    out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), 'always', 'ask'], dflt: ac && byBlock.has(id) ? 'miss' : 'never', dfltPlayer: 'ask', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}), ...(r.of ? { of: [...r.of] } : {}) });
+    // so the AI-run monster uses it as a careful DM would and spends nothing on a hit it cannot change. A spell set off by a cast (Counterspell) may be set to `leveled`: taken only against a
+    // spell of level 1 or higher, so a cantrip does not spend a use (#1594). A pack monster's own line of it starts there (the Archmage's Protective Magic); the stat block's data cannot say a default, so it is
+    // read here, as `miss` is. A hero's stays `never` for the DM's and `ask` for a player's. Anything else stays `never` until the DM sets it.
+    const cast = r.on === 'cast';
+    out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), ...(cast ? ['leveled'] : []), 'always', 'ask'], dflt: ac && byBlock.has(id) ? 'miss' : cast && byBlock.has(id) ? 'leveled' : 'never', dfltPlayer: 'ask', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}), ...(r.of ? { of: [...r.of] } : {}) });
   }
   for (const t of CONTENT.monsters[e.tpl]?.traits ?? []) {
     const r = t.reaction;

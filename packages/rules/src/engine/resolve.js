@@ -1514,7 +1514,7 @@ function retort(s, e, from, t, atk, ev) {
 export function counterWindow(s, e, sp, ev, comps = sp.def.components ?? []) {
   if (!comps.some((c) => ['v', 's', 'm'].includes(c))) return null;
   for (const o of living(s)) {
-    const src = reactAgainst(s, o, e, 'cast', ev, `${e.name} is casting a spell.`);
+    const src = reactAgainst(s, o, e, 'cast', ev, `${e.name} is casting a spell.`, sp);
     if (src?.countered) return o.id;
   }
   return null;
@@ -1620,14 +1620,16 @@ function reactToHit(s, t, e, atk, roll_, ev) {
 // Rebuke) that `t` would take now against `e`: hostile, within the spell's range, seen, and with a
 // slot to cast it with. Its instruction decides, or its player when it says `ask`. Casts it and
 // returns its source (see castReaction), or returns null.
-export function reactAgainst(s, t, e, on, ev, why) {
+// `cast`: the spell being cast, for a reaction to a cast. An instruction of `leveled` is taken only against one of level 1 or higher (its own level, not the slot it is cast with);
+// with no spell named it is not taken.
+export function reactAgainst(s, t, e, on, ev, why, cast = null) {
   if (!canReact(t) || t.object || !e || e.object || e.id === t.id || !hostile(t, e) || !up(e)) return null;
   for (const r of reactionsOf(t)) {
     if (r.on !== on) continue;
     if (r.kind === 'feature' && r.reaction.attack) { if (strikeBack(s, t, e, r, ev, why)) return {}; continue; }
     if (r.kind !== 'spell' || r.of) continue;                                      // (`of`: set off by the damage itself, absorbAgainst)
     const w = instruction(t, r);
-    if (w === 'never') continue;
+    if (w === 'never' || (w === 'leveled' && !(cast?.level >= 1))) continue;
     const sp = SPELLS[r.id], slots = slotsFor(s, t, sp);
     if (!slots.length || apart(s, t, e) * FT > (typeof sp.range === 'number' ? sp.range : 0) || !sensesFor(s, t, e)) continue;
     let slot = slots[0];
