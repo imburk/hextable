@@ -39,7 +39,7 @@ function fight(s) {
   for (let i = 0; i < 40 && current(s) !== "wizard"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
   assert.equal(current(s), "wizard");
 }
-// Hypnotic Pattern's save is made by a creature that can see the caster (`target.seesSource`, #1566): in these scenes the wolf stands in the open with the wizard in sight.
+// Hypnotic Pattern's save is made by a creature that can see the cube (`target.seesSource`, #1566, #1571): in these scenes the wolf stands in the open.
 const hypnotic = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "hypnotic-pattern", slot: 3, hex: { q: w.pos.q, r: w.pos.r } }, DM));
 const memory = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "modify-memory", slot: 5, targets: [w.id], target: w.id }, DM));
 const dance = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "irresistible-dance", slot: 6, targets: [w.id], target: w.id }, DM));
@@ -90,6 +90,24 @@ test("Hypnotic Pattern: damage ends the Charmed, and the Incapacitated and Speed
   ok(apply(s, { type: "setHp", actor: w.id, hp: w.hp - 1 }, DM));
   assert.ok(!w.cond.charmed);
   assert.ok(!w.cond.incapacitated);
+  assert.equal(held(s, w.id).length, 0);
+  assert.equal(speedOf(s, w), speed);
+});
+
+// #1571: "While Charmed by the spell". A creature already Charmed by another effect is given the spell as a second holder (its Charmed part, which damage ends), so the Incapacitated and Speed 0 are laid; they go when the spell's own Charmed does,
+// though the other holder keeps the creature Charmed.
+test("Hypnotic Pattern on a creature already Charmed by another effect: the spell's Incapacitated and Speed 0 go with the spell's own Charmed, not the other's", () => {
+  const s = field(), w = wolfIn(s), speed = w.speed;
+  w.cond.charmed = { effect: "other" };
+  s.effects.push({ id: "other", spell: "charm-person", name: "Charm Person", source: "rogue", parts: [{ target: w.id, cond: "charmed" }] });
+  fight(s);
+  hypnotic(s, w);
+  assert.ok(w.cond.incapacitated, "the spell's Charmed is its own part, so the rest is laid");
+  assert.equal(held(s, w.id).length, 2);
+  assert.equal(w.cond.charmed.effect, "other", "the first holder stays the one named");
+  ok(apply(s, { type: "setHp", actor: w.id, hp: w.hp - 1 }, DM));
+  assert.ok(w.cond.charmed, "the other effect keeps it Charmed");
+  assert.ok(!w.cond.incapacitated, "Incapacitated was only while Charmed by the spell");
   assert.equal(held(s, w.id).length, 0);
   assert.equal(speedOf(s, w), speed);
 });
