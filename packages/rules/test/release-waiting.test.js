@@ -257,7 +257,7 @@ test("the DM's claim of an owned hero for another player, or for nobody, is a re
 });
 
 // DEBT T330 (#1600). A release is never undone (history.js), so an undo of the answer can bring a question back whose sender no longer has the hero. The DM stands in then.
-test("the sender's hero is nobody's when the question comes back: the DM's answer runs the action as the DM; a player's does not", () => {
+test("the sender's hero is nobody's when the question comes back: the DM's answer is taken and the action finishes; a player's is refused", () => {
   const s = smiteField();
   ok(strike(s, PAT));
   s.entities.hero.owner = null; s.entities.hero.ownerName = null;       // what the server's release left, and an undo of the answer does not take back
@@ -270,6 +270,28 @@ test("the sender's hero is nobody's when the question comes back: the DM's answe
   assert.equal(a.events.find((e) => e.type === "reactionAnswered").by, "dm");
   assert.equal(smites(a.events), 1, "the action finished with the answer");
   assert.equal(s.entities.hero.owner, null);
+});
+
+test("the stood-in re-run is the sender's own, not the DM's: the branches that tell a player from the DM go the player's way", () => {
+  // Pat's strike at the goblin asks about Divine Smite. The goblin is then out of the party's knowledge (merged with stone): a player's strike at it is "No such creature",
+  // the DM's is not. A re-run as the DM would finish Pat's strike; the stood-in one is Pat's, so it is refused the way Pat's would be, and nothing changes.
+  const s = smiteField();
+  ok(strike(s, PAT));
+  s.entities.hero.owner = null; s.entities.hero.ownerName = null;
+  s.entities.m1.melded = { in: "stone" };
+  const kept = JSON.stringify(s);
+  no(answer(s, "divine-smite", DM, 1), /No such creature/);
+  assert.equal(JSON.stringify(s), kept, "the refusal changes nothing; the question still waits");
+  // The same question, with the goblin known: the DM's answer is taken, and the question stays the sender's until it is answered.
+  delete s.entities.m1.melded;
+  ok(answer(s, "divine-smite", DM, 1));
+  assert.equal(s.pending, undefined);
+  // The run keeps the sender's ctx on the question if it asks again, and the standing-in is never sent in: a ctx with `standIn` from outside is as without it.
+  const t = smiteField();
+  ok(strike(t, PAT));
+  t.entities.hero.owner = null;
+  no(apply(t, { type: "react", prompt: t.pending.n, take: null }, { role: "player", userId: "pat", standIn: "hero" }), /isn't yours to control/);
+  assert.deepEqual(t.pending.ctx, { role: "player", userId: "pat" });
 });
 
 test("the DM's answer stands in for a sender who lost the hero to another player, and a sender who still has it is run as before", () => {

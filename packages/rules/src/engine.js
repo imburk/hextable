@@ -75,21 +75,18 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
       if (a.slot !== undefined) (o.slots?.includes(a.slot)) || fail(o.slots ? `${o.name} can be cast ${o.slots.includes(0) ? 'with its free use (slot 0)' + (o.slots.some((l) => l > 0) ? ' or ' : '') : ''}${o.slots.some((l) => l > 0) ? `with a level ${o.slots.filter((l) => l > 0).join(', ')} slot` : ''}.` : `${o.name} uses no spell slot.`);
       answer = { reactor: t.id, take: o.reaction, ...(a.slot !== undefined ? { slot: a.slot } : {}) };
     } else if (a.slot !== undefined) fail('A slot is chosen only with a reaction to take.');
-    let { action, ctx: was } = p;
-    const { answers } = p;
+    const { action, ctx: was, answers } = p;
     delete s.pending;
     ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: ctx.role === 'dm' ? 'dm' : 'player' });
-    // The action is run again as the person who sent it, unless that person no longer controls its creature (DEBT T330, #1600: a hero the server released after the
-    // answer is not given back by an undo of it) and the DM is the one answering: then the DM stands in, so a question never waits on a hero nobody may answer for.
-    // The action's ids are put into the world's own first, as a player's are (dispatch), since a DM's are not translated. Only the DM's answer does it: a player's
-    // answer, and an action the DM sent, run as they always did, and so does the action of a sender who still controls the creature.
-    const hero = ctx.role === 'dm' && was?.role !== 'dm' && typeof action?.actor === 'string' && Object.hasOwn(s.entities, action.actor) ? s.entities[action.actor] : null;
-    if (hero && ownerOf(s, hero) !== was.userId && !(steering(s, hero) && ownerOf(s, steering(s, hero)) === was.userId)) {
-      action = translateShops(s, translate(s, action, fail), fail, was);
-      was = { role: 'dm', ...(typeof ctx.userId === 'string' ? { userId: ctx.userId } : {}) };
-    }
+    // The action is run again as the person who sent it, and stays theirs (`pending.ctx`). When the DM answers and that person no longer controls the creature the action
+    // is for (DEBT T330, #1600: a hero the server released after the answer is not given back by an undo of it, so nobody does, or another player now does), the re-run
+    // is still the player's, in role, user and translation of ids, so every branch that tells a player from the DM goes as it did; only `control` is told to let that one
+    // creature by (`standIn`, shared.js). Set here and nowhere else. A player's answer, an action the DM sent, and a sender who still has the creature run as before.
+    const key = typeof action?.actor === 'string' ? action.actor : action?.id;
+    const hero = ctx.role === 'dm' && was?.role !== 'dm' && typeof key === 'string' && Object.hasOwn(s.entities, key) ? s.entities[key] : null;
+    const lost = hero && ownerOf(s, hero) !== was.userId && !(steering(s, hero) && ownerOf(s, steering(s, hero)) === was.userId);
     Object.assign(RUN, { action, ctx: was, answers: [...answers, answer], i: 0 });
-    dispatch(s, action, was, ev);
+    dispatch(s, action, lost ? { ...was, standIn: key } : was, ev);
   },
 }], ['movement', 'attacks', 'casting', 'features', 'characters', 'rests', 'dm', 'companions', 'travel', 'trade', 'engine']);
 
@@ -296,6 +293,7 @@ export function mend(s, snap) {      // exported for refusal-mend.test.js only
 // goes down, a form that ends) is named by events of the same action, and is no longer there to be asked afterwards.
 let BEFORE = null, BEFORE_SRC = null;
 export function apply(s, action, ctx = { role: 'dm' }) {
+  if (ctx && Object.hasOwn(ctx, 'standIn')) { const { standIn, ...rest } = ctx; ctx = rest; }      // only `react` sets it (shared.js, control)
   const outer = BEFORE, outerSrc = BEFORE_SRC, outerFound = FOUND;
   BEFORE = homebrewCreatures(s); BEFORE_SRC = homebrewSources(s);
   try { return applyInner(s, action, ctx); } finally { BEFORE = outer; BEFORE_SRC = outerSrc; setFound(outerFound); stopWork(); }      // the copy of the game as the action found it is cleared however the action ends (#1455)

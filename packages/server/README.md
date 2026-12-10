@@ -504,7 +504,7 @@ the handout actions is refused with "The table is waiting for a reaction to be a
 answer re-runs the waiting action, which may ask again (a new `n`). There is no time limit in the
 engine or the server; the DM answers for a player who does not. A spell lost to Counterspell
 sends `countered {id,by?}` to players, with `spell` and `name` only if it was theirs. The DM's
-undo of an answer puts the question back; if the hero it waits on has been released since (a seat that left: a release is never undone), the DM's answer runs the action as the DM (a player's answer is refused, as it was; #1600).
+undo of an answer puts the question back; if the hero it waits on has been released since (a seat that left: a release is never undone), the DM's answer runs the action again as the player who sent it, with the ownership check let by for that hero (a player's answer is refused, as it was; #1600).
 
 ### Legendary actions
 
