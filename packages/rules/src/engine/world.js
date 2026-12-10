@@ -1935,11 +1935,13 @@ function magicNear(s, e, within) {
     const seen = c.id === e.id || canSee(s, e, c) !== 'no';
     add(far(c.pos), `${c.name}${c.id === e.id ? ' (the caster)' : ''}`, c.id === e.id ? `${seenName(c)} (the caster)` : seenName(c), known, seen, bits);
   }
-  const told = (o) => (sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o));
+  // A pile marked `by` (dropped unseen by a creature the party does not know of) is not sent (view-map.js), so it is not known whatever its cell shows; and a pile's contents are sent only while it is in view (rooms: always), not as remembered (#1576).
+  const told = (o) => pileOpen(o) && (sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o));
+  const contentsSent = (o) => pileOpen(o) && (sightRule(s) === 'rooms' || partyView(s).objects.has(o.id));
   const inView = (o) => !objectDef(o)?.states[o.state]?.hidden && (!party || (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id)));
   for (const o of s.map.objects) {
     const bits = [];
-    if (isPile(o)) for (const x of o.contents ?? []) if (wellFormed(x) && x.item && CONTENT.items[x.item]) bits.push({ text: itemName(CONTENT.items[x.item], x), ok: true });
+    if (isPile(o)) for (const x of pileContents(o)) if (x.item && CONTENT.items[x.item]) bits.push({ text: itemName(CONTENT.items[x.item], x), ok: contentsSent(o) });
     const glyph = o.glyph && o.state !== 'spent' ? effectsOf(s).find((fx) => fx.id === o.glyph.fx) : null;
     if (glyph) bits.push({ text: spellName(glyph), school: school(glyph), ok: true });      // a glyph the players are sent is known as a glyph, whoever wrote it
     for (const fx of effectsOf(s)) if (fx.terrain?.object === o.id && !mine(fx)) bits.push({ text: spellName(fx), school: school(fx), ok: fxKnown(fx) });
