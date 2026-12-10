@@ -367,15 +367,18 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // The release goes through apply() like any change, is journalled when the table is running, and is not an undo step (a release is
   // never undone: history.js, LOBBY).
   const watching = new WeakSet();
-  function releaseSeatless(t, { journaled = true } = {}) {
+  function releaseSeatless(t, { journaled = true, note = false } = {}) {
     const out = { events: [], held: [] };
     if (!Array.isArray(t.members) || !t.state?.entities) return out;
     const seats = new Set(t.members.map((m) => m?.id));
     const orphans = Object.values(t.state.entities).filter((e) => typeof e?.owner === "string" && !seats.has(e.owner)).map((e) => ({ id: e.id, owner: e.owner, ownerName: e.ownerName, name: e.name }));
     for (const h of orphans) {
-      const ticket = journaled ? journal.before(t) : null, action = { type: "release", entity: h.id }, ctx = { role: "dm", userId: h.owner };
+      // `note`: at the leave only. Where the release is refused because the hero's own action waits, the engine hands the DM a note instead (a `manual` event
+      // that is a to-do card and in the timeline, DEBT T330) and the hero stays; the later releases (after an answer, an undo) ask for none, so it is told once.
+      const ticket = journaled ? journal.before(t) : null, action = { type: "release", entity: h.id, ...(note ? { gone: true } : {}) }, ctx = { role: "dm", userId: h.owner };
       const r = engine.apply(t, t.state, action, ctx);
-      if (r.ok) { if (ticket) journal.accepted(ticket, { role: "dm", uid: h.owner, action }); out.events.push(...r.events); } else out.held.push(h);
+      if (r.ok) { if (ticket) journal.accepted(ticket, { role: "dm", uid: h.owner, action }); out.events.push(...r.events); }
+      if (!r.ok || !r.events.some((e) => e.type === "released")) out.held.push(h);
     }
     if (out.held.length) watching.add(t); else watching.delete(t);
     return out;
@@ -1266,11 +1269,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       const t = table, gone = me;
       t.members = t.members.filter((m) => m !== gone);
       // Their heroes are released as the DM. One whose own action waits for an answer is refused (the answer runs the action again as the seat
-      // that sent it): it stays, and is released by `settle` when the question is answered or undone. The DM alone is told, in the log, as a
-      // note that players are never sent (a `manual` event with `partial`); it is not a card, which only apply() can make (#1592, DEBT T329).
-      const freed = releaseSeatless(t);
-      const events = freed.events.concat(freed.held.map((h) => ({ type: "manual", actor: h.id, name: "A seat that left", partial: true,
-        text: `${h.ownerName ?? "A player"} left the table, but ${h.name} is still theirs: ${h.name}'s own action waits for an answer. ${h.name} is released when it is answered or undone.` })));
+      // that sent it): it stays, and is released by `settle` when the question is answered or undone. The DM alone is told, by a note from the engine
+      // (`release` with `gone`: a `manual` event with `partial`, which players are never sent), so it is a card in the to-do tray and in the timeline (#1592, DEBT T329, T330).
+      const events = releaseSeatless(t, { note: true }).events;
       // The member's other connections (another tab) are closed and ended, so none of them reads or acts as a seat that is gone (#1379).
       dropConns(gone, [...conns(gone)].filter((c) => c !== conn), "You left the table.");
       online.delete(gone.id);

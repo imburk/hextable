@@ -12,7 +12,7 @@ import { fightEndsScene } from './scenes.js';
 import { remember, sightRule, unknown } from './vision.js';
 import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
 import { DiceError } from './rng.js';
-import { control, controllerOf, current, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun } from './engine/shared.js';
+import { control, controllerOf, current, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun, steering } from './engine/shared.js';
 import { lookAround, mayBeHeavy } from './engine/world.js';
 import { checkEvents, startWork, stopWork, WorkLimit } from './effects.js';
 import { checkEnd, comeDown, fall, NotBattleMap, settleBonds, settleHolds } from './engine/resolve.js';
@@ -75,9 +75,19 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
       if (a.slot !== undefined) (o.slots?.includes(a.slot)) || fail(o.slots ? `${o.name} can be cast ${o.slots.includes(0) ? 'with its free use (slot 0)' + (o.slots.some((l) => l > 0) ? ' or ' : '') : ''}${o.slots.some((l) => l > 0) ? `with a level ${o.slots.filter((l) => l > 0).join(', ')} slot` : ''}.` : `${o.name} uses no spell slot.`);
       answer = { reactor: t.id, take: o.reaction, ...(a.slot !== undefined ? { slot: a.slot } : {}) };
     } else if (a.slot !== undefined) fail('A slot is chosen only with a reaction to take.');
-    const { action, ctx: was, answers } = p;
+    let { action, ctx: was } = p;
+    const { answers } = p;
     delete s.pending;
     ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: ctx.role === 'dm' ? 'dm' : 'player' });
+    // The action is run again as the person who sent it, unless that person no longer controls its creature (DEBT T330, #1600: a hero the server released after the
+    // answer is not given back by an undo of it) and the DM is the one answering: then the DM stands in, so a question never waits on a hero nobody may answer for.
+    // The action's ids are put into the world's own first, as a player's are (dispatch), since a DM's are not translated. Only the DM's answer does it: a player's
+    // answer, and an action the DM sent, run as they always did, and so does the action of a sender who still controls the creature.
+    const hero = ctx.role === 'dm' && was?.role !== 'dm' && typeof action?.actor === 'string' && Object.hasOwn(s.entities, action.actor) ? s.entities[action.actor] : null;
+    if (hero && ownerOf(s, hero) !== was.userId && !(steering(s, hero) && ownerOf(s, steering(s, hero)) === was.userId)) {
+      action = translateShops(s, translate(s, action, fail), fail, was);
+      was = { role: 'dm', ...(typeof ctx.userId === 'string' ? { userId: ctx.userId } : {}) };
+    }
     Object.assign(RUN, { action, ctx: was, answers: [...answers, answer], i: 0 });
     dispatch(s, action, was, ev);
   },

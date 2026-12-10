@@ -255,3 +255,75 @@ test("the DM's claim of an owned hero for another player, or for nobody, is a re
   assert.doesNotMatch(release(u, "fighter", DM).error, /Fighter|Wizard/i);
   assert.doesNotMatch(release(u, "wizard", PAT).error, /Fighter|Wizard/i);
 });
+
+// DEBT T330 (#1600). A release is never undone (history.js), so an undo of the answer can bring a question back whose sender no longer has the hero. The DM stands in then.
+test("the sender's hero is nobody's when the question comes back: the DM's answer runs the action as the DM; a player's does not", () => {
+  const s = smiteField();
+  ok(strike(s, PAT));
+  s.entities.hero.owner = null; s.entities.hero.ownerName = null;       // what the server's release left, and an undo of the answer does not take back
+  const held = JSON.stringify(s);
+  no(answer(s, "divine-smite", PAT, 1), /isn't yours to control/);       // Pat is gone, or no longer has it
+  no(answer(s, "divine-smite", KIM, 1), /isn't yours to control/);
+  assert.equal(JSON.stringify(s), held, "a refusal changes nothing");
+  const a = ok(answer(s, "divine-smite", DM, 1));
+  assert.equal(s.pending, undefined, "the table is not left waiting");
+  assert.equal(a.events.find((e) => e.type === "reactionAnswered").by, "dm");
+  assert.equal(smites(a.events), 1, "the action finished with the answer");
+  assert.equal(s.entities.hero.owner, null);
+});
+
+test("the DM's answer stands in for a sender who lost the hero to another player, and a sender who still has it is run as before", () => {
+  const s = smiteField();
+  ok(strike(s, PAT));
+  s.entities.hero.owner = "kim";                                         // claimed by someone else after Pat's seat went
+  no(answer(s, null, PAT), /isn't yours to control/);
+  ok(answer(s, null, DM));
+  assert.equal(s.pending, undefined);
+  // Still Pat's: the action runs again as Pat, who is recorded as its sender when it asks again.
+  const t = smiteField();
+  ok(strike(t, PAT));
+  const was = t.pending.ctx;
+  ok(answer(t, null, DM));
+  assert.equal(t.pending, undefined);
+  assert.deepEqual(was, { role: "player", userId: "pat" });
+});
+
+test("the table server's release of a seat's hero (gone: true) while that seat's action waits: the DM gets a note and the hero stays", () => {
+  const s = smiteField();
+  ok(strike(s, PAT));
+  const r = ok(apply(s, { type: "release", entity: "hero", gone: true }, DM));
+  assert.equal(s.entities.hero.owner, "pat", "still Pat's");
+  assert.deepEqual(r.events.map((e) => e.type), ["manual"]);
+  assert.equal(r.events[0].partial, true);
+  assert.match(r.events[0].text, /^Pat left the table, but Ka is still theirs/);
+  const card = s.todo.cards.find((c) => c.name === "A seat that left");
+  assert.ok(card, "a card in the DM's tray");
+  assert.equal(card.actor, "hero");
+  assert.ok(s.timeline.some((e) => e.type === "manual" && e.name === "A seat that left"));
+  assert.ok(s.pending, "the question still waits");
+  // The same words again count on the one card.
+  ok(apply(s, { type: "release", entity: "hero", gone: true }, DM));
+  assert.equal(s.todo.cards.filter((c) => c.name === "A seat that left").length, 1);
+  // A player cannot ask for it: `gone` is the DM's, and a player's release is refused as before.
+  const kept = JSON.stringify(s);
+  no(apply(s, { type: "release", entity: "hero", gone: true }, PAT), /Answer the waiting question first/);
+  assert.equal(JSON.stringify(s), kept);
+  // The DM's note is not a way round the refusal for a plain release.
+  no(release(s, "hero", DM), /Answer the waiting question first/);
+  // Nothing waits (answered): the same action is a plain release.
+  ok(answer(s, null, DM));
+  const rel = ok(apply(s, { type: "release", entity: "hero", gone: true }, DM));
+  assert.deepEqual(rel.events.map((e) => e.type), ["released"]);
+  assert.equal(s.entities.hero.owner, null);
+});
+
+test("`gone` where the hero is only asked, or its action is the DM's, is a plain release", () => {
+  const s = shieldField();
+  ok(swing(s));
+  const r = ok(apply(s, { type: "release", entity: "wizard", gone: true }, DM));
+  assert.deepEqual(r.events.map((e) => e.type), ["released"]);
+  assert.equal(s.todo?.cards?.some((c) => c.name === "A seat that left") ?? false, false);
+  const t = smiteField();
+  ok(strike(t, DM));
+  assert.deepEqual(ok(apply(t, { type: "release", entity: "hero", gone: true }, DM)).events.map((e) => e.type), ["released"]);
+});
