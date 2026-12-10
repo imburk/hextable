@@ -39,7 +39,7 @@ import { initSpawnFind } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight } from './tracker.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
@@ -476,6 +476,7 @@ function select(id) { selId = id; mode = MOVE; }
 // ---------- events -> log lines and floating numbers ----------
 // For the hint line: which of these targets the attacker would find behind cover.
 function coverHint(e, ids) {
+  ids = inTheFight(S, ids);      // #1390: in a fight, a creature that is not in it is no target of the action, so no cover is told of it
   const all = Object.values(S.entities), tags = [];
   // The DM holds every creature, hidden ones too: ask what the engine will roll with (`knownCover`, #1465); a player's state holds only what the player is sent, so `coverOf` agrees with the roll already.
   for (const id of ids) {
@@ -546,7 +547,7 @@ function words(ev) {
     case 'stood': return [`${n(ev.id)} stands up (half their Speed).`];
     case 'chronicle': return [`Chronicle: ${ev.title}`, 'head'];
     case 'time': return [`Time passes. It is now ${clockText(ev.t ?? S.clock)}.`];
-    case 'rest': return [`The party finishes a ${ev.short ? 'Short' : 'Long'} Rest.`, 'good'];
+    case 'rest': return [`The party ${ev.short ? 'takes a Short' : 'finishes a Long'} Rest.`, 'good'];      // #1390: one event opens a Short Rest that stays open for Hit Point Dice and one that is over at once, and nothing closes it: so it is not said to be finished
     case 'tempHp': return ev.kept ? [`${n(ev.id)} keeps ${ev.tempHp} Temporary Hit Points.`, ''] : ev.amount > 0 ? [`${n(ev.id)} gains ${ev.amount} Temporary Hit Points.`, 'good'] : [`${n(ev.id)} loses their Temporary Hit Points.`, ''];
     case 'claimed': return [`${ev.userName || 'The DM'} now plays ${n(ev.id)}.`];
     case 'released': return [`${n(ev.id)} is free for someone to play.`];
