@@ -85,6 +85,22 @@ export function describe(diffs) {
     `  path:   ${d.path}\n  plain:  ${d.plain}\n  hidden: ${d.hidden}\n  that message in the plain world:  ${d.plainMsg}\n  that message in the hidden world: ${d.hiddenMsg}`).join("\n");
 }
 
+// ---- masking a world's own random strings ----
+// Tell each message's random strings (the table code, ids, tokens) in the same words in both worlds. (#1684) This works on the
+// strings of the message only, never on its numbers or punctuation: the table code is six characters from A-Z and 2-9, so a code
+// of digits can equal a run of digits inside a number (a tile's `"lift":0.8979295069584623`), and replacing it there made the message
+// no longer JSON ("Expected ',' or '}'", in one world only). The code is also not masked inside a
+// longer word or number of a string (a string "x1234567" is not the code 234567); ids and tokens are long enough not to be met by chance.
+// A string token is `"` ... `"` with its escapes (`JSON.stringify` writes only \" \\ \n \r \t \b \f and lower-case \uXXXX), and the swaps put in
+// no quote or backslash, so the text stays JSON. `swaps` is a list of [from, to, bounded].
+const STRING = /"(?:[^"\\]|\\.)*"/g;
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function normalise(text, swaps) {
+  const live = swaps.filter(([from]) => typeof from === "string" && from.length > 0)
+    .map(([from, to, bounded]) => (bounded ? [new RegExp(`(?<![A-Za-z0-9])${escapeRe(from)}(?![A-Za-z0-9])`, "g"), to] : [from, to]));
+  return text.replace(STRING, (str) => live.reduce((s, [from, to]) => (typeof from === "string" ? s.split(from).join(to) : s.replace(from, () => to)), str));
+}
+
 // ---- one world ----
 function fakeMember(tables, onSend) {
   const conn = { send(m) { onSend(JSON.stringify(m)); } };
@@ -171,12 +187,17 @@ function runWorld(scenario, variant) {
     for (const n of names) { members[n].say({ t: "sync" }); members[n].say({ t: "history", limit: 200 }); }
     members.dm.say({ t: "sync" });
   }
-  // The world's own ids, codes and tokens are random; every world is told in the same words.
-  const swaps = [[code, "<code>"], ...Object.entries(ids).map(([n, id]) => [id, `<id:${n}>`]), ...tokens.map((tk, i) => [tk, `<token:${i}>`])];
-  const masks = (scenario.mask?.(w) ?? []).map((m, i) => [m, `<mask:${i}>`]);
-  swaps.push(...masks);
-  const norm = (text) => swaps.reduce((s, [from, to]) => s.split(from).join(to), text);
-  for (const k of Object.keys(streams)) streams[k] = streams[k].map((x) => ({ ...x, text: norm(x.text) }));
+  // The world's own ids, codes and tokens are random; every world is told in the same words. (#1684: only inside the strings of a
+  // message, see `normalise`.)
+  const swaps = [[code, "<code>", true], ...Object.entries(ids).map(([n, id]) => [id, `<id:${n}>`]), ...tokens.map((tk, i) => [tk, `<token:${i}>`])];
+  swaps.push(...(scenario.mask?.(w) ?? []).map((m, i) => [m, `<mask:${i}>`]));
+  for (const k of Object.keys(streams)) {
+    streams[k] = streams[k].map((x, i) => {
+      const text = normalise(x.text, swaps);
+      try { JSON.parse(text); } catch (e) { throw new Error(`twin: ${k}'s message #${i + 1} (${what(x.step)}) is not JSON after its random ids were masked: ${e.message}`); }
+      return { ...x, text };
+    });
+  }
   return { streams, raw, names, w };
 }
 
