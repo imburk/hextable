@@ -13,7 +13,7 @@ globalThis.document = { createElement: fake, createTextNode: (t) => ({ tag: '#te
 globalThis.window = { addEventListener() {} };
 const walk = (n, f) => { f(n); n.children.forEach((c) => walk(c, f)); };
 const all = (n) => { const l = []; walk(n, (x) => l.push(x)); return l; };
-const { accSplit, accNext, oneOpen, pickRow, accordion, el, infoWasOpen, noteDown, pressSeen, showSkills, tapSide, sideFirst } = await import('../pickui.js');
+const { accSplit, accNext, oneOpen, pickRow, accordion, el, infoWasOpen, noteDown, pressSeen, showSkills, tapSide, sideFirst, needsConfirm } = await import('../pickui.js');
 import { HOVER_MS, PRESS_MS } from '../scrolltip.js';
 
 const IDS = ['who', 'scores', 'skills', 'power', 'feats', 'gear'];
@@ -125,4 +125,13 @@ test('sideFirst for a feature: `valid` is the engine\'s list (targetsFor), so a 
   assert.equal(pick(['orc1', 'cleric', 'orc2'], 'orc1'), 'orc2');
   assert.equal(pick(['orc1', 'cleric'], 'orc1'), 'orc1', 'no listed foe along the ray: the creature met first, and the engine says why');
   assert.equal(pick(['cleric', 'orc1'], 'cleric'), 'cleric');
+});
+
+test('needsConfirm (#1659): an attack or an action at a creature that is no foe asks first; a foe is sent at once; other modes never ask', () => {
+  assert.equal(needsConfirm({ kind: 'attack', foe: false }), true);
+  assert.equal(needsConfirm({ kind: 'action', foe: false }), true);
+  assert.equal(needsConfirm({ kind: 'attack', foe: true }), false);
+  assert.equal(needsConfirm({ kind: 'action', foe: true }), false);
+  for (const kind of ['spell', 'feature', 'move', undefined]) assert.equal(needsConfirm({ kind, foe: false }), false);
+  assert.equal(needsConfirm({ kind: 'attack' }), false);
 });

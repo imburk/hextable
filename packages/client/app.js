@@ -71,7 +71,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
 import { initLogView, kindOf, stdLine, objectLogWords, restLine } from './logview.js';
-import { showSkills, foeFirst, sideFirst, tapSide } from './pickui.js';
+import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
@@ -322,7 +322,7 @@ function tapHint(e) {
   if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, spell: best.plan.cantrip.id, words: cantripWords(best.plan.cantrip) };
   return tapWords(best.plan, name(best.f.id));
 }
-function setMode(m) { mode = m; if (m !== MOVE && !choicesFor()) foldMenu(); refresh(); }      // #750 part 2: an action that waits to be told something keeps the menu open: its choices are on the sheet
+function setMode(m) { friendAsk = null; mode = m; if (m !== MOVE && !choicesFor()) foldMenu(); refresh(); }      // #750 part 2: an action that waits to be told something keeps the menu open: its choices are on the sheet
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
 const DICE = createDice($('dice'), prefs, () => R.cameraAngles());
@@ -365,6 +365,7 @@ function preview(e, a) {
 }
 const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'four across', wedge: 'in a wedge', held: 'as they stand' };
 let flick = null, closeTray = null, armed = null;
+let friendAsk = null, friendUi = false;       // #1659 (T323 (2)): a tap that would attack a creature that is no foe waits here for its confirm ({ id, send }); friendUi: the hint bar shows it
 let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
 let fissureUi = false;       // #1408: Earthquake's centre is marked and its fissures are being named (fissureaim.js; hintWords: Done, with Undo last and Skip beside it)
 let exceptUi = false;       // #934: Plant Growth's aim is marked and waits for its Done (hintWords)
@@ -1017,12 +1018,13 @@ function flyAim(e, hl) {
 // The hint bar's two buttons, put to the words of the movement an Opportunity Attack gave (and back to the aiming ones, 'Cast' and 'Cancel', when it is not that).
 // 44 px high, the size of a thumb: the bar's own are smaller.
 function hintWords(offer, waits) {
-  const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || exceptUi || bringUi || fissureUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
+  const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || friendUi || exceptUi || bringUi || fissureUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
   go.style.minHeight = cancel.style.minHeight = big;
   cancel.hidden = owedUi === 'wait' || tapUi;       // #1244: the tap hint is a line to read, there is nothing to cancel
   cancel.textContent = owedUi === 'offer' ? forgoLabel : 'Cancel';
   go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi || fissureUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
   if (exceptUi || bringUi || fissureUi) go.hidden = false;
+  if (friendUi) { go.hidden = false; go.textContent = `Attack ${name(friendAsk.id)}`; }
   FQ.show(fissureUi, { canUndo: fissureBegun(mode.fiss) });
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
@@ -1245,7 +1247,7 @@ function refresh() {
   // selected creature card
   const hl = { selected: selId, turn: enc ? cur : null };
   let hint = '', go = false, multi = null;
-  exceptUi = false; bringUi = false; fissureUi = false;
+  exceptUi = false; bringUi = false; fissureUi = false; friendUi = false;
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
@@ -1463,6 +1465,8 @@ function refresh() {
   if (!waitFor) { confirming = 0; aimRefusal = null; }
   { const note = targetNote(waitFor?.most, waitFor?.n, aimRefusal), n = $('aim-note');
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
+  if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action'))) friendAsk = null;
+  if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
   $('hint').hidden = !hint; $('hint-text').textContent = hint; $('hint-go').hidden = true;
   { const t = $('hint-tap'); t.hidden = !tapNow; t.textContent = tapNow ? tapNow.words : ''; t.setAttribute('aria-label', tapNow ? `Cast ${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
@@ -1989,10 +1993,18 @@ function foeUnderTap(e, hit) {
   const valid = (x) => ids.includes(x) && !!S.entities[x] && !S.entities[x].melded;
   return sideFirst(hit.along, hit.id, { valid, want: (x) => hostile(S.entities[x], e) === (side === 'foe') });
 }
+// #1659 (T323 (2)): a tap that would attack a creature that is no foe of the attacker asks first (a line and two buttons in the hint bar, as the Opportunity Attack offer does); a foe is sent at once.
+// A second tap on the same creature confirms; Esc, Cancel or a tap elsewhere takes it back.
+function friendGate(e, tapped, send) {
+  if (!needsConfirm({ kind: mode.kind, foe: !e || hostile(tapped, e) })) return send();
+  if (friendAsk?.id === tapped.id) { friendAsk = null; return send(); }
+  friendAsk = { id: tapped.id, send }; refresh();
+}
 R.onTap = (hit) => {
   const { hex } = hit;
   if (!S || !T || skipping()) return;
   const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
+  if (friendAsk && friendAsk.id !== id) friendAsk = null;       // #1659: a tap elsewhere takes the question back
   const inZone = [...new Set(R.zonesAt(hex))];
   if (inZone.length && mode.kind === 'move') toast(inZone.join(', '), true);      // a lasting zone's name, for a tap (hover shows it on a mouse)
   if (WT.tap(hex)) return;
@@ -2016,7 +2028,7 @@ R.onTap = (hit) => {
   }
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
   if (mode.kind === 'attack') {
-    if (tapped && tapped.id !== selId) return act({ type: 'attack', actor: selId, target: id, attack: mode.id, ...(mode.extra ?? {}) });
+    if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'attack', actor: selId, target: id, attack: m.id, ...(m.extra ?? {}) })); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #981: a tap beside a lit wall attacks it
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
     return setMode(MOVE);
@@ -2025,7 +2037,7 @@ R.onTap = (hit) => {
   if (mode.kind === 'feature') { const f = mode.id, mode0 = mode; setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : undefined; }
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);
-    if (tapped && tapped.id !== selId) return act({ type: 'act', actor: selId, action: mode.id, target: id });
+    if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'act', actor: selId, action: m.id, target: id })); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #986: a tap beside a lit wall attacks it with this action
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
     return setMode(MOVE);
@@ -2149,6 +2161,7 @@ const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last 
   onSkip: () => { if (skipping()) return; mode.fiss = newFissures(); confirmDie(); },
 });
 $('hint-go').onclick = () => {
+  if (friendUi && friendAsk) { const f = friendAsk; friendAsk = null; return skipping() ? refresh() : f.send(); }       // #1659
   if (exceptUi || bringUi || fissureUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
   if (owedUi === 'offer') return setMode(OWED);
   if (owedUi === 'wait') return owedWho.forEach((id) => act({ type: 'forgoMove', actor: id }));      // the DM gives it up for them; the engine lets the DM

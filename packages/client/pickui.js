@@ -50,6 +50,11 @@ export function tapSide({ kind, spell = null, feature = null } = {}) {
   return null;
 }
 
+// Whether a tap that would send an attack or an action at one creature asks first (#1659, DEBT T323 (2)): when it is not a foe of the one acting (`foe` false). A foe is sent at once.
+export function needsConfirm({ kind, foe = true } = {}) {
+  return (kind === 'attack' || kind === 'action') && !foe;
+}
+
 // ---------- the accordion: pure parts ----------
 // Which bars are above the open section, which is open, which below. `open` is an id or null (none open: every bar in one list, with its tip).
 export function accSplit(ids, open) {
