@@ -146,7 +146,7 @@ test("a hidden flyer leaving a foe's reach: the tag only removes the prompt, so 
 });
 
 // ---------- the brain ----------
-test("the brain's guard: a familiar owl beside a goblin steps out of its reach and is not struck; without the trait it Dodges and stays", () => {
+test("the brain's guard: a familiar owl beside a goblin, in the air or on the ground, flies out of its reach and is not struck; without the trait it Dodges and stays", () => {
   for (const grid of kit.GRIDS) {
     const run = () => {
       const s = kit.table(grid);
@@ -158,13 +158,17 @@ test("the brain's guard: a familiar owl beside a goblin steps out of its reach a
       kit.fight(s, grid); kit.turnOf(s, c);
       const sent = kit.autoTurn(s, c);
       assert.ok(!sent.some((x) => x.r.events.some((e) => e.type === "attack" && e.opportunity)), "never struck as it goes");
+      last = { s, c, g };
       return sent.map((x) => x.a.type);
     };
-    let high = true;
+    let high = true, last = null;
+    const aloftOut = (where) => { const { s, c, g } = last; assert.ok((s.entities[c].pos.z ?? 0) > 0, `${grid}: ${where}: it ends in the air`); assert.ok(apart(s, s.entities[c], s.entities[g]) > 1, `${grid}: ${where}: out of the goblin's reach`); };
     assert.deepEqual(run(), ["dodge", "move", "endTurn"], grid);
-    // #1521: on the ground the brain does not count on Flyby (it asks `flyby` where the owl stands, and it stands on the ground), so it is as careful as a creature without the trait.
+    aloftOut("in the air");
+    // #1633: on the ground the brain asks Flyby of the way it takes: taking off holds it, so the owl flies out of the goblin's reach (a way along the ground would not, see ai-flyby.test.js).
     high = false;
-    assert.deepEqual(run(), ["dodge", "endTurn"], `${grid}: on the ground it stays`);
+    assert.deepEqual(run(), ["dodge", "move", "endTurn"], `${grid}: on the ground it takes off`);
+    aloftOut("from the ground");
     high = true;
     const owl = CONTENT.monsters.owl, was = owl.traits[0].flyby;
     try { delete owl.traits[0].flyby; assert.deepEqual(run(), ["dodge", "endTurn"], `${grid}: no trait, so it stays`); } finally { owl.traits[0].flyby = was; }
