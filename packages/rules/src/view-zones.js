@@ -2,7 +2,7 @@
 // view-seen.js and view-map.js among the view modules.
 import { boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { conditionDef } from './modifiers.js';
-import { glyphKnown } from './durations.js';
+import { barBy, glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
 import { FT, footprint, sentUnder, surfaces } from './space.js';
 import { sightRule } from './vision.js';
@@ -17,9 +17,10 @@ const dropDc = (o) => {
   if (!o || typeof o !== 'object') return;
   for (const k of Object.keys(o)) { if (k === 'dc' || k === 'cdc') delete o[k]; else dropDc(o[k]); }
 };
-// Whose number a part's DC is: the spell save DC of the creature that laid the effect (`source`; for a bar on casting, which is owned by the barred creature, the caster kept in `dcBy`, effects.js `noCast`).
-// Nobody's where a map object set it off (a glyph's effect, `byObject`) or no creature is named (a fixed DC): those DCs are not a creature's own and are sent.
-const dcOwner = (fx, p) => (fx.byObject !== undefined || fx.object !== undefined || fx.parts.some((x) => x.glyph) ? undefined : p.noCast ? fx.dcBy : fx.source);
+// Whose number a part's DC is. Where the part says (DEBT T344; durations.js `barBy`): a bar on casting's `noCast.by` (the effect is the barred creature's), and `dcBy` on another part (engine/rolls.js `ending`), null for a
+// number fixed in a spell's data or a map object's. Else the spell save DC of the creature that laid the effect (`source`); nobody's where a map object set it off (a glyph's effect, `byObject`) or no creature is named.
+// A DC that is nobody's is sent; one of an owner the bar does not know (`DC_UNKNOWN`) reads as a creature gone, and is not.
+const dcOwner = (fx, p) => (p.noCast ? barBy(fx, p) : Object.hasOwn(p, 'dcBy') ? p.dcBy : fx.byObject !== undefined || fx.object !== undefined || fx.parts.some((x) => x.glyph) ? undefined : fx.source);
 // A lasting effect is sent to players if it comes from, or sits on, one of their own. Of what
 // it does they see everything on their own characters and, on other creatures, only the
 // conditions they could see by looking.
@@ -46,6 +47,9 @@ function viewEffects(state) {
         delete q.turn;
         // `sleep` is the key of the save that laid the part, kept for the engine's repeat of it (rules/src/engine/rolls.js `ending`; #1628): never sent, as a hidden creature's action must not tell that its save is against sleep magic.
         delete q.sleep;
+        // `dcBy` and a bar's `noCast.by` name whose number the part's DC is (DEBT T344): the DM's record, never sent (a creature the party does not know of would be named by it; `dcOwner` below reads them).
+        delete q.dcBy;
+        if (q.noCast && typeof q.noCast === 'object') delete q.noCast.by;
         // `water` is what Control Water changed (every cell's tile before and after, `dry` tiles and depths, cells of places not yet seen): the DM's record, never sent (tides.js).
         delete q.water;
         // `wall` names the walls a spell raised (Wall of Stone: their ids, whether they stay): the DM's record. Players are sent the walls as ordinary ones and nothing of what made them.

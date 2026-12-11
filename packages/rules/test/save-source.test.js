@@ -269,14 +269,15 @@ test("T343 (1): what players are sent of such a save of a caster the party does 
   assert.equal(open[0].dc, 17, "a caster the party knows of: its DC is told");
 });
 
-// ---- T343 (3): `dcBy` only where there is a creature ----
-test("T343 (3): a bar on casting names its caster in `dcBy`, and no key at all where a map object or a gone creature laid it", () => {
+// ---- T343 (3): `dcBy` only where there is a creature; since #1631 (DEBT T344 (2)) the caster is on the bar's part (`noCast.by`), not on the effect ----
+test("T343 (3), T344 (2): a bar on casting names its caster on its part (`noCast.by`), and the effect keeps no `dcBy`", () => {
   const s = bar();
   ok(apply(s, { type: "startEncounter", center: { q: -3, r: 0 }, radius: 14 }, DM));
   turnOf(s, "wizard");
   ok(apply(s, { type: "cast", actor: "wizard", spell: "befuddlement", target: "cleric", slot: 8 }, DM));
   const fx = s.effects.find((x) => x.spell === "befuddlement");
-  assert.equal(fx.dcBy, "wizard");
+  assert.equal(fx.parts.find((p) => p.noCast).noCast.by, "wizard");
+  assert.ok(!("dcBy" in fx), "moved onto the part");
   // No creature named (`byOf` gives none for a map object): the key is not written.
   assert.deepEqual(byOf({ actor: null, src: {} }), {});
 });

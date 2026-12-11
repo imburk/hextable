@@ -810,6 +810,25 @@
   },
   {
     "when": [
+      "packages/rules/src/durations.js",
+      "packages/rules/src/effects.js",
+      "packages/rules/src/engine/rolls.js",
+      "packages/rules/src/engine/casting.js",
+      "packages/rules/src/migrate.js",
+      "packages/rules/src/view-zones.js",
+      "packages/rules/src/view-events.js"
+    ],
+    "tests": [
+      "packages/rules/test/dc-owner.test.js",
+      "packages/rules/test/migrate.test.js",
+      "packages/rules/test/save-source.test.js",
+      "packages/server/test/twin-dc-owner.test.js"
+    ],
+    "smoke": [],
+    "why": "#1631: a part keeps whose number its DC is (`dcBy`, a bar's `noCast.by`), which view-zones.js `dcOwner` and durations.js `savedBy` read; a fixed DC is sent, a hidden caster's is not, and an old bar's owner is migrated"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/world.js",
       "packages/rules/src/engine/attacks.js",
       "packages/rules/src/engine/features.js"

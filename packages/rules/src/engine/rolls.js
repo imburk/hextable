@@ -74,7 +74,7 @@ function cureHolds(s, t, c, ev) {
   for (const fx of effectsOf(s)) for (const p of fx.parts) {
     if (p.target !== t.id || p.cond !== c || p.ended || p.cureSave === undefined) continue;
     const { used, ...sv } = savingThrow(s, t, p.cureSave, p.cdc, null, null, null, null, ev, [c], fx.spell ? true : undefined);
-    const saved = { type: 'save', id: t.id, abil: p.cureSave, dc: p.cdc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
+    const saved = { type: 'save', id: t.id, abil: p.cureSave, dc: p.cdc, ...sv, against: fx.name, ...savedBy(s, fx, undefined, p), ...srcOf(s, fx.source, fx.id) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
     resistFailure(s, t, sv, { matters: true }, ev, saved);
@@ -558,10 +558,15 @@ export const acShown = (s, e, dm) => (dm ? acNow(s, e) : { ac: e.acNow ?? e.ac, 
 // `ends.dc`: an entry says it for a creature's action, and runAction fills it in from the save that put the condition on when
 // it does not; else the DC of the effect, a spell's save DC). A repeated save with no DC anywhere could never succeed, so it is
 // not rolled at all: the DM is told, once, now, and the part carries no ending (the DM ends it). `told` is true then.
+// The DC is marked as no creature's (`dcBy: null`, DEBT T344 (1)) where it is not one: a map object set the step off (`src.object`: a glyph, a trap; its DC is the object's, and the first save named no creature, T343 (2)),
+// or it is a number fixed in a spell's own data (`ends.dc`, the step's `dc`), not the caster's spell save DC. A creature's action has no DC of its own but its block's (resolve.js `runAction` fills `ends.dc` from it): that is
+// the creature's number and is not marked. Any other part's DC is its effect's caster's, as view-zones.js `dcOwner` and durations.js `savedBy` read it without a mark (the key is kept off what players are sent).
 function ending(s, step, f, ev, t) {
+  const fixed = Number.isFinite(step?.ends?.dc ?? step?.dc) && typeof f?.src.spell === 'string' && f.src.action === undefined;
+  const free = f?.src.object !== undefined || fixed ? { dcBy: null } : {};
   // `cureSave` (#1197): the part also keeps the ability and the DC of the save a cure must beat (`cureHolds`); with no DC to roll against, it keeps nothing and the cure is not asked.
   const cdc = step?.ends?.dc ?? step?.dc ?? f?.src.dc;
-  const guard = typeof step?.cureSave === 'string' && Number.isFinite(cdc) ? { cureSave: step.cureSave, cdc } : {};
+  const guard = typeof step?.cureSave === 'string' && Number.isFinite(cdc) ? { cureSave: step.cureSave, cdc, ...free } : {};
   if (!step?.ends) return { told: false, part: guard };
   const dc = step.ends.dc ?? step.dc ?? f?.src.dc;
   if (step.ends.on === 'save' && !Number.isFinite(dc)) {
@@ -579,7 +584,7 @@ function ending(s, step, f, ev, t) {
   }
   const { after, ...own } = step.ends;      // `after` is the effect's length (timedKid), not the part's ending
   // `sleep` (#1628, DEBT T362): a save step's key for magic that puts a creature to sleep (the frame of its `onFail` has it, effects.js `branch`) stays on the part that repeats that save, so that the repeat is made as the first was (durations.js `sleepOf`).
-  return { told: false, part: { ...guard, ...(Object.keys(own).length ? { ends: own, dc, born: turnKey(s), ...(typeof own.save === 'string' && typeof f?.sleep === 'string' ? { sleep: f.sleep } : {}) } : {}) } };
+  return { told: false, part: { ...guard, ...(Object.keys(own).length ? { ends: own, dc, born: turnKey(s), ...(Number.isFinite(dc) ? free : {}), ...(typeof own.save === 'string' && typeof f?.sleep === 'string' ? { sleep: f.sleep } : {}) } : {}) } };
 }
 
 // What a Symbol's zone puts on a creature lasts the creature's own length (1 minute, Sleep 10), not the zone's 10: `f.src.child` ({ lasts, level }) says so, and the first thing put on
