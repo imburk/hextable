@@ -3,7 +3,8 @@
 // where it is laid when its caster is somewhere else, and goes off with the numbers it kept; what needs the caster is the DM's, told in a `manual`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply } from "../src/engine.js";
+import { apply, makeEntity } from "../src/engine.js";
+import { derive } from "../src/derive.js";
 import { newGame } from "../src/scenario.js";
 import { loadPack, overlayOf, using } from "../src/content/registry.js";
 import { effectsOf, concentrating } from "../src/durations.js";
@@ -347,4 +348,70 @@ test("Guardian of Faith laid in a place whose caster has gone to another judges 
   assert.ok(q.events.some((e) => e.type === "damage" && e.target === "fighter"), "radiant damage");
   assert.ok(t.fx.zone.spent > 0, "counted against its 60");
   assert.deepEqual(manuals(q), []);
+});
+
+// ---- 6. A feature's zone and its holder (DEBT T370 (3), #1654) ----
+// A zone a feature lays keeps its holder's side (`zone.src.casterSide`, engine/features.js), as a spell's does. No SRD feature lays one (the only zones of a feature are those of a homebrew subclass, docs/specs/homebrew-subclasses.md,
+// addition D), so the feature here is the test's own, in a pack, and the question is whether such a zone can be left in a place without its holder, to judge a creature that enters by the side it kept. It cannot be left by any
+// path of the game: it is an Emanation that follows its holder (`zone.follows`), which `effectFate` takes with them where they go, and which ends with them where they are removed. Only a state edited by hand leaves one, and it
+// reaches nobody (an Emanation's point is where its holder stands). The kept side is then read by nothing; these tests pin each of the three.
+const EMBER = "hb-zonegone-ember-oath", AURA_ID = "hb-zonegone-ember-aura";
+const EMBER_PACK = { format: "hextable-pack", v: 1, pack: { id: "zonegone-ember", name: "Zone gone ember", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, subclasses: [{ id: EMBER, name: "Oath of the Ember", class: "paladin", source: "homebrew:zonegone-ember", checked: false,
+  text: "Paladins sworn to keep a hearth-fire burning.", features: [{ id: AURA_ID, name: "Smoulder aura", level: 7, tier: "auto", checked: false, text: "A ring of heat round the holder that burns a foe that comes in.",
+    grants: { action: { time: "bonus", cost: { resource: "channel-divinity" }, duration: "1 minute", target: { area: { shape: "emanation", size: 10 } }, zone: { on: ["enter"] }, effects: [{ save: "wis", dc: 14, when: ["target.enemy"], onFail: [{ damage: "2d6", type: "fire" }] }] } } }] }] };
+const withEmber = (fn) => { const loaded = loadPack(EMBER_PACK); assert.ok(loaded.ok, JSON.stringify(loaded.problems)); return using(overlayOf([loaded.pack]), fn); };
+// The wizard and the others stand where `field` puts them; a paladin of the oath stands at (-3, 0), in a place of the world, and lays the aura (out of a fight: no Bonus Action to spend).
+function withHolder(side = "party") {
+  const s = field();
+  s.world = { id: "w", version: 1, hash: null, root: "continent", routes: [], tables: [], nodes: {
+    continent: { id: "continent", kind: "nav", scale: "world", name: "The continent", pins: [] },
+    cave: { id: "cave", kind: "map", scale: "tactical", parent: "continent", name: "The cave" } } };
+  s.place = null; s.parked = {}; s.journey = null;
+  ok(apply(s, { type: "nodeAdd", node: { name: "The valley", kind: "map", parent: "continent" }, here: true }, DM));
+  const sheet = { name: "Sir Ember", class: "paladin", level: 9, subclass: EMBER, abilities: { str: 16, dex: 10, con: 14, int: 12, wis: 14, cha: 16 }, skills: ["athletics", "religion"], choices: { "fighting-style": "defense" },
+    armour: "chain-mail", shield: true, weapons: ["longsword"], spells: ["bless", "cure-wounds", "aid"] };
+  const fx = withEmber(() => {
+    s.entities.holder = makeEntity(derive(sheet).record, { id: "holder", kind: "pc", side, pos: { q: -3, r: 0, z: 0 } });
+    ok(apply(s, { type: "feature", actor: "holder", feature: AURA_ID }, DM));
+    return effectsOf(s).find((x) => x.feature === AURA_ID);
+  });
+  assert.ok(fx?.zone && fx.source === "holder" && fx.zone.follows === "holder", "an Emanation that follows its holder");
+  return { s, fx };
+}
+test("a feature's zone keeps the side its holder had when it was laid, a foe's as well as a party character's", () => {
+  for (const side of ["party", "foe"]) assert.equal(withHolder(side).fx.zone.src.casterSide, side);
+});
+test("a feature's zone is not left behind by its holder: it goes with them where they travel, and ends with them where the DM removes them", () => {
+  const { s, fx } = withHolder();
+  ok(apply(s, { type: "loadMap", node: "cave", map: structuredClone(cave), who: ["holder"] }, DM));
+  assert.equal(s.place, "cave");
+  assert.ok(effectsOf(s).some((x) => x.id === fx.id), "it went with its holder to the cave");
+  assert.ok(!(s.parked["the-valley"]?.effects ?? []).some((x) => x.id === fx.id), "and is not among what was parked in the valley");
+  ok(apply(s, { type: "goTo", node: "the-valley" }, DM));
+  assert.ok(!s.entities.holder && s.entities.fighter, "back in the valley without the holder");
+  assert.ok(!effectsOf(s).some((x) => x.id === fx.id), "no zone of a holder who is not there");
+  // The rule it comes from (places.js `effectFate`): an Emanation that follows its holder goes with them; one with a part left behind ends.
+  const aura = (parts) => ({ source: "holder", conc: false, zone: { follows: "holder" }, parts });
+  const here = { holder: {}, fighter: {} };
+  assert.equal(effectFate(aura([]), new Set(["holder"]), here), "go");
+  assert.equal(effectFate(aura([{ target: "fighter" }]), new Set(["holder"]), here), "end");
+  const t = withHolder();
+  const r = withEmber(() => ok(apply(t.s, { type: "remove", actor: "holder" }, DM)));
+  assert.ok(!effectsOf(t.s).includes(t.fx), "removed with its holder");
+  assert.ok(r.events.some((e) => e.type === "effectEnd" && e.fx === t.fx.id));
+});
+test("a feature's zone left in the state without its holder (a state edited by hand) reaches nobody: the side it kept judges no one, and nothing is told", () => {
+  for (const [side, walker] of [["party", "foe"], ["foe", "party"]]) {
+    const { s, fx } = withHolder(side);
+    delete s.entities.holder;
+    assert.ok(effectsOf(s).includes(fx), "the zone is still in the state");
+    assert.equal(fx.zone.src.casterSide, side, "with its side");
+    ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 3 }, name: "Walker" }, DM));
+    const w = Object.values(s.entities).find((e) => e.name === "Walker");
+    w.side = walker; Object.assign(w, { hp: 100, maxHp: 100 });
+    const r = withEmber(() => ok(apply(s, { type: "move", actor: w.id, to: { q: -3, r: 0 } }, DM)));
+    assert.ok(!r.events.some((e) => e.type === "save" || e.type === "zone"), `${side} holder gone: no save, no zone (${JSON.stringify(r.events.map((e) => e.type))})`);
+    assert.deepEqual(manuals(r), [], "and nothing to tell the DM");
+    assert.equal(w.hp, 100);
+  }
 });

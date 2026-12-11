@@ -16,7 +16,7 @@ import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, 
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
-import { aimAction, detecting, finding, findDC, findsFor, magicCheck, magicSensed, fitsOn, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
+import { aimFeature, featureAimAt, poolAim, detecting, finding, findDC, findsFor, magicCheck, magicSensed, fitsOn, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
 import { spendOne, stockOf } from './characters.js';
 import { abilityCheck, boundEffect, checkBonus, checkSit, GRANTS, grantOf, deathSavesOver, cure, heal, passive, settle, stabilise, tempHp } from './rolls.js';
 import { checkEnd, confusedOnly, endHold, objectEffects, resolve } from './resolve.js';
@@ -350,9 +350,7 @@ export const handlers = {
     // reach; and with `cure`, conditions to remove from it at the pool's cost each (`a.cure`, a list).
     let poolTarget = null, amount = 0, cures = [];
     if (act.pool) {
-      poolTarget = ent(s, a.target ?? e.id);
-      !poolTarget.dead || fail(`${poolTarget.name} is dead.`);
-      if (poolTarget.id !== e.id) { apart(s, e, poolTarget) * FT <= (act.target.creature.reach ?? 5) || fail(`${poolTarget.name} is out of reach.`); walled(s, e, poolTarget); }
+      poolTarget = poolAim(s, e, act, ent(s, a.target ?? e.id));      // not dead, in reach, no wall between (world.js; `targetsFor` asks the same)
       if (a.cure !== undefined) {
         (Array.isArray(a.cure) && a.cure.length && new Set(a.cure).size === a.cure.length) || fail(`Name the conditions ${f.name} removes.`);
         for (const c of a.cure) {
@@ -414,9 +412,8 @@ export const handlers = {
     // No mode named on an action whose modes may aim a second creature: the DM is handed it (`byHand`), and a second creature cannot be named.
     if (act.modes && !mode && !act.pool && !act.gain && !act.form && act.modes.some((m) => m?.target?.near !== undefined) && (a.targets?.length ?? 0) > 1) fail(`Choose what ${f.name} does before naming a second creature: ${act.modes.map((m) => m.name).join(', ')}.`);
     // A mode may be aimed by a target of its own (docs/specs/species.md, S5: a Breath Weapon's Cone or Line); `{ near }` alone is not one (above).
-    const aimAt = mode?.target && typeof mode.target === 'object' && !('near' in mode.target) ? mode.target : act.target;
-    const aimed = act.gain || act.pool ? null : aimAction(s, e, { name: f.name, target: aimAt, effects: byHand ?? (mode ? mode.effects : act.effects) }, ask);
-    if (aimed?.targets && fighting) for (const t of aimed.targets) inFight(s, t.id) || fail(`${t.name} is outside the battle.`);
+    const aimAt = featureAimAt(act, mode);
+    const aimed = act.gain || act.pool ? null : aimFeature(s, e, f.name, aimAt, byHand ?? (mode ? mode.effects : act.effects), ask, fighting);      // as `targetsFor` for a feature asks it (world.js)
     let near = null;
     if (nearId !== null) {
       byHand && fail(`Choose what ${f.name} does before naming a second creature: ${act.modes.map((m) => m.name).join(', ')}.`);

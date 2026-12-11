@@ -13,7 +13,7 @@ globalThis.document = { createElement: fake, createTextNode: (t) => ({ tag: '#te
 globalThis.window = { addEventListener() {} };
 const walk = (n, f) => { f(n); n.children.forEach((c) => walk(c, f)); };
 const all = (n) => { const l = []; walk(n, (x) => l.push(x)); return l; };
-const { accSplit, accNext, oneOpen, pickRow, accordion, el, infoWasOpen, noteDown, pressSeen, showSkills, tapSide } = await import('../pickui.js');
+const { accSplit, accNext, oneOpen, pickRow, accordion, el, infoWasOpen, noteDown, pressSeen, showSkills, tapSide, sideFirst } = await import('../pickui.js');
 import { HOVER_MS, PRESS_MS } from '../scrolltip.js';
 
 const IDS = ['who', 'scores', 'skills', 'power', 'feats', 'gear'];
@@ -117,4 +117,12 @@ test('tapSide: a feature aimed at one creature takes the side its steps say; no 
   assert.equal(tapSide({ kind: 'feature', feature: { harmful: true, helps: false, single: false } }), null);
   assert.equal(tapSide({ kind: 'feature', feature: null }), null);
   assert.equal(tapSide({ kind: 'feature' }), null);
+});
+
+test('sideFirst for a feature: `valid` is the engine\'s list (targetsFor), so a foe the feature may not be aimed at is passed over (DEBT T352)', () => {
+  const foe = (x) => x.startsWith('orc'), may = ['orc2', 'cleric'];       // the first foe along the ray (orc1) is out of sight, behind cover or in a shell: not in the list
+  const pick = (along, id) => sideFirst(along, id, { valid: (x) => may.includes(x), want: foe });
+  assert.equal(pick(['orc1', 'cleric', 'orc2'], 'orc1'), 'orc2');
+  assert.equal(pick(['orc1', 'cleric'], 'orc1'), 'orc1', 'no listed foe along the ray: the creature met first, and the engine says why');
+  assert.equal(pick(['cleric', 'orc1'], 'cleric'), 'cleric');
 });

@@ -32,6 +32,18 @@
   },
   {
     "when": [
+      "packages/rules/src/ai.js",
+      "packages/rules/src/durations.js",
+      "packages/rules/src/engine/features.js"
+    ],
+    "tests": [
+      "packages/rules/test/ai-shake.test.js"
+    ],
+    "smoke": [],
+    "why": "#1657: a monster shakes a sleeping ally awake (`shakeStep` in ai.js, asked of `shakeParts` and the engine's own `use` with `shake`); a change to what ends on a shake or to the shake's refusals moves what the AI sends"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/casting.js",
       "packages/rules/src/content/srd52/spells-1.js"
     ],
@@ -849,10 +861,11 @@
     ],
     "tests": [
       "packages/rules/test/held-feature.test.js",
-      "packages/rules/test/chuul-target.test.js"
+      "packages/rules/test/chuul-target.test.js",
+      "packages/rules/test/feature-targets.test.js"
     ],
     "smoke": [],
-    "why": "#1628: `target.creature.held` (heldRefusal, aimAction) for a creature's action and a feature's; the words of the refusal for a Grappled condition with no holds listed"
+    "why": "#1628: `target.creature.held` (heldRefusal, aimAction) for a creature's action and a feature's; the words of the refusal for a Grappled condition with no holds listed. #1658: `targetsFor` for a feature shares the handler's checks (aimFeature, poolAim)"
   },
   {
     "when": [

@@ -1,14 +1,13 @@
 // Lasting effects and the zones among them as players are sent them (docs/specs: hidden-information.md). Part of view.js; it imports
-// view-seen.js and view-map.js among the view modules.
-import { boxOf, gridOf, col, parse, squareAround } from './grid.js';
+// view-seen.js among the view modules. Which zones are sent, and which of their cells, is vision.js `zoneSent` (#1653): the engine's Detect Magic asks the same.
+import { parse } from './grid.js';
 import { conditionDef } from './modifiers.js';
 import { barBy, glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
-import { FT, footprint, sentUnder, surfaces } from './space.js';
-import { sightRule } from './vision.js';
+import { surfaces } from './space.js';
+import { seenOn, zoneLevel, zoneSent } from './vision.js';
 import { ZONE_AREA_FIELDS, ZONE_FIELDS } from './view-fields.js';
 import { classify, hiddenIds, scrub } from './view-seen.js';
-import { shownMap } from './view-map.js';
 
 export { WHY_PLAIN, seenOn, viewEffects, viewZones, zoneAliases, zoneLevel };
 
@@ -86,16 +85,8 @@ function viewEffects(state) {
 //    place of the effect's, which comes from the counter creatures share (DEBT T11);
 //  - an Emanation as the cells it covers now, never `follows`, and not at all while the creature it surrounds is one they do not know of: its
 //    cells would move as the creature does.
-// The spells that say their zone is camouflaged. Spike Growth is the only one in the SRD that says so ("camouflaged to look natural"); Zone of
-// Truth says nothing of how it looks and is treated as the others.
-const CAMOUFLAGED = new Set(['spike-growth']);
-
-// The cells an Emanation round `c` covers now, as zones.js `holds` counts them: on hexes every cell within the size of the creature's place, on
-// squares the table's `areaFill` round its footprint.
-function emanationCells(state, c, size) {
-  const G = gridOf(state.map), n = size / FT;
-  return (G.kind === 'square' ? squareAround(boxOf(footprint(c, c.pos, G)), n, state.settings?.areaFill ?? 'round') : G.range(c.pos, n)).map(col);
-}
+// The rules of which zones and which cells (the camouflaged spells, a Magic Circle, an Emanation, the cells sent on the zone's level) are vision.js `zoneSent`, which the engine's Detect Magic
+// reads too (#1653, DEBT T322 (1)): the two never differ.
 
 // The first kind of damage the zone's steps deal: the tint a client draws it in.
 function zoneLook(steps) {
@@ -110,37 +101,16 @@ function zoneLook(steps) {
   return walk(steps);
 }
 
-// The level a zone is on (#1306): a fixed zone's origin has a height, the surface under it names the level it is on; a follower is where its creature is. Undefined where none can be read (no origin or
-// height, or no tile players are sent under it): then its cells are judged by column, as `seenCols`.
-// The surface is read on the tiles players are sent (#1441, DEBT T202; space.js `sentUnder`), as the engine reads the zone's floors (`areaCut`): a zone of the party's whose point is on a level they are not
-// sent (a loft in a room not revealed) is drawn on the level under it that they are sent, as it is at a point in the air, and it holds a party creature there as it is drawn. A zone that is not the party's
-// whose point stands on a tile not sent keeps that tile's level, as it keeps its floor. `fx` is the zone's effect; view-events.js names only the position (the record the state holds: the zone's origin, or
-// the place of the creature it follows), and the effect is found by it (`zoneAt`).
-function zoneLevel(state, pos, fx = zoneAt(state, pos)) {
-  if (!pos || pos.z === undefined) return undefined;
-  return sentUnder(state, pos, !!fx && state.entities[fx.source]?.side === 'party')?.level.id;
-}
-const zoneAt = (state, pos) => (pos ? (state.effects ?? []).find((x) => x.zone && (x.zone.origin === pos || (!!x.zone.follows && state.entities[x.zone.follows]?.pos === pos))) : undefined);
+// The level a zone is on (#1306) is vision.js `zoneLevel`, re-exported for view-events.js.
 
 // The record a player is sent of a zone, or null where none is. Its cells are cut to those sent of the map on the zone's own level (`seenOn`). A zone that spans levels (a tall cylinder or sphere across a floor) keeps only the cells seen on the level of its origin (or creature): conservative, it may send less than the party sees of it, never more (DEBT T162).
 function zoneRecord(state, fx) {
-  const z = fx.zone;
-  if (!z || !z.area) return null;
-  if (CAMOUFLAGED.has(fx.spell) && state.entities[fx.source]?.side !== 'party') return null;
   // A Magic Circle of a caster the party does not know of is not enforced against their creatures (engine/world.js, `circlesFor`: a refusal would tell them something stands
-  // there), so it is not drawn either: runes that bar nobody would be a lie. The DM holds it by hand (the cast told them so).
-  if (z.ward && classify(state, fx.source) === 'hidden') return null;
-  let cells, origin, level;
-  if (z.follows) {
-    const c = state.entities[z.follows];
-    if (!c || c.dead || classify(state, z.follows) === 'hidden') return null;
-    cells = emanationCells(state, c, z.area.size);
-    origin = { q: c.pos.q, r: c.pos.r, z: c.pos.z ?? 0 };
-    level = zoneLevel(state, origin, fx);
-  } else { cells = z.hexes ?? []; origin = z.origin; level = zoneLevel(state, origin, fx); }
+  // there), so it is not drawn either (vision.js `zoneSent`): runes that bar nobody would be a lie. The DM holds it by hand (the cast told them so).
+  const sent = zoneSent(state, fx);
+  if (!sent) return null;
+  const z = fx.zone, { cells, origin, level, hexes } = sent, whole = hexes.length === cells.length;
   const seen = { has: (k) => seenOn(state, level, parse(k)) };
-  const hexes = cells.filter((k) => seen.has(k)), whole = hexes.length === cells.length;
-  if (!hexes.length) return null;
   const rec = {};
   for (const k of Object.keys(ZONE_FIELDS)) {
     if (ZONE_FIELDS[k] === 'withheld' || k === 'follows') continue;
@@ -163,15 +133,8 @@ function zoneRecord(state, fx) {
   return rec;
 }
 
-// The cells that are sent of the map, which a zone's cells are cut to: under `rooms` the tiles of revealed regions, under los and light those in view now.
-const seenCols = (state) => { const sm = shownMap(state); return sightRule(state) === 'rooms' ? sm.cols : sm.nowCols; };
-
-// Is this cell sent on this level (#1302)? Under `rooms` a tile of a revealed region on that level, else a cell in view now on it. Without a level, as `seenCols`: any level's cell in the column.
-const seenOn = (state, level, h) => {
-  const sm = shownMap(state);
-  if (level === undefined) return seenCols(state).has(col(h));
-  return sightRule(state) === 'rooms' ? !!sm.doc.levels.find((l) => l.id === level)?.tiles[col(h)] : !!sm.nowAt.get(level)?.has(col(h));
-};
+// Is this cell sent on this level (#1302)? vision.js `seenOn`, re-exported for view-events.js: under `rooms` a tile of a revealed region on that level, else a cell in view now on it; without a level,
+// any level's cell in the column.
 
 // The reasons an effect ends that the engine words with no creature in them (durations.js, engine/travel.js, resolve.js): the only ones sent in an ending that involves a creature the party does not know of (#1208).
 const WHY_PLAIN = new Set(['its time ran out', 'the fight ended', 'a fight began', 'the party moved on', 'time passed', 'it was dispelled', 'it ended',

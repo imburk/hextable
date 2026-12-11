@@ -7,7 +7,7 @@ import { aiStep } from "../src/ai.js";
 import { apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
 import { newGame } from "../src/scenario.js";
-import { viewEvents } from "../src/view.js";
+import { view, viewEvents } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -79,4 +79,53 @@ test("a hero that is not set aside is asked as before: the DM's question waits, 
   const r = ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, DM));
   assert.equal(s.pending?.ask?.trigger, "ownHit", JSON.stringify(r.events.map((e) => e.type)));
   assert.deepEqual(smiteNotes(r.events), []);
+});
+
+// ---- Said once a fight (DEBT T370 (4), #1654) ----
+const hits = (events) => events.filter((e) => e.type === "attack" && e.actor === "hero" && e.hit).length;
+
+test("the note for a stand-in's unmade choice is said at the first hit of a fight only, and says it will not be offered again", () => {
+  for (const claimed of [false, true]) {
+    const s = field({ claimed });
+    ok(apply(s, { type: "stepAway", actor: "hero", how: "standIn" }, DM));
+    const first = play(s);
+    assert.ok(hits(first) >= 2, `Extra Attack: it hit more than once in its turn (${hits(first)})`);
+    assert.equal(smiteNotes(first).length, 1, `one note for the whole turn (claimed: ${claimed})`);
+    assert.match(smiteNotes(first)[0].text, /will not be offered again this fight/);
+    // the next turns of the same fight: more hits, no note
+    let later = 0;
+    for (let i = 0; i < 2; i++) {
+      turnOf(s, "hero");
+      const ev = play(s);
+      later += hits(ev);
+      assert.deepEqual(smiteNotes(ev), [], `no note at a later hit (claimed: ${claimed})`);
+    }
+    assert.ok(later >= 2, "it did hit again");
+    assert.ok(s.encounter.told && Object.keys(s.encounter.told).length === 1, JSON.stringify(s.encounter.told));
+  }
+});
+
+test("the mark goes with the fight: the next fight says it again at its first hit", () => {
+  const s = field();
+  ok(apply(s, { type: "stepAway", actor: "hero", how: "standIn" }, DM));
+  assert.equal(smiteNotes(play(s)).length, 1);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  assert.equal(s.encounter, null);
+  assert.equal(s.entities.hero.away, undefined, "stepping away ended with the fight");
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
+  turnOf(s, "hero");
+  ok(apply(s, { type: "stepAway", actor: "hero", how: "standIn" }, DM));
+  assert.equal(s.encounter.told, undefined, "a fresh fight has no mark");
+  assert.equal(smiteNotes(play(s)).length, 1, "said again in the new fight");
+});
+
+test("the mark is the DM's alone: no player is sent it, in the view", () => {
+  const s = field({ claimed: true });
+  ok(apply(s, { type: "stepAway", actor: "hero", how: "standIn" }, DM));
+  play(s);
+  assert.ok(s.encounter.told, "the DM's state has it");
+  const v = view(s, PAT);
+  assert.ok(!("told" in v.encounter), JSON.stringify(Object.keys(v.encounter)));
+  assert.ok(!JSON.stringify(v).includes("told"), "nowhere in what Pat is sent");
+  assert.ok(!Object.keys(v.encounter.flags).some((k) => /divine|told/.test(k)), "not in the fight's flags, which players are sent");
 });
