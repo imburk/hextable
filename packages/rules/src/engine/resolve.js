@@ -1748,7 +1748,17 @@ function hitStage(s, e, t, atk, crit, ev, named) {
     const asks = cands.filter((x) => x.w === 'ask');
     if (!asks.length) break;
     // A creature set aside under `standIn` is played by the DM's auto-play, which must not wait on itself: its `ask` is read as `never` (Decision 10), and the DM is told which choice it did not make (DEBT T367 (1)), as a Reaction question is told in a note (shared.js `ask`).
-    if (awayHow(s, e) === 'standIn') { for (const x of asks) ev.push({ type: 'manual', actor: e.id, name: x.sp.name, partial: true, text: `${e.name} hit ${t.name} while set aside, played by the engine. Its instruction for ${x.sp.name} is to ask, which the engine does not do for a creature it plays, so it was not cast. If ${e.name} casts it now, the DM applies it and marks its Bonus Action and slot used.` }); break; }
+    // Said once for each hero and choice in a fight, at the first hit (DEBT T370 (4)): the mark is `enc.told` (the DM's alone: `view.js` sends an encounter's named fields, and this is none; it goes with the fight, and a hit that asks is always in one, as `hitStage` returns out of any other).
+    if (awayHow(s, e) === 'standIn') {
+      const told = (s.encounter.told ??= {});
+      for (const x of asks) {
+        const k = `${e.id}:${x.sp.id}`;
+        if (told[k]) continue;
+        told[k] = true;
+        ev.push({ type: 'manual', actor: e.id, name: x.sp.name, partial: true, text: `${e.name} hit ${t.name} while set aside, played by the engine. Its instruction for ${x.sp.name} is to ask, which the engine does not do for a creature it plays, so it was not cast, and it will not be offered again this fight (the DM is not told at each hit). If ${e.name} casts it now, the DM applies it and marks its Bonus Action and slot used.` });
+      }
+      break;
+    }
     // Nobody's: the DM is asked for a party character no player has claimed (#1527; hitchoices.js `heroOfNobody`), with the question a claimed hero's player gets; for any other
     // creature of the DM's, and where the action cannot stop (no copy of the game was taken), the DM is only told.
     const dm = !ownerOf(s, e);
