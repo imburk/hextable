@@ -33,7 +33,7 @@
 //   after: [{ target, steps }]  (an `afterEnd` step: Haste's lethargy) what is run on the creature when the effect ends, however it ends (`endEffect`, ON.after in engine/resolve.js); on the effect, not a part, so that
 //          it is never sent to players (view.js sends an effect's parts).
 // Ending an effect removes its parts. Design: docs/specs/rules-expansion.md.
-import { has, incapacitated, sleepOfSpell } from './modifiers.js';
+import { has, incapacitated, maxHpHeld, sleepOfSpell } from './modifiers.js';
 import { submerged } from './space.js';
 import { leaveForm } from './forms.js';
 import { homebrewBlock, srcOf } from './homebrew.js';
@@ -102,7 +102,12 @@ export const LEAVING = new Set();
 // A Hit Point maximum goes down by `n`: never below 0, current Hit Points stay within it, and at 0 the creature dies (SRD, "Hit Point Maximum of 0. A creature dies if its Hit Point
 // maximum reaches 0."), whatever kind it is and whatever wards it has: this is the rule, not an effect that kills. One path for the `maxHp` step (effects.js; `drained`: the loss is kept as
 // `maxLost`, which a Long Rest gives back) and for a lasting effect that raised the maximum and ends (`endPart`: Aid ending on a creature a drain has since brought below Aid's own points).
+//
+// `drained`: a reduction an effect makes (the `maxHp` step). A creature a lasting effect holds up (`{ on: 'hp.max', op: 'immune' }`, Aura of Life: "can't have your Hit Point maximums reduced") loses nothing, and the log says why;
+// what only gives back a maximum an effect raised (`endPart`) is not such a reduction and is not held.
 export function lowerMaxHp(s, ev, t, n, drained = false) {
+  const held = drained && n > 0 ? maxHpHeld(s, t) : null;
+  if (held) return void ev.push({ type: 'note', id: t.id, text: `${held}: ${t.name}'s Hit Point maximum cannot be reduced, so it stays ${t.maxHp}` });
   const was = t.maxHp;
   t.maxHp = Math.max(0, t.maxHp - n);
   // `maxLostHits`: how many drains the pool is of (Greater Restoration ends the pool only when it is of one effect, engine/rolls.js `cure`). A count with no pool is a rest's leftover (rests.js clears `maxLost` only).
