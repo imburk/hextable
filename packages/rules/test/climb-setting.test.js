@@ -36,7 +36,7 @@ function world({ climbing = "off", gear = [], climb = 0, inPit = false } = {}) {
   return s;
 }
 const go = (s, to) => apply(s, { type: "move", actor: "fighter", to: { q: to.q, r: to.r } }, PAT);
-const SETTING = /Climbing setting is off/, PIT = /smooth walls it cannot walk up/;
+const SETTING = /does not allow climbing faces too high to step up/, PIT = /smooth walls it cannot walk up/;
 
 test("the setting off, with a Climb Speed: a wall is climbed and so is the way out of a pit, as with the setting on", () => {
   const wall = world({ climb: 30 });
@@ -100,4 +100,27 @@ test("a Climber's Kit is read by its id: the case, the apostrophe, a count and a
   const s = world({ gear: ["2 Climbers Kits"], inPit: true });
   ok(go(s, RIM));
   assert.deepEqual(s.entities.fighter.pos, RIM);
+});
+
+test("the setting off, a Climber's Kit climbs the pit's own wall to its rim and no taller face beside the bottom; with no kit and the place only a face reaches, the setting's words, not the pit's", () => {
+  // A ledge 20 feet over the pit's bottom (10 over the rim) at 0,0 next to it: the rim of the pit is 10 feet up.
+  const mk = (gear, climbing) => {
+    const s = world({ gear, inPit: true, climbing });
+    s.map.levels.push({ id: "tall", name: "Tall", z: 10, tiles: { "0,-1": { t: "stone" } } });
+    delete s.map.levels[0].tiles["0,-1"];
+    return s;
+  };
+  const tall = { q: 0, r: -1 };
+  const kit = mk(["Climber's Kit"], "off");
+  const r = go(kit, tall);
+  assert.ok(!r.ok);
+  assert.match(r.error, SETTING, "the kit holder is told the setting's words, not that it lacks gear");
+  assert.doesNotMatch(r.error, PIT);
+  assert.deepEqual(kit.entities.fighter.pos, BOTTOM);
+  ok(go(kit, RIM));                                                // the rim itself is climbed
+  assert.deepEqual(kit.entities.fighter.pos, RIM);
+  // With the setting on the same kit climbs the tall face from the bottom.
+  const on = mk(["Climber's Kit"], "on");
+  ok(go(on, tall));
+  assert.deepEqual(on.entities.fighter.pos, { ...tall, z: 10 });
 });

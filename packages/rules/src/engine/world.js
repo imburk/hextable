@@ -785,9 +785,10 @@ export function moveOptions(s, e, opts = {}) {
             out.push({ h, cost: flat * FT, max: limit.walk, flat, extra: 0, diag, level: up_ <= STEP_FREE });     // a rise the cost does not count
             if (checked) { const c = (dist.get(fromKey) ?? 0) + flat * FT, k = key(h); if (c < (dist.get(k) ?? Infinity)) { dist.set(k, c); layout.set(k, next); } }
           } else if (climbs && !grounded) {
-            const outOfPit = dz > 0 && pitBottoms?.get(`${here.id}|${col(from)}`) === from.z;
-            if (outOfPit && pits) continue;                                                // out of a pit: the walls are smooth
-            if (barred && !outOfPit) continue;                                             // the setting is off and it has no Climb Speed: only a kit out of a pit
+            const fromPit = dz > 0 && pitBottoms?.get(`${here.id}|${col(from)}`) === from.z;
+            if (fromPit && pits) continue;                                                 // out of a pit: the walls are smooth
+            // The setting is off and it has no Climb Speed: only a kit, and only the climb from the pit's bottom up to its rim (the pit's depth), not a taller face beside it.
+            if (barred && !(fromPit && sf.z - from.z <= (map.objects.find((o) => o.sunk && o.level === here.id && col(o.at) === col(from))?.sunk ?? 0))) continue;
             // Climbing: up a face to a ledge, or down from one. The way must be open above the lower
             // of the two places, and only a wall at the top counts: a wall below is what is climbed.
             const lowCol = dz > 0 ? columnOf(from) : column, lowZ = Math.min(sf.z, from.z), highZ = Math.max(sf.z, from.z);

@@ -867,5 +867,17 @@
     ],
     "smoke": [],
     "why": "#1633: Flyby is read of a way (`flownWay`, world.js) by the walk and by the brain's `guard` and `disengaging`; the walk's Opportunity Attacks and the brain's choice of a flight over a Disengage or a Dodge are pinned there"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/space.test.js",
+      "packages/rules/test/climb-setting.test.js"
+    ],
+    "smoke": [],
+    "why": "#1647: the Climbing setting off (no climbing with no means of one's own) and its refusals are read of `moveOptions` (world.js) and the move's refusal (movement.js); space.test.js plays the stairs with the setting off and expects the refusal's words, climb-setting.test.js the means"
   }
 ]

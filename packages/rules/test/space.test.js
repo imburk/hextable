@@ -143,7 +143,7 @@ test("stairs are tiles that rise a step at a time, and a tap without a height fi
   apply(s, { type: "place", actor: "wizard", to: { q: -3, r: 1 } }, DM);
   assert.ok(apply(s, { type: "move", actor: "rogue", to: { q: 0, r: 0 } }, DM).ok);
   assert.equal(s.entities.rogue.pos.z, 0);
-  assert.equal(apply(s, { type: "move", actor: "rogue", to: { q: 0, r: 0, z: 10 } }, DM).error, "Can't get there.");
+  assert.equal(apply(s, { type: "move", actor: "rogue", to: { q: 0, r: 0, z: 10 } }, DM).error, "Pip has no Climb Speed, and this table does not allow climbing faces too high to step up.");   // climbing is off here (onTower): the refusal says so (#1647)
 });
 
 test("a step of more than 2.5 ft is Difficult Terrain, and a fight locks every level of its hexes", () => {
