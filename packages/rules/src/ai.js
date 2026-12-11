@@ -11,7 +11,7 @@ import { opportunityAttacks } from './reactions.js';
 import { CONTENT, SPELLS } from './content/index.js';
 import { escapeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
-import { breathOf, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
+import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
 import { inWater, submerged, waterAt } from './space.js';
 import { apart, apartAt, ground } from './space.js';
 import { canSee, hiddenFrom } from './sight.js';
@@ -151,7 +151,10 @@ function disengaging(s, e, foes, mv) {
 }
 // Will a move to `to` be a flight for Flyby (#1521; world.js `flownWay`)? The way is the one `moveOptions` lays to that place, read as `walk` reads the move it makes (the same `flownWay`, with the turn's budget).
 // A place it cannot reach is no flight. `reach`: the places already laid out, when the caller has them.
-function flightTo(s, e, to, reach = moveOptions(s, e)) {
+// A creature without the trait or a Speed to fly (`flyby` with `far`: the trait alone) is answered at once, before any way is laid out (review of #1633).
+function flightTo(s, e, to, reach) {
+  if (!flyby(s, e, [], true)) return false;
+  reach ??= moveOptions(s, e);
   const k = key(to);
   return reach.has(k) && flownWay(s, e, route(reach, k), s.encounter?.budget);
 }
