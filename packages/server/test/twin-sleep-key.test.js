@@ -1,4 +1,4 @@
-// #1628 (DEBT T362, T366): the `sleep` key a save step leaves on the part that repeats the save is the engine's own reading and is never sent (view-zones.js deletes it).
+// #1628 (DEBT T362): the `sleep` key a save step leaves on the part that repeats the save is the engine's own reading and is never sent (view-zones.js deletes it).
 // A creature the party does not know of (hidden by the DM) breathes a sleep on a party creature, whose save fails, and the repeat runs at the end of the creature's turn. The two worlds differ in one thing only:
 // in the hidden one the creature's save step says `sleep: "magic"` (as a homebrew monster's may), in the plain one it does not. Every player must be sent the same bytes, and the part the party creature is sent has no `sleep`.
 import assert from "node:assert/strict";
