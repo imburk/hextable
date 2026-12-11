@@ -219,8 +219,12 @@ function viewEventsOf(events, state, viewer) {
         if (cls(ev.id) === 'open') {
           const e = structuredClone(ev);
           delete e.resisted;                             // as above
-          if (e.by !== undefined && cls(e.by) === 'hidden') { delete e.by; if (told !== true) delete e.dc; }      // the DC is the hidden creature's own number: two such creatures would be told apart by it (DEBT T332). A creature gone from the game is named by `by` too (#1615: durations.js `savedBy`) and reads as hidden, but the player who runs it (a homebrew creature's `src`) is still told its DC
-          if (told === false) delete e.dc;
+          const fixed = e.dcBy === null;      // the DC is no creature's (DEBT T366: a number its spell's data fixes, effects.js `saveBy`; a part marked so, durations.js `savedBy`): sent whoever the caster is, below
+          if (e.by !== undefined && cls(e.by) === 'hidden') { delete e.by; if (told !== true && !fixed) delete e.dc; }      // the DC is the hidden creature's own number: two such creatures would be told apart by it (DEBT T332). A creature gone from the game is named by `by` too (#1615: durations.js `savedBy`) and reads as hidden, but the player who runs it (a homebrew creature's `src`) is still told its DC
+          // ... unless the DC is no creature's (`dcBy: null`): that is sent, and to every player, not only to the one who runs a homebrew caster (`src`): a fixed DC is not a number of its block, and withholding it
+          // would tell a homebrew caster from an SRD one (review of #1637). The mark is the DM's, never sent: a player is told the same of a caster known, hidden or gone.
+          delete e.dcBy;
+          if (told === false && !fixed) delete e.dc;
           if (e.src !== undefined && cls(e.src) === 'hidden') delete e.src;
           out.push(e);
         } else out.push(pick(ev, ['type', 'id', 'abil', 'success', ...((told ?? (casterOpen && !(ev.by !== undefined && cls(ev.by) === 'hidden'))) ? ['dc'] : [])]));

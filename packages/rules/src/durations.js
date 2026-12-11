@@ -59,7 +59,8 @@ export const effectsOf = (s) => (s.effects ??= []);
 // `view-events.js` leaves the DC out of what a player is sent when `by` is a creature the party does not know of (DEBT T332, T333, T334).
 // A part that keeps whose its DC is (`p`, DEBT T344: `dcBy` on the part, engine/rolls.js `ending`) is read by that and nothing else: its creature, or none where the DC is no creature's (a number fixed in a spell's data, a map object's), so a
 // repeated save is told as the first save was (T343 (2)).
-export const savedBy = (s, fx, src, p) => (p && Object.hasOwn(p, 'dcBy') ? (typeof p.dcBy === 'string' ? { by: p.dcBy } : {})
+// Such a save carries the part's mark (`dcBy: null`, #1637), so that `view-events.js` sends its DC to every player even where a homebrew caster names itself as its `src` (homebrew.js `srcOf`); the mark is never sent.
+export const savedBy = (s, fx, src, p) => (p && Object.hasOwn(p, 'dcBy') ? (typeof p.dcBy === 'string' ? { by: p.dcBy } : { dcBy: null })
   : typeof fx?.source === 'string' && fx.byObject === undefined && src?.object === undefined ? { by: fx.source } : {});
 // Whose own number a part's DC is (DEBT T344), where the part says: `dcBy` on a part (engine/rolls.js `ending`), `by` on a bar on casting (`noCast.by`, effects.js `noCast`; the effect is the barred creature's, so its
 // `source` never says). A creature's id; null where the DC is no creature's (a number fixed in a spell's own data, or a map object set it off); `DC_UNKNOWN` for a bar laid before its owner was kept (migrate.js) or by
