@@ -5716,9 +5716,9 @@ for (const shape of ["area", "none"]) for (const state of ["alive", "gone"]) {
 }
 
 // ---- Darkness keeps its area (#1095): a hidden creature's Darkness, in and out of the party's sight ----
-// The sphere is Heavily Obscured and dark, which changes what a party creature sees of the cells in it. Out of the party's sight (a wall between) nothing it sees changes, so the
-// players are sent the same bytes whether the Darkness is there or not; in plain sight the cells in it go dark and are not made out, which anyone looking sees (and a twin
-// would fail: the Darkness is not hidden, though its caster is).
+// The sphere is Heavily Obscured and dark, which changes what a party creature sees of the cells in it, if the party may know of it. A Darkness of a creature the party is kept from is not
+// counted in what it sees (#1656, DEBT T372; twin-party-dark.test.js): in sight or out of it, the players are sent the same views whether the Darkness is there or not. The one thing a player is
+// sent of it, in plain sight, is the effect on a party creature inside it (told whoever made it): that is the record the worlds differ in.
 const DARK_FIELD = (w) => {
   const s = w.state;
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
@@ -5754,9 +5754,10 @@ for (const state of ["alive", "dead", "gone"]) {
     assert.ok(!sent.includes("Lurker") && !sent.includes('"name":"Darkness"'), "Pat is told nothing of it");
   });
 }
-test("darkness of a hidden creature in the party's sight: its area shows (the cells go dark), so the worlds differ", () => {
+test("darkness of a hidden creature in the party's sight: its area is not drawn or counted in what the party sees (#1656), the creatures in it are told, so the worlds differ only in that record", () => {
   const r = twinRun(DARK_SCRIPT, { hide: DARK_LURK({ q: -4, r: 6 }, { q: -2, r: 3 }), plain: (w) => { burn(w, { q: -4, r: 6 }); w.state.seq++; } });
-  assert.ok(r.diffs.length > 0, "an observable Darkness is observed");
+  assert.ok(r.diffs.length > 0, "an effect on party creatures is told to their players, whoever made it");
+  assert.match(r.diffs[0].path, /^entries\[\d+\]/, "and the first difference is that record (a message of the log), not a view of the map: the cells the Darkness covers are not counted dark");
 });
 // Daylight, cast by the party over a Darkness a hidden creature really cast (the engine keeps its area, #1095): it ends, and the players are told what a bare cast says and nothing more.
 for (const state of ["alive", "gone"]) {

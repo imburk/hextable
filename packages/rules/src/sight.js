@@ -285,11 +285,16 @@ export function ambientAt(map, pos) {
   if (!sf) return 'bright';
   return regionAt(map, sf.level.id, pos)?.light ?? sf.level.light ?? 'bright';
 }
+// vision.js lends `partyLook` here when it loads (a module that imports this one cannot be imported by it): the state as the party sees by it, the identity for anything else.
+let lookOf = (s) => s;
+export const lendLook = (f) => { lookOf = f; };
 // Everything giving light: things on the map in a state that is lit, and creatures carrying a light.
 // `party: true` builds what the party's view is lit by: the light of a creature the DM keeps hidden from the players (`hidden`, not of the party)
 // is left out, so a hidden foe's torch or Produce Flame lights nothing they are sent (review of #830); so is a lit sphere (Daylight) of such a creature. The engine's own judgements keep every light.
 export function lightSources(s, { party = false } = {}) {
   const out = [];
+  // What the party's view is lit by is judged by the darkness it may know of (#1656, DEBT T372; vision.js `partyLook`, lent below because vision.js imports this file): `lightAt` reads Darkness from `out.look`.
+  if (party) out.look = lookOf(s);
   for (const o of s.map.objects) {
     const l = objectDef(o)?.states[o.state]?.light; let level = l && s.map.levels.find((x) => x.id === o.level);
     if (level) out.push({ pos: { q: o.at.q, r: o.at.r, z: level.z + (level.tiles[col(o.at)]?.h ?? 0) }, bright: l.bright, dim: l.dim, object: o.id });
@@ -333,7 +338,8 @@ const pastFloors = (map, a, b) => { const ab = sightline(map, a, b, 'sight', fal
 // How light it is at a position: 'bright', 'dim' or 'dark'. `sources` may be passed in when many
 // places are asked about at once.
 export function lightAt(s, pos, sources = lightSources(s)) {
-  if (s.effects?.length && darkAt(s, pos)) return 'dark';       // magical Darkness (terrain.js): nonmagical light cannot illuminate it
+  const dark = sources.look ?? s;       // the party's sources carry the state with the Darkness of a creature it may not know of left out (`lightSources`)
+  if (dark.effects?.length && darkAt(dark, pos)) return 'dark';       // magical Darkness (terrain.js): nonmagical light cannot illuminate it
   let best = LEVEL[ambientAt(s.map, pos)];
   for (const src of sources) { if (best === 2) break; best = Math.max(best, shine(s, src, pos)); }
   return LIGHT[best];

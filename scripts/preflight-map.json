@@ -879,5 +879,25 @@
     ],
     "smoke": [],
     "why": "#1647: the Climbing setting off (no climbing with no means of one's own) and its refusals are read of `moveOptions` (world.js) and the move's refusal (movement.js); space.test.js plays the stairs with the setting off and expects the refusal's words, climb-setting.test.js the means"
+  },
+  {
+    "when": [
+      "packages/rules/src/vision.js",
+      "packages/rules/src/sight.js",
+      "packages/rules/src/terrain.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/server/test/twin-party-dark.test.js",
+      "packages/rules/test/vision.test.js",
+      "packages/rules/test/view-cost.test.js",
+      "packages/rules/test/darkness.test.js",
+      "packages/server/test/twin-detect-magic.test.js",
+      "packages/server/test/twin-light-object.test.js",
+      "packages/rules/test/detect-magic.test.js",
+      "packages/rules/test/sight-views.test.js"
+    ],
+    "smoke": [],
+    "why": "#1656: the party's view counts the darkness and fog (`terrain`) of a creature it may know of only (`partyLook`, vision.js), through `lightSources`/`lightAt` (sight.js) and Detect Magic's aura (world.js `magicNear`); the twins, view-cost.test.js (what one view costs) and the Darkness and Detect Magic tests play them together"
   }
 ]

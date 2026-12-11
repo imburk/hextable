@@ -13,7 +13,7 @@
 import { boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { FT, concealed, footprint, gap, regionAt, sentUnder, shown } from './space.js';
 import { barriers, objectDef, objectHexes, objectSegment } from './walls.js';
-import { canSee, coverOf, inView, inViewOf, lightAt, lightSources } from './sight.js';
+import { canSee, coverOf, inView, inViewOf, lendLook, lightAt, lightSources } from './sight.js';
 import { darkAt } from './terrain.js';
 import { denied, has, hoversBy, incapacitated, modifiers, sensesOf, speedOf } from './modifiers.js';
 import { SIZES } from './content/sizes.js';
@@ -81,12 +81,16 @@ export function seesPlace(s, v, pos, rule, sources) {
 }
 
 // ---------- the party's view ----------
+// The lasting effects of a caster not of the party that change the ground or air and have an area players may be sent: `partyLook` asks `zoneSent` of these, which reads what the party has made out.
+const zoneTerrain = (s) => (s.effects ?? []).filter((fx) => fx.terrain && fx.zone && (fx.terrain.obscured || fx.terrain.light || fx.terrain.bright || fx.terrain.dark) && s.entities[fx.source]?.side !== 'party');
+const remembered = (m) => Object.values(m.seen?.tiles ?? {}).reduce((a, l) => a + l.length, 0);
 // Everything partyView depends on, as text: if this is the same, so is the answer.
 function signature(s, rule) {
   counts.signatures++;
   const m = s.map, parts = [rule, barriers(m).sig, m.levels.map((l) => `${l.id}:${l.z}:${l.light ?? ''}:${Object.keys(l.tiles).length}`).join(),
     m.regions.map((r) => `${r.id}:${r.level}:${r.revealed ? 1 : 0}:${r.light ?? ''}:${r.hexes.length}`).join(), s.settings?.vertical ?? '',
     (s.effects ?? []).filter((fx) => fx.terrain?.obscured || fx.terrain?.light || fx.terrain?.bright || fx.terrain?.dark).map((fx) => `${fx.id}@${fx.terrain.origin ? `${fx.terrain.origin.q},${fx.terrain.origin.r},${fx.terrain.origin.z}` : ''}`).join(),
+    zoneTerrain(s).map((fx) => `${fx.id}:${fx.source}:${fx.zone.follows ?? ''}:${fx.zone.ward ? 1 : 0}:${fx.zone.hexes?.length ?? 0}:${fx.zone.hexes?.[0] ?? ''}`).join() + (zoneTerrain(s).length ? `|${remembered(m)}` : ''),       // whom a terrain effect with a zone belongs to and the area it is sent as, and what the party has made out (the cells players are sent): these decide whether the party may know of it (`partyLook`, #1656); the caster's own state is in the entities below
     (s.effects ?? []).filter((fx) => fx.zone?.area?.wind === true).map((fx) => `${fx.id}#${fx.zone.hexes?.length ?? 0}`).join()];        // a spell's fog or lit sphere (terrain.js), and where it is now (a cloud that drifts, #1101); a wind wall that keeps a gas cloud at bay (#1364)
   for (const e of Object.values(s.entities)) {
     const cond = Object.keys(e.cond ?? {}).filter((k) => e.cond[k]).sort().join('+');
@@ -123,18 +127,20 @@ function partyViewOf(s) {
   if (rule === 'rooms') return ROOMS;
   const sig = signature(s, rule), had = views.get(s);
   if (had && had.sig === sig && had.map === s.map) return had.pv;
-  const map = s.map, G = gridOf(map), eyes = eyesOf(s), sources = rule === 'light' ? lightSources(s, { party: true }) : null;
+  // Under `light` the party sees through the darkness and fog it may know of (`partyLook`), never through that of a creature it may not (#1656, DEBT T372).
+  const look = rule === 'light' ? partyLook(s) : s;
+  const map = s.map, G = gridOf(map), eyes = eyesOf(s), sources = rule === 'light' ? lightSources(look, { party: true }) : null;
   const creatures = new Set();
   for (const c of Object.values(s.entities)) {
     if (c.side === 'party' || c.melded || concealedIn(s, c)) continue;      // merged with stone: seen by nobody
     const at = raised(c);
-    if (eyes.some((v) => (rule === 'los' ? inViewOf(map, v, at) : canSee(s, v, at, { sources }) !== 'no'))) creatures.add(c.id);
+    if (eyes.some((v) => (rule === 'los' ? inViewOf(map, v, at) : canSee(look, v, at, { sources }) !== 'no'))) creatures.add(c.id);
   }
   const sight = new Map(), seen = new Map();
   for (const v of eyes) {
     for (const [k, t] of tilesInSight(map, v.pos)) {
       sight.set(k, t);
-      if (!seen.has(k) && (rule === 'los' || seesPlace(s, v, t, rule, sources))) seen.set(k, t);
+      if (!seen.has(k) && (rule === 'los' || seesPlace(look, v, t, rule, sources))) seen.set(k, t);
     }
   }
   // Blindsight perceives places beside it that no line of sight reaches (past a curtain, in a cloud).
@@ -143,7 +149,7 @@ function partyViewOf(s) {
     if (!b) continue;
     for (const h of G.range(v.pos, Math.floor(b / FT))) for (const l of map.levels) {
       const p = placeOf(l, h), k = `${l.id}|${col(h)}`;
-      if (p && !seen.has(k) && seesPlace(s, v, p, rule, sources)) seen.set(k, { level: l.id, ...p });
+      if (p && !seen.has(k) && seesPlace(look, v, p, rule, sources)) seen.set(k, { level: l.id, ...p });
     }
   }
   // A thing is in view when a tile it touches is made out (a door: a tile on either side).
@@ -153,6 +159,32 @@ function partyViewOf(s) {
   views.set(s, { sig, map, pv });
   return pv;
 }
+
+// ---------- the darkness and fog the party may know of (#1656, DEBT T372) ----------
+// The state as the party sees by it: the ground and air a lasting spell changes (`terrain`: Darkness, a Fog Cloud's fog, Daylight, a lit area) count only where the party may know of the effect, so that a
+// Darkness or fog a creature the party does not know of lays over something it sees changes nothing it is sent (a pile's contents, whether a foe is sent). An effect is known when
+//  - its caster is of the party, or a creature the party is not kept from: not `hidden` by the DM, not `hiding`, not merged with stone (`melded`), not in a region not revealed (`concealedIn`). A creature that is
+//    only out of the party's sight is not kept from it, and its fog counts as any fog does. A caster that is no longer in the state is one the party is kept from; or
+//  - it is itself one players are sent (`zoneSent`: the zone of a Fog Cloud they see, a Wall's).
+// How knowledge is decided without the view that `unknown` reads: the first test reads only the creature's own record and the map's regions. The second asks `zoneSent` of `base`, the state with the terrain of
+// every effect the first test does not know left out, whose view is built from things the party may know of alone: so no effect of a creature it may not know of can bring itself in. An effect with no zone is
+// sent to nobody, so its caster alone decides it. The answer is the state itself when nothing is left out (a game with no lasting terrain, or only the party's), else a copy with those effects' `terrain` taken
+// off; the engine's own judgements (`canSee` for an attack, `sees` for a save) read the real state. The engine's Detect Magic (engine/world.js `magicNear`) asks the same for what its party caster sees.
+const looks = new WeakSet();
+const kept = (s, fx) => { const c = Object.hasOwn(s.entities, fx.source) ? s.entities[fx.source] : null; return !c || (c.side !== 'party' && (!!c.melded || concealedIn(s, c))); };
+const bare = ({ terrain, ...rest }) => rest;
+export function partyLook(s) {
+  if (looks.has(s) || !s.effects?.length) return s;
+  let drop = null;
+  for (const fx of s.effects) if (fx.terrain && kept(s, fx)) (drop ??= []).push(fx);
+  if (!drop) return s;
+  const make = (out) => { const l = { ...s, effects: s.effects.map((fx) => (out.includes(fx) ? bare(fx) : fx)) }; looks.add(l); return l; };
+  const base = make(drop);
+  const sent = drop.filter((fx) => fx.zone && zoneSent(base, fx));
+  return sent.length ? make(drop.filter((fx) => !sent.includes(fx))) : base;
+}
+
+lendLook(partyLook);
 
 // May the players not be told of this creature? The DM hid it, it is hiding, it is somewhere not
 // revealed, or (under the los and light rules) nobody in the party can see it.

@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, objectKnown, partyView, regionsInSight, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
+import { knownAs, objectKnown, partyLook, partyView, regionsInSight, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
 import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
@@ -1982,10 +1982,10 @@ function magicNear(s, e, within) {
   // (view-zones.js `viewEffects`). Any other is the DM's: a hidden caster's spell on a creature the players see must not change what they are told.
   const fxKnown = (fx, on = null) => { const src = Object.hasOwn(s.entities, fx.source) ? s.entities[fx.source] : null; return (!!src && (src.side === 'party' || !unknown(s, src))) || on?.side === 'party'; };
   // What the caster sees, for the aura (#1653 review): for a party caster judged only from what the party is sent, so that a creature or thing the party does not know of changes nothing
-  // its player is told. The ground and air a lasting spell changes (`terrain`: a Fog Cloud's fog, Darkness, a Daylight) count only where the party knows of its caster (the party's own,
-  // or one it knows of: `unknown` in vision.js); the light is the party's (`lightSources` with `party`: a hidden foe's torch lights nothing). Line of sight, the caster's senses and
-  // conditions are read as they are. The DM's caster sees by the whole state.
-  const look = party ? { ...s, effects: (s.effects ?? []).map((fx) => (fx.terrain && !(Object.hasOwn(s.entities, fx.source) && !unknown(s, s.entities[fx.source])) ? (({ terrain, ...rest }) => rest)(fx) : fx)) } : s;
+  // its player is told. The ground and air a lasting spell changes (`terrain`: a Fog Cloud's fog, Darkness, a Daylight) count only where the party may know of the effect: the one rule the party's own
+  // view is judged by (vision.js `partyLook`, #1656, DEBT T372: its caster is a party creature or one the party is not kept from, or players are sent the effect); the light is the party's (`lightSources`
+  // with `party`: a hidden foe's torch lights nothing). Line of sight, the caster's senses and conditions are read as they are. The DM's caster sees by the whole state.
+  const look = party ? partyLook(s) : s;
   // A creature's own light (a torch) counts only where the party knows of the creature: `party` leaves out only one the DM hid, not one hiding, unrevealed, out of sight or merged with stone.
   const lit = party ? lightSources(look, { party: true }).filter((src) => !(typeof src.id === 'string' && Object.hasOwn(s.entities, src.id) && unknown(s, s.entities[src.id]))) : undefined;
   const sees = (target) => canSee(look, e, target, lit ? { sources: lit } : undefined) !== 'no';
