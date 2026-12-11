@@ -47,19 +47,35 @@ test("a Large creature with its anchor over a lowered tile and its other hexes o
   assert.equal(fighter(s).hp, hp);
 });
 
-test("a Large creature held by a floor a step off its height straddles too; one with nothing under any hex falls", () => {
-  const s = world({ low: ["1,0"] });
-  s.map.levels[0].tiles["2,0"] = { t: "stone", h: -5 };
-  s.map.levels[0].tiles["1,1"] = { t: "stone", h: -10 };
-  fighter(s).pos = { q: 1, r: 0, z: 0 };
-  assert.equal(holdFloor(s, fighter(s)).z, -5, "the floor within a step");
-  assert.equal(comeDown(s, fighter(s), [], null), null);
+test("a Large creature with no floor under any hex falls", () => {
   const t = world({ low: ["1,0", "2,0", "1,1"] });           // all three hexes of the space are over the hole
   fighter(t).pos = { q: 1, r: 0, z: 0 };
   assert.ok(!straddles(t, fighter(t)));
   const fell = comeDown(t, fighter(t), [], null);
   assert.ok(fell && fell.feet === 10, "it falls");
   assert.equal(fighter(t).pos.z, -10);
+});
+
+test("a floor a step under the creature's height does not hold it: a Large creature that cannot fly, 5 feet up over flat ground, falls", () => {
+  const s = world();
+  assert.ok(!(fighter(s).speeds?.fly > 0));
+  fighter(s).pos = { q: 1, r: 0, z: 5 };                      // every hex of its space has floor at 0
+  assert.ok(!straddles(s, fighter(s)));
+  assert.equal(holdFloor(s, fighter(s)), null);
+  const fell = comeDown(s, fighter(s), [], null);
+  assert.ok(fell && fell.feet === 5, "it is not held in the air");
+  assert.equal(fighter(s).pos.z, 0);
+});
+
+test("a Large flyer hovering 5 feet over a plate under one of its other hexes does not set it off", () => {
+  const plate = { id: "plate", def: "fire-casting-statue", level: "ground", at: { q: 2, r: 0 }, state: "found" };
+  const s = world({ objects: [plate] });
+  fighter(s).speeds = { ...fighter(s).speeds, fly: 30 };
+  fighter(s).pos = { q: 1, r: 0, z: 5 };
+  const ev = [];
+  plates(s, fighter(s), ev);
+  assert.equal(ev.filter((e) => e.type === "triggered").length, 0);
+  assert.equal(s.map.objects[0].state, "found");
 });
 
 test("a Medium creature over the same hole falls as before", () => {

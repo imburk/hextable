@@ -976,18 +976,18 @@ export function bottomHolds(s, t, bottom) {
 }
 // A creature of several hexes whose anchor is over a hole (a dug pit, an Earthquake trench, a lowered tile, a gap in an upper level) but whose other hexes stand on a floor at its height: it is held up there (the
 // gravity pass reads the floor under the anchor alone, and would drop it down a hole it only straddles). A creature's space is "the area that it effectively controls" (SRD, Creature Size and Space), so a floor under
-// any of it holds it. `holdFloor` is that floor: the surface under the nearest of the other hexes of its footprint within a step (`STEP_MAX`) of the creature's height, one level with it if there is one; null for a
-// creature of one hex (a Medium one over the hole falls), one whose anchor has a floor of its own or has no hole under it, and one with nothing under its other hexes (DEBT T364 (1)).
+// any of it, at its own height, holds it. `holdFloor` is that floor: the surface (`ground`, as for a creature standing on it, water included) at the creature's height under the first of the other hexes of its footprint that has one
+// and that a creature can stand on; null for a creature of one hex (a Medium one over the hole falls), one whose anchor has a floor of its own or has no hole under it, and one with no floor at its height under its other hexes: a
+// creature left above flat ground (its flight ended) is not held (DEBT T364 (1)).
 export function holdFloor(s, t) {
   if (!t.pos || ground(s.map, t.pos)) return null;
   const G = gridOf(s.map), z = t.pos.z ?? 0;
   if (shapeOf(t, G).length < 2 || !surfaces(s.map, t.pos).some((sf) => sf.z < z)) return null;       // no hole under the anchor
-  let best = null;
-  for (const f of footprint(t, t.pos, G).slice(1)) for (const sf of surfaces(s.map, f)) {
-    const off = Math.abs(sf.z - z);
-    if (off <= STEP_MAX && TILES[sf.tile.t].cost < Infinity && (!best || off < best.off)) best = { sf, off };
+  for (const f of footprint(t, t.pos, G).slice(1)) {
+    const sf = ground(s.map, f);
+    if (sf && TILES[sf.tile.t].cost < Infinity) return sf;
   }
-  return best?.sf ?? null;
+  return null;
 }
 export const straddles = (s, t) => !!holdFloor(s, t);
 // The floor a creature stands on: the one under its anchor, or, for a creature that straddles a hole, the one under its other hexes (`holdFloor`). Leaping, what a step sets off and the way it walks from read this and not
