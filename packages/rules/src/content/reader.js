@@ -2236,7 +2236,7 @@ export const MONSTER_FIELDS = {
 };
 export const TRAIT_FIELDS = { id: 'skip', name: 'skip', text: 'skip', modifiers: 'modifiers', reaction: 'reaction', dragFree: 'dragFree', flyby: 'flyby', cast: 'cast' };
 export const ACTION_FIELDS = { id: 'skip', name: 'skip', text: 'skip', time: 'head', target: 'aim', effects: 'steps', uses: 'limits', recharge: 'limits', multiattack: 'multi' };
-export const CREATURE_FIELDS = ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held'];
+export const CREATURE_FIELDS = ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held', 'see'];
 export const AREA_FIELDS = ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'];
 export const MONSTER_TIER_WORDS = {
   auto: 'Tier: auto. The engine runs every trait and action of this creature as listed above.',
@@ -2735,6 +2735,7 @@ class MonsterReading extends Reading {
     // Aimed at the dead is a spell's too (`target.creature.dead`, Revivify): a creature's action is never aimed at a dead creature.
     if (c.dead !== undefined) this.bad(`${at}: \`dead\` on a creature target is for a spell; the engine does not aim a creature's action at a dead creature.`);
     if (c.held !== undefined && c.held !== true) this.bad(`${at}: \`held\` is true or left out.`);
+    if (c.see !== undefined) this.bad(`${at}: \`see\` on a creature target is for a spell ("a creature you can see"); the engine does not ask it of a creature's action.`);
     const first = Array.isArray(steps) && isObj(steps[0]) ? steps[0] : null;
     const bits = [`It is aimed at ${n > 1 ? `up to ${n} creatures` : 'one creature'}`];
     if (reach) bits.push(`within ${reach} feet`);
