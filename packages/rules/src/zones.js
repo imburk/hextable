@@ -28,6 +28,15 @@ import { dispersesGas, gasTerrain, gasWalls, terrainsOf, windCell, windGauges } 
 import { ask, ownerOf } from './engine/shared.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
+// A caster about to leave a place of the world while its zone stays (`effectFate`: a zone laid on the place's cells): the zone keeps the side the caster has NOW (`zone.src.casterSide`, DEBT T370 (1)), the side it last had in the state, which a
+// zone read once the caster is gone judges `target.ally`, `target.enemy` and `foes` by. `place` is the place in play or a parked record, `ids` the creatures that leave it. Called by the one path that takes a creature out of a place and leaves its
+// zones behind (engine/travel.js `split`); every other path out of the state ends the lasting effects the creature laid. Nothing is sent: `src` is withheld whole (view-fields.js).
+export function keepSides(place, ids) {
+  for (const fx of place.effects ?? []) {
+    const c = fx.zone?.src && ids.has(fx.source) ? place.entities?.[fx.source] : null;
+    if (c) fx.zone.src.casterSide = c.side;
+  }
+}
 
 // ---------- Earthquake's fissures (docs/specs/rules-expansion.md, "Build notes: #1403, Earthquake's fissures") ----------
 // SRD 5.2.1, Earthquake: "A total of 1d6 fissures open in the spell's area at the end of the turn you cast it. You choose the fissures' locations ... Each fissure is 1d10 x 10 feet deep and 10 feet wide,
