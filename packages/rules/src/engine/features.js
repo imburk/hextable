@@ -548,6 +548,7 @@ export const handlers = {
     // save that ends what it did; a feature whose save has none uses the spell save DC.
     let own;
     walkSteps(steps, (x) => { if (own === undefined && 'save' in x && typeof x.dc === 'number') own = x.dc; });
+    // The frames below say whose steps they are (`feature`: engine/rolls.js `ending` marks a fixed `ends.dc` as no creature's, DEBT T366 (4)); `src` itself, which a zone keeps, does not (the zone's effect says it).
     const src = { name: f.name, ...(st ? { dc: st.dc, attack: st.attack } : {}), ...(own !== undefined ? { dc: own } : {}), healMod: mod(e.abil[e.castAbil] ?? 10), ...(via?.weapon ? { weapon: via.weapon } : {}) };
     // The zone is made as a spell's is (zones.js startZone); unless it says `atCast`, nobody is affected as it appears.
     const hit = zoneDef && fx ? startZone(s, fx, { def: zoneDef, area: act.target.area, holder: e, hexes: aimed.hexes, origin: aimed.origin, spare: a.spare ?? [], steps, src }, targets) : targets;
@@ -558,10 +559,10 @@ export const handlers = {
     if (near) {
       const lead = nearRun(steps);
       sharedNear = sharedRolls(s, steps.slice(0, lead));
-      begin(s, { steps: steps.slice(0, lead), actor: e.id, targets: [near.id], src: { ...src, ...(fx ? { fx: fx.id } : {}) }, shared: sharedNear });
+      begin(s, { steps: steps.slice(0, lead), actor: e.id, targets: [near.id], src: { ...src, feature: f.id, ...(fx ? { fx: fx.id } : {}) }, shared: sharedNear });
     }
     begin(s, { steps, actor: e.id, targets: hit === null ? null : hit.map((t) => t.id),
-      src: { ...src, ...(fx ? { fx: fx.id } : {}) },
+      src: { ...src, feature: f.id, ...(fx ? { fx: fx.id } : {}) },
       // Damage an area feature deals is rolled once for everyone in it (Sear Undead), as a spell's is.
       shared: sharedNear ?? (aimed.hexes ? sharedRolls(s, steps) : null) });
     resolve(s, ev);

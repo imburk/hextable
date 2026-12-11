@@ -138,3 +138,71 @@ const mired = (state) => {
 test("a hidden caster's zone at a DC its spell fixes: its saves are sent the DC with the caster alive, dead or gone, the same bytes whoever the caster is", () => {
   for (const state of ["alive", "dead", "gone"]) mired(state);
 });
+
+// #1637 (DEBT T366 (4)): a fixed `ends.dc` in a part a zone's frame lays. A creature the party does not know of lays a homebrew bog round Pat's wizard; it goes off at the start of the wizard's turn (the zone's frame,
+// which names no spell) with a Wisdom save at DC 14 fixed in its entry, and a failure lays the Restrained, ended by a Strength save at DC 13, also fixed (`ends.dc`). The caster is then alive, dead or gone (removed
+// from the game) before the wizard's turn ends and the Strength save is repeated. The worlds differ in the caster's Intelligence (20 or 8), in the same state. Every player must be sent the same bytes, and the
+// fixed DC must be sent: of the part in the state and with its repeat, with no caster and no mark. Before #1637 `engine/rolls.js` `ending` marked such a part only in a frame that names its spell, so the repeat named
+// the hidden caster and its DC was withheld (the twin passed; the check that the DC is sent did not).
+const BOG = { id: "hb-dcowner-bog", name: "Fixed Bog", source: "homebrew:dcowner", level: 2, school: "conjuration", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"],
+  duration: "1 minute", concentration: false, ritual: false, target: { area: { shape: "sphere", size: 5 } }, zone: { on: ["turnStart"] },
+  effects: [{ save: "wis", dc: 14, onFail: [{ condition: "restrained", ends: { on: "save", save: "str", at: "turnEnd", dc: 13 } }] }], tier: "auto", checked: false, text: "A bog that holds whoever starts a turn in it." };
+const BOG_PACK = { ...PACK, spells: [BOG] };
+
+const bogged = (state) => {
+  const seen = { held: 0, end: 0 };
+  const caster = (int) => (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+    const g = ghostOf(w);
+    Object.assign(g, { spells: [BOG.id], level: 17, castAbil: "int", slots: { 2: 2 }, slotsMax: { 2: 2 }, abil: { ...g.abil, int }, hp: 500, maxHp: 500 });
+  };
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.say("dm", { t: "pack", op: "add", pack: BOG_PACK });
+      assert.equal(w.last("dm", "error"), undefined);
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setting", key: "sight", value: "light" }); s.map.levels[0].light = "dark";
+      for (const [id, q, r] of [["wizard", -2, 0], ["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2]]) { w.must({ type: "place", actor: id, to: { q, r } }); Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat" }); }
+      Object.assign(s.entities.wizard, { hp: 500, maxHp: 500, saveBonus: { wis: -100, str: -100 } });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 4 }, name: "Bystander" });      // a foe in both worlds, so that the fight goes on whatever becomes of the caster
+    },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 } },
+      (w) => turnOf(w, ghostOf(w).id),
+      { by: "dm", act: (w) => ({ type: "cast", actor: ghostOf(w).id, spell: BOG.id, hex: { q: -2, r: 0 }, slot: 2 }) },
+      { by: "dm", act: (w) => ({ type: "endTurn", actor: ghostOf(w).id }) },
+      (w) => turnOf(w, "wizard"),
+      (w) => {                                                   // the bog went off as the wizard's turn began: the part is the zone frame's, and the party does not know of its caster
+        const s = w.state, fx = s.effects.find((x) => x.spell === BOG.id), p = fx?.parts.find((x) => x.target === "wizard" && x.cond === "restrained");
+        assert.ok(unknown(s, ghostOf(w)), "the party does not know of the caster");
+        assert.ok(p && p.dc === 13, "the bog holds the wizard, at its fixed DC");
+        const sent = playerView(s, { role: "player", userId: w.ids.Pat }).effects.find((x) => x.spell === BOG.id);
+        const q = sent?.parts.find((x) => x.target === "wizard" && x.cond === "restrained");
+        assert.ok(q && q.dc === 13 && q.ends.dc === 13, "the part's fixed DC is sent");
+        assert.ok(!("dcBy" in q), "never the mark");
+        seen.held++;
+        const g = ghostOf(w);
+        if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+        if (state === "gone") delete s.entities[g.id];
+      },
+      { by: "dm", act: { type: "endTurn", actor: "wizard" } },
+      (w) => { assert.ok(w.state.encounter, "the fight goes on"); seen.end++; },
+    ],
+  }, { hide: caster(20), plain: caster(8), at: 0 });
+  assert.equal(seen.held, 2, "the bog held the wizard in both worlds");
+  assert.equal(seen.end, 2);
+  const repeats = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard" && e.abil === "str");
+  const dm = repeats(res.hidden.raw.dm), pat = repeats(res.hidden.raw.Pat);
+  assert.equal(dm.length, 1, `the Strength save was repeated (${state})`);
+  assert.ok(!("by" in dm[0]), "it names no creature: the DC is the bog's");
+  assert.equal(pat.length, 1, "Pat is told of it");
+  assert.equal(pat[0].dc, 13, `the fixed DC is sent with the repeat (${state})`);
+  assert.ok(!("by" in pat[0]) && !("dcBy" in pat[0]));
+};
+test("a hidden caster's zone lays a part with a fixed `ends.dc`: its DC and its repeat's are sent with the caster alive, dead or gone, the same bytes whoever the caster is", () => {
+  for (const state of ["alive", "dead", "gone"]) bogged(state);
+});

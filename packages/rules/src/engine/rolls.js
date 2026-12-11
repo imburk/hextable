@@ -561,8 +561,13 @@ export const acShown = (s, e, dm) => (dm ? acNow(s, e) : { ac: e.acNow ?? e.ac, 
 // The DC is marked as no creature's (`dcBy: null`, DEBT T344 (1)) where it is not one: a map object set the step off (`src.object`: a glyph, a trap; its DC is the object's, and the first save named no creature, T343 (2)),
 // or it is a number fixed in a spell's own data (`ends.dc`, the step's `dc`), not the caster's spell save DC. A creature's action has no DC of its own but its block's (resolve.js `runAction` fills `ends.dc` from it): that is
 // the creature's number and is not marked. Any other part's DC is its effect's caster's, as view-zones.js `dcOwner` and durations.js `savedBy` read it without a mark (the key is kept off what players are sent).
+// A zone's frame (zones.js `fire`) and a feature's (engine/features.js, `src.feature`) are read as such too (DEBT T366 (4), #1637): a zone's frame names only its effect (`src.fx`), whose `spell` or `feature` says whose
+// steps they are, so the zone's frame is not made a spell's (`src.spell` would make its damage magical and change its other readers). A feature's `ends.dc` is a number in its data (the linter takes no ability there),
+// so it is marked; the step's `dc` of a feature may be its class's DC baked in (derive.js) and is not.
 function ending(s, step, f, ev, t) {
-  const fixed = Number.isFinite(step?.ends?.dc ?? step?.dc) && typeof f?.src.spell === 'string' && f.src.action === undefined;
+  const fxOf = f?.src.fx !== undefined ? effectsOf(s).find((x) => x.id === f.src.fx) : undefined;
+  const spellFrame = typeof f?.src.spell === 'string' || typeof fxOf?.spell === 'string', featureFrame = typeof f?.src.feature === 'string' || typeof fxOf?.feature === 'string';
+  const fixed = f?.src.action === undefined && ((spellFrame && Number.isFinite(step?.ends?.dc ?? step?.dc)) || (featureFrame && Number.isFinite(step?.ends?.dc)));
   const free = f?.src.object !== undefined || fixed ? { dcBy: null } : {};
   // `cureSave` (#1197): the part also keeps the ability and the DC of the save a cure must beat (`cureHolds`); with no DC to roll against, it keeps nothing and the cure is not asked.
   const cdc = step?.ends?.dc ?? step?.dc ?? f?.src.dc;

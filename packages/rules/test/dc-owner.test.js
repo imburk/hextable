@@ -31,7 +31,11 @@ const CALL = { id: "hb-dcowner-call", name: "Fixed Call", source: "homebrew:dcow
 const MIRE = { id: "hb-dcowner-mire", name: "Fixed Mire", source: "homebrew:dcowner", level: 2, school: "conjuration", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"],
   duration: "1 minute", concentration: false, ritual: false, target: { area: { shape: "sphere", size: 5 } }, zone: { on: ["enter"] },
   effects: [{ save: "wis", dc: 14, onFail: [{ damage: "1d4", type: "psychic" }] }], tier: "auto", checked: false, text: "A mire of fixed strength that troubles whoever walks into it." };
-const DC_PACK = { format: "hextable-pack", v: 1, pack: { id: "dcowner", name: "DC owner", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, spells: [SNARE, CALL, MIRE] };
+// T366 (4): a zone whose step lays a condition ended by a save at a DC its entry fixes (13); the zone goes off on a creature that walks in (the zone's frame, which names no spell).
+const BOG = { id: "hb-dcowner-bog", name: "Fixed Bog", source: "homebrew:dcowner", level: 2, school: "conjuration", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"],
+  duration: "1 minute", concentration: false, ritual: false, target: { area: { shape: "sphere", size: 5 } }, zone: { on: ["enter"] },
+  effects: [{ save: "wis", onFail: [{ condition: "restrained", ends: { on: "save", save: "str", at: "turnEnd", dc: 13 } }] }], tier: "auto", checked: false, text: "A bog that holds whoever walks into it, as strongly whoever laid it." };
+const DC_PACK = { format: "hextable-pack", v: 1, pack: { id: "dcowner", name: "DC owner", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, spells: [SNARE, CALL, MIRE, BOG] };
 const withPack = (fn) => { const loaded = loadPack(DC_PACK); assert.ok(loaded.ok, JSON.stringify(loaded.problems)); return using(overlayOf([loaded.pack]), fn); };
 
 // Under the light rule, on a dark level, the party (the wizard at 10 feet from the others' 40) sees nothing 35 feet off: a creature there is one it does not know of.
@@ -158,7 +162,7 @@ function lurker(hidden) {
   if (hidden) dark(s);
   ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Mage" }, DM));
   const mage = Object.values(s.entities).find((e) => e.name === "Mage");
-  Object.assign(mage, { spells: [SNARE.id, CALL.id, MIRE.id], level: 17, castAbil: "int", slots: { 2: 3 }, slotsMax: { 2: 3 }, abil: { ...mage.abil, int: 20 }, hp: 500, maxHp: 500 });
+  Object.assign(mage, { spells: [SNARE.id, CALL.id, MIRE.id, BOG.id], level: 17, castAbil: "int", slots: { 2: 4 }, slotsMax: { 2: 4 }, abil: { ...mage.abil, int: 20 }, hp: 500, maxHp: 500 });
   Object.assign(s.entities.wizard, { owner: "pat", ownerName: "Pat", hp: 500, maxHp: 500, saveBonus: { wis: -100, int: -100, str: -100, con: -100 } });
   ok(apply(s, { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 }, DM));
   turnOf(s, mage.id);
@@ -228,4 +232,46 @@ test("T366 (3): a creature's action and a feature's frame keep their save's DC t
     assert.ok(sv && sv.dc === 12 && sv.by === "wizard", JSON.stringify(sv));
     assert.ok(!("dcBy" in sv), `${src.name}: the DC is its creature's`);
   }
+});
+
+// ---- T366 (4): a fixed `ends.dc` in a part laid by a zone's frame or a feature's frame (engine/rolls.js `ending`) ----
+test("T366 (4): a part a spell's zone lays as a creature walks in, with a fixed `ends.dc`, is marked as no creature's; its DC and its repeat's are sent with the caster hidden", () => {
+  const { s, mage } = lurker(true);
+  withPack(() => ok(apply(s, { type: "cast", actor: mage.id, spell: BOG.id, hex: { q: -4, r: 0 }, slot: 2 }, DM)));
+  ok(apply(s, { type: "endTurn", actor: mage.id }, DM));
+  turnOf(s, "wizard");
+  withPack(() => ok(apply(s, { type: "move", actor: "wizard", to: { q: -4, r: 0 } }, PAT)));
+  const fx = s.effects.find((x) => x.spell === BOG.id), p = fx.parts.find((x) => x.target === "wizard" && x.cond === "restrained");
+  assert.ok(p, "the bog holds the wizard");
+  assert.equal(p.dc, 13);
+  assert.equal(p.dcBy, null, "laid by the zone's frame: the fixed DC is no creature's");
+  const mine = withPack(() => view(s, PAT)).effects.find((x) => x.spell === BOG.id);
+  assert.ok(mine, "the effect on Pat's wizard is sent (under an id of its own: the caster is not known)");
+  const sent = partOf(mine, "restrained");
+  assert.equal(sent.dc, 13, "the part's DC is sent");
+  assert.ok(!("dcBy" in sent));
+  const r = withPack(() => ok(apply(s, { type: "endTurn", actor: "wizard" }, DM)));
+  const again = saveOf(r.events, "str");
+  assert.ok(again && !("by" in again), "the repeat names no creature");
+  assert.equal(saveOf(viewEvents(r.events, s, PAT), "str").dc, 13, "and is sent its DC");
+});
+
+test("T366 (4): a fixed `ends.dc` laid by a feature's frame, or by the zone of a feature's effect, is marked; a creature's action's and a frame of nothing known are not", () => {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  const step = { condition: "frightened", ends: { on: "save", save: "wis", at: "turnEnd", dc: 12 } };
+  const lay = (src, extra = {}) => {
+    const fx = startEffect(s, { name: src.name, spell: null, source: "wizard", conc: false, duration: "1 minute" });
+    Object.assign(fx, extra);
+    begin(s, { steps: [structuredClone(step)], actor: "wizard", targets: ["fighter"], src: { ...src, fx: fx.id } });
+    run(s, [], KIT);
+    const p = fx.parts.find((x) => x.cond === "frightened");
+    delete s.entities.fighter.cond.frightened;
+    return p;
+  };
+  assert.equal(lay({ name: "Dread", feature: "dread" }).dcBy, null, "a feature's frame (engine/features.js `src.feature`)");
+  assert.equal(lay({ name: "Dread Aura" }, { feature: "dread-aura" }).dcBy, null, "a zone's frame of a feature's effect");
+  assert.equal(lay({ name: "Bog" }, { spell: BOG.id }).dcBy, null, "a zone's frame of a spell's effect");
+  assert.ok(!("dcBy" in lay({ name: "Glare", action: "glare" }, { feature: "glare" })), "a creature's action: its block's number");
+  assert.ok(!("dcBy" in lay({ name: "Glare" })), "a frame that says neither: its effect's caster's");
 });
