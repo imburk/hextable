@@ -486,3 +486,28 @@ test("a cast's frame carries the spell's area: a wolf 15 feet up sees a 30-foot 
     assert.deepEqual(askedDm({ events: ev }), [], `${what}: the engine judged it; the DM is not asked`);
   }
 });
+
+// A real cast (#1651, T319 (1)): the cast's frame carries the spell's area (engine/casting.js), so a column of the cube is looked at only where the cube reaches. A goblin at (6, 0) stands in a 30-foot cube whose other column,
+// (7, 0), is the bottom of a 40-foot pit, behind curtains round its rim. The pit's floor lies far below the cube (it reaches 0 to 25 feet), so it is no space of the cube: the goblin looks at (7, 0) at its own height, behind the curtains.
+// Before, the pit's floor was looked at as the ground of the column, under the curtains, and the goblin saw "the pattern" there.
+test("Hypnotic Pattern cast for real: a column whose ground lies far below the cube is not what makes it seen", () => {
+  for (const [what, pit, curtains, saves] of [["a pit behind curtains", -40, true, 0], ["flat ground behind curtains", 0, true, 0], ["a pit, no curtains", -40, false, 1], ["flat ground, no curtains", 0, false, 1]]) {
+    const s = newGame(5);
+    for (const id of Object.keys(s.entities)) if (id !== "wizard") delete s.entities[id];
+    const level = s.map.levels[0];
+    level.tiles = { "6,0": { t: "grass" }, "7,0": { t: "grass", h: pit }, "-8,0": { t: "grass" } };
+    s.settings.autoEngage = false;
+    ok(apply(s, { type: "place", actor: "wizard", to: { q: -8, r: 0 } }, DM));
+    Object.assign(s.entities.wizard, { slots: { 3: 3 }, slotsMax: { 3: 3 } });
+    s.entities.wizard.spells.push("hypnotic-pattern"); s.entities.wizard.abil.int = 30;
+    const g = wolfIn(s, { q: 6, r: 0 }, "goblin-warrior");
+    if (curtains) booth(s, { q: 7, r: 0 });
+    ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM));
+    turnOf(s, "wizard");
+    const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "hypnotic-pattern", slot: 3, hex: { q: 6, r: 0 } }, DM));
+    assert.equal(r.events.find((e) => e.type === "cast").hexes.length, 2, `${what}: both columns are in the cube`);
+    assert.equal(savesOf(r, g.id).length, saves, what);
+    assert.equal(!!g.cond.charmed, saves === 1, what);
+    assert.deepEqual(askedDm(r), [], what);
+  }
+});
