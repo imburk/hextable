@@ -293,8 +293,8 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond'],
-  modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
@@ -1474,11 +1474,13 @@ export const STEP_SENTENCES = {
     const m = st.modifier;
     if (!isObj(m)) { this.bad(`Step ${at}: the modifier is not an object.`); say(`${Who} gets a modifier the reader cannot read.`); return; }
     this.odd(m, MOD_KEYS, `Step ${at}: the modifier`);
-    const holder = st.to === 'caster' ? 'The caster' : Who;
-    say(`${holder} gets ${modPhrase.call(this, m, `${at}.modifier`)}.`);
+    const holder = isInt(st.allies) ? `The caster and every creature on its side within ${st.allies} feet of it` : st.to === 'caster' ? 'The caster' : Who;
+    if (isInt(st.allies)) this.num(`${at}.allies`, st.allies, 'feet');
+    say(`${holder} get${isInt(st.allies) ? '' : 's'} ${modPhrase.call(this, m, `${at}.modifier`)}.`);
     if (m.op === 'baseAc') this.dm(`Step ${at}: the Armor Class of a creature that is not a built character, or that wears armor.`);
     const extra = modExtras.call(this, m, `${at}.modifier`, st.to === 'caster');
     if (extra) this.line(extra, depth + 1);
+    if (isInt(st.allies)) this.line('It is judged where everyone stands each time it is needed: an ally that walks into the aura is covered from then on, one that walks out is not, and the caster walking away takes it with it. It ends with the spell.', depth + 1);
     if (!this.fx) {
       this.line(this.obj ? 'A thing on the map keeps no lasting effect, so the engine has nothing to hang this on: the DM applies it.' : 'The spell does not last, so the engine has nothing to hang this on: the DM applies it.', depth + 1);
       return this.dm(`The modifier of step ${at}: ${this.obj ? 'a thing on the map keeps no lasting effect' : 'the spell does not last'}.`);
@@ -1634,7 +1636,8 @@ export const STEP_SENTENCES = {
   // engine/rolls.js `eachTurn`, effects.js `turnSteps`.
   eachTurn({ st, at, depth, who, say }) {
     if (!Array.isArray(st.eachTurn) || !st.eachTurn.length || st.eachTurn.some((x) => !isObj(x) || !['heal', 'tempHp', 'damage', 'save', 'endSpell', 'manual'].includes(STEPS.find((k) => k in x)))) this.bad(`Step ${at}: an eachTurn step lists heal, tempHp, damage, save, endSpell or manual steps.`);
-    say(`At the start of each of its turns in a fight, for as long as the spell lasts, the engine runs these steps on ${who}${st.atZero === true ? ', but only if it has 0 Hit Points then and is not dead (a creature that is up, or out of the aura a step names, gets nothing)' : ''}, with the numbers of this casting:`);
+    say(`At the start of each of its turns in a fight, for as long as the spell lasts, the engine runs these steps on ${isInt(st.allies) ? `the caster and every creature on its side within ${st.allies} feet of it (judged where everyone stands then, so an ally that walks in later is covered)` : who}${st.atZero === true ? ', but only if it has 0 Hit Points then and is not dead (a creature that is up, or out of the aura a step names, gets nothing)' : ''}, with the numbers of this casting:`);
+    if (isInt(st.allies)) this.num(`${at}.allies`, st.allies, 'feet');
     if (st.whileCond !== undefined) {
       if (!CONDITIONS.includes(st.whileCond)) this.bad(`Step ${at}: \`whileCond\` is not a condition.`);
       else this.line(`They go on only while the creature has the ${cond(st.whileCond)} condition (nothing is laid when that was refused), and stop when it ends, however it ends.`, depth + 1);
@@ -1954,6 +1957,8 @@ function modPhrase(m, at) {
   if (hook === 'hp.zero') return 'to keep 1 Hit Point the first time damage would take it to 0 Hit Points, however large the damage (and a `kill` step does nothing to it instead)';
   // Heroism (modifiers.js `immuneTo`, `sources`): immunity to one condition for as long as the effect lasts.
   if (hook === 'condition' && !(op === 'immune' && isObj(m.scope) && Object.keys(m.scope).length === 1 && CONDITIONS.includes(m.scope.condition))) { this.bad(`${at}: a modifier on condition is { on: "condition", op: "immune", scope: { condition } }.`); return 'an immunity the reader cannot read'; }
+  // Aura of Life (durations.js `lowerMaxHp`, modifiers.js `maxHpHeld`): no reduction of the Hit Point maximum by an effect.
+  if (hook === 'hp.max' && op === 'immune') { if (Object.keys(m).length !== 2) { this.bad(`${at}: a modifier that holds up a Hit Point maximum is { on: "hp.max", op: "immune" }.`); return 'an immunity the reader cannot read'; } return 'a Hit Point maximum that no effect can reduce: a drain (a step that lowers the maximum) does nothing to it, and the log says why. Giving a maximum back when an effect that raised it ends is not a reduction'; }
   // Freedom of Movement (world.js `moveOptions`, modifiers.js `speedOf`).
   if (hook === 'terrain' && !(op === 'immune' && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on terrain is { on: "terrain", op: "immune" }.`); return 'an immunity the reader cannot read'; }
   // See Invisibility (sight.js `sees`).
