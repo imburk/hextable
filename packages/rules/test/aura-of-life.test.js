@@ -160,4 +160,11 @@ test("lint and reader: allies is the size of a lasting Emanation with no choice,
   const text = JSON.stringify(readEntry("spell", def));
   assert.match(text, /every creature on its side within 30 feet/);
   assert.match(text, /no effect can reduce/);
+  // nowhere but the spell's own steps: a step inside a zone's effects, a phase or bolts is never run as one
+  const moon = structuredClone(SPELLS.moonbeam.def), step = { modifier: { on: "hp.max", op: "immune" }, to: "caster", allies: 60 };
+  assert.deepEqual(lintEntry("spells", structuredClone(moon), { strict: false }), []);
+  for (const put of [(e) => { (e.zone.effects ??= []).push(step); }, (e) => { e.zone.phases = [{ from: 2, effects: [step] }]; }, (e) => { e.zone.phases = [{ from: 2, bolts: [step] }]; }]) {
+    const e = structuredClone(moon); put(e);
+    assert.match(lintEntry("spells", e, { strict: false }).join("\n"), /allies/);
+  }
 });

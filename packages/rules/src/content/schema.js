@@ -727,6 +727,12 @@ function lintTerrain(e, say) {
 function lintInZone(e, say) {
   let any = false, allies = false;
   walkSteps(e.effects, (st) => { if (st.modifier?.inZone !== undefined) any = true; if (st.allies !== undefined) allies = true; });
+  // Only the spell's own steps (and their branches) lay the part: an `allies` step anywhere else (a zone's `effects`, `bolts`, `phases`, a `reaction`, a `hit` rider, `again`) is never run as one, so it is refused, not skipped.
+  let all = 0, own = 0;
+  walkSteps(e.effects, (st) => { if (st && typeof st === 'object' && st.allies !== undefined) own++; });
+  const scan = (v) => { if (Array.isArray(v)) v.forEach(scan); else if (v && typeof v === 'object') { if (v.allies !== undefined && ('modifier' in v || 'eachTurn' in v)) all++; Object.values(v).forEach(scan); } };
+  scan(e);
+  if (all > own) say('`allies` is for the spell\'s own steps (`effects`), not for a step inside a zone, a phase, bolts, a reaction, a hit rider or `again`');
   if (allies) {
     const a = e.target?.area;
     if (!(a?.shape === 'emanation' && !a.count && !a.choose && e.duration !== 'instant' && e.zone === undefined && e.higher?.slot?.size === undefined && e.higher?.level?.size === undefined)) say('`allies` is for a spell that lasts, whose area is an Emanation of one size that the caster does not choose creatures in (no `choose`, no `zone`, no `higher` that grows the area)');
