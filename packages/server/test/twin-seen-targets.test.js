@@ -2,6 +2,8 @@
 // player, so it must not turn on anything the party does not know of. The hidden thing is a creature the DM keeps hidden (alive, dead, or nobody) that carries a light, in a room the party has not seen; the
 // party stands in the dark, and the creature it knows of is lit only by that light. Were the light counted, the target would be seen in the hidden world and the cast accepted, while in the plain world it is
 // refused: the players would be told something is there. The party's sight is read by the light the party knows of alone (`seenTarget`, `lightSources` with `party`), so both worlds refuse in the same words.
+// The twin does not vary a hidden caster's Darkness or fog: #1095 ruled that a Darkness is observable even when its caster is hidden (twin-worlds.test.js, "darkness of a hidden creature in the party's sight ... worlds differ", on purpose),
+// and V096 judged #1653's aura the same way (plain-state terrain plus the party's own lights, which `seenTarget` reads), so a refusal for a creature in one tells the players nothing they are not shown.
 // Beside it, an Invisible creature the party knows of is refused in both. Every player must be sent the same bytes in each state. Each body asserts its hidden case happened (the lurker's light would
 // have lit the target, were it counted) and fails with `seenTarget` reading every light.
 import assert from "node:assert/strict";
