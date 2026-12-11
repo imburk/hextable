@@ -21,7 +21,8 @@
 import { SPELLS, CONTENT } from './content/index.js';
 import { isUnarmed } from './weapons.js';
 import { isWeapon } from './imbue.js';
-import { ownerOf } from './engine/shared.js';
+import { heroOfNobody, ownerOf } from './engine/shared.js';
+export { heroOfNobody };
 
 export const HIT_OPTIONS = ['ask', 'crit', 'always', 'never'];
 
@@ -56,8 +57,7 @@ export function hitSpellsOf(e) {
 // What a creature can choose at a hit: [{ id, name, kind, spell, options }] (the same shape as reactions.js, reactionsOf).
 export const hitChoicesOf = (e) => hitSpellsOf(e).map((sp) => ({ id: sp.id, name: sp.name, kind: 'spell', spell: sp.id, options: HIT_OPTIONS }));
 
-// A party character (`kind: 'pc'`, on the party's side) that no player has claimed (#1527): the DM runs it, and is asked at its hit as its player would be. A foe built as a character is not one.
-export const heroOfNobody = (s, e) => !!e && e.kind === 'pc' && e.side === 'party' && !e.object && !ownerOf(s, e);
+// `heroOfNobody` (engine/shared.js, re-exported here): a party character (`kind: 'pc'`, on the party's side) that no player has claimed (#1527): the DM runs it, and is asked at its hit as its player would be. A foe built as a character is not one.
 // Is somebody asked at this creature's hit when its instruction says `ask`: its player, or the DM for a party character nobody has claimed?
 export const askedAtHit = (s, e) => !!ownerOf(s, e) || heroOfNobody(s, e);
 

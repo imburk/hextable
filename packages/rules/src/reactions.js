@@ -14,7 +14,8 @@
 // waiting in the game state (`pending`), tells that player (view.js, viewPrompt), and carries on
 // when the player or the DM answers with the `react` action (engine.js, the react handler). For one of the DM's own
 // creatures `ask` hands the moment to the DM with a `manual` event and nothing waits, so monster
-// turns and the AI never stop on themselves. An instruction is private to the creature's
+// turns and the AI never stop on themselves. The one exception is a party character nobody has claimed (#1635, `heroOfNobody`): the question is put to the
+// DM as a claimed hero's is put to its player (not while a stand-in plays it), and only where the DM set `ask`: its defaults do not change. An instruction is private to the creature's
 // controller and the DM (view.js strips it from what everyone else is sent).
 //
 // Triggers (REACTION_TRIGGERS in content/schema.js):
@@ -37,7 +38,7 @@ import { CONTENT, SPELLS } from './content/index.js';
 import { handsFull, isUnarmed, steadiest } from './weapons.js';
 import { incapacitated } from './modifiers.js';
 import { SIZES } from './content/schema.js';
-import { ownerOf, resistLeft, steering } from './engine/shared.js';
+import { heroOfNobody, ownerOf, resistLeft, steering } from './engine/shared.js';
 import { mayAskHit } from './hitchoices.js';
 import { mayAskLight } from './zones.js';
 
@@ -230,8 +231,10 @@ export const mayAskLegendary = (s) => s.settings?.legendaryResistance !== false 
 // Heroic Inspiration (#1312): a creature that has it and whose instruction is `ask`, or `always` (#1319: a secret-DC check asks under `always` too, so that the question tells nothing; `always` asks nowhere else, since `inspireReroll` turns it into a question only for `any`) (the default for a creature a player runs) could stop an action to ask its controller, or the DM for a creature of the DM's.
 export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.inspired && !e.dead && !e.object && ['ask', 'always'].includes(instruction(e, { id: INSPIRATION, options: ['never', 'ask', 'always'], dflt: 'never', dfltPlayer: 'ask' }, s)));
 // A zone whose caster picks its light (Conjure Celestial, #1395; zones.js `mayAskLight`): while one cast by a creature a player controls is up, an action may stop to ask that player which light.
-export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object && ownerOf(s, e)
-  && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))));
+// A party character nobody has claimed (#1635, DEBT T278 (2); engine/shared.js `heroOfNobody`) counts for what was set to `ask` only: its defaults stay the DM's (`never`, `always`), so the DM is asked where it chose to be.
+export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object
+  && ((ownerOf(s, e) && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))))
+    || (heroOfNobody(s, e) && !!e.reactions && Object.values(e.reactions).includes('ask'))));
 
 // Check a `reactions` action's settings against what the creature has. Returns an error text, or null.
 export function checkInstructions(e, set) {

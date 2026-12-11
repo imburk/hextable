@@ -78,6 +78,9 @@ export const ownerOf = (s, e) => {
   if (who && e.bond.orders === 'command' && s?.encounter && inFight(s, e.id) && !commandedNow(s, e)) return null;
   return who;
 };
+// A party character (`kind: 'pc'`, on the party's side) that no player has claimed (#1527): the DM runs it, and is asked where its player would be. A foe built as a character is not one, nor is a
+// companion (a monster, an NPC, a familiar). hitchoices.js re-exports it, and `ask` below reads it for every question put to a creature (#1635, DEBT T278 (2)).
+export const heroOfNobody = (s, e) => !!e && e.kind === 'pc' && e.side === 'party' && !e.object && !ownerOf(s, e);
 // Is `c` willing to be carried by a spell of `e` (Dimension Door's and Teleport's "willing creature")? The engine cannot ask a creature, so consent is read from who controls it. When a player casts, only a
 // creature that same player controls (`ownerOf`: its own character, or a companion of it) is willing: another player's character, the DM's creature and a foe are not, whatever their side, since neither
 // can be made to go by someone else's cast. When the DM casts, a creature on the caster's side is. (A creature that cannot act, `incapacitated`, cannot be willing: world.js `carryPlan` refuses it.)
@@ -293,7 +296,10 @@ export function ask(s, t, q, options, dm = false) {
     const o = a.reactor === t.id && options.find((x) => x.reaction === a.take);
     return o && (a.slot === undefined || o.slots?.includes(a.slot)) ? a : { reactor: t.id, take: null };
   }
-  if ((!dm && !ownerOf(s, t)) || !RUN?.canPause) return null;
+  // A party character nobody has claimed is asked at every question a claimed hero's player is (#1635, DEBT T278 (2)): its Reaction spells and Opportunity Attack as at its hit. The DM
+  // answers. One set aside under `standIn` is played by the DM's auto-play, which must never wait on itself: it returns null, and the caller tells the DM in a note as it did before.
+  const nobody = !ownerOf(s, t) && heroOfNobody(s, t) && !(t.away && !t.away.asked && t.away.how === 'standIn');
+  if ((!dm && !ownerOf(s, t) && !nobody) || !RUN?.canPause) return null;
   throw new Pause({ reactor: t.id, ...q, options });
 }
 // Legendary Resistance (docs/specs/legendary.md, Decision 6): the one question that is asked of the DM for the DM's own creature, because the brief asks

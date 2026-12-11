@@ -544,6 +544,20 @@
   },
   {
     "when": [
+      "packages/rules/src/reactions.js",
+      "packages/rules/src/engine/shared.js"
+    ],
+    "tests": [
+      "packages/rules/test/unclaimed-reactions.test.js",
+      "packages/rules/test/smite-unclaimed.test.js",
+      "packages/server/test/twin-unclaimed-ask.test.js",
+      "packages/server/test/twin-smite-unclaimed.test.js"
+    ],
+    "smoke": [],
+    "why": "who is asked a Reaction question: an unclaimed hero is asked through the DM (#1635), a claimed one's player, a monster's `ask` is a note"
+  },
+  {
+    "when": [
       "packages/rules/src/reactions.js"
     ],
     "tests": [
