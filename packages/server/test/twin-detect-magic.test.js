@@ -11,7 +11,7 @@ const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name =
 const current = (s) => (s.encounter ? s.encounter.order[s.encounter.turn]?.id ?? null : null);
 const toWizard = (w) => { for (let i = 0; i < 12 && current(w.state) !== "wizard"; i++) w.act("dm", { type: "endTurn", actor: current(w.state) }); assert.equal(current(w.state), "wizard"); };
 
-const SCRIPTOF = ({ bruteRing = true, vault = false, dark = false } = {}) => ({
+const SCRIPTOF = ({ bruteRing = true, vault = false, dark = false, bruteZone = false } = {}) => ({
   players: ["Pat", "Sam"],
   setup(w) {
     const s = w.state;
@@ -25,6 +25,7 @@ const SCRIPTOF = ({ bruteRing = true, vault = false, dark = false } = {}) => ({
     s.entities.wizard.spells.push("detect-magic");
     w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 }, name: "Brute" });         // a foe the party sees, with a magic ring
     if (bruteRing) byName(w, "Brute").sheet = { items: [{ id: "b1", item: "ring-of-protection" }] };
+    if (bruteZone) webOf(w, byName(w, "Brute").id, "fxbweb", ["2,-2", "3,-2", "2,-3"]);      // the foe's Web, 10 feet away: the players are sent it (#1653)
     w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });   // 25 feet away, outside the fight's 3 hexes
     if (vault) {
       // A region the DM has not revealed, from 25 feet east, in plain sight of the caster (no wall): a creature the DM did not hide stands in it, and a pile lies in it.
@@ -50,6 +51,11 @@ const SCRIPTOF = ({ bruteRing = true, vault = false, dark = false } = {}) => ({
     { by: "Pat", act: { type: "say", as: "wizard", text: "Anything?" } },
   ],
 });
+// A lasting area (a Web, going off on nothing: only its magic is in question) of `source` on `hexes`, its id given so that no counter moves.
+const webOf = (w, source, id, hexes) => {
+  const fx = startEffect(w.state, { id, name: "Web", spell: "web", source, conc: true, duration: "1 hour", level: 2 }), [q, r] = hexes[0].split(",").map(Number);
+  fx.zone = { area: { shape: "cube", size: 20 }, on: [], steps: [], hexes, origin: { q, r, z: 0 } };
+};
 const SCRIPT = SCRIPTOF();
 const ring = (w) => { byName(w, "Ghost").sheet = { items: [{ id: "g1", item: "ring-of-protection" }] }; };
 const told = (world, who) => JSON.stringify(world.raw[who]);
@@ -57,7 +63,7 @@ const told = (world, who) => JSON.stringify(world.raw[who]);
 test("detect magic: a creature the party does not know of with a magic ring in range changes nothing any player is sent, the caster's player included; the DM is told", () => {
   const { plain, hidden } = twin(SCRIPT, { hide: ring, plain: () => {} });
   assert.equal(byName(hidden.w, "Ghost").sheet.items[0].item, "ring-of-protection", "the hidden creature carries its ring");
-  assert.match(told(hidden, "dm"), /magic the party does not know of[^"]*Ghost: Ring of Protection/, "the DM is told of the hidden creature's magic");
+  assert.match(told(hidden, "dm"), /which the party does not know of[^"]*Ghost: Ring of Protection/, "the DM is told of the hidden creature's magic");
   assert.ok(!/Ghost: Ring of Protection/.test(told(plain, "dm")), "and not in the world without the ring");
   for (const who of ["Pat", "Sam"]) assert.ok(!told(hidden, who).includes("Ghost"));
   const pat = told(hidden, "Pat");
@@ -77,7 +83,7 @@ test("detect magic: a creature the party does not know of without magic, or dead
 
 test("detect magic: with no magic the party may know of in range, the caster's player is told the engine finds none it can tell, with or without the hidden ring", () => {
   const { plain, hidden } = twin(SCRIPTOF({ bruteRing: false }), { hide: ring, plain: () => {} });
-  assert.match(told(hidden, "dm"), /magic the party does not know of[^"]*Ghost: Ring of Protection/, "the hidden case happened: the DM is told of it");
+  assert.match(told(hidden, "dm"), /which the party does not know of[^"]*Ghost: Ring of Protection/, "the hidden case happened: the DM is told of it");
   for (const world of [plain, hidden]) {
     assert.match(told(world, "Pat"), /the engine finds no magic it can tell you of within 30 feet; the DM may tell you of more/);
     assert.ok(!/you sense magic/.test(told(world, "Pat")));
@@ -146,7 +152,7 @@ test("detect magic: a pile a creature the party does not know of dropped, alive 
   for (const dead of [false, true]) for (const bruteRing of [false, true]) {
     const { plain, hidden } = twin(SCRIPTOF({ bruteRing }), { hide: byPile(true, dead), plain: byPile(false, dead) });
     assert.ok(hidden.w.state.map.objects.some((o) => o.by && o.contents[0].item === "ring-of-protection"), "the hidden pile is there");
-    assert.match(told(hidden, "dm"), /magic the party does not know of[^"]*Items on the ground: Ring of Protection/, `dead ${dead}: the hidden case happened (the DM is told)`);
+    assert.match(told(hidden, "dm"), /which the party does not know of[^"]*Items on the ground: Ring of Protection/, `dead ${dead}: the hidden case happened (the DM is told)`);
     assert.ok(!/Items on the ground: Ring of Protection/.test(told(plain, "dm")));
     assert.match(told(hidden, "Pat"), bruteRing ? /you sense magic/ : /finds no magic it can tell you of/, "the caster's player is told only what the party may know of");
     for (const who of ["Pat", "Sam"]) assert.ok(!/pile-ground|Items on the ground/.test(told(hidden, who)), `${who} is never sent the hidden pile`);
@@ -162,4 +168,39 @@ test("detect magic: a pile the party remembers but cannot see, with a ring put o
     assert.ok(!/Items on the ground: Ring of Protection/.test(told(plain, "dm")));
     assert.match(told(hidden, "Pat"), /finds no magic it can tell you of/, "in the dark the foe's ring is not known either: the party sees neither it nor the pile's contents");
   }
+});
+
+// ---- #1653 (DEBT T322 (1)): a lasting area counts for the caster's player exactly when the players are sent it ----
+// An Emanation round the hidden Ghost (Spirit Guardians, reaching within 15 feet of the caster) is not sent: the creature it follows is one the party does not know of.
+const ghostAura = (w) => {
+  const id = byName(w, "Ghost").id, fx = startEffect(w.state, { id: "fxguard", name: "Spirit Guardians", spell: "spirit-guardians", source: id, conc: true, duration: "10 minutes", level: 3 });
+  fx.zone = { area: { shape: "emanation", size: 10 }, on: [], steps: [], follows: id };
+};
+// A Web the Lurker laid in the vault, a region not yet revealed, in plain sight 25 feet away: not sent until the vault is.
+const vaultWeb = (w) => webOf(w, byName(w, "Lurker").id, "fxvweb", ["5,-1", "6,-1", "5,0"]);
+test("detect magic: a hidden creature's lasting area in range, which the players are not sent, is never counted; a known foe's, which they are sent, is", () => {
+  for (const [label, hide, opts, mark, kept] of [
+    ["emanation round the hidden creature", ghostAura, {}, /the area of Spirit Guardians, conjuration/, /not of the area of Spirit Guardians, conjuration, which the party does not know of/],
+    ["web in the vault", vaultWeb, { vault: true }, /the area of Web, conjuration \(25 ft\)/, /not of [^"]*the area of Web, conjuration, which the party does not know of/],
+  ]) {
+    for (const bruteZone of [false, true]) {
+      const script = SCRIPTOF({ bruteRing: false, bruteZone, ...opts });
+      const { plain, hidden } = twin(script, { hide, plain: () => {} });
+      assert.match(told(hidden, "dm"), mark, `${label}: the hidden case happened (the DM is told of the area)`);
+      assert.ok(!mark.test(told(plain, "dm")), `${label}: and not in the plain world`);
+      assert.match(told(hidden, "dm"), kept, `${label}: kept from the player`);
+      for (const world of [plain, hidden]) {
+        const pat = told(world, "Pat");
+        if (bruteZone) {
+          assert.match(pat, /you sense magic within 30 feet/, `${label}: the foe's Web the players are sent is counted`);
+          assert.ok(!/finds no magic it can tell you of/.test(pat), `${label}: at every reading`);
+        } else {
+          assert.match(pat, /finds no magic it can tell you of/, `${label}: the hidden area is never counted`);
+          assert.ok(!/you sense magic/.test(pat), `${label}: at any reading`);
+        }
+      }
+    }
+  }
+  // The hidden creature gone (its area with it), against it there with its area.
+  twin(SCRIPTOF({ bruteRing: false, bruteZone: true }), { hide: ghostAura, plain: (w) => { delete w.state.entities[byName(w, "Ghost").id]; } });
 });

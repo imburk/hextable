@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, objectKnown, partyView, regionsInSight, seenName, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
+import { knownAs, objectKnown, partyView, regionsInSight, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
 import { canSee, hiddenFrom } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
@@ -2003,7 +2003,13 @@ function magicNear(s, e, within) {
   // A pile marked `by` (dropped unseen by a creature the party does not know of) is not sent (view-map.js), so it is not known whatever its cell shows; and a pile's contents are sent only while it is in view (rooms: always), not as remembered (#1576).
   const told = (o) => pileOpen(o) && (sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o));
   const contentsSent = (o) => pileOpen(o) && (sightRule(s) === 'rooms' || partyView(s).objects.has(o.id));
-  const inView = (o) => !objectDef(o)?.states[o.state]?.hidden && (!party || (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id)));
+  // The aura on a thing (#1653, DEBT T322 (2)): not in a hidden state, and for a party caster one in the party's view now; and the caster sees it with its own eyes (`canSee` of a place of it, as of a creature:
+  // a cell of the thing on its level, at its height). A thing the party sees that the caster does not (round a corner, in the dark past its darkvision) gives no aura; the DM's note names its magic.
+  const seesThing = (o) => {
+    const level = s.map.levels.find((l) => l.id === o.level), base = objectActor(s, o.id);
+    return !!level && !!base && objectHexes(o, G).some((h) => { const t = level.tiles[col(h)]; return !!t && canSee(s, e, { ...base, pos: { q: h.q, r: h.r, z: level.z + (t.h ?? 0) } }) !== 'no'; });
+  };
+  const inView = (o) => !objectDef(o)?.states[o.state]?.hidden && (!party || (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id))) && seesThing(o);
   for (const o of s.map.objects) {
     const bits = [];
     if (isPile(o)) for (const x of pileContents(o)) if (x.item && CONTENT.items[x.item]) bits.push({ text: itemName(CONTENT.items[x.item], x), ok: contentsSent(o) });
@@ -2022,7 +2028,11 @@ function magicNear(s, e, within) {
     const zz = by ? by.pos.z ?? 0 : z.origin?.z ?? 0;
     const near = cells.filter((h) => far(h) <= within).sort((a, b) => far(a) - far(b)).find((h) => clear(s, e.pos, { q: h.q, r: h.r, z: zz }));
     if (!near) continue;
-    out.push({ d: far(near), dm: `the area of ${spellName(fx)}`, name: `the area of ${SPELLS[fx.spell]?.def.name ?? fx.name ?? 'a spell'}`, known: s.entities[fx.source]?.side === 'party' && !unknown(s, s.entities[fx.source]), seen: false, schools: school(fx) ? [school(fx)] : [] });
+    // Known to a party caster exactly when players are sent the area (vision.js `zoneSent`, which view-zones.js draws from: #1653, DEBT T322 (1)), whoever made it, and reached at a cell of it they are sent:
+    // a part of it they are not sent (in a region not revealed, out of the party's sight) is the DM's, so its shape there changes nothing the player is told.
+    const sent = party ? zoneSent(s, fx) : null, shown = sent ? new Set(sent.hexes) : null;
+    const known = !!shown && cells.some((h) => shown.has(col(h)) && far(h) <= within && clear(s, e.pos, { q: h.q, r: h.r, z: zz }));
+    out.push({ d: far(near), dm: `the area of ${spellName(fx)}`, name: `the area of ${SPELLS[fx.spell]?.def.name ?? fx.name ?? 'a spell'}`, known: !party || known, seen: false, schools: school(fx) ? [school(fx)] : [] });
   }
   const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
   return out.sort((a, b) => a.d - b.d || cmp(a.name, b.name));      // ties by the name players see, then as found (a stable sort): never by a name they are not told
@@ -2033,7 +2043,7 @@ export const magicSensed = (s, e, within) => { const found = magicNear(s, e, wit
 // (`aura`), which adds the faint auras it sees and the schools of their spells. Told to whoever runs `e` (shared.js `controllerOf`) in one `privateNote`
 // (view-events.js: to that player alone, and the DM), worked out only from the magic the party may know of (`known`), so that nothing a player is sent differs by
 // a creature or thing the party does not know of: the lead's ruling on #1568 (DEBT T320). Magic the party does not know of is the DM's, in one partial `manual`
-// (never a player's) with the rest; at the cast the DM is always told the whole reading. The DM's caster: the DM alone is told, the whole reading. Changes no state.
+// (never a player's) with the rest; at every reading (the cast, a turn's start, a Magic action) the DM is told the whole of it (#1653). The DM's caster: the DM alone is told, the whole reading. Changes no state.
 export function magicCheck(s, e, within, ev, { name = 'Detect Magic', actor = e.id, why = 'cast' } = {}) {
   const found = magicNear(s, e, within), runner = controllerOf(s, e), aura = why === 'aura';
   const told = runner ? found.filter((x) => x.known) : found, kept = runner ? found.filter((x) => !x.known) : [];
@@ -2045,15 +2055,15 @@ export function magicCheck(s, e, within, ev, { name = 'Detect Magic', actor = e.
   }
   const list = found.map((x) => `${x.dm} (${x.d} ft)`);
   const rest = `It keeps no track of magic in a monster's stat block (innate spellcasting, a construct's animating magic) or of what a wall is made of (1 foot of stone, dirt or wood, 1 inch of metal or a thin sheet of lead blocks the spell; the engine stops it at total cover): the DM adds and judges those.`;
-  if (why === 'cast') {
-    const whom = runner ? `${e.name}'s player is told only whether there is magic${kept.length ? `, from what the party may know of: not of ${kept.map((x) => x.dm.split(':')[0]).join(', ')}, which the party does not know of. The DM decides what ${e.name} senses of it` : ''}` : `tell ${e.name}`;
-    const text = `${name} (for the DM alone; ${whom}): ${list.length ? `magic the engine keeps track of within ${within} ft: ${list.join('; ')}.` : `the engine knows of no magic within ${within} ft.`} ${rest} For the duration the engine tells ${runner ? 'the player' : 'the DM'} again at the start of each of ${e.name}'s turns in a fight and at each Magic action (a search with mode "aura"), which shows the aura on a visible creature or object that bears magic and the school of a spell's magic.`;
-    ev.push({ type: 'manual', actor, name, partial: true, text });
-  } else if (!runner) {
-    ev.push({ type: 'manual', actor, name, partial: true, text: `${name} (for the DM alone; ${e.name} is the DM's): ${list.length ? `${e.name} senses magic within ${within} ft: ${list.join('; ')}.` : `the engine knows of no magic within ${within} ft of ${e.name}.`}${aura ? auraText(found) : ''} ${rest}` });
-  } else if (kept.length) {
-    ev.push({ type: 'manual', actor, name, partial: true, text: `${name} (for the DM alone): within ${within} ft of ${e.name} is magic the party does not know of, so ${e.name}'s player was not told of it: ${kept.map((x) => `${x.dm} (${x.d} ft)`).join('; ')}. The DM decides what ${e.name} senses of it.` });
-  }
+  // One partial `manual` for the DM at every reading, the whole of it as the cast gives it (#1653, DEBT T322 (5)): what the engine keeps track of in range, and for a party caster
+  // what its player was not told of. At the cast it adds how the spell runs on; the DM's caster's reading at a Magic action, the auras it sees.
+  const whom = runner
+    ? `${e.name}'s player is told only ${aura ? 'whether there is magic and the auras' : 'whether there is magic'}${kept.length ? `, from what the party may know of: not of ${kept.map((x) => x.dm.split(':')[0]).join(', ')}, which the party does not know of. The DM decides what ${e.name} senses of it` : ''}`
+    : why === 'cast' ? `tell ${e.name}` : `${e.name} is the DM's`;
+  const reading = list.length ? (runner || why === 'cast' ? `magic the engine keeps track of within ${within} ft: ${list.join('; ')}.` : `${e.name} senses magic within ${within} ft: ${list.join('; ')}.`)
+    : (runner || why === 'cast' ? `the engine knows of no magic within ${within} ft.` : `the engine knows of no magic within ${within} ft of ${e.name}.`);
+  const after = why === 'cast' ? ` For the duration the engine tells ${runner ? 'the player' : 'the DM'} again at the start of each of ${e.name}'s turns in a fight and at each Magic action (a search with mode "aura"), which shows the aura on a visible creature or object that bears magic and the school of a spell's magic.` : '';
+  ev.push({ type: 'manual', actor, name, partial: true, text: `${name} (for the DM alone; ${whom}): ${reading}${!runner && aura ? auraText(found) : ''} ${rest}${after}` });
   return true;
 }
 // The start of `e`'s turn in a fight (encounter.js `commandsOn`): each Detect Magic it runs reads again.

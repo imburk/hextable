@@ -72,7 +72,7 @@ test("a lasting spell a creature the party does not know of keeps on a visible c
   const [line] = notes(a, s, PAT);
   assert.match(line, /you sense magic/);
   assert.match(line, /faint aura around: Brute \(in brackets/, "the ring's aura, with no school from the hidden caster's spell");
-  assert.match(toDm(a), /magic the party does not know of[^]*Brute: Shield of Faith/);
+  assert.match(toDm(a), /not of Brute, which the party does not know of[^]*Brute: Shield of Faith/);      // the whole reading, as at the cast (#1653)
   const own = startEffect(s, { name: "Shield of Faith", spell: "shield-of-faith", source: "cleric", conc: true, duration: "10 minutes", level: 1 });
   own.parts.push({ target: seen, cond: "x" });
   assert.match(notes(ok(aura(s)), s, PAT)[0], /Brute \(abjuration\)/, "the party's own spell on it gives its school");
@@ -230,4 +230,116 @@ test("a pile the players are sent without its contents (remembered, out of view)
     assert.equal(/Items on the ground: Ring of Protection/.test(toDm(r)), ring, "the DM is told when it is there");
     assert.ok(!aura(s).ok);
   }
+});
+
+// ---- #1653 (DEBT T322 (1), (2), (5)): a lasting area counts exactly when players are sent it; an object's aura needs the caster's own sight; the DM is told the whole reading at every reading ----
+// A lasting area (a Web, going off on nothing: only its magic is in question) laid by `source` on the cells `hexes`, its point the first of them.
+const web = (s, source, hexes, id = undefined) => {
+  const fx = startEffect(s, { id, name: "Web", spell: "web", source, conc: true, duration: "1 hour", level: 2 });
+  const o = H.parse(hexes[0]);
+  fx.zone = { area: { shape: "cube", size: 20 }, on: [], steps: [], hexes, origin: { q: o.q, r: o.r, z: 0 } };
+  return fx;
+};
+const zonesSent = (s) => playerView(s, PAT).effects.filter((x) => x.zone).map((x) => x.name);
+const NONE = (s) => `${NOTE(s)}the engine finds no magic it can tell you of within 30 feet; the DM may tell you of more.`;
+const SOME = (s) => `${NOTE(s)}you sense magic within 30 feet.`;
+
+test("(1) a lasting area counts for the caster's player exactly when the players are sent it, whoever laid it", () => {
+  // A known foe's Web the players are sent: counted (before #1653 only a zone of the party's own was).
+  const s = floor();
+  const brute = spawn(s, { q: 6, r: 0 }, { name: "Brute" });
+  web(s, brute, ["3,-3", "4,-3", "3,-4"]);
+  assert.deepEqual(zonesSent(s), ["Web"], "the players are sent the foe's Web");
+  assert.ok(dry(s), "the dry run counts it");
+  const r = cast(s);
+  assert.deepEqual(notes(r, s, PAT), [SOME(s)], "the foe's Web is magic the party knows of");
+  assert.ok(!/which the party does not know of/.test(toDm(r)), "and the DM is not told the player was kept from it");
+  assert.match(notes(ok(aura(s)), s, PAT)[0], /no aura around a creature or object you can see/, "an area has no aura on a creature or object");
+
+  // A Web a creature the party does not know of laid in plain sight is sent (as a zone, with an id of its own and no caster): the players see it, so it counts.
+  const t = floor();
+  const ghost = spawn(t, { q: -2, r: 1 }, { name: "Ghost", hidden: true });
+  web(t, ghost, ["3,-3", "4,-3", "3,-4"]);
+  assert.deepEqual(zonesSent(t), ["Web"]);
+  assert.deepEqual(notes(cast(t), t, PAT), [SOME(t)]);
+
+  // An area round the hidden creature itself (an Emanation that follows it) is not sent: the DM's, and the player is told of none.
+  const u = floor();
+  const lurk = spawn(u, { q: 3, r: -1 }, { name: "Lurk", hidden: true });
+  const fx = startEffect(u, { name: "Spirit Guardians", spell: "spirit-guardians", source: lurk, conc: true, duration: "10 minutes", level: 3 });
+  fx.zone = { area: { shape: "emanation", size: 15 }, on: [], steps: [], follows: lurk };
+  assert.deepEqual(zonesSent(u), [], "the players are not sent it");
+  assert.ok(!dry(u));
+  const c = cast(u);
+  assert.deepEqual(notes(c, u, PAT), [NONE(u)]);
+  assert.match(toDm(c), /not of the area of Spirit Guardians, conjuration, which the party does not know of[^]*within 30 ft: the area of Spirit Guardians, conjuration \(0 ft\)/, "the DM is told of it");
+
+  // A party creature's area in a region not yet revealed is not sent either, so it is not counted: exactly when sent, whoever laid it.
+  const v = floor();
+  v.map.regions.push({ id: "vault", name: "The vault", level: "ground", hexes: ["3,-3", "4,-3", "3,-4"], revealed: false });
+  web(v, "cleric", ["3,-3", "4,-3", "3,-4"]);
+  assert.deepEqual(zonesSent(v), [], "the party's Web in the vault is not sent");
+  assert.deepEqual(notes(cast(v), v, PAT), [NONE(v)]);
+});
+
+test("(1) an area the players are sent counts only where a cell of it that they are sent is in range: its part in a region not revealed changes nothing", () => {
+  // The foe's Web: two cells in the open 40 feet away (out of range), and the cells within range in a region not revealed.
+  const build = (near) => {
+    const s = floor();
+    const brute = spawn(s, { q: 9, r: 0 }, { name: "Brute" });
+    s.map.regions.push({ id: "vault", name: "The vault", level: "ground", hexes: ["4,0", "5,0", "6,0", "7,0"], revealed: false });
+    web(s, brute, ["8,0", "9,1", ...(near ? ["7,0", "6,0", "5,0", "4,0"] : [])]);
+    return s;
+  };
+  for (const near of [false, true]) {
+    const s = build(near);
+    assert.deepEqual(zonesSent(s), ["Web"], "the players are sent the Web (its cells in the open)");
+    assert.deepEqual(playerView(s, PAT).effects.find((x) => x.zone).zone.hexes, ["8,0", "9,1"], "only its cells in the open");
+    const r = cast(s);
+    assert.deepEqual(notes(r, s, PAT), [NONE(s)], `near ${near}: what the Web holds out of sight is not counted`);
+    assert.equal(/the area of Web/.test(toDm(r)), near, "the DM is told when it reaches into range");
+  }
+});
+
+test("(2) an object's aura needs the caster's own sight: a pile the party sees that the caster cannot is not named to the player; the DM's note has it", () => {
+  for (const rule of ["rooms", "los"]) {
+    const s = floor([pile("cache", 3, 0)]);
+    ok(apply(s, { type: "setting", key: "sight", value: rule }, DM));
+    ok(apply(s, { type: "place", actor: "cleric", to: { q: 2, r: 1 } }, DM));      // a party member beside it, who sees it
+    cast(s);
+    assert.match(notes(ok(aura(s)), s, PAT)[0], /faint aura around: Items on the ground/, `${rule}: seen, it is named`);
+    s.entities.wizard.cond.blinded = {};
+    assert.ok(playerView(s, PAT).map.objects.some((o) => o.id === "cache"), `${rule}: the party still has the pile in view`);
+    const a = ok(aura(s));
+    const [line] = notes(a, s, PAT);
+    assert.match(line, /you sense magic within 30 feet/, `${rule}: the pile is still magic the party knows of`);
+    assert.match(line, /you see no aura around a creature or object you can see/, `${rule}: but the Blinded caster sees no aura on it`);
+    assert.match(toDm(a), /Items on the ground: Ring of Protection/, "the DM's note names it");
+  }
+});
+
+test("(5) at a turn's start and at a Magic action the DM is told the whole reading, in one note, as at the cast", () => {
+  const s = floor([pile("cache", 3, 0)]);
+  const g = spawn(s, { q: 9, r: 0 }, { name: "Bearer" });
+  s.entities[g].sheet = { items: [{ id: "i1", item: "ring-of-protection" }] };
+  const whole = /magic the engine keeps track of within 30 ft: Items on the ground: Ring of Protection \(15 ft\)/;
+  const c = cast(s);
+  assert.match(toDm(c), whole);
+  const a = ok(aura(s));
+  assert.equal(a.events.filter((e) => e.type === "manual" && e.partial).length, 1, "one note at the Magic action, with nothing the party does not know of");
+  assert.match(toDm(a), whole, "the whole reading, as at the cast");
+  assert.match(toDm(a), /player is told only whether there is magic and the auras\)/);
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 }, DM));
+  const out = [];
+  for (let i = 0; i < 12 && (out.length === 0 || current(s) !== "wizard"); i++) out.push(...ok(apply(s, { type: "endTurn", actor: current(s) }, DM)).events);
+  assert.equal(current(s), "wizard");
+  const turn = out.filter((e) => e.type === "manual" && e.partial && e.name === "Detect Magic");
+  assert.equal(turn.length, 1, "one note at the start of the turn");
+  assert.match(turn[0].text, whole);
+  assert.ok(!/For the duration/.test(turn[0].text), "how the spell runs on is said at the cast alone");
+  ok(apply(s, { type: "place", actor: g, to: { q: 4, r: 0 } }, DM));
+  s.entities[g].hidden = true;                                              // a creature the party does not know of, in range
+  const b = ok(aura(s));
+  assert.equal(b.events.filter((e) => e.type === "manual" && e.partial).length, 1, "still one note");
+  assert.match(toDm(b), /not of Bearer, which the party does not know of[^]*within 30 ft: Items on the ground: Ring of Protection \(15 ft\); Bearer: Ring of Protection \(20 ft\)/);
 });
