@@ -13,7 +13,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
-const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, healsRow, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { skillBonus } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { findWords, findRow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
@@ -153,6 +153,11 @@ test('how a pill ends: a lasting effect, concentration, a condition, dying', () 
   assert.match(howItEnds(s, e, 'cond:prone').lines.join(' '), /Until the DM removes it/);
   e.hp = 0; e.death = { s: 1, f: 0 };
   assert.match(howItEnds(s, e, 'dying').lines[0], /1✓ 0✗/);
+  assert.match(howItEnds(s, e, 'dying').lines[0], /rolled for you as time passes/, 'out of a fight there is no turn');
+  assert.doesNotMatch(howItEnds(s, e, 'dying').lines[0], /start of your turn/);
+  s.encounter = { id: 1 };
+  assert.match(howItEnds(s, e, 'dying').lines[0], /at the start of your turn/);
+  delete s.encounter;
   const html = statusHtml(s, e, { mine: true, full: true });
   assert.match(html, /data-how="fx:fx1"/); assert.match(html, /data-how="cond:prone"/); assert.match(html, /Dying 1✓ 0✗/);
 });
@@ -1257,4 +1262,17 @@ test('Aura: in a fight it is a chip and an action, greyed as Search is once the 
   ok(apply(s, { type: 'dash', actor: e.id }, DM));
   assert.equal(moveRows(s, e).find((r) => r.id === 'aura').why, moveRows(s, e).find((r) => r.id === 'search').why);
   assert.match(groupRows(s, e, 'defend').find((r) => r.id === 'aura').why, /already used an action/);
+});
+
+test('Heal lists a Potion of Healing as Give <potion>, with the same row id and the same pick as Inventory (T383)', () => {
+  const s = newGame(7), id = built(s, [{ id: 'i1', item: 'potion-of-healing' }, { id: 'i2', item: 'wand-of-magic-missiles', equipped: true }]), me = s.entities[id];
+  const inv = itemRows(s, me), pot = inv.uses.find((r) => r.id === 'item:i1:0');
+  assert.equal(pot.label, 'Drink');
+  assert.ok(healsRow(pot), 'a potion that heals is a Heal row though its label is Drink');
+  assert.ok(!healsRow(inv.uses.find((r) => r.id.startsWith('item:i2'))), 'a wand of missiles is not');
+  const heal = groupRows(s, me, 'heal', { inv }).find((r) => r.id === 'item:i1:0');
+  assert.ok(heal, 'in Heal');
+  assert.equal(heal.label, 'Give Potion of Healing');
+  assert.equal(heal.reach, 5, 'leads to the same Give it to pick');
+  assert.ok(!groupRows(s, me, 'heal', { inv }).some((r) => r.id.startsWith('item:i2')));
 });

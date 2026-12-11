@@ -627,7 +627,7 @@ export function itemRows(S, e, { dm = false, mode = null } = {}) {
   const needsAim = (u) => !!u.spell && ((!u.self && !['self', 'none'].includes(SPELLS[u.spell]?.aim)) || (!!SPELLS[u.spell] && lightObjects(S, e, SPELLS[u.spell]).length > 0));
   const aimOnly = (u) => needsAim(u) && /^Pick (a target|a direction|where)\b/.test(u.why);
   const row = (u) => ({ id: `item:${u.key}:${u.which}`, kind: 'item', label: u.label, sub: [u.item, u.consumed ? 'used up' : '', u.spell && SPELLS[u.spell] ? SPELLS[u.spell].name : ''].filter((t, i, a) => t && a.indexOf(t) === i && t !== u.label).join(' · '),
-    aimed: needsAim(u), cost: u.cost, spell: u.spell, level: u.level, upTo: u.upTo ?? 0, armed: !!mode && mode.kind === 'spell' && mode.item?.key === u.key && mode.item.which === u.which,
+    aimed: needsAim(u), itemName: u.item, cost: u.cost, spell: u.spell, level: u.level, upTo: u.upTo ?? 0, armed: !!mode && mode.kind === 'spell' && mode.item?.key === u.key && mode.item.which === u.which,
     why: aimOnly(u) ? '' : u.why, chip: CHIP[u.time] ?? '', time: u.time, reach: u.reach, targets: u.reach ? potionTargets(S, e, u.reach) : [],
     pips: u.charges !== undefined ? { left: u.charges, max: u.max, unit: 'charges', text: u.cost ? `${u.cost} a use` : '' } : null, send: { type: 'use', actor: e.id, item: u.key, which: u.which } });
   // Two of the same potion (or scroll of one spell, or any item with no charges) are one row, "x2"; a tap uses the first.
@@ -695,7 +695,9 @@ export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defen
 export const COSTS = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', move: 'Move' };
 const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
 const spellHeals = (id) => !!(SPELLS[id]?.heals || SPELLS[id]?.heal);
-export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label)));
+export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label) || (!!r.reach && /heal/i.test(r.itemName ?? ''))));
+// In Heal a potion that heals reads as what a player there means to do with it: give it (to a dying friend, or to themself): "Give Potion of Healing". Same row id, so the same "Give it to" pick as Inventory.
+export const healLabel = (r) => (r.kind === 'item' && r.reach && r.itemName && !r.spell ? { ...r, label: `Give ${r.itemName}`, sub: '' } : r);
 // Whether a row is offered in a fight: usable, or armed (so a tap can put it down again).
 // `keep`: a row that stays on the screen greyed, with its reason, in a fight too (Go under and Surface once the Bonus Action is spent).
 export const offered = (r) => !r.why || !!r.armed || !!r.keep;
@@ -709,7 +711,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   switch (id) {
     case 'attacks': return [...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')];
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
-    case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow)];
+    case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)];
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
@@ -871,7 +873,7 @@ export function howItEnds(S, e, key, { mine = false, dm = false } = {}) {
   }
   if (kind === 'dying') {
     const stable = e.cond?.stable;
-    return { title: stable ? 'Stable' : 'Dying', lines: [stable ? `${e.name} is at 0 Hit Points and no longer rolling death saves. Healing brings ${e.name} back up.` : `Death saves ${e.death?.s ?? 0}✓ ${e.death?.f ?? 0}✗: rolled for you at the start of your turn. Three successes make you stable; three failures end you; any healing brings you back up.`], end: null };
+    return { title: stable ? 'Stable' : 'Dying', lines: [stable ? `${e.name} is at 0 Hit Points and no longer rolling death saves. Healing brings ${e.name} back up.` : `Death saves ${e.death?.s ?? 0}✓ ${e.death?.f ?? 0}✗: ${S.encounter ? 'rolled for you at the start of your turn' : 'rolled for you as time passes (a rest, or the DM moving the clock on)'}. Three successes make you stable; three failures end you; any healing brings you back up.`], end: null };
   }
   if (kind === 'cond') {
     const def = conditionDef(id), by = effectsOn(S, e).filter((fx) => fx.parts.some((p) => p.target === e.id && p.cond === id && !p.ended));
@@ -1376,7 +1378,7 @@ export function initActionPanel(ctx) {
       body.toggleAttribute('data-open-any', !!tab);
       card.dataset.tab = tab ?? '';
       card.dataset.situation = ctxNow.situation;
-      if (tab && !cost && picking) panes[tab]?.querySelector('.ap-pick')?.focus?.({ preventScroll: true });
+      if (tab && !cost && picking) { const pk = panes[tab]?.querySelector('.ap-pick'); pk?.focus?.({ preventScroll: true }); pk?.scrollIntoView?.({ block: 'nearest' }); }      // a short pane on a phone: the "Give it to" pick comes into view
       return tab;
     },
     get tab() { return openNow || card.dataset.tab; },
