@@ -1195,6 +1195,51 @@ test("revive family: a hidden body beside a player's Raise Dead (an aim at the h
   });
 });
 
+// ---- a Long Rest at 0 Hit Points (#1624, DEBT T277): the DM rests a creature the party does not know of beside the party's own Stable hero ----
+// The note for the hero says after how many hours it woke (a 1d4 rolled on the table's dice); the DM's own creature, Stable too, rolls its own and has its own note, `partial`, which names it
+// to the DM alone. The party's note must not name it or count it ("Pip and Ghost"), and what a player is sent is the same with it alive, dead or not there. Its roll follows the hero's even when the DM lists it first (the party's hours are rolled first), and the
+// script ends at the rest, so the one die it takes from the table's dice changes nothing a player is sent afterwards.
+const longRestAtZero = (state, ghostFirst = false) => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2], ["wizard", -8, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 0, hd: 0, death: { s: 0, f: 0 } });
+      s.entities.fighter.cond.unconscious = {}; s.entities.fighter.cond.stable = {};
+    },
+    steps: [
+      { by: "dm", act: (w) => { const g = byName(w, "Ghost") ? [byName(w, "Ghost").id] : []; return { type: "rest", ids: ghostFirst ? [...g, "fighter", "rogue"] : ["fighter", "rogue", ...g] }; } },
+    ],
+  }, {
+    hide: (w) => {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
+      const g = byName(w, "Ghost");
+      Object.assign(g, { hp: 0, death: { s: 0, f: 0 } });
+      g.cond.unconscious = {}; g.cond.stable = {};
+      if (state === "dead") w.must({ type: "harm", actor: g.id, amount: 999, dtype: "necrotic" });
+    },
+    plain: (w) => burn(w, { q: 5, r: 0 }),
+  });
+  const said = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "manual" && e.name === "Long Rest");
+  const dm = said(res.hidden.raw.dm), pat = said(res.hidden.raw.Pat);
+  assert.equal(pat.length, 1, "Pat is told of the hero's own, once");
+  const hero = res.hidden.w.state.entities.fighter.name;
+  assert.match(pat[0].text, new RegExp(`^${hero} began this Long Rest at 0 Hit Points .* ${hero} was Stable and regained 1 Hit Point after [1-4] hours?`));
+  assert.ok(pat[0].text.startsWith(`${hero} began`), "the hero alone is named: not 'and Ghost'");
+  assert.equal(JSON.stringify(res.hidden.raw.Pat).includes("Ghost"), false, "nothing sent to Pat names it");
+  if (state === "alive") {
+    assert.equal(dm.length, 2, "the DM is told of both");
+    assert.ok(dm.some((e) => e.partial === true && e.text.startsWith("Ghost began this Long Rest") && /Ghost was Stable and regained 1 Hit Point after [1-4] hours?/.test(e.text)), "the DM's own creature has its note and its hours");
+  } else assert.equal(dm.length, 1, "a dead one is rested by nothing and told of nothing");
+};
+test("long rest at 0 Hit Points: a Stable creature of the DM's that the party does not know of, rested with the party's hero, is neither named nor counted in what a player is sent", () => { longRestAtZero("alive"); });
+test("long rest at 0 Hit Points: a dead one among those the DM rests changes nothing a player is sent", () => { longRestAtZero("dead"); });
+test("long rest at 0 Hit Points: the DM lists the creature the party does not know of before the hero, and the hero's hours are the same", () => { longRestAtZero("alive", true); });
+
 // ---- grapple: a hidden creature beside a player's grapple and drag (was the hidden-grappler and drag cases of grapple*.test.js) ----
 test("grapple: grappling and dragging a seen creature sends the same with and without a hidden one beside the path", () => {
   const { plain } = twin({
