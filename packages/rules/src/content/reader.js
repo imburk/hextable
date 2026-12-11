@@ -4072,13 +4072,14 @@ export const OBJECT_FIELDS = {
 };
 export const STATE_FIELDS = ['name', 'blocks', 'hidden', 'light'];
 export const LIGHT_FIELDS = ['bright', 'dim'];
-export const USE_FIELDS = ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects', 'onFail'];
+export const USE_FIELDS = ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects', 'onFail', 'tells'];
 export const COST_FIELDS = ['item', 'bundle'];
 export const CHECK_FIELDS = ['ability', 'skill', 'tool', 'dc'];
 export const TRIGGER_FIELDS = ['on', 'from', 'to', 'feet', 'who', 'area', 'cone', 'calm', 'effects'];
 export const RESET_FIELDS = ['from', 'to', 'times'];
 export const OBJECT_DC_FIELDS = ['save', 'find'];
-export const FIND_FIELDS = ['to', 'action', 'skill', 'feet', 'note'];
+export const FIND_FIELDS = ['to', 'action', 'skill', 'feet', 'note', 'then'];
+export const FIND_THEN_FIELDS = ['to', 'action', 'skill', 'feet', 'dc', 'note'];
 export const WEAPON_CATEGORY_WORDS = { simple: 'a simple', martial: 'a martial' };
 export const WEAPON_KIND_WORDS = { melee: 'melee', ranged: 'ranged' };
 export const ARMOUR_CATEGORY_WORDS = { light: 'light armor', medium: 'medium armor', heavy: 'heavy armor', shield: 'a Shield' };
@@ -4418,6 +4419,11 @@ class ObjectReading extends Reading {
       this.line('Then its steps run, from the object, on the user:', 1);
       this.stepsFor(u.effects, `${at}.effects`, 'the user', 2);
     }
+    // #1665: what the use tells whoever worked it.
+    if (u.tells !== undefined) {
+      if (typeof u.tells !== 'string' || !u.tells.trim()) this.bad(`${at}.tells is not text.`);
+      else this.line(`When it works, the user's own player (and the DM) is told: ${qt(u.tells, 200)}. No other player is sent the line.`, 1);
+    }
     if (u.onFail !== undefined) {
       const f = u.onFail;
       if (u.check === undefined) this.bad(`${at}.onFail is for a use with a check.`);
@@ -4431,7 +4437,7 @@ class ObjectReading extends Reading {
       }
       if (f.to === undefined && f.effects === undefined) this.bad(`${at}.onFail goes to a state or has steps.`);
     }
-    if (u.to === undefined && u.effects === undefined) this.bad(`${at} goes to a state or has steps.`);
+    if (u.to === undefined && u.effects === undefined && u.tells === undefined) this.bad(`${at} goes to a state, has steps or tells something.`);
   }
   // An item a use needs and spends (#1540). A creature's gear is names with no count, so a count is read from the name.
   cost(c, at) {
@@ -4507,7 +4513,7 @@ class ObjectReading extends Reading {
     this.odd(f, FIND_FIELDS, 'The find');
     if (!hid.length) this.bad('`find` is for something with a hidden state.');
     if (typeof f.to !== 'string' || !this.states.includes(f.to)) return this.bad('`find.to` is not one of its states.');
-    const extra = ['action', 'skill', 'feet', 'note'].some((k) => f[k] !== undefined);
+    const extra = ['action', 'skill', 'feet', 'note', 'then'].some((k) => f[k] !== undefined);
     if (!extra) return this.line(`When it is found it goes to ${this.stateWord(f.to)}. A creature finds it with the Search action (a Perception check against the find DC, from within 15 feet, with nothing solid between) or, when the table's passive-find setting allows, in passing (its passive Perception against the find DC, within 10 feet; the setting "all" for anything hidden, "traps" only for one with a trigger that has steps). The DM can find it for them.`);
     // #1540: what it is found with.
     if (f.action !== undefined && f.action !== 'search' && f.action !== 'study') this.bad('`find.action` is search or study.');
@@ -4517,6 +4523,23 @@ class ObjectReading extends Reading {
     const feet = isInt(f.feet) && f.feet >= 5 ? f.feet : study ? 5 : 15;
     this.line(`When it is found it goes to ${this.stateWord(f.to)}. A creature finds it with ${study ? `the Study action (an Intelligence (Investigation) check against the find DC, from within ${feet} feet, with nothing solid between; the Search action does not find it, and neither does a creature's passive score in passing)` : `the Search action (a Perception check against the find DC, from within ${feet} feet, with nothing solid between) or, when the table's passive-find setting allows, in passing (its passive Perception against the find DC, within ${Math.min(feet, 10)} feet; the setting "all" for anything hidden, "traps" only for one with a trigger that has steps)`}. The DM can find it for them.`);
     if (f.note !== undefined) { if (typeof f.note !== 'string' || !f.note.trim()) this.bad('`find.note` is not text.'); else { this.line('When it is found, the DM alone is told what the engine leaves to them there.', 1); this.dm(`When it is found: ${qt(f.note, 200)}`); } }
+    if (f.then !== undefined) this.findThen(f);
+  }
+  // #1665: a second find, from the state the first leads to (the Fire-Casting Statue's glyph, Poisoned Darts' holes).
+  findThen(f) {
+    const t = f.then;
+    if (!isObj(t)) return this.bad('`find.then` is not { to, dc, action?, skill?, feet?, note? }.');
+    this.odd(t, FIND_THEN_FIELDS, 'The second find');
+    if (typeof t.to !== 'string' || !this.states.includes(t.to) || t.to === f.to || this.def.states[t.to]?.hidden === true) return this.bad('`find.then.to` is not a state of its own: one of its states that is not hidden and is not `find.to`.');
+    if (!isInt(t.dc) || t.dc < 1) return this.bad('`find.then.dc` is not a whole number.');
+    this.num('find.then.dc', t.dc, 'DC');
+    if (t.action !== undefined && t.action !== 'search' && t.action !== 'study') this.bad('`find.then.action` is search or study.');
+    const study = t.action === 'study', skill = study ? 'investigation' : 'perception';
+    if (t.skill !== undefined && t.skill !== skill) this.bad(`\`find.then.skill\` is ${skill}: the one check ${study ? 'a Study' : 'a Search'} rolls.`);
+    if (t.feet !== undefined) { if (isInt(t.feet) && t.feet >= 5) this.num('find.then.feet', t.feet, 'feet'); else this.bad('`find.then.feet` is not feet.'); }
+    const feet = isInt(t.feet) && t.feet >= 5 ? t.feet : study ? 5 : 15;
+    this.line(`A second find: once it is in ${this.stateWord(f.to)}, a creature looks again with ${study ? 'the Study action (an Intelligence (Investigation) check' : 'the Search action (a Perception check'} against DC ${t.dc}, from within ${feet} feet, with nothing solid between), and on a success it goes to ${this.stateWord(t.to)}. No passive score finds it, and the DM's own find DC for the placed object is for the first find only. Until then the table is sent nothing of it: not the state, not its uses. A creature the party does not know of that looks rolls nothing and finds nothing, and the DM alone is told.`);
+    if (t.note !== undefined) { if (typeof t.note !== 'string' || !t.note.trim()) this.bad('`find.then.note` is not text.'); else { this.line('When the second find is made, the DM alone is told what the engine leaves to them there.', 1); this.dm(`When the second find is made: ${qt(t.note, 200)}`); } }
   }
   fDc() {
     const dc = this.def.dc;

@@ -2185,12 +2185,15 @@ function lintCheck(c, say) {
 // engine rolls one check for the action, so `skill` can only be the skill it rolls (Perception for a Search, Investigation for a Study: the SRD's finds of a trap); it may be left out and is read from the action. `feet` is how
 // close the finder must be (a Search reaches 15, a Study 5, unless it says); `note` is what the DM is told when it is found, for what the SRD asks of the DM there and the engine does not do.
 export const FIND_ACTIONS = Object.freeze({ search: 'perception', study: 'investigation' });
-function lintFind(f, say) {
-  if (f.action !== undefined && !Object.hasOwn(FIND_ACTIONS, f.action)) say(`\`find.action\` is one of ${Object.keys(FIND_ACTIONS).join(', ')}`);
+// `then` (#1665, docs/specs/maps-and-objects.md, "Build notes: a second find (#1665)"): a further find from the state `to`, with its own action, DC, distance and note, to a state of its own (the Fire-Casting Statue's glyph, Poisoned Darts' holes).
+// It has no `then` of its own: one more stage is all the SRD's traps have, and a chain is not built.
+function lintFind(f, say, at = 'find') {
+  const own = (m) => say(m.replaceAll('`find.', `\`${at}.`));
+  if (f.action !== undefined && !Object.hasOwn(FIND_ACTIONS, f.action)) own(`\`find.action\` is one of ${Object.keys(FIND_ACTIONS).join(', ')}`);
   const action = Object.hasOwn(FIND_ACTIONS, f.action ?? 'search') ? f.action ?? 'search' : null;
-  if (f.skill !== undefined && action && f.skill !== FIND_ACTIONS[action]) say(`\`find.skill\` for a ${action} is ${FIND_ACTIONS[action]}: it is the one check the action rolls (${SKILLS[FIND_ACTIONS[action]]})`);
-  if (f.feet !== undefined && !(isInt(f.feet) && f.feet >= 5 && f.feet <= 30 && f.feet % 5 === 0)) say('`find.feet` is how close the finder must be: a multiple of 5, from 5 to 30');
-  if (f.note !== undefined && !(isText(f.note) && f.note.length <= 200)) say('`find.note` is text of at most 200 letters: what the DM is told when it is found');
+  if (f.skill !== undefined && action && f.skill !== FIND_ACTIONS[action]) own(`\`find.skill\` for a ${action} is ${FIND_ACTIONS[action]}: it is the one check the action rolls (${SKILLS[FIND_ACTIONS[action]]})`);
+  if (f.feet !== undefined && !(isInt(f.feet) && f.feet >= 5 && f.feet <= 30 && f.feet % 5 === 0)) own('`find.feet` is how close the finder must be: a multiple of 5, from 5 to 30');
+  if (f.note !== undefined && !(isText(f.note) && f.note.length <= 200)) own('`find.note` is text of at most 200 letters: what the DM is told when it is found');
 }
 // An item a use needs and spends (#1540): `item` is a name the user's gear is searched for (a count in the gear name is read, "Iron Spikes (10)"), `bundle` the number a bare plural name stands for ("Iron Spikes" with `bundle: 10`).
 function lintUseCost(c, sub) {
@@ -2224,7 +2227,19 @@ function lintObject(e, say) {
   const anyHidden = states.some((st) => e.states[st]?.hidden);
   if (anyHidden && !(e.find && states.includes(e.find.to) && !e.states[e.find.to]?.hidden && isInt(e.dc?.find))) say('something with a hidden state needs `find: { to }` naming the state it is found in, and `dc.find`');
   if (!anyHidden && e.find !== undefined) say('`find` is only for something with a hidden state');
-  if (e.find && typeof e.find === 'object' && !Array.isArray(e.find)) lintFind(e.find, say);
+  if (e.find && typeof e.find === 'object' && !Array.isArray(e.find)) {
+    lintFind(e.find, say);
+    // #1665: a second find from the state the first one leads to.
+    const t = e.find.then;
+    if (t !== undefined) {
+      if (!(t && typeof t === 'object' && !Array.isArray(t) && Object.keys(t).every((k) => ['to', 'action', 'skill', 'feet', 'dc', 'note'].includes(k)))) say('`find.then` is { to, dc, action?, skill?, feet?, note? }: a second find, from the state `find.to` leads to');
+      else {
+        if (!(states.includes(t.to) && !e.states[t.to]?.hidden && t.to !== e.find.to)) say('`find.then.to` is a state of its own, not hidden, and not the state `find.to` names');
+        if (!(isInt(t.dc) && t.dc > 0)) say('`find.then.dc` is the DC of the second find, a whole number');
+        lintFind(t, say, 'find.then');
+      }
+    }
+  }
   // #1523: `reset: { from, to, times? }`: at the start of the next turn of a fight (any creature's), an object in `from` goes back to `to` (the Fire-Casting Statue and Poisoned Darts: "the trap resets at the start of the next turn"). `times`:
   // only if it has gone off fewer than so many times (Poisoned Darts: "fewer than three times"), counted by the engine on the placed object; a trap that has gone off that many times stays as it is.
   if (e.reset !== undefined) {
@@ -2284,8 +2299,10 @@ function lintObject(e, say) {
       }
     }
     if (u.cost !== undefined) lintUseCost(u.cost, sub);
+    // #1665: what the user is told when the use works (reading the Fire-Casting Statue's glyph): a line for the user's own player and the DM, never the other players.
+    if (u.tells !== undefined && !(isText(u.tells) && u.tells.length <= 200)) sub('`tells` is text of at most 200 letters: what the user\'s player is told when the use works');
     if (u.effects !== undefined) { const seen = lintSteps(u.effects, sub, { manual: false, objectOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
-    if (u.to === undefined && u.effects === undefined) sub('needs effects or a state to go to');
+    if (u.to === undefined && u.effects === undefined && u.tells === undefined) sub('needs effects, a state to go to or something to tell');
   }
   if (e.tier === 'auto' && manual) say('marked auto but contains a manual step');
   // A pile is only what lies there: nothing hidden, nothing in the way, no light, no triggers, no uses (taking
@@ -4410,10 +4427,11 @@ const SHAPES = {
   state: { what: 'a state', keys: ['name', 'blocks', 'hidden', 'light'] },
   light: { what: 'light', keys: ['bright', 'dim'] },
   objectDc: { what: 'DCs', keys: ['save', 'find'] },
-  find: { what: '`find`', keys: ['to', 'action', 'skill', 'feet', 'note'] },
+  find: { what: '`find`', keys: ['to', 'action', 'skill', 'feet', 'note', 'then'] },
+  findThen: { what: '`find.then`', keys: ['to', 'action', 'skill', 'feet', 'dc', 'note'] },
   trigger: { what: 'a trigger', keys: ['on', 'from', 'to', 'feet', 'who', 'area', 'cone', 'calm', 'effects'] },
   reset: { what: '`reset`', keys: ['from', 'to', 'times'] },
-  use: { what: 'a use', keys: ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects', 'onFail'] },
+  use: { what: 'a use', keys: ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects', 'onFail', 'tells'] },
   useFail: { what: 'what a failed check does', keys: ['to', 'effects'] },
   useCost: { what: 'an item cost', keys: ['item', 'bundle'] },
   check: { what: 'a check', keys: ['ability', 'skill', 'tool', 'dc'] },
@@ -4464,6 +4482,7 @@ const CHILD = {
   items: { attune: 'attune', base: 'base', charges: 'charges', grants: 'grants', activate: 'activate[]' },
   feats: { prerequisite: 'prerequisite', increase: 'increase', proficiencies: 'proficiencies', spellPick: 'spellPick', grants: 'grants' },
   objects: { states: 'states', find: 'find', dc: 'objectDc', reset: 'reset', triggers: 'trigger[]', use: 'use[]' },
+  find: { then: 'findThen' },
   subclasses: { spells: 'spellMap', features: 'feature[]' },
   species: { features: 'speciesFeature[]', lineage: 'lineage' },
   lineage: { options: 'lineageOption[]' },
@@ -4608,7 +4627,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
   'grants.armouredAc': [0, 10], 'grants.bareAc': [0, 10], 'grants.rangedAttack': [0, 10], 'aura.range': [5, 100],
-  'light.bright': [0, 100], 'light.dim': [0, 100], 'dc.save': [1, 50], 'dc.find': [1, 50], 'check.dc': [1, 50], 'trigger.feet': [5, 100], 'trigger.area': [5, 100], 'trigger.cone': [5, 30], 'reset.times': [1, 6], 'find.feet': [5, 30], 'cost.bundle': [2, 100],
+  'light.bright': [0, 100], 'light.dim': [0, 100], 'dc.save': [1, 50], 'dc.find': [1, 50], 'check.dc': [1, 50], 'trigger.feet': [5, 100], 'trigger.area': [5, 100], 'trigger.cone': [5, 30], 'reset.times': [1, 6], 'find.feet': [5, 30], 'then.feet': [5, 30], 'then.dc': [1, 50], 'cost.bundle': [2, 100],
   'weapons.range': [1, 1200], 'weapons.weight': [0, 40, 16], 'weapons.cost': [0, 3000], 'armour.ac': [1, 20], 'armour.dex': [0, 10], 'armour.strength': [1, 30],
   'armour.weight': [0, 130, 16], 'armour.cost': [0, 3000],
   // a subclass's features: a subclass comes at class level 3 (SRD 5.2), and `uses.max` may be a number or an amount (`max.*`)
@@ -4987,10 +5006,11 @@ const HOMEBREW_TYPES_BASE = ({
   state: { name: 's', blocks: 's[]', hidden: 'b', light: 'o' },
   light: { bright: 'i', dim: 'i' },
   objectDc: { save: 'i', find: 'i' },
-  find: { to: 's', action: 's', skill: 's', feet: 'i', note: 's' },
+  find: { to: 's', action: 's', skill: 's', feet: 'i', note: 's', then: 'o' },
+  findThen: { to: 's', action: 's', skill: 's', feet: 'i', dc: 'i', note: 's' },
   trigger: { on: 's', from: 's[]', to: 's', feet: 'i', who: 's', area: 'i', cone: 'i', calm: 'b', effects: 'a' },
   reset: { from: 's', to: 's', times: 'i' },
-  use: { id: 'id', name: 's', from: 's[]', to: 's', time: 's', key: 'b', check: 'o', cost: 'o', effects: 'a', onFail: 'o' },
+  use: { id: 'id', name: 's', from: 's[]', to: 's', time: 's', key: 'b', check: 'o', cost: 'o', effects: 'a', onFail: 'o', tells: 's' },
   useFail: { to: 's', effects: 'a' },
   useCost: { item: 's', bundle: 'i' },
   check: { ability: 's', skill: 's', tool: 'id', dc: 'i' },

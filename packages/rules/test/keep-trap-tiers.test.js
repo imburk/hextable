@@ -47,6 +47,9 @@ const withDice = (s, act, want) => {
 test("every entry still lints, and no one of the seven is raised: each keeps a part of the SRD text the engine does not run", () => {
   assert.deepEqual(lintPack(PACKS[0]), []);
   for (const id of ["collapsing-roof", "falling-net", "fire-casting-statue", "hidden-pit", "spiked-pit", "poisoned-darts"]) assert.equal(CONTENT.objects[id].tier, "assist", id);
+  // Why the statue and the darts stay `assist` since #1665 (the glyph and the holes are second finds the engine runs): the SRD's "sharp tool" and what the holes are plugged with are asked of nobody (the object vocabulary can
+  // spend an item with `cost` but cannot ask for one that is kept), so the DM may refuse a defacing or a plugging; wedging something that is not an Iron Spike is the DM's; the darts have no path in the SRD (a `manual` step); and
+  // Isaac's question k06 (which of these he would have the engine take on) is open. `trap-stages.test.js` plays both second finds.
   // #1585 raised the needle: a lock links it (`uses: ["pick"]`), so opening the lock with a pick sets it off, and the key and Knock do not (trap-needle.test.js). Every part of its SRD text is run, and the DM is told nothing at the find
   // but how the map wires it. The SRD's "At Higher Levels" scaling is a placed object's `dc.save` and the DM's, as for every trap here.
   assert.equal(CONTENT.objects["poisoned-needle"].tier, "auto");
@@ -107,14 +110,18 @@ test("Spiked Pit: the same pit, with 2d8 Piercing after the 1d6 of the fall, and
   assert.equal(of(walkTo(s, 0, 0, "cleric"), "damage").length, 2, "the lid stays open");
 });
 
-test("Fire-Casting Statue: found by a Search, it breathes the 15-foot Cone (DC 15 Dexterity, 2d10 Fire, half on a save) and a spike disarms it; the glyph and its defacing are the DM's", () => {
+test("Fire-Casting Statue: found by a Search, it breathes the 15-foot Cone (DC 15 Dexterity, 2d10 Fire, half on a save) and a spike disarms it; the glyph is a second find (trap-stages.test.js), and a sharp tool for defacing it, a wedge of something that is not a spike and Isaac's open question k06 stay the DM's", () => {
   const s = floor([thing("st", "fire-casting-statue", 0, 0, { ...EASY, aim: { q: 3, r: 0 } })]);
   walkTo(s, -1, 0);
   assert.equal(of(study(s), "check")[0].found, 0, "a Study does not find it");
   const found = search(s);
   assert.equal(of(found, "check")[0].found, 1);
-  assert.match(manuals(found).join(" "), /glyph is a DC 10 Search \(Perception\) within 5 feet/, "the DM is told of the glyph when the plate is found");
-  assert.deepEqual(CONTENT.objects["fire-casting-statue"].use.map((u) => u.id), ["wedge"], "the only disarming the engine has is the spike: no use defaces the glyph");
+  assert.deepEqual(manuals(found), [], "built (#1665): the glyph is a second find, so finding the plate leaves nothing to tell the DM");
+  assert.deepEqual(CONTENT.objects["fire-casting-statue"].use.map((u) => u.id), ["wedge", "read", "deface"], "the glyph is read and defaced by uses of its own, which only a creature that has found it is offered (trap-stages.test.js)");
+  // What is left, so the tier stays `assist`: the object vocabulary can require an item without spending it by nothing, so the SRD's "sharp tool" is not asked for (the DM may refuse the defacing: the find's note says so); and wedging
+  // something that is not an Iron Spike is the DM's. A later change that builds either fails here, and the tier is raised then.
+  assert.equal(CONTENT.objects["fire-casting-statue"].use.find((u) => u.id === "deface").cost, undefined, "no sharp tool is asked for");
+  assert.match(CONTENT.objects["fire-casting-statue"].find.then.note, /DM may refuse it/);
   const w = structuredClone(s);
   spike(w);
   ok(useOn(w, "st", "wedge"));
@@ -126,13 +133,14 @@ test("Fire-Casting Statue: found by a Search, it breathes the 15-foot Cone (DC 1
   assert.equal(obj(s, "st").state, "pressed");
 });
 
-test("Poisoned Darts: found by a Search, 1d3 darts of 1d6 Poison on a failed DC 13 Dexterity save, a spike disarms; the darts' path, the holes and plugging them are the DM's", () => {
+test("Poisoned Darts: found by a Search, 1d3 darts of 1d6 Poison on a failed DC 13 Dexterity save, a spike disarms; the holes are a second find (trap-stages.test.js); the darts' path and what the holes are plugged with stay the DM's", () => {
   const s = floor([thing("d", "poisoned-darts", 0, 0, EASY)]);
   walkTo(s, -1, 0);
   const found = search(s);
   assert.equal(of(found, "check")[0].found, 1);
-  assert.match(manuals(found).join(" "), /dart holes in the walls are a second Search/, "the DM is told of the holes when the plate is found");
-  assert.deepEqual(CONTENT.objects["poisoned-darts"].use.map((u) => u.id), ["wedge"], "no use plugs the holes");
+  assert.match(manuals(found).join(" "), /gives the darts no path/, "the DM is told that the SRD gives the darts no path when the plate is found");
+  assert.deepEqual(CONTENT.objects["poisoned-darts"].use.map((u) => u.id), ["wedge", "plug"], "built (#1665): the holes are a second find and plugging them a use of its own");
+  assert.equal(CONTENT.objects["poisoned-darts"].use.find((u) => u.id === "plug").cost, undefined, "nothing to plug them with is asked for: the DM may refuse it");
   const w = structuredClone(s);
   spike(w);
   ok(useOn(w, "d", "wedge"));
