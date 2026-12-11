@@ -417,10 +417,10 @@ test("a feature's zone left in the state without its holder (a state edited by h
 });
 
 // ---- 7. A caster that changes side, and then leaves (DEBT T370 (1)): the zone judges by the side the caster had last in the state ----
-// The kept side was the side at the cast. A caster that changes sides later (the DM sets it; a bond lapses) and then goes to another place is now followed: `engine/travel.js` `split`, the one path that takes a creature out of a
-// place and leaves its zones behind, writes the caster's side into each zone that stays (`zones.js` `keepSides`). Every other way out of the state (`remove`, a plain `loadMap`, a creature that vanishes, goes to a pocket dimension or rises) ends what it laid.
+// The kept side was the side at the cast. A caster that changes sides later, in whatever place of the world it is in (the DM sets it; a bond lapses), is followed: `zones.js` `casterSideOf` reads its side from the record of the place it is in (`s.parked`), the side kept at the cast
+// only where it is in no place. Nothing is written. Every other way out of the state (`remove`, a plain `loadMap`, a creature that vanishes, goes to a pocket dimension or rises) ends what it laid.
 // `how`: 'loadMap' (`arrive`: the wizard goes to the cave alone) or 'place' (`placeIn`: the wizard is put there from the valley once the valley is parked). The creature that walks into the valley zone after is "fighter".
-function valleyAfter(spell, slot, how, change) {
+function valleyAfter(spell, slot, how, change, stage = "before") {
   const s = field();
   s.world = { id: "w", version: 1, hash: null, root: "continent", routes: [], tables: [], nodes: {
     continent: { id: "continent", kind: "nav", scale: "world", name: "The continent", pins: [] },
@@ -430,14 +430,14 @@ function valleyAfter(spell, slot, how, change) {
   const fx = lay(s, spell, { q: -3, r: 0 }, slot);
   assert.ok(fx?.zone && !fx.conc, "a zone that is no Concentration");
   assert.equal(fx.zone.src.casterSide, "party", "the side at the cast");
-  change(s);                                                                  // the caster changes side with the zone laid and the caster still there
+  if (stage === "before") change(s);                                          // the caster changes side with the zone laid and the caster still there
   if (how === "loadMap") ok(apply(s, { type: "loadMap", node: "cave", map: structuredClone(cave), who: ["wizard"] }, DM));
   else {
     ok(apply(s, { type: "loadMap", node: "cave", map: structuredClone(cave), who: ["rogue"] }, DM));                    // the party's rogue visits the cave: the valley, with the wizard and the zone, is parked
     ok(apply(s, { type: "place", actor: "wizard", node: "cave" }, DM));                                               // the wizard is put in the cave from the parked valley
-    ok(apply(s, { type: "goTo", node: "the-valley" }, DM));
   }
-  if (how === "loadMap") ok(apply(s, { type: "goTo", node: "the-valley" }, DM));
+  if (stage === "after") change(s);                                           // the caster is in the cave now, still in the state, and the DM sets its side there
+  ok(apply(s, { type: "goTo", node: "the-valley" }, DM));
   assert.ok(!s.entities.wizard, "back in the valley without its caster");
   const here = effectsOf(s).find((x) => x.id === fx.id);
   assert.ok(here, "and the zone is there");
@@ -447,7 +447,6 @@ const GUARDIAN_WALK = (s, who) => { ok(apply(s, { type: "place", actor: who, to:
 for (const how of ["loadMap", "place"]) {
   test(`${how}: Guardian of Faith whose caster changed side and then went to another place judges by the new side (the party's caster turned foe: a friend of the party takes the damage)`, () => {
     const { s, fx, who } = valleyAfter("guardian-of-faith", 4, how, (t) => { t.entities.wizard.side = "foe"; });
-    assert.equal(fx.zone.src.casterSide, "foe", "the side it had last in the state");
     const hp = s.entities[who].hp, r = GUARDIAN_WALK(s, who);
     const sv = r.events.filter((e) => e.type === "save" && e.id === who && e.abil === "dex");
     assert.equal(sv.length, 1, JSON.stringify(r.events.map((e) => e.type)));
@@ -457,7 +456,6 @@ for (const how of ["loadMap", "place"]) {
   });
   test(`${how}: a zone that works on foes only (\`foes\`) follows its caster's new side once the caster has gone: it stops sparing the creatures of the side the caster left`, () => {
     const { s, fx, who } = valleyAfter(FOES.id, 2, how, (t) => { t.entities.wizard.side = "foe"; });
-    assert.equal(fx.zone.src.casterSide, "foe");
     const hp = s.entities[who].hp, r = GUARDIAN_WALK(s, who);
     assert.equal(r.events.filter((e) => e.type === "save" && e.id === who).length, 1, JSON.stringify(r.events.map((e) => e.type)));
     assert.ok(s.entities[who].hp < hp);
@@ -482,9 +480,36 @@ test("with the caster still in the state, a zone judges by its live side after t
   assert.ok(s.entities.fighter.hp < hp, "judged by the live side: the party's fighter is the foe's enemy now");
   assert.equal(r.events.filter((e) => e.type === "save" && e.abil === "dex").length, 1);
 });
-test("what a player is sent is the same whichever side the caster kept: the zone's `src` stays withheld", () => {
+test("what a player is sent does not name a caster's side, whichever side it has: the zone's `src` stays withheld", () => {
   const { s, fx } = valleyAfter("guardian-of-faith", 4, "loadMap", (t) => { t.entities.wizard.side = "foe"; });
-  assert.equal(fx.zone.src.casterSide, "foe");
+  assert.equal(fx.zone.src.casterSide, "party", "the zone keeps the side of the cast: the side read is the caster's own, where it is");
   const sent = JSON.stringify(view(s, PAT));
   assert.ok(!sent.includes("casterSide"), "no player is sent the kept side");
+});
+
+// The reviewer's scenario: the caster is in the other place (a parked record or the place in play), still in the state, and the DM changes its side THERE after it left the valley.
+for (const how of ["loadMap", "place"]) {
+  test(`${how}: a caster that changes side in the place it went to is followed by the zone it left behind (Guardian of Faith and \`foes\`)`, () => {
+    for (const [spell, slot] of [["guardian-of-faith", 4], [FOES.id, 2]]) {
+      const { s, who } = valleyAfter(spell, slot, how, (t) => { (t.entities.wizard ?? t.parked.cave.entities.wizard).side = "foe"; }, "after");
+      assert.ok(!s.entities.wizard && s.parked.cave.entities.wizard, "the caster is parked in the cave, where its side was set");
+      const hp = s.entities[who].hp, r = GUARDIAN_WALK(s, who);
+      assert.equal(r.events.filter((e) => e.type === "save" && e.id === who).length, 1, spell + JSON.stringify(r.events.map((e) => e.type)));
+      assert.ok(s.entities[who].hp < hp, "the party's fighter is the foe caster's enemy now");
+      assert.deepEqual(manuals(r), []);
+    }
+    // and the other way: a foe caster that turned to the party's side spares the party's fighter
+    const { s, who } = valleyAfter("guardian-of-faith", 4, how, (t) => { (t.entities.wizard ?? t.parked.cave.entities.wizard).side = "party"; }, "after");
+    s.entities[who].side = "foe";
+    const hp = s.entities[who].hp, r = GUARDIAN_WALK(s, who);
+    assert.equal(r.events.filter((e) => e.type === "save").length, 1, "a foe of a party caster takes it");
+    assert.ok(s.entities[who].hp < hp);
+  });
+}
+test("a caster in no place of the state is judged by the side the zone kept at the cast", () => {
+  const { s, who } = valleyAfter("guardian-of-faith", 4, "loadMap", () => {});
+  delete s.parked.cave.entities.wizard;
+  const hp = s.entities[who].hp, r = GUARDIAN_WALK(s, who);
+  assert.equal(s.entities[who].hp, hp, "the party's own caster: its fighter is left alone");
+  assert.equal(r.events.filter((e) => e.type === "save").length, 0);
 });

@@ -21,7 +21,6 @@ import { aloft, lookAround, nearObject, objectOf, unfollow } from './world.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
 import { endHold } from './resolve.js';
-import { keepSides } from '../zones.js';
 
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
 const noFight = (s) => !s.encounter || fail('Nobody can go anywhere in the middle of a fight.');
@@ -90,7 +89,6 @@ function split(place, ids, ev) {
   // A grapple between one who goes and one who stays ends (resolve.js, endHold).
   for (const t of Object.values(here)) for (const h of [...(t.cond?.grappled?.holds ?? [])]) if (own(here, h?.by) && ids.has(t.id) !== ids.has(h.by)) endHold(place, t, h.by, 'gone', ev);
   for (const x of Object.values(here)) if (typeof x.follow === 'string' && own(here, x.follow) && ids.has(x.id) !== ids.has(x.follow)) unfollow(place, x, ev);
-  keepSides(place, ids);                          // a zone that stays when its caster goes keeps the side the caster has now (zones.js, DEBT T370 (1))
   const go = [];
   for (const fx of [...(place.effects ?? [])]) {
     const f = effectFate(fx, ids, here);
