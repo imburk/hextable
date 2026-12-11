@@ -2442,6 +2442,11 @@ export const leftOutText = (name, off) => `${name}: ${off.map((t) => t.name).joi
 // `a.target` (one). At most `most`; one creature more than once only for rays, darts and beams
 // (`repeat`); each within `range` feet with nothing solid between; a harmful one not at its own
 // user; with `within`, each after the first that near the first (Chain Lightning).
+// "A creature you can see" (`target.creature.see`, Compulsion, Mass Suggestion; docs/specs/rules-expansion.md, "Build notes: a creature you can see"): the spell named `name` and cast as `a.spell` asks that each target be seen by the caster.
+const seenOnly = (name, a) => !!a && typeof a.spell === 'string' && Object.hasOwn(SPELLS, a.spell) && SPELLS[a.spell].name === name && SPELLS[a.spell].def.target?.creature?.see === true;
+// Does `e` see `t` as such a spell asks? A party caster's sight is read by the light the party knows of alone (`lightSources` with `party`): a torch a hidden creature carries must not decide whether a creature the party knows of is
+// seen, or the refusal would tell the players that creature is there (DEBT T396). The DM and a creature of the DM's side are judged on all of it.
+export const seenTarget = (s, e, t) => canSee(s, e, t, e.side === 'party' ? { sources: lightSources(s, { party: true }) } : undefined) !== 'no';
 export function creatures(s, e, name, { range, harmful, repeat, within, most, spell = false, dead = false }, a) {
   const ids = a.targets !== undefined ? a.targets : a.target !== undefined ? [a.target] : [];
   (Array.isArray(ids) && ids.length > 0) || fail(`Pick a target for ${name}.`);
@@ -2456,6 +2461,9 @@ export function creatures(s, e, name, { range, harmful, repeat, within, most, sp
     const d = apart(s, e, t);
     if (d * FT > range) fail(`${t.name} is ${ft(d)} away. ${name} reaches ${spell && range === 5 ? 'touch (5 ft)' : range + ' ft'}.`);
     walled(s, e, t);
+    // "That you can see": a target the caster cannot see is refused, before anything is spent. A player names only creatures the party knows of (`apply()` refuses any other as "No such creature." before a handler runs), and the
+    // words name the caster and that target alone, so the refusal tells the party nothing it does not know.
+    if (spell && seenOnly(name, a) && t.id !== e.id && !seenTarget(s, e, t)) fail(`${e.name} can't see ${t.name}: ${name} needs a creature the caster can see.`);
   }
   if (within) for (const t of out.slice(1)) apart(s, out[0], t) * FT <= within || fail(`${t.name} is more than ${within} ft from ${out[0].name}.`);
   return out;
@@ -2533,6 +2541,7 @@ export function targetsFor(s, e, { attack, spell, action, feature, mode }) {
       const sp = SPELLS[spell];
       if (sp.aim !== 'creature') continue;
       const reach = rangeAt(sp.def, e.level);       // grown by character level, where the spell says so (Spare the Dying)
+      if (sp.def.target?.creature?.see === true && t.id !== e.id && !seenTarget(s, e, t)) continue;       // a spell aimed at "a creature you can see"
       if (sp.harmful ? t.id !== e.id && d <= reach : d <= reach) out.push(t.id);
     }
   }

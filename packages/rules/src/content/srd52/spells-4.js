@@ -81,7 +81,7 @@ export const spells4 = [
     level: 4, school: "enchantment", classes: ["bard"],
     time: "action", range: 30, components: ["v","s"],
     duration: "1 minute", concentration: true, ritual: false,
-    target: {"creature":{"count":20}},
+    target: {"creature":{"count":20,"see":true}},
     effects: [{"save":"wis","onFail":[{"condition":"charmed","ends":{"on":"save","save":"wis","at":"moved"}}]}],
     again: {"time":"bonus","direct":true},
     roll: "save:wis",

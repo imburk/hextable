@@ -625,7 +625,11 @@ class Reading {
         if (c.dead !== true) this.bad('`target.creature.dead` is true or left out.');
         else this.line('The entry is aimed at a creature that is dead, and at no other: the engine refuses a creature that is up, a body that is gone (hidden for good by the DM) and one nothing is left of (dust, a frozen statue), and a body that another creature stands over, and changes nothing. Every other spell still refuses a dead creature.');
       }
-      this.odd(c, ['count', 'repeat', 'within', 'types', 'dead'], 'The creature target');
+      if (c.see !== undefined) {
+        if (c.see !== true) this.bad('`target.creature.see` is true or left out.');
+        else this.line('Every creature the cast names must be one the caster can see when it is cast: one that is Invisible, in Heavily Obscured or magical Darkness it has no sight into, or out of its line of sight is refused (unless the caster has See Invisibility, Truesight, Blindsight or Devil\'s Sight as the case needs), and nothing is spent or changed. A player is told only of the caster and that creature.');
+      }
+      this.odd(c, ['count', 'repeat', 'within', 'types', 'dead', 'see'], 'The creature target');
       const harmful = this.harmful();
       const bits = [];
       bits.push(c.repeat === true ? 'The caster picks a creature for each one, and may pick one creature more than once' : 'The caster picks the creatures, each one only once');
