@@ -198,7 +198,7 @@ test("T366 (3): a save at the caster's own DC is not marked, and a hidden caster
   assert.ok(!("dc" in sent) && !("by" in sent), JSON.stringify(sent));
 });
 
-test("T366 (3): a zone's step at a DC its spell fixes, gone off on a creature that walks in, is sent its DC with its caster hidden alive or dead (gone, it runs no step)", () => {
+test("T366 (3): a zone's step at a DC its spell fixes, gone off on a creature that walks in, is sent its DC with its caster hidden alive or dead (gone, it runs at the DC it kept: #1642)", () => {
   for (const state of ["alive", "dead", "gone"]) {
     const { s, mage } = lurker(true);
     withPack(() => ok(apply(s, { type: "cast", actor: mage.id, spell: MIRE.id, hex: { q: -4, r: 0 }, slot: 2 }, DM)));
@@ -208,9 +208,8 @@ test("T366 (3): a zone's step at a DC its spell fixes, gone off on a creature th
     if (state === "gone") delete s.entities[mage.id];
     turnOf(s, "wizard");
     const r = withPack(() => ok(apply(s, { type: "move", actor: "wizard", to: { q: -4, r: 0 } }, PAT)));
+    // A zone whose caster is gone from the game goes off at the numbers it kept, with no creature to make the save (#1642, DEBT T368).
     const sv = saveOf(r.events, "wis");
-    // A zone whose caster is gone from the game runs no step (its frame has no actor: effects.js `run`), and says nothing of it (DEBT T368): no save to send.
-    if (state === "gone") { assert.ok(r.events.some((e) => e.type === "zone") && !sv, JSON.stringify(r.events.map((e) => e.type))); continue; }
     assert.ok(sv, `the zone went off on the wizard (${state})`);
     assert.equal(sv.dc, 14);
     assert.equal(sv.dcBy, null, "a zone's frame is its spell's: the DC is no creature's");

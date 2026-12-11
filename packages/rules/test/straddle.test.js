@@ -1,5 +1,5 @@
 // A creature of several hexes at the edge of any hole (DEBT T364 (1), (3); docs/specs/maps-and-objects.md, "Build notes: a Large creature at the edge of any hole"): held up by the floor under its other hexes whether
-// the hole is a dug pit, a lowered tile or a gap in an upper level; it leaps and sets plates off from that floor; a wide pit laid as several hexes tells the DM once.
+// the hole is a dug pit, a lowered tile or a gap in an upper level; it leaps and sets plates off from that floor; a wide pit laid as several hexes tells the DM for each pit sprung (#1641: it was once for a step).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
@@ -117,7 +117,7 @@ test("a plate under one of a straddler's other hexes goes off at the start of it
   assert.equal(s.map.objects[0].state, "pressed");
 });
 
-test("a wide pit too small for the creature sprung hex by hex gives the DM one note, from the last hex", () => {
+test("a wide pit too small for the creature sprung hex by hex gives the DM a note for each pit sprung (#1641; it was one, from the last hex)", () => {
   const s = world({ objects: [pit({ q: -1, r: 0 }, "a"), pit({ q: -2, r: 1 }, "b")] });
   ok(apply(s, { type: "place", actor: "fighter", to: { q: -3, r: 0 } }, DM));
   const hp = fighter(s).hp;
@@ -125,8 +125,9 @@ test("a wide pit too small for the creature sprung hex by hex gives the DM one n
   assert.deepEqual(s.map.objects.map((o) => o.sunk), [10, 10], "both are sprung and dug");
   assert.equal(fighter(s).pos.z, 0);
   assert.equal(fighter(s).hp, hp);
-  assert.equal(manuals(r).length, 1, "one note for the creature, not one for each hex");
-  assert.match(manuals(r)[0].text, /fills 3 hexes/);
+  assert.equal(manuals(r).length, 2, "a note for each pit sprung, each naming its hex");
+  assert.match(manuals(r)[0].text, /at -1,0 is sprung[^]*fills 3 hexes/);
+  assert.match(manuals(r)[1].text, /at -2,1 is sprung[^]*fills 3 hexes/);
 });
 
 test("a hex of the pit the creature already stood over does not go off again: the DM is still told, once", () => {

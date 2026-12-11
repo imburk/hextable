@@ -187,3 +187,18 @@ test("a Large creature that triggers the pit by a hex it covers, with no floor u
   assert.equal(s.entities.fighter.hp, hp);
   assert.ok(!fell(r));
 });
+
+// T314 (b), #1641: "at the bottom of this pit" is read from where the creature is: a hex of its space is the pit's, and it is as low as the pit's floor (here a floor within the fall's depth).
+test("a deep spiked pit's spikes are for a creature that comes down in its own column: one put on the nearest free space of the cellar is told it is not at the bottom, and takes only the fall", () => {
+  const types = (r) => r.events.filter((e) => e.type === "damage").map((e) => e.dtype);
+  const own = world([pit({ fall: 30 })]);
+  assert.deepEqual(types(walkIn(own)), ["bludgeoning", "piercing"]);
+  assert.deepEqual([own.entities.fighter.pos.q, own.entities.fighter.pos.r], [1, 0]);
+  const s = world([pit({ fall: 30 })]);
+  ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0, z: -30 } }, DM));
+  const r = walkIn(s), p = s.entities.fighter.pos;
+  assert.equal(p.z, -30);
+  assert.notDeepEqual([p.q, p.r], [1, 0], "the space under the pit is taken");
+  assert.deepEqual(types(r), ["bludgeoning"]);
+  assert.match(r.events.filter((e) => e.type === "manual").map((e) => e.text).join(" | "), /is not at the bottom of Spiked Pit[^|]*2d8 piercing damage/);
+});

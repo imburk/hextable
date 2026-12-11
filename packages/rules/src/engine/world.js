@@ -693,10 +693,13 @@ export function moveOptions(s, e, opts = {}) {
   // takes a Bonus Action (`passes`, docs/specs/fly-swim-control.md, "Build notes (Water Walk)"): `opts.dive` (a `move`'s own search) offers the way down from the surface, and `move` charges each pass.
   const walker = walksOn(s, e, 'water');
   // `opts.footing`: only where it gets on foot with no climb: no face climbed up or down, no ladder or rope (what shares its footing: a formation's places, #728).
-  const climbSpeed = speedOf(s, e, 'climb'), climbs = !opts.footing && (s.settings.climbing !== 'off' || !!opts.unpitted) && (walk > 0 || climbSpeed > 0);
+  // The table's Climbing setting off means no climbing with no means of one's own (lead ruling on DEBT T315, docs/specs/maps-and-objects.md, "Build notes: a pit is a place"): a creature with a Climb Speed (its own, or Spider Climb) climbs as with the
+  // setting on, one with a Climber's Kit climbs out of a pit (the pit's own way out, SRD Hidden Pit "Escape") and no other face, and one with neither climbs no face. `opts.unbarred` lays the ways out as if the setting were on (a refusal asks it, to say why).
+  const climbSpeed = speedOf(s, e, 'climb'), climbs = !opts.footing && (walk > 0 || climbSpeed > 0);
+  const barred = s.settings.climbing === 'off' && climbSpeed <= 0 && !opts.unbarred;
   // The smooth walls of a pit (`sunk`, resolve.js `intoPit`): from the bottom of one a creature climbs out only with a Climb Speed (a Climb Speed of its own, or Spider Climb) or climbing gear it carries; walking up
-  // is not climbing, and the walls give no hold (SRD Hidden Pit, Spiked Pit, "Escape"). A way of moving that is not walking (flying, a teleport) is not asked. `opts.unpitted` lays the ways out without the rule, and with climbing allowed whatever the table's setting (a refusal asks it, to say why).
-  const pits = opts.unpitted || climbSpeed > 0 || climbingGear(e) ? null : pitFloors(s);
+  // is not climbing, and the walls give no hold (SRD Hidden Pit, Spiked Pit, "Escape"). A way of moving that is not walking (flying, a teleport) is not asked. `opts.unpitted` lays the ways out without the rule.
+  const pitBottoms = climbs ? pitFloors(s) : null, pits = opts.unpitted || climbSpeed > 0 || climbingGear(e) ? null : pitBottoms;
   // What each way of moving has left this turn. A creature that changes from one to another has
   // already used, of the new one, whatever it has moved so far.
   const left = (speed) => (fighting ? bud.move + (speed - walk) * (1 + (bud.dashes | 0)) : EXPLORE_BUDGET);
@@ -782,7 +785,10 @@ export function moveOptions(s, e, opts = {}) {
             out.push({ h, cost: flat * FT, max: limit.walk, flat, extra: 0, diag, level: up_ <= STEP_FREE });     // a rise the cost does not count
             if (checked) { const c = (dist.get(fromKey) ?? 0) + flat * FT, k = key(h); if (c < (dist.get(k) ?? Infinity)) { dist.set(k, c); layout.set(k, next); } }
           } else if (climbs && !grounded) {
-            if (dz > 0 && pits?.get(`${here.id}|${col(from)}`) === from.z) continue;       // out of a pit: the walls are smooth
+            const fromPit = dz > 0 && pitBottoms?.get(`${here.id}|${col(from)}`) === from.z;
+            if (fromPit && pits) continue;                                                 // out of a pit: the walls are smooth
+            // The setting is off and it has no Climb Speed: only a kit, and only the climb from the pit's bottom up to its rim (the pit's depth), not a taller face beside it.
+            if (barred && !(fromPit && sf.z - from.z <= (map.objects.find((o) => o.sunk && o.level === here.id && col(o.at) === col(from))?.sunk ?? 0))) continue;
             // Climbing: up a face to a ledge, or down from one. The way must be open above the lower
             // of the two places, and only a wall at the top counts: a wall below is what is climbed.
             const lowCol = dz > 0 ? columnOf(from) : column, lowZ = Math.min(sf.z, from.z), highZ = Math.max(sf.z, from.z);
@@ -998,12 +1004,21 @@ export function holdFloor(s, t) {
   return null;
 }
 export const straddles = (s, t) => !!holdFloor(s, t);
-// The notes a pit gives the DM that a creature is too big for it (resolve.js `intoPit`), each to the creature's id: a walk that springs several hexes of a wide pit one after the other (`trip`) keeps only the last.
+// The notes a pit gives the DM that a creature is too big for it (resolve.js `intoPit`), each to `{ who, pit }` (the creature's id and the pit object's): `trip` keeps one for each pit sprung in a step, and none for a creature that fell in during it.
 export const STRANDED = new WeakMap();
 // The floor a creature stands on: the one under its anchor, or, for a creature that straddles a hole, the one under its other hexes (`holdFloor`). Leaping, what a step sets off and the way it walks from read this and not
 // `ground(map, pos)` alone. A creature of one hex has no other floor, so for it this is `ground`.
 export const standing = (s, e) => (e?.pos ? ground(s.map, e.pos) ?? holdFloor(s, e) : null);
-export const climbingGear = (e) => (Array.isArray(e?.gear) ? e.gear : []).some((n) => /^(\d+\s*(x\s*)?)?climber[\u2019']?s kits?\b/i.test(String(n).trim()));
+// Climbing gear (DEBT T310 (6)): a Climber's Kit is read by its id, the kebab-case key the engine reads gear by elsewhere (`poisoners-kit`, `thieves-tools`; the SRD's Adventuring Gear has no entry of its own in a pack), of the gear name with its count taken
+// off ("Climber's Kit (2)", "2 Climbers Kits", "climbers-kit x2"), and as a pack item of that id on a built sheet (`sheet.items`), so the apostrophe, the case and a count do not matter. The name as the SRD prints it, with anything after it ("Climber's Kit, worn"),
+// is kept as the fallback for the older sheets and imports that wrote it so.
+const CLIMBERS_KIT = 'climbers-kit';
+const gearId = (g) => {
+  const n = String(g).trim(), m = /^(.*?)\s*\(\d+\)$/.exec(n) ?? /^\d+\s*[x\u00d7]?\s+(.*)$/i.exec(n) ?? /^(.*?)\s*[x\u00d7]\s*\d+$/i.exec(n);
+  return (m ? m[1] : n).toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/s$/, '');
+};
+export const climbingGear = (e) => (Array.isArray(e?.gear) ? e.gear : []).some((n) => gearId(n) === 'climbers-kit' || /^(\d+\s*(x\s*)?)?climber[\u2019']?s kits?\b/i.test(String(n).trim()))
+  || (Array.isArray(e?.sheet?.items) && e.sheet.items.some((x) => x?.item === CLIMBERS_KIT));
 // Is this creature at the bottom of a pit, where the walls are smooth?
 export const inPit = (s, e) => { const f = e?.pos ? pitFloors(s) : null; return !!f && f.get(`${ground(s.map, e.pos)?.level.id}|${col(e.pos)}`) === (e.pos.z ?? 0); };
 export const objectZ = (s, o) => { const level = s.map.levels.find((l) => l.id === o.level); return level.z + (level.tiles[col(o.at)]?.h ?? 0); };

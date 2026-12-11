@@ -551,7 +551,7 @@ export const handlers = {
     // The frames below say whose steps they are (`feature`: engine/rolls.js `ending` marks a fixed `ends.dc` as no creature's, DEBT T366 (4)); `src` itself, which a zone keeps, does not (the zone's effect says it).
     const src = { name: f.name, ...(st ? { dc: st.dc, attack: st.attack } : {}), ...(own !== undefined ? { dc: own } : {}), healMod: mod(e.abil[e.castAbil] ?? 10), ...(via?.weapon ? { weapon: via.weapon } : {}) };
     // The zone is made as a spell's is (zones.js startZone); unless it says `atCast`, nobody is affected as it appears.
-    const hit = zoneDef && fx ? startZone(s, fx, { def: zoneDef, area: act.target.area, holder: e, hexes: aimed.hexes, origin: aimed.origin, spare: a.spare ?? [], steps, src }, targets) : targets;
+    const hit = zoneDef && fx ? startZone(s, fx, { def: zoneDef, area: act.target.area, holder: e, hexes: aimed.hexes, origin: aimed.origin, spare: a.spare ?? [], steps, src: { ...src, casterSide: e.side } }, targets) : targets;
     // A second creature near the first (`near`) takes the leading damage steps, rolled once for the two of them: the roll is made here and both read it (`shared`), so the
     // first creature's own steps after it (a `{ rolled: true }` modifier on the holder, a push) see the same number, and are done for the first creature alone. The second
     // creature's steps are pushed first, so the first creature's go first (the stack runs the last pushed).

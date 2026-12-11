@@ -482,7 +482,12 @@ export function worth(steps, hit, heal) {
     if ('damage' in st) v = avgOf(st.damage) * (st.times ?? 1);
     else if ('heal' in st) v = avgOf(st.heal) + (st.addMod ? heal : 0);
     else if ('attack' in st) { const p = hit(st.attack); v = p * worth(st.onHit, hit, heal) + (1 - p) * worth(st.onMiss, hit, heal); }
-    else if ('save' in st) { const f = st.half ? FAIL_HALF : FAIL; v = f * worth(st.onFail, hit, heal) + (1 - FAIL) * worth(st.onSuccess, hit, heal); }
+    else if ('save' in st) {
+      // A save for half damage runs its failure steps at half on a success, but no guarded step runs then (#1605, 2d): the guarded steps are weighed at the failure share (`FAIL`) alone, the rest at `FAIL_HALF` (#1639, DEBT T351).
+      const fail = st.onFail ?? [], guarded = (x) => x.failedBy !== undefined || x.failedByLess !== undefined;
+      const f = st.half ? FAIL_HALF : FAIL;
+      v = f * worth(fail.filter((x) => !guarded(x)), hit, heal) + FAIL * worth(fail.filter(guarded), hit, heal) + (1 - FAIL) * worth(st.onSuccess, hit, heal);
+    }
     t += share(st) * v;
   }
   return t;

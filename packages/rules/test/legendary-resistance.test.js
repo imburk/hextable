@@ -306,3 +306,81 @@ test("12: a resisted save is sent as a foe's success: id, ability, outcome and D
   assert.ok(sent.includes('"type":"save"') && sent.includes('"success":true'));
   for (const bad of ["resisted", "Legendary", "legendary", "total", "legend"]) assert.ok(!sent.includes(bad), `${bad} was sent: ${sent}`);
 });
+
+// ---------- 13: a guarded step is read against the save's margin (#1639, DEBT T349) ----------
+// The dragon is immune to poison, so the Sting's damage and Poisoned change nothing for it: what is left that could matter is the Unconscious, guarded by `failedBy: 5`.
+test("13: `failureMatters` reads a step guarded by `failedBy` / `failedByLess` against the margin", () => {
+  const { s, d } = game();
+  const base = [{ damage: "2d4", type: "poison" }, { condition: "poisoned" }];
+  const by5 = [...base, { condition: "paralyzed", failedBy: 5 }], less5 = [...base, { condition: "paralyzed", failedByLess: 5 }], band = [...base, { condition: "paralyzed", failedBy: 3, failedByLess: 8 }];
+  const at = (onFail, margin) => failureMatters(s, d, { onFail, ...(margin === undefined ? {} : { margin }) });
+  assert.equal(at(by5, 4), false, "failed by 4: the guard is not reached, nothing else costs it");
+  assert.equal(at(by5, 5), true, "by exactly the guard");
+  assert.equal(at(by5, 9), true);
+  assert.equal(at(by5, Infinity), true, "an automatic failure is failed by any amount");
+  assert.equal(at(less5, 4), true);
+  assert.equal(at(less5, 5), false, "by the guard or more: failedByLess is not reached");
+  assert.equal(at(less5, Infinity), false, "an automatic failure is never failed by less than n");
+  assert.equal(at(band, 2), false); assert.equal(at(band, 3), true); assert.equal(at(band, 7), true); assert.equal(at(band, 8), false);
+  assert.equal(at(by5), true, "no margin given: read as always run, as before");
+  assert.equal(at([...base, { manual: "The DM wakes it.", failedBy: 5 }], 4), false, "a guarded manual step is not read where it does not run");
+  assert.equal(at([...base, { manual: "The DM wakes it.", failedBy: 5 }], 5), null);
+  assert.equal(at([...base, { damage: "2d6", type: "fire", failedBy: 5 }], 4), false, "a guarded damage step too");
+  assert.equal(at([{ condition: "paralyzed" }, { condition: "stunned", failedBy: 5 }], 1), true, "an unguarded step that matters still counts");
+});
+
+test("13: `resistFailure` takes the margin from the save and the event's DC: the dragon keeps its use for a failure by 4, spends it by 5, and for an automatic failure", () => {
+  const onFail = [{ damage: "2d4", type: "poison" }, { condition: "poisoned" }, { condition: "paralyzed", failedBy: 5 }];
+  const sv = (total, roll = total) => ({ roll, total, success: false, dice: [roll], bonus: 0 });
+  let { s, d } = game();
+  let v = sv(8);
+  assert.equal(resistFailure(s, d, v, { onFail }, [], { dc: 12 }), false, "DC 12, total 8: failed by 4");
+  assert.equal(v.success, false); assert.equal(d.legend.resisted, 0);
+  v = sv(7);
+  assert.equal(resistFailure(s, d, v, { onFail }, [], { dc: 12 }), true, "by 5");
+  assert.equal(v.success, true); assert.equal(d.legend.resisted, 1);
+  v = sv(0, 0);
+  assert.equal(resistFailure(s, d, v, { onFail }, [], { dc: 12 }), true, "no die rolled: failed by any amount");
+  v = sv(1);
+  assert.equal(resistFailure(s, d, v, { onFail }, []), true, "no DC to read it against: as before, spent");
+});
+
+function sting(seed, bonus) {
+  const s = newGame(seed);
+  ok(s, { type: "setting", key: "autoEngage", value: false });
+  s.settings.legendaryWindows = false;
+  const f = s.entities.fighter.pos;
+  ok(s, { type: "spawn", monster: "adult-green-dragon", at: { q: f.q + 3, r: f.r }, name: "Verdigris" });
+  const d = Object.values(s.entities).find((e) => e.name === "Verdigris");
+  // The dragon is Huge: the first hex around it that takes the pseudodragon, within its reach.
+  let id = null;
+  for (const [dq, dr] of [[1, 0], [2, 0], [-1, 0], [-2, 0], [0, 1], [0, 2], [0, -1], [0, -2], [1, 1], [2, -1]]) {
+    const r = apply(s, { type: "spawn", monster: "pseudodragon", at: { q: d.pos.q + dq, r: d.pos.r + dr }, name: "Sting" }, DM);
+    if (r.ok) { id = r.events[0].id; break; }
+  }
+  assert.ok(id, "the pseudodragon stands beside the dragon");
+  Object.assign(d, { hp: 900, maxHp: 900, ac: 0, saveBonus: { con: bonus } });
+  ok(s, { type: "startEncounter", center: d.pos, radius: 8 });
+  for (let i = 0; i < 40 && s.encounter.order[s.encounter.turn].id !== id; i++) ok(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id });
+  const r = apply(s, { type: "act", actor: id, action: "sting", target: d.id }, DM);
+  return { s, d, r };
+}
+
+test("13: a Sting that the dragon fails by 4 costs it no use of Legendary Resistance; by 5 it spends one", () => {
+  // The first Constitution save of a seed is learned with a bonus far below it, then the game is played again with the bonus that makes the margin what the test wants (as save-margin.test.js does).
+  for (const [margin, spent] of [[4, false], [5, true]]) {
+    let found = false;
+    for (let seed = 1; seed < 40 && !found; seed++) {
+      const probe = sting(seed, -100);
+      const first = probe.r.ok && probe.r.events.find((e) => e.type === "save" && e.abil === "con");
+      if (!first) continue;
+      const g = sting(seed, 12 - margin - first.roll);
+      const sv = g.r.events.find((e) => e.type === "save" && e.abil === "con");
+      assert.equal(sv.dc - sv.total, margin);
+      assert.equal(sv.resisted === true, spent, `failed by ${margin}`);
+      assert.equal(g.d.legend.resisted, spent ? 1 : 0);
+      found = true;
+    }
+    assert.ok(found, "a seed where the Sting landed was found");
+  }
+});
