@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { bottomHolds, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -115,6 +115,12 @@ function intoPit(s, t, feet, ev, o) {
   // nearest space of the bottom where it fits and nobody stands (`nearestFree`, as the fall below the deep pit does it), and is not set on the other. Only a creature its own side knows of stops it (as `arrival` reads it): one it
   // does not know of is shared with, and the DM alone is told. The 5-foot bottom of one pit has no other space but a neighbouring hole's: when none is free the DM is told, as for the deep pit, and the creature stays.
   const bed = s.map.levels.find((l) => l.id === o.level), bottom = { q: t.pos.q, r: t.pos.r, z: bed.z + (bed.tiles[col(o.at)].h ?? 0) };
+  // A creature whose space covers more than one hex falls in only when its whole footprint has floor at the bottom (docs/specs/maps-and-objects.md, "Build notes: a Large creature and a pit"): the pit is the hex it was placed
+  // on, dug and sprung as for anyone, and one too big for it stays where it is, and the DM is told. A wide pit laid as several hexes drops it when the last of them has been sprung.
+  if (!bottomHolds(s, t, bottom)) {
+    ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${objectName(o)} is sprung under ${t.name}, and its lid is open on a pit ${feet} feet deep, but the pit is one hex wide and ${t.name} (${t.size}) fills ${footprint(t, bottom, gridOf(s.map)).length} hexes, more than the bottom holds. The engine did not drop ${t.name}: it stays where it is, with no fall rolled. The SRD gives the pit no width and no rule for a creature that is too big for it, so the DM rules what the lid and the floor round it do under ${t.name}'s weight, and works out any fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.` });
+    return true;
+  }
   const at = nearestFree(s, t, bottom, (x) => x.id === t.id || !knownTo(s, t, x));
   if (!at) {
     // It cannot be left over the hole (the gravity pass that follows an action would bring it down onto the one already there): it is put on the nearest space of the rim, level with where it stood.
@@ -138,7 +144,8 @@ function intoPit(s, t, feet, ev, o) {
   return true;
 }
 export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
-  if (into && feet === 10 && !t.dead && t.pos && (into.sunk || !surfaces(s.map, t.pos).some((x) => x.z === (t.pos.z ?? 0) - 10)) && intoPit(s, t, feet, ev, into)) return;
+  // A pit's own depth is read in the pit's own column (not under a big creature's anchor, which may be another hex, or one an earlier pit of a wide pit has dug).
+  if (into && feet === 10 && !t.dead && t.pos && (into.sunk || !surfaces(s.map, into.at).some((x) => x.z === objectZ(s, into) - 10)) && intoPit(s, t, feet, ev, into)) return;
   if (into && feet > 10 && Number.isInteger(feet)) {
     // A creature the party knows of is dropped to a floor of the pit's depth that players are sent; the real floor, if it is another, is the DM's to settle.
     const z = t.pos.z ?? 0, deep = surfaces(s.map, t.pos).filter((x) => x.z <= z - 10 && x.z >= z - feet), known = knownAt(s, t, t.pos);
@@ -905,6 +912,7 @@ function wasUp(before, e) {
   return !!was?.pos && !!before.map && (!ground(before.map, was.pos) || aloft(before, was));
 }
 export function comeDown(s, e, ev, before = null) {
+  if (straddles(s, e)) return null;                                      // a big creature over the edge of a dug pit, held up by the floor under its other hexes
   const on = ground(s.map, e.pos);
   if (on && (e.side === 'party' || shown(s.map, on.level.id, e.pos))) return null;      // it stands on a floor players are sent: the common case, kept cheap
   // On a floor players are not sent: the floor they are sent under it, if there is one (a creature in a room not revealed with nothing sent below it stands there, and no more is asked).

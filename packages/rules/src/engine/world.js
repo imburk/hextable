@@ -716,8 +716,10 @@ export function moveOptions(s, e, opts = {}) {
   }
   // The cheapest way found to each place, and the game as it would stand there (the approximation above).
   const dist = new Map([[key(e.pos), 0]]), layout = new Map([[key(e.pos), s]]);
+  // A big creature over the edge of a dug pit (`straddles`) stands on the floor under its other hexes: the level it walks from.
+  const stoodAt = straddles(s, e) ? footprint(e, e.pos, G).map((f) => ground(map, f)).find(Boolean)?.level : undefined;
   const steps = (from) => {
-    const out = [], here = ground(map, from)?.level;
+    const out = [], here = ground(map, from)?.level ?? (from === e.pos ? stoodAt : undefined);
     const fromKey = key(from), there = checked ? layout.get(fromKey) : null;
     // A trap the party has spotted can be stepped onto on purpose, but no path runs across it.
     if (here && from !== e.pos && onHazard(here.id, from)) return out;
@@ -964,6 +966,23 @@ export function pitFloors(s) {
   let out = null;
   for (const o of s.map.objects) if (o.sunk) (out ??= new Map()).set(`${o.level}|${col(o.at)}`, objectZ(s, o));
   return out;
+}
+// Can the whole of this creature stand at the bottom of a pit (docs/specs/maps-and-objects.md, "Build notes: a Large creature and a pit")? `bottom` is where its anchor would stand there. Each hex of its footprint needs a
+// floor within a step of the bottom, and no wall between its parts (`fitsOn`): a creature of one hex needs only its own. The SRD's pit has no width of its own, so the engine's pit is the hex it was placed on, and a creature
+// whose space covers more than that hex does not fall into it (a space is "the area it effectively controls", and a Large creature's is 10 feet across).
+export function bottomHolds(s, t, bottom) {
+  const column = surfaces(s.map, bottom);
+  return column.some((sf) => Math.abs(sf.z - bottom.z) <= STEP_MAX && TILES[sf.tile.t].cost < Infinity) && fitsOn(s.map, t, bottom, barriers(s.map));
+}
+// A creature of several hexes whose anchor is over a pit's hole but whose other hexes stand on a floor at its height: it is held up there (the gravity pass reads the floor under the anchor alone, and would drop it down
+// a hole it only straddles). Only for a dug pit's hex: any other hole is as it was (DEBT T364).
+export function straddles(s, t) {
+  if (!t.pos || ground(s.map, t.pos)) return false;
+  const G = gridOf(s.map), z = t.pos.z ?? 0;
+  if (shapeOf(t, G).length < 2) return false;
+  const pits = pitFloors(s);
+  if (!pits || !s.map.levels.some((l) => pits.has(`${l.id}|${col(t.pos)}`) && (pits.get(`${l.id}|${col(t.pos)}`) < z))) return false;
+  return footprint(t, t.pos, G).slice(1).some((f) => !!ground(s.map, f));
 }
 export const climbingGear = (e) => (Array.isArray(e?.gear) ? e.gear : []).some((n) => /^(\d+\s*(x\s*)?)?climber[\u2019']?s kits?\b/i.test(String(n).trim()));
 // Is this creature at the bottom of a pit, where the walls are smooth?
