@@ -274,7 +274,7 @@ function summarise(def) {
   if (kind === 'objects' && step.objects?.outline !== undefined) return { short: 'outlines objects', long: `Each object in the area that is not worn or carried is outlined in light while the spell lasts, and sheds Dim Light in a ${step.objects.outline.dim}-foot radius` };
   if (kind === 'objects' && Number.isInteger(step.objects?.push)) return { short: 'pushes objects', long: `Unsecured (loose) objects entirely within the area are pushed ${step.objects.push} feet straight away from the caster, stopping short at a wall, a thing in the way or a creature` };
   if (kind === 'objects') return { short: 'sets objects alight', long: 'Flammable objects in the area that are not worn or carried start burning: each map object there that has a burning state is put in it, and it sheds the light that state gives' };
-  if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `Sheds Bright Light for ${step.light.bright} feet and Dim Light for ${step.light.dim} feet more` };
+  if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `${step.to === 'caster' ? 'The caster sheds' : 'Sheds'} ${step.light.bright > 0 ? `Bright Light for ${step.light.bright} feet and ` : ''}Dim Light for ${step.light.dim} feet${step.light.bright > 0 ? ' more' : ''}${step.ends ? `, until the ${step.ends.on === 'turnStart' ? 'start' : 'end'} of ${step.ends.of === 'source' || step.ends.of === 'caster' ? "the caster's" : 'its'} next turn` : ''}` };
   if (kind === 'cure') return { short: 'end a condition', long: `Ends ${step.cure.includes('chosen') ? 'a chosen condition' : step.cure.map((c) => (c === 'exhaustionLevel' ? 'one Exhaustion level' : c === 'abilityScore' ? 'an ability score reduction' : c === 'maxLost' ? 'a Hit Point maximum reduction' : c === 'curse' ? 'one curse' : c === 'curses' ? 'all curses' : c)).join(', ')}` };
   if (kind === 'modifier') {
     const m = step.modifier, what = m.on === 'ac' ? 'AC' : m.on;
@@ -556,7 +556,8 @@ export function begin(s, { steps, actor, targets, src, shared = null, whole = fa
     : { kind: 'each', steps, t: 0, actor, targets, src, shared });
   // A `water` step (Control Water) acts once for the cast, on the cells of its area, whether or not a creature stands in the area: it has a frame of its own, run first (the stack runs the last
   // pushed), which also says the spell's `manual` steps (they are said once, the `told` marks being shared with the creatures' frames, and an area with nobody in it would say nothing).
-  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'objects' in st || 'wall' in st || st.once === true || ('dispel' in st && (st.zones !== undefined || src.at !== undefined)))) {
+  // A `light` step aimed at the caster (`to: "caster"`, Sunbeam's mote above the caster) is one more: it is laid once for the cast, whoever the line catches and also if it catches nobody.
+  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'objects' in st || 'wall' in st || st.once === true || ('light' in st && st.to === 'caster') || ('dispel' in st && (st.zones !== undefined || src.at !== undefined)))) {
     const told = {};
     s.stack.at(-1).told = told;
     s.stack.push({ kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: steps.some((st) => st.objects?.damage === true) ? shared : null, told, once: true });
@@ -739,7 +740,7 @@ function laidWhile(s, t, step, f) {
 function exec(s, ev, kit, f, step, at) {
   const t = f.target === null ? null : s.entities[f.target];
   const kind = stepKind(step);
-  if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'objects' && kind !== 'manual' && !(kind === 'dispel' && (step.zones !== undefined || f.src.at !== undefined))) return;      // the once-only frame of `begin`: the rest is for the creatures
+  if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'objects' && kind !== 'manual' && !(kind === 'light' && step.to === 'caster') && !(kind === 'dispel' && (step.zones !== undefined || f.src.at !== undefined))) return;      // the once-only frame of `begin`: the rest is for the creatures
   const handOver = (text, partial) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, text, ...(partial ? { partial: true } : {}) });
   const branch = (name, extra = {}) => {
     if (step[name]) s.stack.push({ kind: 'seq', steps: step[name], path: `${at}.${name}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared,
@@ -835,6 +836,13 @@ function exec(s, ev, kit, f, step, at) {
   // The source is a creature, or a thing on the map (a trap), for which the engine lends a stand-in.
   const e = f.actor === null ? (f.src.gone !== undefined ? goneActor(f, t) : kit.objectActor(s, f.src.object)) : s.entities[f.actor];
   if (!e || (f.target !== null && !t)) return;
+  // A light the caster carries (`to: "caster"`): put on the caster once for the cast, in the once-only frame (or the one a cast with no creature to aim at runs); a creature's own frame leaves it alone. It hangs on the
+  // spell's lasting effect (rolls.js `shine`), so it goes with the spell; a later action of the same spell finds it already there and adds nothing.
+  if (kind === 'light' && step.to === 'caster') {
+    if (f.target !== null) return;
+    const caster = f.actor !== null ? s.entities[f.actor] : null;
+    return (caster && kit.shine(s, caster, step, ev, f)) || handOver(`${f.src.name} makes a light above its caster, but there is no caster or lasting effect for the engine to hang it on. The DM hands it out with setLight and puts it out.`);
+  }
   if (t?.melded?.gone === true) return;   // sent home for good this action (`banish` with `forever`, #1119): no later step works on a creature that has left the game
   if (f.unrevived) return;            // a revive that did not bring the creature back: the steps after it (a cure, a penalty) have nothing to work on (rolls.js `revive`)
   if (f.src.turn && t?.dead) return;  // a turn's steps (eachTurn) stop when an earlier one killed the creature

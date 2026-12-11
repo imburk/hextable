@@ -303,11 +303,11 @@ export const spells6 = [
     time: "action", range: "self", components: ["v","s","m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area":{"shape":"line","size":60,"width":5}},
-    effects: [{"save":"con","half":true,"onFail":[{"damage":"6d8","type":"radiant"},{"condition":"blinded","ends":{"on":"turnStart","of":"source","keeps":true}}]}],
+    effects: [{"save":"con","half":true,"onFail":[{"damage":"6d8","type":"radiant"},{"condition":"blinded","ends":{"on":"turnStart","of":"source","keeps":true}}]}, {"light":{"bright":30,"dim":30},"to":"caster"}, {"manual":"Sunbeam: the light above the caster is sunlight (the SRD says so). The engine keeps it as an ordinary light, Bright Light 30 feet and Dim Light 30 feet more, and does not tell sunlight from other light: the DM applies what sunlight does (a creature with Sunlight Sensitivity, for one)."}],
     again: {"time": "action"},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A beam fills a 5-foot-wide, 60-foot-long line. Each creature in it makes a Constitution save, taking radiant damage and blinded until the start of the caster's next turn on a failure, or half damage on a success. The engine lays out the line and resolves it, and on a later turn a Magic action makes a new line (the again action). The DM handles the light: a mote of sunlight above the caster sheds Bright Light 30 feet and Dim Light 30 feet more.",
+    text: "A beam fills a 5-foot-wide, 60-foot-long line. Each creature in it makes a Constitution save, taking radiant damage and blinded until the start of the caster's next turn on a failure, or half damage on a success. The engine lays out the line and resolves it, and on a later turn a Magic action makes a new line (the again action). A mote of brilliant radiance shines above the caster for as long as the spell lasts, Bright Light 30 feet and Dim Light 30 feet more, which the engine puts on the caster. That light is sunlight, which the engine cannot say: the DM applies what sunlight does.",
   },
   {
     id: "transport-via-plants", name: "Transport via Plants", source: "SRD 5.2.1",

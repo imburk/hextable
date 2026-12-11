@@ -989,16 +989,26 @@ export function revive(s, t, step, ev, f) {
 // A `light` step (Light): `t` carries a light for as long as the lasting effect that ran the step does, and it goes out with it (durations.js, endPart).
 // `replaces`: the caster casting it again ends the earlier one ("The spell ends if you cast it again"). A creature carries one light in the engine (`setLight`): one it
 // already carries, from elsewhere, is not put out or taken for this one, and the DM is told. Returns false where there is no lasting effect to hang it on.
+// `to: "caster"` (Sunbeam; effects.js): `t` is the caster, and a later action of the spell, which runs the step again on the effect that already lights it, adds nothing.
+// `ends` (Starry Wisp: "until the end of your next turn"): the part keeps its own turn boundary, as a condition's or a modifier's does (`ending`), so an instant spell's `bound` effect
+// holds it (the effect ends when its parts do). A bound effect holds only what ends, so a light with no `ends` is still refused there. The light of the same spell and caster that a creature
+// still carries from an earlier cast (a hit again before its end) is put out first: the new hit lights it to the end of the caster's next turn from now, and it is one light, not two.
 export function shine(s, t, step, ev, f) {
   const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
-  if (!fx || fx.bound) return false;
+  if (!fx || (fx.bound && !step.ends)) return false;
   if (step.replaces) for (const old of [...effectsOf(s)]) if (old !== fx && old.spell === fx.spell && old.source === fx.source) endEffect(s, ev, old, `${f.src.name} was cast again`);
+  if (t.light?.fx === fx.id) return true;
+  if (t.light && step.ends) {
+    const old = effectsOf(s).find((x) => x.id === t.light.fx);
+    if (old && old !== fx && typeof fx.spell === 'string' && old.spell === fx.spell && old.source === fx.source) for (const p of old.parts) if (p.light && !p.ended && p.target === t.id) endPart(s, ev, old, p);
+  }
   if (t.light) {
     ev.push({ type: 'manual', actor: f.actor ?? t.id, name: f.src.name, partial: true, text: `${t.name} already carries a light, and the engine keeps one light for a creature. It did not add ${f.src.name}'s: the DM tracks both, and sets the larger with setLight if they should show.` });
     return true;
   }
+  const end = step.ends ? ending(s, step, f, ev, t) : { part: {} };
   t.light = { bright: step.light.bright, dim: step.light.dim, fx: fx.id };
-  fx.parts.push({ target: t.id, light: true });
+  fx.parts.push({ target: t.id, light: true, ...end.part });
   ev.push({ type: 'light', id: t.id, bright: step.light.bright, dim: step.light.dim, name: f.src.name });
   return true;
 }

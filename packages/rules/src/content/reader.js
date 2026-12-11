@@ -294,7 +294,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
@@ -1921,12 +1921,21 @@ export const STEP_SENTENCES = {
     const l = isObj(st.light) ? st.light : {};
     if (isInt(l.bright)) this.num(`${at}.light.bright`, l.bright, 'feet'); else this.bad(`Step ${at}: the light has no whole number of feet of Bright Light.`);
     if (isInt(l.dim)) this.num(`${at}.light.dim`, l.dim, 'feet'); else this.bad(`Step ${at}: the light has no whole number of feet of Dim Light.`);
-    say(`${Who} carries a light: Bright Light in a ${l.bright}-foot radius and Dim Light for ${l.dim} feet more.`);
-    if (!this.fx || this.fx === 'bound' || this.obj) {
+    // engine/effects.js (`to: "caster"`, #1688): the caster carries it, once for the cast, whoever the spell works on.
+    const who = st.to === 'caster' ? 'The caster' : Who;
+    if (st.to !== undefined && st.to !== 'caster') this.bad(`Step ${at}: a light step's \`to\` is "caster" or left out.`);
+    say(`${who} carries a light: ${l.bright > 0 ? `Bright Light in a ${l.bright}-foot radius and ` : ''}Dim Light ${l.bright > 0 ? `for ${l.dim} feet more` : `in a ${l.dim}-foot radius`}.`);
+    // A light with an ending of its own (`ends`, #1688: Starry Wisp) is held by the effect an instant spell makes for its endings (`bound`), so the spell need not last.
+    const own = st.ends !== undefined && !this.obj && this.fx !== null;
+    if (!own && (!this.fx || this.fx === 'bound' || this.obj)) {
       this.line(this.obj ? 'A thing on the map keeps no lasting effect, so the engine has nothing to hang this on: the DM applies it.' : 'The spell does not last, so the engine has nothing to hang this on: the DM hands out the light and puts it out.', depth + 1);
       return this.dm(`The light of step ${at}: ${this.obj ? 'a thing on the map keeps no lasting effect' : 'the spell does not last'}.`);
     }
-    this.line(`It goes out when the spell ends${st.replaces === true ? ', or when the caster casts the spell again: that earlier light goes out and this one takes its place' : ''}. A creature carries one light for the engine: one it already carries is not replaced, and the engine tells the DM.`, depth + 1);
+    if (own) {
+      const end = this.ending(st, at, 'modifier');
+      if (end) this.line(end, depth + 1);
+      this.line('A creature carries one light for the engine: a light the same spell and caster gave it earlier is put out and this one takes its place, and one it carries from elsewhere is not replaced (the engine tells the DM).', depth + 1);
+    } else this.line(`It goes out when the spell ends${st.replaces === true ? ', or when the caster casts the spell again: that earlier light goes out and this one takes its place' : ''}. A creature carries one light for the engine: one it already carries is not replaced, and the engine tells the DM.`, depth + 1);
     // engine/objectsteps.js `lightObject` (#1536): the cast may name a map object, which then sheds the light in the caster's place.
     if (st.object !== undefined && st.object !== true) this.bad(`Step ${at}: \`object\` on a light step is not true.`);
     if (st.object === true) this.line('The cast may name a map object within 5 feet that the caster sees instead: a Large or smaller one that nobody wears or carries. That object then sheds the light from its place, and the light moves with it. An object marked worn or carried, a Huge or larger one, a pile, a glyph, a portal and one not found yet are left as they are, and the engine tells the DM.', depth + 1);
