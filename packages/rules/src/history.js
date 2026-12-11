@@ -52,8 +52,18 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 // turns back), `to` is the tray as it was. Undone, the cards the step knows (their numbers are in `from`) are replaced by `to`; a card it does not know,
 // made since by an action outside history, stays, after `to`'s, and the counter `n` is never put back below a card that stays (no number is used twice).
 // With none such it is exactly the tray `to`, or no tray, as before. The op that takes the step back is built by `flip` from what it did.
+// A card of the tray that an outside note has counted on since (DEBT T381) is not replaced whole: `by` says, for each card of `from` (its number, its words as `ident` reads them, and `d` the change the step made to its count: 0 for a card it left alone, signed so that adding it to the count now turns the card back),
+// and the card now keeps the outside notes counted on it: only `d` comes off (or goes on, for a redo). With no outside count since the card is replaced whole, as before.
 const cardNs = (t) => (isObj(t) && Array.isArray(t.cards) ? t.cards.map((c) => c?.n).filter(Number.isInteger) : []);
-const trayOp = (a, b) => ({ p: ['todo'], k: { from: cardNs(a), to: b === undefined ? null : b } });
+function byOf(a, b) {
+  const was = cardsOf(b), by = [];
+  for (const c of cardsOf(a)) {
+    const k = ident(c), p = was.find((x) => x.n === c.n && ident(x) === k), d = (p ? countOf(p) : 0) - countOf(c);
+    if ((p || d !== 0) && Number.isInteger(c.n)) by.push({ n: c.n, k, d });
+  }
+  return by;
+}
+const trayOp = (a, b) => { const by = byOf(a, b); return { p: ['todo'], k: { from: cardNs(a), to: b === undefined ? null : b, ...(by.length ? { by } : {}) } }; };
 
 // The changes that turn `a` into `b`, as a list of { p: path, v } (set), { p, d: 1 } (delete) and
 // { p, o: keys } (put an object's keys back in this order). Objects are followed key by key and
@@ -116,10 +126,23 @@ function applyChanges(state, ops) {
       continue;
     }
     if (op.k) {                                          // the to-do tray, by card (above)
-      const gone = new Set(op.k.from), now = state.todo;
-      const stay = isObj(now) && Array.isArray(now.cards) ? now.cards.filter((c) => !(isObj(c) && gone.has(c.n))) : [];
-      if (!stay.length) { if (op.k.to === null) delete state.todo; else state.todo = structuredClone(op.k.to); }
-      else ({ tray: state.todo } = mergeTray(isObj(op.k.to) && Array.isArray(op.k.to.cards) ? structuredClone(op.k.to) : null, stay));      // a copy: `to` may be shared with a pin's tree
+      const gone = new Set(op.k.from), now = state.todo, by = op.k.by ?? [];
+      const base = op.k.to === null ? null : structuredClone(op.k.to);      // a copy: `to` may be shared with a pin's tree
+      const stay = [];
+      for (const c of isObj(now) && Array.isArray(now.cards) ? now.cards : []) {
+        if (!(isObj(c) && gone.has(c.n))) { stay.push(c); continue; }
+        // A card the step knows: replaced whole, unless a note was counted on it since (more than the step left), when only the step's share of the count is taken off.
+        const e = by.find((x) => x.n === c.n && x.k === ident(c)), i = e && Array.isArray(base?.cards) ? base.cards.findIndex((x) => isObj(x) && x.n === c.n && ident(x) === e.k) : -1;
+        const count = e ? countOf(c) + e.d : 0;
+        if (!e || count < 1 || countOf(c) <= (i >= 0 ? countOf(base.cards[i]) : 0) - e.d) continue;
+        const kept = structuredClone(c);
+        if (count > 1) kept.count = count; else delete kept.count;
+        if (Number.isInteger(kept.h)) kept.h = Math.min(Math.max(kept.h + e.d, 0), count);
+        if (i >= 0) base.cards.splice(i, 1);
+        stay.push(kept);
+      }
+      if (!stay.length) { if (base === null) delete state.todo; else state.todo = base; }
+      else ({ tray: state.todo } = mergeTray(isObj(base) && Array.isArray(base.cards) ? base : null, stay));
       continue;
     }
     const parent = at(state, op.p.slice(0, -1)), k = op.p.at(-1);
@@ -150,7 +173,7 @@ function flip(state, step) {
 const BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
 const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === null || typeof s.shown === 'string')
   && Array.isArray(s.ops) && s.ops.every((o) => isObj(o) && Array.isArray(o.p) && o.p.every((k) => (typeof k === 'string' && !BAD_KEY.has(k)) || Number.isInteger(k))
-    && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to))))
+    && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
     && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
 const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; step.bytes = JSON.stringify(step).length; return step; };

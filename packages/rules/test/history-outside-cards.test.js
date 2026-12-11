@@ -215,3 +215,166 @@ test("a history that never read the tray carries no card, as before", () => {
   assert.ok(h.undo(s));
   assert.equal(JSON.stringify(s), was);
 });
+
+// ---------- #1678 (DEBT T381): an undo takes the step's share off a card, and keeps the outside notes counted on it since ----------
+// The notes counted under some words: summed over the cards that say them (a redo can bring back a card beside an outside one with the same words, DEBT T387).
+const countOf = (s, name) => (s.todo?.cards ?? []).filter((x) => x.name === name).reduce((n, c) => n + (c.count ?? 1), 0);
+
+test("T381: a step counts on an outside card, an outside note counts on it again: undo takes off the step's share only, redo puts it back", () => {
+  const { s, h } = table();
+  note(s, "Shared");                                        // outside: count 1
+  step(s, h, "counted", () => note(s, "Shared"));            // the step's share: count 2
+  tick(s); note(s, "Shared");                               // outside again: count 3
+  assert.equal(countOf(s, "Shared"), 3);
+  const before = JSON.stringify(s);
+  assert.ok(h.undo(s));
+  assert.equal(countOf(s, "Shared"), 2, "the outside notes stay: the first and the one counted since");
+  assert.equal(s.todo.cards.length, 1);
+  numbersOk(s);
+  for (const c of s.todo.cards) assert.ok(!("h" in c), "no mark on a card");
+  assert.ok(h.redo(s));
+  assert.equal(JSON.stringify(s), before, "redo is the inverse, byte for byte");
+  // And again from the redo.
+  assert.ok(h.undo(s)); assert.ok(h.redo(s));
+  assert.equal(JSON.stringify(s), before);
+});
+
+test("T381: a card the step made, with an outside note counted on it since, stays with the outside count", () => {
+  const { s, h } = table();
+  step(s, h, "made", () => note(s, "Fresh"));
+  note(s, "Fresh");                                         // outside, the same words: counts on the history's card
+  assert.equal(countOf(s, "Fresh"), 2);
+  const before = JSON.stringify(s);
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["Fresh"], "the outside note is not lost");
+  assert.equal(countOf(s, "Fresh"), 1);
+  numbersOk(s);
+  assert.ok(h.redo(s));
+  assert.equal(JSON.stringify(s), before);
+  // With no outside note it goes, as before.
+  const t = table();
+  step(t.s, t.h, "made", () => note(t.s, "Fresh"));
+  assert.ok(t.h.undo(t.s));
+  assert.deepEqual(names(t.s), []);
+});
+
+test("T381: with no outside note counted since, the card is put back whole, as before (its number, its time)", () => {
+  const { s, h } = table();
+  note(s, "Shared");
+  const was = JSON.stringify(s);
+  tick(s);
+  const was2 = JSON.stringify(s);
+  step(s, h, "counted", () => note(s, "Shared"));
+  assert.ok(h.undo(s));
+  assert.equal(JSON.stringify(s), was2);
+  assert.notEqual(was2, was);
+});
+
+test("T381: an outside note counted between the undo and the redo stays, and redo puts back just the step's share", () => {
+  const { s, h } = table();
+  note(s, "Shared");
+  step(s, h, "counted", () => note(s, "Shared"));
+  assert.ok(h.undo(s));
+  assert.equal(countOf(s, "Shared"), 1);
+  note(s, "Shared");                                        // outside, with the step undone
+  assert.equal(countOf(s, "Shared"), 2);
+  assert.ok(h.redo(s));
+  assert.equal(countOf(s, "Shared"), 3);
+  assert.ok(h.undo(s));
+  assert.equal(countOf(s, "Shared"), 2, "the outside two");
+  numbersOk(s);
+});
+
+test("T381: a rewind after such an undo carries the outside notes only", () => {
+  const { s, h } = table();
+  pin(s, h);
+  note(s, "Shared");
+  step(s, h, "counted", () => note(s, "Shared"));
+  note(s, "Shared");
+  assert.ok(h.undo(s));
+  assert.equal(countOf(s, "Shared"), 2);
+  assert.ok(h.rewind(s, "fight"));
+  assert.equal(countOf(s, "Shared"), 2, "two outside notes");
+  assert.ok(h.undo(s));
+  assert.equal(countOf(s, "Shared"), 2);
+  assert.ok(h.redo(s));
+  assert.equal(countOf(s, "Shared"), 2);
+});
+
+test("T381: the step's share is kept in a dump: a restored history takes it off the same way, and a damaged one is refused", () => {
+  const { s, h } = table();
+  note(s, "Shared");
+  step(s, h, "counted", () => note(s, "Shared"));
+  note(s, "Shared");
+  const d = JSON.parse(JSON.stringify(h.dump()));
+  const t = structuredClone(s), back = createHistory();
+  assert.equal(back.restore(d), true);
+  assert.ok(back.undo(t));
+  assert.equal(countOf(t, "Shared"), 2);
+  assert.ok(back.redo(t));
+  assert.equal(countOf(t, "Shared"), 3);
+  const bad = JSON.parse(JSON.stringify(h.dump()));
+  const op = bad.undos.flatMap((x) => x.ops).find((o) => o.k);
+  assert.ok(op?.k.by?.length, "the step holds what it changed");
+  op.k.by[0].d = "1";
+  assert.equal(createHistory().restore(bad), false);
+  // A step from before this has no `by`: it puts the card back whole, as it did.
+  const old = JSON.parse(JSON.stringify(h.dump()));
+  for (const x of old.undos) for (const o of x.ops) if (o.k) delete o.k.by;
+  const u = structuredClone(s), c = createHistory();
+  assert.equal(c.restore(old), true);
+  assert.ok(c.undo(u));
+  assert.equal(countOf(u, "Shared"), 1);
+});
+
+// A seeded generator (the rules never use Math.random; neither does this test).
+function gen(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+test("T381: random sequences of steps, outside notes, undos and redos: the outside share is never lost, and undo-all then redo-all is exact", () => {
+  const WORDS = ["A", "B", "C"];
+  for (let seed = 1; seed <= 150; seed++) {
+    const rnd = gen(seed), pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+    const s = newGame(7), h = createHistory();
+    step(s, h, "first", () => tick(s));
+    pin(s, h);
+    const outside = { A: 0, B: 0, C: 0 };            // outside notes made, by words
+    const steps = [[]], undone = [];                 // the model of the history: each step's notes, newest last (the first step is the tick `table()` made)
+    const expect = () => {
+      const want = { A: 0, B: 0, C: 0 };
+      for (const w of WORDS) want[w] = outside[w];
+      for (const st of steps) for (const w of st) want[w]++;
+      return want;
+    };
+    const check = (what) => {
+      const want = expect();
+      for (const w of WORDS) assert.equal(countOf(s, w), want[w], `seed ${seed}, after ${what}: "${w}"`);
+      assert.ok((s.todo?.cards ?? []).every((c) => WORDS.includes(c.name) && want[c.name] > 0), `seed ${seed}, after ${what}: no stray card`);
+      if (s.todo) numbersOk(s);
+      for (const c of s.todo?.cards ?? []) assert.ok(!("h" in c), "no mark");
+    };
+    for (let i = 0; i < 25; i++) {
+      const r = rnd();
+      if (r < 0.3) { const ws = rnd() < 0.7 ? [pick(WORDS)] : [pick(WORDS), pick(WORDS)]; step(s, h, "notes", () => { for (const w of ws) note(s, w); }); steps.push(ws); undone.length = 0; check("a step"); }
+      else if (r < 0.5) { const w = pick(WORDS); tick(s); note(s, w); outside[w]++; check("an outside note"); }
+      else if (r < 0.55) { step(s, h, "tick", () => tick(s)); steps.push([]); undone.length = 0; check("a tick step"); }
+      else if (r < 0.8) { if (h.undo(s)) { undone.push(steps.pop()); check("an undo"); } }
+      else if (h.redo(s)) { steps.push(undone.pop()); check("a redo"); }
+    }
+    // Undo everything and redo it all: nothing was changed from outside in between, so the game is exactly as it was.
+    while (h.redo(s)) { steps.push(undone.pop()); check("redo to the end"); }
+    const end = JSON.stringify(s);
+    let n = 0;
+    while (h.undo(s)) { undone.push(steps.pop()); n++; check("undo all"); }
+    while (h.redo(s)) { steps.push(undone.pop()); check("redo all"); }
+    assert.equal(JSON.stringify(s), end, `seed ${seed}: undo all and redo all is the same game (${n} steps)`);
+    // The history's run equals a replay with no history: the same notes by words.
+    const plain = newGame(7);
+    tick(plain);
+    for (const w of WORDS) for (let k = 0; k < expect()[w]; k++) note(plain, w);
+    for (const w of WORDS) assert.equal(countOf(plain, w), countOf(s, w), `seed ${seed}: replay`);
+    // A rewind to the pin takes the history's share and carries the outside notes.
+    assert.ok(h.rewind(s, "fight"));
+    for (const w of WORDS) assert.equal(countOf(s, w), outside[w], `seed ${seed}: the rewind carries the outside share of "${w}"`);
+    if (s.todo) numbersOk(s);
+  }
+});
