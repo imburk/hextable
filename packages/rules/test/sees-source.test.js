@@ -423,3 +423,91 @@ for (const [what, invisible] of [["hiding", false], ["Invisible and hiding", tru
     assert.ok(lurkerId, "the caster was in the fight");
   });
 }
+
+// ---- #1651 (DEBT T319 (1)): the area's own height ----
+// A creature is asked about the pattern at the heights the area occupies. `begin` and `run` are the effect runner's own, so the frame below is the one a cast makes: its `src.area` is the spell's shape and size
+// (engine/casting.js lays it in the frame; the tests below set it by hand where the cast cannot place a creature in the air), the cast event names the columns, and `src.origin` is where the area was laid out from.
+import { seesArea } from "../src/sight.js";
+import { CONTENT } from "../src/content/index.js";
+import { begin, run } from "../src/effects.js";
+import { KIT } from "../src/engine/resolve.js";
+
+const cube = (size, at = { q: 6, r: 0 }, z = 0) => ({ hexes: [at], z, shape: "cube", size, origin: { q: at.q, r: at.r, z } });
+function aloft(z, vertical) {      // a wolf at (0, 0), `z` feet up, and a curtain booth, 10 feet high, round the only column of the area at (6, 0)
+  const s = field();
+  if (vertical) s.settings.vertical = vertical;
+  const w = wolfIn(s, { q: -3, r: 3 }, "goblin-warrior");
+  booth(s, { q: 6, r: 0 });
+  w.pos = { q: 0, r: 0, z };
+  return { s, w };
+}
+
+test("seesArea: a viewer 15 feet up beside a 10-foot cube behind curtains sees none of it, where it looked at its own height over them before", () => {
+  const { s, w } = aloft(15);
+  assert.equal(seesArea(s, w, { hexes: [{ q: 6, r: 0 }], z: 0 }), true, "an area with no extent is looked at as #1571 left it: the space at the viewer's height over the curtains");
+  assert.equal(seesArea(s, w, cube(10)), false, "the cube reaches 10 feet up, not 15: its spaces are behind the curtains");
+  assert.equal(seesArea(s, w, cube(30)), true, "a 30-foot cube reaches the viewer's height");
+  w.pos.z = 60;
+  assert.equal(seesArea(s, w, cube(10)), true, "high enough, the top of the cube is seen over the curtains: the space at its top floor");
+  w.pos.z = 0;
+  assert.equal(seesArea(s, w, cube(10)), false, "on the ground the curtains hide it as before");
+});
+
+test("seesArea: a creature on the ground far below a cube that floats above it sees it over a wall that hides the ground", () => {
+  const { s, w } = aloft(0);
+  assert.equal(seesArea(s, w, { hexes: [{ q: 6, r: 0 }], z: 20 }), false, "as before the extent was known: the ground under the cube, behind curtains");
+  assert.equal(seesArea(s, w, cube(10, { q: 6, r: 0 }, 20)), true, "the cube is the 10 feet from 20 up: its spaces stand above the curtains");
+  assert.equal(seesArea(s, w, cube(10, { q: 6, r: 0 }, 0)), false, "and the cube on the ground is behind them");
+});
+
+test("seesArea: a sphere's far column reaches less high than its middle on a table that adds height to distance", () => {
+  for (const [vertical, seen] of [["max", true], ["sum", false]]) {
+    const { s, w } = aloft(15, vertical);
+    booth(s, { q: 7, r: 0 });
+    const far = { hexes: [{ q: 7, r: 0 }], z: 0, shape: "sphere", size: 20, origin: { q: 3, r: 0, z: 0 } };
+    assert.equal(seesArea(s, w, far), seen, `${vertical}: the column 4 from the centre of a 20-foot sphere reaches ${vertical === "max" ? "up to 20 feet" : "no height at all"}`);
+  }
+});
+
+// The runner's own use of it: the frame a cast makes (its steps, its `src.area` and `src.origin`, the cast event's columns) run on a wolf standing 15 feet up behind curtains.
+const STEPS = CONTENT.spells["hypnotic-pattern"].effects;
+function castOver(s, w, area) {
+  const ev = [{ type: "cast", actor: "wizard", spell: "hypnotic-pattern", name: "Hypnotic Pattern", hexes: [{ q: 6, r: 0 }], targets: [w.id] }];
+  begin(s, { steps: structuredClone(STEPS), actor: "wizard", targets: [w.id], src: { name: "Hypnotic Pattern", dc: 30, spell: "hypnotic-pattern", slot: 3, origin: { q: 6, r: 0, z: 0 }, ...(area ? { area } : {}) }, shared: null });
+  run(s, ev, KIT);
+  return ev;
+}
+
+test("a cast's frame carries the spell's area: a wolf 15 feet up sees a 30-foot cube and saves, and not a 10-foot one; a frame with no area is judged on the columns as before", () => {
+  for (const [what, area, saves] of [["a 10-foot cube", { shape: "cube", size: 10 }, 0], ["a 30-foot cube", { shape: "cube", size: 30 }, 1], ["no area in the frame (a repeat, an item)", null, 1]]) {
+    const { s, w } = aloft(15);
+    const ev = castOver(s, w, area);
+    assert.equal(ev.filter((e) => e.type === "save" && e.id === w.id).length, saves, what);
+    assert.deepEqual(askedDm({ events: ev }), [], `${what}: the engine judged it; the DM is not asked`);
+  }
+});
+
+// A real cast (#1651, T319 (1)): the cast's frame carries the spell's area (engine/casting.js), so a column of the cube is looked at only where the cube reaches. A goblin at (6, 0) stands in a 30-foot cube whose other column,
+// (7, 0), is the bottom of a 40-foot pit, behind curtains round its rim. The pit's floor lies far below the cube (it reaches 0 to 25 feet), so it is no space of the cube: the goblin looks at (7, 0) at its own height, behind the curtains.
+// Before, the pit's floor was looked at as the ground of the column, under the curtains, and the goblin saw "the pattern" there.
+test("Hypnotic Pattern cast for real: a column whose ground lies far below the cube is not what makes it seen", () => {
+  for (const [what, pit, curtains, saves] of [["a pit behind curtains", -40, true, 0], ["flat ground behind curtains", 0, true, 0], ["a pit, no curtains", -40, false, 1], ["flat ground, no curtains", 0, false, 1]]) {
+    const s = newGame(5);
+    for (const id of Object.keys(s.entities)) if (id !== "wizard") delete s.entities[id];
+    const level = s.map.levels[0];
+    level.tiles = { "6,0": { t: "grass" }, "7,0": { t: "grass", h: pit }, "-8,0": { t: "grass" } };
+    s.settings.autoEngage = false;
+    ok(apply(s, { type: "place", actor: "wizard", to: { q: -8, r: 0 } }, DM));
+    Object.assign(s.entities.wizard, { slots: { 3: 3 }, slotsMax: { 3: 3 } });
+    s.entities.wizard.spells.push("hypnotic-pattern"); s.entities.wizard.abil.int = 30;
+    const g = wolfIn(s, { q: 6, r: 0 }, "goblin-warrior");
+    if (curtains) booth(s, { q: 7, r: 0 });
+    ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM));
+    turnOf(s, "wizard");
+    const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "hypnotic-pattern", slot: 3, hex: { q: 6, r: 0 } }, DM));
+    assert.equal(r.events.find((e) => e.type === "cast").hexes.length, 2, `${what}: both columns are in the cube`);
+    assert.equal(savesOf(r, g.id).length, saves, what);
+    assert.equal(!!g.cond.charmed, saves === 1, what);
+    assert.deepEqual(askedDm(r), [], what);
+  }
+});

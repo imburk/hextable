@@ -280,11 +280,10 @@ async function tabs(browser, url, label, opts) {
         await page.evaluate((a) => window.hextable.act({ type: 'setSheet', actor: 'fighter', sheet: { name: 'Brenna', class: 'fighter', level: 5, subclass: 'champion', abilities: a, skills: ['athletics', 'perception'],
           choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', shield: true, weapons: ['greatsword'] } }), A);
         await wait(page, () => window.hextable.state.entities.fighter.sheet?.weapons?.[0] === 'greatsword'); await idle(page);
-        const at = await state(page, (S) => S.entities.fighter.pos);
-        const foe = await spawnNear(page, 'goblin-warrior', { near: { q: at.q + 1, r: at.r }, min: 0, radius: 2, within: { center: { q: 0, r: 0 }, radius: 8 } });
+        const foe = await spawnNear(page, 'goblin-warrior', { near: 'fighter', min: 1, radius: 1 });      // a free hex beside Brenna (spotsFor measures with the grid's own distance)
         await page.evaluate((f) => window.hextable.act({ type: 'setHp', actor: f, hp: 500 }), foe); await idle(page);
         await turnOf(page, 'fighter'); await select(page, 'fighter');
-        if ((await state(page, (S, f) => { const G = window.hextable.R; return Math.max(Math.abs(S.entities[f].pos.q - S.entities.fighter.pos.q), Math.abs(S.entities[f].pos.r - S.entities.fighter.pos.r)); }, foe)) > 1) throw new Error('the goblin is not beside Brenna');
+        if ((await page.evaluate(async (f) => { const { gridOf } = await import('./shared/grid.js'), S = window.hextable.state; return gridOf(S.map).dist(S.entities[f].pos, S.entities.fighter.pos); }, foe)) !== 1) throw new Error('the goblin is not beside Brenna');
         const ac0 = await state(page, (S) => S.entities.fighter.ac);
         const swing = () => page.evaluate((f) => window.hextable.act({ type: 'attack', actor: 'fighter', target: f, attack: 'greatsword' }), foe);
         await swing(); await waitShown(page, '#toast');
