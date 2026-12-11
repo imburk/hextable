@@ -498,10 +498,13 @@ const bodyRule = (fx) => !!fx.zone.body && holding(fx);
 // A zone whose caster is not in the game (not a creature that died: that one is in `s.entities` still). A Concentration zone ends with its caster: every path that takes a creature out of play ends the effects it is the source of
 // (engine/dm.js `remove`, companionsteps.js `settleSeen`), so this is a net for a record that was cut some other way; the zone ends, and no step runs. Any other zone is a lasting effect that stays after its caster has gone (the
 // caster is in another place of the world, or an old saved game lost it): it goes off with the numbers it kept (`fire`). Returns true where the zone must NOT go off on `t`: where the zone asks something of its caster that is
-// not there to answer (`foes` and `seen`: its side and its sight; a choice of light), nothing runs and the DM is told, so that it is the DM's to judge for this creature, as for any step the engine cannot judge.
+// not there to answer (`seen` and a choice of light: its sight and its choice; `foes` too where the zone kept no side for it, DEBT T369 (1)), nothing runs and the DM is told, so that it is the DM's to judge for this creature, as for any step the engine cannot judge.
 function goneCaster(s, ev, fx, t, why) {
   if (fx.conc) { endEffect(s, ev, fx, 'its caster is gone from the game'); return true; }
-  const z = fx.zone, asks = [...(z.foes ? ['whether it is on its caster\'s side'] : []), ...(z.seen ? ['whether its caster can see it'] : []), ...(picks(fx) ? ['the light its caster would choose for it'] : [])];
+  const z = fx.zone;
+  // A zone that spares its caster's side (`foes`) and kept the side its caster had when it was cast (DEBT T369 (1)): a creature on it is left alone, as with the caster there, and nothing is said.
+  if (z.foes && z.src?.casterSide !== undefined && t.side === z.src.casterSide) return true;
+  const asks = [...(z.foes && fx.zone.src?.casterSide === undefined ? ['whether it is on its caster\'s side'] : []), ...(z.seen ? ['whether its caster can see it'] : []), ...(picks(fx) ? ['the light its caster would choose for it'] : [])];
   if (!asks.length) return false;
   ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: its caster is gone from the game, so the engine cannot judge ${asks.join(' or ')} for ${t.name} (${why === 'enter' ? 'it entered' : why === 'turnEnd' ? 'it ended its turn in' : why === 'turnStart' ? 'it started its turn in' : 'it is in'} the zone). Nothing was done to ${t.name}: the DM judges it and applies ${fx.name} by hand if it should.` });
   return true;
@@ -520,7 +523,8 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
   // said or sent of a creature it leaves alone: not counted as having gone off, no event, nothing rolled, so a hidden creature in the area is as a bare cell is.
   if (z.foes || z.seen) {
     const c = s.entities[fx.source];
-    if (!c || c.dead || (z.foes && t.side === c.side) || (z.seen && !kit.seen(s, c, t))) return false;
+    // A caster gone from the game has been judged by `goneCaster` (a side the zone kept, or the DM told): nothing more to ask of a record that is not there.
+    if (c && (c.dead || (z.foes && t.side === c.side) || (z.seen && !kit.seen(s, c, t)))) return false;
   }
   // `hold`: while the zone has a creature Restrained it forces no one else. Counted as nothing: no event, no turn used (a hidden creature that is held changes nothing a player is sent, bar that the zone is quiet).
   // A held creature the party does not know of does not keep a party caster's zone from a foe (it would tell the players something is held): the zone goes off, and the DM alone is told what the rules would have said.
@@ -559,7 +563,7 @@ function fire(s, ev, kit, fx, t, why, light = null) {
   ev.push({ type: 'zone', fx: fx.id, name: fx.name, id: t.id, why, ...(light ? { light: lightOf(light.side), chosen: light.by } : {}) });
   const from = ev.length;
   // A caster gone from the game (`goneCaster`): the zone's steps run with the numbers it kept and no creature to act; what needs the caster is taken out and told to the DM, once for this go (DEBT T368).
-  const gone = !Object.hasOwn(s.entities, fx.source) ? withoutCaster(structuredClone(fx.zone.steps)) : null;
+  const gone = !Object.hasOwn(s.entities, fx.source) ? withoutCaster(structuredClone(fx.zone.steps), fx.zone.src?.casterSide) : null;
   begin(s, { steps: gone ? gone.steps : structuredClone(fx.zone.steps), actor: gone ? null : fx.source, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}), ...(gone ? { gone: { ...fx.zone.origin }, goneBy: fx.source } : {}) } });
   run(s, ev, kit);
   if (gone?.left.length) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: its caster is gone from the game, so the engine did not do ${gone.left.join('; ')} to ${t.name}. The rest ran with the numbers the zone kept (its save DC and what its steps say). The DM applies what was left out if it should be.` });

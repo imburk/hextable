@@ -10,6 +10,7 @@ import { effectsOf, concentrating } from "../src/durations.js";
 import { vanish, pocket } from "../src/engine/resolve.js";
 import { effectFate } from "../src/places.js";
 import { viewEvents } from "../src/view.js";
+import cave from "../src/content/maps/cave.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -22,10 +23,14 @@ const BITE = { id: "hb-zonegone-bite", name: "Gone Bite", source: "homebrew:zone
 // The same, with a fixed DC, and a step that has to be judged on its caster's side.
 const FIXED = { ...BITE, id: "hb-zonegone-fixed", name: "Gone Fixed", effects: [{ save: "wis", dc: 14, onFail: [{ damage: "1d4", type: "psychic" }] }] };
 const SIDED = { ...BITE, id: "hb-zonegone-sided", name: "Gone Sided", effects: [{ save: "wis", dc: 14, when: ["target.enemy"], onFail: [{ damage: "1d4", type: "psychic" }] }, { save: "con", dc: 13, onFail: [{ damage: "1d4", type: "poison" }] }] };
+// A step that depends on what its caster can see, which nothing the zone kept answers; and zones that only work on foes of their caster, or on those it sees.
+const NEEDY = { ...BITE, id: "hb-zonegone-needy", name: "Gone Needy", effects: [{ save: "wis", dc: 14, when: ["target.seesSource"], onFail: [{ damage: "1d4", type: "psychic" }] }] };
+const FOES = { ...BITE, id: "hb-zonegone-foes", name: "Gone Foes", zone: { on: ["enter"], foes: true }, effects: [{ save: "wis", dc: 14, onFail: [{ damage: "1d4", type: "psychic" }] }] };
+const SEEN = { ...BITE, id: "hb-zonegone-seen", name: "Gone Seen", zone: { on: ["enter"], foes: true, seen: true }, effects: [{ save: "wis", dc: 14, onFail: [{ damage: "1d4", type: "psychic" }] }] };
 const LOOSE = { ...BITE, id: "hb-zonegone-loose", name: "Gone Loose", effects: [{ save: "wis", dc: 14, onFail: [{ damage: "1d4", type: "psychic" }, { heal: { drain: 0.5 } }] }] };
 // The same as Moonbeam, a Concentration zone, in a pack so that the test names its own numbers.
 const GLARE = { ...BITE, id: "hb-zonegone-glare", name: "Gone Glare", duration: "1 minute", concentration: true, effects: [{ save: "wis", dc: 14, onFail: [{ damage: "1d4", type: "psychic" }] }] };
-const PACK = { format: "hextable-pack", v: 1, pack: { id: "zonegone", name: "Zone gone", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, spells: [BITE, FIXED, SIDED, LOOSE, GLARE] };
+const PACK = { format: "hextable-pack", v: 1, pack: { id: "zonegone", name: "Zone gone", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, spells: [BITE, FIXED, SIDED, LOOSE, GLARE, NEEDY, FOES, SEEN] };
 const withPack = (fn) => { const loaded = loadPack(PACK); assert.ok(loaded.ok, JSON.stringify(loaded.problems)); return using(overlayOf([loaded.pack]), fn); };
 
 // A grass field with the four heroes; "wizard" casts (Intelligence 20 at level 17: its own spell save DC is 8 + 6 + 5 = 19); a zone is laid where "fighter" is not.
@@ -35,7 +40,7 @@ function field() {
   for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
   ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
   for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -6, 0], ["rogue", -6, 1], ["cleric", -6, 2]]) ok(apply(s, { type: "place", actor: id, to: { q, r } }, DM));
-  Object.assign(s.entities.wizard, { level: 17, castAbil: "int", slots: { 2: 4, 3: 4, 4: 4 }, slotsMax: { 2: 4, 3: 4, 4: 4 }, spells: [BITE.id, FIXED.id, SIDED.id, LOOSE.id, GLARE.id, "moonbeam", "guardian-of-faith"], hp: 500, maxHp: 500 });
+  Object.assign(s.entities.wizard, { level: 17, castAbil: "int", slots: { 2: 4, 3: 4, 4: 4 }, slotsMax: { 2: 4, 3: 4, 4: 4 }, spells: [BITE.id, FIXED.id, SIDED.id, LOOSE.id, GLARE.id, NEEDY.id, FOES.id, SEEN.id, "moonbeam", "guardian-of-faith", "grease"], hp: 500, maxHp: 500 });
   s.entities.wizard.abil = { ...s.entities.wizard.abil, int: 20 };
   Object.assign(s.entities.fighter, { owner: "pat", ownerName: "Pat", hp: 500, maxHp: 500, saveBonus: { wis: -100, con: -100, str: -100 } });
   return s;
@@ -146,21 +151,54 @@ test("a zone's repeated save of a condition it laid is made at the DC the part k
 });
 
 // ---- 3. What needs the caster is the DM's ----
-test("a step that is judged on its caster's side is not run, and the DM is told what was left out", () => {
+// DEBT T369 (1): the zone keeps the side its caster had when it was cast (`zone.src.casterSide`), so the two tags of the caster's side are judged with the caster gone.
+test("a step judged on its caster's side is run from the side the zone kept: an ally is left alone, a foe takes it, and nothing is told", () => {
   const s = field();
-  lay(s, SIDED.id);
+  const fx = lay(s, SIDED.id);
+  assert.equal(fx.zone.src.casterSide, "party", "the caster's side is kept in the zone");
   delete s.entities.wizard;
   const r = walkIn(s);
-  assert.equal(saves(r, "wis").length, 0, "the Wisdom save is for the caster's enemies: not run");
+  assert.equal(saves(r, "wis").length, 0, "the Wisdom save is for the caster's enemies: the fighter is on its side");
   assert.equal(saves(r, "con").length, 1, "the save that depends on nobody is");
   assert.equal(saves(r, "con")[0].dc, 13);
+  assert.deepEqual(manuals(r), [], "judged, so nothing is left to the DM");
+  const t = field();
+  lay(t, SIDED.id);
+  delete t.entities.wizard;
+  t.entities.fighter.side = "foe";                                   // an enemy of the party's caster walks in
+  const q = walkIn(t);
+  assert.equal(saves(q, "wis").length, 1, "an enemy of the caster makes the Wisdom save");
+  assert.equal(saves(q, "wis")[0].dc, 14);
+  assert.equal(saves(q, "con").length, 1);
+  assert.deepEqual(manuals(q), []);
+  // A caster of the other side judges it the other way round.
+  const u = field();
+  u.entities.wizard.side = "foe";
+  const fu = lay(u, SIDED.id);
+  assert.equal(fu.zone.src.casterSide, "foe");
+  delete u.entities.wizard;
+  assert.equal(saves(walkIn(u), "wis").length, 1, "the party's fighter is an enemy of a foe's zone");
+});
+
+test("a step that needs what the caster can see is still the DM's with the caster gone, whatever side the zone kept", () => {
+  const s = field();
+  lay(s, NEEDY.id);
+  delete s.entities.wizard;
+  const r = walkIn(s);
+  assert.equal(saves(r, "wis").length, 0);
   const m = manuals(r);
   assert.equal(m.length, 1, JSON.stringify(m));
-  assert.equal(m[0].name, SIDED.name);
-  assert.equal(m[0].actor, null);
-  assert.match(m[0].text, /caster is gone/);
-  assert.match(m[0].text, /target\.enemy/);
-  assert.ok(!viewEvents(r.events, s, PAT).some((e) => e.type === "manual"), "a partial `manual` is the DM's alone");
+  assert.match(m[0].text, /target\.seesSource/);
+});
+
+test("an old zone that kept no side is told to the DM for a side tag as before (a game saved before T369)", () => {
+  const s = field();
+  const fx = lay(s, SIDED.id);
+  delete fx.zone.src.casterSide;
+  delete s.entities.wizard;
+  const r = walkIn(s);
+  assert.equal(saves(r, "wis").length, 0);
+  assert.match(manuals(r).map((e) => e.text).join("\n"), /target\.enemy/);
 });
 
 test("a drain to the caster is told and not done; the rest of the step is", () => {
@@ -173,18 +211,70 @@ test("a drain to the caster is told and not done; the rest of the step is", () =
   assert.match(manuals(r).map((e) => e.text).join("\n"), /drain of Hit Points to its caster/);
 });
 
-test("Guardian of Faith, whose caster is gone, does not guess whose enemy the creature is: the DM is told", () => {
+test("Guardian of Faith, whose caster is gone, judges whose enemy the creature is from the side kept: a friend is left alone, a foe takes the damage and the 60 is counted", () => {
   const s = field();
   const fx = lay(s, "guardian-of-faith", { q: -3, r: 0 }, 4);
   assert.ok(fx?.zone && !fx.conc);
+  assert.equal(fx.zone.src.casterSide, "party");
   delete s.entities.wizard;
   ok(apply(s, { type: "place", actor: "fighter", to: { q: 3, r: 0 } }, DM));      // outside its 15 feet: walking in is entering
   const hp = s.entities.fighter.hp;
   const r = walkIn(s);
-
-  assert.equal(s.entities.fighter.hp, hp, "nothing was done to it");
+  assert.equal(s.entities.fighter.hp, hp, "a friend of the caster: nothing was done to it");
   assert.equal(r.events.filter((e) => e.type === "save").length, 0);
-  assert.match(manuals(r).map((e) => e.text).join("\n"), /Guardian of Faith: its caster is gone/);
+  assert.deepEqual(manuals(r), [], "judged: nothing is told");
+  // A foe of the party's caster walks in: the save is made at the kept DC, 20 radiant on a failure, and the damage is counted against the 60 as the caster's own was.
+  const t = field();
+  const gf = lay(t, "guardian-of-faith", { q: -3, r: 0 }, 4);
+  const kept = gf.zone.src.dc;
+  delete t.entities.wizard;
+  t.entities.fighter.side = "foe";
+  ok(apply(t, { type: "place", actor: "fighter", to: { q: 3, r: 0 } }, DM));
+  const q = walkIn(t);
+  const sv = saves(q, "dex");
+  assert.equal(sv.length, 1, JSON.stringify(q.events.map((e) => e.type)));
+  assert.equal(sv[0].dc, kept);
+  assert.ok(q.events.some((e) => e.type === "damage" && e.target === "fighter" && e.amount > 0), "the damage was done");
+  assert.ok(gf.zone.spent > 0, "and counted against its 60");
+  assert.deepEqual(manuals(q), []);
+});
+
+test("a zone that works on foes only (`foes`) judges them from the side kept; one that also needs its caster's sight is still the DM's", () => {
+  const s = field();
+  const fx = lay(s, FOES.id);
+  assert.equal(fx.zone.src.casterSide, "party");
+  delete s.entities.wizard;
+  const r = walkIn(s);
+  assert.equal(saves(r, "wis").length, 0, "the fighter is on its caster's side: left alone");
+  assert.deepEqual(r.events.filter((e) => e.type === "zone" || e.type === "manual"), [], "no go is used and nothing is said, as with the caster there");
+  const t = field();
+  lay(t, FOES.id);
+  delete t.entities.wizard;
+  t.entities.fighter.side = "foe";
+  const q = walkIn(t);
+  assert.equal(saves(q, "wis").length, 1, "a foe of the caster makes the save (a gone caster did nothing before the side was kept)");
+  assert.deepEqual(manuals(q), []);
+  // `seen` still has nothing kept to answer it: the DM is told, for a foe; a friend is left alone, as `foes` says, without a word.
+  const u = field();
+  lay(u, SEEN.id);
+  delete u.entities.wizard;
+  u.entities.fighter.side = "foe";
+  const w = walkIn(u);
+  assert.equal(saves(w, "wis").length, 0);
+  assert.match(manuals(w).map((e) => e.text).join("\n"), /whether its caster can see it/);
+  assert.doesNotMatch(manuals(w).map((e) => e.text).join("\n"), /on its caster's side/, "its side was judged");
+  const v = field();
+  lay(v, SEEN.id);
+  delete v.entities.wizard;
+  assert.deepEqual(manuals(walkIn(v)), [], "a friend is left alone whether its caster could see it or not");
+  // An old zone with no side kept is the DM's, as it was.
+  const o = field();
+  const old = lay(o, FOES.id);
+  delete old.zone.src.casterSide;
+  delete o.entities.wizard;
+  const x = walkIn(o);
+  assert.equal(saves(x, "wis").length, 0);
+  assert.match(manuals(x).map((e) => e.text).join("\n"), /whether it is on its caster's side/);
 });
 
 // ---- 4. A net for a Concentration zone whose caster is not in the state (a game saved before; a record cut some other way) ----
@@ -204,4 +294,57 @@ test("a Concentration zone whose caster is not in the state ends when it would g
   const w = ok(apply(t, { type: "move", actor: "fighter", to: { q: -3, r: 0 } }, PAT));
   assert.ok(!effectsOf(t).includes(m));
   assert.ok(!w.events.some((e) => e.type === "save"));
+});
+
+// ---- 5. Travel (DEBT T369 (2)): the caster is in another place, and the zone it laid goes off in the one that is played without it ----
+// A place of the world with the valley in it; the zone is laid there, the wizard goes to the cave (`loadMap` with `who`), and the others are brought back to the valley with `goTo`: the valley was parked with them, and the
+// wizard is parked in the cave. Nothing is changed in the zone's record by the leaving and the coming back (`effectFate`: a zone laid on the cells stays, its caster concentrating on it or not).
+function atValley(spell, slot) {
+  const s = field();
+  s.world = { id: "w", version: 1, hash: null, root: "continent", routes: [], tables: [], nodes: {
+    continent: { id: "continent", kind: "nav", scale: "world", name: "The continent", pins: [] },
+    cave: { id: "cave", kind: "map", scale: "tactical", parent: "continent", name: "The cave" } } };
+  s.place = null; s.parked = {}; s.journey = null;
+  ok(apply(s, { type: "nodeAdd", node: { name: "The valley", kind: "map", parent: "continent" }, here: true }, DM));
+  const fx = lay(s, spell, { q: -3, r: 0 }, slot);
+  assert.ok(fx?.zone && !fx.conc, "a zone that is no Concentration");
+  const kept = fx.zone.src.dc;
+  ok(apply(s, { type: "loadMap", node: "cave", map: structuredClone(cave), who: ["wizard"] }, DM));
+  assert.equal(s.place, "cave");
+  assert.ok(s.parked["the-valley"].effects.some((x) => x.id === fx.id), "the zone stayed in the place it was laid, which is parked with the others");
+  ok(apply(s, { type: "goTo", node: "the-valley" }, DM));
+  assert.ok(!s.entities.wizard && s.entities.fighter, "back in the valley without its caster");
+  const here = effectsOf(s).find((x) => x.id === fx.id);
+  assert.ok(here, "and the zone is there");
+  assert.equal(here.zone.src.dc, kept);
+  return { s, fx: here, kept };
+}
+test("Grease laid in a place whose caster has gone to another: a creature that enters it when the place is played again makes the save at the DC the zone kept", () => {
+  const { s, kept } = atValley("grease", 2);
+  assert.ok(Number.isFinite(kept));
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: -3, r: 0 } }, PAT));
+  const sv = saves(r, "dex");
+  assert.equal(sv.length, 1, JSON.stringify(r.events.map((e) => e.type)));
+  assert.equal(sv[0].dc, kept, "the caster's spell save DC, as it was when the spell was cast");
+  assert.equal(sv[0].by, "wizard", "naming whose DC it is (withheld from a player)");
+  assert.ok(!("dc" in viewEvents(r.events, s, PAT).find((e) => e.type === "save" && e.id === "fighter")), "a DC that is the caster's own is sent to no player");
+  assert.ok(s.entities.fighter.cond.prone, "the Prone it lays");
+  assert.deepEqual(manuals(r), []);
+});
+test("Guardian of Faith laid in a place whose caster has gone to another judges the side kept: a friend of the caster is left alone and a foe takes its damage", () => {
+  const { s, kept } = atValley("guardian-of-faith", 4);
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: 3, r: 0 } }, DM));
+  const hp = s.entities.fighter.hp, r = walkIn(s);
+  assert.equal(s.entities.fighter.hp, hp, "the caster's friend is left alone");
+  assert.equal(r.events.filter((e) => e.type === "save").length, 0);
+  assert.deepEqual(manuals(r), []);
+  const t = atValley("guardian-of-faith", 4);
+  t.s.entities.fighter.side = "foe";
+  ok(apply(t.s, { type: "place", actor: "fighter", to: { q: 3, r: 0 } }, DM));
+  const q = walkIn(t.s), sv = saves(q, "dex");
+  assert.equal(sv.length, 1, JSON.stringify(q.events.map((e) => e.type)));
+  assert.equal(sv[0].dc, t.kept);
+  assert.ok(q.events.some((e) => e.type === "damage" && e.target === "fighter"), "radiant damage");
+  assert.ok(t.fx.zone.spent > 0, "counted against its 60");
+  assert.deepEqual(manuals(q), []);
 });

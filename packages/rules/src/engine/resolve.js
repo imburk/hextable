@@ -1721,7 +1721,7 @@ export function castOnHit(s, e, t, sp, way, ev) {
 // The choices at the moment of the hit, before any damage is rolled: named ahead (`named`, from `hitNamed`), or by the creature's instructions, asking its
 // player where one says `ask`. Returns what was cast: [{ sp, steps, ... }]. A player's `ask` stops the action (shared.js, ask), and so does that of a party
 // character nobody has claimed, whose question is the DM's (#1527); for any other creature no player controls the DM is told and nothing waits; while a
-// stand-in plays a character, `ask` is read as `never` (Decision 10).
+// stand-in plays a character, `ask` is read as `never` (Decision 10) and the DM is told in a `manual` (DEBT T367 (1)).
 function hitStage(s, e, t, atk, crit, ev, named) {
   const out = [];
   if (!s.encounter || e.object || e.actions || current(s) !== e.id) return out;
@@ -1746,7 +1746,9 @@ function hitStage(s, e, t, atk, crit, ev, named) {
     const sure = cands.find((x) => x.w === 'always' || (x.w === 'crit' && crit));
     if (sure) { cast(sure.sp, sure.ways.free.length ? { via: sure.ways.free[0].id } : { slot: sure.ways.slots[0] }); continue; }
     const asks = cands.filter((x) => x.w === 'ask');
-    if (!asks.length || awayHow(s, e) === 'standIn') break;
+    if (!asks.length) break;
+    // A creature set aside under `standIn` is played by the DM's auto-play, which must not wait on itself: its `ask` is read as `never` (Decision 10), and the DM is told which choice it did not make (DEBT T367 (1)), as a Reaction question is told in a note (shared.js `ask`).
+    if (awayHow(s, e) === 'standIn') { for (const x of asks) ev.push({ type: 'manual', actor: e.id, name: x.sp.name, partial: true, text: `${e.name} hit ${t.name} while set aside, played by the engine. Its instruction for ${x.sp.name} is to ask, which the engine does not do for a creature it plays, so it was not cast. If ${e.name} casts it now, the DM applies it and marks its Bonus Action and slot used.` }); break; }
     // Nobody's: the DM is asked for a party character no player has claimed (#1527; hitchoices.js `heroOfNobody`), with the question a claimed hero's player gets; for any other
     // creature of the DM's, and where the action cannot stop (no copy of the game was taken), the DM is only told.
     const dm = !ownerOf(s, e);

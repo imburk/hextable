@@ -37,17 +37,19 @@ export const stepKind = (step) => STEPS.find((k) => k in step);
 
 // ---------- a zone whose caster is gone from the game (DEBT T368; docs/specs/rules-expansion.md, "Build notes: a zone whose caster is gone") ----------
 // A lasting zone that is not Concentration outlives its caster's leaving where the caster is somewhere else (a place parked, the caster in another place of the world): its steps run with the numbers the zone kept
-// (`zone.src`: the DC, an attack bonus) and no creature to act (`f.actor` null, `f.src.gone` the zone's origin), as a glyph's do with no creature to act (`objectActor`). The stand-in has no side, no senses and no features.
-const goneActor = (f, t) => ({ id: null, object: true, name: f.src.name, side: 'object', pos: Number.isFinite(f.src.gone?.q) && Number.isFinite(f.src.gone?.r) ? { q: f.src.gone.q, r: f.src.gone.r, z: f.src.gone.z ?? 0 } : { q: t?.pos?.q ?? 0, r: t?.pos?.r ?? 0, z: t?.pos?.z ?? 0 }, hp: 1, maxHp: 1, dead: false,
+// (`zone.src`: the DC, an attack bonus) and no creature to act (`f.actor` null, `f.src.gone` the zone's origin), as a glyph's do with no creature to act (`objectActor`). The stand-in has no senses and no features, and the side its caster had when it was cast (`casterSide`) where the zone kept one (DEBT T369 (1)): 'object' otherwise.
+const goneActor = (f, t) => ({ id: null, object: true, name: f.src.name, side: f.src.casterSide ?? 'object', pos: Number.isFinite(f.src.gone?.q) && Number.isFinite(f.src.gone?.r) ? { q: f.src.gone.q, r: f.src.gone.r, z: f.src.gone.z ?? 0 } : { q: t?.pos?.q ?? 0, r: t?.pos?.r ?? 0, z: t?.pos?.z ?? 0 }, hp: 1, maxHp: 1, dead: false,
   cond: {}, features: {}, attacks: [], gear: [], abil: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, prof: 0, resist: [], vuln: [], immune: [] });
-// A tag judged from the target alone: a step with any other tag asks something of the caster (its side, its sight, who it holds, how far it is), which nothing kept answers.
+// A tag judged from the target alone: a step with any other tag asks something of the caster (its side, its sight, who it holds, how far it is), which nothing kept answers, bar its side (`side`, below).
 const OF_TARGET = /^target\.(notFiend|largeOrLarger|fiendOrUndead|unconscious|hpAtMost:\d+|hpAbove:\d+)$/;
+// The side the zone kept for its caster (`zone.src.casterSide`, DEBT T369 (1)) lets the two tags of the caster's side be judged: `target.ally` and `target.enemy` compare it with the target's (modifiers.js `judge`).
+const OF_SIDE = /^target\.(ally|enemy)$/;
 // The steps with no caster to run them: what can run is the saves, damage, conditions, healing, temporary Hit Points and the DM's own lines (they need the zone's DC and numbers, which it kept); a step that needs the caster
 // (an attack roll, a hold, a summon, a move or teleport it chose, anything judged by its side) is taken out, and said in words for the DM's `manual`. Returns { steps, left: [text] }, the branches cut the same way.
-export function withoutCaster(steps) {
+export function withoutCaster(steps, side) {
   const left = [];
   const needs = (st) => {
-    const kind = stepKind(st), tags = (st.when ?? []).filter((x) => !OF_TARGET.test(x));
+    const kind = stepKind(st), tags = (st.when ?? []).filter((x) => !OF_TARGET.test(x) && !(side !== undefined && OF_SIDE.test(x)));
     if (tags.length) return `a ${kind ?? 'step'} step that depends on ${tags.join(', ')}, which is judged from its caster`;
     if (kind === 'heal' && isDrain(st)) return 'a drain of Hit Points to its caster';
     if (kind === 'condition' && (st.escape !== undefined || st.whileHeld !== undefined)) return `a ${st.condition} hold by its caster`;

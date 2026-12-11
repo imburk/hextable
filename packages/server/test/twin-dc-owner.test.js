@@ -277,3 +277,67 @@ test("a hidden caster's zone lays a part with a fixed `ends.dc`: its DC and its 
 test("a hidden homebrew caster's fixed DC is sent as an SRD caster's is, its first save and its zone part's repeat, alive, dead or gone", () => {
   for (const state of ["alive", "dead", "gone"]) { mired(state, "homebrew"); bogged(state, "homebrew"); }
 });
+
+// #1644 (DEBT T369 (1)): the side a zone keeps for its caster. A creature the party does not know of lays a homebrew mire that works only on its caster's enemies (`when: target.enemy`) on Pat's wizard; the caster is then
+// alive, dead or gone before the wizard's turn ends, and a gone caster is judged by the side the zone kept (`zone.src.casterSide`, rules/src/zones.js). The two worlds differ in that side alone: "foe" in the hidden world, "other" in
+// the plain one (the same name, place and spell; both are the wizard's enemies, so the zone does the same in both). Every player must be sent the same bytes: the kept side is in `zone.src`, which view-fields.js withholds.
+// The test fails if `src` is sent (ZONE_FIELDS), as the leak it guards would show in the zone's record of both worlds.
+const SIDEMIRE = { ...MIRE, id: "hb-dcowner-sidemire", name: "Sided Mire", effects: [{ save: "wis", dc: 14, when: ["target.enemy"], onFail: [{ damage: "1d4", type: "psychic" }] }], text: "A mire that troubles only the enemies of whoever laid it." };
+const SIDEMIRE_PACK = { ...PACK, spells: [SIDEMIRE], monsters: [HB_GHOST] };
+const sided = (state) => {
+  const seen = { cast: 0, end: 0, kept: [] };
+  const caster = (side) => (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+    const g = ghostOf(w);
+    Object.assign(g, { side, spells: [SIDEMIRE.id], level: 17, castAbil: "int", slots: { 2: 2 }, slotsMax: { 2: 2 }, hp: 500, maxHp: 500 });
+  };
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.say("dm", { t: "pack", op: "add", pack: SIDEMIRE_PACK });
+      assert.equal(w.last("dm", "error"), undefined);
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setting", key: "sight", value: "light" }); s.map.levels[0].light = "dark";
+      for (const [id, q, r] of [["wizard", -2, 0], ["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2]]) { w.must({ type: "place", actor: id, to: { q, r } }); Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat" }); }
+      Object.assign(s.entities.wizard, { hp: 500, maxHp: 500, saveBonus: { wis: -100 } });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 4 }, name: "Bystander" });      // a foe in both worlds, so that the fight goes on whatever becomes of the caster
+    },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 } },
+      (w) => turnOf(w, ghostOf(w).id),
+      { by: "dm", act: (w) => ({ type: "cast", actor: ghostOf(w).id, spell: SIDEMIRE.id, hex: { q: -2, r: 0 }, slot: 2 }) },
+      (w) => {
+        const s = w.state, fx = s.effects.find((x) => x.spell === SIDEMIRE.id && x.zone);
+        assert.ok(unknown(s, ghostOf(w)), "the party does not know of the caster");
+        assert.ok(fx, "the mire is laid");
+        seen.kept.push(fx.zone.src.casterSide);
+        seen.cast++;
+      },
+      { by: "dm", act: (w) => ({ type: "endTurn", actor: ghostOf(w).id }) },
+      (w) => {
+        const g = ghostOf(w);
+        if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+        if (state === "gone") delete w.state.entities[g.id];
+      },
+      (w) => turnOf(w, "wizard"),
+      { by: "dm", act: { type: "endTurn", actor: "wizard" } },
+      (w) => { assert.ok(w.state.encounter, "the fight goes on"); seen.end++; },
+    ],
+  }, { hide: caster("foe"), plain: caster("other"), at: 0 });
+  assert.equal(seen.cast, 2, "the cast went in both worlds");
+  assert.equal(seen.end, 2);
+  assert.deepEqual(seen.kept.sort(), ["foe", "other"], "the two worlds kept different sides: the thing the twin varies");
+  const saves = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard" && e.abil === "wis");
+  const dm = saves(res.hidden.raw.dm), pat = saves(res.hidden.raw.Pat);
+  assert.equal(dm.length, 2, `the mire's saves were made (${state}): as it was laid, and at the end of the wizard's turn, the second judged by the side the zone kept when the caster is gone`);
+  assert.equal(pat.length, 2, "Pat is told of each");
+  assert.ok(pat.every((e) => e.dc === 14 && !("by" in e)), `with the fixed DC and no caster (${state})`);
+  const sent = JSON.stringify(res.hidden.raw.Pat);
+  assert.ok(!sent.includes("casterSide"), "the kept side is sent to no player");
+};
+test("a hidden caster's zone keeps its side: the zone judges a creature by it with the caster alive, dead or gone, and no player is sent it, the same bytes whatever side it was", () => {
+  for (const state of ["alive", "dead", "gone"]) sided(state);
+});
