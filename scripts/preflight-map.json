@@ -798,10 +798,12 @@
       "packages/rules/src/durations.js",
       "packages/rules/src/effects.js",
       "packages/rules/src/modifiers.js",
-      "packages/rules/src/engine/rolls.js"
+      "packages/rules/src/engine/rolls.js",
+      "packages/rules/src/view-zones.js"
     ],
     "tests": [
-      "packages/rules/test/sleep-key-part.test.js"
+      "packages/rules/test/sleep-key-part.test.js",
+      "packages/server/test/twin-sleep-key.test.js"
     ],
     "smoke": [],
     "why": "#1628: a save step's `sleep` key stays on the part that repeats the save, and durations.js reads it there (a homebrew spell's and a creature's action's repeat), with the spell's entry as the fallback for an old part"
