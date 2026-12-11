@@ -10,7 +10,7 @@ import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
 import { knownAs, objectKnown, partyView, regionsInSight, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
-import { canSee, hiddenFrom } from '../sight.js';
+import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
@@ -1981,6 +1981,13 @@ function magicNear(s, e, within) {
   // May the party know of this effect (#1568 review)? Its caster is the party's or one the party knows of; an effect on a party creature is sent to the players whoever made it
   // (view-zones.js `viewEffects`). Any other is the DM's: a hidden caster's spell on a creature the players see must not change what they are told.
   const fxKnown = (fx, on = null) => { const src = Object.hasOwn(s.entities, fx.source) ? s.entities[fx.source] : null; return (!!src && (src.side === 'party' || !unknown(s, src))) || on?.side === 'party'; };
+  // What the caster sees, for the aura (#1653 review): for a party caster judged only from what the party is sent, so that a creature or thing the party does not know of changes nothing
+  // its player is told. The ground and air a lasting spell changes (`terrain`: a Fog Cloud's fog, Darkness, a Daylight) count only where the party knows of its caster (the party's own,
+  // or one it knows of: `unknown` in vision.js); the light is the party's (`lightSources` with `party`: a hidden foe's torch lights nothing). Line of sight, the caster's senses and
+  // conditions are read as they are. The DM's caster sees by the whole state.
+  const look = party ? { ...s, effects: (s.effects ?? []).map((fx) => (fx.terrain && !(Object.hasOwn(s.entities, fx.source) && !unknown(s, s.entities[fx.source])) ? (({ terrain, ...rest }) => rest)(fx) : fx)) } : s;
+  const lit = party ? lightSources(look, { party: true }) : undefined;
+  const sees = (target) => canSee(look, e, target, lit ? { sources: lit } : undefined) !== 'no';
   const out = [];
   // One thing's magic, split for a party caster into what the party may know of and what it may not (the DM's alone, never seen); for the DM's caster, one entry.
   const add = (d, label, name, isKnown, isSeen, bits) => {
@@ -1997,7 +2004,7 @@ function magicNear(s, e, within) {
     const known = c.id === e.id || c.side === 'party' || !unknown(s, c);
     // `canSee` alone: a creature the party does not know of (hidden by the DM, hiding, in a region not revealed) is one the caster cannot see, so it is never `seen`
     // (twin-detect-magic.test.js pins the region case and the hidden one; a `known` check here changed no case of them, review of #1568).
-    const seen = c.id === e.id || canSee(s, e, c) !== 'no';
+    const seen = c.id === e.id || sees(c);
     add(far(c.pos), `${c.name}${c.id === e.id ? ' (the caster)' : ''}`, c.id === e.id ? `${seenName(c)} (the caster)` : seenName(c), known, seen, bits);
   }
   // A pile marked `by` (dropped unseen by a creature the party does not know of) is not sent (view-map.js), so it is not known whatever its cell shows; and a pile's contents are sent only while it is in view (rooms: always), not as remembered (#1576).
@@ -2007,7 +2014,7 @@ function magicNear(s, e, within) {
   // a cell of the thing on its level, at its height). A thing the party sees that the caster does not (round a corner, in the dark past its darkvision) gives no aura; the DM's note names its magic.
   const seesThing = (o) => {
     const level = s.map.levels.find((l) => l.id === o.level), base = objectActor(s, o.id);
-    return !!level && !!base && objectHexes(o, G).some((h) => { const t = level.tiles[col(h)]; return !!t && canSee(s, e, { ...base, pos: { q: h.q, r: h.r, z: level.z + (t.h ?? 0) } }) !== 'no'; });
+    return !!level && !!base && objectHexes(o, G).some((h) => { const t = level.tiles[col(h)]; return !!t && sees({ ...base, pos: { q: h.q, r: h.r, z: level.z + (t.h ?? 0) } }); });
   };
   const inView = (o) => !objectDef(o)?.states[o.state]?.hidden && (!party || (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id))) && seesThing(o);
   for (const o of s.map.objects) {
@@ -2063,6 +2070,8 @@ export function magicCheck(s, e, within, ev, { name = 'Detect Magic', actor = e.
   const reading = list.length ? (runner || why === 'cast' ? `magic the engine keeps track of within ${within} ft: ${list.join('; ')}.` : `${e.name} senses magic within ${within} ft: ${list.join('; ')}.`)
     : (runner || why === 'cast' ? `the engine knows of no magic within ${within} ft.` : `the engine knows of no magic within ${within} ft of ${e.name}.`);
   const after = why === 'cast' ? ` For the duration the engine tells ${runner ? 'the player' : 'the DM'} again at the start of each of ${e.name}'s turns in a fight and at each Magic action (a search with mode "aura"), which shows the aura on a visible creature or object that bears magic and the school of a spell's magic.` : '';
+  // A party caster's turn start with nothing in range at all says nothing to the DM (the cast said how it runs on; a Magic action is the player's ask, and is answered).
+  if (runner && why === 'turn' && !found.length) return true;
   ev.push({ type: 'manual', actor, name, partial: true, text: `${name} (for the DM alone; ${whom}): ${reading}${!runner && aura ? auraText(found) : ''} ${rest}${after}` });
   return true;
 }

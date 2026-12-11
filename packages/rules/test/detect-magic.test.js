@@ -343,3 +343,16 @@ test("(5) at a turn's start and at a Magic action the DM is told the whole readi
   assert.equal(b.events.filter((e) => e.type === "manual" && e.partial).length, 1, "still one note");
   assert.match(toDm(b), /not of Bearer, which the party does not know of[^]*within 30 ft: Items on the ground: Ring of Protection \(15 ft\); Bearer: Ring of Protection \(20 ft\)/);
 });
+
+test("(5) a party caster's turn start with nothing in range tells the DM nothing; the cast and a Magic action still do", () => {
+  const s = floor();
+  spawn(s, { q: 9, r: 0 }, { name: "Plain" });
+  const c = cast(s);
+  assert.match(toDm(c), /the engine knows of no magic within 30 ft/, "the cast tells the DM, empty or not");
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 }, DM));
+  const out = [];
+  for (let i = 0; i < 12 && (out.length === 0 || current(s) !== "wizard"); i++) out.push(...ok(apply(s, { type: "endTurn", actor: current(s) }, DM)).events);
+  assert.equal(current(s), "wizard");
+  assert.deepEqual(out.filter((e) => e.type === "manual" && e.name === "Detect Magic"), [], "no note at the turn start");
+  assert.deepEqual(notes({ events: out }, s, PAT), [NONE(s)], "the player is still told");
+});
