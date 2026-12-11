@@ -578,17 +578,21 @@ export function concentrationCheck(s, ev, t, amount, kit) {
   kit.resistFailure?.(s, t, sv, { matters: true }, ev, saved);          // Legendary Resistance: a resisted save keeps the Concentration
   if (!sv.success) breakConcentration(s, ev, t.id, `${t.name} lost Concentration`);
 }
-// Anything that stops a creature acting also ends what it was concentrating on.
-export function concentrationLost(s, ev, t, why) {
-  if (!(t.dead || t.hp <= 0 || incapacitated(t))) return;
-  breakConcentration(s, ev, t.id, why);
-  // A part that ends at its source's own turn boundary ("until the end of your next turn": Starry Wisp's light and its denial of Invisible, Guiding Bolt) has no boundary left once the source is dead: it ends with it
-  // (#1688). A creature taken off the map (`remove`) ends the effects it made whole already; one only at 0 Hit Points still takes its turns.
-  if (t.dead) for (const fx of [...effectsOf(s)]) {
+// A part that ends at its source's own turn boundary ("until the end of your next turn": Starry Wisp's light and its denial of Invisible, Guiding Bolt, Ray of Frost) has no boundary left once its source is dead:
+// it ends with it, and so does the effect once nothing is left of it (#1688; lead ruling, DEBT T398). Called wherever a creature dies: `concentrationLost` (a kill, massive damage), a third failed Death Saving
+// Throw (engine/rolls.js `deathSave`) and damage to a creature already dying (engine/resolve.js `damage`). A creature taken off the map (`remove`) ends what it made whole there; one at 0 Hit Points still takes its turns.
+export function sourceDied(s, ev, t) {
+  for (const fx of [...effectsOf(s)]) {
     if (fx.source !== t.id) continue;
     for (const p of fx.parts) if (!p.ended && p.ends?.of === 'source' && p.ends.second !== true && (p.ends.on === 'turnStart' || p.ends.on === 'turnEnd')) endPart(s, ev, fx, p);
     if (effectsOf(s).includes(fx) && spent(fx)) endEffect(s, ev, fx, `${t.name} died`);
   }
+}
+// Anything that stops a creature acting also ends what it was concentrating on.
+export function concentrationLost(s, ev, t, why) {
+  if (!(t.dead || t.hp <= 0 || incapacitated(t))) return;
+  breakConcentration(s, ev, t.id, why);
+  if (t.dead) sourceDied(s, ev, t);
   // Rage ends on being Incapacitated; `fragile: 'unconscious'` only on being Unconscious (Persistent Rage), or down or dead.
   const ends = (fx) => fx.fragile === true || t.dead || t.hp <= 0 || has(t, fx.fragile);
   for (const fx of effectsOf(s).filter((x) => x.fragile && x.source === t.id && ends(x))) endEffect(s, ev, fx, why);

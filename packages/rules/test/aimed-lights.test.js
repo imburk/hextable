@@ -254,3 +254,50 @@ test("a caster at 0 Hit Points but not dead still has its turns: the light stays
   ok(apply(s, { type: "endTurn", actor: "bo" }, DM));
   assert.deepEqual(lightOf(s, g), [0, 10]);
 });
+
+// A caster that dies OFF its own turn: no turn end of its own is left to put the light out, so the death must (the normal boundary is not what ends it). A second party member stays alive, so the fight goes on
+// (the end of a fight clears effects too). Three ways to die: massive damage / a kill, damage to a creature already dying, a third failed Death Saving Throw.
+function offTurn() {
+  const { s, g } = aimed(true);
+  s.entities.fighter = makeEntity(derive({ name: "Fi", class: "fighter", level: 5, abilities: A, skills: ["athletics"] }).record, { id: "fighter", kind: "pc", side: "party", owner: "pat", ownerName: "Pat", pos: { q: -1, r: 0, z: 0 } });
+  s.encounter.order.push({ id: "fighter", init: 1, dex: 10 });
+  wisp(s, g);
+  assert.deepEqual(lightOf(s, g), [0, 10]);
+  ok(apply(s, { type: "endTurn", actor: "bo" }, DM));
+  assert.notEqual(current(s), "bo", "it is not the caster's turn");
+  return { s, g };
+}
+const goneOut = (s, g, r) => {
+  assert.ok(s.entities.bo.dead);
+  assert.ok(s.encounter, "the fight goes on");
+  assert.equal(s.entities[g].light, undefined, "the light is out");
+  assert.ok(r.events.some((e) => e.type === "light" && e.id === g && e.bright === 0 && e.dim === 0));
+  assert.equal(effectsOf(s, "starry-wisp").length, 0);
+  assert.ok(!s.effects.some((fx) => fx.parts.some((p) => p.modifier?.op === "deny" && !p.ended && p.target === g)), "and so is the denial of Invisible");
+};
+
+test("Starry Wisp: the caster dies off its own turn (massive damage), and the light goes out then", () => {
+  const { s, g } = offTurn();
+  goneOut(s, g, ok(apply(s, { type: "harm", actor: "bo", amount: 999 }, DM)));
+});
+
+test("Starry Wisp: a caster already dying takes damage and dies, and the light goes out then", () => {
+  const { s, g } = offTurn();
+  ok(apply(s, { type: "harm", actor: "bo", amount: s.entities.bo.hp }, DM));
+  assert.ok(!s.entities.bo.dead && s.entities.bo.death, "dying, not dead");
+  assert.deepEqual(lightOf(s, g), [0, 10], "a dying caster has its turns still");
+  s.entities.bo.death.f = 2;
+  goneOut(s, g, ok(apply(s, { type: "harm", actor: "bo", amount: 1 }, DM)));
+});
+
+test("Starry Wisp: a caster's third failed Death Saving Throw ends the light", () => {
+  const { s, g } = offTurn();
+  ok(apply(s, { type: "harm", actor: "bo", amount: s.entities.bo.hp }, DM));
+  let all = [];
+  for (let i = 0; i < 200 && !s.entities.bo.dead; i++) {
+    if (current(s) !== "bo" && s.entities.bo.death) s.entities.bo.death = { s: 0, f: 2 };      // two failures: one more kills it, and its save comes at the start of its turn
+    const r = ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); all.push(...r.events);
+  }
+  assert.ok(all.some((e) => e.type === "deathSave" && e.dead), "it died of its third failed save");
+  goneOut(s, g, { events: all });
+});

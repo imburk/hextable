@@ -9,7 +9,7 @@ import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps, whileKid } from '../effects.js';
-import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, startEffect, turnKey, useUp } from '../durations.js';
+import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, sourceDied, startEffect, turnKey, useUp } from '../durations.js';
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
@@ -281,7 +281,7 @@ export function deathSave(s, e, ev) {
   else if (d === 1) e.death.f += 2;
   else if (total >= 10) e.death.s++;
   else e.death.f++;
-  if (e.death.f >= 3) { e.dead = true; died(s, e); }
+  if (e.death.f >= 3) { e.dead = true; died(s, e); sourceDied(s, ev, e); }
   else if (e.death.s >= 3) { e.cond.stable = {}; e.death = { s: 0, f: 0 }; }   // both counts reset on becoming Stable
   ev.push({ type: 'deathSave', id: e.id, roll: d, ...(total !== d ? { total } : {}), ...(luck.length ? { luck } : {}), ...(r2 === null ? {} : { rolls: [r1, r2], mode }), ...(more.extra.length ? { extra: more.extra } : {}),
     dice: [...d20Faces(r1, r2, d), ...more.dice], bonus: m.add + all.add, s: e.death.s, f: e.death.f, dead: e.dead, stable: !!e.cond.stable, hp: e.hp });
