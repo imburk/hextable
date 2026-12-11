@@ -240,6 +240,25 @@ export default async function castaims(browser, url) {
           await closePanels(page);
         });
 
+        await run.do('#1659: a tap with an attack armed on a friend asks first; Cancel sends nothing', async () => {
+          await chip(page, 'Ria');
+          await panelTab(page, 'attacks');
+          await page.click('#ap-attacks [data-row^="atk:"]');
+          await wait(page, () => window.hextable.mode.kind === 'attack');
+          await closePanels(page);
+          const before = await state(page, (S) => S.timeline.length);
+          await page.evaluate(([id]) => window.hextable.R.onTap({ hex: window.hextable.state.entities[id].pos, id }), [mira]);
+          await wait(page, () => !document.getElementById('hint').hidden && !document.getElementById('hint-go').hidden);
+          const v = await page.evaluate(() => ({ text: document.getElementById('hint-text').textContent, go: document.getElementById('hint-go').textContent, cancel: document.getElementById('hint-cancel').hidden, h: document.getElementById('hint-go').getBoundingClientRect().height }));
+          if (!/Mira is not your enemy/.test(v.text) || v.go !== 'Attack Mira' || v.cancel || v.h < 40) throw new Error(`the confirm: ${JSON.stringify(v)}`);
+          await shot('0a-friend-confirm');
+          if ((await state(page, (S) => S.timeline.length)) !== before) throw new Error('the attack was sent before the confirm');
+          await page.click('#hint-cancel');
+          await wait(page, () => window.hextable.mode.kind === 'move');
+          await sleep(300);
+          if ((await state(page, (S) => S.timeline.length)) !== before || await page.evaluate(() => /not your enemy/.test(document.getElementById('hint-text').textContent))) throw new Error('Cancel sent something or left the question');
+        });
+
         await run.do('#1387: a friend stands in the cell nearest the camera; a tap on the foe\'s hex centre picks the foe, not the friend', async () => {
           await chip(page, 'Ria');
           await panelTab(page, 'spells');
