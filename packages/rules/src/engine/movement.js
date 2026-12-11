@@ -827,10 +827,11 @@ function moveOn(s, a, ctx, ev, own) {
         if (shellsFor(s, e).length) fail(`Antilife Shell keeps ${e.name} from passing into it.`);
         fail(`${circles[0].name} bars the way.`);
       }
-      // The smooth walls of a pit (world.js `moveOptions`): a place that only a climb out of the pit reaches is refused as that, whether the creature has no Climb Speed or no gear.
-      // The table's Climbing setting off allows no climbing at all, a Climb Speed and a Climber's Kit included (the setting is about faces too high to step up, and a pit's wall is one): the refusal says that, not the walls.
-      if (inPit(refusing, e) && refusing.settings.climbing === 'off' && moveOptions(refusing, e, { dive: true, through: true, unpitted: true }).get(tk)?.canStop) fail(`${e.name} is at the bottom of a pit, and this table does not allow climbing faces too high to step up (the Climbing setting is off), so no Climb Speed or Climber's Kit takes it up the wall. The DM moves it out (or turns the setting on).`);
-      if (inPit(refusing, e) && moveOptions(refusing, e, { dive: true, through: true, unpitted: true }).get(tk)?.canStop) fail(`${e.name} is at the bottom of a pit whose smooth walls it cannot walk up: it needs a Climb Speed, climbing gear or magic (Spider Climb, flying) to get out.`);
+      // The smooth walls of a pit (world.js `moveOptions`): a place that only a climb out of the pit reaches is refused as that, whether the creature has no Climb Speed or no gear. The Climbing setting does not change it:
+      // off, a Climber's Kit still climbs out of a pit (DEBT T315, docs/specs/maps-and-objects.md, "Build notes: a pit is a place").
+      if (inPit(refusing, e) && moveOptions(refusing, e, { dive: true, through: true, unpitted: true, unbarred: true }).get(tk)?.canStop) fail(`${e.name} is at the bottom of a pit whose smooth walls it cannot walk up: it needs a Climb Speed, climbing gear or magic (Spider Climb, flying) to get out.`);
+      // The table's Climbing setting off: no climbing with no means of one's own. A place only a climbed face reaches is refused as that, for a creature with no Climb Speed (a Climber's Kit climbs out of a pit and no other face).
+      if (refusing.settings.climbing === 'off' && moveOptions(refusing, e, { dive: true, through: true, unbarred: true }).get(tk)?.canStop) fail(`${e.name} has no Climb Speed, and this table does not allow climbing faces too high to step up without one (the Climbing setting is off): only a Climber's Kit takes a creature out of a pit. The DM moves it (or turns the setting on).`);
       fail(fighting ? `Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.` : "Can't get there.");
     }
     // Water Walk: each step between the surface of the water and the liquid takes a Bonus Action (docs/specs/fly-swim-control.md, "Build notes (Water Walk)"); refused before anything moves. Outside a fight none is counted.

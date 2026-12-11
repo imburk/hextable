@@ -30,7 +30,7 @@ export function rulesLines(settings = {}) {
     `Distance when one creature is higher than another: ${VERTICAL[settings.vertical ?? 'max'] ?? settings.vertical}.`,
     `Cover from walls and objects: ${on(settings.cover ?? 'on') ? 'on' : 'off'}. Creatures give cover: ${on(settings.creatureCover ?? 'on') ? 'yes' : 'no'}.`,
     `Rewards after a won fight: ${REWARDS[settings.conclusion ?? 'dm'] ?? settings.conclusion}. XP: ${SHARE[settings.xpShare ?? 'split'] ?? settings.xpShare}.`,
-    `Climbing faces too high to step up: ${on(settings.climbing ?? 'on') ? 'allowed' : 'not allowed'}.`,
+    `Climbing faces too high to step up: ${on(settings.climbing ?? 'on') ? 'allowed' : "only with a Climb Speed of one's own (a Climber's Kit still climbs out of a pit)"}.`,
   ];
 }
 

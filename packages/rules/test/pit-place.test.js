@@ -270,7 +270,7 @@ test("a Spiked Pit's spikes are at the bottom: a flyer over the lid, a pit that 
   assert.deepEqual(dmg(ok(walk(c, 1, 0))), ["bludgeoning", "piercing"]);
 });
 
-test("the Climbing setting off allows no climbing: a creature with a Climb Speed or a Climber's Kit is refused out of the pit, and the refusal says why; with it on again they climb out", () => {
+test("the Climbing setting off is no climbing with no means of one's own (T315): a Climb Speed and a Climber's Kit climb out of the pit, a creature with neither is refused for the pit's walls; with it on again the same", () => {
   const s = world();
   ok(walk(s, 1, 0));
   ok(apply(s, { type: "setting", key: "climbing", value: "off" }, DM));
@@ -279,21 +279,29 @@ test("the Climbing setting off allows no climbing: a creature with a Climb Speed
     const f = s.entities.fighter;
     f.gear = how === "kit" ? kit : [];
     ok(apply(s, { type: "setSpeed", actor: "fighter", mode: "climb", feet: how === "speed" ? 30 : 0 }, DM));
-    const r = walk(s, 0, 0);
-    assert.ok(!r.ok, how);
-    assert.match(r.error, /does not allow climbing faces too high to step up \(the Climbing setting is off\)[^]*no Climb Speed or Climber's Kit/, how);
-    assert.deepEqual(f.pos, BOTTOM);
+    if (how === "none") {
+      const r = walk(s, 0, 0);
+      assert.ok(!r.ok, how);
+      assert.match(r.error, /smooth walls it cannot walk up/, how);
+      assert.deepEqual(f.pos, BOTTOM);
+    } else {
+      ok(walk(s, 0, 0));
+      assert.equal(f.pos.z, 0, how);
+      ok(apply(s, { type: "place", actor: "fighter", to: { q: 1, r: 0, z: -10 } }, DM));    // back to the bottom
+      assert.deepEqual(f.pos, BOTTOM);
+    }
   }
+  // The same creature with the setting on again.
   s.entities.fighter.gear = kit;
   ok(apply(s, { type: "setting", key: "climbing", value: "on" }, DM));
   ok(walk(s, 0, 0));
   assert.equal(s.entities.fighter.pos.z, 0);
-  // A place no climb reaches is refused as it was, not as the setting's.
+  // A place no climb reaches is refused as it was, not as the setting's. (climb-setting.test.js plays the setting against a wall.)
   const t = world();
   ok(walk(t, 1, 0));
   ok(apply(t, { type: "setting", key: "climbing", value: "off" }, DM));
   const far = walk(t, 5, 5);
-  assert.ok(!far.ok && !/does not allow climbing/.test(far.error), far.error);
+  assert.ok(!far.ok && !/Climbing setting/.test(far.error), far.error);
 });
 
 
