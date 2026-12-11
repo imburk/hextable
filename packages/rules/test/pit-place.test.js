@@ -377,3 +377,39 @@ test("T314 (b): where the creature is decides: a fall to the neighbouring hole's
   assert.deepEqual(ev.filter((e) => e.type === "damage").map((e) => e.dtype), ["bludgeoning"], "the fall's damage only");
   assert.match(ev.filter((e) => e.type === "manual").map((e) => e.text).join(" | "), /is not at the bottom of Hook Pit/);
 });
+
+// ---------- the DM's note for a creature too big for a pit, in a step (#1641, DEBT T364 (3)) ----------
+const stranded = (r) => of(r, "manual").filter((e) => e.name === "Falling" && /one hex wide/.test(e.text));
+const big = (s, to) => { const f = s.entities.fighter; f.size = "large"; ok(apply(s, { type: "place", actor: "cleric", to: { q: 4, r: -4 } }, DM)); ok(apply(s, { type: "place", actor: "fighter", to }, DM)); return f; };
+
+test("T364 (3): two one-hex pits sprung in one step that both left the creature on the rim give a note each, each naming its own pit; every lid has its `triggered` event", () => {
+  const s = world([pit({ id: "a", at: { q: -1, r: 0 } }), pit({ id: "b", at: { q: -2, r: 1 } })]);
+  const f = big(s, { q: -3, r: 0 });
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: -2, r: 0 } }, PAT));         // one step: its space now covers both pits and the rim hex between
+  assert.deepEqual(s.map.objects.map((o) => o.sunk), [10, 10]);
+  assert.equal(f.pos.z, 0);
+  assert.equal(of(r, "triggered").length, 2);
+  const notes = stranded(r);
+  assert.equal(notes.length, 2, "one for each pit");
+  assert.match(notes[0].text, /Hidden Pit at -1,0 is sprung/);
+  assert.match(notes[1].text, /Hidden Pit at -2,1 is sprung/);
+});
+
+test("T364 (3): a note a pit made earlier in the step is dropped when a later hex of the same step drops the creature in; the creature is told nothing of being too big", () => {
+  // Its space at anchor 1,0 is 1,0, 2,0 and 1,1. 1,1 is a step down already (so the space is a place it may stand), 2,0 is sprung first (1,0 is still the rim, so it stays and is noted), then 1,0: the whole space has a floor within a step of the bottom and it falls.
+  const s = world([pit({ id: "a", at: { q: 2, r: 0 } }), pit({ id: "b", at: { q: 1, r: 0 } })], [{ id: "ground", name: "Ground", z: 0, tiles: { ...tiles(), "1,1": { t: "stone", h: -5 } } }]);
+  const f = big(s, { q: 0, r: 1 });                                                            // its space there is 0,1, 1,1 and 0,2: the step to 1,0 springs both pits
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 1, r: 0 } }, PAT));
+  assert.deepEqual(s.map.objects.map((o) => o.sunk), [10, 10]);
+  assert.deepEqual(f.pos, { q: 1, r: 0, z: -10 }, "both hexes are dug under its space, so it fell");
+  assert.equal(of(r, "fell").length, 1);
+  assert.equal(stranded(r).length, 0, "the note the first pit made is gone");
+  assert.equal(of(r, "triggered").length, 2);
+});
+
+test("T364 (3): with no fall in the step the notes stay: a creature left on the rim by a pit and a later hex that leaves it there is told for each", () => {
+  const s = world([pit({ id: "a", at: { q: 2, r: 0 } }), pit({ id: "b", at: { q: 1, r: 0 } })]);
+  big(s, { q: 0, r: 1 });
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 1, r: 0 } }, PAT));
+  assert.equal(stranded(r).length, 2);
+});

@@ -38,13 +38,17 @@ function threatsAt(s, e, pos, sense = false) {
     !!opportunityAttack(o, s) && apartAt(s, o, o.pos, e, pos) <= 1 && clear(s, o.pos, pos) && (sense ? sensesFor : seesFor)(s, o, e)      // SRD: a creature it can see (and its side knows of)
     && !modifiers(s, o, 'opportunity').autoFail);                                                                       // Staggering Blow: it can't make them now
 }
-// A wide pit laid as several hexes goes off a hex at a time as `trip` reads the map's objects, and each hex that left a creature too big for it on the rim told the DM so (resolve.js `intoPit`). A walk's step gives one note
-// for the creature: the last (docs/specs/maps-and-objects.md, "Build notes: a Large creature at the edge of any hole"; DEBT T364 (3)). Which hexes go off in this step is `trip`'s own reading of each object, so a hex that
-// does not (one already under the creature's space, a lid in a state its trigger does not read) is never counted. Only the notes this step added (`from` on) are looked at.
-function oneNote(ev, from, e) {
-  const notes = [];
-  for (let i = from; i < ev.length; i++) if (STRANDED.get(ev[i]) === e.id) notes.push(ev[i]);
-  for (const n of notes.slice(0, -1)) ev.splice(ev.indexOf(n), 1);
+// A pit that left a creature too big for it on the rim told the DM so (resolve.js `intoPit`, which marks the note in `STRANDED` with the creature and the pit). What `trip` gives the DM for a step (docs/specs/maps-and-objects.md,
+// "Build notes: pit leftovers"; DEBT T364 (3)): one note for each pit sprung that held the creature (the last, if a pit was sprung twice), and none if the creature fell in during the step (a wide pit laid as several hexes drops
+// it when the last of them is dug; an earlier hex's "it stays where it is" would then be false). Which pits go off in this step is `trip`'s own reading of each object, so a pit that does not (one already under the creature's
+// space, a lid in a state its trigger does not read) is never counted. Only the notes this step added (`from` on) are looked at. `z` is the height the creature began the step at.
+function oneNote(ev, from, e, z) {
+  const fell = (e.pos?.z ?? 0) < z || ev.slice(from).some((x) => x.type === 'fell' && x.id === e.id), seen = new Set();
+  for (let i = ev.length - 1; i >= from; i--) {
+    const m = STRANDED.get(ev[i]);
+    if (m?.who !== e.id) continue;
+    if (fell || seen.has(m.pit)) ev.splice(i, 1); else seen.add(m.pit);
+  }
 }
 // A creature has just stepped from `prev` to where it stands now: whatever that sets off, goes
 // off. Returns true if something did, which ends the creature's movement there.
@@ -52,7 +56,7 @@ function trip(s, e, prev, ev, before) {
   let fired = false;
   const G = gridOf(s.map), far = measure(s, G);                       // how far a trigger reaches: as range is measured
   if (!standing(s, e) || e.bond?.thing) return false;            // nothing on the floor notices what is not on it, nor a thing that is no creature (the Mage Hand: C10)
-  const from = ev.length;
+  const from = ev.length, z0 = e.pos.z ?? 0;
   for (const o of [...s.map.objects]) {
     if (!s.map.objects.includes(o)) continue;                      // a glyph that went off took its other cells off the map
     const def = objectDef(o);
@@ -80,7 +84,7 @@ function trip(s, e, prev, ev, before) {
     if (o.sunk && t.effects && (prev.z ?? 0) - (e.pos.z ?? 0) > STEP_MAX) e.pos = { q: e.pos.q, r: e.pos.r, z: prev.z };
     if (goOff(s, o, t, e, ev, before)) fired = true;
   }
-  oneNote(ev, from, e);
+  oneNote(ev, from, e, z0);
   return fired;
 }
 // A trigger of a trap goes off for `e` (#1523): the table is told, the object goes to the state the trigger names, and its steps run from the object on the creature, on everyone within its `area`, or on the creature and

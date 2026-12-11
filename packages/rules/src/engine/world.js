@@ -998,7 +998,7 @@ export function holdFloor(s, t) {
   return null;
 }
 export const straddles = (s, t) => !!holdFloor(s, t);
-// The notes a pit gives the DM that a creature is too big for it (resolve.js `intoPit`), each to the creature's id: a walk that springs several hexes of a wide pit one after the other (`trip`) keeps only the last.
+// The notes a pit gives the DM that a creature is too big for it (resolve.js `intoPit`), each to `{ who, pit }` (the creature's id and the pit object's): `trip` keeps one for each pit sprung in a step, and none for a creature that fell in during it.
 export const STRANDED = new WeakMap();
 // The floor a creature stands on: the one under its anchor, or, for a creature that straddles a hole, the one under its other hexes (`holdFloor`). Leaping, what a step sets off and the way it walks from read this and not
 // `ground(map, pos)` alone. A creature of one hex has no other floor, so for it this is `ground`.
