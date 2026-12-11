@@ -861,10 +861,11 @@
     ],
     "tests": [
       "packages/rules/test/held-feature.test.js",
-      "packages/rules/test/chuul-target.test.js"
+      "packages/rules/test/chuul-target.test.js",
+      "packages/rules/test/feature-targets.test.js"
     ],
     "smoke": [],
-    "why": "#1628: `target.creature.held` (heldRefusal, aimAction) for a creature's action and a feature's; the words of the refusal for a Grappled condition with no holds listed"
+    "why": "#1628: `target.creature.held` (heldRefusal, aimAction) for a creature's action and a feature's; the words of the refusal for a Grappled condition with no holds listed. #1658: `targetsFor` for a feature shares the handler's checks (aimFeature, poolAim)"
   },
   {
     "when": [

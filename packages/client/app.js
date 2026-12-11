@@ -1976,7 +1976,7 @@ function stoneTap(e, sp, hex) {
 // only where the ray meets no foe. #1599: a spell that helps, aimed at one creature, is the mirror: the first friend (not hostile to the caster) along the ray, else the creature met first.
 // T339: so is a class feature aimed at one creature, by what its steps do (rules `featureProfile`, of the mode chosen where it has modes): a feature that harms takes the first foe, one that helps
 // the first friend, and one with no side (no steps, a choice not yet made) keeps the creature met first.
-// `ids` are the creatures the pending action may target; for a feature, the living ones within its reach or range.
+// `ids` are the creatures the pending action may target (`targetsFor`, for a feature too: T352).
 function featureReading(e) {
   const a = (e.feats ?? []).find((x) => x.id === mode.id)?.action;
   return a ? featureProfile(a, mode.extra?.mode) : null;
@@ -1985,9 +1985,8 @@ function foeUnderTap(e, hit) {
   const feature = mode.kind === 'feature' && !mode.area && e ? featureReading(e) : null;
   const side = tapSide({ kind: mode.kind, spell: mode.kind === 'spell' ? SPELLS[mode.id] : null, feature });
   if (!side || !e || !hit.id || (hit.along?.length ?? 0) < 2) return hit.id;
-  let ids; try { ids = mode.kind === 'spell' ? spellTargets(e, aimOf()) : mode.kind === 'feature' ? null : targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : { action: mode.id }); } catch { return hit.id; }
-  const valid = feature ? (x) => { const t = S.entities[x]; return !!t && !t.dead && !t.melded && (!(feature.far > 0) || inReach(S, e, t.pos, feature.far)); }
-    : (x) => ids.includes(x) && !!S.entities[x] && !S.entities[x].melded;
+  let ids; try { ids = mode.kind === 'spell' ? spellTargets(e, aimOf()) : targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : mode.kind === 'feature' ? { feature: mode.id, mode: mode.extra?.mode } : { action: mode.id }); } catch { return hit.id; }      // a feature's too (T352): who the engine's `feature` action would not refuse (reach or range, cover, a shell, the dead)
+  const valid = (x) => ids.includes(x) && !!S.entities[x] && !S.entities[x].melded;
   return sideFirst(hit.along, hit.id, { valid, want: (x) => hostile(S.entities[x], e) === (side === 'foe') });
 }
 R.onTap = (hit) => {

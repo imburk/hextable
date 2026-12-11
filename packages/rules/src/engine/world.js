@@ -2513,8 +2513,10 @@ export function bodyFor(s, t, name) {
   !over || fail(`${over.name} stands where ${t.name}'s body lies: move one of them first.`);
 }
 
-// Creature ids a given attack or spell could legally target right now (range only).
-export function targetsFor(s, e, { attack, spell, action }) {
+// Creature ids a given attack, action, spell or class feature could legally target right now (range, cover, and for a feature all that its action judges).
+// `feature` (with `mode`, the mode id of a feature that has modes): the ids the `feature` action (engine/features.js) would not refuse as a target, from the same checks (`aimFeature`, `poolAim`).
+export function targetsFor(s, e, { attack, spell, action, feature, mode }) {
+  if (feature !== undefined) return featureTargets(s, e, feature, mode);
   const out = [];
   const def = action ?? (attack && e.actions?.find((x) => x.id === attack && !x.multiattack)?.id);
   let far = null;
@@ -2533,6 +2535,37 @@ export function targetsFor(s, e, { attack, spell, action }) {
       const reach = rangeAt(sp.def, e.level);       // grown by character level, where the spell says so (Spare the Dying)
       if (sp.harmful ? t.id !== e.id && d <= reach : d <= reach) out.push(t.id);
     }
+  }
+  return out;
+}
+
+// What aims a class feature's action: the mode's own target where it has one (a Breath Weapon's Cone or Line; `{ near }` alone is not one), else the action's (engine/features.js, and `featureTargets` below).
+export const featureAimAt = (act, mode) => mode?.target && typeof mode.target === 'object' && !('near' in mode.target) ? mode.target : act.target;
+// A feature aimed at one or more creatures: `aimAction` (reach or range, a wall, an Antilife Shell, a creature that is dead or merged with stone, one the actor must hold), and in a fight only a creature
+// in it. `fighting` is whether the actor is in the fight. Refuses with a sentence; the `feature` handler and `featureTargets` both ask it.
+export function aimFeature(s, e, name, target, effects, a, fighting) {
+  const aimed = aimAction(s, e, { name, target, effects }, a);
+  if (aimed.targets && fighting) for (const t of aimed.targets) inFight(s, t.id) || fail(`${t.name} is outside the battle.`);
+  return aimed;
+}
+// A pool of healing (Lay On Hands) used on `t`: not dead, and in reach (5 ft unless the action says) with no wall between, unless it is the user. Returns `t`.
+export function poolAim(s, e, act, t) {
+  !t.dead || fail(`${t.name} is dead.`);
+  if (t.id !== e.id) { apart(s, e, t) * FT <= (act.target.creature.reach ?? 5) || fail(`${t.name} is out of reach.`); walled(s, e, t); }
+  return t;
+}
+// The creatures a class feature (`e.feats` entry `feature`) may be aimed at now, by what the `feature` action judges of its target: nothing is spent, changed or told. A feature with no creature to aim at
+// (a form, an extra action, a self or area one) lists none, and so does a mode that is not the feature's. A refusal is a RuleError, which here only leaves the creature out.
+function featureTargets(s, e, id, modeId) {
+  const act = (e.feats ?? []).find((x) => x.id === id)?.action;
+  if (!act || act.gain || act.form) return [];
+  const mode = act.modes && modeId !== undefined ? act.modes.find((m) => m.id === modeId) : null;
+  if (act.modes && modeId !== undefined && !mode) return [];
+  const aimAt = featureAimAt(act, mode), fighting = !!s.encounter && inFight(s, e.id), out = [];
+  if (!act.pool && !aimAt?.creature) return [];
+  for (const t of living(s)) {
+    try { if (act.pool) poolAim(s, e, act, t); else aimFeature(s, e, id, aimAt, mode ? mode.effects : act.effects, { target: t.id }, fighting); out.push(t.id); }
+    catch (err) { if (!(err instanceof RuleError) || err instanceof DiceError) throw err; }
   }
   return out;
 }
