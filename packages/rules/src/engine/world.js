@@ -716,8 +716,8 @@ export function moveOptions(s, e, opts = {}) {
   }
   // The cheapest way found to each place, and the game as it would stand there (the approximation above).
   const dist = new Map([[key(e.pos), 0]]), layout = new Map([[key(e.pos), s]]);
-  // A big creature over the edge of a dug pit (`straddles`) stands on the floor under its other hexes: the level it walks from.
-  const stoodAt = straddles(s, e) ? footprint(e, e.pos, G).map((f) => ground(map, f)).find(Boolean)?.level : undefined;
+  // A big creature over the edge of a hole (`straddles`) stands on the floor under its other hexes: the level it walks from.
+  const stoodAt = holdFloor(s, e)?.level;
   const steps = (from) => {
     const out = [], here = ground(map, from)?.level ?? (from === e.pos ? stoodAt : undefined);
     const fromKey = key(from), there = checked ? layout.get(fromKey) : null;
@@ -974,16 +974,25 @@ export function bottomHolds(s, t, bottom) {
   const column = surfaces(s.map, bottom);
   return column.some((sf) => Math.abs(sf.z - bottom.z) <= STEP_MAX && TILES[sf.tile.t].cost < Infinity) && fitsOn(s.map, t, bottom, barriers(s.map));
 }
-// A creature of several hexes whose anchor is over a pit's hole but whose other hexes stand on a floor at its height: it is held up there (the gravity pass reads the floor under the anchor alone, and would drop it down
-// a hole it only straddles). Only for a dug pit's hex: any other hole is as it was (DEBT T364).
-export function straddles(s, t) {
-  if (!t.pos || ground(s.map, t.pos)) return false;
+// A creature of several hexes whose anchor is over a hole (a dug pit, an Earthquake trench, a lowered tile, a gap in an upper level) but whose other hexes stand on a floor at its height: it is held up there (the
+// gravity pass reads the floor under the anchor alone, and would drop it down a hole it only straddles). A creature's space is "the area that it effectively controls" (SRD, Creature Size and Space), so a floor under
+// any of it holds it. `holdFloor` is that floor: the surface under the nearest of the other hexes of its footprint within a step (`STEP_MAX`) of the creature's height, one level with it if there is one; null for a
+// creature of one hex (a Medium one over the hole falls), one whose anchor has a floor of its own or has no hole under it, and one with nothing under its other hexes (DEBT T364 (1)).
+export function holdFloor(s, t) {
+  if (!t.pos || ground(s.map, t.pos)) return null;
   const G = gridOf(s.map), z = t.pos.z ?? 0;
-  if (shapeOf(t, G).length < 2) return false;
-  const pits = pitFloors(s);
-  if (!pits || !s.map.levels.some((l) => pits.has(`${l.id}|${col(t.pos)}`) && (pits.get(`${l.id}|${col(t.pos)}`) < z))) return false;
-  return footprint(t, t.pos, G).slice(1).some((f) => !!ground(s.map, f));
+  if (shapeOf(t, G).length < 2 || !surfaces(s.map, t.pos).some((sf) => sf.z < z)) return null;       // no hole under the anchor
+  let best = null;
+  for (const f of footprint(t, t.pos, G).slice(1)) for (const sf of surfaces(s.map, f)) {
+    const off = Math.abs(sf.z - z);
+    if (off <= STEP_MAX && TILES[sf.tile.t].cost < Infinity && (!best || off < best.off)) best = { sf, off };
+  }
+  return best?.sf ?? null;
 }
+export const straddles = (s, t) => !!holdFloor(s, t);
+// The floor a creature stands on: the one under its anchor, or, for a creature that straddles a hole, the one under its other hexes (`holdFloor`). Leaping, what a step sets off and the way it walks from read this and not
+// `ground(map, pos)` alone. A creature of one hex has no other floor, so for it this is `ground`.
+export const standing = (s, e) => (e?.pos ? ground(s.map, e.pos) ?? holdFloor(s, e) : null);
 export const climbingGear = (e) => (Array.isArray(e?.gear) ? e.gear : []).some((n) => /^(\d+\s*(x\s*)?)?climber[\u2019']?s kits?\b/i.test(String(n).trim()));
 // Is this creature at the bottom of a pit, where the walls are smooth?
 export const inPit = (s, e) => { const f = e?.pos ? pitFloors(s) : null; return !!f && f.get(`${ground(s.map, e.pos)?.level.id}|${col(e.pos)}`) === (e.pos.z ?? 0); };
