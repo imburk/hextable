@@ -15,7 +15,10 @@ import { srcOf } from './homebrew.js';
 // A save names the creature whose DC it is (`by`), so that `view-events.js` can leave a creature the party does not know of out of what a player is sent (DEBT T332, T333).
 // Not where a thing on the map sets it off (`src.object`: a glyph's rune or its Sphere): that DC is the glyph's, as it is for a creature of any kind that stepped on it, and `view-events.js` keeps it.
 // What a `save` event of a step says of whose DC it is: the creature that acted (`f.actor`), unless a map object set the step off (`f.src.object`: a glyph, a trap), whose DC is its own and names no creature (DEBT T333, T335).
-export const byOf = (f) => (typeof f.actor === 'string' && f.src?.object === undefined ? { by: f.actor } : {});
+// A zone whose caster is gone from the game (zones.js `fire`) has no actor, but its saves keep naming its source (`src.goneBy`, an id nothing has): a DC that is that creature's own number is withheld from players as a hidden
+// creature's is, and only a DC fixed in the spell's data (`dcBy: null`, below) is sent (#1642, the ruling of #1631).
+const whoOf = (f) => (typeof f.actor === 'string' ? f.actor : typeof f.src?.goneBy === 'string' ? f.src.goneBy : null);
+export const byOf = (f) => (whoOf(f) !== null && f.src?.object === undefined ? { by: whoOf(f) } : {});
 // A save step whose DC its spell's own data fixes (`dc` on the step: Contact Other Plane's 15; DEBT T366 (3)) is no creature's number: its `save` event keeps `by` (who made the creature save) and is marked `dcBy: null`, as
 // engine/rolls.js `ending` marks such a part (T344 (1)), so that `view-events.js` sends its DC to a party creature whoever the caster is, and drops `by` alone for one the party does not know of. The frame is a spell's:
 // `src.spell`, or the lasting effect it runs for (a zone's frame, zones.js `fire`, carries only `fx`); not a creature's action (`src.action`: its `dc` is its block's) nor a feature's (a class's `dc` is baked into
@@ -35,7 +38,7 @@ export const stepKind = (step) => STEPS.find((k) => k in step);
 // ---------- a zone whose caster is gone from the game (DEBT T368; docs/specs/rules-expansion.md, "Build notes: a zone whose caster is gone") ----------
 // A lasting zone that is not Concentration outlives its caster's leaving where the caster is somewhere else (a place parked, the caster in another place of the world): its steps run with the numbers the zone kept
 // (`zone.src`: the DC, an attack bonus) and no creature to act (`f.actor` null, `f.src.gone` the zone's origin), as a glyph's do with no creature to act (`objectActor`). The stand-in has no side, no senses and no features.
-const goneActor = (f) => ({ id: null, object: true, name: f.src.name, side: 'object', pos: { q: f.src.gone.q, r: f.src.gone.r, z: f.src.gone.z ?? 0 }, hp: 1, maxHp: 1, dead: false,
+const goneActor = (f, t) => ({ id: null, object: true, name: f.src.name, side: 'object', pos: Number.isFinite(f.src.gone?.q) && Number.isFinite(f.src.gone?.r) ? { q: f.src.gone.q, r: f.src.gone.r, z: f.src.gone.z ?? 0 } : { q: t?.pos?.q ?? 0, r: t?.pos?.r ?? 0, z: t?.pos?.z ?? 0 }, hp: 1, maxHp: 1, dead: false,
   cond: {}, features: {}, attacks: [], gear: [], abil: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, prof: 0, resist: [], vuln: [], immune: [] });
 // A tag judged from the target alone: a step with any other tag asks something of the caster (its side, its sight, who it holds, how far it is), which nothing kept answers.
 const OF_TARGET = /^target\.(notFiend|largeOrLarger|fiendOrUndead|unconscious|hpAtMost:\d+|hpAbove:\d+)$/;
@@ -811,7 +814,7 @@ function exec(s, ev, kit, f, step, at) {
     return handOver(step.manual);
   }
   // The source is a creature, or a thing on the map (a trap), for which the engine lends a stand-in.
-  const e = f.actor === null ? (f.src.gone !== undefined ? goneActor(f) : kit.objectActor(s, f.src.object)) : s.entities[f.actor];
+  const e = f.actor === null ? (f.src.gone !== undefined ? goneActor(f, t) : kit.objectActor(s, f.src.object)) : s.entities[f.actor];
   if (!e || (f.target !== null && !t)) return;
   if (t?.melded?.gone === true) return;   // sent home for good this action (`banish` with `forever`, #1119): no later step works on a creature that has left the game
   if (f.unrevived) return;            // a revive that did not bring the creature back: the steps after it (a cure, a penalty) have nothing to work on (rolls.js `revive`)
@@ -859,12 +862,12 @@ function exec(s, ev, kit, f, step, at) {
     // Careful Spell: a creature its caster protects succeeds, and takes nothing where it would take half.
     // `sure`: creatures that succeed on this effect's saves without rolling (Contact Patron: its caster).
     if (f.src.sure?.includes(t.id)) {
-      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, sure: true, ...saveBy(s, f, step), ...srcOf(s, f.actor, f.src?.fx) });
+      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, sure: true, ...saveBy(s, f, step), ...srcOf(s, whoOf(f), f.src?.fx) });
       keepSaved(s, f, t);
       return step.half ? branch('onFail', { half: true }) : branch('onSuccess', { half: false });
     }
     if (f.src.careful?.includes(t.id)) {
-      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, careful: true, ...saveBy(s, f, step), ...srcOf(s, f.actor, f.src?.fx) });
+      ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, careful: true, ...saveBy(s, f, step), ...srcOf(s, whoOf(f), f.src?.fx) });
       keepSaved(s, f, t);
       return step.half ? undefined : branch('onSuccess', { half: false });
     }
@@ -888,7 +891,7 @@ function exec(s, ev, kit, f, step, at) {
     }
     if (byType) {
       const success = byType === 'succeed';
-      const saved = { type: 'save', id: t.id, abil: step.save, dc, roll: 0, total: success ? dc : 0, success, auto: kit.creatureType(t), ...saveBy(s, f, step), ...srcOf(s, f.actor, f.src?.fx) };
+      const saved = { type: 'save', id: t.id, abil: step.save, dc, roll: 0, total: success ? dc : 0, success, auto: kit.creatureType(t), ...saveBy(s, f, step), ...srcOf(s, whoOf(f), f.src?.fx) };
       ev.push(saved);
       if (!success) kit.resistFailure?.(s, t, saved, { onFail: step.onFail, half: !!step.half }, ev, saved);
       if (saved.success) keepSaved(s, f, t);
@@ -899,13 +902,13 @@ function exec(s, ev, kit, f, step, at) {
     // a creature's own action or a feature does not say, so it stays unknown and the DM is told (rolls.js `savingThrow`).
     const magical = f.src.magic ?? (f.src.spell || (f.src.fx && effectsOf(s).find((x) => x.id === f.src.fx)?.spell) ? true : f.src.object !== undefined ? false : undefined);
     let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical, e, step.sleep ?? null);      // cover is judged from where the effect starts; `e` made it (for a point: rolls.js `knownCover`)
-    let saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, ...saveBy(s, f, step), ...srcOf(s, f.actor, f.src?.fx) };
+    let saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, ...saveBy(s, f, step), ...srcOf(s, whoOf(f), f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);                                            // a single-use modifier the save took ends now, after it
     // A failed save against Charmed or Frightened may be rolled again (Countercharm).
     if (!sv.success && kit.rerollSave) {
       const again = kit.rerollSave(s, t, step.save, dc, step.onFail, f.src.origin ?? e, ev, magical, e);
-      if (again) { const { used: u2, ...sv2 } = again; sv = sv2; saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, reroll: true, ...saveBy(s, f, step), ...srcOf(s, f.actor, f.src?.fx) }; ev.push(saved); useUp(s, ev, u2 ?? []); }
+      if (again) { const { used: u2, ...sv2 } = again; sv = sv2; saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, reroll: true, ...saveBy(s, f, step), ...srcOf(s, whoOf(f), f.src?.fx) }; ev.push(saved); useUp(s, ev, u2 ?? []); }
     }
     // Legendary Resistance (engine/rolls.js): the last word on the save, after every reroll; a resisted one goes on as a success.
     kit.resistFailure?.(s, t, sv, { onFail: step.onFail, half: !!step.half }, ev, saved);

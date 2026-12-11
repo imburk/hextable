@@ -560,7 +560,7 @@ function fire(s, ev, kit, fx, t, why, light = null) {
   const from = ev.length;
   // A caster gone from the game (`goneCaster`): the zone's steps run with the numbers it kept and no creature to act; what needs the caster is taken out and told to the DM, once for this go (DEBT T368).
   const gone = !Object.hasOwn(s.entities, fx.source) ? withoutCaster(structuredClone(fx.zone.steps)) : null;
-  begin(s, { steps: gone ? gone.steps : structuredClone(fx.zone.steps), actor: gone ? null : fx.source, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}), ...(gone ? { gone: { ...fx.zone.origin } } : {}) } });
+  begin(s, { steps: gone ? gone.steps : structuredClone(fx.zone.steps), actor: gone ? null : fx.source, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}), ...(gone ? { gone: { ...fx.zone.origin }, goneBy: fx.source } : {}) } });
   run(s, ev, kit);
   if (gone?.left.length) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: its caster is gone from the game, so the engine did not do ${gone.left.join('; ')} to ${t.name}. The rest ran with the numbers the zone kept (its save DC and what its steps say). The DM applies what was left out if it should be.` });
   // A zone with a `budget` (Guardian of Faith) is used up by the damage its steps deal: what its source dealt to this creature now is added, and at the budget the effect ends.

@@ -116,7 +116,9 @@ test("a zone whose caster is not in the game goes off at the DC it kept, with no
   const sv = saves(r, "wis");
   assert.equal(sv.length, 1, JSON.stringify(r.events.map((e) => e.type)));
   assert.equal(sv[0].dc, kept);
-  assert.ok(!("by" in sv[0]), "no creature made it");
+  assert.equal(sv[0].by, "wizard", "the save still names whose DC it is: a creature gone, whose own number a player is not sent");
+  const sent = viewEvents(r.events, s, PAT).find((e) => e.type === "save" && e.id === "fighter");
+  assert.ok(sent && !("dc" in sent) && !("by" in sent), JSON.stringify(sent));
   assert.ok(r.events.some((e) => e.type === "damage" && e.target === "fighter"), "the damage was done");
   assert.ok(s.entities.fighter.cond.restrained, "and the condition laid");
   assert.deepEqual(manuals(r), [], "nothing was left out, so nothing is told");
