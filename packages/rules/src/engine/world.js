@@ -1986,7 +1986,8 @@ function magicNear(s, e, within) {
   // or one it knows of: `unknown` in vision.js); the light is the party's (`lightSources` with `party`: a hidden foe's torch lights nothing). Line of sight, the caster's senses and
   // conditions are read as they are. The DM's caster sees by the whole state.
   const look = party ? { ...s, effects: (s.effects ?? []).map((fx) => (fx.terrain && !(Object.hasOwn(s.entities, fx.source) && !unknown(s, s.entities[fx.source])) ? (({ terrain, ...rest }) => rest)(fx) : fx)) } : s;
-  const lit = party ? lightSources(look, { party: true }) : undefined;
+  // A creature's own light (a torch) counts only where the party knows of the creature: `party` leaves out only one the DM hid, not one hiding, unrevealed, out of sight or merged with stone.
+  const lit = party ? lightSources(look, { party: true }).filter((src) => !(typeof src.id === 'string' && Object.hasOwn(s.entities, src.id) && unknown(s, s.entities[src.id]))) : undefined;
   const sees = (target) => canSee(look, e, target, lit ? { sources: lit } : undefined) !== 'no';
   const out = [];
   // One thing's magic, split for a party caster into what the party may know of and what it may not (the DM's alone, never seen); for the DM's caster, one entry.

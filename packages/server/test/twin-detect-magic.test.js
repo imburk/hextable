@@ -232,3 +232,15 @@ test("detect magic: a known foe's Web partly in a region not revealed: how far i
   assert.match(told(hidden, "dm"), /not of [^"]*the area of Web, conjuration, which the party does not know of/);
   for (const world of [plain, hidden]) assert.match(told(world, "Pat"), /finds no magic it can tell you of/);
 });
+
+test("detect magic: a torch a hiding creature carries, on dark ground beside a known magic pile, changes no aura the caster's player is told", () => {
+  const darkGround = (w) => { w.must({ type: "mapEdit", ops: [{ op: "level", level: { id: level(w), light: "dark" } }] }); };
+  const script = SCRIPTOF({ bruteRing: false, stash: true });
+  const setup = script.setup;
+  script.setup = (w) => { darkGround(w); setup(w); };
+  const torch = (w) => { const g = byName(w, "Ghost"); Object.assign(g, { hidden: false, hiding: true, pos: { q: 3, r: -1, z: 0 }, light: { bright: 20, dim: 20 } }); };
+  const dim = (w) => { const g = byName(w, "Ghost"); Object.assign(g, { hidden: false, hiding: true, pos: { q: 3, r: -1, z: 0 } }); };
+  const { plain, hidden } = twin(script, { hide: torch, plain: dim });
+  assert.equal(byName(hidden.w, "Ghost").light?.bright, 20, "the hidden case happened: the hiding Ghost carries a torch");
+  for (const world of [plain, hidden]) assert.ok(!/faint aura around: Items on the ground/.test(told(world, "Pat")), "the pile in the dark is no aura the caster sees, torch or not");
+});
