@@ -1318,7 +1318,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
 // What failing a save changes for a creature, judged without touching the state: true (it matters), false (it changes nothing) or null (the engine cannot read it).
 // `site` says what the failure does: `matters: true` for a site whose failure always costs the creature something (a repeated save that would end what holds it, a
 // Concentration save, a ward, a fall off a mount, the end of Relentless Rage); `unread: true` for one the engine cannot read (a called save with neither damage nor a
-// condition: the DM decides what it does); otherwise `onFail`, the steps a failure runs (with `half`: a success runs them at half damage).
+// condition: the DM decides what it does); otherwise `onFail`, the steps a failure runs (with `half`: a success runs them at half damage; with `margin`: how far the save missed, which a step guarded by `failedBy` / `failedByLess` is read against).
 // The five rules of Decision 6: a condition it is not immune to (and has not already), the end of its Concentration, a `kill`, `teleport`, `set` or `summon` on it or a change of
 // its form, damage of a type it neither resists nor is immune to (the difference between failing and succeeding: all of it where a success takes none), otherwise no;
 // a `manual` step is not read, so it is not guessed. Beyond the list (the spec's "changes something for this creature"): a lasting modifier, a push, a fall, a new size,
@@ -1331,9 +1331,11 @@ export function failureMatters(s, t, site = {}) {
   let matters = false, unread = false;
   const m = modifiers(s, t, 'damage.taken', { target: t });
   const has = (list, own, k) => list === true || list.includes(k) || (own ?? []).includes(k);
-  // A step with a margin guard (`failedBy` / `failedByLess`, #1605) is read as if it always ran: `failureMatters` is not told the save's margin, so a guarded step that this failure would not reach
-  // (a Poisoned that matters only for a failure by 5 or more) still makes it matter, and a use of Legendary Resistance may be spent where the failure cost nothing. That errs towards spending, the safe side for the creature, and is left so on purpose (#1610, DEBT T345 (4)).
-  walkSteps(steps, (st) => {
+  // A step directly under the failure with a margin guard (`failedBy` / `failedByLess`, #1605) is read as `exec` (effects.js) reads it: with `site.margin`, the save's DC less its total (`Infinity` for a save no die was rolled for), it counts only if
+  // the failure reaches it, so a Poisoned that matters only for a failure by 5 or more does not make a failure by 4 matter (DEBT T349). Without a margin (a site that has none to give) it is read as always run, the safe side. A guard deeper down
+  // is a nested save's own, with a margin of its own, and is read as always run too.
+  const reached = (st) => typeof site.margin !== 'number' || ((st.failedBy === undefined || site.margin >= st.failedBy) && (st.failedByLess === undefined || site.margin < st.failedByLess));
+  walkSteps(steps.filter(reached), (st) => {
     const kind = STEPS.find((k) => k in st);
     if (kind === 'manual') unread = true;
     else if (kind === 'condition') { if (!immuneTo(s, t, st.condition) && !t.cond?.[st.condition]) matters = true; }
@@ -1361,7 +1363,9 @@ export function resistFailure(s, t, sv, site, ev, evt = null) {
   if (how === 'never') return false;
   let spend = how === 'always', stopped = false;
   if (how === 'matters') {
-    const w = failureMatters(s, t, site);
+    // The save's margin, for a guarded step (`failedBy`): its DC less its total, or without end for a save no die was rolled for (an automatic failure), as effects.js `marginOf` has it. A site that says its own margin keeps it.
+    const dc = evt?.dc, margin = site.margin ?? (sv.roll === 0 ? Infinity : typeof dc === 'number' && typeof sv.total === 'number' ? dc - sv.total : undefined);
+    const w = failureMatters(s, t, margin === undefined ? site : { ...site, margin });
     if (w === false) return false;
     spend = w === true;
     stopped = w === null;
