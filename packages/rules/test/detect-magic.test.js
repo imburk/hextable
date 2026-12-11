@@ -356,3 +356,18 @@ test("(5) a party caster's turn start with nothing in range tells the DM nothing
   assert.deepEqual(out.filter((e) => e.type === "manual" && e.name === "Detect Magic"), [], "no note at the turn start");
   assert.deepEqual(notes({ events: out }, s, PAT), [NONE(s)], "the player is still told");
 });
+
+test("(2) a Darkness a hidden creature keeps over a known magic pile gives no aura: the cells are dark to anyone looking (#1095), as the party's view shows them", () => {
+  for (const dark of [false, true]) {
+    const s = floor([pile("cache", 2, -1)]);
+    const ghost = spawn(s, { q: -2, r: 1 }, { name: "Ghost", hidden: true });
+    if (dark) {
+      const fx = startEffect(s, { name: "Darkness", spell: "darkness", source: ghost, conc: true, duration: "10 minutes", level: 2 });
+      fx.terrain = { area: { shape: "sphere", size: 5 }, hexes: ["2,-1"], origin: { q: 2, r: -1, z: 0 }, obscured: "heavy", dark: true };
+    }
+    cast(s);
+    const [line] = notes(ok(aura(s)), s, PAT);
+    assert.match(line, /you sense magic within 30 feet/, `dark ${dark}: the pile is magic the party knows of`);
+    assert.equal(/faint aura around: Items on the ground/.test(line), !dark, `dark ${dark}: the aura is named only where the caster can make the pile out`);
+  }
+});

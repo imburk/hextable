@@ -1981,14 +1981,10 @@ function magicNear(s, e, within) {
   // May the party know of this effect (#1568 review)? Its caster is the party's or one the party knows of; an effect on a party creature is sent to the players whoever made it
   // (view-zones.js `viewEffects`). Any other is the DM's: a hidden caster's spell on a creature the players see must not change what they are told.
   const fxKnown = (fx, on = null) => { const src = Object.hasOwn(s.entities, fx.source) ? s.entities[fx.source] : null; return (!!src && (src.side === 'party' || !unknown(s, src))) || on?.side === 'party'; };
-  // What the caster sees, for the aura (#1653 review): for a party caster judged only from what the party is sent, so that a creature or thing the party does not know of changes nothing
-  // its player is told. The ground and air a lasting spell changes (`terrain`: a Fog Cloud's fog, Darkness, a Daylight) count only where the party knows of its caster (the party's own,
-  // or one it knows of: `unknown` in vision.js); the light is the party's (`lightSources` with `party`: a hidden foe's torch lights nothing). Line of sight, the caster's senses and
-  // conditions are read as they are. The DM's caster sees by the whole state.
-  const look = party ? { ...s, effects: (s.effects ?? []).map((fx) => (fx.terrain && !(Object.hasOwn(s.entities, fx.source) && !unknown(s, s.entities[fx.source])) ? (({ terrain, ...rest }) => rest)(fx) : fx)) } : s;
-  // A creature's own light (a torch) counts only where the party knows of the creature: `party` leaves out only one the DM hid, not one hiding, unrevealed, out of sight or merged with stone.
-  const lit = party ? lightSources(look, { party: true }).filter((src) => !(typeof src.id === 'string' && Object.hasOwn(s.entities, src.id) && unknown(s, s.entities[src.id]))) : undefined;
-  const sees = (target) => canSee(look, e, target, lit ? { sources: lit } : undefined) !== 'no';
+  // What the caster sees, for the aura (#1653, the lead's ruling): for a party caster judged by exactly the inputs the party's own view uses (vision.js `partyView`), no stricter: the state as it is
+  // (a lasting spell's fog or Darkness is observable though its caster is hidden: #1095) and the party's light (`lightSources` with `party`: T300 (6), T166 (3)). The DM's caster sees by the whole state.
+  const lit = party ? lightSources(s, { party: true }) : undefined;
+  const sees = (target) => canSee(s, e, target, lit ? { sources: lit } : undefined) !== 'no';
   const out = [];
   // One thing's magic, split for a party caster into what the party may know of and what it may not (the DM's alone, never seen); for the DM's caster, one entry.
   const add = (d, label, name, isKnown, isSeen, bits) => {
