@@ -8,6 +8,7 @@ import { current } from "../../rules/src/engine.js";
 import { unknown } from "../../rules/src/vision.js";
 import { playerView } from "../../rules/src/view.js";
 import { twin } from "./twin.js";
+import { CONTENT } from "../../rules/src/content/index.js";
 
 const SNARE = { id: "hb-dcowner-snare", name: "Twin Snare", source: "homebrew:dcowner", level: 2, school: "enchantment", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"],
   duration: "1 minute", concentration: false, ritual: false, target: { creature: { count: 1 } },
@@ -80,13 +81,17 @@ test("a hidden caster's effect with a fixed-DC part and a caster-DC part on a pa
 const MIRE = { id: "hb-dcowner-mire", name: "Fixed Mire", source: "homebrew:dcowner", level: 2, school: "conjuration", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"],
   duration: "1 minute", concentration: false, ritual: false, target: { area: { shape: "sphere", size: 5 } }, zone: { on: ["turnEnd"], atCast: true },
   effects: [{ save: "wis", dc: 14, onFail: [{ damage: "1d4", type: "psychic" }] }], tier: "auto", checked: false, text: "A mire of fixed strength that troubles whoever stays in it." };
-const MIRE_PACK = { ...PACK, spells: [MIRE] };
+// A homebrew block for the caster (review of #1637): its saves name it as their `src` (homebrew.js `srcOf`), and a fixed DC must still be sent to every player, as an SRD caster's is.
+const HB_GHOST = { ...structuredClone(CONTENT.monsters["goblin-warrior"]), id: "hb-dcowner-ghost", name: "Fen Ghost", source: "homebrew:dcowner", checked: false, text: "A goblin's shape that haunts a fen." };
+const MIRE_PACK = { ...PACK, spells: [MIRE], monsters: [HB_GHOST] };
 
-const mired = (state) => {
+// `by`: what the worlds differ in. "int": the caster's Intelligence (20 or 8). "homebrew": its block, the pack's homebrew ghost in the hidden world and the SRD goblin warrior in the plain one, both Intelligence 20.
+const mired = (state, by = "int") => {
   const seen = { cast: 0, end: 0 };
-  const caster = (int) => (w) => {
-    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+  const caster = (int, monster = "goblin-warrior") => (w) => {
+    w.must({ type: "spawn", monster, at: { q: 5, r: 0 }, name: "Ghost" });
     const g = ghostOf(w);
+    if (monster !== "goblin-warrior") assert.equal(g.tpl, monster, "the homebrew block");
     Object.assign(g, { spells: [MIRE.id], level: 17, castAbil: "int", slots: { 2: 2 }, slotsMax: { 2: 2 }, abil: { ...g.abil, int }, hp: 500, maxHp: 500 });
   };
   const res = twin({
@@ -123,7 +128,7 @@ const mired = (state) => {
       { by: "dm", act: { type: "endTurn", actor: "wizard" } },
       (w) => { assert.ok(w.state.encounter, "the fight goes on"); seen.end++; },
     ],
-  }, { hide: caster(20), plain: caster(8), at: 0 });
+  }, by === "homebrew" ? { hide: caster(20, HB_GHOST.id), plain: caster(20), at: 0 } : { hide: caster(20), plain: caster(8), at: 0 });
   assert.equal(seen.cast, 2, "the cast went in both worlds");
   assert.equal(seen.end, 2);
   const saves = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard" && e.abil === "wis");
@@ -147,13 +152,15 @@ test("a hidden caster's zone at a DC its spell fixes: its saves are sent the DC 
 const BOG = { id: "hb-dcowner-bog", name: "Fixed Bog", source: "homebrew:dcowner", level: 2, school: "conjuration", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"],
   duration: "1 minute", concentration: false, ritual: false, target: { area: { shape: "sphere", size: 5 } }, zone: { on: ["turnStart"] },
   effects: [{ save: "wis", dc: 14, onFail: [{ condition: "restrained", ends: { on: "save", save: "str", at: "turnEnd", dc: 13 } }] }], tier: "auto", checked: false, text: "A bog that holds whoever starts a turn in it." };
-const BOG_PACK = { ...PACK, spells: [BOG] };
+const BOG_PACK = { ...PACK, spells: [BOG], monsters: [HB_GHOST] };
 
-const bogged = (state) => {
+// `by`: what the worlds differ in. "int": the caster's Intelligence (20 or 8). "homebrew": its block, the pack's homebrew ghost in the hidden world and the SRD goblin warrior in the plain one, both Intelligence 20.
+const bogged = (state, by = "int") => {
   const seen = { held: 0, end: 0 };
-  const caster = (int) => (w) => {
-    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+  const caster = (int, monster = "goblin-warrior") => (w) => {
+    w.must({ type: "spawn", monster, at: { q: 5, r: 0 }, name: "Ghost" });
     const g = ghostOf(w);
+    if (monster !== "goblin-warrior") assert.equal(g.tpl, monster, "the homebrew block");
     Object.assign(g, { spells: [BOG.id], level: 17, castAbil: "int", slots: { 2: 2 }, slotsMax: { 2: 2 }, abil: { ...g.abil, int }, hp: 500, maxHp: 500 });
   };
   const res = twin({
@@ -192,7 +199,7 @@ const bogged = (state) => {
       { by: "dm", act: { type: "endTurn", actor: "wizard" } },
       (w) => { assert.ok(w.state.encounter, "the fight goes on"); seen.end++; },
     ],
-  }, { hide: caster(20), plain: caster(8), at: 0 });
+  }, by === "homebrew" ? { hide: caster(20, HB_GHOST.id), plain: caster(20), at: 0 } : { hide: caster(20), plain: caster(8), at: 0 });
   assert.equal(seen.held, 2, "the bog held the wizard in both worlds");
   assert.equal(seen.end, 2);
   const repeats = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard" && e.abil === "str");
@@ -205,4 +212,9 @@ const bogged = (state) => {
 };
 test("a hidden caster's zone lays a part with a fixed `ends.dc`: its DC and its repeat's are sent with the caster alive, dead or gone, the same bytes whoever the caster is", () => {
   for (const state of ["alive", "dead", "gone"]) bogged(state);
+});
+
+// Review of #1637: a hidden caster with a homebrew block names itself on its saves (`src`), which a player who does not run it is not told the DC of; a fixed DC is no number of its block and is sent all the same.
+test("a hidden homebrew caster's fixed DC is sent as an SRD caster's is, its first save and its zone part's repeat, alive, dead or gone", () => {
+  for (const state of ["alive", "dead", "gone"]) { mired(state, "homebrew"); bogged(state, "homebrew"); }
 });
