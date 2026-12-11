@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openTab, calm } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openTab, calm, chip, panelTab, rowOf, placeBeside, tapGuarded, tapDie } from './lib.mjs';
 
 // ---------- defeat ----------
 // The party has fallen (packages/client/defeat.js): dying is not defeat, so no card while anyone is still rolling; the card when every
@@ -153,8 +153,61 @@ async function defeat(browser, url, label, opts) {
   });
 }
 
+// ---------- a dying hero after a won fight (#1670) ----------
+// Checked by hand first at 1280x800 and 390x844, solo and hosted: after the fight a hero at 0 Hit Points is still dying, and a friend beside them
+// gets them up with Cure Wounds from the Heal group (a spell, a target, the die). This is the step that keeps it so.
+async function healDying(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch;
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      await run.do('a fight is won with the fighter left dying at 0 Hit Points, the cleric beside them', async () => {
+        await open(page, url); await playSolo(page);
+        await wait(page, () => window.hextable.state.entities.fighter);
+        await page.evaluate(() => {
+          const h = window.hextable;
+          document.getElementById('dm-auto').checked = false;
+          const foe = Object.values(h.state.entities).find((e) => e.side === 'foe' && e.hp > 0 && !e.hidden);
+          h.act({ type: 'startEncounter', center: foe.pos, radius: 40 });
+        });
+        await calm(page);
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'harm', actor: 'fighter', amount: h.state.entities.fighter.hp }); });
+        await calm(page);
+        await page.evaluate(() => { const h = window.hextable; for (const e of Object.values(h.state.entities).filter((x) => x.side === 'foe' && x.hp > 0)) h.act({ type: 'harm', actor: e.id, amount: e.hp }); });
+        await calm(page);
+        await placeBeside(page, 'cleric', 'fighter');
+        await calm(page);
+        const now = await state(page, (S) => ({ fight: !!S.encounter, hp: S.entities.fighter.hp, dead: S.entities.fighter.dead, stable: !!S.entities.fighter.cond.stable }));
+        if (now.fight || now.hp !== 0 || now.dead || now.stable) throw new Error(`not a dying hero after a won fight: ${JSON.stringify(now)}`);
+      });
+      await run.do('the cleric offers Cure Wounds in the Heal group, and it gets the fighter up', async () => {
+        await chip(page, 'Odessa');
+        await panelTab(page, 'heal');
+        const rows = await page.$$eval('#ap-heal [data-row]', (r) => r.map((x) => `${x.textContent.replace(/\s+/g, ' ').trim()}${x.getAttribute('aria-disabled') === 'true' ? ' (greyed)' : ''}`));
+        if (!rows.some((r) => /^Stabilize Brenna/.test(r) && !/greyed/.test(r))) throw new Error(`no Stabilize row for the dying fighter: ${JSON.stringify(rows)}`);
+        const cure = rows.find((r) => /^Cure Wounds/.test(r));
+        if (!cure || /greyed/.test(cure)) throw new Error(`no Cure Wounds row that can be used: ${JSON.stringify(rows)}`);
+        await page.locator(rowOf('heal', 'Cure Wounds')).click();
+        await closeMenu(page);
+        await tapGuarded(page, touch, 'fighter');
+        await tapDie(page, touch);
+        await calm(page);
+        const up = await state(page, (S) => ({ hp: S.entities.fighter.hp, prone: !!S.entities.fighter.cond.prone, unconscious: !!S.entities.fighter.cond.unconscious }));
+        if (up.hp <= 0 || up.unconscious) throw new Error(`Cure Wounds did not get the fighter up: ${JSON.stringify(up)}`);
+        await openTab(page, 'log');
+        if (!/regains \d+ Hit Points/.test(await page.textContent('#log-list'))) throw new Error('the log does not say the fighter regained Hit Points');
+        await closeMenu(page);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=defeat.
 export default async function (browser, url) {
   await defeat(browser, url, 'defeat at 1280x800', { viewport: { width: 1280, height: 800 } });
   await defeat(browser, url, 'defeat at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await healDying(browser, url, 'a dying hero is healed after a won fight at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await healDying(browser, url, 'a dying hero is healed after a won fight at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }
