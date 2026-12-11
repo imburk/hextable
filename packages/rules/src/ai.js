@@ -178,7 +178,7 @@ function shakeStep(s, e, foes, who = null) {
     .map((o) => ({ o, w: Math.max(turnWorth(o), spellWorth(o)) })).filter((x) => x.w > 0 || x.o.id === master)
     .sort((x, y) => (y.o.id === master) - (x.o.id === master) || y.w - x.w || apart(s, e, x.o) - apart(s, e, y.o) || idOrder(x.o, y.o));
   if (!sleepers.length) return null;
-  const mine = turnWorth(e), far = farthest(e), feet = moveLeft(s, e, b);
+  const mine = turnWorth(e), far = farthest(e), feet = riderOn(s, e) ? 0 : moveLeft(s, e, b);       // a steed carrying a rider does not walk, so its reach is where it stands
   const near = (who?.aims ?? foes).filter((f) => apart(s, e, f) * FT <= far + feet);
   if (who && near.length) return null;
   const kills = e.side !== 'party' && near.some((f) => f.hp <= mine);
@@ -1010,7 +1010,8 @@ function companionPlan(s, e, mode) {
   const held = new Set(holdsOf(s, e).map((x) => x.t.id)), others = foes.filter((f) => !held.has(f.id));
   if (mode === 'guard') return guard(k, e, others, leash, true);              // a creature with no command takes only the Dodge action and moves (engine/shared.js, `UNLOCKED`): no Disengage
   // A shake of its sleeping master, or of an ally on its master's side, when no foe its attack would go for is in its reach (#1661, DEBT T374 (2)); a creature with no command takes only the Dodge action (`guard`) and is refused the rest.
-  const km = m && Object.hasOwn(k.entities, m.id) ? k.entities[m.id] : null;
+  // A foe's companion plays as an unbonded one where the party does not know of its master (as its leash, above): the same for a master that is hidden and one that is gone.
+  const km = m && (e.side === 'party' || !unknown(s, m)) && Object.hasOwn(k.entities, m.id) ? k.entities[m.id] : null;
   if (mode === 'protect') {
     const wake = km && shakeStep(k, e, foes, { m: km, aims: foes.filter((f) => apart(k, km, f) <= 1), leash });
     return wake || protect(k, e, m, foes);

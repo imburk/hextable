@@ -149,7 +149,8 @@ for (const grid of GRIDS) {
 // ---------- a companion shakes its sleeping master (#1661, DEBT T374 (2); ai.js `companionStep`) ----------
 // A hostile goblin keeps the fight going. The party's wizard and cleric (the rest removed): the cleric 10 cells from the wizard, put to sleep by the wizard's Sleep, with a goblin bonded to her as a pet (kind `pet`, its master unable to command: the brain plays it, `free`).
 // The goblin is then put `d` cells from the cleric, on the side away from the wizard, with the hostile goblin `foeAt` cells from it.
-function ward(grid, { d = 1, foeAt = 12, noAttack = false } = {}) {
+// `palAway: n`: only the ally is put to sleep (the master wakes), and it lies `n` cells from the cleric. `ally`: a second sleeper, a goblin of the pet's side put to sleep by the same Sleep and set beside the pet; `leash`: the pet's leash in feet.
+function ward(grid, { d = 1, foeAt = 12, noAttack = false, ally = false, leash = null, palAway = null } = {}) {
   const s = table(grid);
   for (const id of ["fighter", "rogue"]) ok(apply(s, { type: "remove", actor: id }, DM));
   const w = s.entities.wizard, c = s.entities.cleric;
@@ -165,19 +166,24 @@ function ward(grid, { d = 1, foeAt = 12, noAttack = false } = {}) {
   const foe = spawn(s, "goblin-warrior", ring(s, "wizard", 3).filter((h) => fits(s, "goblin-warrior", h))[0]);      // moved to its place after the cast
   s.entities[foe].actions = s.entities[foe].actions.filter((a) => a.id === "scimitar");
   ok(apply(s, { type: "bond", actor: pet, to: "cleric", kind: "pet", ...(noAttack ? { noAttack: true } : {}) }, DM));
+  if (palAway) s.entities[pet].bond.auto = true;       // her master awake, the brain plays it only if it is let
+  const pal = ally || palAway ? spawn(s, "goblin-warrior", (palAway ? ring(s, "wizard", 10).filter((h) => fits(s, "goblin-warrior", h) && Math.hypot(h.q - c.pos.q, h.r - c.pos.r) > 3).at(-1) : ring(s, "cleric", 1).filter((h) => fits(s, "goblin-warrior", h))[0])) : null;
+  if (pal) { s.entities[pal].abil.wis = -100; s.entities[pal].side = s.entities[pet].side; }
   ok(apply(s, { type: "startEncounter", center: w.pos, radius: 30 }, DM));
   turnOf(s, "wizard");
-  ok(apply(s, { type: "cast", actor: "wizard", spell: "sleep", slot: 1, hex: { ...c.pos } }, DM));
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "sleep", slot: 1, hex: { ...(palAway ? s.entities[pal].pos : c.pos) } }, DM));
   const dist = (h) => Math.hypot(h.q - w.pos.q, h.r - w.pos.r);
   s.entities[pet].pos = { ...ring(s, "cleric", d).filter((h) => fits(s, "goblin-warrior", h)).sort((a, b) => dist(b) - dist(a))[0], z: 0 };
+  if (leash !== null) s.entities[pet].bond.leash = leash;       // set where it stands: a leashed companion beyond it is gone
   // A hostile goblin keeps the fight going (it ends when no foe is left); by default far from the pet, beyond its attack and its walk.
+  if (pal) s.entities[pal].pos = { ...(palAway ? ring(s, "cleric", palAway) : ring(s, pet, 1)).filter((h) => fits(s, "goblin-warrior", h))[0], z: 0 };
   for (let at = foeAt; at > 0; at--) {
     const h = ring(s, pet, at).filter((x) => fits(s, "goblin-warrior", x))[0];
     if (h) { s.entities[foe].pos = { ...h, z: 0 }; break; }
   }
   assert.ok(cellsApart(s, pet, foe) >= Math.min(foeAt, 8), "the foe is where the test put it");
   turnOf(s, pet);
-  return { s, pet, foe, c };
+  return { s, pet, foe, c, pal };
 }
 
 for (const grid of GRIDS) {
@@ -231,6 +237,41 @@ for (const grid of GRIDS) {
     assert.ok(unknown(s, s.entities.cleric), "and not of its master");
     assert.notEqual(companionStep(s, pet)?.type, "use");
     s.entities[pet].hidden = true;
-    assert.deepEqual(companionStep(s, pet), { type: "use", actor: pet, shake: "cleric" }, "one the party does not know of plans on the whole state");
+    assert.notEqual(companionStep(s, pet)?.type, "use", "nor one the party does not know of: its bond reads its master's side as `brainMode` and its leash do");
+  });
+
+  test(`${grid}: a foe's companion plays alike with a hidden master and with none, a sleeping ally beside it in view (#1468)`, () => {
+    // The party sees the companion and its sleeping ally but not the master: what it does must not tell a hidden master from none (twin: hidden vs gone).
+    const world = (gone) => {
+      const w = ward(grid, { ally: true });
+      const { s, pet, pal } = w;
+      s.entities.cleric.side = "monsters";
+      s.entities[pet].side = "monsters";
+      s.entities[pal].side = "monsters";
+      s.entities[pet].bond.auto = true;
+      s.entities.cleric.hidden = true;
+      assert.ok(asleep(s, pal) && !unknown(s, s.entities[pal]) && !unknown(s, s.entities[pet]), "the party sees the pet and the sleeping ally");
+      assert.equal(cellsApart(s, pet, pal), 1);
+      if (gone) delete s.entities.cleric;
+      return companionStep(s, pet);
+    };
+    const hidden = world(false), gone = world(true);
+    assert.deepEqual(hidden, gone, "the same step in both worlds");
+    assert.notEqual(hidden?.type, "use", "a pet whose master the party does not know of shakes no one");
+  });
+
+  test(`${grid}: a companion does not walk past its leash to shake an ally`, () => {
+    const free = ward(grid, { palAway: 5, noAttack: true });
+    free.s.encounter.round = 2;       // no opening Hide
+    assert.ok(asleep(free.s, free.pal) && !asleep(free.s, "cleric"), "only the ally sleeps");
+    assert.equal(cellsApart(free.s, free.pet, free.pal) > 1, true);
+    assert.equal(companionStep(free.s, free.pet).type, "move", "unleashed it walks up to the ally");
+    const leashed = ward(grid, { palAway: 5, leash: 10, noAttack: true });
+    leashed.s.encounter.round = 2;
+    const step = companionStep(leashed.s, leashed.pet);
+    assert.ok(step?.type !== "use", "too far to shake from where it stands");
+    assert.equal(step?.type, "dodge", "no walk to the ally past the leash: it can't attack, so it guards");
+    const there = companionStep(free.s, free.pet);
+    assert.ok(apart(free.s, { ...free.s.entities[free.pet], pos: there.to }, free.s.entities[free.pal]) <= 1, "unleashed, the step is to the ally");
   });
 }
