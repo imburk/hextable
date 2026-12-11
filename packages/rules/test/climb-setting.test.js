@@ -106,11 +106,11 @@ test("the setting off, a Climber's Kit climbs the pit's own wall to its rim and 
   // A ledge 20 feet over the pit's bottom (10 over the rim) at 0,0 next to it: the rim of the pit is 10 feet up.
   const mk = (gear, climbing) => {
     const s = world({ gear, inPit: true, climbing });
-    s.map.levels.push({ id: "tall", name: "Tall", z: 10, tiles: { "0,-1": { t: "stone" } } });
-    delete s.map.levels[0].tiles["0,-1"];
+    s.map.levels.push({ id: "tall", name: "Tall", z: 10, tiles: { "1,-1": { t: "stone" } } });
+    delete s.map.levels[0].tiles["1,-1"];
     return s;
   };
-  const tall = { q: 0, r: -1 };
+  const tall = { q: 1, r: -1 };
   const kit = mk(["Climber's Kit"], "off");
   const r = go(kit, tall);
   assert.ok(!r.ok);
