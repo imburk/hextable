@@ -32,6 +32,18 @@
   },
   {
     "when": [
+      "packages/rules/src/ai.js",
+      "packages/rules/src/durations.js",
+      "packages/rules/src/engine/features.js"
+    ],
+    "tests": [
+      "packages/rules/test/ai-shake.test.js"
+    ],
+    "smoke": [],
+    "why": "#1657: a monster shakes a sleeping ally awake (`shakeStep` in ai.js, asked of `shakeParts` and the engine's own `use` with `shake`); a change to what ends on a shake or to the shake's refusals moves what the AI sends"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/casting.js",
       "packages/rules/src/content/srd52/spells-1.js"
     ],

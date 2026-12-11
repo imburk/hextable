@@ -9,7 +9,7 @@ import { moveOptions as ways, aloft, holdsOf, current, up, hostile, inFight, unb
 import { attackRefusal, spareStrike, steadiest } from './weapons.js';
 import { opportunityAttacks } from './reactions.js';
 import { CONTENT, SPELLS } from './content/index.js';
-import { escapeParts } from './durations.js';
+import { escapeParts, shakeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
 import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
 import { inWater, submerged, waterAt } from './space.js';
@@ -113,9 +113,72 @@ export function aiStep(s, id, opts) {
     // One whose stat block has Stealth may open the fight by hiding, if it is somewhere it can.
     const hid = openHide(k, e);
     if (hid) return hid;
+    // A sleeping ally beside it (or that it can walk to) is shaken awake, if that is worth more than its own turn's attack (#1657, DEBT T354): before the foes are asked for, since a monster that has found none is still beside its ally.
+    const wake = shakeStep(k, e, foes);
+    if (wake) return wake;
     if (!foes.length) return end;
     return e.actions ? withActions(k, e, foes) : withAttacks(k, e, foes);
   });
+}
+
+// ---------- shaking an ally awake (#1657, DEBT T354; docs/specs/ai-casting.md, "Build notes: shaking an ally awake") ----------
+// A creature's reach in cells for an Opportunity Attack, 0 if it cannot act (as the engine's own `opportunityAttacks` lists it).
+const foeReach = (s, f) => (incapacitatedBy(f) ? 0 : Math.max(0, ...opportunityAttacks(f, s).map((a) => (a.target?.creature?.reach ?? a.reach ?? FT) / FT)));
+// What one turn of a creature is worth: the most its actions do, by the casting AI's own scores (`worth`, HIT for an attack roll): the best entry of its Multiattack, each part at its best
+// alternative, or its best single action; a creature with flat attack records, its best attack. Not a number the players are not sent: it reads the stat block only (no Armor Class, no Hit Points).
+function turnWorth(e) {
+  const val = (def) => { const v = worth(def.effects, () => HIT, 0); return Number.isFinite(v) ? v : 0; };
+  if (!e.actions) return Math.max(0, ...(e.attacks ?? []).map((a) => { const v = avgOf(a.damage); return Number.isFinite(v) ? v * HIT : 0; }));
+  const all = profiled(e.actions).filter((x) => x.p.harmful && x.p.time === 'action');
+  const one = (id) => Math.max(0, ...all.filter((x) => x.def.id === id && !x.def.multiattack).map((x) => val(x.def)));
+  const multi = all.filter((x) => x.p.aim === 'multi').map((x) => Math.max(0, ...x.p.lists.map((l) => l.reduce((n, en) => n + en.times * Math.max(0, ...(Array.isArray(en.action) ? en.action : [en.action]).map(one)), 0))));
+  return Math.max(0, ...multi, ...all.filter((x) => x.p.aim !== 'multi').map((x) => val(x.def)));
+}
+// How far (feet) its attacks reach: the longest reach or range of an action or attack it could make.
+function farthest(e) {
+  if (!e.actions) return Math.max(0, ...(e.attacks ?? []).map((a) => (a.type === 'melee' ? a.reach ?? FT : a.range?.[1] ?? 0)));
+  return Math.max(0, ...profiled(e.actions).filter((x) => x.p.harmful && x.p.time === 'action').map((x) => (x.p.aim === 'multi' ? 0 : x.p.far ?? 0)));
+}
+// The weights (flat guesses, as the factors of ai-casting.md Decision 4; the same state gives the same answer). Waking an ally is worth `SHAKE_TURNS` of the ally's turns (this round's and the next; a
+// fight lasts a few rounds yet), against the monster's own turn: its attack, worth one turn of its own damage if some foe is in its reach now or after the walk, and `KILL_TURNS` of them if
+// it would finish the foe (the foe's Hit Points no more than the damage it expects: a hero's are sent, so a monster reads them; a party creature does not read a monster's, and weighs no kill).
+// So a lone sleeper with no foe in reach is always woken; an equal ally is woken before a plain attack, and an attack that drops a foe is made instead.
+const SHAKE_TURNS = 2, KILL_TURNS = 3;
+// The action that shakes one sleeping ally awake, or the move that brings it beside the ally first; null if it does not (the engine's own refusals are asked, on a copy: `apply` of the shake, and of the move before it).
+function shakeStep(s, e, foes) {
+  const b = s.encounter?.budget;
+  if (!b || b.action < 1 || b.attacks || !inFight(s, e.id) || !up(e) || incapacitatedBy(e) || e.melded) return null;
+  const sleepers = Object.values(s.entities).filter((o) => o.id !== e.id && o.side === e.side && !hostile(o, e) && up(o) && !o.melded && inFight(s, o.id) && there(o) && shakeParts(s, o.id).length)
+    .map((o) => ({ o, w: turnWorth(o) })).filter((x) => x.w > 0)
+    .sort((x, y) => y.w - x.w || apart(s, e, x.o) - apart(s, e, y.o) || idOrder(x.o, y.o));
+  if (!sleepers.length) return null;
+  const mine = turnWorth(e), far = farthest(e), feet = moveLeft(s, e, b);
+  const near = foes.filter((f) => apart(s, e, f) * FT <= far + feet);
+  const kills = e.side !== 'party' && near.some((f) => f.hp <= mine);
+  const attack = near.length ? mine * (kills ? KILL_TURNS : 1) : 0;
+  const shake = (o) => ({ type: 'use', actor: e.id, shake: o.id });
+  // The shake is asked of a copy (the move first, if it walks): the engine's own answer, and that the sleeper is awake after it (nothing else holds it down).
+  const works = (act, o, first) => {
+    const c = structuredClone(s);
+    if (first && !apply(c, first, LEGEND_DM).ok) return false;
+    const r = apply(c, act, LEGEND_DM);
+    return r.ok && !incapacitatedBy(c.entities[o.id]);
+  };
+  // Walking away from a foe beside it gives it an Opportunity Attack: it does not walk then.
+  const engaged = foes.some((f) => foeReach(s, f) > 0 && apart(s, e, f) <= foeReach(s, f) && unblocked(s, f, e));
+  for (const { o, w } of sleepers) {
+    if (SHAKE_TURNS * w <= attack) continue;
+    if (apart(s, e, o) * FT <= FT) { if (works(shake(o), o)) return shake(o); continue; }
+    if (engaged || feet < FT) continue;
+    let best = null;
+    for (const [k, v] of moveOptions(s, e)) {
+      if (!v.canStop || apartAt(s, e, v.h, o, o.pos) * FT > FT) continue;
+      if (!best || v.cost < best.cost || (v.cost === best.cost && k < best.k)) best = { k, cost: v.cost, h: v.h };
+    }
+    const mv = best && { type: 'move', actor: e.id, to: best.h };
+    if (mv && works(shake(o), o, mv)) return mv;
+  }
+  return null;
 }
 
 // ---------- Bonus Actions it holds (#1123, DEBT T142): Nimble Escape's, Cunning Action's, and one a spell lends (`bonusActsOf`) ----------
@@ -318,7 +381,7 @@ function withActions(s, e, foes, lim = {}) {
   // Beside a foe (within its reach), with a Bonus Action teleport to cast and an attack that needs no melee: the cast, to the place out of every foe's reach, within the
   // teleport's range and as the engine would allow (`teleportSpot`, over what the party knows of and over the real state), from which a ranged part still reaches a foe it can see; of those the one
   // farthest from the foes' reach, then the first the grid lists. Teleporting provokes no Opportunity Attack (SRD); it does not walk away in its place. Only before it has moved or Dashed (one that walked in to melee because it was out of reach stays there, as it always did). Else null.
-  const reachOf = (f) => (incapacitatedBy(f) ? 0 : Math.max(0, ...opportunityAttacks(f, s).map((a) => (a.target?.creature?.reach ?? a.reach ?? FT) / FT)));
+  const reachOf = (f) => foeReach(s, f);
   const keepAway = () => {
     if (lim.noAttack || b.bonus < 1 || b.action < 1 || b.attacks || b.dashes > 0 || b.move < speedOf(s, e) || e.form || untrainedGear(e).length || incapacitatedBy(e) || (s.effects ?? []).some((fx) => fx.source === id && fx.noSpells)) return null;
     const reach = new Map(foes.map((f) => [f.id, reachOf(f)]));
