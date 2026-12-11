@@ -243,3 +243,33 @@ test("Heroic Inspiration on ask: an unclaimed hero's reroll is a question to the
   assert.ok(c.pending.n > 0);
   assert.equal(viewPrompt(c, KIM).trigger, "reroll");
 });
+
+// The caster's light (Conjure Celestial, zones.js `lightFor`) is a question no instruction asked, so an unclaimed hero is not asked it (#1635, review): it falls by side as it always did for a caster no player
+// controls, even when something else made `apply` take a copy of the game (another hero's `ask`), where the question could have stopped. `mayAskLight` never expects it for such a caster.
+test("an unclaimed cleric's Conjure Celestial is not asked which light, with a copy of the game taken for another hero's Shield on ask", () => {
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.settings.autoEngage = false;
+  for (const [id, [q, r]] of Object.entries({ wizard: [-6, 0], fighter: [-4, 2], rogue: [-4, -2], cleric: [-3, 1] })) ok(apply(s, { type: "place", actor: id, to: { q, r } }, DM));
+  for (const e of Object.values(s.entities)) { e.maxHp = 400; e.hp = 200; }
+  Object.assign(s.entities.cleric, { slots: { 7: 3 }, slotsMax: { 7: 3 } });
+  s.entities.cleric.abil.wis = 30; s.entities.cleric.spells.push("conjure-celestial");
+  assert.equal(s.entities.cleric.owner ?? null, null, "nobody has claimed the cleric");
+  Object.assign(s.entities.wizard, { owner: "pat", ownerName: "Pat", reactions: { shield: "ask" } });
+  s.entities.wizard.spells.push("shield");
+  assert.equal(mayAsk(s), true, "a copy is taken for the wizard's Shield");
+  const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 9, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+  Object.assign(s.entities[g], { hp: 500, maxHp: 900 }); s.entities[g].abil.dex = 1;
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 }, DM)); turnOf(s, "cleric");
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "conjure-celestial", slot: 7, hex: { q: 3, r: 0 } }, DM));
+  assert.equal(s.pending, undefined);
+  turnOf(s, g);
+  s.entities[g].pos = { q: 3, r: 0, z: 0 };
+  const r = ok(apply(s, { type: "endTurn", actor: g }, DM));
+  assert.equal(s.pending, undefined, "nothing waits");
+  assert.equal(r.events.some((e) => e.type === "reactionAsked"), false);
+  const z = r.events.find((e) => e.type === "zone");
+  assert.ok(z, "the zone went off on the goblin");
+  assert.deepEqual([z.light, z.chosen], ["searing", "side"]);
+});

@@ -283,12 +283,15 @@ export let FOUND = null;
 export const setFound = (copy) => { FOUND = copy; };
 
 // The answer at this point of the action, { reactor, take, slot? } (`take` null: declined), or
-// null for a creature the DM controls (the caller tells the DM, and nothing waits). Otherwise
-// stops the action to ask. `q` is what the asked player is told; `options` what they may take.
+// null where nobody can be asked (the caller tells the DM, or falls back, and nothing waits): a creature no player controls, or an action that cannot stop (no copy of the game was taken).
+// Otherwise stops the action to ask. `q` is what the asked player is told; `options` what they may take.
 // `dm` (#1527): the question is put to the DM where no player controls the creature, instead of returning null: a party character nobody has claimed is asked at its own
 // hit so (hitchoices.js `heroOfNobody`; resolve.js `hitStage`). `apply` numbers such a question from `askedDM` and sends it to no player (engine.js), and the DM answers with
-// `react`, whose `control` lets nobody else. Still null where the action cannot stop (no copy of the game was taken); the caller then tells the DM in a note.
-export function ask(s, t, q, options, dm = false) {
+// `react`, whose `control` lets nobody else.
+// `instructed` (#1635): the question comes of a standing instruction set to `ask` (every caller but one). A party character nobody has claimed is asked only then; where nobody set
+// `ask` (the caster's light of Conjure Celestial, zones.js `lightFor`) it is null for such a hero as it is for any creature no player controls, so nothing waits that `mayAsk` did not expect.
+export function ask(s, t, q, options, dm = false, instructed = true) {
+  if (!instructed && !dm && !ownerOf(s, t)) return null;
   if (RUN && RUN.i < RUN.answers.length) {
     const a = RUN.answers[RUN.i++];
     // An answer that does not fit what is asked here (the same state asks the same, so it never
