@@ -1,0 +1,73 @@
+// #1631 (DEBT T344 (1)): whose number a part's DC is. A creature the party does not know of casts a homebrew snare on Pat's wizard: one part of its lasting effect repeats a save at a DC its entry fixes (13, no
+// creature's), the other at the caster's own spell save DC. The two worlds differ in the caster only: in the hidden one its Intelligence is 20, in the plain one 8 (the same name, place and spell), so its DC differs.
+// Every player must be sent the same bytes (the caster's DC is left out of the part and of its repeated save in both), and the fixed DC must be sent: of the part in the state and with its repeated save. Before
+// #1631 `view-zones.js` dropped every DC of a hidden caster's effect, the fixed one too, and its repeat named the caster (the twin passed; the check of the fixed DC did not).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { current } from "../../rules/src/engine.js";
+import { unknown } from "../../rules/src/vision.js";
+import { playerView } from "../../rules/src/view.js";
+import { twin } from "./twin.js";
+
+const SNARE = { id: "hb-dcowner-snare", name: "Twin Snare", source: "homebrew:dcowner", level: 2, school: "enchantment", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"],
+  duration: "1 minute", concentration: false, ritual: false, target: { creature: { count: 1 } },
+  effects: [{ save: "wis", onFail: [{ condition: "restrained", ends: { on: "save", save: "str", at: "turnEnd", dc: 13 } }, { condition: "poisoned", ends: { on: "save", save: "con", at: "turnEnd" } }] }],
+  tier: "auto", checked: false, text: "Two snares: one of fixed strength, one as strong as its caster." };
+const PACK = { format: "hextable-pack", v: 1, pack: { id: "dcowner", name: "DC owner", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, spells: [SNARE] };
+
+const ghostOf = (w) => Object.values(w.state.entities).find((e) => e.name === "Ghost");
+const turnOf = (w, id) => { for (let i = 0; i < 30 && current(w.state) !== id; i++) w.must({ type: "endTurn", actor: current(w.state) }); assert.equal(current(w.state), id); };
+const snareOf = (effects) => effects.find((x) => x.spell === SNARE.id);
+const part = (fx, cond) => fx.parts.find((p) => p.target === "wizard" && p.cond === cond);
+
+test("a hidden caster's effect with a fixed-DC part and a caster-DC part on a party creature: the fixed DC is sent, the caster's is not, the same bytes whoever the caster is", () => {
+  const seen = { cast: 0 };
+  const caster = (int) => (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+    const g = ghostOf(w);
+    Object.assign(g, { spells: [SNARE.id], level: 17, castAbil: "int", slots: { 2: 2 }, slotsMax: { 2: 2 }, abil: { ...g.abil, int }, hp: 500, maxHp: 500 });
+  };
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.say("dm", { t: "pack", op: "add", pack: PACK });
+      assert.equal(w.last("dm", "error"), undefined);
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setting", key: "sight", value: "light" }); s.map.levels[0].light = "dark";
+      for (const [id, q, r] of [["wizard", -2, 0], ["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2]]) { w.must({ type: "place", actor: id, to: { q, r } }); Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat" }); }
+      Object.assign(s.entities.wizard, { hp: 500, maxHp: 500, saveBonus: { wis: -100, str: -100, con: -100 } });
+    },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 } },
+      (w) => turnOf(w, ghostOf(w).id),
+      { by: "dm", act: (w) => ({ type: "cast", actor: ghostOf(w).id, spell: SNARE.id, target: "wizard", slot: 2 }) },
+      (w) => {
+        const s = w.state, fx = snareOf(s.effects);
+        assert.ok(unknown(s, ghostOf(w)), "the party does not know of the caster");
+        assert.ok(fx && part(fx, "restrained") && part(fx, "poisoned"), "both parts are on the wizard");
+        assert.equal(part(fx, "restrained").dc, 13);
+        assert.equal(part(fx, "poisoned").dc, ghostOf(w).abil.int >= 20 ? 15 : 9, "the caster's own spell save DC (8, +2, its Intelligence), which differs between the worlds");
+        const sent = snareOf(playerView(s, { role: "player", userId: w.ids.Pat }).effects);
+        assert.equal(part(sent, "restrained").dc, 13, "the fixed DC is sent");
+        assert.equal(part(sent, "restrained").ends.dc, 13);
+        assert.ok(!("dc" in part(sent, "poisoned")) && !("dc" in part(sent, "poisoned").ends), "the caster's is not");
+        assert.ok(!("dcBy" in part(sent, "restrained")), "nor the mark");
+        seen.cast++;
+      },
+      (w) => turnOf(w, "wizard"),
+      { by: "dm", act: { type: "endTurn", actor: "wizard" } },
+    ],
+  }, { hide: caster(20), plain: caster(8), at: 0 });
+  assert.equal(seen.cast, 2, "the cast went in both worlds");
+  // The repeated saves at the wizard's turn's end: the fixed one is sent with its DC, the caster's without.
+  const repeats = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard" && (e.abil === "str" || e.abil === "con"));
+  const dm = repeats(res.hidden.raw.dm), pat = repeats(res.hidden.raw.Pat);
+  assert.equal(dm.length, 2, "both repeats were rolled");
+  assert.equal(pat.length, 2, "Pat is told of both");
+  assert.equal(pat.find((e) => e.abil === "str").dc, 13, "the fixed DC is sent with its repeat");
+  assert.ok(!("by" in pat.find((e) => e.abil === "str")));
+  assert.ok(!("dc" in pat.find((e) => e.abil === "con")) && !("by" in pat.find((e) => e.abil === "con")), "the caster's is not");
+});

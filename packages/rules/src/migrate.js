@@ -11,7 +11,7 @@ import { CONTENT, MONSTERS, MONSTER_ACTIONS, PREGENS, PREGEN_SHEETS, SPELLS } fr
 import { validPending } from './reactions.js';
 import { leaveForm, validForm } from './forms.js';
 import { xpFor } from './rewards.js';
-import { restamp } from './durations.js';
+import { DC_UNKNOWN, restamp } from './durations.js';
 import { validFormation } from './engine/world.js';
 import { SIZES } from './content/sizes.js';
 import { copyPacks, packsProblem } from './content/packs.js';
@@ -276,6 +276,14 @@ export function migrate(state) {
       for (const k of Object.keys(c.modules)) if (!c.order.includes(k)) c.order.push(k);
       if (!(typeof c.current === 'string' && Object.hasOwn(c.modules, c.current))) c.current = null;
     }
+  }
+  // A bar on casting keeps whose DC its save is on its part (`noCast.by`, DEBT T344 (2); effects.js `noCast`), not on the effect (`dcBy`, #1602): the effect's caster is moved onto each bar of it. A bar with no caster on record
+  // (laid before #1602, or since by a map object or a creature gone) gets `DC_UNKNOWN` (durations.js): no creature has that id, so its DC is read as a gone creature's and is not sent to players, whoever laid it, even the
+  // party's own creature (its owner cannot be known: withholding is the side that tells nothing). No version of its own: every bar laid now carries `by`, so running it again finds nothing to do. Parked places are covered by the walk above.
+  for (const fx of Array.isArray(state.effects) ? state.effects : []) {
+    if (!isRec(fx) || !Array.isArray(fx.parts)) continue;
+    for (const p of fx.parts) if (isRec(p) && isRec(p.noCast) && !Object.hasOwn(p.noCast, 'by')) p.noCast.by = typeof fx.dcBy === 'string' ? fx.dcBy : DC_UNKNOWN;
+    delete fx.dcBy;
   }
   // Map format 3 (docs/specs/fly-swim-control.md, stage E1, #836) needs no new state version: a water tile's `depth` is added by `migrateMap`, which runs on
   // every load (above) on the table's map and on each parked place's, whatever version the save was. Every water tile of an older map gets 10 feet and nothing

@@ -1936,7 +1936,7 @@ function lintMonster(e, say, baked = false) {
     }
     // `dragFree: true` (docs/specs/grapple-shove.md, Decision 7): it needn't spend extra movement to move a creature it is grappling (Abduct).
     if (t.dragFree !== undefined && t.dragFree !== true) sub('dragFree is true or left out');
-    // `flyby: true` (docs/specs/rules-expansion.md, "Build notes: Flyby", #726 job 9): it provokes no Opportunity Attack when it moves out of an enemy's reach (SRD Flyby).
+    // `flyby: true` (docs/specs/rules-expansion.md, "Build notes: Flyby", #726 job 9): it provokes no Opportunity Attack when it flies out of an enemy's reach (SRD Flyby); a move along the ground provokes as anyone's does (#1521, #1633).
     if (t.flyby !== undefined && t.flyby !== true) sub('flyby is true or left out');
     // `masterHeal: { within }` (#464, C9c; the Otherworldly Steed's Life Bond): when its master regains Hit Points from a spell
     // of level 1 or higher while within `within` feet of it, it regains the same number (engine/rolls.js, heal).

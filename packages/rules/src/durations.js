@@ -57,7 +57,15 @@ export const effectsOf = (s) => (s.effects ??= []);
 // The field a `save` event gets for the creature whose Difficulty Class it is, when the effect (or zone) it belongs to carries its source's own: `by`. The source is named whether it is still in the game or gone (#1615: a gone creature's DC is withheld from players as a hidden one's is, `view-events.js` reads a creature not in the state as hidden), and none when a map
 // object sets the save (a glyph's Symbol: `fx.byObject`, the object, on what it puts on a creature; `src.object` on a zone or a step's source): that DC is the object's, not a creature's, and is told as it is, whoever inscribed it.
 // `view-events.js` leaves the DC out of what a player is sent when `by` is a creature the party does not know of (DEBT T332, T333, T334).
-export const savedBy = (s, fx, src) => (typeof fx?.source === 'string' && fx.byObject === undefined && src?.object === undefined ? { by: fx.source } : {});
+// A part that keeps whose its DC is (`p`, DEBT T344: `dcBy` on the part, engine/rolls.js `ending`) is read by that and nothing else: its creature, or none where the DC is no creature's (a number fixed in a spell's data, a map object's), so a
+// repeated save is told as the first save was (T343 (2)).
+export const savedBy = (s, fx, src, p) => (p && Object.hasOwn(p, 'dcBy') ? (typeof p.dcBy === 'string' ? { by: p.dcBy } : {})
+  : typeof fx?.source === 'string' && fx.byObject === undefined && src?.object === undefined ? { by: fx.source } : {});
+// Whose own number a part's DC is (DEBT T344), where the part says: `dcBy` on a part (engine/rolls.js `ending`), `by` on a bar on casting (`noCast.by`, effects.js `noCast`; the effect is the barred creature's, so its
+// `source` never says). A creature's id; null where the DC is no creature's (a number fixed in a spell's own data, or a map object set it off); `DC_UNKNOWN` for a bar laid before its owner was kept (migrate.js) or by
+// no creature the frame names: no creature has that id, so it reads as one gone from the game, and its DC is not sent to players (view-zones.js, view-events.js). Undefined where the part does not say (the effect's rule).
+export const DC_UNKNOWN = '?';
+export const barBy = (fx, p) => (Object.hasOwn(p.noCast, 'by') ? p.noCast.by : fx.dcBy);      // `fx.dcBy`: a state not yet brought up to date (migrate.js moves it onto the part)
 const inFight = (s, id) => !!s.encounter && s.encounter.order.some((o) => o.id === id);
 
 // Whose turn it is, kept with a fight's time so that the effect ends at the start of THAT creature's turn (the one it began on), not its source's (#993). Nothing when no one is up (a legendary window between turns).
@@ -424,7 +432,7 @@ const whose = (s, fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.of === 
 const sleepOf = (fx, p) => (typeof p.sleep === 'string' ? p.sleep : fx.spell ? sleepOfSpell(fx.spell) : null);
 function repeatSave(s, ev, fx, p, e, kit) {
   const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined, null, sleepOf(fx, p));
-  const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
+  const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx, undefined, p), ...srcOf(s, fx.source, fx.id) };
   ev.push(saved);
   useUp(s, ev, used ?? []);
   kit.resistFailure?.(s, e, sv, { matters: true }, ev, saved);
@@ -494,7 +502,7 @@ export function damaged(s, ev, t, by = null, kit = null) {
       if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) { if (p.ends.whole === true) { endEffect(s, ev, fx, 'a creature it held took damage'); break; } endPart(s, ev, fx, p); }
       else if (p.ends.on === 'save' && p.ends.at === 'damaged' && kit && !t.dead) {
         const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined, null, sleepOf(fx, p));
-        const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
+        const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx, undefined, p), ...srcOf(s, fx.source, fx.id) };
         ev.push(saved);
         useUp(s, ev, used ?? []);
         kit.resistFailure?.(s, t, sv, { matters: true }, ev, saved);

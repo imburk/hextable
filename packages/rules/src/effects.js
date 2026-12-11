@@ -16,7 +16,7 @@ import { srcOf } from './homebrew.js';
 // Not where a thing on the map sets it off (`src.object`: a glyph's rune or its Sphere): that DC is the glyph's, as it is for a creature of any kind that stepped on it, and `view-events.js` keeps it.
 // What a `save` event of a step says of whose DC it is: the creature that acted (`f.actor`), unless a map object set the step off (`f.src.object`: a glyph, a trap), whose DC is its own and names no creature (DEBT T333, T335).
 export const byOf = (f) => (typeof f.actor === 'string' && f.src?.object === undefined ? { by: f.actor } : {});
-import { effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, turnKey, useUp } from './durations.js';
+import { DC_UNKNOWN, effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, turnKey, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 import { apart, FT } from './space.js';
 
@@ -553,11 +553,13 @@ function noCast(s, t, step, f, ev) {
   const days = step.noCast.every;
   if (effectsOf(s).some((x) => x.parts.some((p) => p.noCast && !p.ended && p.target === t.id && x.spell === f.src.spell))) return true;      // already barred by this spell: not twice
   // An effect of its own for each creature, owned by the creature it bars (`source`) and marked `noSpells`, as Rage's is: the engine's four readers of that mark ask `fx.source === creature.id` (casting.js, rolls.js
-  // `slotsFor`, resolve.js `hitWays`, ai.js `casterStep`), so a barred creature is not offered a spell it would be refused. Its caster is not kept: nothing reads it, and the party is never told who it was.
+  // `slotsFor`, resolve.js `hitWays`, ai.js `casterStep`), so a barred creature is not offered a spell it would be refused. Its caster is kept on the part (`noCast.by`, below), whose DC the bar's save is; the party is never told who it was.
   const fx = startEffect(s, { name: f.src.name, spell: f.src.spell, source: t.id, conc: false, duration: 'special' });
   fx.bound = true; fx.noSpells = true;
-  const dcBy = byOf(f).by; if (dcBy !== undefined) fx.dcBy = dcBy;      // whose DC the bar's repeated save is (the part's `dc`): `source` is the barred creature. Not sent (view-zones.js names the fields of an effect it tells); none for a map object's or a creature gone
-  fx.parts.push({ target: t.id, noCast: { save: step.noCast.save, dc: f.src.dc, days, next: s.clock + days * 1440 } });
+  // Whose DC the bar's repeated save is, on the part (`by`, DEBT T344 (2); `source` is the barred creature): the caster; null where a map object set it off (its DC is the object's); `DC_UNKNOWN` where the frame names
+  // no creature (a source gone), which is read as a creature gone. Never sent (view-zones.js).
+  const by = f.src.object !== undefined ? null : typeof f.actor === 'string' ? f.actor : DC_UNKNOWN;
+  fx.parts.push({ target: t.id, noCast: { save: step.noCast.save, dc: f.src.dc, days, next: s.clock + days * 1440, by } });
   ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: t.id, conc: false, lasts: 'until its parts end', targets: [t.id] });
   return true;
 }

@@ -810,6 +810,25 @@
   },
   {
     "when": [
+      "packages/rules/src/durations.js",
+      "packages/rules/src/effects.js",
+      "packages/rules/src/engine/rolls.js",
+      "packages/rules/src/engine/casting.js",
+      "packages/rules/src/migrate.js",
+      "packages/rules/src/view-zones.js",
+      "packages/rules/src/view-events.js"
+    ],
+    "tests": [
+      "packages/rules/test/dc-owner.test.js",
+      "packages/rules/test/migrate.test.js",
+      "packages/rules/test/save-source.test.js",
+      "packages/server/test/twin-dc-owner.test.js"
+    ],
+    "smoke": [],
+    "why": "#1631: a part keeps whose number its DC is (`dcBy`, a bar's `noCast.by`), which view-zones.js `dcOwner` and durations.js `savedBy` read; a fixed DC is sent, a hidden caster's is not, and an old bar's owner is migrated"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/world.js",
       "packages/rules/src/engine/attacks.js",
       "packages/rules/src/engine/features.js"
@@ -820,5 +839,19 @@
     ],
     "smoke": [],
     "why": "#1628: `target.creature.held` (heldRefusal, aimAction) for a creature's action and a feature's; the words of the refusal for a Grappled condition with no holds listed"
+  },
+  {
+    "when": [
+      "packages/rules/src/ai.js",
+      "packages/rules/src/modifiers.js",
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/flyby.test.js",
+      "packages/rules/test/ai-flyby.test.js"
+    ],
+    "smoke": [],
+    "why": "#1633: Flyby is read of a way (`flownWay`, world.js) by the walk and by the brain's `guard` and `disengaging`; the walk's Opportunity Attacks and the brain's choice of a flight over a Disengage or a Dodge are pinned there"
   }
 ]

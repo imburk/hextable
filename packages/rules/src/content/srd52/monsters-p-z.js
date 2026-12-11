@@ -9334,7 +9334,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A flying reptile that dives on prey."
   },
