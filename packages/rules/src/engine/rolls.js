@@ -9,7 +9,7 @@ import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps, whileKid } from '../effects.js';
-import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, startEffect, turnKey, useUp } from '../durations.js';
+import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, sourceDied, startEffect, turnKey, useUp } from '../durations.js';
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
@@ -281,7 +281,7 @@ export function deathSave(s, e, ev) {
   else if (d === 1) e.death.f += 2;
   else if (total >= 10) e.death.s++;
   else e.death.f++;
-  if (e.death.f >= 3) { e.dead = true; died(s, e); }
+  if (e.death.f >= 3) { e.dead = true; died(s, e); sourceDied(s, ev, e); }
   else if (e.death.s >= 3) { e.cond.stable = {}; e.death = { s: 0, f: 0 }; }   // both counts reset on becoming Stable
   ev.push({ type: 'deathSave', id: e.id, roll: d, ...(total !== d ? { total } : {}), ...(luck.length ? { luck } : {}), ...(r2 === null ? {} : { rolls: [r1, r2], mode }), ...(more.extra.length ? { extra: more.extra } : {}),
     dice: [...d20Faces(r1, r2, d), ...more.dice], bonus: m.add + all.add, s: e.death.s, f: e.death.f, dead: e.dead, stable: !!e.cond.stable, hp: e.hp });
@@ -989,16 +989,26 @@ export function revive(s, t, step, ev, f) {
 // A `light` step (Light): `t` carries a light for as long as the lasting effect that ran the step does, and it goes out with it (durations.js, endPart).
 // `replaces`: the caster casting it again ends the earlier one ("The spell ends if you cast it again"). A creature carries one light in the engine (`setLight`): one it
 // already carries, from elsewhere, is not put out or taken for this one, and the DM is told. Returns false where there is no lasting effect to hang it on.
+// `to: "caster"` (Sunbeam; effects.js): `t` is the caster, and a later action of the spell, which runs the step again on the effect that already lights it, adds nothing.
+// `ends` (Starry Wisp: "until the end of your next turn"): the part keeps its own turn boundary, as a condition's or a modifier's does (`ending`), so an instant spell's `bound` effect
+// holds it (the effect ends when its parts do). A bound effect holds only what ends, so a light with no `ends` is still refused there. The light of the same spell and caster that a creature
+// still carries from an earlier cast (a hit again before its end) is put out first: the new hit lights it to the end of the caster's next turn from now, and it is one light, not two.
 export function shine(s, t, step, ev, f) {
   const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
-  if (!fx || fx.bound) return false;
+  if (!fx || (fx.bound && !step.ends)) return false;
   if (step.replaces) for (const old of [...effectsOf(s)]) if (old !== fx && old.spell === fx.spell && old.source === fx.source) endEffect(s, ev, old, `${f.src.name} was cast again`);
+  if (t.light?.fx === fx.id) return true;
+  if (t.light && step.ends) {
+    const old = effectsOf(s).find((x) => x.id === t.light.fx);
+    if (old && old !== fx && typeof fx.spell === 'string' && old.spell === fx.spell && old.source === fx.source) for (const p of old.parts) if (p.light && !p.ended && p.target === t.id) endPart(s, ev, old, p);
+  }
   if (t.light) {
     ev.push({ type: 'manual', actor: f.actor ?? t.id, name: f.src.name, partial: true, text: `${t.name} already carries a light, and the engine keeps one light for a creature. It did not add ${f.src.name}'s: the DM tracks both, and sets the larger with setLight if they should show.` });
     return true;
   }
+  const end = step.ends ? ending(s, step, f, ev, t) : { part: {} };
   t.light = { bright: step.light.bright, dim: step.light.dim, fx: fx.id };
-  fx.parts.push({ target: t.id, light: true });
+  fx.parts.push({ target: t.id, light: true, ...end.part });
   ev.push({ type: 'light', id: t.id, bright: step.light.bright, dim: step.light.dim, name: f.src.name });
   return true;
 }
