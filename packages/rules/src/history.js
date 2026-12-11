@@ -64,7 +64,7 @@ function changes(a, b, path = [], ops = []) {
     const ka = Object.keys(a), kb = Object.keys(b);
     for (const k of kb) {
       if (!path.length && k === 'timeline') continue;
-      if (!path.length && k === 'todo') { if (!Object.hasOwn(a, k) || !same(a[k], b[k])) ops.push(trayOp(a[k], b[k])); continue; }
+      if (!path.length && k === 'todo') { if (!Object.hasOwn(a, k) || !same(plain(a[k]), plain(b[k]))) ops.push(trayOp(a[k], b[k])); continue; }
       if (!Object.hasOwn(a, k)) ops.push({ p: [...path, k], v: b[k] });
       // The market packs (`markets`) are an atom: put back whole, never edited item by item, since `mark()` and the pins share the list
       // with the state by reference and nothing may change it in place (docs/specs/shops.md, build notes P3).
@@ -79,8 +79,18 @@ function changes(a, b, path = [], ops = []) {
   return ops;
 }
 
-// A card read without its numbers: two open cards never say the same (a note made again counts on the one card), so it names a card across a renumbering.
-const words = (c) => JSON.stringify({ ...c, n: 0, up: 0 });
+// Who made a card (DEBT T347). The history keeps, for each open card, the share of the card's count that its own steps made (`h`): a card its step made has all of its
+// count, a card made outside history (the leave note) has none, and a note made again on a card adds to the share only when the history made it again. The share is
+// kept in the history, never in the game: `reg` lists it for the cards in the tray now (by number and words), and every step that changes the tray and every pin holds
+// it on the cards of the tray it keeps (`h`), so that it goes where a card goes: through Done, an undo, a redo, a rewind, a renumbering. It is stripped from a card when the
+// card goes back into the state (the state is the same with a history or without one, and the tray is not sent to a player). A card with no share (a history dumped
+// before this, or one that never read the tray) is read by its number, as #1607 did.
+const countOf = (c) => (Number.isInteger(c?.count) && c.count > 1 ? c.count : 1);
+// A card without the numbers and the count it came up under: two open cards never say the same, so this names a card across a count.
+const ident = (c) => { const { n, up, t, count, h, ...rest } = c; return JSON.stringify(rest); };
+// A tray as a step compares it: the history's shares are not the game's.
+const plain = (t) => (isObj(t) && Array.isArray(t.cards) ? { ...t, cards: t.cards.map((c) => { if (!isObj(c) || !('h' in c)) return c; const { h, ...rest } = c; return rest; }) } : t);
+const cardsOf = (t) => (isObj(t) && Array.isArray(t.cards) ? t.cards.filter(isObj) : []);
 
 // Cards that stay (made outside history) are put after `to`'s cards: `to` is a tray the caller owns (or null, no tray: an empty one is made). A card whose number a card of `to`
 // has (made while the step was undone, then the step redone) is renumbered, above every number there is, and the counter is set above all. Returns the tray and the cards kept.
@@ -96,7 +106,7 @@ function mergeTray(to, stay) {
 }
 
 const at = (root, path) => path.reduce((o, k) => o[k], root);
-function applyChanges(state, ops, ctx) {
+function applyChanges(state, ops) {
   for (const op of ops) {
     if (op.o) {
       const o = at(state, op.p), was = { ...o };
@@ -108,11 +118,8 @@ function applyChanges(state, ops, ctx) {
     if (op.k) {                                          // the to-do tray, by card (above)
       const gone = new Set(op.k.from), now = state.todo;
       const stay = isObj(now) && Array.isArray(now.cards) ? now.cards.filter((c) => !(isObj(c) && gone.has(c.n))) : [];
-      let kept = [];
       if (!stay.length) { if (op.k.to === null) delete state.todo; else state.todo = structuredClone(op.k.to); }
-      else ({ tray: state.todo, kept } = mergeTray(isObj(op.k.to) && Array.isArray(op.k.to.cards) ? structuredClone(op.k.to) : null, stay));      // a copy: `to` may be shared with a pin's tree
-      // What the history still reads as made outside it: the cards that stay, and a card put back that is the very card that was outside before (the same words, whatever its number: a renumbered card stays itself).
-      if (ctx) ctx.outside = (isObj(state.todo) && Array.isArray(state.todo.cards) ? state.todo.cards : []).filter((c) => isObj(c) && (kept.includes(c) || ctx.words.has(words(c)))).map((c) => c.n);
+      else ({ tray: state.todo } = mergeTray(isObj(op.k.to) && Array.isArray(op.k.to.cards) ? structuredClone(op.k.to) : null, stay));      // a copy: `to` may be shared with a pin's tree
       continue;
     }
     const parent = at(state, op.p.slice(0, -1)), k = op.p.at(-1);
@@ -125,9 +132,9 @@ function applyChanges(state, ops, ctx) {
 const splicesOf = (tl) => (Array.isArray(tl) ? tl : [tl]);
 
 // Apply a step and return the step that takes it back.
-function flip(state, step, ctx) {
+function flip(state, step) {
   const before = mark(state);
-  applyChanges(state, step.ops, ctx);
+  applyChanges(state, step.ops);
   const back = [];
   for (const { at: i, remove, insert } of splicesOf(step.tl)) {
     const removed = state.timeline ? state.timeline.splice(i, remove, ...insert) : [];
@@ -162,19 +169,54 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
   // or null before that; a card in the tray now that is not among them was made since by an action outside history, and `outside` keeps those it has found, by number.
   // A rewind carries them across (below). A history that never saw the tray (null; one dumped before this) finds none, and a rewind replaces the tray whole, as it did.
   let tray = null, outside = [];
-  const outsideIn = (now) => (tray === null ? [] : [...outside, ...now.filter((n) => !tray.includes(n))].filter((n, i, a) => now.includes(n) && a.indexOf(n) === i));
+  // The history's share of each card of the tray now: [{ n, k: the card's words, h }], or null before the history has read the tray with it (then a card is read by number).
+  let reg = null;
+  const legacyShare = (c) => (outside.includes(c.n) || (tray !== null && !tray.includes(c.n)) ? 0 : countOf(c));
+  const shareOf = (c) => {
+    if (reg === null) return legacyShare(c);
+    const r = reg.find((e) => e.n === c.n && e.k === ident(c));
+    return r ? Math.min(Math.max(r.h, 0), countOf(c)) : 0;               // a card the history has no share of was made outside it
+  };
+  // Put each card's share on it (in a copy of the tray a step or a pin keeps, or on the state's own just for a step's length, taken off by `adopt`).
+  const stampTray = (t) => { for (const c of cardsOf(t)) if (!Number.isInteger(c.h)) c.h = shareOf(c); };
+  // Read the shares off the cards of the tray in the state, take them off, and keep them as the history's reading.
+  const adopt = (state) => {
+    const was = reg;
+    reg = cardsOf(state.todo).map((c) => { const h = Number.isInteger(c.h) ? c.h : was === null ? legacyShare(c) : countOf(c); delete c.h; return { n: c.n, k: ident(c), h: Math.min(Math.max(h, 0), countOf(c)) }; });
+    tray = cardNs(state.todo); outside = [];
+  };
+  // The reading of `after` given the stamped tray it came from: what the step made is the history's.
+  const readAfter = (stamped, after) => {
+    const was = cardsOf(stamped);
+    return cardsOf(after.todo).map((c) => {
+      const prev = was.find((p) => p.n === c.n && ident(p) === ident(c));
+      return { n: c.n, k: ident(c), h: prev ? Math.min(countOf(c), prev.h + Math.max(0, countOf(c) - countOf(prev))) : countOf(c) };
+    });
+  };
   const bytes = () => [...undos, ...redos].reduce((n, s) => n + s.bytes, 0) + PIN_KINDS.reduce((n, k) => n + (pins[k]?.bytes ?? 0), 0);
   const trim = () => { while (undos.length && (undos.length > limit || bytes() > maxBytes)) undos.shift(); };
   const step = (list, other, state) => {
     const s = list.pop();
     if (!s) return null;
-    const now = cardNs(state.todo), cards = isObj(state.todo) && Array.isArray(state.todo.cards) ? state.todo.cards : [], found = new Set(outsideIn(now));
-    const ctx = { words: new Set(cards.filter((c) => isObj(c) && found.has(c.n)).map(words)), outside: undefined };
-    other.push(flip(state, s, ctx));
-    const after = cardNs(state.todo);
-    outside = ctx.outside ?? [...found].filter((n) => after.includes(n)); tray = after;
+    stampTray(state.todo);
+    other.push(flip(state, s));
+    adopt(state);
     trim();
     return { state, label: s.label, shown: s.shown };
+  };
+  // A pin's tray says who made each of its cards too: a card made outside since the history last read the tray is marked so.
+  const pinTree = (m) => { stampTray(m.tree.todo); return m; };
+  const pushStep = (m, after, label, dropped = []) => {
+    const { label: text, shown } = typeof label === 'string' ? { label, shown: label } : label;
+    const added = (after.timeline?.length ?? 0) + dropped.length - m.tl;     // as it was before anything was dropped
+    const last = { at: m.tl, remove: Math.max(0, added), insert: [] };
+    // Undoing runs the action backwards: first the dropped entries go back where they were (lowest
+    // place first), then the ones the action added come off the end.
+    const tl = dropped.length ? [...dropped.map((d) => ({ at: d.i, remove: 0, insert: [d.e] })), last] : last;
+    const s = { label: text, shown: shown ?? null, ops: changes(after, m.tree), tl };
+    s.bytes = JSON.stringify(s).length;
+    undos.push(s); redos = [];
+    trim();
   };
   return {
     // `before` is mark(state) taken before the action, or a whole copy of that state.
@@ -183,24 +225,17 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // entries are kept in the step, so that undoing it puts the timeline back exactly as it was.
     record(before, after, label, dropped = []) {
       const m = before && 'tree' in before && 'tl' in before ? before : mark(before);
-      const { label: text, shown } = typeof label === 'string' ? { label, shown: label } : label;
-      const added = (after.timeline?.length ?? 0) + dropped.length - m.tl;     // as it was before anything was dropped
-      const last = { at: m.tl, remove: Math.max(0, added), insert: [] };
-      // Undoing runs the action backwards: first the dropped entries go back where they were (lowest
-      // place first), then the ones the action added come off the end.
-      const tl = dropped.length ? [...dropped.map((d) => ({ at: d.i, remove: 0, insert: [d.e] })), last] : last;
-      const s = { label: text, shown: shown ?? null, ops: changes(after, m.tree), tl };
-      s.bytes = JSON.stringify(s).length;
-      const now = cardNs(after.todo);
-      outside = outsideIn(cardNs(m.tree.todo)).filter((n) => now.includes(n)); tray = now;
-      undos.push(s); redos = [];
-      trim();
+      // The cards the step left carry their shares into it (`to` of its tray op), and the reading moves on to the cards after it.
+      stampTray(m.tree.todo);
+      const next = readAfter(m.tree.todo, after);
+      pushStep(m, after, label, dropped);
+      reg = next; tray = cardNs(after.todo); outside = [];
     },
     undo: (state) => step(undos, redos, state),
     redo: (state) => step(redos, undos, state),
     list: () => undos.map((s) => s.label).reverse(),
     listRedo: () => redos.map((s) => s.label).reverse(),
-    clear() { undos = []; redos = []; pins = { fight: null, rest: null }; tray = null; outside = []; },
+    clear() { undos = []; redos = []; pins = { fight: null, rest: null }; tray = null; outside = []; reg = null; },
     // After an action that was recorded: a fight that began pins the state from before the action
     // (`before`, its mark); a rest pins the state after it and drops the fight pin; a new map drops both. Going to a place
     // of a world (`loadMap { node }` and the travel actions) drops neither: the place left is kept in the state, so a
@@ -214,8 +249,8 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
         const started = events.some((e) => e.type === 'encounterStart'), rested = events.some((e) => e.type === 'rest');
         if (!started && !rested) return false;
         pins = { ...pins };
-        if (started) pins.fight = pinOf(before && 'tree' in before && 'tl' in before ? before : mark(before));
-        if (rested) { pins.rest = pinOf(mark(after)); pins.fight = null; }
+        if (started) pins.fight = pinOf(pinTree(before && 'tree' in before && 'tl' in before ? before : mark(before)));
+        if (rested) { pins.rest = pinOf(pinTree(mark(after))); pins.fight = null; }
       }
       trim();
       return pins.fight !== was.fight || pins.rest !== was.rest;
@@ -228,14 +263,15 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     rewind(state, kind) {
       const p = pins[kind];
       if (!p) return null;
+      stampTray(state.todo);                                   // the shares go on the cards before the copy, so an undo of the rewind puts the cards back with them
       const before = mark(state), was = state, tl = state.timeline;
       const keep = Object.hasOwn(p.tree, 'markets') && p.tree.markets !== null && typeof p.tree.markets === 'object';
       const tree = structuredClone(keep ? { ...p.tree, markets: null } : p.tree), owners = {};
       if (keep) tree.markets = p.tree.markets;                 // the market list as pinned, shared and never edited (see mark)
       for (const [id, e] of Object.entries(was.entities ?? {})) owners[id] = { owner: e.owner, ownerName: e.ownerName };
-      // The cards made outside the history since the pin (the note that a seat left while its action waits) are carried across, as the owners are; the cards the history made go with the rest.
-      const found = new Set(outsideIn(cardNs(was.todo)));
-      const stay = isObj(was.todo) && Array.isArray(was.todo.cards) ? was.todo.cards.filter((c) => isObj(c) && found.has(c.n)) : [];
+      // What the history did not make is carried across, as the owners are, by the share of each card's count that it did not make (the mark `h`); the cards the history made go with the rest.
+      // A history that never read the tray (null; one dumped before #1607) carries nothing.
+      const left = tray === null ? [] : cardsOf(was.todo).map((c) => ({ c: structuredClone(c), o: countOf(c) - c.h })).filter((x) => x.o > 0);
       const rng = state.rng, seq = state.seq, fights = state.fightSeq, shopSeq = state.shopSeq, aliases = state.shopAlias;
       for (const k of Object.keys(state)) delete state[k];
       for (const [k, v] of Object.entries(tree)) state[k] = k === 'timeline' ? tl : v;
@@ -258,30 +294,39 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
           state.campaign.order.push(alias);
         }
       }
-      // A note made before the pin is in the pin's tray already: the same card (the same number and words) is not carried twice, and is still outside the history. A different card on its number is renumbered.
-      const pinned = isObj(state.todo) && Array.isArray(state.todo.cards) ? state.todo.cards : [];
-      const inPin = (c) => pinned.find((p) => isObj(p) && p.n === c.n && words(p) === words(c));
-      const carry = stay.filter((c) => !inPin(c));
-      let kept = [];
-      if (carry.length) ({ tray: state.todo, kept } = mergeTray(isObj(state.todo) && Array.isArray(state.todo.cards) ? state.todo : null, carry));      // renumbered on a clash with the pin's cards, as an undo does
+      // A note made before the pin is in the pin's tray already: the same card (the same number and words) is not carried a second time; only what was made outside it since the pin is
+      // added to its count. A different card on its number is renumbered, as an undo does.
+      const pinned = cardsOf(state.todo), carry = [];
+      for (const { c, o } of left) {
+        const p = pinned.find((q) => q.n === c.n && ident(q) === ident(c));
+        if (!p) { const x = { ...c, h: 0 }; if (o > 1) x.count = o; else delete x.count; carry.push(x); continue; }
+        const more = o - (countOf(p) - (Number.isInteger(p.h) ? Math.min(p.h, countOf(p)) : 0));
+        if (more > 0) { p.count = countOf(p) + more; p.up = c.up; p.t = c.t; state.todo.n = Math.max(state.todo.n ?? 0, c.up ?? 0); }
+      }
+      if (carry.length) state.todo = mergeTray(isObj(state.todo) && Array.isArray(state.todo.cards) ? state.todo : null, carry).tray;      // renumbered on a clash with the pin's cards
       const label = REWIND_LABELS[kind];
-      this.record(before, state, { label, shown: label });
-      outside = [...stay.filter(inPin).map((c) => c.n), ...kept.map((c) => c.n)];                                       // still made outside the history
+      const read = cardsOf(state.todo).map((c) => ({ n: c.n, k: ident(c), h: Math.min(Number.isInteger(c.h) ? c.h : countOf(c), countOf(c)) }));      // a pin that holds no share (an older one) reads as the history's, as before
+      for (const c of cardsOf(state.todo)) delete c.h;
+      pushStep(before, state, { label, shown: label });
+      reg = read; tray = cardNs(state.todo); outside = [];
       return { state, label, shown: label };
     },
     // The whole history as plain JSON, to be kept beside the game it belongs to.
-    dump: () => ({ v: 2, undos, redos, ...(tray === null ? {} : { todo: { tray, outside } }), pins: { fight: pins.fight && { tree: pins.fight.tree, tl: pins.fight.tl }, rest: pins.rest && { tree: pins.rest.tree, tl: pins.rest.tl } } }),
+    dump: () => ({ v: 2, undos, redos, ...(tray === null ? {} : { todo: { tray, outside, ...(reg === null ? {} : { reg }) } }), pins: { fight: pins.fight && { tree: pins.fight.tree, tl: pins.fight.tl }, rest: pins.rest && { tree: pins.rest.tree, tl: pins.rest.tl } } }),
     // Take a dump back. Returns false, and leaves the history empty, if it is not a history this
     // module wrote. The limits apply as they do to a live history. A dump from before pins (v 1) has none.
     restore(data) {
-      undos = []; redos = []; pins = { fight: null, rest: null }; tray = null; outside = [];
+      undos = []; redos = []; pins = { fight: null, rest: null }; tray = null; outside = []; reg = null;
       if (!isObj(data) || (data.v !== 1 && data.v !== 2) || !Array.isArray(data.undos) || !Array.isArray(data.redos)) return false;
       if (![...data.undos, ...data.redos].every(isStep)) return false;
       const saved = data.v === 2 && isObj(data.pins) ? data.pins : {};
       if (PIN_KINDS.some((k) => saved[k] !== undefined && saved[k] !== null && !isPin(saved[k]))) return false;
       undos = data.undos.map(rebuild); redos = data.redos.map(rebuild);
       const t = data.v === 2 ? data.todo : null;                  // what the history read of the tray; one that is damaged is not kept (the history then finds no card made outside it)
-      if (isObj(t) && [t.tray, t.outside].every((l) => Array.isArray(l) && l.every(Number.isInteger))) { tray = [...t.tray]; outside = [...t.outside]; }
+      if (isObj(t) && [t.tray, t.outside].every((l) => Array.isArray(l) && l.every(Number.isInteger))) {
+        tray = [...t.tray]; outside = [...t.outside];
+        if (Array.isArray(t.reg) && t.reg.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.h))) reg = t.reg.map((e) => ({ n: e.n, k: e.k, h: e.h }));
+      }
       for (const k of PIN_KINDS) if (saved[k]) pins[k] = pinOf(saved[k]);
       trim();
       return true;
