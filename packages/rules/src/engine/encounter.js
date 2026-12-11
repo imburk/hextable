@@ -60,7 +60,7 @@ export function checkEnd(s, ev) {
 }
 // The window for legendary actions (engine/legendary.js, docs/specs/legendary.md, Decision 3) is opened from here, but it is made in a module
 // above this one (it plays turns, so it imports advanceTurn): it hands its opener over when it loads (engine.js imports it), so no import cycle.
-export const HOOKS = { window: null, drift: null, walk: null, plates: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")
+export const HOOKS = { window: null, drift: null, walk: null, plates: null, compel: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")
 // Command (the `command` step, rolls.js): at the start of the creature's turn, the commands put on it before this turn are carried out. Halt, Grovel and Drop leave it no movement, no action and no Bonus Action (its Reaction is its own);
 // Grovel also makes it Prone (after it has stood up, as it would have). Approach and Flee are walked by the engine (movement.js, `HOOKS.walk`: the ordinary walk, #1117; the DM walks one the engine cannot), and what a Drop lets go of is not kept: the DM does that, told here.
 export function commandsOn(s, e, ev) {
@@ -90,6 +90,7 @@ export function commandsOn(s, e, ev) {
     }
     if (p.command === 'drop') ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} drops whatever it is holding, then its turn ends (the engine has taken its movement, action and Bonus Action). The DM puts what it held on the ground.` });
   }
+  if (up(e)) HOOKS.compel?.(s, e, ev);               // Compulsion (movement.js `compelled`, #1685): the direction its caster named is walked, and the save after it is made
 }
 // Confusion (the `confuse` step, rolls.js): at the start of the creature's turn it has no Bonus Action and (its Reaction marked spent again, as the turn gave it back) no Reaction, and the engine rolls 1d10 for its behavior.
 // 1: it uses all its movement to move in a direction (1d4: north, east, south, west) and takes no action: the engine takes the action and walks it that way as far as its movement goes (`HOOKS.walk`, movement.js, #1117: `grid.compass` says which hexes or squares are north; on hexes it alternates the two that lean that way).

@@ -2,7 +2,7 @@
 // marchingOrder, partyFollow). Walking itself: Opportunity Attacks, noticing, traps, engaging.
 import { gridOf, col, key } from '../grid.js';
 import { apart, apartAt, concealed, footprint, FT, ground, inWater, landing, measure, overlapAt, STEP_MAX, unseenCreature } from '../space.js';
-import { entered, holds, snapshot, stepped, zonesOf } from '../zones.js';
+import { areaCells, entered, holds, snapshot, stepped, zonesOf } from '../zones.js';
 import { canSee, hiddenFrom } from '../sight.js';
 import { seenName, sightRule, unknown } from '../vision.js';
 import { barriers, objectDef } from '../walls.js';
@@ -15,7 +15,7 @@ import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail
 import { inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
-import { endEffect } from '../durations.js';
+import { effectsOf, endEffect, movedSave } from '../durations.js';
 import { partRefusal } from './attacks.js';
 import { goesOff } from './glyphs.js';
 import { offTargets } from './objectsteps.js';
@@ -1017,6 +1017,29 @@ function forcedWalk(s, e, how, ev) {
       if (lk.some((o) => overlapAt(o, o.pos, e, node.h, G))) { bumped(s, lk.find((o) => overlapAt(o, o.pos, e, node.h, G)), e, ev); break; }   // a creature it does not know of stops it, and is found
       if (!go(reach, key(node.h), lk) || key(e.pos) !== key(node.h)) break;      // something stopped the step (a trap, an Opportunity Attack, a notice): the walk ends
     }
+  } else if (how.mode === 'bearing') {
+    // Compulsion (#1685): "as much of its movement as possible to move in that direction ... taking the safest route". The direction is `{ dq, dr }`, the way from the caster to the space it named; the walk goes to the place it can stop at that gains the most
+    // along that way (measured on the plane, in feet, from where it stands), the one nearest the straight line among equals, the cheapest way among those, a tie by key. A place that gains nothing is no place to walk to. The safest route is the one that keeps to ground it may
+    // stand on and round the traps it knows of (as every forced walk does) and, where it can, out of an area that would harm it (`harmful`): a place whose way crosses one is taken only if no other gains anything. Weighing foes' reach is not done (DEBT T154).
+    const lk = lurkers(), reach = options(lk), at0 = G.center(e.pos), zero = G.center({ q: 0, r: 0 }), to = G.center({ q: how.dq, r: how.dr }), vx = to[0] - zero[0], vy = to[1] - zero[1], len = Math.hypot(vx, vy);
+    if (len > 0) {
+      const ux = vx / len, uy = vy / len, six = (x) => Math.round(x * 1e6) / 1e6, rel = (n) => { const c = G.center(n.h); return [c[0] - at0[0], c[1] - at0[1]]; };
+      const gain = (n) => { const [x, y] = rel(n); return six(x * ux + y * uy); }, off = (n) => { const [x, y] = rel(n); return Math.abs(six(x * uy - y * ux)); };
+      const bad = harmfulCells(s, e, party);
+      const pick = (r) => [...r.entries()].filter(([k, n]) => n.canStop && k !== key(e.pos) && gain(n) > 0 && !lk.some((o) => overlapAt(o, o.pos, e, n.h, G)))
+        .sort(([ka, a], [kb, b]) => gain(b) - gain(a) || off(a) - off(b) || a.cost - b.cost || (ka < kb ? -1 : 1));
+      const clear = (r, k) => !route(r, k).some((x) => bad.has(col(x.h)));
+      let cand = pick(reach), best = cand[0];
+      if (best && bad.size && !clear(reach, best[0])) {
+        // The cheapest way to the farthest place crosses a harmful area. The ways are laid out again over a copy of the map with that ground taken out (the game itself is not touched), so that the cheapest way to each place keeps clear of it.
+        const copy = { ...view, map: { ...view.map, levels: view.map.levels.map((lv) => ({ ...lv, tiles: Object.fromEntries(Object.entries(lv.tiles).filter(([k]) => !bad.has(k))) })) } };
+        const safer = lk.length ? knownWays(copy, e, lk) : moveOptions(copy, e, { through: true });
+        const near = pick(safer).find(([k]) => clear(safer, k));
+        if (near) { go(safer, near[0], lk); best = null; }
+        else best = cand.find(([k]) => clear(reach, k)) ?? best;
+      }
+      if (best) go(reach, best[0], lk);
+    }
   } else {
     const other = how.mode === 'toward' ? how.of : how.from;
     if (how.mode === 'away' && !own) {                                  // it Dashes (the Dash action's own effect), then walks, flies or swims by the best way its movement has
@@ -1043,7 +1066,41 @@ function forcedWalk(s, e, how, ev) {
   const other = how.mode === 'toward' ? how.of : null;
   return { steps: moved, feet: Math.max(0, feet0 - bud.move), alive, near: !!other && alive && !other.dead && apart(s, e, other) <= 1 };
 }
+// The columns of the lasting areas that would harm `e` if it walked into them, which a walk keeps out of where it can (Compulsion's "safest route", #1685): a zone that goes off on a creature that enters it or starts or ends its turn there (it is not a ward),
+// made by a creature hostile to `e`, and that does not hold `e` where it stands (it is in it already). A party creature is not told of, so does not keep out of, a zone of a creature the party does not know of (`party`).
+function harmfulCells(s, e, party) {
+  const out = new Set(), here = col(e.pos);
+  for (const fx of zonesOf(s)) {
+    const src = s.entities[fx.source];
+    if (!src || src.dead || !Array.isArray(fx.zone.on) || !fx.zone.on.length || fx.zone.ward !== undefined || !hostile(src, e) || (party && unknown(s, src))) continue;
+    const cells = areaCells(s, fx);
+    if (cells && !cells.has(here)) for (const k of cells) out.add(k);
+  }
+  return out;
+}
 HOOKS.walk = forcedWalk;
+// Compulsion (#1685): at the start of the turn of a creature the spell holds, the direction its caster has named since its last turn (`fx.order`, engine/casting.js `againDirect`) is walked as far as its movement goes (`forcedWalk`, mode 'bearing'),
+// and if it moved it repeats its save against the spell (durations.js `movedSave`): a success ends the spell on it alone. No direction, no walk and no save. What the engine could not walk (a rider or a mount, held aloft, no Speed) is the DM's, told.
+// All told to the DM alone (`partial` manual): the steps the players see are the `moved` events of the walk and the save.
+function compelled(s, e, ev) {
+  for (const fx of [...effectsOf(s)]) {
+    const o = fx.order;
+    if (!s.encounter || !o || !Array.isArray(o.owed) || !o.owed.includes(e.id)) continue;
+    if (o.fight !== s.encounter.id) { delete fx.order; continue; }      // named in another fight, and not taken before it ended: a direction is for the next turns of the fight it was given in
+    o.owed = o.owed.filter((id) => id !== e.id);
+    if (!o.owed.length) delete fx.order;
+    const p = fx.parts.find((q) => !q.ended && q.target === e.id && q.ends?.at === 'moved');
+    if (!p) continue;
+    const by = s.entities[fx.source]?.name ?? 'the caster', say = (text) => ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text });
+    const w = forcedWalk(s, e, { mode: 'bearing', dq: o.dq, dr: o.dr }, ev);
+    if (!w) { say(`${e.name} must use as much of its movement as it can to move the way ${by} directed, by the safest route. The engine could not walk it (it is ridden or riding, held aloft, or has no Speed): the DM moves it, and if it moved, rolls its ${String(p.ends.save).toUpperCase()} save against the spell (DC ${p.dc}), which ends the spell on it on a success.`); continue; }
+    if (!w.alive) { say(`${e.name} did not live to finish the walk ${by} directed.`); continue; }
+    if (!w.steps) { say(`${e.name} could not move the way ${by} directed (nothing that way it could reach with the movement it has), so it makes no save.`); continue; }
+    say(`${e.name} walked ${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft) the way ${by} directed, by the safest route the engine found, and now repeats its save against ${fx.name}.`);
+    movedSave(s, ev, fx, p, e, KIT);
+  }
+}
+HOOKS.compel = compelled;
 HOOKS.plates = plates;                      // encounter.js `commandsOn`: a trap resets, and goes off on a creature that starts its turn on it (#1523)
 
 export const handlers = {

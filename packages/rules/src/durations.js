@@ -445,6 +445,15 @@ function repeatSave(s, ev, fx, p, e, kit) {
   return sv.success === true;
 }
 
+// Compulsion (#1685, `ends: { on: 'save', save, at: 'moved' }`): "After moving in this way, a target repeats the save, ending the spell on itself on a success." Made by the engine's walk of a directed creature
+// (engine/movement.js `compelled`) once it has moved; a success ends the part (the spell on that creature alone) and the effect when nothing is left of it. Returns whether the save succeeded, or null if the part is not one.
+export function movedSave(s, ev, fx, p, e, kit) {
+  if (p.ended || p.target !== e.id || e.dead || !(p.ends?.on === 'save' && p.ends.at === 'moved') || !Number.isFinite(p.dc)) return null;
+  const success = repeatSave(s, ev, fx, p, e, kit);
+  if (success) { endPart(s, ev, fx, p); if (spent(fx)) endEffect(s, ev, fx, 'nothing is left of it'); }
+  return success;
+}
+
 function boundary(s, ev, e, kit, when) {
   const was = starting;
   starting = when === 'turnStart' ? e.id : null;
