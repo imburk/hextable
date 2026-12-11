@@ -62,7 +62,15 @@ export function dyingLine(list) {
   if (!n.length) return '';
   return `The fight is over, but ${n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`} ${n.length === 1 ? 'is' : 'are'} dying.`;
 }
-export const dyingHow = 'Healing brings them up. Someone within 5 feet can try to stabilise them (Wisdom (Medicine) check, DC 10, the Stabilize action), or Spare the Dying makes them Stable. Nobody rolls their Death Saving Throws again until time passes.';
+export const dyingHow = 'Healing brings them up. Someone within 5 feet can try to stabilise them (Wisdom (Medicine) check, DC 10, the Stabilize action), or Spare the Dying makes them Stable. There is no turn out of a fight, so their Death Saving Throws are rolled for them as time passes (a rest, or the DM moving the clock on).';
+// The line a player waits under while the DM works out the rewards: the others who are dying to heal or stabilise, and their own state said once, not as an order to themselves. `owns(e)`: whether this viewer plays that hero.
+export function waitLine(st, owns = () => false) {
+  const down = dyingHeroes(st), own = down.filter(owns), others = down.filter((e) => !owns(e));
+  const parts = ['The fight is over. The DM is working out the rewards.'];
+  if (others.length) parts.push(`${dyingLine(others).replace('The fight is over, but ', '')} Heal or stabilise them.`);
+  if (own.length) parts.push('You are dying: your friends can heal or stabilise you.');
+  return parts.join(' ');
+};
 // The block on a card: a line for each hero and the ways out.
 const dyingBlock = (st) => {
   const list = dyingHeroes(st);
@@ -148,7 +156,7 @@ export function initConclusion(ctx) {
     // A new fight's rewards wait as a line at the top, not over the map: the DM may still want to place, heal or look first.
     if (pendingDM && offered !== c.fight) { offered = c.fight; later = c.fight; }
     wait.hidden = !(c?.pending && !dm);
-    if (!wait.hidden) wait.textContent = ['The fight is over. The DM is working out the rewards.', ...(dyingHeroes(St).length ? [`${dyingLine(dyingHeroes(St)).replace('The fight is over, but ', '')} Heal or stabilise them.`] : [])].join(' ');
+    if (!wait.hidden) wait.textContent = waitLine(St, ctx.owns);
     const dmBox = $('dm-rewards');
     if (dmBox) { dmBox.hidden = !pendingDM; $('dm-rewards-open').hidden = !pendingDM; }
     if (!c || c.pending || !calm) { if (!c || c.pending) { wrap.hidden = chip.hidden = true; wrap.textContent = ''; key = ''; document.body.classList.remove('cc-open'); } return; }
