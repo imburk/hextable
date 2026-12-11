@@ -51,8 +51,8 @@ test("it is refused when another creature holds the target, or the Grappled has 
   const { s, m, w, r } = field();
   w.cond.grappled = HOLD(r.id);
   assert.match(tentacles(s, m, w.id).error, /is not Grappled by Chuul/);
-  w.cond.grappled = { source: "dm" };                       // put on by hand: who holds is not known
-  assert.match(tentacles(s, m, w.id).error, /is not Grappled by Chuul/);
+  w.cond.grappled = { source: "dm" };                       // put on by hand: who holds is not known (#1628, T363: the refusal says the DM applies it by hand)
+  assert.match(tentacles(s, m, w.id).error, /is Grappled by a hold the engine does not keep.*The DM applies it by hand\./);
   assert.equal(w.cond.poisoned, undefined);
 });
 

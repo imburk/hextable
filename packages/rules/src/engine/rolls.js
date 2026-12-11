@@ -578,7 +578,8 @@ function ending(s, step, f, ev, t) {
     return { told: true, part: { ...guard, ends: rest, born: turnKey(s) } };
   }
   const { after, ...own } = step.ends;      // `after` is the effect's length (timedKid), not the part's ending
-  return { told: false, part: { ...guard, ...(Object.keys(own).length ? { ends: own, dc, born: turnKey(s) } : {}) } };
+  // `sleep` (#1628, DEBT T362): a save step's key for magic that puts a creature to sleep (the frame of its `onFail` has it, effects.js `branch`) stays on the part that repeats that save, so that the repeat is made as the first was (durations.js `sleepOf`).
+  return { told: false, part: { ...guard, ...(Object.keys(own).length ? { ends: own, dc, born: turnKey(s), ...(typeof own.save === 'string' && typeof f?.sleep === 'string' ? { sleep: f.sleep } : {}) } : {}) } };
 }
 
 // What a Symbol's zone puts on a creature lasts the creature's own length (1 minute, Sleep 10), not the zone's 10: `f.src.child` ({ lasts, level }) says so, and the first thing put on

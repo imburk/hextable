@@ -51,7 +51,7 @@ export function grapplersOf(e) {
   return Array.isArray(g.holds) ? g.holds.map((h) => h.by) : null;
 }
 
-// The `sleep` key of a spell's save ("magic" or "spell": schema.js SLEEPS), from its entry: the first save step that has one, else null. Durations.js asks it for the save a spell repeats (#1620). Here, not there, as this file already reads the content.
+// The `sleep` key of a spell's save ("magic" or "spell": schema.js SLEEPS), from its entry: the first save step that has one, else null. Durations.js asks it for the save of a part that does not carry the key itself (#1628, DEBT T362: a part laid since then does), a spell's from before. Here, not there, as this file already reads the content.
 export const sleepOfSpell = (id) => CONTENT.spells[id]?.effects?.find((st) => st && typeof st === 'object' && 'save' in st && typeof st.sleep === 'string')?.sleep ?? null;
 
 // Creatures the party does not know of, and what they are counted for (#1467, DEBT T232, T234): `ally.adjacentToTarget` and `enemy.adjacent` ask for creatures beside a target or an attacker, and the answer is a roll's mode

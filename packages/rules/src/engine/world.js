@@ -16,7 +16,7 @@ import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, obj
 import { itemName } from '../derive.js';
 import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
-import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded, judge } from '../modifiers.js';
+import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded, judge, grapplersOf } from '../modifiers.js';
 import { castAbilOf, clear, controllerOf, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
 
 // ---------- grapples ----------
@@ -2502,12 +2502,15 @@ export function targetsFor(s, e, { attack, spell, action }) {
 // the engine cannot lay out (a line, a cube), which the DM then applies.
 // An action that may be aimed only at a creature the actor holds (`target.creature.held`, #1620, DEBT T359: the Chuul's Paralyzing Tentacles, "one creature Grappled by the chuul"):
 // why it can't be aimed at `targets` ('' if it can). It reads the same judgement a modifier does (`target.grappledBySelf`, modifiers.js): who holds whom is on the held creature's Grappled condition.
-// A Grappled condition with no holds listed (one the DM put on) cannot be judged, so the action is not run on it: the DM applies it by hand. The sentence names only the actor and the target,
+// A Grappled condition with no holds listed (one the DM put on) cannot be judged, so the action is not run on it and the refusal says the DM applies it by hand (#1628, DEBT T363); the condition is not accepted as a hold, as it names no grappler. The sentence names only the actor and the target,
 // both creatures the sender has already named, never who else holds the target, so it tells nothing the sender has not been shown. The monster AI asks this too, through `partRefusal`.
 export function heldRefusal(s, e, def, targets) {
   if (!def.target?.creature?.held || !targets) return '';
   const t = targets.find((x) => judge('target.grappledBySelf', { attacker: e, target: x }, s) !== true);
-  return t ? `${t.name} is not Grappled by ${e.name}: ${def.name} works only on a creature ${e.name} holds.` : '';
+  if (!t) return '';
+  // Grappled with no holds listed (the DM put it on; DEBT T363, #1628): said so, as the DM's to apply by hand. The condition is one a player is sent (`visible`), and the sentence names the target and the actor only.
+  if (t.cond?.grappled && grapplersOf(t) === null) return `${t.name} is Grappled by a hold the engine does not keep, so it cannot tell whether ${e.name} holds it: ${def.name} works only on a creature ${e.name} holds. The DM applies it by hand.`;
+  return `${t.name} is not Grappled by ${e.name}: ${def.name} works only on a creature ${e.name} holds.`;
 }
 export function aimAction(s, e, def, a, all = false, ctx = null) {
   const t = def.target;
