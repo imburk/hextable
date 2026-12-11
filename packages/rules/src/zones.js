@@ -74,11 +74,11 @@ export const picks = (fx) => fx?.zone?.src?.lights === true;
 // Could a zone stop an action to ask its caster's player which light? Read by `mayAsk` (reactions.js), so the engine keeps a copy of the game before an action only while such a zone is up.
 export const mayAskLight = (s) => effectsOf(s).some((fx) => picks(fx) && !!ownerOf(s, s.entities[fx.source]));
 // The caster's choice for creature `t` as the zone goes off on it later (it enters, ends its turn there, the Cylinder moves onto it): { side: 'ally' | 'enemy' | 'none', by: 'caster' }, or
-// { side: the side `t` is on, by: 'side' } where nobody can be asked: a caster no player controls (the DM's, a monster's), or a moment the action cannot stop at (engine/shared.js `ask`).
+// { side: the side `t` is on, by: 'side' } where nobody can be asked: a caster no player controls (the DM's, a monster's, a hero nobody has claimed: no instruction asked, #1635), or a moment the action cannot stop at (engine/shared.js `ask`).
 // The question names `t`, which the caster sees (`seen` was judged before this is reached): view.js sends `target` only where the party knows of the creature.
 function lightFor(s, fx, t) {
   const c = s.entities[fx.source];
-  const a = ask(s, c, { trigger: 'light', target: t.id, ...(fx.spell ? { spell: fx.spell } : {}) }, Object.keys(LIGHTS).map((k) => ({ reaction: k, name: LIGHT_NAMES[k] })));
+  const a = ask(s, c, { trigger: 'light', target: t.id, ...(fx.spell ? { spell: fx.spell } : {}) }, Object.keys(LIGHTS).map((k) => ({ reaction: k, name: LIGHT_NAMES[k] })), false, false);
   if (a === null) return { side: c.side === t.side ? 'ally' : 'enemy', by: 'side' };
   return { side: a.take === null || a.take === undefined ? 'none' : LIGHTS[a.take], by: 'caster' };
 }
