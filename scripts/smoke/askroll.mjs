@@ -1,4 +1,4 @@
-import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu } from './lib.mjs';
+import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, calm } from './lib.mjs';
 
 // ---------- the DM's Ask for a roll (#1226) ----------
 // A hosted table with a DM window and a player window, run twice (the DM at 1280x800 with a mouse, then the DM on a phone, 390x844 with touch). The DM opens DM tools,
@@ -58,11 +58,16 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await dm.selectOption('#ar-condition', 'prone');
         const says = await dm.textContent('#ar-says');
         if (!/DC 40 Dexterity saving throw with Disadvantage/.test(says) || !/1d4 fire damage/.test(says) || !/prone/.test(says)) throw new Error(says);
+        const t0 = await dm.evaluate(() => performance.now());
         await tick(dm, touch, '#ar-go');
         await wait(dm, (ids) => ids.every((i) => window.hextable.state.entities[i].cond?.prone), party);
         const hp1 = await state(dm, (S, ids) => ids.map((i) => S.entities[i].hp), party);
         if (!hp1.every((h, i) => h < hp0[i])) throw new Error(`hp ${hp0} -> ${hp1}`);
-        await wait(dm, () => window.hextable.waiting === 0 && !window.hextable.timeline.busy());
+        // The state is read at once, but the beats play at the pace `wait`: a save, damage and Prone for each of the party (timeline.js: an update's beats are scaled to at most LIMIT = 3 s,
+        // and a table sends one update per creature that saves, so several can queue; #1630: 8 s was not enough twice). Wait for the thing itself, the Prone beat of each of them
+        // played since the tap, then for the timeline to be idle, with a bound from the count: 3 s an update, doubled for a Death Save beat, and 10 s of slack for a slow runner.
+        await wait(dm, ([ids, t]) => window.hextable.played.filter((e) => e.type === 'cond' && e.t > t).length >= ids.length, [party, t0], 6000 * party.length + 10000);
+        await calm(dm, 6000 * party.length + 10000);
       });
 
       await run.do('a Stealth check is asked of the selected creature, and the check is rolled', async () => {
