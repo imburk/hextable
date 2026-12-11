@@ -1525,7 +1525,7 @@ function againDirect(s, a, ctx, ev, e, fx, sp) {
   s.encounter || fail(`${fx.name}'s direction is for the turns of a fight: name it when one is on.`);
   need(s, e, 'bonus');
   s.encounter.budget.bonus--;
-  fx.order = { dq: to.q - e.pos.q, dr: to.r - e.pos.r, owed: [...new Set(fx.parts.filter((p) => !p.ended && p.ends?.at === 'moved').map((p) => p.target))] };
+  fx.order = { fight: s.encounter.id, dq: to.q - e.pos.q, dr: to.r - e.pos.r, owed: [...new Set(fx.parts.filter((p) => !p.ended && p.ends?.at === 'moved').map((p) => p.target))] };
   showPlace(s, e, ev);
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: null, targets: [] });
 }

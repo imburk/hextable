@@ -1086,6 +1086,7 @@ function compelled(s, e, ev) {
   for (const fx of [...effectsOf(s)]) {
     const o = fx.order;
     if (!s.encounter || !o || !Array.isArray(o.owed) || !o.owed.includes(e.id)) continue;
+    if (o.fight !== s.encounter.id) { delete fx.order; continue; }      // named in another fight, and not taken before it ended: a direction is for the next turns of the fight it was given in
     o.owed = o.owed.filter((id) => id !== e.id);
     if (!o.owed.length) delete fx.order;
     const p = fx.parts.find((q) => !q.ended && q.target === e.id && q.ends?.at === 'moved');

@@ -270,3 +270,18 @@ test("outside a fight the order is refused, and none waits for a later fight's f
   assert.deepEqual(at(g), start, "no order, so no walk");
   assert.ok(!ev.some((e) => e.type === "save" && e.id === g.id));
 });
+
+test("an order named in one fight and not taken before it ended is not walked in the next fight", () => {
+  const s = field(), g = spawn(s, 2, 0);
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM)); turnOf(s, "cleric");
+  compel(s, [g.id]);
+  direct(s);
+  assert.equal(fxOf(s).order.fight, s.encounter.id);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM));
+  const start = at(g), ev = turnOf(s, g.id);
+  assert.deepEqual(at(g), start, "no walk");
+  assert.ok(!ev.some((e) => e.type === "moved" && e.id === g.id) && !ev.some((e) => e.type === "save" && e.id === g.id), "and no save");
+  assert.equal(fxOf(s).order, undefined, "the stale order is dropped");
+  assert.ok(held(s, g.id));
+});
