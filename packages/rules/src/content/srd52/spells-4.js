@@ -86,7 +86,7 @@ export const spells4 = [
     again: {"time":"bonus","direct":true},
     roll: "save:wis",
     tier: "auto", checked: true,
-    text: "Each creature of the caster's choice that it can see in range (up to twenty) makes a Wisdom save or is charmed for up to a minute of Concentration. On later turns, or on the turn of the cast, the caster can use a Bonus Action to name a horizontal direction. On its next turn each charmed creature uses as much of its movement as it can to go that way by the safest route the engine finds (round the traps it knows of and the lasting areas that would harm it where it can), and then repeats the save: a success ends the spell on that creature alone. With no direction named, it moves as it pleases and makes no save. The engine walks and rolls; a creature it cannot walk (ridden or riding, held aloft, no Speed) is left to the DM, who is told.",
+    text: "Each creature of the caster's choice in range (up to twenty) makes a Wisdom save or is charmed for up to a minute of Concentration. As a Bonus Action the caster names a horizontal direction; on its next turn each charmed creature moves that way as far as it can by the safest route the engine finds, then repeats the save, and a success ends the spell on it alone. No direction, no forced move and no save. A creature the engine cannot walk is left to the DM, who is told.",
   },
   {
     id: "confusion", name: "Confusion", source: "SRD 5.2.1",
