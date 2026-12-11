@@ -6,7 +6,7 @@ Hit Points 30: one fixed number. The entry holds no Hit Dice, so the engine neve
 Proficiency Bonus +2. The saves and skills below carry their own bonuses, so the engine uses this one only where a rule asks for it.
 Speed: walk 40 feet, climb 20 feet, swim 30 feet and burrow 10 feet.
 The engine does not move a creature by a burrow speed: it stays on the sheet, and the DM lets it burrow by hand.
-It climbs by its climb speed only where the table allows climbing.
+It climbs by its climb speed.
 It swims by its swim speed, 5 feet of it for each 5 feet through water, between the bed and the surface of water that has a depth.
 Ability scores: Strength 15 (+2), Dexterity 14 (+2), Constitution 13 (+1), Intelligence 3 (-4), Wisdom 12 (+1), Charisma 6 (-2).
 Initiative +3: the entry's own number, used in place of its Dexterity modifier.

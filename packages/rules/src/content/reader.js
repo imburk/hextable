@@ -2325,7 +2325,7 @@ class MonsterReading extends Reading {
       this.line(`The engine does not move a creature by a ${m} speed: it stays on the sheet, and the DM lets it ${m} by hand.`);
       this.dm(`Moving it by its ${m} speed.`);
     }
-    if (ok.some(([m, v]) => m === 'climb' && v > 0)) this.line('It climbs by its climb speed only where the table allows climbing.');
+    if (ok.some(([m, v]) => m === 'climb' && v > 0)) this.line('It climbs by its climb speed.');
     if (ok.some(([m, v]) => m === 'swim' && v > 0)) this.line('It swims by its swim speed, 5 feet of it for each 5 feet through water, between the bed and the surface of water that has a depth.');
     if (!(s.walk > 0) && !(s.fly > 0)) this.line(s.swim > 0 ? 'It has no walking or flying speed, so the engine moves it only through water.' : 'It has no walking or flying speed, so the engine will not let it move.');
   }
