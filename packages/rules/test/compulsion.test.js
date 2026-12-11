@@ -234,3 +234,39 @@ test("only the caster of the spell gives the order", () => {
   const r = apply(s, { type: "again", actor: "wizard", effect: fxOf(s).id, hex: EAST }, DM);
   assert.equal(r.ok, false);
 });
+
+test("a rejected order leaves the state byte-identical: a bad hex, the caster's own space, another actor, no Bonus Action left, and no fight", () => {
+  const { s, gs } = scene({ wis: [FAIL, PASS, PASS] });
+  compel(s, [gs[0].id]);
+  const id = fxOf(s).id, refused = (a, re) => {
+    const before = JSON.stringify(s), r = apply(s, a, DM);
+    assert.equal(r.ok, false, JSON.stringify(a));
+    if (re) assert.match(r.error, re);
+    assert.equal(JSON.stringify(s), before, `${r.error}: nothing changed`);
+  };
+  refused({ type: "again", actor: "cleric", effect: id }, /Pick a direction/);
+  refused({ type: "again", actor: "cleric", effect: id, hex: { q: 1.5, r: 0 } }, /Pick a direction/);
+  refused({ type: "again", actor: "cleric", effect: id, hex: { q: 0, r: 0 } }, /not the caster's own space/);
+  refused({ type: "again", actor: "cleric", effect: id, hex: EAST, target: gs[0].id }, /leave out/);
+  refused({ type: "again", actor: "wizard", effect: id, hex: EAST });
+  direct(s);
+  refused({ type: "again", actor: "cleric", effect: id, hex: EAST }, /Bonus Action/);
+  assert.ok(s.effects.find((x) => x.id === id).order, "the one order stands");
+});
+
+test("outside a fight the order is refused, and none waits for a later fight's first turn", () => {
+  const s = field(), g = spawn(s, 2, 0);
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM)); turnOf(s, "cleric");
+  compel(s, [g.id]);
+  ok(apply(s, { type: "endEncounter", result: "ended" }, DM));
+  assert.equal(s.encounter, null);
+  const before = JSON.stringify(s), r = apply(s, { type: "again", actor: "cleric", effect: fxOf(s).id, hex: EAST }, DM);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /for the turns of a fight/);
+  assert.equal(JSON.stringify(s), before);
+  assert.equal(fxOf(s).order, undefined);
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM));
+  const start = at(g), ev = turnOf(s, g.id);
+  assert.deepEqual(at(g), start, "no order, so no walk");
+  assert.ok(!ev.some((e) => e.type === "save" && e.id === g.id));
+});
