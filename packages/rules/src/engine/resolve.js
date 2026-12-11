@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { bottomHolds, springs, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -94,14 +94,6 @@ function rolledOnSent(s, t, from, real, sentSf, ev, rests = false) {
 // height, so everything that reads where a creature stands reads the pit: reach, cover, sight, areas, the way out), and the creature falls onto the bottom as any fall to the surface does. The object keeps `sunk`
 // (the feet its ground went down) so that it is dug once: the next creature that falls in finds the hole made. A creature already at the bottom is not dropped again. What cannot be dug (water, a floor of another
 // level within the depth) is the DM's: the creature takes the fall and stays where it is.
-// Is another pit still to be sprung under this creature's space, one the walk that sprang `o` goes on to (a later object of the map, shut or lid open but not dug, whose own trigger is set off by this creature)? A wide pit laid
-// as several hexes goes off a hex at a time as the walk reads the map's objects in order: the creature is told it is too big (or dropped) once, by the last of them (docs/specs/maps-and-objects.md, "Build notes: a wide pit
-// sprung hex by hex"; DEBT T364 (3)).
-function springsNext(s, t, o) {
-  const cells = new Set(footprint(t, t.pos, gridOf(s.map)).map(col)), at = s.map.objects.indexOf(o);
-  return s.map.objects.some((p, i) => i > at && !p.sunk && p.level === o.level && cells.has(col(p.at)) &&
-    objectDef(p).triggers?.some((x) => x.on === 'enter' && x.from.includes(p.state) && (x.who !== 'party' || t.side === 'party') && x.effects?.some((st) => st.fall !== undefined) && springs(s, p, x, t)));
-}
 function intoPit(s, t, feet, ev, o) {
   const level = s.map.levels.find((l) => l.id === o.level), tile = level?.tiles[col(o.at)];
   if (!tile) return false;
@@ -124,10 +116,11 @@ function intoPit(s, t, feet, ev, o) {
   // does not know of is shared with, and the DM alone is told. The 5-foot bottom of one pit has no other space but a neighbouring hole's: when none is free the DM is told, as for the deep pit, and the creature stays.
   const bed = s.map.levels.find((l) => l.id === o.level), bottom = { q: t.pos.q, r: t.pos.r, z: bed.z + (bed.tiles[col(o.at)].h ?? 0) };
   // A creature whose space covers more than one hex falls in only when its whole footprint has floor at the bottom (docs/specs/maps-and-objects.md, "Build notes: a Large creature and a pit"): the pit is the hex it was placed
-  // on, dug and sprung as for anyone, and one too big for it stays where it is, and the DM is told. A wide pit laid as several hexes drops it when the last of them has been sprung, or the DM is told once, by that last one (`springsNext`).
+  // on, dug and sprung as for anyone, and one too big for it stays where it is, and the DM is told. A wide pit laid as several hexes drops it when the last of them has been sprung, and the DM is told once for a step (`trip`, movement.js: `STRANDED` marks the notes it joins).
   if (!bottomHolds(s, t, bottom)) {
-    if (springsNext(s, t, o)) return true;                                           // a later hex of the pit goes off for it in this walk and tells the DM once, or drops it
-    ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${objectName(o)} is sprung under ${t.name}, and its lid is open on a pit ${feet} feet deep, but the pit is one hex wide and ${t.name} (${t.size}) fills ${footprint(t, bottom, gridOf(s.map)).length} hexes, more than the bottom holds. The engine did not drop ${t.name}: it stays where it is, with no fall rolled. The SRD gives the pit no width and no rule for a creature that is too big for it, so the DM rules what the lid and the floor round it do under ${t.name}'s weight, and works out any fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.` });
+    const note = { type: 'manual', actor: null, name: 'Falling', partial: true, text: `${objectName(o)} is sprung under ${t.name}, and its lid is open on a pit ${feet} feet deep, but the pit is one hex wide and ${t.name} (${t.size}) fills ${footprint(t, bottom, gridOf(s.map)).length} hexes, more than the bottom holds. The engine did not drop ${t.name}: it stays where it is, with no fall rolled. The SRD gives the pit no width and no rule for a creature that is too big for it, so the DM rules what the lid and the floor round it do under ${t.name}'s weight, and works out any fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.` };
+    STRANDED.set(note, t.id);                                                         // a walk that springs the hexes of a wide pit one by one gives the DM only the last of these (`trip`)
+    ev.push(note);
     return true;
   }
   const at = nearestFree(s, t, bottom, (x) => x.id === t.id || !knownTo(s, t, x));

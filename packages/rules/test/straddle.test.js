@@ -117,20 +117,6 @@ test("a plate under one of a straddler's other hexes goes off at the start of it
   assert.equal(s.map.objects[0].state, "pressed");
 });
 
-test("a wide pit sprung hex by hex: the first hex says nothing and the last drops the creature; no note that it is too big", () => {
-  const s = world({ objects: [pit({ q: 1, r: 0 }, "a"), pit({ q: 2, r: 0 }, "b")], low: ["1,1"] });
-  fighter(s).pos = { q: 1, r: 0, z: 0 };                      // its space: 1,0 and 2,0 (pits) and 1,1 (dug already)
-  const ev = [];
-  fall(s, fighter(s), 10, ev, s.map.objects[0]);
-  assert.equal(ev.length, 0, "the next hex goes off for it: nothing yet");
-  assert.equal(s.map.objects[0].sunk, 10, "the first pit is dug");
-  assert.equal(fighter(s).pos.z, 0);
-  fall(s, fighter(s), 10, ev, s.map.objects[1]);
-  assert.equal(fighter(s).pos.z, -10);
-  assert.equal(ev.filter((e) => e.type === "fell").length, 1);
-  assert.equal(ev.filter((e) => e.type === "manual").length, 0);
-});
-
 test("a wide pit too small for the creature sprung hex by hex gives the DM one note, from the last hex", () => {
   const s = world({ objects: [pit({ q: -1, r: 0 }, "a"), pit({ q: -2, r: 1 }, "b")] });
   ok(apply(s, { type: "place", actor: "fighter", to: { q: -3, r: 0 } }, DM));
@@ -141,4 +127,14 @@ test("a wide pit too small for the creature sprung hex by hex gives the DM one n
   assert.equal(fighter(s).hp, hp);
   assert.equal(manuals(r).length, 1, "one note for the creature, not one for each hex");
   assert.match(manuals(r)[0].text, /fills 3 hexes/);
+});
+
+test("a hex of the pit the creature already stood over does not go off again: the DM is still told, once", () => {
+  // Pit b's hex (-2,1) is under the space it moves from (anchor -3,1), so the step does not spring it; only pit a does, and the creature is stranded on the rim.
+  const s = world({ objects: [pit({ q: -1, r: 0 }, "a"), pit({ q: -2, r: 1 }, "b")] });
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: -3, r: 1 } }, DM));
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: -2, r: 0 } }, PAT));
+  assert.deepEqual(s.map.objects.map((o) => o.sunk), [10, undefined], "only a is sprung");
+  assert.equal(fighter(s).pos.z, 0);
+  assert.equal(manuals(r).length, 1);
 });

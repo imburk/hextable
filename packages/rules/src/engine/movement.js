@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { inPit, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, lookAround, moveOptions, standing, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { inPit, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, lookAround, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -38,12 +38,21 @@ function threatsAt(s, e, pos, sense = false) {
     !!opportunityAttack(o, s) && apartAt(s, o, o.pos, e, pos) <= 1 && clear(s, o.pos, pos) && (sense ? sensesFor : seesFor)(s, o, e)      // SRD: a creature it can see (and its side knows of)
     && !modifiers(s, o, 'opportunity').autoFail);                                                                       // Staggering Blow: it can't make them now
 }
+// A wide pit laid as several hexes goes off a hex at a time as `trip` reads the map's objects, and each hex that left a creature too big for it on the rim told the DM so (resolve.js `intoPit`). A walk's step gives one note
+// for the creature: the last (docs/specs/maps-and-objects.md, "Build notes: a Large creature at the edge of any hole"; DEBT T364 (3)). Which hexes go off in this step is `trip`'s own reading of each object, so a hex that
+// does not (one already under the creature's space, a lid in a state its trigger does not read) is never counted. Only the notes this step added (`from` on) are looked at.
+function oneNote(ev, from, e) {
+  const notes = [];
+  for (let i = from; i < ev.length; i++) if (STRANDED.get(ev[i]) === e.id) notes.push(ev[i]);
+  for (const n of notes.slice(0, -1)) ev.splice(ev.indexOf(n), 1);
+}
 // A creature has just stepped from `prev` to where it stands now: whatever that sets off, goes
 // off. Returns true if something did, which ends the creature's movement there.
 function trip(s, e, prev, ev, before) {
   let fired = false;
   const G = gridOf(s.map), far = measure(s, G);                       // how far a trigger reaches: as range is measured
   if (!standing(s, e) || e.bond?.thing) return false;            // nothing on the floor notices what is not on it, nor a thing that is no creature (the Mage Hand: C10)
+  const from = ev.length;
   for (const o of [...s.map.objects]) {
     if (!s.map.objects.includes(o)) continue;                      // a glyph that went off took its other cells off the map
     const def = objectDef(o);
@@ -71,6 +80,7 @@ function trip(s, e, prev, ev, before) {
     if (o.sunk && t.effects && (prev.z ?? 0) - (e.pos.z ?? 0) > STEP_MAX) e.pos = { q: e.pos.q, r: e.pos.r, z: prev.z };
     if (goOff(s, o, t, e, ev, before)) fired = true;
   }
+  oneNote(ev, from, e);
   return fired;
 }
 // A trigger of a trap goes off for `e` (#1523): the table is told, the object goes to the state the trigger names, and its steps run from the object on the creature, on everyone within its `area`, or on the creature and
