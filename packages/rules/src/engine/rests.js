@@ -127,7 +127,7 @@ export const handlers = {
     for (const e of who) {
       if (!wasUp.has(e.id)) {                                              // it began the rest at 0 Hit Points: the saves are all it got
         if (e.hp > 0) { missed.push({ e, how: 'woke' }); continue; }       // woke on a 20 (1 Hit Point) during them: not rested
-        if (e.cond.stable) { const h = roll(s, '1d4').total; heal(s, e, 1, ev); missed.push({ e, how: 'stable', hours: h }); }   // a Stable creature regains 1 HP after 1d4 hours, on the table's dice; at most 4 of the 8
+        if (e.cond.stable) { heal(s, e, 1, ev); missed.push({ e, how: 'stable' }); }   // a Stable creature regains 1 HP after 1d4 hours (rolled below, after the loop); at most 4 of the 8
         else missed.push({ e, how: 'dying' });
         continue;
       }
@@ -154,6 +154,8 @@ export const handlers = {
     const from = s.clock;
     s.clock += 480;
     ev.push({ type: 'rest' });
+    // The 1d4 hours, on the table's dice: the party's Stable creatures roll first, then the rest, so a creature the party does not know of that the DM lists before a hero does not change the hero's hours (#1624 review; the later stream still shifts, T365 (3)).
+    for (const m of [...missed.filter((m) => m.e.side === 'party'), ...missed.filter((m) => m.e.side !== 'party')]) if (m.how === 'stable') m.hours = roll(s, '1d4').total;
     unrested(missed, ev);
     dawn(s, from, ev);
     tick(s, ev);
