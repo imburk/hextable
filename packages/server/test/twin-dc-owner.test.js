@@ -77,7 +77,7 @@ test("a hidden caster's effect with a fixed-DC part and a caster-DC part on a pa
 // its entry, which goes off as it is laid (the spell's own frame) and again at the end of the wizard's turn (the zone's frame, zones.js `fire`, which names no spell, only the effect). The caster is then alive,
 // dead or gone (removed from the game) before the wizard's turn ends. The two worlds differ in the caster: its Intelligence is 20 in the hidden one and 8 in the plain one (its own spell save DC 15 or 9), in
 // the same state. Every player must be sent the same bytes, and the fixed DC must be sent with each save, with no caster and no mark. Before #1637 the save named the hidden caster (effects.js `byOf`), so
-// `view-events.js` left the fixed DC out (the twin passed; the check that the DC is sent did not). A zone whose caster is gone runs no step (DEBT T368): the gone case has the first save only.
+// `view-events.js` left the fixed DC out (the twin passed; the check that the DC is sent did not). A zone whose caster is gone goes off at the numbers it kept (#1642, DEBT T368): the gone case has both saves.
 const MIRE = { id: "hb-dcowner-mire", name: "Fixed Mire", source: "homebrew:dcowner", level: 2, school: "conjuration", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"],
   duration: "1 minute", concentration: false, ritual: false, target: { area: { shape: "sphere", size: 5 } }, zone: { on: ["turnEnd"], atCast: true },
   effects: [{ save: "wis", dc: 14, onFail: [{ damage: "1d4", type: "psychic" }] }], tier: "auto", checked: false, text: "A mire of fixed strength that troubles whoever stays in it." };
@@ -132,8 +132,8 @@ const mired = (state, by = "int") => {
   assert.equal(seen.cast, 2, "the cast went in both worlds");
   assert.equal(seen.end, 2);
   const saves = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard" && e.abil === "wis");
-  const dm = saves(res.hidden.raw.dm), pat = saves(res.hidden.raw.Pat), n = state === "gone" ? 1 : 2;
-  assert.equal(dm.length, n, `the mire's saves were made (${state}): as it was laid${state === "gone" ? "" : ", and at the end of the wizard's turn"}`);
+  const dm = saves(res.hidden.raw.dm), pat = saves(res.hidden.raw.Pat), n = 2;
+  assert.equal(dm.length, n, `the mire's saves were made (${state}): as it was laid, and at the end of the wizard's turn`);
   assert.ok(dm.every((e) => e.dc === 14 && e.dcBy === null), "the DM is told the DC is no creature's");
   assert.ok(dm[0].by !== undefined, "and who made the wizard save");
   assert.equal(pat.length, n, "Pat is told of each");

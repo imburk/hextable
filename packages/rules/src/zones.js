@@ -20,7 +20,7 @@
 // Thunderwave) waits in `s.zoneQueue` until that one is done, so the effect stack is never run
 // from inside itself. Design: docs/specs/rules-expansion.md, build notes.
 import { gridOf, col, parse, boxOf, squareAround, clipToCell, ENTERS } from './grid.js';
-import { begin, run, walk } from './effects.js';
+import { begin, run, walk, withoutCaster } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
 import { FT, STEP_MAX, allSent, areaCut, cutOff, floorBetween, footprint, gap, ground, hasColumn, landing, rise, sentCounts, sentTile, settled, sizeOf, surfaces } from './space.js';
@@ -495,6 +495,18 @@ function inBody(s, fx, t) {
 }
 const bodyRule = (fx) => !!fx.zone.body && holding(fx);
 
+// A zone whose caster is not in the game (not a creature that died: that one is in `s.entities` still). A Concentration zone ends with its caster: every path that takes a creature out of play ends the effects it is the source of
+// (engine/dm.js `remove`, companionsteps.js `settleSeen`), so this is a net for a record that was cut some other way; the zone ends, and no step runs. Any other zone is a lasting effect that stays after its caster has gone (the
+// caster is in another place of the world, or an old saved game lost it): it goes off with the numbers it kept (`fire`). Returns true where the zone must NOT go off on `t`: where the zone asks something of its caster that is
+// not there to answer (`foes` and `seen`: its side and its sight; a choice of light), nothing runs and the DM is told, so that it is the DM's to judge for this creature, as for any step the engine cannot judge.
+function goneCaster(s, ev, fx, t, why) {
+  if (fx.conc) { endEffect(s, ev, fx, 'its caster is gone from the game'); return true; }
+  const z = fx.zone, asks = [...(z.foes ? ['whether it is on its caster\'s side'] : []), ...(z.seen ? ['whether its caster can see it'] : []), ...(picks(fx) ? ['the light its caster would choose for it'] : [])];
+  if (!asks.length) return false;
+  ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: its caster is gone from the game, so the engine cannot judge ${asks.join(' or ')} for ${t.name} (${why === 'enter' ? 'it entered' : why === 'turnEnd' ? 'it ended its turn in' : why === 'turnStart' ? 'it started its turn in' : 'it is in'} the zone). Nothing was done to ${t.name}: the DM judges it and applies ${fx.name} by hand if it should.` });
+  return true;
+}
+
 // One zone goes off on one creature, at most once a turn if it says so. Returns whether it did.
 function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
   if (t.bond?.thing) return false;                    // the Mage Hand is no creature: no zone goes off on it (C10)
@@ -502,6 +514,8 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
   // A zone limited to some creature types (`area.types`, Turn Undead's kind) leaves a creature of another type alone, as aimArea does for
   // those caught when it is cast (the same test, with the same creatureType, which the kit lends); it is not counted as having gone off.
   if (z.area?.types && !z.area.types.includes(kit.creatureType(t))) return false;
+  // A caster that is no longer in the game (DEBT T368): see `goneCaster`.
+  if (!Object.hasOwn(s.entities, fx.source) && goneCaster(s, ev, fx, t, why)) return false;
   // `foes` and `seen` (Conjure Animals: "a creature you can see ... you can force"): a creature on the caster's side is not forced to save, and one the caster cannot see is not either. Nothing is
   // said or sent of a creature it leaves alone: not counted as having gone off, no event, nothing rolled, so a hidden creature in the area is as a bare cell is.
   if (z.foes || z.seen) {
@@ -544,11 +558,14 @@ function fire(s, ev, kit, fx, t, why, light = null) {
   if (throughUnsent(s, fx, t)) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: a floor of a level the party has not made out lies between ${t.name} and the point ${fx.name} extends from, so by the rules ${t.name} is not in its area. The engine judged ${t.name} as the players see the place, with no such floor, so that they learn nothing of it. The DM settles it: what ${fx.name} now does to ${t.name} is undone by hand if the floor should have kept it out.` });
   ev.push({ type: 'zone', fx: fx.id, name: fx.name, id: t.id, why, ...(light ? { light: lightOf(light.side), chosen: light.by } : {}) });
   const from = ev.length;
-  begin(s, { steps: structuredClone(fx.zone.steps), actor: s.entities[fx.source] ? fx.source : null, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}) } });
+  // A caster gone from the game (`goneCaster`): the zone's steps run with the numbers it kept and no creature to act; what needs the caster is taken out and told to the DM, once for this go (DEBT T368).
+  const gone = !Object.hasOwn(s.entities, fx.source) ? withoutCaster(structuredClone(fx.zone.steps)) : null;
+  begin(s, { steps: gone ? gone.steps : structuredClone(fx.zone.steps), actor: gone ? null : fx.source, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}), ...(gone ? { gone: { ...fx.zone.origin } } : {}) } });
   run(s, ev, kit);
+  if (gone?.left.length) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: its caster is gone from the game, so the engine did not do ${gone.left.join('; ')} to ${t.name}. The rest ran with the numbers the zone kept (its save DC and what its steps say). The DM applies what was left out if it should be.` });
   // A zone with a `budget` (Guardian of Faith) is used up by the damage its steps deal: what its source dealt to this creature now is added, and at the budget the effect ends.
   if (fx.zone.budget && effectsOf(s).includes(fx)) {
-    fx.zone.spent = (fx.zone.spent ?? 0) + ev.slice(from).filter((e) => e.type === 'damage' && e.by === fx.source).reduce((n, e) => n + (e.amount ?? 0), 0);
+    fx.zone.spent = (fx.zone.spent ?? 0) + ev.slice(from).filter((e) => e.type === 'damage' && (e.by === fx.source || (gone && (e.by ?? null) === null))).reduce((n, e) => n + (e.amount ?? 0), 0);
     if (fx.zone.spent >= fx.zone.budget) endEffect(s, ev, fx, `it dealt ${fx.zone.budget} damage`);
   }
 }
@@ -576,7 +593,7 @@ export function flushZones(s, ev, kit) {
   while (s.zoneQueue?.length) {
     const { fx: id, id: who, why, light } = s.zoneQueue.shift();
     const fx = zonesOf(s).find((x) => x.id === id), t = s.entities[who];
-    if (fx && t && !t.dead) fire(s, ev, kit, fx, t, why, light ?? null);
+    if (fx && t && !t.dead && !(!Object.hasOwn(s.entities, fx.source) && goneCaster(s, ev, fx, t, why))) fire(s, ev, kit, fx, t, why, light ?? null);
   }
   delete s.zoneQueue;
 }

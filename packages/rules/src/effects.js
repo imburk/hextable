@@ -31,6 +31,35 @@ import { apart, FT } from './space.js';
 const tooBig = (t, step) => step.largest !== undefined && SIZES.indexOf(t.size ?? 'medium') > SIZES.indexOf(step.largest);
 const cap = (x) => x[0].toUpperCase() + x.slice(1);
 export const stepKind = (step) => STEPS.find((k) => k in step);
+
+// ---------- a zone whose caster is gone from the game (DEBT T368; docs/specs/rules-expansion.md, "Build notes: a zone whose caster is gone") ----------
+// A lasting zone that is not Concentration outlives its caster's leaving where the caster is somewhere else (a place parked, the caster in another place of the world): its steps run with the numbers the zone kept
+// (`zone.src`: the DC, an attack bonus) and no creature to act (`f.actor` null, `f.src.gone` the zone's origin), as a glyph's do with no creature to act (`objectActor`). The stand-in has no side, no senses and no features.
+const goneActor = (f) => ({ id: null, object: true, name: f.src.name, side: 'object', pos: { q: f.src.gone.q, r: f.src.gone.r, z: f.src.gone.z ?? 0 }, hp: 1, maxHp: 1, dead: false,
+  cond: {}, features: {}, attacks: [], gear: [], abil: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, prof: 0, resist: [], vuln: [], immune: [] });
+// A tag judged from the target alone: a step with any other tag asks something of the caster (its side, its sight, who it holds, how far it is), which nothing kept answers.
+const OF_TARGET = /^target\.(notFiend|largeOrLarger|fiendOrUndead|unconscious|hpAtMost:\d+|hpAbove:\d+)$/;
+// The steps with no caster to run them: what can run is the saves, damage, conditions, healing, temporary Hit Points and the DM's own lines (they need the zone's DC and numbers, which it kept); a step that needs the caster
+// (an attack roll, a hold, a summon, a move or teleport it chose, anything judged by its side) is taken out, and said in words for the DM's `manual`. Returns { steps, left: [text] }, the branches cut the same way.
+export function withoutCaster(steps) {
+  const left = [];
+  const needs = (st) => {
+    const kind = stepKind(st), tags = (st.when ?? []).filter((x) => !OF_TARGET.test(x));
+    if (tags.length) return `a ${kind ?? 'step'} step that depends on ${tags.join(', ')}, which is judged from its caster`;
+    if (kind === 'heal' && isDrain(st)) return 'a drain of Hit Points to its caster';
+    if (kind === 'condition' && (st.escape !== undefined || st.whileHeld !== undefined)) return `a ${st.condition} hold by its caster`;
+    if (!['save', 'damage', 'condition', 'heal', 'tempHp', 'manual'].includes(kind)) return `a ${kind ?? 'step'} step, which needs its caster`;
+    return null;
+  };
+  const keep = (list) => list.flatMap((st) => {
+    const why = needs(st);
+    if (why) { if (!left.includes(why)) left.push(why); return []; }
+    const out = { ...st };
+    for (const b of BRANCHES) if (Array.isArray(st[b])) out[b] = keep(st[b]);
+    return [out];
+  });
+  return { steps: keep(steps), left };
+}
 // SRD 5.2.1 "Teleportation Outcome" (srd52-flow.txt 31451): for each familiarity the highest d100 roll that is a Mishap, a Similar Area and an Off Target one; a higher roll is On Target.
 // 100 stands for "00". A permanent circle and a linked object always arrive; a false destination never does (51-00 is Similar Area).
 export const TELEPORT_TABLE = {
@@ -782,7 +811,7 @@ function exec(s, ev, kit, f, step, at) {
     return handOver(step.manual);
   }
   // The source is a creature, or a thing on the map (a trap), for which the engine lends a stand-in.
-  const e = f.actor === null ? kit.objectActor(s, f.src.object) : s.entities[f.actor];
+  const e = f.actor === null ? (f.src.gone !== undefined ? goneActor(f) : kit.objectActor(s, f.src.object)) : s.entities[f.actor];
   if (!e || (f.target !== null && !t)) return;
   if (t?.melded?.gone === true) return;   // sent home for good this action (`banish` with `forever`, #1119): no later step works on a creature that has left the game
   if (f.unrevived) return;            // a revive that did not bring the creature back: the steps after it (a cure, a penalty) have nothing to work on (rolls.js `revive`)
