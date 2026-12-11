@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { sleep, scenario, wait, shown, waitShown, open, closeMenu, openTab, calm, panelTab, rowOf, spawnNear, spotsFor, seeded, playSolo, ROOT, chip, chipPick, openMenu, tapDie } from './lib.mjs';
+import { sleep, scenario, wait, shown, waitShown, open, closeMenu, openTab, calm, panelTab, rowOf, spawnNear, spotsFor, seeded, stillInit, playSolo, ROOT, chip, chipPick, openMenu, tapDie } from './lib.mjs';
 
 // ---------- homebrew packs, the client side (issue #404, docs/specs/homebrew.md, row B7) ----------
 // A DM hosts and a player joins on a second screen. The DM reads the sample pack in the pack manager and adds it, a bad file is refused locally and
@@ -507,6 +507,7 @@ async function solo(browser, url, label0, opts, tag) {
   await scenario(`${label0} (seed ${seed})`, async (run) => {
     const ctx = await browser.newContext(opts);
     try {
+      await ctx.addInitScript(stillInit);
       const had = process.env.SMOKE_SEED; process.env.SMOKE_SEED = String(seed); seeded(ctx); if (had === undefined) delete process.env.SMOKE_SEED; else process.env.SMOKE_SEED = had;
       const page = await ctx.newPage();
       run.watch(page);
@@ -518,6 +519,8 @@ async function solo(browser, url, label0, opts, tag) {
       const closeManager = async () => { if (await shown(page, '#pm')) { await page.click('#pm .pm-close'); await waitShown(page, '#pm', false); } };
       const choose = async (name, text) => { await page.setInputFiles('#pm-file', file(name, text)); await waitShown(page, '#pm-review'); };
       const reload = async () => {
+        // Let the page settle first (#1676, DEBT T385): a reload that cuts off a request still in flight (a module, a map file) can log ERR_CONNECTION_CLOSED, which the run rightly fails on.
+        await calm(page); await page.waitForLoadState('networkidle', { timeout: 10000 });
         await page.reload(); await waitShown(page, '#lobby');
         if (!/Continue/.test(await page.textContent('#lobby-solo'))) throw new Error('the lobby does not offer the saved game');
         await page.click('#lobby-solo');
@@ -595,14 +598,16 @@ async function solo(browser, url, label0, opts, tag) {
         await calm(page);
         await page.evaluate((f) => { const h = window.hextable; if (!h.state.encounter) h.act({ type: 'startEncounter', center: h.state.entities[f].pos, radius: 40 }); }, foe);
         await wait(page, () => window.hextable.state.encounter);
-        for (let i = 0; i < 30; i++) {                                     // the turns go by until it is Ven's: the foe's own are the monster AI's, a hero's the DM's
-          const cur = await page.evaluate(() => { const S = window.hextable.state; return S.encounter.order[S.encounter.turn].id; });
-          if (cur === ven) break;
-          if (cur !== foe) await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur);
-          await sleep(cur === foe ? 700 : 150); await calm(page);
+        // The turns go by until it is Ven's (#1676, DEBT T385): read from state, never a time. A hero's turn the DM ends with `__still` (a bare `act` is dropped while beats play);
+        // the foe's own is the monster AI's. Each round waits for the turn it saw to change, and the wait's own message (where the game stood) is the failure.
+        for (let i = 0; i < 30; i++) {
+          const cur = await page.evaluate(() => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id ?? null; });
+          if (cur === ven || cur === null) break;
+          if (cur !== foe) await page.evaluate((c) => window.__still({ type: 'endTurn', actor: c }), cur);
+          await wait(page, (c) => { const S = window.hextable.state; return !S.encounter || S.encounter.order[S.encounter.turn]?.id !== c; }, cur, 15000);
         }
-        await wait(page, (v) => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id === v; }, ven).catch(() => { throw new Error('it never became Ven\'s turn'); });
-        await sleep(300); await calm(page);
+        await wait(page, (v) => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id === v; }, ven);
+        await calm(page);
         await page.evaluate((v) => window.hextable.select(v), ven);
         await calm(page);
         const pos = await page.evaluate((f) => window.hextable.state.entities[f].pos, foe);
