@@ -11,12 +11,13 @@ import { opportunityAttacks } from './reactions.js';
 import { CONTENT, SPELLS } from './content/index.js';
 import { escapeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
-import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
+import { breathOf, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
 import { inWater, submerged, waterAt } from './space.js';
 import { apart, apartAt, ground } from './space.js';
 import { canSee, hiddenFrom } from './sight.js';
 import { makesRangedWeapon, rangedBarred, silentAt } from './terrain.js';
-import { gridOf } from './grid.js';
+import { gridOf, key } from './grid.js';
+import { flownWay, route } from './engine/world.js';          // Flyby asked of the way it means to take (not through engine.js, which this lane may not touch)
 import { unknown, withPartyView } from './vision.js';
 
 // A foe's targets: the creatures in the fight, and a servant whose master is in it (not the Mage Hand, which is no creature; as `targetable` in engine/world.js).
@@ -141,11 +142,18 @@ function openHide(k, e) {
 // Judged from where it stands now, for the foes it knows of, as `guard` does; a step through another foe's reach is not looked for. The brain walks away from a foe
 // only in a caster's steps (to Touch a downed friend, to a spell's reach) and in `guard`: a melee creature's approach never starts beside a foe (`approach` moves only to get nearer).
 function disengaging(s, e, foes, mv) {
-  if (mv?.type !== 'move' || e.cond?.disengaged || flyby(s, e)) return mv;
-  const dis = bonusFor(s, e, 'disengage');
-  if (!dis) return mv;
+  if (mv?.type !== 'move' || e.cond?.disengaged) return mv;
   const leaves = foes.some((f) => apart(s, e, f) <= 1 && apartAt(s, e, mv.to, f, f.pos) > 1 && opportunityAttack(f, s) && !incapacitatedBy(f) && canSee(s, f, e) !== 'no' && unblocked(s, f, e));
-  return leaves ? { type: 'disengage', actor: e.id, ...dis } : mv;
+  // Flyby (#1633, DEBT T271 (1)): a way through the air provokes nothing, so the move goes as it is and no Bonus Action is spent. Asked of this way: a creature with the trait that walks (or cannot take off) still disengages.
+  if (!leaves || flightTo(s, e, mv.to)) return mv;
+  const dis = bonusFor(s, e, 'disengage');
+  return dis ? { type: 'disengage', actor: e.id, ...dis } : mv;
+}
+// Will a move to `to` be a flight for Flyby (#1521; world.js `flownWay`)? The way is the one `moveOptions` lays to that place, read as `walk` reads the move it makes (the same `flownWay`, with the turn's budget).
+// A place it cannot reach is no flight. `reach`: the places already laid out, when the caller has them.
+function flightTo(s, e, to, reach = moveOptions(s, e)) {
+  const k = key(to);
+  return reach.has(k) && flownWay(s, e, route(reach, k), s.encounter?.budget);
 }
 // The Dash that gets it in reach when its movement is spent: a Bonus Action if it has one for it, so the action is still its own.
 const dashing = (s, e) => ({ type: 'dash', actor: e.id, ...(bonusFor(s, e, 'dash') ?? {}) });
@@ -928,23 +936,24 @@ function guard(s, e, foes, leash, locked = false) {
   const id = e.id, b = s.encounter.budget, end = { type: 'endTurn', actor: id };
   if (b.action > 0 && !e.cond?.dodging && !incapacitatedBy(e)) return { type: 'dodge', actor: id };
   if (!foes.some((f) => apart(s, e, f) <= 1)) return end;
-  // Disengaged already (or flying past): no foe's reach is a danger to leave. Otherwise a foe that could strike as it goes is one to keep clear of, as above.
-  const threats = flyby(s, e) || e.cond?.disengaged ? [] : foes.filter((f) => opportunityAttack(f, s) && !incapacitatedBy(f) && canSee(s, f, e) !== 'no');
+  // Disengaged already: no foe's reach is a danger to leave. Otherwise a foe that could strike as it goes is one to keep clear of, as above; but not for a way that is a flight by a creature with Flyby (#1633, DEBT T271 (1)):
+  // that way provokes nothing, and `flightTo` asks it of the way itself (a creature with the trait that walks, or cannot take off, is as careful as any).
+  const threats = e.cond?.disengaged ? [] : foes.filter((f) => opportunityAttack(f, s) && !incapacitatedBy(f) && canSee(s, f, e) !== 'no');
   const near = (pos) => Math.min(...foes.map((f) => apartAt(s, e, pos, f, f.pos)));
   const reach = moveOptions(s, e);
-  const search = (list) => {
+  const search = (list, winged = false) => {
     const safe = (pos) => !list.some((f) => apartAt(s, e, pos, f, f.pos) <= 1);
-    if (!safe(e.pos)) return null;                                    // any step away from it would provoke
+    const start = safe(e.pos);                                        // not safe: any step away from it on foot would provoke
     const wayIsSafe = (v) => { for (let x = v; x; x = x.prev !== undefined && x.prev !== null ? reach.get(x.prev) : null) if (!safe(x.h)) return false; return true; };
     let best = null;
     for (const [, v] of reach) {
       if (!v.canStop || (leash && apartAt(s, e, v.h, leash.m, leash.m.pos) * FT > leash.feet)) continue;
       const d = near(v.h);
-      if (d > 1 && (!best || v.cost < best.cost || (v.cost === best.cost && d > best.d)) && wayIsSafe(v)) best = { d, cost: v.cost, h: v.h };
+      if (d > 1 && (!best || v.cost < best.cost || (v.cost === best.cost && d > best.d)) && ((start && wayIsSafe(v)) || (winged && flightTo(s, e, v.h, reach)))) best = { d, cost: v.cost, h: v.h };
     }
     return best;
   };
-  const best = search(threats);
+  const best = search(threats, threats.length > 0);
   if (best) return { type: 'move', actor: id, to: best.h };
   // Nowhere it could go unhurt: a Disengage it holds (a Bonus Action a spell lends, Nimble Escape's, or Haste's extra action; #1123) opens the way, and the step follows.
   // Not for `locked`: a creature with no command to follow takes only the Dodge action and moves, and the engine refuses it anything else.

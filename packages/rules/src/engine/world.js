@@ -16,7 +16,7 @@ import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, obj
 import { itemName } from '../derive.js';
 import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
-import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded, judge, grapplersOf } from '../modifiers.js';
+import { denied, flyby, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded, judge, grapplersOf } from '../modifiers.js';
 import { castAbilOf, clear, controllerOf, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
 
 // ---------- grapples ----------
@@ -430,6 +430,14 @@ export function plunge(s, t, ev) {
 export function route(reach, k) {
   const f = ROUTES.get(reach);
   return f ? f(k) : pathTo(reach, k).map((h) => ({ h, cost: reach.get(key(h)).cost }));
+}
+
+// Is this way (what `route` gives: [{ h, cost }], the first step on) a flight for Flyby (#1521, #1633; modifiers.js `flyby`)? It flies by its own power (`flies`), and the way leaves the ground somewhere, or runs along
+// the ground further than the feet the turn has left without flying (`afoot`: walking, or climbing or swimming with a Speed for it, as `moveOptions` counts them), which only flight covers (an Owl's Speed is 5 ft).
+// `bud`: the turn's budget (none outside a fight: no feet to run out of). `walk` reads it for the move it is making; the brain reads it for the way it means to take, before it sends the move (ai.js).
+export function flownWay(s, e, way, bud) {
+  const afoot = bud ? bud.move + (Math.max(speedOf(s, e), speedOf(s, e, 'climb'), speedOf(s, e, 'swim')) - speedOf(s, e)) * (1 + (bud.dashes | 0)) : Infinity;
+  return way.length > 0 && flies(s, e) && flyby(s, e, way.map((x) => x.h), below(afoot, way.at(-1).cost));
 }
 
 // Map of position key -> {cost, prev, canStop, h} that this creature can move to right now.

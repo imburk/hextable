@@ -67,9 +67,13 @@ test("honest tiers: simple animals are auto, anything the engine cannot run is n
   for (const id of ["pegasus", "pony", "riding-horse"]) assert.equal(CONTENT.monsters[id].tier, "auto", id);
   assert.equal(CONTENT.monsters["shrieker-fungus"].tier, "manual");
   assert.equal(CONTENT.monsters["vampire"].tier, "assist");
+  // The Pteranodon's only gap was Flyby (#1633): its whole entry was compared with the SRD 5.2.1 text. The Giant Owl keeps `assist` for its Spellcasting.
+  assert.equal(CONTENT.monsters["pteranodon"].tier, "auto");
+  assert.equal(CONTENT.monsters["giant-owl"].tier, "assist");
   for (const m of batch) if (m.tier === "auto") {
     // A text-only "Condition Immunities" trait only repeats the `conditionImmune` field, which the engine applies.
-    assert.equal(m.traits.every((t) => t.modifiers.length > 0 || (t.name === "Condition Immunities" && m.conditionImmune?.length > 0)), true, `${m.id} is auto but has a text-only trait`);
+    // A `flyby: true` trait is run by the engine too: the walk offers no Opportunity Attack for a flight and the brain takes the way (#1521, #1633).
+    assert.equal(m.traits.every((t) => t.modifiers.length > 0 || t.flyby === true || (t.name === "Condition Immunities" && m.conditionImmune?.length > 0)), true, `${m.id} is auto but has a text-only trait`);
     assert.equal(JSON.stringify(m.actions).includes('"manual"'), false, `${m.id} is auto but has a manual step`);
   }
   for (const m of batch) if (m.tier === "manual") assert.equal(m.actions.every((a) => a.effects.every((s) => "manual" in s)), true, m.id);

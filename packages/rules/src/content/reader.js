@@ -2462,7 +2462,7 @@ class MonsterReading extends Reading {
     if (t.cast !== undefined) this.traitCast(t.cast, `${at}.cast`);
     if (Object.hasOwn(TRAIT_ID_WORDS, t.id)) this.line(TRAIT_ID_WORDS[t.id], 1);
     if (t.dragFree === true) this.line('Moving a creature it is grappling costs it no extra movement: the engine adds no extra feet when it drags what it holds.', 1);
-    if (t.flyby === true) this.line('It provokes no Opportunity Attack when it moves out of an enemy\'s reach: the engine offers none, whether it walks or flies.', 1);
+    if (t.flyby === true) this.line('It provokes no Opportunity Attack when it flies out of an enemy\'s reach: the engine offers none for a move through the air, and the same creature walking provokes as anyone does.', 1);
     if (LEGENDARY.test(`${t.id} ${t.name}`)) {
       this.line('The engine has no legendary, lair or mythic actions. Whatever this trait describes, the DM runs.', 1);
       this.dm(`Legendary, lair or mythic actions of the trait ${name}.`);

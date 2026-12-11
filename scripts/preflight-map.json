@@ -839,5 +839,19 @@
     ],
     "smoke": [],
     "why": "#1628: `target.creature.held` (heldRefusal, aimAction) for a creature's action and a feature's; the words of the refusal for a Grappled condition with no holds listed"
+  },
+  {
+    "when": [
+      "packages/rules/src/ai.js",
+      "packages/rules/src/modifiers.js",
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/flyby.test.js",
+      "packages/rules/test/ai-flyby.test.js"
+    ],
+    "smoke": [],
+    "why": "#1633: Flyby is read of a way (`flownWay`, world.js) by the walk and by the brain's `guard` and `disengaging`; the walk's Opportunity Attacks and the brain's choice of a flight over a Disengage or a Dodge are pinned there"
   }
 ]

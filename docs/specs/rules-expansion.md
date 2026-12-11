@@ -1287,14 +1287,15 @@ text each): "doesn't provoke an Opportunity Attack when it flies out of an enemy
   `flyby(e)` in `modifiers.js` from the creature's own pack monster (`tpl`: a monster, a familiar, a summon) and from the stat block of the form it has taken
   (`form.block`: a druid's Wild Shape lays the beast's traits over it, as Pack Tactics is). A rider on a mount that has it is carried out of reach by it and
   provokes nothing either (it is moved by the mount's movement). A foe's instruction (`ask`, `never`) is not reached at all, so no prompt and no `manual`.
-- **Walking or flying**: the SRD says "flies out". The engine keeps no movement mode, so a flyer walking on the ground still counts as flying; the tag counts only while the creature has a Speed to fly in its present shape (`speedOf` fly above 0). It is read for
-  every step. Left for later (DEBT W42).
-- **The brain** (`ai.js`, `guard`): a creature with the tag counts no foe as one that could make an Opportunity Attack on it, so a familiar owl steps away from harm
-  as a creature with no such foe beside it does.
+- **Walking or flying** (#1521, DEBT W42): the SRD says "flies out", so the tag holds only for a move that is a flight: the creature flies by its own power, and the way leaves the ground somewhere, or runs along the ground further
+  than the feet the turn has left without flying (`flownWay` in `engine/world.js`, which asks `flyby` in `modifiers.js`; `walk` reads it once for the whole move). The same creature walking provokes as anyone does.
+- **The brain** (`ai.js`, `guard` and `disengaging`; #1633, DEBT T271 (1)): it asks `flownWay` of the way it means to take (`flightTo`: the way `moveOptions` lays to that place, read as `walk` reads the move it will make), not `flyby` of the creature
+  where it stands. A way through the air counts no foe as one that could make an Opportunity Attack, so a familiar owl on the ground beside a foe takes off and flies away, and spends no Bonus Action on Disengage and does not stop at a Dodge
+  for want of a safe step; a way along the ground never counts on it, so a creature with the tag and no Speed to fly (or one that cannot take off: Restrained, Prone, a Fly Speed of 0) is as careful as one without it.
 - **What a hidden creature tells.** A hidden mover that a party creature senses is found by the walk before the Opportunity Attack is made; with the tag there is no
   Opportunity Attack, so nothing finds it there. What a player is sent for a hidden flyer is a subset of what it is sent for a hidden creature without the tag (the
   `moved` event alone), and no scenario shows more with the tag than without, so no `twin()` test was added; the test holds that nothing but the move is sent.
-- **Not built:** see DEBT W42.
+- **Not built:** see DEBT W42 and T271.
 
 #### Build notes: Heroism and Regenerate (amendment, #726 job 2)
 

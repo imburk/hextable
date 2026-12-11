@@ -7,12 +7,12 @@ import { canSee, hiddenFrom } from '../sight.js';
 import { seenName, sightRule, unknown } from '../vision.js';
 import { barriers, objectDef } from '../walls.js';
 import { afterOpportunity, canReact, grappleInstead, instruction, OPPORTUNITY, OWED_MOVE, OPPORTUNITY_GRAPPLE, opportunityAttack, opportunityAttacks, reactionsOf } from '../reactions.js';
-import { flyby, incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, warded } from '../modifiers.js';
+import { incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, warded } from '../modifiers.js';
 import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { inPit, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, lookAround, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { inPit, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -243,11 +243,8 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
   const square = gridOf(s.map).kind === 'square', base = bud?.move;
   let spent = 0, rooted = false, ok = true, revealed = false, taken = 0;
   const way = route(reach, tk);
-  // Flyby (#1521, DEBT W42; modifiers.js `flyby`): a move that is a flight provokes no Opportunity Attack; the same creature walking does. It flies by its own power (`flies`), and the way leaves the ground
-  // somewhere, or it runs along the ground further than the feet this turn has left without flying (`afoot`: walking, or climbing or swimming with a Speed for it, as `moveOptions` counts them), which only
-  // flight covers (an Owl's Speed is 5 ft). Read once, before the first step, for the whole way.
-  const afoot = bud ? bud.move + (Math.max(speedOf(s, e), speedOf(s, e, 'climb'), speedOf(s, e, 'swim')) - speedOf(s, e)) * (1 + (bud.dashes | 0)) : Infinity;
-  const flown = fighting && way.length > 0 && flies(s, e) && flyby(s, e, way.map((x) => x.h), below(afoot, way.at(-1).cost));
+  // Flyby (#1521, DEBT W42; modifiers.js `flyby`, world.js `flownWay`): a move that is a flight provokes no Opportunity Attack; the same creature walking does. Read once, before the first step, for the whole way.
+  const flown = fighting && flownWay(s, e, way, bud);
   for (const [at, { h: step, cost, p }] of way.entries()) {
     ok = false;
     // A creature it holds must be able to follow this step (`move` has already refused a first step none can follow): if one cannot,
