@@ -16,7 +16,7 @@ import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } 
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
-import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
+import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
@@ -839,11 +839,13 @@ const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again, !!mode.
 const spellTargets = (e, sp) => (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) ? laterTargets(S, e, sp) : targetsFor(S, e, { spell: mode.id }));
 // #1011: a spell's later action. Nothing to aim ('same', or a spell on its caster): one tap sends it. Otherwise the cast's own aim (area, line, creatures) is armed with `mode.again`.
 // The zone move being aimed (#1019), or null: { name, feet, from, area } of the running effect `mode.again`, read from the state each time (the area may have moved).
+// #1689: a later action that names a direction (Compulsion's, Gust of Wind's turn): the effect `mode.again`, or false.
+const dirAgain = () => mode.kind === 'spell' && mode.again && !mode.other && isDirection(SPELLS[mode.id]);
 const zoneMove = () => (mode.kind === 'spell' && mode.again && !mode.other && SPELLS[mode.id]?.def.again?.move ? moveOf(S, mode.again) : null);
 function startAgain(e, o, armed) {
   const sp = SPELLS[o.spell];
   if (armed) return setMode(MOVE);
-  if (o.aim !== 'new' && o.aim !== 'move') return act(againAct(e.id, o.effect, {}, false, !!o.other));
+  if (o.aim !== 'new' && o.aim !== 'move' && o.aim !== 'direction') return act(againAct(e.id, o.effect, {}, false, !!o.other));
   setMode(againMode(o, sp));       // 'move' (#1019): the same mode; the hint, the highlight and the action sent are the zone's move (`zoneMove`)
 }
 function startSpell(e, id, armed) {
@@ -1312,6 +1314,13 @@ function refresh() {
           hl.area = offers.find((o) => o.id === mode.object)?.hexes ?? [];
           hint = lightWords(sp.name, offers, mode.object);
           go = true;
+        }
+        else if (dirAgain()) {       // #1689: one tap on a space; the engine refuses the caster's own, in its words
+          const why = mode.aim ? directionWhy(S, e, sp.name, mode.aim) : '';
+          if (mode.aim) hl.area = [cellKey(mode.aim)];
+          if (why) hl.areaBad = true;
+          hint = why ? `${sp.name}: ${why}` : gridWords(directionWords(sp.name, !!mode.aim), gridOf(S.map));
+          go = !!mode.aim && !why;
         }
         else if (unaimed(sp)) { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : choicesOf(sp) && !slotMenu(e, sp) ? 'option' : 'slot'}, then tap the die`; go = true; }
         else if (zoneMove()) {       // #1019: a zone's later action puts its area somewhere else: the reach is from where the area is, and a player is offered only what the party has seen
@@ -2044,6 +2053,7 @@ R.onTap = (hit) => {
   }
   if (mode.kind === 'spell') {
     const sp = aimOf();
+    if (dirAgain()) return hex ? aimTap(hex) : undefined;       // #1689: a direction is a space, whatever stands on it
     if (askNow(sp, mode.picked) && bringOf(sp) && mode.dest && tapped) return bringTap(e, sp, tapped);       // #1088: a tap on a creature names who comes
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
@@ -2172,6 +2182,7 @@ function castAimed() {
   else if (isPortalSpell(SPELLS[mode.id])) { const a = portalArgs(portalDest(portalDests(S, selId), mode.pdest), mode.cells); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #967
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
   else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg(), ...(lightFor(S.entities[selId], SPELLS[mode.id]).length ? lightArg(lightFor(S.entities[selId], SPELLS[mode.id]), mode.object) : {}) }));
+  else if (dirAgain()) { if (mode.aim) act(directionAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1689: the space alone
   else if (zoneMove()) { if (mode.aim) act(moveAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1019: the point alone
   else if (isObjectAim(SPELLS[mode.id])) act(castAct({ object: mode.object, ...chosen(SPELLS[mode.id]) }));
   else if (isWallAim(SPELLS[mode.id])) {
