@@ -4,9 +4,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
-import { comeDown, fall } from "../src/engine/resolve.js";
+import { comeDown, fall, objectEffects } from "../src/engine/resolve.js";
 import { moveOptions } from "../src/engine/world.js";
 import * as H from "../src/hex.js";
+import { CONTENT } from "../src/content/index.js";
+import { loadPack, overlayOf, using } from "../src/content/registry.js";
 import { newMap, lintMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { apart } from "../src/space.js";
@@ -292,4 +294,86 @@ test("the Climbing setting off allows no climbing: a creature with a Climb Speed
   ok(apply(t, { type: "setting", key: "climbing", value: "off" }, DM));
   const far = walk(t, 5, 5);
   assert.ok(!far.ok && !/does not allow climbing/.test(far.error), far.error);
+});
+
+
+// ---------- what the pit does after the fall, and where it is done (#1641, DEBT T314 (a), (b); "Build notes: pit leftovers") ----------
+// A homebrew Spiked Pit with a step after its spikes that does not act on the creature (a note for the DM, the lid set to a state),.
+const HB = "hb-x-hook";
+const hook = () => {
+  const o = structuredClone(CONTENT.objects["spiked-pit"]);
+  Object.assign(o, { id: HB, name: "Hook Pit", tier: "assist", checked: false, source: "homebrew:x" });
+  o.states.sprung = { name: "sprung", blocks: [] };
+  const after = [{ fall: 10 }, { damage: "2d8", type: "piercing" }, { manual: "A bell rings under the lid." }, { set: "sprung" }];
+  o.triggers = [{ on: "enter", from: ["hidden", "found", "open"], to: "open", effects: after }];
+  return o;
+};
+const overlay = () => { const r = loadPack({ format: "hextable-pack", v: 1, pack: { id: "x", name: "X", version: 1, license: "CC0", attribution: "Test." }, objects: [hook()] }); assert.ok(r.ok, r.problems?.join("; ")); return overlayOf([r.pack]); };
+const hookWorld = (ov, levels = null, tilesOf = tiles) => using(ov, () => world([pit({}, HB)], levels ?? [{ id: "ground", name: "Ground", z: 0, tiles: tilesOf() }]));
+const dmg = (r) => of(r, "damage").map((e) => e.dtype);
+const told = (r) => of(r, "manual").map((e) => e.text).join(" | ");
+
+test("T314 (a): a creature the fall did not take down loses only the steps that act on it: the spikes are skipped and told, the pit's later note and state still run", () => {
+  const ov = overlay();
+  // A flyer over the lid.
+  const a = hookWorld(ov);
+  ok(apply(a, { type: "setSpeed", actor: "fighter", mode: "fly", feet: 30 }, DM));
+  const ra = using(ov, () => ok(apply(a, { type: "move", actor: "fighter", to: { q: 1, r: 0, z: 0 } }, PAT)));
+  assert.deepEqual(dmg(ra), []);
+  assert.equal(a.entities.fighter.pos.z, 0);
+  assert.match(told(ra), /is not at the bottom of Hook Pit[^|]*2d8 piercing damage[^|]*is not done to it/);
+  assert.doesNotMatch(told(ra), /fall, /, "the fall it did not take is not listed as skipped: it ran");
+  assert.match(told(ra), /A bell rings under the lid\./, "the note after the spikes is still the DM's");
+  assert.equal(obj(a).state, "sprung", "the step that sets the lid ran after the spikes were skipped");
+  // A pit that could not be dug: the fall's damage, no spikes, the later steps run.
+  const levels = [{ id: "ground", name: "Ground", z: 0, tiles: tiles() }, { id: "crawl", name: "Crawl", z: -5, tiles: { "1,0": { t: "stone" } } }];
+  const b = hookWorld(ov, levels);
+  const rb = using(ov, () => ok(walk(b, 1, 0)));
+  assert.deepEqual(dmg(rb), ["bludgeoning"]);
+  assert.match(told(rb), /is not at the bottom of Hook Pit[^|]*2d8 piercing damage/);
+  assert.match(told(rb), /A bell rings under the lid\./);
+  assert.equal(obj(b).state, "sprung");
+  // At the bottom it takes all of it, in order, and is told nothing of being elsewhere.
+  const c = hookWorld(ov);
+  const rc = using(ov, () => ok(walk(c, 1, 0)));
+  assert.deepEqual(dmg(rc), ["bludgeoning", "piercing"]);
+  assert.doesNotMatch(told(rc), /is not at the bottom/);
+  assert.match(told(rc), /A bell rings under the lid\./);
+  assert.equal(obj(c).state, "sprung");
+});
+
+test("T314 (b): a creature that comes down on a rim neighbour lower by a step is not at the bottom: the hex and the height are the pit's, not 'lower than before'", () => {
+  const ov = overlay();
+  // The neighbours of the pit are a step (5 feet) down, so the nearest space of the rim is lower than where the creature stood.
+  const low = () => Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.col(h), { t: "stone", ...(H.dist(h, { q: 1, r: 0 }) === 1 ? { h: -5 } : {}) }]));
+  const s = hookWorld(ov, null, low);
+  using(ov, () => { ok(walk(s, 1, 0)); });                                                 // the fighter fills the bottom; the pit is dug and open
+  assert.deepEqual(s.entities.fighter.pos, BOTTOM);
+  const c = second(s);
+  const hp = c.hp, ev = [];
+  using(ov, () => objectEffects(s, obj(s), hook().triggers[0].effects, [c], ev));            // the pit's steps run for it, as a trigger runs them (nothing the table sends gets a creature there, DEBT T314)
+  assert.equal(c.pos.z, -5, "it came down on the space beside the pit, a step lower, as the bottom was full (`nearestFree`)");
+  assert.equal(H.dist(c.pos, { q: 1, r: 0 }), 1);
+  assert.equal(c.hp, hp, "a fall of 5 feet hurts no one");
+  assert.deepEqual(ev.filter((e) => e.type === "damage"), [], "the spikes are not run on the rim");
+  const text = ev.filter((e) => e.type === "manual").map((e) => e.text).join(" | ");
+  assert.match(text, /is not at the bottom of Hook Pit[^|]*2d8 piercing damage/);
+  assert.match(text, /A bell rings under the lid\./);
+});
+
+test("T314 (b): where the creature is decides: a fall to the neighbouring hole's bottom is not this pit's, so its spikes are not run there and the DM is told", () => {
+  const ov = overlay();
+  const s = using(ov, () => world([pit({}, HB), pit({ id: "pit2", at: { q: 2, r: 0 } }, HB)]));
+  using(ov, () => {
+    ok(walk(s, 1, 0));
+    ok(apply(s, { type: "place", actor: "cleric", to: { q: 3, r: 0 } }, DM));
+    ok(walk(s, 2, 0, "cleric"));
+    ok(apply(s, { type: "place", actor: "cleric", to: { q: 3, r: 1, z: 0 } }, DM));
+  });
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: 0, r: -1 } }, DM));
+  const w = second(s, "wizard"), ev = [];
+  using(ov, () => objectEffects(s, obj(s), hook().triggers[0].effects, [w], ev));                                                       // the first pit is full, so it comes down in the next hole, which is not the first pit's
+  assert.deepEqual(w.pos, { q: 2, r: 0, z: -10 });
+  assert.deepEqual(ev.filter((e) => e.type === "damage").map((e) => e.dtype), ["bludgeoning"], "the fall's damage only");
+  assert.match(ev.filter((e) => e.type === "manual").map((e) => e.text).join(" | "), /is not at the bottom of Hook Pit/);
 });

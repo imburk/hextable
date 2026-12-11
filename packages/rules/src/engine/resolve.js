@@ -7,7 +7,7 @@ import { d20Faces, DiceError, roll } from '../rng.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
-import { begin, byOf, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
+import { begin, byOf, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, stepKind, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown, withPartyView } from '../vision.js';
@@ -2147,17 +2147,36 @@ export function grantItems(s, t, step, f, ev) {
   ev.push({ type: 'gear', id: t.id, item: `${count > 1 ? `${count} ` : ''}${CONTENT.items[item].name}`, pack: item, why: 'granted' });
   return true;
 }
-// The `fall` step of an object's trigger, run for a creature: the pit that is running it is the object the frame names (`src.object`), whether or not the placement gives its own depth (effects.js passes the object only when
-// it does), so that a pit with the definition's 10 feet is a hole too. Any other fall (a spell's step) is as it was.
+// The `fall` step of an object's trigger, run for a creature: the pit that is running it is the object the frame names (`src.object`), whether or not the placement gives its own depth (effects.js passes the object only
+// when it does), so that a pit with the definition's 10 feet is a hole too. Any other fall (a spell's step) is as it was.
+// What a pit does after the fall is at its bottom (the Spiked Pit's 2d8 Piercing). A creature that is not at the bottom of this pit afterwards (a pit that could not be dug, a flyer over the lid, a bottom with no room, a
+// creature too big for it, one that fell back onto the rim) is not there, so the steps still to run that act on it are not run, and the DM is told which (docs/specs/maps-and-objects.md, "Build notes: room at the bottom of a
+// pit" and "Build notes: pit leftovers"). The steps that do not act on the creature (`stays`) still run.
+const stays = (st) => { const k = stepKind(st); return k === 'set' || k === 'manual' || k === 'objects' || (k === 'reveal' && st.reveal !== 'target'); };
+const saidOf = (st) => { const k = stepKind(st); return k === 'damage' ? `${st.damage} ${st.type ?? ''} damage`.replace('  ', ' ') : k; };
+// Is `t` at the bottom of pit `o`: one of its hexes is the pit's own, and it is as low as the pit's floor (the pit's own dug floor, or, for a pit with a floor within a deeper fall, 10 feet or more under the lid)?
+function atBottom(s, t, o) {
+  if (!t.pos || !s.map.levels.some((l) => l.id === o.level)) return false;
+  const bottom = o.sunk ? objectZ(s, o) : objectZ(s, o) - 10;
+  return (t.pos.z ?? 0) <= bottom && footprint(t, t.pos, gridOf(s.map)).some((f) => col(f) === col(o.at));
+}
 function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   const named = into ?? (feet === 10 ? s.map.objects.find((x) => x.id === s.stack?.at(-1)?.src?.object) ?? null : null);
-  // What a pit does after the fall is at its bottom (the Spiked Pit's 2d8 Piercing): a creature the fall did not take down (a pit that could not be dug, a flyer over the lid, a bottom with no room) is not there, so
-  // the steps still to run for it are not run, and the DM is told (docs/specs/maps-and-objects.md, "Build notes: room at the bottom of a pit").
-  const frame = named ? s.stack?.at(-1) : null, was = t.pos?.z ?? 0;
+  const frame = named ? s.stack?.at(-1) : null;
   const out = fall(s, t, feet, ev, named, from, sent);
-  if (frame && s.stack?.at(-1) === frame && frame.src?.object === named.id && t.pos && (t.pos.z ?? 0) >= was && frame.i < frame.steps.length) {
-    frame.i = frame.steps.length;
-    ev.push({ type: 'manual', actor: null, name: objectName(named), partial: true, text: `${t.name} is not at the bottom of ${objectName(named)}, and what it does there (the spikes) is not done to it. If ${t.name} ends up at the bottom, the DM deals the rest of it.` });
+  if (frame && s.stack?.at(-1) === frame && frame.src?.object === named.id && t.pos && frame.i < frame.steps.length && !atBottom(s, t, named)) {
+    const kept = frame.steps.map((st, k) => [st, k]).filter(([st, k]) => k < frame.i || stays(st)), skipped = frame.steps.slice(frame.i).filter((st) => !stays(st));
+    if (skipped.length) {
+      // The frame gets a list of its own (the steps may be the definition's, or the one every creature of an area shares), and the rolls shared by an area follow their steps to their new places.
+      const path = frame.path ?? '', now = {};
+      for (const [key, v] of Object.entries(frame.shared ?? {})) {
+        const m = key.startsWith(path) ? /^(\d+)(.*)$/.exec(key.slice(path.length)) : null, n = m ? kept.findIndex(([, k]) => k === Number(m[1])) : -1;
+        if (n >= 0) now[`${path}${n}${m[2]}`] = v;
+      }
+      frame.steps = kept.map(([st]) => st);
+      if (frame.shared) frame.shared = now;
+      ev.push({ type: 'manual', actor: null, name: objectName(named), partial: true, text: `${t.name} is not at the bottom of ${objectName(named)}, and what it does there (${skipped.map(saidOf).join(', ')}) is not done to it. If ${t.name} ends up at the bottom, the DM deals the rest of it.` });
+    }
   }
   return out;
 }
