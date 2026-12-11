@@ -904,12 +904,14 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn', 'shift'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn', 'shift', 'direct'], '`again`');
     // `bolts` (engine/casting.js `againBolts`): what a zone phase's `bolts` opens; read under the phase.
     if (g.bolts !== undefined) return g.bolts === true && g.time === undefined ? this.line('Some turns of the zone let the caster call bolts (read under the zone\'s phases): an again action with `targets`, which is no action and spends nothing.') : this.bad('`again.bolts` is true and stands alone.');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
     // `shift` (engine/casting.js `againShift`): the height of the creature a Levitate spell holds is changed.
     if (g.shift !== undefined) return g.shift === true && g.time === 'action' ? this.line('On the caster\'s own turn, while the spell lasts, the caster can change the height of the creature it holds by up to 20 feet up or down (`feet`). If the caster is that creature this costs that much of its movement; otherwise it is a Magic action, and the creature must stay within the spell\'s range. The creature cannot be raised past a ceiling or lowered past the surface under it. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again.') : this.bad('`again.shift` is true, a Magic action.');
+    // `direct` (engine/casting.js `againDirect`, engine/movement.js `compelled`): a direction named for the creatures the spell holds.
+    if (g.direct !== undefined) return g.direct === true && g.time === 'bonus' ? this.line('While the spell lasts, as a Bonus Action (on the turn of the cast too, if it is left), the caster can name a horizontal direction (`hex`, any space but its own: the way from the caster to it). On its next turn each creature the spell holds uses as much of its movement as it can to move that way, by the safest route the engine finds (round ground it may not stand on and the traps it knows of, and out of an area that would harm it where it can; a walk is the ordinary one, with Opportunity Attacks, and the engine tells the DM of a creature it cannot walk: one that is ridden or riding, held aloft or with no Speed). If it moved, it then repeats its save, and a success ends the spell on it alone. A direction not yet taken is replaced by a new one; with none named, a creature moves as it pleases and makes no save. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again.') : this.bad('`again.direct` is true, a Bonus Action.');
     if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) {
       if (g.ends !== undefined && g.ends !== true) return this.bad('`again.ends` is not true.');
       if (g.other !== undefined && !isObj(g.other)) return this.bad('`again.other` is not an object.');
@@ -1248,7 +1250,7 @@ class Reading {
     else if (ends.on === 'turnStart' || ends.on === 'turnEnd') text = `It ends at the ${ends.on === 'turnStart' ? 'start' : 'end'} of ${whose} next turn, or when the fight ends${this.inAfter ? '' : this.fx === 'spell' ? ', even if the spell\'s time runs out first; ending the spell early ends it too' : ''}.${ends.keeps === true && this.fx === 'spell' ? ' The spell itself goes on after it ends.' : ''}`;
     else if (ends.on === 'save') {
       const ab = ABILITY_WORDS[ends.save] ?? 'unreadable';
-      const atw = ends.at === 'turnStart' ? 'at the start of each of its turns' : ends.at === 'turnEnd' ? 'at the end of each of its turns' : ends.at === 'damaged' ? 'each time it takes damage' : 'at an unreadable time';
+      const atw = ends.at === 'turnStart' ? 'at the start of each of its turns' : ends.at === 'turnEnd' ? 'at the end of each of its turns' : ends.at === 'damaged' ? 'each time it takes damage' : ends.at === 'moved' ? 'after it has moved the way the caster directed' : 'at an unreadable time';
       if (this.itm) {
         // engine/rolls.js `endingDc`: the ending's own `dc`, else the step's own; an item's steps have no spell save DC to fall back on.
         const own = isInt(e.dc) ? e.dc : null, base = `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}`, more = ends.orDamaged === true ? '; any damage it takes would also end it' : '';

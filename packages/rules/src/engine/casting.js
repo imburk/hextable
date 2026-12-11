@@ -1244,6 +1244,7 @@ function againSpell(s, a, ctx, ev) {
   const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
   if (laterTime === 'action' && again.shift !== true) magicBar(s, e);      // a shift is barred only when it is a Magic action: the caster shifting itself is part of its move (`againShift`)
   if (again.turn === true) return againTurn(s, a, ctx, ev, e, fx, sp);
+  if (again.direct === true) return againDirect(s, a, ctx, ev, e, fx, sp);
   if (again.shift === true) return againShift(s, a, ctx, ev, e, fx, sp, again);
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
   if (again.moves === true) return againMoves(s, a, ctx, ev, e, fx, sp, again);
@@ -1509,6 +1510,22 @@ function againTurn(s, a, ctx, ev, e, fx, sp) {
   showPlace(s, e, ev);
   layLine(s, ev, fx, e);
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: fx.zone.hexes.map((k) => parse(k)), targets: [] });
+}
+
+// A direction for the creatures a spell holds (`again: { time: 'bonus', direct: true }`; Compulsion, #1685: "you can take a Bonus Action to designate a direction that is horizontal to you. Each Charmed target must use as much of its movement as
+// possible to move in that direction on its next turn"). `{ type: 'again', actor, effect, hex }`: `hex` is any space but the caster's own; the direction is the way from the caster to it, its height left out. It is kept on the effect (`fx.order`, never sent to
+// a player: view-zones.js sends an effect's parts and a few named fields) with the creatures that are owed it, each one the target of a part that has not ended, and taken at the start of each one's next turn (engine/movement.js `compelled`). A new direction
+// replaces one not yet taken. Nothing in what is refused or sent depends on who is held: a caster with nothing held takes the Bonus Action all the same, and the `act` names no target. The cast's own turn is no bar (the cast is the Action; this is a Bonus Action).
+function againDirect(s, a, ctx, ev, e, fx, sp) {
+  for (const k of ['toward', 'target', 'targets']) a[k] === undefined || fail(`${sp.name} is directed toward a space: leave out "${k}".`);
+  const to = a.hex, G = gridOf(s.map);
+  (to && Number.isInteger(to.q) && Number.isInteger(to.r)) || fail(`Pick a direction for ${fx.name}.`);
+  G.dist(to, e.pos) > 0 || fail(`Pick a direction for ${fx.name}: not the caster's own space.`);
+  if (s.encounter) need(s, e, 'bonus');
+  if (s.encounter) s.encounter.budget.bonus--;
+  fx.order = { dq: to.q - e.pos.q, dr: to.r - e.pos.r, owed: [...new Set(fx.parts.filter((p) => !p.ended && p.ends?.at === 'moved').map((p) => p.target))] };
+  showPlace(s, e, ev);
+  ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: null, targets: [] });
 }
 
 // A zone spell's later action (`again: { time, move }`; the #1017 amendment): the area is put somewhere else, whole, up to `move` feet from where its point is, and the zone's own steps go off on every
