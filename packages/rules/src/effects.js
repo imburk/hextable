@@ -684,7 +684,7 @@ function exec(s, ev, kit, f, step, at) {
   const handOver = (text, partial) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, text, ...(partial ? { partial: true } : {}) });
   const branch = (name, extra = {}) => {
     if (step[name]) s.stack.push({ kind: 'seq', steps: step[name], path: `${at}.${name}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared,
-      crit: f.crit, mode: f.mode, half: f.half, evade: f.evade, told: f.told, hit: f.hit, weapon: f.weapon, n: f.n, ...extra });
+      crit: f.crit, mode: f.mode, half: f.half, evade: f.evade, told: f.told, hit: f.hit, weapon: f.weapon, n: f.n, ...(kind === 'save' && step.sleep !== undefined ? { sleep: step.sleep } : {}), ...extra });
   };
 
   // `failedBy: n` / `failedByLess: n` (#1605, docs/specs/rules-expansion.md, "Build notes: a save's margin"): a step directly under a save's `onFail` that runs only when the save was failed by at least `n` (its DC less its total), or by less than `n`.

@@ -792,5 +792,33 @@
     ],
     "smoke": [],
     "why": "travel-places.test.js checks every field of the state that names a creature (#1597); twin-rune-dealer.test.js needs a glyph's save to keep its DC, which is the object's and no creature's (#1597). Both were missed by preflight on #1601; the branch shards caught them"
+  },
+  {
+    "when": [
+      "packages/rules/src/durations.js",
+      "packages/rules/src/effects.js",
+      "packages/rules/src/modifiers.js",
+      "packages/rules/src/engine/rolls.js",
+      "packages/rules/src/view-zones.js"
+    ],
+    "tests": [
+      "packages/rules/test/sleep-key-part.test.js",
+      "packages/server/test/twin-sleep-key.test.js"
+    ],
+    "smoke": [],
+    "why": "#1628: a save step's `sleep` key stays on the part that repeats the save, and durations.js reads it there (a homebrew spell's and a creature's action's repeat), with the spell's entry as the fallback for an old part"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/world.js",
+      "packages/rules/src/engine/attacks.js",
+      "packages/rules/src/engine/features.js"
+    ],
+    "tests": [
+      "packages/rules/test/held-feature.test.js",
+      "packages/rules/test/chuul-target.test.js"
+    ],
+    "smoke": [],
+    "why": "#1628: `target.creature.held` (heldRefusal, aimAction) for a creature's action and a feature's; the words of the refusal for a Grappled condition with no holds listed"
   }
 ]

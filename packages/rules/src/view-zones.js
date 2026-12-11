@@ -44,6 +44,8 @@ function viewEffects(state) {
         delete q.born;
         // `turn` is what the part runs at the start of its creature's turns, with its caster's numbers (effects.js, turnSteps): never sent.
         delete q.turn;
+        // `sleep` is the key of the save that laid the part, kept for the engine's repeat of it (rules/src/engine/rolls.js `ending`; #1628): never sent, as a hidden creature's action must not tell that its save is against sleep magic.
+        delete q.sleep;
         // `water` is what Control Water changed (every cell's tile before and after, `dry` tiles and depths, cells of places not yet seen): the DM's record, never sent (tides.js).
         delete q.water;
         // `wall` names the walls a spell raised (Wall of Stone: their ids, whether they stay): the DM's record. Players are sent the walls as ordinary ones and nothing of what made them.
