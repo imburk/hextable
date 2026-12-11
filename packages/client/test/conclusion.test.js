@@ -91,3 +91,20 @@ test('the waiting line tells the others to heal a dying hero, and the hero only 
   assert.doesNotMatch(waitLine(won()), /dying/);
   assert.match(dyingHow, /as time passes/);
 });
+
+test('initConclusion draws the wait line with the ctx\'s owns, so the dying hero\'s own player is not told to heal themself (T383)', async () => {
+  const { initConclusion } = await import(pathToFileURL(join(tmp, 'conclusion.js')));
+  const el = () => { const o = { hidden: false, textContent: '', dataset: {}, style: {}, children: [], classList: { add() {}, remove() {}, toggle() {}, contains: () => false } }; return new Proxy(o, { get: (t, k) => (k in t ? t[k] : () => el()), set: (t, k, v) => { t[k] = v; return true; } }); };
+  const made = [];
+  globalThis.document = { createElement: () => { const x = el(); made.push(x); return x; }, body: el(), getElementById: () => null, addEventListener() {}, querySelector: () => null };
+  try {
+    const s = won(); const [a, b] = Object.values(s.entities).filter((e) => e.kind === 'pc');
+    a.hp = 0; a.death = { s: 0, f: 0 }; b.hp = 0; b.death = { s: 0, f: 0 };
+    const v = view(s, PAT); v.conclusion = { ...v.conclusion, pending: true };
+    const prefs = { get: () => null, set() {} };
+    const lineFor = (owns) => { made.length = 0; const cc = initConclusion({ act() {}, state: () => v, isDM: () => false, owns, solo: () => false, code: () => 'x', prefs, levelUp() {} }); cc.sync(v); return made.find((x) => x.id === 'cc-wait').textContent; };
+    const mine = lineFor((e) => e.id === a.id);
+    assert.match(mine, /You are dying/); assert.doesNotMatch(mine, new RegExp(`${a.name} is dying`)); assert.match(mine, new RegExp(`${b.name} is dying\\. Heal`));
+    assert.doesNotMatch(lineFor(() => false), /You are dying/);
+  } finally { delete globalThis.document; }
+});

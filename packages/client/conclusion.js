@@ -70,7 +70,7 @@ export function waitLine(st, owns = () => false) {
   if (others.length) parts.push(`${dyingLine(others).replace('The fight is over, but ', '')} Heal or stabilise them.`);
   if (own.length) parts.push('You are dying: your friends can heal or stabilise you.');
   return parts.join(' ');
-};
+}
 // The block on a card: a line for each hero and the ways out.
 const dyingBlock = (st) => {
   const list = dyingHeroes(st);
