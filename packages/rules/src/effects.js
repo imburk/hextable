@@ -688,7 +688,11 @@ function keepSaved(s, f, t) {
 function castArea(s, ev, f, e) {
   if (f.src.turn || !f.src.spell || typeof f.actor !== 'string') return {};
   const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell);
-  return cast?.hexes?.length ? { area: { hexes: cast.hexes, z: f.src.origin?.z ?? e?.pos?.z ?? 0 } } : {};
+  if (!cast?.hexes?.length) return {};
+  // The area's own height (#1651, DEBT T319 (1)): the spell's shape and size at the slot cast, which the frame carries (`f.src.area`, set by the cast, never sent to players: a frame is not in a view), and where it was laid out from
+  // (`src.origin` for an area that was aimed, the caster's own space for one that starts at the caster). A frame with no area of its own (a repeat of the spell, an item) is judged on the columns alone, as #1571 did.
+  const z = f.src.origin?.z ?? e?.pos?.z ?? 0, ar = f.src.area, from = f.src.origin ?? e?.pos;
+  return { area: { hexes: cast.hexes, z, ...(ar?.shape && from ? { shape: ar.shape, size: ar.size, ...(ar.height !== undefined ? { height: ar.height } : {}), ...(ar.placed ? { placed: true } : {}), origin: { q: from.q, r: from.r, z } } : {}) } };
 }
 
 // How far a failed save missed (#1605): the DC less the total of the save as it stands once every reroll, rescue die and Legendary Resistance has had its word. A save that rolled no die (an automatic failure: a condition,
