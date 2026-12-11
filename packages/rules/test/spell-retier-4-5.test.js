@@ -23,7 +23,8 @@ const turnOf = (s, id) => { for (let i = 0; i < 60 && current(s) !== id; i++) ok
 const fight = (s) => ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM));
 
 test("tiers", () => {
-  for (const id of ["fire-shield", "mislead"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  assert.equal(SPELLS["mislead"].def.tier, "assist");
+  assert.equal(SPELLS["fire-shield"].def.tier, "auto");   // #1680: its light is a `light` step now
   // Conjure Woodland Beings moved to auto (#1099): its Disengage as a Bonus Action is a `bonusAct` step on the zone's caster.
   assert.equal(SPELLS["conjure-woodland-beings"].def.tier, "auto");
   // Insect Plague moved to auto (#1058): its Lightly Obscured, Difficult Terrain area is now said by `terrain`.
@@ -46,12 +47,13 @@ test("Conjure Woodland Beings: an emanation that moves with the caster; a save o
   assert.equal(end.events.some((e) => e.type === "save" && e.id === far.id), false);
 });
 
-test("Fire Shield: Resistance to the type chosen (Cold for the warm shield), the light left to the DM (the retaliation is engine-applied since #1132: retort.test.js)", () => {
+test("Fire Shield: Resistance to the type chosen (Cold for the warm shield), the light put on the caster by the engine (the retaliation is engine-applied since #1132: retort.test.js)", () => {
   const s = field(), w = s.entities.wizard;
   assert.match(apply(s, { type: "cast", actor: "wizard", spell: "fire-shield" }, DM).error, /Choose a damage type/);
   assert.equal(apply(s, { type: "cast", actor: "wizard", spell: "fire-shield", choice: "acid" }, DM).ok, false, "only cold or fire");
   const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "fire-shield", choice: "cold" }, DM));
-  assert.ok(r.events.some((e) => e.type === "manual" && /Bright Light/.test(e.text)));
+  assert.ok(r.events.some((e) => e.type === "light" && e.id === "wizard" && e.bright === 10 && e.dim === 10), "the caster sheds the light");
+  assert.ok(!r.events.some((e) => e.type === "manual"), "nothing is left to the DM");
   const g = spawn(s, 3, 0);
   ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 }, DM));
   w.hp = 500;
