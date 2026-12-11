@@ -259,13 +259,23 @@ function inAuraOf(s, fx, e, feet) {
   if (c.id === e.id) return true;
   return apart(s, c, e) * FT <= feet && coverOf(s, c, e) !== 'total';
 }
+// `inZone: "allies"` (#1682, Aura of Life: "you and your allies"): the part sits on the caster and holds for every creature on the caster's side as well, the caster included; whether one is in the Emanation is `inAuraOf`, asked
+// where everyone stands now, so an ally that walks in later is covered and one that walks out is not, with nothing stored about who they are. A dead creature is nobody's ally here.
+export const alliesIn = (s, fx, e) => { const c = s.entities?.[fx.source]; return !!c && !e.dead && c.side === e.side; };
+// Is `e` inside the Emanation of the lasting effect's spell that its part (`p.inZone`, the size in feet) keeps for the caster's allies? For the engine's own readers of an `allies` part (effects.js `turnSteps`).
+export const inAllyAura = (s, fx, p, e) => p.allies === true && Number.isInteger(p.inZone) && alliesIn(s, fx, e) && inAuraOf(s, fx, e, p.inZone);
+// Is `e`'s Hit Point maximum held up by a lasting effect (`{ on: 'hp.max', op: 'immune' }`, Aura of Life: "can't have your Hit Point maximums reduced")? The name of the effect, or null. durations.js `lowerMaxHp` asks.
+export function maxHpHeld(s, e) {
+  for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'hp.max' && m.op === 'immune') return src.name;
+  return null;
+}
 const value_ = (m, src) => (typeof m.value === 'object' && m.value !== null ? m.value.perLevel * src.level : m.value);
 // Where a creature's modifiers come from, each with the name to show as the reason.
 function* sources(s, e) {
   for (const fx of s?.effects ?? []) {
     // `against`: the modifier holds only against that creature (Hex, Hunter's Mark: the marked target).
     // `except`: it does not hold for rolls that creature makes (Sundering Blow: "another creature").
-    for (const p of fx.parts) if (p.modifier && !p.ended && p.target === e.id && !(Number.isInteger(p.inZone) && !inAuraOf(s, fx, e, p.inZone))) yield { name: fx.name, modifiers: [p.modifier], level: 1, key: fx.id, against: p.against, except: p.except, part: p, magic: !!fx.spell, source: fx.source };
+    for (const p of fx.parts) if (p.modifier && !p.ended && (p.target === e.id || (p.allies === true && alliesIn(s, fx, e))) && !(Number.isInteger(p.inZone) && !inAuraOf(s, fx, e, p.inZone))) yield { name: fx.name, modifiers: [p.modifier], level: 1, key: fx.id, against: p.against, except: p.except, part: p, magic: !!fx.spell, source: fx.source };
   }
   // A zone laid out from a space gives its caster a modifier while the caster is within `beside.feet` of that space (Conjure Animals: Advantage on Strength saves within 5 feet of the pack).
   for (const fx of s?.effects ?? []) {
