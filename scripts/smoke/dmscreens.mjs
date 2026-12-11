@@ -1,4 +1,4 @@
-import { scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, spotsFor, spawnNear } from './lib.mjs';
+import { scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, spotsFor, spawnNear, placeBeside, calm } from './lib.mjs';
 
 // ---------- the DM's screens for hidden creatures and handouts (#1161) ----------
 // A hosted table with a DM window and a player window, each in a browser context of its own. Run twice, so each screen is used at 1280x800 with a mouse
@@ -161,6 +161,61 @@ async function table(browser, url, label, dmOpts, plOpts) {
         if (!(await dm.evaluate(() => document.querySelector('#tr-list').contains(window.__rowsBefore)))) throw new Error('the list was rebuilt while the pointer was down');
         await dm.mouse.up();
         await wait(dm, ([i, h]) => window.hextable.state.entities[i].hp < h, [foe, hp0]);
+      });
+
+      // #1663 (DEBT T367 (3)): a Reaction question for a hero nobody has claimed goes to the DM's screen (#1635). The wizard is added by the DM and no player takes her; Shield is set to ask.
+      await run.do('a Shield question for an unclaimed hero: the DM sees it, answers it, and the table does not wait', async () => {
+        await dm.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+        await wait(dm, () => !window.hextable.state.encounter && window.hextable.waiting === 0);
+        await dm.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          const rec = D.derive({ name: 'Wren', class: 'wizard', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 16, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['shield'] }).record;
+          h.act({ type: 'addCharacter', record: rec, at: { q: 0, r: 0, z: 0 } });
+        });
+        await wait(dm, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Wren'));
+        const wren = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Wren').id);
+        const foe = await spawnNear(dm, 'goblin-warrior', { near: 'fighter' });
+        await placeBeside(dm, wren, foe);
+        await dm.evaluate((W) => window.hextable.act({ type: 'reactions', actor: W, set: { shield: 'ask' } }), wren);
+        await wait(dm, (W) => window.hextable.state.entities[W].reactions?.shield === 'ask', wren);
+        if (await state(dm, (S, W) => !!S.entities[W].owner, wren)) throw new Error('a player holds the wizard');
+        await dm.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), foe);
+        await wait(dm, () => !!window.hextable.state.encounter && window.hextable.waiting === 0 && !window.hextable.timeline.busy(), null, 60000);
+        let asked = false;
+        for (let i = 0; i < 16 && !asked; i++) {
+          for (let k = 0; k < 40; k++) {                                          // walk the order round to the goblin's turn
+            const cur = await state(dm, (S) => S.encounter?.order[S.encounter.turn]?.id);
+            if (cur === foe) break;
+            await dm.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await calm(dm, 60000);
+          }
+          await dm.evaluate(([f, w]) => {
+            const S = window.hextable.state, def = S.entities[f].actions.find((a) => a.effects?.[0]?.attack === 'melee');
+            window.hextable.act({ type: 'act', actor: f, action: def.id, target: w });
+          }, [foe, wren]);
+          await calm(dm, 60000);
+          asked = await state(dm, (S) => !!S.pending);
+          if (!asked) { await dm.evaluate((f) => window.hextable.act({ type: 'endTurn', actor: f }), foe); await calm(dm, 60000); }
+        }
+        if (!asked) throw new Error('the goblin never hit her, so no question was asked');
+        await waitShown(dm, '#rp .rp-card');
+        const title = (await dm.textContent('#rp-title')).trim(), why = (await dm.textContent('#rp-why')).trim(), note = (await dm.textContent('#rp .rp-dm')).trim();
+        if (!/^Wren can use a reaction$/.test(title)) throw new Error(`the question's title reads: ${title}`);
+        if (!/ attacks Wren/.test(why)) throw new Error(`the question reads: ${why}`);
+        if (!/whom no player controls/.test(note)) throw new Error(`the DM's note reads: ${note}`);
+        if (!(await dm.locator('#rp [data-take="shield"]').count())) throw new Error('no Use Shield button');
+        if (await dm.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('the DM\'s page scrolls sideways');
+        const box = await dm.evaluate(() => [...document.querySelectorAll('#rp button')].map((b) => { const r = b.getBoundingClientRect(); return { h: r.height, in: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth }; }));
+        if (box.some((b) => b.h < 43 || !b.in)) throw new Error(`a button is under 44 px or out of reach: ${JSON.stringify(box)}`);
+        if (process.env.SMOKE_SHOTS) await dm.screenshot({ path: `${process.env.SMOKE_SHOTS}/${dmTouch ? 'phone' : 'desktop'}-dm-shield.png` });
+        if (await shown(pl, '#rp .rp-card')) throw new Error('the player was shown the DM\'s question');
+        await dm.waitForTimeout(800);                                             // ARM_MS: an early tap answers nothing
+        await press(dm, dmTouch, '#rp [data-take="shield"]');
+        await waitShown(dm, '#rp', false);
+        await calm(dm, 60000);
+        if (await state(dm, (S) => !!S.pending)) throw new Error('the question is still waiting after the answer');
+        if (!(await state(dm, (S, W) => S.entities[W].reactionUsed === true, wren))) throw new Error('Shield was not used');
+        await dm.evaluate((f) => window.hextable.act({ type: 'endTurn', actor: f }), foe);      // the table goes on
+        await calm(dm, 60000);
       });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });
