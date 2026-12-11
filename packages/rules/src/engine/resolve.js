@@ -8,7 +8,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, byOf, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, stepKind, turnSteps, walk as walkSteps } from '../effects.js';
-import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
+import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, sourceDied, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown, withPartyView } from '../vision.js';
 import { silentAll } from '../terrain.js';
@@ -1194,7 +1194,7 @@ function hurt(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, 
   if (!dying && t.hp <= 0 && lost - before < t.maxHp) relentless(s, t, ev);
   if (dying) {                                            // already dying
     if (total > 0) { t.death.f += crit ? 2 : 1; delete t.cond.stable; if (t.death.f >= 3 || total >= t.maxHp) { t.dead = true; died(s, t); } }   // as much as the maximum kills outright
-    if (t.dead) ev.push({ type: 'died', id: t.id });
+    if (t.dead) { ev.push({ type: 'died', id: t.id }); sourceDied(s, ev, t); }
     return;
   }
   if (t.hp > 0) {

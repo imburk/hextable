@@ -1,4 +1,4 @@
-// #1680: Fire Shield sheds its light in the engine, with the existing `light` step, instead of leaving it to the DM. Sunbeam and Starry Wisp cannot yet (DEBT T389).
+// #1680: Fire Shield sheds its light in the engine, with the existing `light` step, instead of leaving it to the DM. Sunbeam and Starry Wisp, which a `light` step could not aim (DEBT T389), are in aimed-lights.test.js (#1688).
 // SRD 5.2.1: Fire Shield ("shedding Bright Light in a 10-foot radius and Dim Light for an additional 10 feet", 10 minutes).
 import assert from "node:assert/strict";
 import { test } from "node:test";
