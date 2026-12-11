@@ -764,6 +764,7 @@
     "tests": [
       "packages/rules/test/pit-place.test.js",
       "packages/rules/test/pit-large.test.js",
+      "packages/rules/test/straddle.test.js",
       "packages/rules/test/deep-pits.test.js"
     ],
     "smoke": [],
