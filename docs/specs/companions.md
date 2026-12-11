@@ -2014,3 +2014,7 @@ Conjure Fey (SRD 5.2.1): "As a Bonus Action on your later turns, you can telepor
 **Not done.** The caster is not also recorded as the fear's source (the condition's `source` is the spirit; the engine reads a Frightened source only for Break Enchantment and Magic Circle, and the spirit is a Fey, the type those look at).
 
 Tests: `packages/rules/test/conjure-fey-teleport.test.js`; the twin in `packages/server/test/twin-worlds.test.js`.
+
+### Amendment: a companion shakes its sleeping master (#1661, DEBT T374)
+
+The companion brain (Decision 9) asks `shakeStep` (`ai.js`, docs/specs/ai-casting.md, "Build notes: shaking an ally awake") in `protect` and in `free`: with no foe its attack would go for within its reach and walk, it wakes its sleeping master, or an ally on its master's side, with `{ type: 'use', shake }`, walking up first if need be (within its leash, not with a rider on it). A foe in reach keeps the attack's priority. `guard` (no command) and `hold` (steered) never do. Tests: `packages/rules/test/ai-shake.test.js`.

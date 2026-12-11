@@ -134,6 +134,29 @@ function turnWorth(e) {
   const multi = all.filter((x) => x.p.aim === 'multi').map((x) => Math.max(0, ...x.p.lists.map((l) => l.reduce((n, en) => n + en.times * Math.max(0, ...(Array.isArray(en.action) ? en.action : [en.action]).map(one)), 0))));
   return Math.max(0, ...multi, ...all.filter((x) => x.p.aim !== 'multi').map((x) => val(x.def)));
 }
+// What the spells of a creature are worth in one turn (#1661, DEBT T374 (1)): the most one damage spell does to one target, by the casting brain's own value (`castShape` for what it casts, `worth` of the spell's steps as
+// scaled at the slot, as `castStep`'s `perTarget`): a built caster's spell at the best slot it still has for it (a cantrip needs none), a stat block's line at its level while it has a use left or is at will. 0 for a creature
+// with none (healing and spells the casting brain does not cast do not count), or one that cannot cast now (in a form, or in gear it has no training for). Reads what the casting brain reads: no Armor Class or Hit Points.
+function spellWorth(e) {
+  if (e.form || untrainedGear(e).length) return 0;
+  const val = (sp, slot) => { const v = worth(scaleSteps(sp.def, e.level, slot).steps, () => HIT, mod(e.abil?.[castAbilOf(e, sp.id)] ?? 10)); return Number.isFinite(v) ? v : 0; };
+  const spellOf = (sid) => { const sp = Object.hasOwn(SPELLS, sid) ? SPELLS[sid] : null; return sp && castShape(sp)?.kind === 'damage' ? sp : null; };
+  let best = 0;
+  const hero = !!e.spells?.length && !e.actions;
+  if (hero) {
+    for (const sid of e.spells) {
+      const sp = spellOf(sid);
+      if (!sp) continue;
+      if (sp.level === 0) { best = Math.max(best, val(sp, 0)); continue; }
+      for (let l = sp.level; l <= 9; l++) if ((e.slots?.[l] ?? 0) > 0) best = Math.max(best, val(sp, l));
+    }
+  }
+  for (const f of blockLines(e)) for (const sid of f.freeCast.spells) {
+    const sp = hero && e.spells.includes(sid) ? null : spellOf(sid);
+    if (sp) best = Math.max(best, val(sp, sp.level === 0 ? 0 : f.freeCast.level ?? sp.level));
+  }
+  return best;
+}
 // How far (feet) its attacks reach: the longest reach or range of an action or attack it could make.
 function farthest(e) {
   if (!e.actions) return Math.max(0, ...(e.attacks ?? []).map((a) => (a.type === 'melee' ? a.reach ?? FT : a.range?.[1] ?? 0)));
@@ -145,15 +168,19 @@ function farthest(e) {
 // So a lone sleeper with no foe in reach is always woken; an equal ally is woken before a plain attack, and an attack that drops a foe is made instead.
 const SHAKE_TURNS = 2, KILL_TURNS = 3;
 // The action that shakes one sleeping ally awake, or the move that brings it beside the ally first; null if it does not (the engine's own refusals are asked, on a copy: `apply` of the shake, and of the move before it).
-function shakeStep(s, e, foes) {
+// A companion run by `companionStep` (#1661, DEBT T374 (2)) passes `who`: `m` its master, `aims` the foes its own attack would go for (default: all it knows of). It shakes its master, or an ally on its master's side, when
+// none of `aims` is within its reach (the walk included): its own attack keeps its priority. Its master is shaken however little the master's turn is worth (a master whose worth is in healing, say); another ally, as a monster's, only if it is worth something.
+function shakeStep(s, e, foes, who = null) {
   const b = s.encounter?.budget;
   if (!b || b.action < 1 || b.attacks || !inFight(s, e.id) || !up(e) || incapacitatedBy(e) || e.melded) return null;
-  const sleepers = Object.values(s.entities).filter((o) => o.id !== e.id && o.side === e.side && !hostile(o, e) && up(o) && !o.melded && inFight(s, o.id) && there(o) && shakeParts(s, o.id).length)
-    .map((o) => ({ o, w: turnWorth(o) })).filter((x) => x.w > 0)
-    .sort((x, y) => y.w - x.w || apart(s, e, x.o) - apart(s, e, y.o) || idOrder(x.o, y.o));
+  const master = who ? who.m.id : null;
+  const sleepers = Object.values(s.entities).filter((o) => o.id !== e.id && (o.id === master || (o.side === (who ? who.m.side : e.side) && !hostile(o, e))) && up(o) && !o.melded && inFight(s, o.id) && there(o) && shakeParts(s, o.id).length)
+    .map((o) => ({ o, w: Math.max(turnWorth(o), spellWorth(o)) })).filter((x) => x.w > 0 || x.o.id === master)
+    .sort((x, y) => (y.o.id === master) - (x.o.id === master) || y.w - x.w || apart(s, e, x.o) - apart(s, e, y.o) || idOrder(x.o, y.o));
   if (!sleepers.length) return null;
   const mine = turnWorth(e), far = farthest(e), feet = moveLeft(s, e, b);
-  const near = foes.filter((f) => apart(s, e, f) * FT <= far + feet);
+  const near = (who?.aims ?? foes).filter((f) => apart(s, e, f) * FT <= far + feet);
+  if (who && near.length) return null;
   const kills = e.side !== 'party' && near.some((f) => f.hp <= mine);
   const attack = near.length ? mine * (kills ? KILL_TURNS : 1) : 0;
   const shake = (o) => ({ type: 'use', actor: e.id, shake: o.id });
@@ -167,12 +194,13 @@ function shakeStep(s, e, foes) {
   // Walking away from a foe beside it gives it an Opportunity Attack: it does not walk then.
   const engaged = foes.some((f) => foeReach(s, f) > 0 && apart(s, e, f) <= foeReach(s, f) && unblocked(s, f, e));
   for (const { o, w } of sleepers) {
-    if (SHAKE_TURNS * w <= attack) continue;
+    if (o.id !== master && SHAKE_TURNS * w <= attack) continue;
     if (apart(s, e, o) * FT <= FT) { if (works(shake(o), o)) return shake(o); continue; }
-    if (engaged || feet < FT) continue;
+    if (engaged || feet < FT || riderOn(s, e)) continue;       // a steed carrying a rider stays where it is (`protect`)
     let best = null;
     for (const [k, v] of moveOptions(s, e)) {
       if (!v.canStop || apartAt(s, e, v.h, o, o.pos) * FT > FT) continue;
+      if (who?.leash && apartAt(s, e, v.h, who.leash.m, who.leash.m.pos) * FT > who.leash.feet) continue;       // never past its leash
       if (!best || v.cost < best.cost || (v.cost === best.cost && k < best.k)) best = { k, cost: v.cost, h: v.h };
     }
     const mv = best && { type: 'move', actor: e.id, to: best.h };
@@ -981,11 +1009,18 @@ function companionPlan(s, e, mode) {
   // not a foe to step away from. Read from the true state: it knows what it holds. It still walks, paying the cost, for any other.
   const held = new Set(holdsOf(s, e).map((x) => x.t.id)), others = foes.filter((f) => !held.has(f.id));
   if (mode === 'guard') return guard(k, e, others, leash, true);              // a creature with no command takes only the Dodge action and moves (engine/shared.js, `UNLOCKED`): no Disengage
-  if (mode === 'protect') return protect(k, e, m, foes);
+  // A shake of its sleeping master, or of an ally on its master's side, when no foe its attack would go for is in its reach (#1661, DEBT T374 (2)); a creature with no command takes only the Dodge action (`guard`) and is refused the rest.
+  const km = m && Object.hasOwn(k.entities, m.id) ? k.entities[m.id] : null;
+  if (mode === 'protect') {
+    const wake = km && shakeStep(k, e, foes, { m: km, aims: foes.filter((f) => apart(k, km, f) <= 1), leash });
+    return wake || protect(k, e, m, foes);
+  }
   // 'free': as a monster plays, but never an attack for one that can't attack.
   const end = { type: 'endTurn', actor: id }, b = k.encounter.budget, noAttack = e.bond.noAttack === true;
   const hid = openHide(k, e);
   if (hid) return hid;
+  const wake = km && shakeStep(k, e, foes, { m: km, aims: noAttack ? [] : foes, leash });
+  if (wake) return wake;
   if (!foes.length) return end;
   const a = e.actions ? withActions(k, e, foes, { noAttack }) : withAttacks(k, e, foes, { noAttack });
   return noAttack && a.type === 'endTurn' ? guard(k, e, others, leash) : a;
