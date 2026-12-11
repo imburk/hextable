@@ -232,3 +232,25 @@ test("Starry Wisp: two goblins hit on different turns are each lit to the end of
   ok(apply(s, { type: "endTurn", actor: "bo" }, DM));
   assert.equal(s.entities[b].light, undefined);
 });
+
+test("Starry Wisp: the caster dies after the hit, the light and the Invisible denial from the same hit are gone at once, and the effect with them", () => {
+  const { s, g } = aimed(true);
+  wisp(s, g);
+  assert.deepEqual(lightOf(s, g), [0, 10]);
+  assert.ok(effectsOf(s, "starry-wisp").length, "held by its bound effect");
+  const r = ok(apply(s, { type: "harm", actor: "bo", amount: 999 }, DM));
+  assert.ok(s.entities.bo.dead, "the caster is dead");
+  assert.ok(r.events.some((e) => e.type === "light" && e.id === g && e.bright === 0 && e.dim === 0), "the light is put out");
+  assert.equal(s.entities[g].light, undefined);
+  assert.equal(effectsOf(s, "starry-wisp").length, 0, "no effect is left to wait for a turn that never comes");
+  assert.ok(!s.effects.some((fx) => fx.parts.some((p) => p.modifier?.op === "deny" && !p.ended && p.target === g)), "and the denial of Invisible is gone too");
+  assert.equal(lightAt(s, at(4)), "dark");
+});
+
+test("a caster at 0 Hit Points but not dead still has its turns: the light stays to the end of its next turn", () => {
+  const { s, g } = aimed(true);
+  wisp(s, g);
+  s.entities.bo.hp = 0;
+  ok(apply(s, { type: "endTurn", actor: "bo" }, DM));
+  assert.deepEqual(lightOf(s, g), [0, 10]);
+});
