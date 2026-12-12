@@ -9,7 +9,7 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { moveOptions, acShown, unblocked, inFight, current, up, blocked, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
+import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed } from './shared/imbue.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
@@ -162,7 +162,7 @@ export const FIND = {
 export const findWords = (ev) => (ev?.search ? { verb: ev.study ? 'studies (Investigation)' : 'searches', end: ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ' and finds nothing.' } : null);
 export const findRow = (S, e, how, { lead = '', ...rest } = {}) => {
   const f = FIND[how];
-  return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name} ${signed(skillBonus(S, e, f.skill))} · ${f.what} · ${f.feet} ft`,
+  return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name}${skillShown(S, e, f.skill)} · ${f.what} · ${f.feet} ft`,
     why: blocked(S, e, 'action'), send: how === 'study' ? { type: 'search', mode: 'study', actor: e.id } : { type: 'search', actor: e.id } };
 };
 // The Magic action of a running Detect Magic (#1574, DEBT T321; engine/features.js `search` with `mode: 'aura'`): one row beside Search and Study while the creature's own Detect Magic lasts. It rolls nothing and costs the action
@@ -255,7 +255,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   // 7. Hide, with the engine's reason when it cannot be done.
   const hideTime = e.features?.nimbleEscape ? 'bonus' : 'action';
   const hide = e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.' })
-    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `${enc ? (hideTime === 'bonus' ? 'Bonus · ' : 'Action · ') : ''}Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`,
+    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `${enc ? (hideTime === 'bonus' ? 'Bonus · ' : 'Action · ') : ''}Stealth${skillShown(S, e, 'stealth')} · DC 15`,
       why: (enc && inFight(S, e.id) ? blocked(S, e, hideTime, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
   // 8. Rituals: cast like any spell today (ritual casting is an engine item, E15).
   const rituals = (e.spells ?? []).filter((id) => SPELLS[id]?.def.ritual).map((id) => {
@@ -470,10 +470,16 @@ export function shieldRow(S, e, row = (r) => r) {
   return row({ id: 'shield', kind: 'send', label: on ? 'Take up Shield' : 'Put Shield away', sub: on ? 'Back in hand: its Armor Class bonus returns' : 'A hand free for a Two-Handed weapon; loses its Armor Class bonus',
     chip: fight ? CHIP.action : CHIP.free, time: fight ? 'action' : 'free', why: fight ? blocked(S, e, 'action', 'utilize') : '', send });
 }
+// A check's bonus as a row shows it (with its space: " +3"), or nothing for a creature whose ability scores the viewer is not sent: a foe held by the party's caster, played on its commanded turn (#1703), is sent its actions and not its scores.
+function skillShown(S, e, skill) { return e.abil ? ` ${signed(skillBonus(S, e, skill))}` : ''; }
+// A foe held by the party's caster is the viewer's on the turn commanded (#1703): the view marks it `commanded` for that player and that turn only (rules view.js, thrallView), as its bond is never sent.
+// `playsIt` is app.js's `mine()` for a player; `turnBarShown` says the status block shows the turn's budget, which such a foe is sent without its whole record.
+export const playsIt = (S, e, you) => !!e && (ownerOf(S, e) === you || e.commanded === true);
+export const turnBarShown = (e, full) => !!full || e?.commanded === true;
 const hideRow = (S, e, row = (r) => r) => {
   const enc = S.encounter, time = e.features?.nimbleEscape ? 'bonus' : 'action';
   return e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.', time: null })
-    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`, chip: CHIP[time], time, why: (enc && inFight(S, e.id) ? blocked(S, e, time, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
+    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `Stealth${skillShown(S, e, 'stealth')} · DC 15`, chip: CHIP[time], time, why: (enc && inFight(S, e.id) ? blocked(S, e, time, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
 };
 // Feet of movement as shown: on a square map the engine keeps fractions (a diagonal is 5 x √2 ft) and the table sees the whole
 // feet left, rounded down, as the engine's own messages say them (`feetLeft`); hex maps show the number as it is.
@@ -1335,7 +1341,7 @@ export function initActionPanel(ctx) {
       openNow = tab;
       if (ctxNow.situation === 'turn' && tab && sel.tab === null) sel.tab = tab;       // the group a turn opens on stays for the turn: spending the last slot does not move it (opensOnSpells, from main)
       // the status block's turn bar says which segment is open
-      setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && full ? ctx.budget(e) : null, open: openNow }));
+      setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null, open: openNow }));
       renderHow(S, e);
 
       // the bars: each group that is shown, in the state's order, with its tip; the open one shows its rows under it

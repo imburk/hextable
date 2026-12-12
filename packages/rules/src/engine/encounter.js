@@ -52,6 +52,7 @@ export function endEncounter(s, ev, result) {
   s.encounter = null;
 }
 export function checkEnd(s, ev) {
+  deadObeyNot(s);
   if (!s.encounter) return;
   const f = fighters(s);
   // A party lying at 0 Hit Points is down, not beaten: the fight goes on while anyone is still rolling.
@@ -144,12 +145,19 @@ export function confusedOn(s, e, ev) {
     return tell(`${e.name} is Confused and rolled ${r} on the d10: it chooses its behavior this turn, with no Bonus Action and no Reaction.`, 'it chooses what to do, with no Bonus Action and no Reaction.');
   }
 }
+// A creature a Dominate spell holds that has died obeys nothing (#1703, DEBT T405 (9)): its command, given or stamped on a turn, goes, so a corpse is no one's to play and a command given before it fell does
+// not wait for a turn after a revival. Its bond stays until the spell ends (docs/specs/companions.md, the Dominate amendment). In the fight's order it stays as every dead creature does: in its place, its
+// turns passed over (resolve.js, advanceTurn), so the order players are sent is what it is for any foe that dies. Run where a death is settled in a fight (checkEnd) and at the start of every turn.
+function deadObeyNot(s) {
+  for (const x of Object.values(s.entities)) if (x.dead && x.bond?.dominated === true && x.bond.commanded) x.bond.commanded = null;
+}
 // A command (`command`, companions.js; Decision 6, amendment A2) is for the commanded creature's next turn: at the
 // start of that turn it is stamped with it (`commanded.turn`), and for that turn `ownerOf` gives the master's player
 // (shared.js). Spent once that turn is over: the start of its next turn clears it, as it does a command given in
 // another fight or outside one (`at` not of this fight), so a command never carries into a later fight. Returns the
 // prompt for the master's player ("Brenna's Zombie is yours this turn."), or null when the master has no player.
 export function takeCommand(s, e) {
+  deadObeyNot(s);
   const b = e.bond, c = b?.commanded;
   if (b?.orders !== 'command' || !c || typeof c !== 'object') return null;
   const key = turnKey(s), fight = typeof c.at === 'string' ? c.at.slice(0, c.at.indexOf(':')) : null;
