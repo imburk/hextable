@@ -192,11 +192,11 @@ export const spells4 = [
     time: "action", range: 60, components: ["v","s"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature":{"count":1,"types":["beast"], "see": true}},
-    effects: [{"save":"wis","advantageIf":["target.fought"],"onFail":[{"condition":"charmed","ends":{"on":"save","save":"wis","at":"damaged"}}]}],
+    effects: [{"save":"wis","advantageIf":["target.fought"],"onFail":[{"condition":"charmed","ends":{"on":"save","save":"wis","at":"damaged"},"dominate":true}]}],
     higher: {"duration": {"5": "10 minutes", "6": "1 hour", "7": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible Beast makes a Wisdom save, with Advantage if the caster or an ally is fighting it, or is charmed while the caster concentrates. It repeats the save whenever it takes damage, ending the spell on itself on a success. The engine applies the Beast limit (the spell does nothing to any other creature), the save, the Advantage, the charm and the repeat saves; the engine times the longer Concentration of a higher slot (10 minutes at 5, 1 hour at 6, 8 hours at 7 or more); the DM handles the telepathic commands.",
+    text: "One visible Beast makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds it to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays it. A Reaction command costs the caster's Reaction and the DM plays it. A player's character is charmed, not bonded: the DM runs it. Higher slots lengthen Concentration (10 minutes at 5, 1 hour at 6, 8 hours at 7+), which the engine times.",
   },
   {
     id: "fabricate", name: "Fabricate", source: "SRD 5.2.1",

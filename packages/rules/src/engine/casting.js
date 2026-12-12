@@ -21,6 +21,7 @@ import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, fall, HOOKS, KI
 import { roll, ROLL_MOST } from '../rng.js';
 import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
+import { dominate } from './companionsteps.js';
 import { layPortal, planPortal } from './crossing.js';
 import { weaponsFor } from '../imbue.js';
 import { incapacitatedBy, pryBarred, speedOf, untrainedGear } from '../modifiers.js';
@@ -2175,6 +2176,8 @@ function castSpell(s, a, ctx, ev, item) {
     // The line is blocked by what players are not sent: the dispel was run as if it were clear (anything else would tell the players the blocker is there), and the DM alone is told (DEBT W103 (4)).
     if (unreached) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name} was cast at a place the party has made out, but something the party has not made out (a wall, a door, a floor of another level) blocks the line to it. By the rules a spell needs a clear path to its target, so nothing there should be reached; the engine dispelled there as if the line were clear, so that the players learn nothing. The DM settles it, putting back what was ended if the blocker should have stopped it.` });
     resolve(s, ev);
+    // Dominate Beast, Person and Monster (#1697): a creature the Charmed step marked, charmed by this cast, is bonded to the caster now that the cast has run (a save it asked about, a Legendary Resistance, is settled).
+    if (fx && effectsOf(s).includes(fx)) dominate(s, e, fx, ev);
     // A strong wind disperses gas (`terrain.disperses`, Gust of Wind, #1398): asked once the cast has resolved, for a Gust laid over a cloud and for a cloud laid onto a standing Line (zones.js `disperse`).
     if (fx?.terrain) disperse(s, ev);
     endActs(s, ev, e.id, `${e.name} cast a spell`, acting);

@@ -94,11 +94,11 @@ export const spells8 = [
     time: "action", range: 60, components: ["v","s"],
     duration: "1 hour", concentration: true, ritual: false,
     target: {"creature":{"count":1, "see": true}},
-    effects: [{"save":"wis","advantageIf":["target.fought"],"onFail":[{"condition":"charmed","ends":{"on":"save","save":"wis","at":"damaged"}}]}],
+    effects: [{"save":"wis","advantageIf":["target.fought"],"onFail":[{"condition":"charmed","ends":{"on":"save","save":"wis","at":"damaged"},"dominate":true}]}],
     higher: {"duration": {"9": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible creature makes a Wisdom save, with Advantage if the caster or an ally is fighting it, or is charmed while the caster concentrates, repeating the save whenever it takes damage and ending the spell on itself on a success. The engine applies the save, the Advantage, the charm and the repeat saves; the engine times the longer Concentration of a level 9 slot (up to 8 hours); the DM handles the telepathic commands.",
+    text: "One visible creature makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds it to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays it. A Reaction command costs the caster's Reaction and the DM plays it. A player's character is charmed, not bonded: the DM runs it. A level 9 slot lengthens Concentration to 8 hours, which the engine times.",
   },
   {
     id: "earthquake", name: "Earthquake", source: "SRD 5.2.1",
