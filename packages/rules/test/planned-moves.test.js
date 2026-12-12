@@ -57,6 +57,7 @@ function drag(who) {
   const frog = byName(s, "Frog"), held = byName(s, "Held");
   held.cond.grappled = { source: frog.id, holds: [{ by: frog.id, with: "bite", escape: 11, range: 10 }] };
   must(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+  s.map.regions.find((r) => r.id === "room").revealed = false;      // the DM's call shows a room whose foe it brings in (#1719); the drag is asked of a party that has not seen it
   turnOf(s, frog.id);
   lurk(s, who, "3,0");
   assert.ok(!unknown(s, frog) && unknown(s, held), "the party sees the frog and not the goblin it holds");

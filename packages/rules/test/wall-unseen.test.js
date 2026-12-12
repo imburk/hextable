@@ -228,8 +228,9 @@ const vault = (s) => { for (const w of s.map.walls) if (Number.isInteger(w.ac)) 
 for (const fight of [false, true]) test(`a hushed strike that destroys the panel and opens a region to the party's sight${fight ? ", in a fight" : ""}: the roll's ending is the DM's, the region is told to players`, () => {
   const { s, a } = warded("light", "sanctuary", vault);
   if (fight) {
-    must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Guard" });
+    must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Guard", hidden: true });      // hidden for the call: the DM's call would otherwise show the vault and bring the guard in (#1719)
     must(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 9 });
+    delete byName(s, "Guard").hidden;                                                                              // then it waits in the vault as it did, unknown for where it stands
     assert.ok(!s.encounter.order.some((o) => o.id === byName(s, "Guard").id), "the guard waits in the vault");
     for (let i = 0; i < 30 && s.encounter.order[s.encounter.turn].id !== a.id; i++) must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id });
   }

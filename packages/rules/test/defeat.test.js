@@ -120,6 +120,7 @@ test("a fight is named in the record: encounterStart has its id and place, encou
 test("the place is a revealed region's name, never one the party has not found", () => {
   const s = newGame(6);
   const c = s.entities.m1.pos;
+  s.entities.m1.hidden = true;      // the DM's call shows the room of a foe it brings in (#1719); one the DM hid keeps the old rule, so the camp is not shown by the call
   s.map.regions.push({ id: "camp", name: "The goblin camp", level: s.map.levels[0].id, hexes: [`${c.q},${c.r}`], revealed: false });
   const where = () => { const st = fight(s).events.find((e) => e.type === "encounterStart").where; ok(apply(s, { type: "endEncounter" }, DM)); return st; };
   assert.equal(where(), s.map.name);

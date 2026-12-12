@@ -121,13 +121,19 @@ function yard({ loft = "hidden", loftZ = 3, cells = ["7,0", "8,0", "9,0"], monst
   }
   return { s, foe };
 }
+// The DM's call for initiative shows the room of a foe it brings in (#1719); these are asked of a party that has not seen it, so the rooms are put back as they were.
+function fightAsSeen(s) {
+  const was = s.map.regions.map((r) => r.revealed);
+  ok(apply(s, { type: "startEncounter", center: { q: 5, r: 0 }, radius: 8 }, DM));
+  s.map.regions.forEach((r, i) => { r.revealed = was[i]; });
+}
 // The party's wizard casts Thunderwave at Wing on 7,0, which cannot make the save: pushed 10 feet, to 8,0 then 9,0.
 function thunderwave(o) {
   const { s, foe } = yard(o);
   Object.assign(s.entities.wizard, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
   s.entities.wizard.spells.push("thunderwave");
   foe.saveBonus = { con: -40 };
-  ok(apply(s, { type: "startEncounter", center: { q: 5, r: 0 }, radius: 8 }, DM));
+  fightAsSeen(s);
   turnOf(s, "wizard");
   const known = !unknown(s, foe);
   return { s, foe, known, r: ok(apply(s, { type: "cast", actor: "wizard", spell: "thunderwave", hex: { q: 6, r: 0 } }, DM)) };
@@ -138,7 +144,7 @@ function harpoon(o) {
   ok(apply(s, { type: "spawn", monster: "merrow", at: { q: 4, r: 2 }, name: "Hook" }, DM));
   const m = byName(s, "Hook");
   foe.ac = 1;
-  ok(apply(s, { type: "startEncounter", center: { q: 5, r: 0 }, radius: 8 }, DM));
+  fightAsSeen(s);
   turnOf(s, m.id);
   const known = !unknown(s, foe);
   return { s, foe, known, r: ok(apply(s, { type: "act", actor: m.id, action: "harpoon-thrown", target: foe.id }, DM)) };
