@@ -106,8 +106,8 @@ export function summaryOf(manifest, data) {
   const facts = [KINDS[m.kind], levelWords(m.level), isRec(p) && Number.isInteger(p.min) ? `${p.min === p.max || !Number.isInteger(p.max) ? p.min : `${p.min} to ${p.max}`} characters` : null].filter(Boolean);
   const grid = GRIDS[manifest?.needs?.grid];
   const parts = [[len(data?.maps), 'map', grid ? ` (${grid})` : ''], [len(data?.encounters), 'encounter'], [len(data?.shops), 'store'], [len(data?.scenes), 'scene'], [len(data?.handouts), 'handout'],
-    [len(data?.notes), 'note'], [len(data?.npcs), 'character'], [len(manifest?.pictures), 'picture']];
-  const counts = parts.filter(([n]) => n).map(([n, w, x = '']) => `${plural(n, w)}${x}`).join(' · ');
+    [len(data?.notes), 'note'], [len(data?.npcs), 'NPC'], [len(data?.pregens), 'ready-made hero', '', 'ready-made heroes'], [len(data?.homebrew), 'homebrew pack'], [len(manifest?.pictures), 'picture']];
+  const counts = parts.filter(([n]) => n).map(([n, w, x = '', many]) => `${plural(n, w, many)}${x}`).join(' · ');
   const l = m.licence ?? {};
   return { title: String(m.title ?? 'A module'), edition: Number.isInteger(m.version) ? m.version : 1, by: String(m.by ?? ''), blurb: String(m.blurb ?? ''), facts,
     counts: counts || 'Nothing but a start', licence: [l.name, m.content === 'srd-only' ? 'uses SRD 5.2.1 content' : null].filter(Boolean).join(' · ') };
@@ -145,6 +145,32 @@ export function tierFindings(data, monsters = heavy[3].CONTENT.monsters) {
   return out;
 }
 
+/** The module's own heroes as one line for the report: ['Brings 2 ready-made heroes: Brannoch, Isolt. ...'], or [] when it brings none. */
+export function heroFindings(data, how) {
+  const heroes = (Array.isArray(data?.pregens) ? data.pregens : []).filter(isRec);
+  if (!heroes.length) return [];
+  const name = (h) => String(h.sheet?.name ?? h.id);
+  const use = how === 'start' ? 'Choose them under Who plays.' : 'Begin can play with them when the party is only the ready-made heroes nobody has touched.';
+  return [`Brings ${plural(heroes.length, 'ready-made hero', 'ready-made heroes')}: ${heroes.map(name).join(', ')}. ${use}`];
+}
+
+/**
+ * The module's homebrew packs for the report: those it carries (they become the table's own rules when it is added), and those it wants and the table must already have.
+ * `packs`: the table's own list ({ id, version, hash }). -> [{ tone, text }]
+ */
+export function packFindings(data, lint, how, packs) {
+  const out = [], carried = Array.isArray(lint?.packs?.carried) ? lint.packs.carried : [], wanted = Array.isArray(lint?.packs?.wanted) ? lint.packs.wanted : [];
+  const docs = Array.isArray(data?.homebrew) ? data.homebrew : [];
+  const nameOf = (id) => String(docs.find((d) => d?.pack?.id === id)?.pack?.name ?? id).slice(0, 60);
+  const whose = how === 'start' ? "this game's own" : "this table's own", where = how === 'start' ? "this game's" : "this table's";
+  if (carried.length) out.push({ tone: 'info', text: `Carries ${plural(carried.length, 'homebrew pack')}: ${carried.map((c) => `${nameOf(c.id)} (${c.id}, version ${c.version})`).join(', ')}. Adding the module makes ${carried.length === 1 ? 'it' : 'them'} ${whose} rules.` });
+  const have = new Set((Array.isArray(packs) ? packs : []).map((p) => p?.id));
+  const missing = wanted.filter((w) => !have.has(w.id));
+  if (missing.length) out.push({ tone: 'warn', text: `Wants ${plural(missing.length, 'pack')} not in ${where} rules: ${missing.map((w) => w.id).join(', ')}. What names ${missing.length === 1 ? 'it' : 'them'} cannot be played until ${missing.length === 1 ? 'it is' : 'they are'} added.` });
+  else if (wanted.length) out.push({ tone: 'ok', text: `The ${plural(wanted.length, 'pack')} it wants ${wanted.length === 1 ? 'is' : 'are'} in ${where} rules.` });
+  return out;
+}
+
 const showValue = (v) => (isRec(v) ? `${v.min ?? ''} to ${v.max ?? ''}` : String(v));
 /** The module's settings as the engine would take them, in the order startAdventure applies them: { actions: [{ type: 'setting', key, value }], lines, left: [key] }. `now` is the game's own. */
 export function settingsOf(data, now = {}) {
@@ -163,7 +189,7 @@ export function settingsOf(data, now = {}) {
  * The report (Decision 6's table) as a list of findings { tone: 'ok' | 'warn' | 'info' | 'bad', text }.
  *   input: { manifest, data, lint, how: 'start' | 'add' | 'table', campaign, levels, settings (the game's now), clash: clashOf(..) }
  */
-export function reportOf({ manifest, data, lint, how, campaign, levels, clash }) {
+export function reportOf({ manifest, data, lint, how, campaign, levels, clash, packs }) {
   const out = [];
   const say = (tone, text) => out.push({ tone, text });
   if (!lint.ok) { for (const p of refusal(lint, 5)) say('bad', p); return out; }
@@ -173,6 +199,8 @@ export function reportOf({ manifest, data, lint, how, campaign, levels, clash })
   for (const t of tierFindings(data)) say('warn', t);
   for (const u of lint.unsupported ?? []) say('warn', u.sentence ?? String(u));
   if (lint.unused?.length) say('info', `${plural(lint.unused.length, 'picture')} in the zip no section uses (${lint.unused.length === 1 ? 'it is' : 'they are'} not kept).`);
+  for (const t of heroFindings(data, how)) say('info', t);
+  for (const f of packFindings(data, lint, how, packs)) say(f.tone, f.text);
   const mods = Object.values(campaign?.modules ?? {}).filter(Boolean);
   if (how !== 'start') {
     if (clash?.same) say('bad', `${clash.here.title}, edition ${clash.here.version}, is already in this campaign.`);
@@ -358,7 +386,7 @@ export function importer() {
   function draw(focus) {
     const { read, game } = M, lint = lintNow(), sum = summaryOf(read.manifest, read.data), mod = read.manifest.module;
     const clash = clashOf(game?.campaign, mod, M.hash);
-    const items = reportOf({ manifest: read.manifest, data: read.data, lint, how: ctx.how, campaign: game?.campaign, levels: levelsOf(), clash });
+    const items = reportOf({ manifest: read.manifest, data: read.data, lint, how: ctx.how, campaign: game?.campaign, levels: levelsOf(), clash, packs: game?.packs });
     const settings = settingsOf(read.data, ctx.how === 'start' ? {} : game?.settings);
     const edition = M.mode === 'edition', needAlias = clash && !clash.same && !edition;
     const aliasBad = needAlias ? aliasProblem(M.alias, game?.campaign?.modules) : '';

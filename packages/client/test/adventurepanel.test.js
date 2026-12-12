@@ -198,3 +198,49 @@ test('editor and section state is keyed by module alias', () => {
   assert.notEqual(P.stateKey('a', 'notes/n1'), P.stateKey('b', 'notes/n1'));
   assert.equal(P.stateKey('a', 'here'), 'a/here');
 });
+
+// ---------- Begin with the module's heroes (#1728) ----------
+const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
+const { PREGEN_SHEETS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
+const withHeroes = () => ({ manifest: mod.manifest, data: { ...structuredClone(mod.data), pregens: [{ id: 'brannoch', sheet: { ...structuredClone(PREGEN_SHEETS.fighter), name: 'Brannoch' } }, { id: 'isolt', sheet: { ...structuredClone(PREGEN_SHEETS.wizard), name: 'Isolt' } }] } });
+// A new table with the module added and not begun.
+const fresh = (m = withHeroes()) => {
+  const s = newGame(3), add = { ...read, manifest: m.manifest, data: m.data };
+  const r = apply(s, { type: 'campaign', add: moduleRecord('flooded-mill', add, hash) }, { role: 'dm', server: true });
+  assert.ok(r.ok, r.error);
+  return r.state ?? s;
+};
+
+test('the offer of the module\'s heroes: made on a new table, on by default; none for a module without heroes or a party that is not the starters', () => {
+  const s = fresh();
+  assert.deepEqual(P.heroesOffer(s, withHeroes()), { n: 2, names: ['Brannoch', 'Isolt'], byDefault: true });
+  assert.equal(P.heroesOffer(s, mod), null, 'a module with no heroes of its own');
+  assert.equal(P.heroesOffer(s, null), null);
+  // A starter that has been hurt is the DM's now: the party is not only the untouched starters, so nothing is offered.
+  const hurt = structuredClone(s); hurt.entities.fighter.hp -= 1;
+  assert.equal(P.heroesOffer(hurt, withHeroes()), null);
+  // A hero the DM brought beside the starters is not a starter: the module's heroes would stand beside them, so nothing is offered.
+  const own = structuredClone(s); own.entities.zed = { ...structuredClone(own.entities.fighter), id: 'zed', name: 'Zed' };
+  assert.equal(P.heroesOffer(own, withHeroes()), null);
+  // No one at all: offered, but not by default.
+  const empty = structuredClone(s); for (const id of ['fighter', 'wizard', 'rogue', 'cleric']) delete empty.entities[id];
+  assert.deepEqual(P.heroesOffer(empty, withHeroes()), { n: 2, names: ['Brannoch', 'Isolt'], byDefault: false });
+});
+
+test('Begin with the heroes sends party "pregens" and the engine takes it; Begin without sends the plain step and keeps the party', () => {
+  assert.deepEqual(P.beginStep('flooded-mill', false), { type: 'stage', begin: 'flooded-mill' });
+  assert.deepEqual(P.beginStep('flooded-mill', true), { type: 'stage', begin: 'flooded-mill', party: 'pregens' });
+  const m = withHeroes();
+  let s = fresh(m);
+  const party = (st) => Object.values(st.entities).filter((e) => e.side === 'party').map((e) => e.name).sort();
+  const a = send(structuredClone(s), fillStage(s, { 'flooded-mill': m }, P.beginStep('flooded-mill', true)));
+  assert.deepEqual(party(a), ['Brannoch', 'Isolt']);
+  const b = send(structuredClone(s), fillStage(s, { 'flooded-mill': m }, P.beginStep('flooded-mill', false)));
+  assert.equal(party(b).length, 4, 'the ready-made party stays');
+});
+
+test('a table that has begun no longer offers the heroes', () => {
+  const m = withHeroes();
+  const s = fresh(m), t = send(structuredClone(s), fillStage(s, { 'flooded-mill': m }, P.beginStep('flooded-mill', true)));
+  assert.equal(P.heroesOffer(t, m), null);
+});

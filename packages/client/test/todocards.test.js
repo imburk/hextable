@@ -219,3 +219,31 @@ test('the files: the buttons send only harm, mend, condition and todoDone; they 
   for (const sel of ['.todo-act', '.todo-done', '.todo-chips button, .todo-seg button']) assert.match(css.match(new RegExp(`${sel.replace(/[.,\s]/g, (c) => `\\${c === ' ' ? 's' : c}`)} \\{[^}]*\\}`))?.[0] ?? css, /min-height: (44|48)px/, sel);
   assert.match(readFileSync(join(here, '../index.html'), 'utf8'), /todo\.css/);
 });
+
+// ---------- Begin on a new table (#1728) ----------
+const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
+const { valleyLeftovers, VALLEY_FOES } = await import(pathToFileURL(join(tmp, 'todo.js')));
+const LEFT = (text) => ({ kind: 'manual', name: 'Left behind', text });
+
+test('the valley\'s own foes are the starter scenario\'s', () => {
+  assert.deepEqual(Object.values(newGame(3).entities).filter((e) => e.side !== 'party').map((e) => e.name), VALLEY_FOES);
+});
+
+test('"Left behind" for the valley\'s own foes is no card; for any other map or creature it stays', () => {
+  const foes = VALLEY_FOES.join(', ');
+  assert.equal(valleyLeftovers(LEFT(`6 creatures were left on The valley and are not kept: ${foes}. The map is not kept either. Stage or add them again if the party goes back.`)), true);
+  assert.equal(valleyLeftovers(LEFT('One creature was left on The valley and is not kept: Wolf 1. The map is not kept either. Stage or add them again if the party goes back.')), true);
+  assert.equal(valleyLeftovers(LEFT('2 creatures were left on The valley and are not kept: Wolf 1, Bandit 1. The map is not kept either. Stage or add them again if the party goes back.')), false, 'a creature the DM added');
+  assert.equal(valleyLeftovers(LEFT('One creature was left on The cellar and is not kept: Wolf 1. The map is not kept either. Stage or add them again if the party goes back.')), false, 'another map');
+  assert.equal(valleyLeftovers({ kind: 'manual', name: 'Bless', text: 'One creature was left on The valley and is not kept: Wolf 1. The map is not kept either.' }), false);
+  assert.equal(valleyLeftovers(null), false);
+});
+
+test('the tray leaves the valley\'s leftovers out of its cards and its count', () => {
+  const s = typedGame(5);
+  s.todo = { cards: [{ n: 1, kind: 'manual', name: 'Left behind', text: 'One creature was left on The valley and is not kept: Wolf 1. The map is not kept either. Stage or add them again if the party goes back.', ids: [] }, { n: 2, kind: 'manual', name: 'A note', text: 'Do this.', ids: [] }] };
+  const mount = { hidden: false, innerHTML: '', addEventListener() {}, querySelector() { return null; } };
+  const td = initTodo({ mount, state: () => s, isDM: () => true, act() {}, toast() {}, place() {} });
+  assert.equal(td.count(), 1);
+  assert.deepEqual(td.cards().map((c) => c.n), [2]);
+});

@@ -247,7 +247,13 @@ const TL = createTimeline({
   pace: pace(),
   gridOf: (st) => gridOf(st?.map),
   onBeat: (ev, ctx) => beat(ev, ctx),
-  onShow: (state, events) => { if (S) R.setState(shownState(state), events, { instant: TL.pace === 'instant' || snapping }); },
+  onShow: (state, events) => {
+    if (!S) return;
+    const shown = shownState(state);
+    R.setState(shown, events, { instant: TL.pace === 'instant' || snapping });
+    // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
+    if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+  },
   onDone: (u) => { if (S && u.meta.first && selId) R.focus(selId, true); },
   onIdle: () => { R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
 });
@@ -662,6 +668,8 @@ function floatOf(ev) {
 }
 // An event plays: its log line, its floating text, and where the camera goes. With pace `instant` the floaters are
 // staggered by 0.28 s as they always were; on a beat they come when the beat does.
+// Whom the camera goes to in a new place: the selected creature if it is still there (a module's Begin may have replaced the ready-made heroes), else the first of the party.
+const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
 function beat(ev, ctx) {
   if (!S) return;
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
@@ -679,7 +687,7 @@ function beat(ev, ctx) {
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); R.focus(ev.id); }
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
-  else if (ev.type === 'map') R.focus(selId ?? Object.values(S.entities).find((e) => e.side === 'party')?.id, true);     // a new place: look at the party
+  else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
 
 // ---------- state updates ----------

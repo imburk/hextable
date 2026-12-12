@@ -29,6 +29,16 @@ export function waitingWords(things = [], cards = []) {
   return { n, text: n ? `${n} waiting: ${parts.join('; ')}` : '' };
 }
 
+// The valley's own foes, as the starter scenario names them (scenario.js; a test keeps the two equal).
+export const VALLEY_FOES = ['Goblin Warrior 1', 'Goblin Warrior 2', 'Goblin Warrior 3', 'Wolf 1', 'Skeleton 1', 'Skeleton 2'];
+// The note Begin hands the DM for the creatures left on the map the party goes away from (engine/dm.js, `begin`) is noise when the map is the starter valley and those who
+// stayed are its own goblins, wolf and skeletons: a new table's party leaves a place nobody played (#1728). A note of any other map, or naming any other creature, is kept.
+export function valleyLeftovers(card) {
+  if (card?.kind !== 'manual' || card.name !== 'Left behind') return false;
+  const m = /^(?:One creature was|\d+ creatures were) left on The valley and (?:is|are) not kept: (.+?)\. The map is not kept either\./.exec(String(card.text ?? ''));
+  return !!m && m[1].split(', ').every((n) => VALLEY_FOES.includes(n));
+}
+
 export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
@@ -38,7 +48,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
   const S = () => state();
   const open = () => {
     const s = S();
-    return (Array.isArray(s?.todo?.cards) ? s.todo.cards : []).filter((c) => c.kind !== 'run' || (s.entities[c.actor] && !s.entities[c.actor].dead));
+    return (Array.isArray(s?.todo?.cards) ? s.todo.cards : []).filter((c) => (c.kind !== 'run' || (s.entities[c.actor] && !s.entities[c.actor].dead)) && !valleyLeftovers(c));
   };
   const cond = (e) => Object.keys(e.cond ?? {});
   const stat = (e) => `HP ${e.hp}/${e.maxHp}${e.tempHp ? ` (+${e.tempHp})` : ''} · AC ${e.ac}${cond(e).length ? ` · ${cond(e).map((c) => CONTENT.conditions[c]?.name ?? c).join(', ')}` : ''}${e.dead ? ' · dead' : ''}`;

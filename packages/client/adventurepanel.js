@@ -11,6 +11,7 @@
 //
 // The helpers above `initAdventurePanel` are pure (adventurepanel.test.js).
 import { itemOf } from './shared/adventure.js';
+import { untouchedStarters } from './shared/engine/dm.js';
 import { esc } from './esc.js';
 
 export const SAY_MAX = 500;
@@ -65,6 +66,18 @@ export const partyLevels = (s) => Object.values(s?.entities ?? {}).filter((e) =>
 
 // A module's status as the panel says it: missing (the table lacks its file), retired, begun, or only added.
 export const statusOf = (rec) => (rec?.missing ? 'missing' : rec?.status === 'retired' ? 'retired' : rec?.begun !== null && rec?.begun !== undefined ? 'begun' : 'added');
+// Begin with the module's own heroes (#1728): offered when the module brings some and the party is only the ready-made heroes nobody has touched (what the engine
+// takes for `party: 'pregens'`, so a refusal is not for the DM to find); on by default when there is a starter party to replace. -> null, or { n, names, byDefault }.
+export function heroesOffer(s, mod) {
+  const heroes = list(mod?.data?.pregens).filter((h) => isRec(h) && isRec(h.sheet));
+  if (!heroes.length || !s?.entities) return null;
+  const starters = new Set(untouchedStarters(s));
+  const others = Object.values(s.entities).filter((e) => e?.side === 'party' && !starters.has(e.id));
+  if (others.length) return null;
+  return { n: heroes.length, names: heroes.map((h) => String(h.sheet.name ?? h.id)), byDefault: starters.size > 0 };
+}
+// What Begin sends: `stage { begin }`, with `party: 'pregens'` when the DM plays the module's heroes (the table fills in the sheets from its own copy).
+export const beginStep = (alias, withHeroes) => ({ type: 'stage', begin: alias, ...(withHeroes ? { party: 'pregens' } : {}) });
 // The campaign's modules in the order added.
 export function moduleRows(s) {
   const c = s?.campaign;
@@ -284,20 +297,31 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     return out.join('');
   }
 
+  // Begin, and for a module that brings heroes while the party is only the untouched starters, a second way to begin: "Play with the module's N heroes" and "Begin with this party",
+  // the one the default first (so a DM who only taps the first button has the module's heroes when the party is the four starters, and the party kept otherwise).
+  const beginButtons = (x) => {
+    if (x.status === 'begun') return btn('Go to its start', 'data-do="begin"');
+    const o = x.offer;
+    if (!o) return btn('Begin', 'data-do="begin"');
+    const heroes = (cls) => btn(`Play with the module's ${o.n === 1 ? 'hero' : `${o.n} heroes`}`, 'data-do="begin" data-heroes="1"', cls);
+    return o.byDefault ? `${heroes('')}${btn('Begin with this party', 'data-do="begin"', 'quiet')}` : `${btn('Begin', 'data-do="begin"')}${heroes('quiet')}`;
+  };
+
   function render(force = false) {
     if (!S || !isDM()) return;
-    const rows = moduleRows(S);
+    const rows = moduleRows(S).map((x) => ({ ...x, offer: x.status === 'added' ? heroesOffer(S, copies.get(x.alias)) : null }));
     mount.hidden = !rows.length;
     if (!rows.length) { if (mount.innerHTML) mount.innerHTML = ''; last = ''; return; }
     const shown = shownAlias(S, ui.picked);
-    const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.closed], shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos])]);
+    const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.closed], shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos]), rows.map((x) => x.offer)]);
     if (!force && sig === last) return;
     if (mount.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { dirty = true; return; }     // never take the text from under a typing hand
     last = sig; dirty = false;
     const mods = rows.map((x) => `<li class="ap-mod${x.alias === shown ? ' shown' : ''}" data-alias="${esc(x.alias)}">
       <div class="ap-head"><b>${esc(x.title)}</b> <small>edition ${esc(x.version)}</small> ${chip(x.status, `ap-${x.status}`)}${x.current ? chip('in play', 'ap-play') : ''}</div>
       ${x.level ? `<p class="note ap-warn">${esc(x.level)}</p>` : ''}
-      <div class="row ap-btns">${x.status === 'missing' ? '' : x.status === 'retired' ? btn('Bring back', 'data-do="back"') : `${btn(x.status === 'begun' ? 'Go to its start' : 'Begin', 'data-do="begin"')}${btn('Retire', 'data-do="retire"', 'quiet')}`}${x.alias === shown ? '' : btn('Show this one', 'data-do="pick"', 'quiet')}</div></li>`).join('');
+      ${x.status === 'added' && x.offer ? `<p class="note ap-heroes">The module's ${x.offer.n === 1 ? 'hero' : 'heroes'}: ${esc(x.offer.names.join(', '))}.</p>` : ''}
+      <div class="row ap-btns">${x.status === 'missing' ? '' : x.status === 'retired' ? btn('Bring back', 'data-do="back"') : `${beginButtons(x)}${btn('Retire', 'data-do="retire"', 'quiet')}`}${x.alias === shown ? '' : btn('Show this one', 'data-do="pick"', 'quiet')}</div></li>`).join('');
     mount.innerHTML = `<h3>Adventure</h3><p class="note">What the modules of this game prepared. Players are sent none of it until you show it.</p>
       <ol class="ap-mods" id="ap-mods">${mods}</ol><div class="row">${btn('Add a module…', 'data-do="add"', 'quiet')}</div>
       <div id="ap-shown" data-alias="${esc(shown ?? '')}"><h4>${esc(rec(shown)?.title ?? '')}</h4>${body(shown)}</div>`;
@@ -315,7 +339,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const { sec, id, m, it } = k ? find(alias, k) : {};
     const r = rec(alias);
     switch (b.dataset.do) {
-      case 'begin': return go([{ type: 'stage', begin: alias }]);
+      case 'begin': return go([beginStep(alias, b.dataset.heroes === '1')]);
       case 'goto-map': return go([{ type: 'stage', begin: alias, map: b.dataset.map }]);
       case 'retire': return go([{ type: 'retire', module: alias }]);
       case 'back': return go([{ type: 'retire', module: alias, back: true }]);

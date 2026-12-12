@@ -171,3 +171,49 @@ test('the table server\'s answers become the dialog\'s next step', () => {
   assert.deepEqual(I.answerOf(500, null), { refused: ['The table answered 500.'] });
 });
 void readFileSync;
+
+// ---------- the module's heroes and packs in the dialog (#1728) ----------
+const SPELL = { id: 'hb-gatehouse-cinder-lash', name: 'Cinder Lash', source: 'homebrew:gatehouse', level: 1, school: 'evocation', classes: ['wizard'], time: 'action', range: 60,
+  components: ['v', 's'], duration: 'instant', concentration: false, ritual: false, target: { creature: { count: 1 } },
+  effects: [{ save: 'dex', half: true, onFail: [{ damage: '3d6', type: 'fire' }] }], tier: 'auto', checked: false, text: 'A lash of embers.' };
+const PACK = { format: 'hextable-pack', v: 1, pack: { id: 'gatehouse', name: 'The gatehouse pack', version: 1, license: 'CC0, by the author', attribution: 'Written for a test.' }, spells: [SPELL] };
+const { PREGEN_SHEETS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
+const rich = () => {
+  const m = structuredClone(read.manifest), d = structuredClone(read.data);
+  m.module.content = 'private'; m.module.licence = { name: 'CC0-1.0', attribution: 'Written for a test.' };
+  d.homebrew = [structuredClone(PACK)];
+  d.pregens = [{ id: 'brannoch', sheet: { ...structuredClone(PREGEN_SHEETS.fighter), name: 'Brannoch' } }, { id: 'isolt', sheet: { ...structuredClone(PREGEN_SHEETS.wizard), name: 'Isolt' } }];
+  return { manifest: m, data: d };
+};
+
+test('the summary counts the module\'s people, its ready-made heroes and its packs apart (the NPCs are not "characters")', () => {
+  const { manifest, data } = rich();
+  const s = I.summaryOf(manifest, data);
+  assert.match(s.counts, /1 NPC\b/);
+  assert.match(s.counts, /2 ready-made heroes/);
+  assert.match(s.counts, /1 homebrew pack/);
+  assert.doesNotMatch(s.counts, /characters/);
+  assert.doesNotMatch(I.summaryOf(read.manifest, read.data).counts, /hero|homebrew/);
+});
+
+test('the report names the heroes the module brings and the packs it carries, and says what a pack it wants lacks', () => {
+  const { manifest, data } = rich();
+  const lint = lintAdventure({ manifest, data, found: read.found }, { found: read.found });
+  assert.equal(lint.ok, true, lint.problems?.join(' '));
+  const items = I.reportOf({ manifest, data, lint, how: 'table', campaign: { modules: {} }, levels: [1] });
+  const hero = items.find((x) => /ready-made heroes/.test(x.text)), pack = items.find((x) => /homebrew pack/.test(x.text));
+  assert.match(hero.text, /^Brings 2 ready-made heroes: Brannoch, Isolt\. Begin can play with them/);
+  assert.match(pack.text, /^Carries 1 homebrew pack: The gatehouse pack \(gatehouse, version 1\)\. Adding the module makes it this table's own rules\.$/);
+  // At the start of a game the same lines speak of the game and of choosing under Who plays.
+  const start = I.reportOf({ manifest, data, lint, how: 'start', levels: [1] });
+  assert.match(start.find((x) => /ready-made heroes/.test(x.text)).text, /Choose them under Who plays/);
+  assert.match(start.find((x) => /homebrew pack/.test(x.text)).text, /this game's own rules/);
+  // No heroes, no packs: no such lines.
+  assert.deepEqual(I.heroFindings(read.data, 'table'), []);
+  assert.deepEqual(I.packFindings(read.data, { packs: { carried: [], wanted: [] } }, 'table', []), []);
+  // A pack wanted and not carried: the table must have it; one it has is fine, one it lacks is a warning that names its id.
+  const wants = { packs: { carried: [], wanted: [{ id: 'saltmarsh' }, { id: 'gatehouse' }] } };
+  assert.deepEqual(I.packFindings({}, wants, 'table', [{ id: 'gatehouse' }]).map((x) => [x.tone, /saltmarsh/.test(x.text)]), [['warn', true]]);
+  assert.deepEqual(I.packFindings({}, wants, 'table', [{ id: 'gatehouse' }, { id: 'saltmarsh' }]).map((x) => x.tone), ['ok']);
+  assert.match(I.packFindings({}, wants, 'start', undefined)[0].text, /not in this game's rules: saltmarsh, gatehouse/);
+});
