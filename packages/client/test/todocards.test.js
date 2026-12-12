@@ -71,6 +71,18 @@ test('a number the card does not carry is never made up: a save with no DC says 
   assert.equal(cardFacts(note(s, 'The goblin is 10 feet from the wall.'), s).damage, null);
 });
 
+test('a DC written as a formula is not shown as its bare base (Intimidating Presence, in the pack\'s own words)', async () => {
+  const s = field();
+  const { barbarian } = await import(pathToFileURL(join(tmp, 'shared/content/srd52/classes/barbarian.js')));
+  const feat = JSON.stringify(barbarian) && (function find(x) { if (Array.isArray(x)) { for (const y of x) { const r = find(y); if (r) return r; } } else if (x && typeof x === 'object') { if (x.name === 'Intimidating Presence' && x.text) return x; for (const v of Object.values(x)) { const r = find(v); if (r) return r; } } return null; })(barbarian);
+  assert.match(feat.text, /DC 8 \+/, 'the pack\'s text is a formula');
+  const f = cardFacts(note(s, feat.text), s);
+  assert.equal(f.save.dc, null);
+  assert.match(f.asks[0], /the card gives no DC/);
+  for (const text of ['Make a Wisdom save, DC 10 + your level.', 'Make a Wisdom save, DC 8 plus the modifier.']) assert.equal(cardFacts(note(s, text), s).save.dc, null);
+  assert.equal(cardFacts(note(s, 'Make a Wisdom save, DC 14, or be Frightened.'), s).save.dc, 14, 'a bare DC still counts');
+});
+
 test('a manual spell\'s standing note takes its save, damage and DC from the spell\'s own data and the caster\'s own DC; an assist spell\'s shows words only', () => {
   const s = field();
   s.entities.wizard.spells.push('dragons-breath', 'burning-hands');

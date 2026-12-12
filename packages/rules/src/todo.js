@@ -154,7 +154,8 @@ export const DAMAGE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'li
 const TYPE = DAMAGE_TYPES.join('|'), DIE = String.raw`\d+d\d+(?:\s?[+−-]\s?\d+)?`;
 const RE_SAVE = new RegExp(String.raw`\b(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma|STR|DEX|CON|INT|WIS|CHA)\s+(?:saving throw|save)\b`, 'g');
 const RE_CHECK = new RegExp(String.raw`\b(?:(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)(?:\s*\(([A-Za-z ]+)\))?\s+(?:ability\s+)?check|(${SKILLS.join('|')})\s+check)\b`, 'g');
-const RE_DC = /\bDC\s?(\d{1,2})\b/g;
+// A DC written as a formula ("DC 8 + Strength modifier + Proficiency Bonus") is not a number the card has: only a bare one counts, so the card says it gives no DC.
+const RE_DC = /\bDC\s?(\d{1,2})\b(?!\s*(?:[+(−-]\s*\w|plus\b))/g;
 const RE_DICE_DMG = new RegExp(String.raw`(?<![\w])(${DIE})\s+(?:(${TYPE})\s+)?damage\b`, 'i');
 const RE_FIXED_DMG = new RegExp(String.raw`(?<![\w.])(\d{1,4})\s+(?:(${TYPE})\s+)?damage\b`, 'i');
 const RE_HEAL = new RegExp(String.raw`\b(?:regain\w*|heal\w*|restor\w*)\s+(?:(${DIE})|(\d{1,4}))\s+(?:Hit Points?|HP)\b`, 'i');
