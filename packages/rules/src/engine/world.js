@@ -2927,7 +2927,7 @@ export function catchUp(s, arena, walked, ev) {
   const inArena = (e) => !!arena[col(e.pos)];
   const party = new Set(living(s).filter((e) => e.side === 'party' && inArena(e)).map((e) => e.id));
   const pending = living(s).filter((e) => e.follow && e.side === 'party' && !inArena(e) && !draggedBy(s, e).length).sort(byMarch);      // one that holds a creature does not follow or keep a place (Decision 6; march says so)
-  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is
+  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here; one somewhere not seen sets none either, asked of the creature as `startEncounter` asks (`unseenCreature`, #1449: a foe flying over a loft not revealed sets the trail)
   // Arriving together (#1385): a walk that starts the fight stops the column where it is, so those following it who are already inside the arena may be a few cells behind (the
   // lockstep gives each one cell a tick, from a start in a bunch). Before Initiative is rolled each of them closes up behind the walker, as at the end of any walk, by at most its own Speed.
   // Only a walk does it (`walked`): a fight the DM or an attack starts finds the party where it stands. One that cannot (down, held, blocked, no gain) stays where it is, as before.
