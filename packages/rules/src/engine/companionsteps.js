@@ -6,7 +6,7 @@ import { concentrationLost, effectsOf, endEffect, LEAVING, startEffect, useUp } 
 import { under } from '../space.js';
 import { seenName, unknown } from '../vision.js';
 import { conditionName } from '../modifiers.js';
-import { inFight, pocketOf, spellStats } from './shared.js';
+import { companionsOf, inFight, pocketOf, roomForCompanions, RuleError, spellStats, up } from './shared.js';
 import { arrival, holdsOf, joinEncounter, knownTo, lookAround, nearestFloorNote, objectName, isPile, pileAt, pileId, unfollow } from './world.js';
 import { makeEntity } from './sheets.js';
 import { investIn } from '../summons.js';
@@ -119,6 +119,14 @@ export function vanishUnseen(s, e, why, ev) {
 // that is dead by then is only freed: a corpse has nothing to obey.
 export function lapse(s, e, m, ev) {
   const from = e.bond.to, src = SPELLS[e.bond.source]?.name ?? 'the spell', was = e.side, mine = !!m && m.side === 'party';
+  // A creature Dominate Beast, Person or Monster held (#1697): its charm is over, and with it the bond. It never left its side, so nothing else changes: it is the DM's again, with
+  // no standing order, command or stamp of a turn left on it. The DM alone is told, and not when it is dead (a corpse has nothing to obey).
+  if (e.bond.dominated === true) {
+    delete e.bond;
+    ev.push({ type: 'unbonded', id: e.id, from, why: 'freed' });
+    if (!e.dead) ev.push({ type: 'manual', actor: null, name: src, partial: true, text: `${e.name} is free of ${m?.name ?? 'its master'}'s control: ${src} no longer holds it. It obeys no command and the DM plays it as it was before.` });
+    return;
+  }
   delete e.bond;
   ev.push({ type: 'unbonded', id: e.id, from, why: 'lapsed' });
   if (e.dead) return;
@@ -134,6 +142,41 @@ export function lapse(s, e, m, ev) {
   // A new foe in a fight going on: whether the fight still stands is settled now, not at the next action. (A party
   // creature that is not a character does not keep the party standing, partyOf, so this can only keep a fight going.)
   checkEnd(s, ev);
+}
+// ---------- Dominate Beast, Dominate Person, Dominate Monster (docs/specs/companions.md, "Amendment: Dominate ..."; #1697) ----------
+// What the DM plays a dominated creature on when its caster has given it no command (SRD: "it acts and moves as it likes, focusing on protecting itself"): its standing order, so that
+// the brain leaves it to the DM's hand (ai.js `brainMode`) and the lock of a creature that has no command (shared.js `commandLock`) does not apply.
+export const DOMINATED_STANDING = 'acts and moves as it likes, focusing on protecting itself';
+// Why the engine does not bond `t` to `m` (the DM then runs its orders), or null when it may. Nothing is judged of what players do not know.
+function domineering(s, m, t) {
+  if (!up(m)) return `${m.name} is down`;
+  if (t.kind === 'pc' || t.owner) return `${t.name} is a player's character, who plays it`;
+  if (t.side === 'party') return `${t.name} is on the party's side, so the engine does not take it from the party`;
+  if (t.bond && !(t.bond.dominated === true && t.bond.to === m.id)) return `${t.name} is already ${s.entities[t.bond.to]?.name ?? 'someone'}'s companion`;
+  if (m.bond) return `${m.name} is a companion itself and can't have companions`;
+  if (companionsOf(s, t.id).length || pocketOf(t).length) return `${t.name} has companions of its own`;
+  try { roomForCompanions(s, m, t.bond ? 0 : 1); } catch (err) { if (err instanceof RuleError) return err.message.replace(/\.$/, ''); throw err; }
+  return null;
+}
+// The creatures a cast of Dominate Beast, Person or Monster charmed (the parts the Charmed step marked, effects.js: `dominate: true`) are bonded to the caster, with orders `command`, no range and a command that costs nothing
+// (`cost: 'free'`, companions.js `command`), their own Initiative and turn, and the hold of the charm (`p.dominate: 'bonded'`: durations.js `holds`), so that when it ends, by a save or by the spell, settleBonds frees them (`lapse`).
+// A creature the engine cannot bond (a player's character, a creature of the party's side, a companion already, a master that is one) is left charmed and handed to the DM in words. Run once, after the cast has resolved (casting.js).
+export function dominate(s, m, fx, ev) {
+  for (const p of fx.parts) {
+    if (p.dominate !== true || p.ended) continue;
+    const t = Object.hasOwn(s.entities, p.target) ? s.entities[p.target] : null;
+    if (!t || t.dead) { delete p.dominate; continue; }
+    const why = domineering(s, m, t);
+    if (why) {
+      delete p.dominate;                                                  // the mark is not told to players: a creature of the party's would show it
+      ev.push({ type: 'manual', actor: m.id, name: fx.name, partial: true, text: `${t.name} is Charmed by ${fx.name} and obeys ${m.name}'s commands, which the engine does not run for it (${why}). On ${m.name}'s turn the DM plays ${t.name} on ${m.name}'s commands, at no cost to ${m.name}; with none it acts and moves as it likes, to protect itself. A command to take a Reaction costs ${m.name}'s Reaction.` });
+      continue;
+    }
+    p.dominate = 'bonded';
+    t.bond = { to: m.id, kind: 'pet', source: fx.spell ?? null, fx: fx.id, turn: 'own', orders: 'command', at0: 'dies', ends: [], dominated: true, cost: 'free', lapse: 'foe', standing: DOMINATED_STANDING, commanded: null, auto: false };
+    ev.push({ type: 'bonded', id: t.id, to: m.id, kind: 'pet' });
+    ev.push({ type: 'manual', actor: m.id, name: fx.name, partial: true, text: `${t.name} is bonded to ${m.name} while ${fx.name} holds it charmed. On ${m.name}'s turn, ${m.name} commands it at no cost (command, with an order of up to 80 characters); on its own turn the DM plays it, on the order that stands or, with none, as it likes to protect itself. It stays on its own side in the engine, so the fight does not end while it stands, it counts as a foe for XP if it falls, and the other side is hostile to it for Opportunity Attacks: the DM judges what the spell changes of those. When the charm ends it is the DM's as before.` });
+  }
 }
 // How many creatures a step's `count` (or `reassert`) gives at spell level `slot`: a whole number, or { slot, base, above }.
 export const summonCount = (c, slot) => (c === undefined ? 1 : Number.isInteger(c) ? c : (c.base ?? 0) + c.slot * (slot - (c.above ?? 0)));

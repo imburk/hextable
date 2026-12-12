@@ -252,8 +252,8 @@ const targetsOf = (fx) => [...new Set(fx.parts.map((p) => p.target))];
 // Does the lasting effect its bond names still keep this creature? (a `summon` part on it, not ended: on the map; or a
 // `bond` part, Animate Dead's and Create Undead's 24 hours of control, Decision 7: under its master's control. What
 // follows when it does not is settleBonds', engine/resolve.js: a summon vanishes, a creature held by a bond part stays
-// and is freed, a foe.)
-export const holds = (s, e) => effectsOf(s).some((fx) => fx.id === e.bond?.fx && fx.parts.some((p) => (p.summon === true || p.bond === true) && p.target === e.id && !p.ended));
+// and is freed, a foe; or a `dominate: 'bonded'` part, the Charmed condition of Dominate Beast, Person or Monster, #1697: the creature obeys the caster while the charm lasts, and is freed when it ends.)
+export const holds = (s, e) => effectsOf(s).some((fx) => fx.id === e.bond?.fx && fx.parts.some((p) => (p.summon === true || p.bond === true || p.dominate === 'bonded') && p.target === e.id && !p.ended));
 
 // A creature is let go (a `release` step, Conjure Elemental): every part of the effect on it ends (its condition and its `eachTurn`), and is forgotten, so that an effect left with nothing on anyone is not
 // taken for spent (`spent`): the spell goes on, and a zone that `hold`s may hold another creature. Everything of other creatures stays.

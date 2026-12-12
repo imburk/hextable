@@ -1069,6 +1069,15 @@ function exec(s, ev, kit, f, step, at) {
       const live = effectsOf(s).find((x) => x.id === f.src.fx)?.parts.find((p) => p.target === t.id && p.cond === step.condition && !p.ended && p.ends?.on === 'turnEnd' && p.ends.of === step.ends.of);
       if (live) { live.born = turnKey(s); return; }
     }
+    // `dominate` (#1697, Dominate Beast, Person and Monster): the part the Charmed condition made is marked, and the cast bonds its creature to the caster once the spell has run (engine/companionsteps.js `dominate`, called from casting.js). The mark is the engine's:
+    // nothing is bonded here, where no caster's record or fight is at hand, and a charm that was refused (immune, a ward) made no part, so nothing is marked.
+    if (step.dominate === true && f.src.fx) {
+      const fx = effectsOf(s).find((x) => x.id === f.src.fx), n = fx ? fx.parts.length : 0;
+      kit.condition(s, t, step.condition, ev, f, step);
+      const p = fx ? fx.parts.slice(n).find((q) => q.target === t.id && q.cond === step.condition && !q.ended) : null;
+      if (p) p.dominate = true;
+      return;
+    }
     return kit.condition(s, t, step.condition, ev, f, step);
   }
   if (kind === 'cure') {

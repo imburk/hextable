@@ -295,7 +295,7 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
@@ -1478,6 +1478,10 @@ export const STEP_SENTENCES = {
     if (st.cureSave !== undefined) {
       if (!ABILITIES.includes(st.cureSave) || !this.fx || this.mon) this.bad(`Step ${at}: \`cureSave\` is an ability, on a condition step of a spell that lasts.`);
       else this.line(`An effect that would end it (a cure) first needs the creature to succeed on a ${{ str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }[st.cureSave]} saving throw against the spell's save DC as cast; on a failure the condition stays. The DM taking it off is not an effect and needs no save.`, depth + 1);
+    }
+    if (st.dominate !== undefined) {
+      if (st.dominate !== true || st.condition !== 'charmed' || !this.fx || this.mon) this.bad(`Step ${at}: \`dominate\` is true, on the Charmed step of a spell that lasts.`);
+      else this.line('The creature that fails is bonded to the caster for as long as the charm lasts. The caster, on its own turn, commands it for nothing (no action); with no command the DM plays it as it likes, to protect itself. The caster may spend its own Reaction to have it take a Reaction (the DM plays that). A creature that is a player\'s character, or already someone\'s companion, is not bonded: the DM runs its orders. The bond ends with the charm (a save on damage, the spell ending), and the creature is then free of it.', depth + 1);
     }
     const end = hold || st.whileCond !== undefined ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
     if (end) this.line(end, depth + 1);

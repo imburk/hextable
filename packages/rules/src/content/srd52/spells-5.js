@@ -181,10 +181,11 @@ export const spells5 = [
     time: "action", range: 60, components: ["v","s"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature":{"count":1,"types":["humanoid"], "see": true}},
-    effects: [{"save":"wis","advantageIf":["target.fought"],"onFail":[{"condition":"charmed","ends":{"on":"save","save":"wis","at":"damaged"}}]}],
+    effects: [{"save":"wis","advantageIf":["target.fought"],"onFail":[{"condition":"charmed","ends":{"on":"save","save":"wis","at":"damaged"},"dominate":true}]}],
+    higher: {"duration": {"6": "10 minutes", "7": "1 hour", "8": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible Humanoid makes a Wisdom save, with Advantage if the caster or an ally is fighting it, or is charmed while the caster concentrates. It repeats the save whenever it takes damage, ending the spell on itself on a success. The engine applies the Humanoid limit (the spell does nothing to any other creature), the save, the Advantage, the charm and the repeat saves; the DM handles the telepathic commands, and the longer duration from higher slots (10 minutes at 6, 1 hour at 7, 8 hours at 8 or more).",
+    text: "One visible Humanoid makes a Wisdom save, with Advantage if the caster or an ally is fighting it, or is charmed while the caster concentrates, repeating the save whenever it takes damage and ending the spell on itself on a success. While it is charmed the engine bonds it to the caster: on the caster's own turn the caster commands it for no action (an order of up to 80 characters, which stands until changed), and with none the DM plays it as it likes, to protect itself. It stays on its own side. A command to take a Reaction costs the caster's Reaction: the engine spends both, the DM plays that Reaction. The bond ends with the charm. A creature that is a player's character, or already someone's companion, is charmed but not bonded: the DM runs its orders. The engine applies the Humanoid limit (the spell does nothing to any other creature), the save, the Advantage and the longer Concentration of a higher slot (10 minutes at 6, 1 hour at 7, 8 hours at 8 or more).",
   },
   {
     id: "dream", name: "Dream", source: "SRD 5.2.1",
