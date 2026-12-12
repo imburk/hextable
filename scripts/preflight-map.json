@@ -915,5 +915,17 @@
     "smoke": [],
     "why": "#1688 (owed by #1682): `lowerMaxHp` and `maxHpHeld` are what holds a Hit Point maximum up under Aura of Life, which aura-in-zone.test.js plays and spell-retier-second-look.test.js pins",
     "pattern": "lowerMaxHp|maxHpHeld|hp\\.max"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/handouts.js",
+      "packages/client/scenes.js"
+    ],
+    "tests": [
+      "packages/client/test/feedback.test.js"
+    ],
+    "smoke": [],
+    "why": "#1708: a new log line kind drawn in app.js (or handouts/scenes) must be classified in feedback.js LINE_KINDS and docs/specs/feedback.md; feedback.test.js reads their describe functions (preflight missed it, PR CI caught it)"
   }
 ]
