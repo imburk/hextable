@@ -187,40 +187,66 @@ const inkOn = ([r, g, b]) => (r * 0.3 + g * 0.59 + b * 0.11 > 150 ? '#1b1b1b' : 
 // Draw a die at (x, y), `size` pixels from centre to corner, turned by q. `opts.top` is the index of the face
 // that counts and `opts.others` how much of the numerals on every other face is left (1 to 0): once a die has
 // settled only the top face's number stays. Numerals are laid in their faces, so they foreshorten as the face does.
+// The tray draws a die straight on, at (x, y). A die on the board has `opts.board = { project, pos, size, px }`: it stands at the world
+// point `pos`, `size` world units from centre to corner (`px` pixels at that spot), and every corner is taken through the camera's own
+// projection (`project(x, y, z) -> { x, y }`, render-three.js `cameraAngles`), so its faces are in the plane of the hexes under it, perspective and all.
 export function drawDie(ctx, die, x, y, size, q, alpha = 1, opts = {}) {
-  const sol = solidOf(die.sides), rgb = hexRgb(die.color), ink = inkOn(rgb), others = opts.others ?? 1;
-  const pts = sol.verts.map((v) => { const r = qrot(q, v), p = 1 + r[2] * 0.12; return [x + r[0] * size * p, y - r[1] * size * p, r[2]]; });
+  const sol = solidOf(die.sides), rgb = hexRgb(die.color), ink = inkOn(rgb), others = opts.others ?? 1, B = opts.board;
+  // Where a point of the die (turned by q, in units of its size) falls on the screen.
+  const at = B ? (r) => { const p = B.project(B.pos[0] + r[0] * B.size, B.pos[1] + r[1] * B.size, B.pos[2] + r[2] * B.size); return p && [p.x, p.y]; }
+    : (r) => { const k = 1 + r[2] * 0.12; return [x + r[0] * size * k, y - r[1] * size * k]; };
+  const pts = sol.verts.map((v) => at(qrot(q, v)));
+  if (pts.some((p) => !p)) return;                   // a corner behind the eye: not drawn this frame
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.lineJoin = 'round';
   sol.faces.forEach((f, i) => {
     const n = qrot(q, f.n), top = i === opts.top;
-    if (n[2] <= 0.001) return;                       // convex: only the faces toward us
+    if (B) {                                         // convex: the faces that wind the way a face seen from outside does
+      let area = 0; f.idx.forEach((k, j) => { const a = pts[k], b = pts[f.idx[(j + 1) % f.idx.length]]; area += a[0] * b[1] - b[0] * a[1]; });
+      if (area >= 0) return;
+    } else if (n[2] <= 0.001) return;                // convex: only the faces toward us
+    // The face's own axes lay the text: right along u, up along w. On the screen they are (ux, uy) and (wx, wy) per pixel of text;
+    // how square the face is to us (1 straight on, 0 edge on) is what they span.
+    const c = qrot(q, f.c), U = qrot(q, f.u), W = qrot(q, f.w), o = at(c);
+    let ux = U[0], uy = -U[1], wx = W[0], wy = -W[1], nz = n[2];
+    if (B) {
+      const k = 0.3, pu = at([c[0] + U[0] * k, c[1] + U[1] * k, c[2] + U[2] * k]), pw = at([c[0] + W[0] * k, c[1] + W[1] * k, c[2] + W[2] * k]);
+      if (!pu || !pw) return;
+      ux = (pu[0] - o[0]) / (k * size); uy = (pu[1] - o[1]) / (k * size); wx = (pw[0] - o[0]) / (k * size); wy = (pw[1] - o[1]) / (k * size);
+      nz = Math.min(1, Math.max(0.001, uy * wx - ux * wy));
+    }
     const lit = 0.5 + 0.5 * Math.max(0, dot(n, LIGHT));
     ctx.beginPath();
     f.idx.forEach((k, j) => (j ? ctx.lineTo(pts[k][0], pts[k][1]) : ctx.moveTo(pts[k][0], pts[k][1])));
     ctx.closePath();
-    ctx.fillStyle = `rgb(${rgb.map((c) => Math.round(Math.min(255, c * lit + 18 * lit))).join(',')})`;
+    ctx.fillStyle = `rgb(${rgb.map((c0) => Math.round(Math.min(255, c0 * lit + 18 * lit))).join(',')})`;
     ctx.fill();
     ctx.strokeStyle = `rgba(0,0,0,${0.35})`;
     ctx.lineWidth = Math.max(1, size * 0.04);
     ctx.stroke();
     const fade = top ? 1 : others;                   // the counted face keeps its number
     if (fade <= 0.01) return;
-    if (!top && (n[2] < 0.3 || die.sides === 4 && n[2] < 0.5)) return;
-    const c = qrot(q, f.c), p = 1 + c[2] * 0.12, t = faceText(die, i), U = qrot(q, f.u), W = qrot(q, f.w);
+    if (!top && (nz < 0.3 || die.sides === 4 && nz < 0.5)) return;
+    const t = faceText(die, i);
     ctx.save();
-    ctx.globalAlpha = alpha * fade * (top ? 1 : Math.min(1, (n[2] - 0.3) * 2.2));
+    ctx.globalAlpha = alpha * fade * (top ? 1 : Math.min(1, (nz - 0.3) * 2.2));
     ctx.fillStyle = ink;
-    // The face's own axes are the text's: right along u, up along w, so the number lies in its face.
-    ctx.transform(U[0], -U[1], -W[0], W[1], x + c[0] * size * p, y - c[1] * size * p);
-    ctx.font = `700 ${Math.round(size * (die.sides === 20 ? 0.36 : die.sides >= 10 ? 0.42 : 0.55) * (t.length > 1 ? 0.85 : 1) * (top ? topScale(n[2], others) : 1))}px system-ui, sans-serif`;
+    ctx.transform(ux, uy, -wx, -wy, o[0], o[1]);
+    ctx.font = `700 ${Math.round(emPx(die, t, size) * (top ? topScale(nz, others) : 1))}px system-ui, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(t + ((t === '6' || t === '9') && die.sides > 6 ? '.' : ''), 0, 0);
     ctx.restore();
   });
   ctx.restore();
 }
+// The type size of a numeral on a die `size` pixels across.
+const emPx = (die, t, size) => size * (die.sides === 20 ? 0.36 : die.sides >= 10 ? 0.42 : 0.55) * (t.length > 1 ? 0.85 : 1);
+// How tall the counted numeral of a settled die is on the screen, in pixels, when its face is `nz` square to us.
+export const numeralPx = (die, size, nz, others = 0) => emPx(die, faceText(die, faceIndex(die)), size) * topScale(nz, others) * nz;
+export const DIE_MIN = 0.6, DIE_MAX = 1.0;          // a die's size, in world units from centre to corner: a hex is 1.73 across
+export const LABEL_ROW = 3.4;                       // the rows of a throw are at least this many dice apart on the board, so a flat label fits in front of each die
+export const READABLE_PX = 20;           // a numeral shorter than this on the die gets a flat label on the board beside it
 
 // How much bigger the counted face's numeral is drawn once the others have faded: a little, for emphasis, and more the
 // more the face is foreshortened (nz is how squarely it faces us: sin(pitch) for a die on the board), up to 1.5 times
@@ -259,6 +285,28 @@ export function standHeight(die, rest) {
 // seen at a slant: 1 from straight above, up to 1.9 at the shallowest pitch.
 export const sizeBias = (pitch) => 1 + 0.9 * Math.max(0, Math.min(1, (1 - Math.sin(pitch)) / (1 - Math.sin(MIN_PITCH))));
 
+// The board as the camera shows it, for dice that stand on it. `cam` is the renderer's `cameraAngles()`: `at`, the point it looks at, whose
+// height is the floor there (the camera follows height); `project(x, y, z)` takes a world point to a pixel and `ground(px, py, y)` a pixel to
+// the point of the plane at height y it shows. A renderer that does not give them (the flat one) gets a straight-on stand-in that is the same
+// board seen at the same yaw and pitch, so dice are laid out one way. `R` and `F` are the board's right and away, as (x, z).
+export function boardFrame(cam, w, h) {
+  const { yaw, pitch } = cam, at = Array.isArray(cam.at) && cam.at.length === 3 && cam.at.every(Number.isFinite) ? cam.at : [0, 0, 0];
+  const R = [Math.cos(yaw), -Math.sin(yaw)], F = [-Math.sin(yaw), -Math.cos(yaw)];
+  let project = cam.project, ground = cam.ground;
+  if (typeof project !== 'function' || typeof ground !== 'function' || !project(at[0], at[1], at[2])) {
+    const qv = boardView({ yaw, pitch }), S = Math.max(20, Math.min(w, h) / 16), sp = Math.sin(pitch), cx = w / 2, cy = h * 0.45;
+    project = (x, y, z) => { const r = qrot(qv, [x - at[0], y - at[1], z - at[2]]); return { x: cx + r[0] * S, y: cy - r[1] * S }; };
+    ground = (px, py) => { const a = (px - cx) / S, b = (cy - py) / (S * sp); return { x: at[0] + a * R[0] + b * F[0], z: at[2] + a * R[1] + b * F[1] }; };
+  }
+  // How many pixels one world unit along the board's right is, at a point.
+  const ppu = (x, y, z) => { const a = project(x, y, z), b = project(x + R[0], y, z + R[1]); return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : null; };
+  return { yaw, pitch, at, R, F, project, ground, ppu };
+}
+// The corners of a die standing at world `pos` (its centre), turned by `rest`, `w` world units from centre to corner: what the tests hold on the floor.
+export function dieCorners(die, pos, w, rest) {
+  return solidOf(die.sides).verts.map((v) => { const r = qrot(rest, v); return [pos[0] + r[0] * w, pos[1] + r[1] * w, pos[2] + r[2] * w]; });
+}
+
 // The turn that puts a die's chosen face toward us, tipped a little so it looks solid: for the tray, which is not on the board.
 function facingTurn(die) {
   const f = solidOf(die.sides).faces[faceIndex(die)] ?? solidOf(die.sides).faces[0];
@@ -288,7 +336,7 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
     return { fly: 0.95, hold: 0.7, fade: 0.25, spin: true, num: 0.45 };
   }
   // The camera now, clamped to what the cameras allow.
-  const cam = () => { const c = camera() ?? {}; return { yaw: Number.isFinite(c.yaw) ? c.yaw : 0, pitch: Math.max(MIN_PITCH, Math.min(1.5, Number.isFinite(c.pitch) ? c.pitch : 0.95)) }; };
+  const cam = () => { const c = camera() ?? {}; return { at: c.at, project: c.project, ground: c.ground, yaw: Number.isFinite(c.yaw) ? c.yaw : 0, pitch: Math.max(MIN_PITCH, Math.min(1.5, Number.isFinite(c.pitch) ? c.pitch : 0.95)) }; };
   // The room the dice may use: below the title, above the dock (and so above the token's strip).
   function band(h, titleH) {
     const bottom = (id) => { const el = document.getElementById(id), r = el && !el.hidden ? el.getBoundingClientRect() : null; return r && r.height > 0 ? r : null; };
@@ -297,31 +345,40 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
     const botEdge = dock && dock.top > h * 0.3 ? dock.top - 10 : h - 10;
     return { top: topEdge, bottom: Math.max(topEdge + 60, botEdge) };
   }
-  // Lay out a group: where each die starts and rests on the board, and how it turns. The dice lie in the board's
-  // plane, so a row further back is higher up the screen by the sine of the pitch.
+  // Lay out a group. The dice are laid out on the screen, in the room `band` leaves, and then put on the board: the plane of the floor under the
+  // look-at point (at its height, so a level above or below the ground has them on its own hexes) is read at that spot of the screen, and each die is
+  // given a place on it, a size in world units and a world turn. They are drawn through the camera each frame (draw), so they lie in the plane the
+  // hexes do, seen with the same perspective, and a camera that moves leaves them where they fell.
   function begin(g) {
-    const { w, h } = fit(), times = timing(), view = cam(), sp = Math.sin(view.pitch);
+    const { w, h } = fit(), times = timing(), view = cam(), sp = Math.sin(view.pitch), fr = boardFrame(view, w, h), floorY = fr.at[1];
     const all = expand(g.dice), dice = all.slice(0, MAX_DICE), extra = all.length - dice.length;
     const chip = chipOf(g, w, extra), room = band(h, chip.hgt + 4);
-    let size = Math.max(26, Math.min(54, Math.min(w, h) * 0.09)) * sizeBias(view.pitch), gap, perRow, rows, rowGap, block;
+    // How big a die is: what reads (the old size, biased up from a low camera), but never past about a hex across on the board it stands on, nor under
+    // half of one, so it is a die on the hexes and not a model held up to the glass. What is then too small to read is written beside it (flatLabel).
+    const g00 = fr.ground(w / 2, h * 0.45, floorY), ppu0 = (g00 && fr.ppu(g00.x, floorY, g00.z)) || 36;
+    let size = Math.max(DIE_MIN * ppu0, Math.min(DIE_MAX * ppu0, Math.max(26, Math.min(54, Math.min(w, h) * 0.09)) * sizeBias(view.pitch))), gap, perRow, rows, rowGap, block;
     for (let k = 0; k < 8; k++) {                                       // shrink until the whole throw fits its room
       gap = size * 2.3; perRow = Math.max(1, Math.min(dice.length, Math.floor((w - 24) / gap))); rows = Math.ceil(dice.length / perRow);
-      rowGap = Math.max(gap * sp, size * 1.75); block = (rows - 1) * rowGap + size * 2.6;
+      rowGap = Math.max(gap * sp, size * 1.75, size * LABEL_ROW * sp); block = (rows - 1) * rowGap + size * 2.6;
       if (block <= room.bottom - room.top || size <= 22) break;
       size *= 0.88;
     }
     const cy = Math.max(room.top + block / 2, Math.min(room.bottom - block / 2, h * 0.45)), top = cy - ((rows - 1) * rowGap) / 2;
-    const flick = g.flick ?? null;
+    const g0 = fr.ground(w / 2, cy, floorY) ?? { x: fr.at[0], z: fr.at[2] };      // where the middle of the throw lands on the board
+    const ppu = fr.ppu(g0.x, floorY, g0.z) ?? 36;                       // pixels to a world unit there, along the board
+    const flick = g.flick ?? null, reach = h * 0.7, lim = (v, m) => Math.max(-m, Math.min(m, v));
     dice.forEach((d, i) => {
       const row = Math.floor(i / perRow), inRow = Math.min(perRow, dice.length - row * perRow), col = i - row * perRow;
-      d.ex = w / 2 + (col - (inRow - 1) / 2) * gap + (Math.random() - 0.5) * size * 0.3;
+      d.ex = w / 2 + (col - (inRow - 1) / 2) * gap + (Math.random() - 0.5) * size * 0.3;        // where it rests on the screen: the chip is laid out from this
       d.ey = top + row * rowGap + (Math.random() - 0.5) * size * 0.2;
+      // Its place on the board: along the board's right, and away from us (a row further back is higher up the screen by the sine of the pitch).
+      d.a = (d.ex - w / 2) / ppu; d.b = (cy - d.ey) / (ppu * sp);
       const fromTop = g.from === 'top';
       const dx = flick ? -flick.x : (Math.random() - 0.5) * 0.6, dy = flick ? -flick.y : fromTop ? -1 : 1;
       const l = Math.hypot(dx, dy) || 1;
-      d.sx = d.ex + (dx / l) * h * 0.7 + (Math.random() - 0.5) * size * 2;
-      d.sy = d.ey + (dy / l) * h * 0.7;
-      d.size = size * (d.drop ? 0.82 : 1);
+      d.a0 = d.a + lim((dx / l) * reach / ppu + ((Math.random() - 0.5) * size * 2) / ppu, 22);
+      d.b0 = d.b - lim((dy / l) * reach / (ppu * sp), 26);               // down the screen is toward us: less far along the board
+      d.size = size * (d.drop ? 0.82 : 1); d.w = d.size / ppu;           // pixels where it rests, and the same in world units
       d.top = faceIndex(d);
       d.rest = restingTurn(d, uprightTwist(d, view, (Math.random() - 0.5) * 0.5));       // lying on the board, number upright for this camera
       d.stand = standHeight(d, d.rest);
@@ -329,8 +386,8 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
       d.spins = times.spin ? 2 + Math.random() * 2.5 : 0;
       d.color ??= g.color;
     });
-    const padW = ((Math.min(perRow, dice.length) - 1) * gap) / 2 + size * 1.5, padH = ((rows - 1) * rowGap) / 2 + size * 1.5 * Math.max(sp, 0.5);
-    current = { ...g, dice, extra, start: performance.now(), times, size, chip, minTop: room.top - chip.hgt - 4, pad: { x: w / 2, y: top + ((rows - 1) * rowGap) / 2, rx: padW, ry: padH }, view };
+    const rx = ((Math.min(perRow, dice.length) - 1) * gap) / 2 / ppu + (size * 1.5) / ppu, rz = ((rows - 1) * rowGap) / 2 / (ppu * sp) + (size * 1.5) / ppu;
+    current = { ...g, dice, extra, start: performance.now(), times, size, chip, minTop: room.top - chip.hgt - 4, g0, floorY, R: fr.R, F: fr.F, pad: { rx, rz: Math.max(rz, rx * 0.6) }, view };
     canvas.hidden = false;
     if (!raf) raf = requestAnimationFrame(frame);
   }
@@ -341,39 +398,68 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
     // A frame that throws ends the throw: left standing, the promise of play() never resolved and every update behind it waited for good.
     try { return draw(now); } catch (err) { setTimeout(() => { throw err; }); return next(); }
   }
+  // A circle of the board, `r` world units across about (x, z), as a path through the camera: an ellipse as the board is seen.
+  function disc(P, x, y, z, rx, rz, R, F) {
+    ctx.beginPath();
+    for (let k = 0; k < 28; k++) {
+      const a = (k / 28) * Math.PI * 2, c = Math.cos(a) * rx, s = Math.sin(a) * rz, p = P(x + c * R[0] + s * F[0], y, z + c * R[1] + s * F[1]);
+      if (!p) return false;
+      if (k) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y);
+    }
+    ctx.closePath();
+    return true;
+  }
   function draw(now) {
     const { w, h } = fit(), c = current, t = Math.max(0, now - c.start) / 1000, T = c.times;
     ctx.clearRect(0, 0, w, h);
     const end = T.fly + T.hold + T.fade;
     if (t >= end) return next();
     const fade = t > T.fly + T.hold ? 1 - (t - T.fly - T.hold) / T.fade : 1;
-    const view = cam(), qv = boardView(view), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
-    // The surface the dice land on: a patch of the board, flattened by the pitch the way the board is.
-    const land = Math.min(1, t / (T.fly * 0.6)), P = c.pad;
+    const fr = boardFrame(cam(), w, h), P = fr.project, { g0, floorY, R, F } = c;
+    // The surface the dice land on: a patch of the board, at the height of the floor, flattened by the camera the way the board is.
+    const land = Math.min(1, t / (T.fly * 0.6)), pad = c.pad;
     ctx.save();
     ctx.globalAlpha = 0.9 * fade * land;
     ctx.fillStyle = 'rgba(12,12,16,0.3)'; ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.ellipse(P.x, P.y, P.rx, Math.max(P.ry, P.rx * sp * 0.6), 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (disc(P, g0.x, floorY + 0.02, g0.z, pad.rx, pad.rz, R, F)) { ctx.fill(); ctx.stroke(); }
     ctx.restore();
     // Once the dice are down the numerals on every face but the top fade out, leaving the number that counted.
     const others = t < T.fly + 0.05 ? 1 : Math.max(0, 1 - (t - T.fly - 0.05) / T.num);
     for (const d of c.dice) {
       const u = Math.min(1, t / T.fly), e = ease(u);
-      const x = d.sx + (d.ex - d.sx) * e, y = d.sy + (d.ey - d.sy) * e;
-      const hop = T.spin ? Math.abs(Math.sin(u * Math.PI * 2.5)) * (1 - u) ** 2 * d.size * 1.6 : 0;
-      const q = qmul(qv, d.spins ? qmul(qaxis(d.axis, d.spins * Math.PI * 2 * (1 - e)), d.rest) : d.rest);      // the world's rest, seen from the camera now
-      // Its shadow is on the board, under it: down the screen by what it stands on (the board's up is cos(pitch) of the screen's).
-      const gy = y + d.size * d.stand * cp, rx = d.size * (0.95 - hop / (d.size * 4));
+      const a = d.a0 + (d.a - d.a0) * e, b = d.b0 + (d.b - d.b0) * e;
+      const X = g0.x + a * R[0] + b * F[0], Z = g0.z + a * R[1] + b * F[1];
+      const hop = T.spin ? Math.abs(Math.sin(u * Math.PI * 2.5)) * (1 - u) ** 2 * 1.6 : 0;           // in dice sizes
+      const Y = floorY + (d.stand + hop) * d.w;
+      const q = d.spins ? qmul(qaxis(d.axis, d.spins * Math.PI * 2 * (1 - e)), d.rest) : d.rest;      // the world's own turn: the camera only looks
+      const px = fr.ppu(X, Y, Z), p0 = P(X, Y, Z);
+      if (!px || !p0) continue;
+      // Its shadow is on the board, straight under it.
       ctx.globalAlpha = 0.3 * fade;
       ctx.fillStyle = '#000';
-      ctx.beginPath(); ctx.ellipse(x, gy, rx, Math.max(2, rx * sp * 0.7), 0, 0, Math.PI * 2); ctx.fill();
+      if (disc(P, X, floorY + 0.03, Z, d.w * (0.95 - hop / 4), d.w * (0.95 - hop / 4), R, F)) ctx.fill();
       ctx.globalAlpha = 1;
-      const settled = u >= 1;
-      drawDie(ctx, d, x, y - hop, d.size, q, fade * (d.drop && settled ? 0.38 : 1), { top: d.top, others });
-      if (settled && d.neg) { ctx.globalAlpha = fade; ctx.fillStyle = '#fff'; ctx.font = `700 ${Math.round(d.size * 0.6)}px system-ui`; ctx.fillText('−', x - d.size * 1.15, y); }
+      const settled = u >= 1, sz = px * d.w;
+      drawDie(ctx, d, 0, 0, sz, q, fade * (d.drop && settled ? 0.38 : 1), { top: d.top, others, board: { project: P, pos: [X, Y, Z], size: d.w } });
+      if (settled && d.neg) { ctx.globalAlpha = fade; ctx.fillStyle = '#fff'; ctx.font = `700 ${Math.round(sz * 0.6)}px system-ui`; ctx.fillText('−', p0.x - sz * 1.15, p0.y); }
+      // A number that is too small to read on the die at this zoom is written on the table beside it, in the board's plane, instead of lifting the die.
+      if (settled && !d.drop && others < 1 && numeralPx(d, sz, Math.sin(fr.pitch), 0) < READABLE_PX) flatLabel(P, d, X, floorY + 0.04, Z, R, F, fade * (1 - others), fr);
     }
     label(c, w, fade, t >= T.fly);
     raf = requestAnimationFrame(frame);
+  }
+  // Write a die's number on the board in front of it (toward the camera), as large as the die is wide, lying in the plane of the floor.
+  function flatLabel(P, d, X, Y, Z, R, F, alpha, view) {
+    const bx = X - F[0] * d.w * 1.7, bz = Z - F[1] * d.w * 1.7, o = P(bx, Y, bz), pr = P(bx + R[0], Y, bz + R[1]), pf = P(bx + F[0], Y, bz + F[1]);
+    if (!o || !pr || !pf) return;
+    const em = d.w * 1.1 * (1 + 0.6 * (1 - Math.sin(view.pitch))) / 100, t = faceText(d, faceIndex(d));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.transform((pr.x - o.x) * em, (pr.y - o.y) * em, -(pf.x - o.x) * em, -(pf.y - o.y) * em, o.x, o.y);       // text right along the board's right, up along its away
+    ctx.font = '700 100px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 14; ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.strokeText(`${d.neg ? '−' : ''}${t}`, 0, 0);
+    ctx.fillStyle = '#fdfbf3'; ctx.fillText(`${d.neg ? '−' : ''}${t}`, 0, 0);
+    ctx.restore();
   }
   // The title chip, laid out once per throw so it does not jump: the title over at most two lines, and under it what the
   // roll made. It keeps clear of the camera buttons down the right edge by being no wider than the screen less 2 x 52 px.

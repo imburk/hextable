@@ -2,7 +2,7 @@
 // camera, which numerals stay once it is down, and the title of each throw (docs/specs/dice.md, issue #236).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawDie, topScale, __solidsForTest, boardView, restingTurn, uprightTwist, standHeight, sizeBias, MIN_PITCH, titleOf, nextSource, whoIs, expand } from '../dice.js';
+import { drawDie, boardFrame, dieCorners, numeralPx, READABLE_PX, DIE_MIN, DIE_MAX, topScale, __solidsForTest, boardView, restingTurn, uprightTwist, standHeight, sizeBias, MIN_PITCH, titleOf, nextSource, whoIs, expand } from '../dice.js';
 import { aiStep } from '../../rules/src/ai.js';
 import { apply, current } from '../../rules/src/engine.js';
 import { newGame } from '../../rules/src/scenario.js';
@@ -78,6 +78,82 @@ test('once a die is down only the numeral of its top face is left', () => {
     assert.ok(all.texts.length > 1, `d${sides}: the other faces show numerals while the die is moving`);
     assert.deepEqual(one.texts, [String(sides)], `d${sides}: only the rolled number is left`);
   }
+});
+
+// ---------- on the board (#1718) ----------
+// A pinhole camera like the renderer's: the eye on a sphere round `at`, `dist` away, looking at it. Gives what `cameraAngles()` gives.
+function pinhole({ yaw, pitch, at = [0, 0.6, 0], dist = 22, w = 1280, h = 800, fov = 0.75 }) {
+  const eye = [at[0] + dist * Math.cos(pitch) * Math.sin(yaw), at[1] + dist * Math.sin(pitch), at[2] + dist * Math.cos(pitch) * Math.cos(yaw)];
+  const f = (() => { const d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]], l = Math.hypot(...d); return d.map((x) => x / l); })();
+  const r0 = [-f[2], 0, f[0]], rl = Math.hypot(...r0), r = r0.map((x) => x / rl), u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const k = (h / 2) / Math.tan(fov / 2);
+  const project = (x, y, z) => {
+    const d = [x - eye[0], y - eye[1], z - eye[2]], zc = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+    if (zc <= 0.1) return null;
+    return { x: w / 2 + (d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) / zc * k, y: h / 2 - (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / zc * k };
+  };
+  const ground = (px, py, y) => {
+    const dc = [(px - w / 2) / k, -(py - h / 2) / k, 1], d = [0, 1, 2].map((i) => dc[0] * r[i] + dc[1] * u[i] + dc[2] * f[i]), t = (y - eye[1]) / d[1];
+    return t > 0 ? { x: eye[0] + d[0] * t, z: eye[2] + d[2] * t } : null;
+  };
+  return { yaw, pitch, at, project, ground };
+}
+
+test('the board frame: a pixel and the floor under it are each other\'s, with the renderer\'s camera and with the stand-in', () => {
+  for (const cam of [pinhole({ yaw: 0.5, pitch: 0.95 }), pinhole({ yaw: -2.3, pitch: MIN_PITCH, at: [3, 21.4, -2] }), { yaw: 1, pitch: 0.7 }]) {
+    const fr = boardFrame(cam, 1280, 800);
+    for (const [px, py] of [[640, 360], [300, 500], [900, 250]]) {
+      const g = fr.ground(px, py, fr.at[1]), p = fr.project(g.x, fr.at[1], g.z);
+      near(p.x, px); near(p.y, py);
+    }
+    // The board's right and away are the screen's: right goes right, away goes up the screen.
+    const o = fr.project(fr.at[0], fr.at[1], fr.at[2]), r = fr.project(fr.at[0] + fr.R[0], fr.at[1], fr.at[2] + fr.R[1]), a = fr.project(fr.at[0] + fr.F[0], fr.at[1], fr.at[2] + fr.F[1]);
+    assert.ok(r.x > o.x + 1 && Math.abs(r.y - o.y) < 1e-6 + 0.5 * Math.abs(r.x - o.x), 'right is right');
+    assert.ok(a.y < o.y - 1, 'away is up the screen');
+  }
+});
+
+test('a die stands on the floor at the look-at height: its lowest corner is the floor, at any height of level and any camera', () => {
+  for (const floor of [0.6, 21.4, -20.2]) for (const c of CAMS) for (const sides of [4, 6, 8, 10, 12, 20]) {
+    const die = expand([{ sides, value: sides === 10 ? 7 : 1 }])[0], rest = restingTurn(die, uprightTwist(die, c, 0)), w = 0.8;
+    const corners = dieCorners(die, [2, floor + standHeight(die, rest) * w, -1], w, rest);
+    near(Math.min(...corners.map((v) => v[1])), floor, `d${sides} floor ${floor}`);
+  }
+});
+
+// A canvas that remembers each numeral with the transform it was written under.
+function marks() {
+  const out = [];
+  let tf = null;
+  const ctx = new Proxy({}, { get: (t, k) => (k === 'transform' ? (...a) => { tf = a; } : k === 'fillText' ? (s) => out.push({ s, tf }) : k === 'save' || k === 'restore' ? () => { if (k === 'save') tf = null; } : () => {}), set: () => true });
+  return { ctx, out };
+}
+test('a die on the board has its numeral lying in the plane of the hexes under it, seen with the camera\'s own perspective', () => {
+  for (const cam of [pinhole({ yaw: 0.3, pitch: 1.2 }), pinhole({ yaw: -1, pitch: MIN_PITCH, dist: 30 }), pinhole({ yaw: 2.2, pitch: 0.8, at: [0, 21.4, 0], w: 390, h: 844 })]) {
+    for (const sides of [6, 20]) for (const at of [[0, 0], [3, -2], [-4, 3]]) {
+      const die = { ...expand([{ sides, value: sides }])[0], color: '#c33' }, w = 0.8, y0 = cam.at[1], twist = uprightTwist(die, cam, 0), rest = restingTurn(die, twist);
+      const pos = [cam.at[0] + at[0], y0 + standHeight(die, rest) * w, cam.at[2] + at[1]], m = marks();
+      const here = cam.project(pos[0], y0, pos[2]), there = cam.project(pos[0] + 1, y0, pos[2]), px = Math.hypot(there.x - here.x, there.y - here.y) * w;
+      drawDie(m.ctx, die, 0, 0, px, rest, 1, { top: sides - 1, others: 0, board: { project: cam.project, pos, size: w } });
+      assert.equal(m.out.length, 1, `d${sides}: one numeral is left`);
+      const [a, b, c, d] = m.out[0].tf;
+      // The numeral's own axes against the board: its right is the world vector the face's u turns into, and its up the w, taken through the camera at the die.
+      const f = __solidsForTest(sides).faces[sides - 1], U = rot(rest, f.u), W = rot(rest, f.w), c0 = cam.project(pos[0], y0, pos[2]);
+      const ax = (V) => { const e = 1e-3, p = cam.project(pos[0] + V[0] * e, y0 + V[1] * e, pos[2] + V[2] * e); return [(p.x - c0.x) / e / (px / w), (p.y - c0.y) / e / (px / w)]; };
+      const au = ax(U), aw = ax(W);
+      const cosU = (a * au[0] + b * au[1]) / (Math.hypot(a, b) * Math.hypot(...au)), cosW = (-c * aw[0] - d * aw[1]) / (Math.hypot(c, d) * Math.hypot(...aw));
+      assert.ok(cosU > 0.995 && cosW > 0.995, `d${sides} at ${at}: the number's right and up follow the board's (${cosU.toFixed(4)}, ${cosW.toFixed(4)})`);
+      // Not mirrored, and squashed by how slanted the board is seen there, never faced to the camera.
+      assert.ok(a * d - b * c > 0, 'the number reads, not mirrored');
+    }
+  }
+});
+
+test('a number too small on the die gets a flat label; one that reads does not', () => {
+  const d20 = expand([{ sides: 20, value: 17 }])[0];
+  assert.ok(numeralPx(d20, 20, Math.sin(MIN_PITCH)) < READABLE_PX, 'a small die seen from a low camera');
+  assert.ok(numeralPx(d20, 90, Math.sin(1.45)) > READABLE_PX, 'a big die seen from above reads as it is');
+  assert.ok(DIE_MIN < DIE_MAX && DIE_MAX < 1.73, 'a die is no bigger than a hex');
 });
 
 // ---------- titles ----------
