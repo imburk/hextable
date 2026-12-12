@@ -179,6 +179,13 @@ class Piece {
 // where its piece starts so that it walks the path forward; null when no such walk comes with it (T262).
 // The surfaces of a column a tap may land on: those at or below the ceiling, the test three-build.js uses to hide a level (a floor drawn away must not take the tap meant for the one beneath).
 export const pickable = (map, h, ceiling = Infinity) => surfaces(map, h).filter((sf) => sf.level.z <= ceiling);
+// The floor of a column that the ceiling lifts out of the drawing, when a ray at height y (world units) is inside it and the column has no floor that is drawn (#1711): its hex, else null.
+export const liftedFloor = (map, h, y, ceiling = Infinity) => {
+  if (ceiling === Infinity || pickable(map, h, ceiling).length) return null;
+  const all = surfaces(map, h);
+  for (let i = all.length - 1; i >= 0; i--) { const top = surfY(all[i].z, all[i].tile); if (y <= top && y >= top - SLAB) return { q: h.q, r: h.r, z: all[i].z }; }
+  return null;
+};
 export const firstSeenStep = (events, id) => events.find((ev) => ev.type === 'moved' && ev.id === id && ev.path?.length)?.path[0] ?? null;
 
 export class ThreeRenderer {
@@ -982,7 +989,7 @@ export class ThreeRenderer {
     const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), minR = widen ? (a) => 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : () => 0;
     // `along` is every creature the ray meets on its way to the ground, nearest first (#1387): the one met first is the hit as before, but an attack or a hostile spell that
     // aims at one creature may prefer a foe further along the ray to a friend drawn in front of it (app.js, pickui.js `foeFirst`).
-    const along = []; let first = null;
+    const along = []; let first = null, lifted = null;       // `lifted`: the first column the ray met whose only floors are lifted out of the drawing by the ceiling (#1711)
     const meet = (id) => { if (id && !along.includes(id)) along.push(id); };
     for (let t = 1; t < 140; t += 0.08) {
       const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t;
@@ -1003,9 +1010,11 @@ export class ThreeRenderer {
         meet(occ?.id);
         return first ? { id: first, hex: this.state.entities[first].pos, along } : { hex, id: occ?.id ?? null, along };
       }
+      if (!lifted && !column.length) lifted = liftedFloor(this.state.map, h, y, this.ceiling);
       if (y < -60) break;
     }
-    return first ? { id: first, hex: this.state.entities[first].pos, along } : null;
+    // Nothing drawn was met, but the tap fell on a floor the ceiling lifts away: reported, so the app can say so (#1711). A tap on a visible floor or a creature never gets here.
+    return first ? { id: first, hex: this.state.entities[first].pos, along } : lifted ? { hidden: true, hex: lifted, id: null, along } : null;
   }
   #input() {
     const el = this.canvas, pts = new Map(), c = this.cam, ac = new AbortController(), on = { signal: ac.signal };
@@ -1021,7 +1030,7 @@ export class ThreeRenderer {
     }, on);
     el.addEventListener('pointermove', (e) => {
       const p = xy(e), old = pts.get(e.pointerId);
-      if (!old) { if (e.pointerType === 'mouse') { const hit = this.#pick(...p); this.canvas.title = [...new Set(this.zonesAt(hit?.hex))].join(', '); this.onHover(hit?.hex ?? null, hit); } return; }
+      if (!old) { if (e.pointerType === 'mouse') { const hit = this.#pick(...p); const h = hit?.hidden ? null : hit; this.canvas.title = [...new Set(this.zonesAt(h?.hex))].join(', '); this.onHover(h?.hex ?? null, h); } return; }
       pts.set(e.pointerId, p);
       if (stroke && pts.size === 1) { this.onDrag.move(...p); return; }
       const dx = p[0] - old[0], dy = p[1] - old[1];

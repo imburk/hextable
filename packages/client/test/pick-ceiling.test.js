@@ -32,3 +32,25 @@ test('a column with only the lower floor is unchanged, and a column with only a 
 test('the renderer marches over pickable(), with its own ceiling', () => {
   assert.match(readFileSync(new URL('../render-three.js', import.meta.url), 'utf8'), /column = pickable\(this\.state\.map, h, this\.ceiling\)/);
 });
+
+// #1711 (T407 (1)): a tap on a floor lifted out of the drawing is reported, not dropped.
+const { surfaces } = await import(pathToFileURL(join(tmp, 'shared/space.js')));
+const { liftedFloor } = await import(pathToFileURL(join(tmp, 'render-three.js')));
+const only = { id: 'm', levels: [{ id: 'r', z: 60, tiles: { '0,0': { t: 'stone' } } }] };
+const topY = surfaces(only, { q: 0, r: 0 })[0], { surfY } = await import(pathToFileURL(join(tmp, 'three-build.js')));
+test('a column with only a lifted floor reports it as hidden, with its hex, where the ray is inside the floor', () => {
+  const y = surfY(topY.z, topY.tile) - 0.1;
+  assert.deepEqual(liftedFloor(only, { q: 0, r: 0 }, y, 9), { q: 0, r: 0, z: 60 });
+  assert.equal(liftedFloor(only, { q: 0, r: 0 }, y + 5, 9), null, 'a ray above the floor is not on it');
+  assert.equal(liftedFloor(only, { q: 0, r: 0 }, y, 60 + 9), null, 'raised, the floor is drawn and the ordinary pick takes it');
+});
+test('a column with a drawn floor, or a ceiling that lifts nothing, reports nothing', () => {
+  assert.equal(liftedFloor(map, { q: 1, r: 0 }, 5, 9), null);
+  assert.equal(liftedFloor(map, { q: 1, r: 0 }, 5), null);
+});
+test('app.js tells a DM placing something, and the renderer interface documents the hit', () => {
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(hit\.hidden\) \{[^}]*\['spawn', 'place', 'encounter'\]\.includes\(mode\.kind\)\) toast\(HIDDEN_FLOOR\)/s);
+  assert.match(app, /HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view\.'/);
+  assert.match(readFileSync(new URL('../renderer.js', import.meta.url), 'utf8'), /hidden: true/);
+});
