@@ -111,6 +111,22 @@ export function shadowMode(search = '', pref) {
 }
 // A phone: a touch screen whose shorter side is under 600 CSS pixels. (A tablet is not, and starts with its shadows on.)
 export const isPhone = ({ coarse, w, h }) => !!coarse && Math.min(w, h) < 600;
+// The follow camera's ease toward its goal (pure: tested in Node). The goal is a point the camera looks at: x and z along the board and `y`, its height in drawing units,
+// from the focused creature's place (#1715: a hero on a level at z60 is at y 21, and a camera that looked at 0.6 lost them above the picture). A goal with no `y` (a smoke script's) leaves the height alone.
+// Returns true while it still moves; the goal is dropped once it is reached.
+export function stepCamera(c, dt) {
+  const g = c.goal; if (!g) return false;
+  const k = Math.min(1, dt * 5);
+  c.x += (g.x - c.x) * k; c.z += (g.z - c.z) * k;
+  if (g.y !== undefined) c.y += (g.y - c.y) * k;
+  if (Math.hypot(g.x - c.x, g.z - c.z) < 0.02 && (g.y === undefined || Math.abs(g.y - c.y) < 0.02)) { c.goal = null; return false; }
+  return true;
+}
+// A drag across the board (pixels dx, dy) slides the point the camera looks at, by the same distance on screen whatever its height: the step is the camera's distance from the point, which a look-at that follows the floor keeps true at every level.
+export function panBy(c, dx, dy) {
+  const k = c.dist * 0.0021; c.goal = null;
+  c.x -= (Math.cos(c.yaw) * dx + Math.sin(c.yaw) * dy) * k; c.z -= (-Math.sin(c.yaw) * dx + Math.cos(c.yaw) * dy) * k;
+}
 // The sun's box over the board (pure: tested in Node). `bounds` is the board's extent in drawing units, `focus` where the camera looks,
 // `dist` how far away it is, `size` the shadow map's width in texels, `light` the unit vector toward the sun. The box covers the whole
 // board if it is small and otherwise the stretch of it that can be on screen, centred on the focus and moved in whole texels so the
@@ -476,7 +492,8 @@ export class ThreeRenderer {
   focus(id, snap = false) {
     const a = this.actors.get(id); if (!a) return;
     const end = a.way.length ? a.way[a.way.length - 1] : a;
-    if (snap) { this.cam.x = end.x; this.cam.z = end.z; this.cam.goal = null; } else this.cam.goal = { x: end.x, z: end.z };
+    // The view goes to the creature's place at its height too (#1715), so a level above or below the ground is looked at, not past.
+    if (snap) { this.cam.x = end.x; this.cam.y = end.y; this.cam.z = end.z; this.cam.goal = null; } else this.cam.goal = { x: end.x, y: end.y, z: end.z };
   }
   // A tap the menu's dimmed map took on the canvas's behalf (#793): x and y are the page's (client) coordinates; it goes where a tap on the canvas would.
   tapAt(cx, cy, pointer = 'touch') {
@@ -786,7 +803,7 @@ export class ThreeRenderer {
     const th = this.theme, c = this.cam;
     this.#animate((this.now = clock()));
     if (c.yawGoal != null) { const d = c.yawGoal - c.yaw; if (Math.abs(d) < 0.002) { c.yaw = c.yawGoal; c.yawGoal = null; } else c.yaw += d * Math.min(1, dt * 6); }
-    if (c.goal) { c.x += (c.goal.x - c.x) * Math.min(1, dt * 5); c.z += (c.goal.z - c.z) * Math.min(1, dt * 5); if (Math.hypot(c.goal.x - c.x, c.goal.z - c.z) < 0.02) c.goal = null; }
+    stepCamera(c, dt);
     for (const a of this.actors.values()) {
       let step = dt * 9 * Math.max(1, a.way.length / 5), walked = 0;
       while (a.way.length && step > 0) {
@@ -1039,8 +1056,7 @@ export class ThreeRenderer {
         if (moved < 8) return;
         if (e.buttons === 2 || e.shiftKey) { c.yaw -= dx * 0.008; c.pitch = Math.max(0.45, Math.min(1.45, c.pitch + dy * 0.006)); this.#turned(); }
         else {
-          const k = c.dist * 0.0021; c.goal = null;
-          c.x -= (Math.cos(c.yaw) * dx + Math.sin(c.yaw) * dy) * k; c.z -= (-Math.sin(c.yaw) * dx + Math.cos(c.yaw) * dy) * k;
+          panBy(c, dx, dy);
         }
       } else if (pts.size === 2) {
         moved = 99;

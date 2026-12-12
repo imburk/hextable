@@ -280,7 +280,8 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   if (auraAt) list.splice(list.indexOf(studied) + 1, 0, auraAt);
   if (!weary) list.push(...rests);
   // Study is the one action that finds a pit (#1550, DEBT T303 (2)): it is a tile where a player looks, beside Search. When Search is the fourth tile that makes five (the last spans both columns), and nothing leaves the grid.
-  return list.map((r, i) => ({ ...r, grid: i < 4 || r === studied || r === auraAt }));
+  // "Lead the party" is the row a party uses most outside a fight: it is a tile wherever it falls, so levers and winches in reach (they come first) do not push it under More (#1715).
+  return list.map((r, i) => ({ ...r, grid: i < 4 || r === studied || r === auraAt || r.id === 'lead' }));
 }
 
 // ---------- what the martial classes added (#230, DEBT T19) ----------
