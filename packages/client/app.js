@@ -83,6 +83,7 @@ import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames }
 import { levelOf } from './shared/derive.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
+import { initStartScreen } from './startscreen.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
@@ -2680,11 +2681,12 @@ function showLobby(msg = '') {
   else if (last) { $('lobby-table').textContent = `This window has no seat yet. This device last sat at table ${last.code}${last.name ? ` as ${last.name}` : ''}.`; $('lobby-rejoin').textContent = `Rejoin ${last.code}${last.name ? ` as ${last.name}` : ''}`; }
   $('lobby-solo').textContent = solo ? 'Continue solo game' : 'Play solo on this device';
   $('lobby-new').hidden = !solo;
+  $('start-play').querySelector('.sc-note').textContent = solo ? 'Continue your solo game, or join one' : 'On your own, or join a game';
   $('lobby-msg').textContent = msg;
   syncWhere(); syncStartOver();
   $('lobby').hidden = false;
-  showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
-  (sess ? $('lobby-rejoin') : $('lobby-solo')).focus?.({ preventScroll: true });
+  showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { SS.open('play'); $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
+  if (sess) $('lobby-rejoin').focus?.({ preventScroll: true }); else SS.focus();
 }
 // ---------- My tables (docs/specs/dm-desks.md, step 3) ----------
 // A browser that holds a desk key lists the desk's tables on the start screen; a row opens that table in THIS window (per-window seats stay).
@@ -2838,7 +2840,7 @@ $('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forge
 const MC = initMyCharacters({ twoTap, toast });
 function newSolo(key = windowSoloKey()) {
   const { party, problems } = MC.party();
-  if (!party) { $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
+  if (!party) { SS.open('play'); $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
   $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), party, saveKey: key }), TC.lobbyChoice());
   return true;
 }
@@ -2884,6 +2886,9 @@ function lobbyAt(trail, back = null) {
 }
 const syncWhere = () => { const p = $('lobby-party'); if (p.open) lobbyAt([SOLO_ROOT, 'Party'], () => { p.open = false; $('lobby-party-sum').focus?.({ preventScroll: true }); }); else lobbyAt(['Start a game']); };
 $('lobby-party').addEventListener('toggle', syncWhere);
+// #1235: Play, Host and Prep, one panel open at a time (startscreen.js); the Solo party's "Manage my characters" is the Prep panel's My characters.
+const SS = initStartScreen();
+$('lobby-party-chars').onclick = () => { SS.open('prep'); $('lobby-mychars').click(); };
 $('lobby-back').onclick = () => lobbyBack?.();
 // Backing out of a host or join that has not got in: the connection is closed, the lobby is back as it was, what was typed is still there.
 function leaveWaiting() { T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }

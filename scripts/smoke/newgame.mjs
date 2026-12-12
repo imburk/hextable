@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openTab, openMenu } from './lib.mjs';
+import { sleep, lobbyPanel, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openTab, openMenu } from './lib.mjs';
 
 // ---------- new game and leave are easy to find (docs/DEBT.md T16, issue #223) ----------
 // Solo: the lobby offers Continue and New game once a game is saved, and Setup has Leave the table, which returns to the lobby. Both take two taps.
@@ -155,6 +155,7 @@ async function valley(browser, url, label, opts) {
         const labels = await page.$$eval('#lobby-grid label', (l) => l.map((x) => x.textContent.trim()));
         if (labels.join('|') !== 'Valley on squares|Valley on hexes') throw new Error(`choices: ${labels}`);
         if ((await picked(page)) !== 'square') throw new Error(`squares are not the first-visit choice (${await picked(page)})`);
+        await lobbyPanel(page, '#lobby-grid');                       // the grid choice is in the Host panel (#1235)
         if (!(await inView(page, '#lobby-grid label:first-child'))) throw new Error('the choice is out of view');
         await tap('#lobby-grid label:last-child');
         if ((await picked(page)) !== 'hex') throw new Error('one tap did not pick hexes');
