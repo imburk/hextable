@@ -25,7 +25,7 @@ import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostil
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
-import { gap, under, hasColumn } from './shared/space.js';
+import { gap, under, hasColumn, footprint } from './shared/space.js';
 import { tapAttack, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { autoPlays } from './shared/ai.js';
@@ -86,7 +86,7 @@ import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
-import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
+import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
@@ -2021,9 +2021,12 @@ function friendGate(e, tapped, send) {
   friendAsk = { id: tapped.id, send }; refresh();
 }
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
+let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at }; the same tap on the same hex within MOVE_ASK_MS sends it
+const MOVE_ASK_MS = 6000;
 R.onTap = (hit) => {
   const { hex } = hit;
   if (!S || !T || skipping()) return;
+  const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
     if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
     return;
@@ -2107,7 +2110,9 @@ R.onTap = (hit) => {
     }
     return refresh();
   }
-  if (tapped) {
+  // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
+  const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !footprint(tapped, tapped.pos, gridOf(S.map)).some((f) => f.q === hit.ground.q && f.r === hit.ground.r) ? hit.ground : null;
+  if (tapped && !stray) {
     // #1227: at an online table the DM's tap on a creature selects it, when the one up is another player's or nobody's hero: the DM's tools (a condition, damage) read the selection, and the DM attacks with the Attacks tab
     const myTurn = tapsFoes(e);
     if (myTurn && tapped.id !== e.id && tapsAt(e, tapped)) {         // tap an enemy on your turn: attack with whatever reaches
@@ -2128,19 +2133,28 @@ R.onTap = (hit) => {
       { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
       return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
     }
-    select(tapped.id); return refresh();
+    const same = tapped.id === selId;
+    select(tapped.id); refresh();
+    toast(same ? `${name(tapped.id)} is selected.${mine(tapped) ? ' Tap a hex to move.' : ''}` : `Selected ${name(tapped.id)}.${mine(tapped) ? ' Tap a hex to move.' : ''}`, true);       // #1724: a tap that only selects says so
+    return;
   }
-  if (e && mine(e) && hex) {
+  const to = stray ?? hex;
+  if (e && mine(e) && to) {
     // Movement an Opportunity Attack gave is spent only once the Move button was pressed (allowance.js), so that a tap that meant something else does not spend it.
     if (offerOf(S, e) && mode.kind !== 'owed') return toast(`Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.`);
     // A flyer goes to the tapped hex at its chosen height; if it cannot stop there, say so.
     { const row = flyRow(e);
       if (row && !row.ground) {
-        const spot = cellAt(row, hex);
+        const spot = cellAt(row, to);
         return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that at ${row.ft} ft up.`);
       } }
-    lastMove = { hex, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
-    act({ type: 'move', actor: e.id, to: hex });
+    // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
+    const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e));
+    if (ask) {
+      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now() }; return toast(ask, true, 4500); }
+    } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
+    lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
+    act({ type: 'move', actor: e.id, to });
   }
 };
 R.onHover = (hex, hit) => {

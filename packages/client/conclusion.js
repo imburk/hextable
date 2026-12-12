@@ -14,6 +14,9 @@ import { xpFor, levelForXp } from './shared/rewards.js';
 import { levelUpHtml, levelReady } from './levelup.js';
 import { CONTENT } from './shared/content/index.js';
 import { esc } from './esc.js';
+import { key as cellKey, col as cellCol, pathTo } from './shared/grid.js';
+import { STEP_MAX, under } from './shared/space.js';
+import { objectDef } from './shared/walls.js';
 
 const $ = (id) => document.getElementById(id);
 const num = (n) => Number(n).toLocaleString('en-US');
@@ -71,6 +74,39 @@ export function waitLine(st, owns = () => false) {
   if (own.length) parts.push('You are dying: your friends can heal or stabilise you.');
   return parts.join(' ');
 }
+// What a map tap says before it moves a creature, when the move cannot be undone with a step back: a climb down a drop where there is no ladder or stair, or a step onto a pit that is open.
+// Lives here only because this file is the pure one the app loads at once (render-three.js is loaded later); the app asks, and a second tap on the same hex sends the move.
+// `ways()` gives the places the creature may reach (`moveOptions`); it is asked only for a tap on a lower floor. Returns the words, or null when the tap is plain.
+const the = (n) => { const l = String(n).trim().toLowerCase(); return /^(the|a|an)\s/.test(l) ? l : `the ${l}`; };
+export function tapAsk(S, e, to, ways) {
+  if (!S?.map || !e?.pos || !to) return null;
+  const who = e.name ?? 'It';
+  // An open pit: the step onto it is a fall, with no save (a pit still covered or only spotted has one, and says nothing here).
+  for (const o of S.map.objects ?? []) {
+    const def = objectDef(o);
+    if (!def?.triggers || cellCol(o.at) !== cellCol(to)) continue;
+    const lv = S.map.levels.find((l) => l.id === o.level), top = (lv?.z ?? 0) + (lv?.tiles[cellCol(o.at)]?.h ?? 0);
+    if (Math.abs(top - (to.z ?? 0)) > STEP_MAX || def.states?.[o.state]?.hidden) continue;
+    const t = def.triggers.find((x) => x.on === 'enter' && x.from.includes(o.state) && (x.who !== 'party' || e.side === 'party') && x.effects?.some((f) => typeof f.fall === 'number'));
+    if (t) return `Open pit, ${t.effects.find((f) => typeof f.fall === 'number').fall} ft. Tap again`;
+  }
+  // A drop: a way down more than a step at a time that no ladder or stair makes, which is a climb down a face.
+  if ((e.pos.z ?? 0) - (to.z ?? 0) <= STEP_MAX) return null;
+  let reach; try { reach = ways(); } catch { reach = null; }
+  if (!reach?.has(cellKey(to))) return null;
+  const way = [e.pos, ...pathTo(reach, cellKey(to))], rungs = S.map.objects.filter((o) => o.to && objectDef(o)?.connects);
+  const joined = (a, b) => rungs.some((o) => [a, b].every((h) => cellCol(h) === cellCol(o.at) || cellCol(h) === cellCol(o.to)));
+  let feet = 0, end = null;
+  for (let i = 1; i < way.length; i++) {
+    const a = way[i - 1], b = way[i], dz = (b.z ?? 0) - (a.z ?? 0);
+    if (dz < -STEP_MAX && !joined(a, b)) { feet -= dz; end = b; }
+  }
+  if (!end) return null;
+  const lv = under(S.map, end)?.level;
+  return `This takes ${who} down to ${the(lv?.name ?? lv?.id ?? 'lower level')} (${feet} ft). Tap again`;
+}
+// Whether a player sees the wait line: the rewards are pending, and no fight runs (while one does, the turn line is the news; the line comes back when it ends).
+export const waitShown = (st, dm) => !!st?.conclusion?.pending && !dm && !st.encounter;
 // The block on a card: a line for each hero and the ways out.
 const dyingBlock = (st) => {
   const list = dyingHeroes(st);
@@ -155,7 +191,7 @@ export function initConclusion(ctx) {
     const pendingDM = !!c && dm && c.published === false;
     // A new fight's rewards wait as a line at the top, not over the map: the DM may still want to place, heal or look first.
     if (pendingDM && offered !== c.fight) { offered = c.fight; later = c.fight; }
-    wait.hidden = !(c?.pending && !dm);
+    wait.hidden = !waitShown(St, dm);
     if (!wait.hidden) wait.textContent = waitLine(St, ctx.owns);
     const dmBox = $('dm-rewards');
     if (dmBox) { dmBox.hidden = !pendingDM; $('dm-rewards-open').hidden = !pendingDM; }
