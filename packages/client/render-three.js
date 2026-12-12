@@ -177,6 +177,8 @@ class Piece {
 
 // A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,
 // where its piece starts so that it walks the path forward; null when no such walk comes with it (T262).
+// The surfaces of a column a tap may land on: those at or below the ceiling, the test three-build.js uses to hide a level (a floor drawn away must not take the tap meant for the one beneath).
+export const pickable = (map, h, ceiling = Infinity) => surfaces(map, h).filter((sf) => sf.level.z <= ceiling);
 export const firstSeenStep = (events, id) => events.find((ev) => ev.type === 'moved' && ev.id === id && ev.path?.length)?.path[0] ?? null;
 
 export class ThreeRenderer {
@@ -991,7 +993,7 @@ export class ThreeRenderer {
         if (y > y0 && y < y0 + 1.7 * (a.k ?? 1) && Math.hypot(x - a.x, z - a.z) < Math.max(0.5 * (a.k ?? 1), minR(a)) && (!top || y0 > top.y0)) top = { id, y0 };
       }
       if (top) { meet(top.id); first ??= top.id; continue; }
-      const h = this.G.fromWorld(x, z), column = surfaces(this.state.map, h);
+      const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling);
       for (let i = column.length - 1; i >= 0; i--) {
         const top = surfY(column[i].z, column[i].tile);
         if (y > top || (i > 0 && y < top - SLAB)) continue;
