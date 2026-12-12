@@ -9,7 +9,7 @@ import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, byOf, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, stepKind, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, sourceDied, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
-import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
+import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, regionAt, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown, withPartyView } from '../vision.js';
 import { silentAll } from '../terrain.js';
 import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, revealRegion, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -620,9 +620,20 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   catchUp(s, arena, walked, ev);                         // those walking with the party are with it
   // Whatever is somewhere the party has not seen stays out of it until that place is revealed. The creature is asked, not its position (`unseenCreature`, as `concealed` asks: #1449, DEBT T209): a foe in
   // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out. Whether it flies is read from the state (`aloft`, #1513, DEBT T210): one under the Fly spell or on a mount that flies is in the air there too.
-  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
+  // The DM's own call for initiative (`opts.dm`, dm.js; not a walk, an attack or a cast) brings in what stands in a place not shown as well (the issue of #1719): the DM called the fight, so the party sees those foes because it began
+  // (their region is shown below, once the call is known to stand) and the DM alone is told who came from there.
+  const lurks = (e) => e.side !== 'party' && unseenCreature(s.map, e, (c) => aloft(s, c));
+  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (opts?.dm || !lurks(e)));
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
+  if (opts?.dm && !who.some((e) => e.side !== 'party' && !e.object)) fail('No foe is in range of the fight.');   // a call with no foe in it would start and end at once as won
+  const came = opts?.dm ? who.filter(lurks) : [];
+  const shownNow = [];
+  for (const e of came) {
+    const sf = under(s.map, e.pos), r = sf && regionAt(s.map, sf.level.id, e.pos);
+    if (r && !r.revealed) { revealRegion(s, r, ev); shownNow.push(r); }          // no fight yet, so this joins nobody (world.js `revealRegion`)
+  }
+  if (came.length) ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${came.map((e) => e.name).join(', ')} ${came.length === 1 ? 'was' : 'were'} somewhere the party had not been shown${shownNow.length ? ` (${[...new Set(shownNow.map((r) => r.name || r.id))].join(', ')} is shown to them now)` : ''}, and joined the fight you called. The party sees ${came.length === 1 ? 'it' : 'them'} from the first turn on.` });
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen
   // A fight beginning closes every portal (Teleportation Circle, engine/crossing.js), in the place in play and in a parked one (a caster that crossed left its portal there). Those in play
   // lose their objects after the action (crossing.js `sweep`); a parked place's are taken off its map here.

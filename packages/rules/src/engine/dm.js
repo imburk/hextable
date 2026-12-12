@@ -135,7 +135,7 @@ export const handlers = {
     !s.encounter || fail('A fight is already under way.');
     spot(a.center, 'where the fight is centred');
     (a.radius === undefined || a.radius === null || (Number.isInteger(a.radius) && a.radius >= 1 && a.radius <= 100)) || fail('The fight\'s radius is a whole number of hexes, 1 to 100.');
-    startEncounter(s, a.center, ev, a.radius || ARENA_RADIUS);
+    startEncounter(s, a.center, ev, a.radius || ARENA_RADIUS, null, { dm: true });   // the DM's own call: foes in a place not shown join it too (#1719)
   },
   endEncounter(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can end the fight.');

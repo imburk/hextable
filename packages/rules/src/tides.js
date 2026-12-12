@@ -5,7 +5,7 @@
 // `mapEdit` does (the engine holds the terrain by reference for a restore, so a tile is never written in place).
 import { WATER_DEPTH, TILES, depthOk } from './content/terrain.js';
 import { col, gridOf } from './grid.js';
-import { footprint, FT, ground } from './space.js';
+import { footprint, FT, ground, STEP_MAX } from './space.js';
 
 const COL = /^-?\d+,-?\d+$/;
 export const MAX_TIDES = 16;                     // tides running at once
@@ -111,6 +111,24 @@ function carry(s, from, to, levelId, changed, ev) {
   }
 }
 
+// Where the water now stands more than a step above the dry ground beside it, and did not before (#1719). From the shore a walker steps onto the water's surface (world.js `moveOptions`: a rise or drop of up to
+// STEP_MAX), so a cell flooded past that is a wall of water to anyone standing on the dry cell next to it, and a walk there is refused as "Can't get there." (a depth of 5 feet over a dry floor is no such wall:
+// it is walked into). Returns the cells that are such a step, `{ key, from }` for the wet cell and a dry neighbour, as the DM would read them; the DM alone is told (`put`).
+function walls(from, to, levelId, changed) {
+  const lo = from.levels.find((l) => l.id === levelId), ln = to.levels.find((l) => l.id === levelId), G = gridOf(to), out = [];
+  for (const k of changed) {
+    const now = ln.tiles[k], was = lo.tiles[k];
+    if (now.t !== 'water' || !depthOk(now.depth)) continue;
+    const [q, r] = k.split(',').map(Number);
+    for (const n of G.neighbors({ q, r })) {
+      const nk = col(n), next = ln.tiles[nk], before = lo.tiles[nk];
+      if (!next || next.t === 'water' || TILES[next.t]?.cost === Infinity) continue;                    // wet cells are swum between; rock and the like is not ground
+      if (topOf(ln, now) - topOf(ln, next) > STEP_MAX && !(topOf(lo, was) - topOf(lo, before) > STEP_MAX && was.t === now.t && before.t === next.t)) out.push({ key: k, from: nk });
+    }
+  }
+  return out;
+}
+
 // Put new tiles in some cells of a level ({ key: tile }), the map whole as `mapEdit` does, and carry the creatures with the water. Returns the number of cells that changed.
 function put(s, levelId, next, ev, extra = {}) {
   const level = s.map.levels.find((l) => l.id === levelId);
@@ -122,6 +140,12 @@ function put(s, levelId, next, ev, extra = {}) {
   s.map = { ...from, levels: from.levels.map((l) => (l.id === levelId ? { ...l, tiles } : l)) };
   ev.push({ type: 'water', level: levelId, cells: changed.size, ...extra });
   carry(s, from, s.map, levelId, changed, ev);
+  // The DM alone is told (a `partial` manual line is for the DM only, view-events.js): what the party cannot step into is a place they cannot walk to, whatever the table sees of the water.
+  const high = walls(from, s.map, levelId, changed);
+  if (high.length) {
+    const named = [...new Set(high.map((w) => w.key))], shown = named.slice(0, 5).join(', ') + (named.length > 5 ? ` and ${named.length - 5} more` : '');
+    ev.push({ type: 'manual', actor: null, name: 'Water', partial: true, text: `The water on level "${levelId}" now stands more than ${STEP_MAX} feet above the dry ground beside it (at ${shown}). Nobody can step in from that ground, so a walk there is refused with "Can't get there.". The DM moves them in, or lowers the water.` });
+  }
   return changed.size;
 }
 
