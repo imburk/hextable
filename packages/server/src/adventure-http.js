@@ -6,7 +6,9 @@
 //     -> 409 { error, alias? }        the campaign says no: the alias is another module's (`alias` proposes a free one), the same module is here,
 //                                     an older or a different copy of the edition here; or { error, conflicts, gone } for an edition update
 //                                     whose rebase cannot keep some of the table's changes (sent again with accept=drop, those are dropped)
-//     -> 422 { error, problems }      the zip or the module is refused (passes 1 to 4), in the linter's sentences
+//     -> 422 { error, problems }      the zip or the module is refused (passes 1 to 4), in the linter's sentences. A module may carry homebrew packs
+//                                     (build notes A18): they are read in pass 3 with the module's own packs lent, and are the table's to take with it
+//                                     (`addCarried`, rules content/packs.js); `unsupported` no longer names them
 //     -> 403, 405, 408, 413, 415, 429, 503 as the file routes (assets-http.js) answer them
 //
 // Who is asking is the session token of the socket's welcome in the X-Hextable-Token header, as for files. The zip is read whole (at most

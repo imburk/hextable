@@ -55,7 +55,7 @@ test("migrateAdventure is safe to repeat and leaves a newer format alone; the li
   refused(newer, /^v: This module is format 2; this game reads format 1\. Update the game\.$/);
 });
 
-test("a module with a store, an atlas or a pack still lints, with each named as not in this game yet", () => {
+test("a module with a store or an atlas still lints, with each named as not in this game yet (a pack is read now: adventure-packs.test.js)", () => {
   const u = edit((m, d) => {
     d.markets = [{ format: "hextable-market", v: 1, id: "mill-goods" }];
     d.shops = [{ id: "miller-stall", market: "mill-goods" }];
@@ -66,7 +66,10 @@ test("a module with a store, an atlas or a pack still lints, with each named as 
   for (const x of r.unsupported) assert.match(x.sentence, /not in this game yet/);
   assert.equal(r.encounters["cellar-rats"].creatures, 6);             // the rest is linted as usual
   refused(edit((m, d) => { d.homebrew = []; }), /homebrew: a module that says it is SRD-only/);
-  refused(edit((m) => { m.needs.homebrew = [{ id: "ember-folk", version: 2, hash: "sha256:00" }]; }), /needs\/homebrew: .*not in this game yet/);
+  // A pack the module names and does not carry is the table's to have (#1727): it lints, and says so in `packs.wanted`; a hash that is not a hash is refused.
+  const named = clean(edit((m) => { m.needs.homebrew = [{ id: "ember-folk", version: 2, hash: "a".repeat(64) }]; }));
+  assert.deepEqual(named.packs, { carried: [], wanted: [{ id: "ember-folk", version: 2, hash: "a".repeat(64) }] });
+  refused(edit((m) => { m.needs.homebrew = [{ id: "ember-folk", version: 2, hash: "sha256:00" }]; }), /needs\/homebrew\/0: its hash is 64 hex digits/);
 });
 
 // ---------- canonical ----------
@@ -639,7 +642,7 @@ test("attribution 500 and srd 1,000 letters; needs.homebrew 4 and 5 packs; a pic
   clean(priv((m) => { m.module.licence.attribution = str(500); m.module.licence.srd = str(1000); }), { found: FOUND });
   refused(priv((m) => { m.module.licence.attribution = str(501); }), /^module\/licence\/attribution: is 501 letters long/, { found: FOUND });
   refused(priv((m) => { m.module.licence.srd = str(1001); }), /^module\/licence\/srd: is 1,001 letters long/, { found: FOUND });
-  const packs = (n) => (m) => { m.needs.homebrew = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, version: 1, hash: "sha256:00" })); };
+  const packs = (n) => (m) => { m.needs.homebrew = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, version: 1, hash: "b".repeat(64) })); };
   assert.ok(!lint(edit(packs(4)), { found: FOUND }).problems.some((p) => /has 4 packs/.test(p)));
   refused(edit(packs(5)), /^needs\/homebrew: has 5 packs; the most is 4/, { found: FOUND });
   const name = (n) => edit((m) => { m.pictures["a-gate"].file = `pictures/${"a".repeat(n - 9 - 4)}.png`; });

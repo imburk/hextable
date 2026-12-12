@@ -264,3 +264,56 @@ export function cleanPacks(records) {
     return { packs: good, dropped };
   } catch (err) { return { packs: [], dropped: [{ id: null, reason: `the saved packs could not be read (${String(err?.message).slice(0, 100)})` }] }; }
 }
+
+// ---------- the packs an adventure module carries (docs/specs/adventure-module.md, Decision 3, "Homebrew", and the build notes of #1727) ----------
+// A module's `homebrew` section is a list of pack documents, the DM's own packs in a DM's file. They go through the same gate as a pack the
+// DM adds: `loadPack` (the budget, the strict lint, the prefix, `HOMEBREW_LIMITS`), then `overlayOf` for the set (four packs, the ids that may
+// not collide). Nothing here stores anything: a table keeps the packs it is given (the server, in its `pack` handler's way), and these two
+// functions say whether the module's may be added and what the table's list would then be.
+//
+// `vetCarried(list)`: the packs of a module as a lender and a list of records. Returns { ok, problems: [{ at, text }], records: [{ id, version,
+// hash, data }], overlay }. `overlay` is the set of packs for `using` (null when there is none to lend or one is refused). Never throws. `at`
+// is the path the linter gives the sentence ("homebrew/ember-folk"). The hash is `hashOf` the pack, as a table's own record has it.
+export function vetCarried(list) {
+  const problems = [], records = [], loaded = [], say = (at, text) => problems.push({ at, text: String(text).slice(0, 300) });
+  if (!Array.isArray(list)) return { ok: false, problems: [{ at: 'homebrew', text: 'must be a list of packs.' }], records, overlay: null };
+  if (list.length > HOMEBREW_LIMITS.packs) say('homebrew', `has ${list.length} packs; a table has at most ${HOMEBREW_LIMITS.packs}.`);
+  list.slice(0, HOMEBREW_LIMITS.packs).forEach((p, i) => {
+    const at = `homebrew/${typeof p?.pack?.id === 'string' && PACK_ID.test(p.pack.id) ? p.pack.id.slice(0, HOMEBREW_LIMITS.name) : i + 1}`;
+    let r;
+    try { r = loadPack(p); } catch (err) { say(at, `could not be checked (${err.message})`); return; }
+    if (!r.ok) { for (const t of r.problems.slice(0, 3)) say(at, t); if (r.problems.length > 3) say(at, `and ${r.problems.length - 3} more problems with this pack.`); return; }
+    let hash;
+    try { hash = hashOf(p); } catch (err) { say(at, `could not be hashed (${err.message})`); return; }
+    loaded.push(r.pack);
+    records.push({ id: r.pack.id, version: r.pack.version, hash, data: p });
+  });
+  let overlay = null;
+  if (!problems.length && loaded.length) {
+    try { overlay = overlayOf(loaded); }
+    catch (err) { for (const t of (err instanceof PackError ? err.problems : [err.message]).slice(0, 3)) say('homebrew', t); }
+  }
+  return { ok: problems.length === 0, problems, records, overlay };
+}
+
+// What a table's packs would be with a module's added (the module's records from `vetCarried`), as if the DM had added each one with the `pack`
+// message: a pack the table has already, with the same hash, is shared (nothing is added); one of the same id with other contents is refused
+// ("a different thing with the same name", homebrew.md, Decision 4); a new one goes through `vetAdd`, which counts the table's four together.
+// All or none. `tablePacks` is the table's stored packs `[{ id, version, hash, data }]`; `opts.loaded` as `vetAdd` takes it.
+// Returns { ok: true, packs: [the table's list after], added: [the new records], reused: [ids] } or { ok: false, problems: [sentences] }. Pure.
+export function addCarried(tablePacks, records, opts = {}) {
+  let have = [...(tablePacks ?? [])];
+  const added = [], reused = [];
+  for (const rec of records ?? []) {
+    const cur = have.find((p) => p.id === rec.id);
+    if (cur) {
+      if (cur.hash === rec.hash) { reused.push(rec.id); continue; }
+      return { ok: false, problems: [`The module carries the pack "${rec.id}" (version ${rec.version}), and this table has a pack of that id with other contents (version ${cur.version}). A pack is one thing at a table: remove the table's, or update it, and add the module again.`] };
+    }
+    const v = vetAdd(have, rec.data, added.length ? {} : opts);
+    if (!v.ok) return { ok: false, problems: v.problems.map((x) => `The module's pack "${rec.id}": ${x}`) };
+    have = [...have, v.record];
+    added.push(v.record);
+  }
+  return { ok: true, packs: have, added, reused };
+}
