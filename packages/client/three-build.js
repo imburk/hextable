@@ -147,6 +147,13 @@ export const outlineRgb = (colour) => {
   return typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h) ? hexToRgb(h) : hexToRgb(OUTLINE_NAMES.blue);
 };
 // What the walls pass draws of outlines, as text: the walls are rebuilt when it changes.
+// #1729: a container (a chest, or any thing built like it: it has a closed and an open state, and stays in its hex when open) that is open or
+// broken open shows a small heap of gold. Presentation only: it is not what is inside, and nothing is sent for it.
+export function showsGold(o) {
+  const d = objectDef(o), st = d?.states;
+  return !!st && d.kind === 'thing' && !!st.closed && !!st.open && !!st.open.blocks?.includes('move') && (o.state === 'open' || o.state === 'broken');
+}
+export const GOLD = [0.98, 0.72, 0.1];
 export const outlineSig = (map) => map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${o.outlined.colour}`).join();
 
 // A cell's outline in drawing units, as offsets from its centre, from the grid's own corners (`G.corners`): a unit cell has radius 1 on
@@ -428,6 +435,11 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
         const gate = o.def === 'portal', a = unseen ? 0.35 : gate ? 0.8 : 0.5, c = gate ? [0.25, 0.85, 0.95] : [0.85, 0.7, 0.3];
         b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, a]); b.flatHex(w.x, w.z, y + 0.004, 0, 0.3, [0.05, 0.08, 0.2, gate ? 0.85 : 0.35]); b.flatHex(w.x, w.z, y + 0.008, 0, 0.1, [...c, a]);
         continue;
+      }
+      if (showsGold(o)) {       // a low mound with a few coins on it, beside the chest's post
+        const g = GOLD, m = [[0.36, 0], [0.33, 0.07], [0.2, 0.17], [0, 0.22]];
+        b.lathe(w.x + 0.2, w.z + 0.16, y, m, 8, 0.3, (i) => shade(g, [0.75, 1, 1.15][i] ?? 1));
+        for (const [dx, dz] of [[-0.1, 0.36], [0.5, 0.0], [0.4, 0.45]]) b.lathe(w.x + dx, w.z + dz, y, [[0.1, 0], [0.1, 0.035], [0, 0.04]], 6, 0, () => shade(g, 1.2));
       }
       const trap = !!objectDef(o)?.triggers?.some((t) => t.effects), c = trap ? [0.75, 0.2, 0.18] : [0.8, 0.68, 0.3];
       b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, unseen ? 0.45 : 1]);
