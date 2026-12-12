@@ -73,7 +73,7 @@ test("smoke.yml and ci.yml skip a tree already tested: a `tree` job gates the sm
     assert.match(src, /HEAD\^2\^\{tree\}/, `${name}: the second parent's tree is not read`);
   }
   const gate = "if: needs.tree.outputs.tested != 'true'";
-  assert.equal(smoke.split(gate).length - 1, 1, "smoke.yml: the smoke job is not gated");
+  assert.equal(smoke.split(gate).length - 1, 2, "smoke.yml: the matrix job and the fast job are not both gated");
   assert.equal(ci.split(gate).length - 1, 2, "ci.yml: stress and rest are not both gated");
   assert.match(ci, /^  build:\n    runs-on/m, "build must not be gated");
   assert.match(ci, /^  check:\n    name: check\n    if: always\(\)\n    needs: \[tree, stress, rest, build\]/m, "check keeps its name, always() and needs the tree job");
@@ -123,4 +123,43 @@ test("every registry entry names pass files that exist", () => {
     assert.ok(files.length > 0, `${name} has no files`);
     for (const f of files) assert.ok(existsSync(root(`scripts/smoke/${f}.mjs`)), `${name}: scripts/smoke/${f}.mjs is missing`);
   }
+});
+
+// #1717: the triggers, the full/fast split and the one retry.
+test("smoke.yml runs nightly and on demand, and a pull request's paths cover what the full matrix is for", () => {
+  const src = readFileSync(root(".github/workflows/smoke.yml"), "utf8");
+  assert.match(src, /^  schedule:\s*\n\s+- cron: '\d+ \d+ \* \* \*'/m, "no nightly schedule");
+  assert.match(src, /^  workflow_dispatch:/m, "no workflow_dispatch");
+  const on = src.split(/^jobs:\s*$/m)[0].split(/^on:\s*$/m)[1];
+  for (const p of ["packages/client/**", "packages/server/**", "packages/rules/src/**", "scripts/smoke.mjs", "scripts/smoke/**", "scripts/build.mjs", "assets/**", "package.json", ".github/workflows/smoke.yml"]) {
+    assert.ok(on.includes(`- '${p}'`), `pull_request paths lack ${p}`);
+  }
+});
+
+test("a rules-only pull request runs the fast smoke (base and actionpanel); the matrix and the fast job both wait for the scope job", () => {
+  const src = readFileSync(root(".github/workflows/smoke.yml"), "utf8");
+  const reg = registry();
+  const fast = src.split(/^  smoke-fast:\s*$/m)[1];
+  assert.ok(fast, "no smoke-fast job");
+  assert.match(fast, /for name in base actionpanel; do/);
+  assert.match(fast, /SMOKE_ONLY='base actionpanel'/);
+  assert.ok(reg.has("base") && reg.has("actionpanel"));
+  const matrixJob = src.split(/^  smoke:\s*$/m)[1].split(/^  smoke-fast:\s*$/m)[0];
+  assert.match(matrixJob, /needs: \[tree, scope\]/);
+  assert.match(matrixJob, /needs\.scope\.outputs\.full == 'true'/);
+  assert.match(fast, /needs: \[tree, scope\]/);
+  assert.match(fast, /needs\.scope\.outputs\.full != 'true'/);
+  assert.match(src, /git diff --name-only/, "the scope job does not diff the pull request's files");
+  // The full list in the scope job matches the issue's list.
+  for (const p of ["packages/client/", "packages/server/", "scripts/smoke\\.mjs", "scripts/smoke/", "scripts/build\\.mjs", "assets/", "package\\.json", "smoke\\.yml"]) {
+    assert.ok(src.includes(p), `the scope job's full list lacks ${p}`);
+  }
+});
+
+test("a failed pass is retried once: the runner reads SMOKE_RETRY, and both smoke jobs set it", () => {
+  const src = readFileSync(root(".github/workflows/smoke.yml"), "utf8");
+  assert.equal((src.match(/SMOKE_RETRY=1 /g) ?? []).length, 2, "the matrix job and the fast job each set SMOKE_RETRY=1");
+  const run = readFileSync(root("scripts/smoke.mjs"), "utf8");
+  assert.match(run, /SMOKE_RETRY === '1'/);
+  assert.ok(run.includes("smoke: RETRY ${name} ok"), "the log line for a retry that passed");
 });
