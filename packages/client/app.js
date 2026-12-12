@@ -16,7 +16,7 @@ import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } 
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
-import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
+import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
@@ -45,8 +45,9 @@ import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
+import { initGivePanel } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
 import { initDrawer } from './drawer.js';
@@ -266,7 +267,8 @@ $('pace-wait').onclick = () => TL.skip();
 
 const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).
-const mine = (e) => !!e && (isDM() || ownerOf(S, e) === T.you.userId);
+// A foe the party's caster holds by a Dominate spell is theirs on the turn commanded (#1703): actionpanel.js `playsIt` reads the mark the view gives it.
+const mine = (e) => !!e && (isDM() || playsIt(S, e, T.you.userId));
 // A creature's name in the log. One that has left the state (a companion that vanished) is still called what it was, by the name seen last.
 const known = new Map();
 // The state as the screen draws it: a companion's name reads as its master's ("Brenna's wolf", tracker.js shownName). The renderer's pawn
@@ -608,6 +610,7 @@ function words(ev) {
       if (ev.why === 'pickup') return [`${n(ev.id)} picked up ${ev.item}.`];
       return [ev.taken ? `${n(ev.id)} no longer has ${ev.item}${off}.` : `${n(ev.id)} receives ${ev.item}.`];
     }
+    case 'coins': { if (ev.why !== 'dm') return null; const c = Object.entries(ev.taken ?? ev.given ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', '); return [ev.taken ? `${n(ev.id)} loses ${c}.` : `${n(ev.id)} receives ${c}.`]; }
     case 'revealed': return [`${n(ev.id)} comes into view!`, 'head'];
     case 'concealed': return [`${n(ev.id)} is now hidden from the players.`];
     case 'hid': return [`${n(ev.id)} is hidden.`];
@@ -671,7 +674,8 @@ function beat(ev, ctx) {
     R.floater(f[0], f[1], f[2], ctx.instant ? floatRun.n++ * 0.28 : 0);
   }
   // A commanded creature's turn is its player's (A2): say so, and hand the card to them. `commandedTurn` is sent to that player alone.
-  if (ev.type === 'commandedTurn' && S.entities[ev.id] && mine(S.entities[ev.id])) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
+  // A foe the party's caster holds by a Dominate spell (#1703): the prompt may come before the view marks it theirs (`commanded`), so it is said and the creature selected either way.
+  if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); R.focus(ev.id); }
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
@@ -839,11 +843,13 @@ const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again, !!mode.
 const spellTargets = (e, sp) => (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) ? laterTargets(S, e, sp) : targetsFor(S, e, { spell: mode.id }));
 // #1011: a spell's later action. Nothing to aim ('same', or a spell on its caster): one tap sends it. Otherwise the cast's own aim (area, line, creatures) is armed with `mode.again`.
 // The zone move being aimed (#1019), or null: { name, feet, from, area } of the running effect `mode.again`, read from the state each time (the area may have moved).
+// #1689: a later action that names a direction (Compulsion's, Gust of Wind's turn): the effect `mode.again`, or false.
+const dirAgain = () => mode.kind === 'spell' && mode.again && !mode.other && isDirection(SPELLS[mode.id]);
 const zoneMove = () => (mode.kind === 'spell' && mode.again && !mode.other && SPELLS[mode.id]?.def.again?.move ? moveOf(S, mode.again) : null);
 function startAgain(e, o, armed) {
   const sp = SPELLS[o.spell];
   if (armed) return setMode(MOVE);
-  if (o.aim !== 'new' && o.aim !== 'move') return act(againAct(e.id, o.effect, {}, false, !!o.other));
+  if (o.aim !== 'new' && o.aim !== 'move' && o.aim !== 'direction') return act(againAct(e.id, o.effect, {}, false, !!o.other));
   setMode(againMode(o, sp));       // 'move' (#1019): the same mode; the hint, the highlight and the action sent are the zone's move (`zoneMove`)
 }
 function startSpell(e, id, armed) {
@@ -977,6 +983,7 @@ function reachAim(e, hl, name, area, range) {
   return farWords(name, aimFeet(S, e, mode.aim), range);
 }
 // Highlights and the hint for an action being aimed.
+const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.name, sp.area, sp.range, at, toward).targets; } catch { return []; } };       // #1707: who an area catches is the engine's own answer (height and all), never a filter on columns; a lay it refuses catches nobody, as the cast would
 function actionAim(e, hl) {
   const def = e.actions.find((x) => x.id === mode.id), p = actionProfile(def);
   if (!p.area) {
@@ -1313,6 +1320,13 @@ function refresh() {
           hint = lightWords(sp.name, offers, mode.object);
           go = true;
         }
+        else if (dirAgain()) {       // #1689: one tap on a space; the engine refuses the caster's own, in its words
+          const why = mode.aim ? directionWhy(S, e, sp.name, mode.aim) : '';
+          if (mode.aim) hl.area = [cellKey(mode.aim)];
+          if (why) hl.areaBad = true;
+          hint = why ? `${sp.name}: ${why}` : gridWords(directionWords(sp.name, !!mode.aim), gridOf(S.map));
+          go = !!mode.aim && !why;
+        }
         else if (unaimed(sp)) { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : choicesOf(sp) && !slotMenu(e, sp) ? 'option' : 'slot'}, then tap the die`; go = true; }
         else if (zoneMove()) {       // #1019: a zone's later action puts its area somewhere else: the reach is from where the area is, and a player is offered only what the party has seen
           const m = zoneMove(), player = !isDM(), why = mode.aim ? moveWhy(S, e, m, mode.aim, { player }) : '';
@@ -1372,7 +1386,7 @@ function refresh() {
           const hexes = cubes ? cubeSt.hexes : path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
           hl.area = hexes.map(cellKey);
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
-          const caught = cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
+          const caught = cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : areaCaught(aimArea, S, e, sp, mode.aim ?? undefined, wall ? wallToward(mode) : undefined);
           const how = aimHow(sp.area, sp.range);
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
           if (sp.area.choose && aimed) mode.picked = caught.filter((x) => hostile(x, e) === sp.harmful).slice(0, spellMost(e, sp)).map((x) => x.id);
@@ -1591,7 +1605,7 @@ function renderDM() {
   $('dm-end').disabled = !S.encounter; $('dm-start').disabled = !!S.encounter;
   $('dm-engage').checked = S.settings.autoEngage; $('dm-passive').value = S.settings.passiveFind ?? 'off'; $('dm-engage-range').value = String(S.settings.engageRange ?? 10);
   renderMarch();
-  if (isDM()) ASK.sync();
+  if (isDM()) { ASK.sync(); GIVE.sync(); }
   { const box = $('dm-legendary'), html = creaturesHtml(S); if (box.dataset.sig !== html && !box.contains(document.activeElement)) { box.dataset.sig = html; box.innerHTML = html; } }
   $('dm-legendary-windows').checked = S.settings.legendaryWindows !== false; $('dm-legendary-resistance').checked = S.settings.legendaryResistance !== false;
   $('dm-sight').value = S.settings.sight ?? 'rooms';
@@ -2000,9 +2014,14 @@ function friendGate(e, tapped, send) {
   if (friendAsk?.id === tapped.id) { friendAsk = null; return send(); }
   friendAsk = { id: tapped.id, send }; refresh();
 }
+const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 R.onTap = (hit) => {
   const { hex } = hit;
   if (!S || !T || skipping()) return;
+  if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
+    if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
+    return;
+  }
   const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
   if (friendAsk && friendAsk.id !== id) friendAsk = null;       // #1659: a tap elsewhere takes the question back
   const inZone = [...new Set(R.zonesAt(hex))];
@@ -2044,6 +2063,7 @@ R.onTap = (hit) => {
   }
   if (mode.kind === 'spell') {
     const sp = aimOf();
+    if (dirAgain()) return hex ? aimTap(hex) : undefined;       // #1689: a direction is a space, whatever stands on it
     if (askNow(sp, mode.picked) && bringOf(sp) && mode.dest && tapped) return bringTap(e, sp, tapped);       // #1088: a tap on a creature names who comes
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
@@ -2172,6 +2192,7 @@ function castAimed() {
   else if (isPortalSpell(SPELLS[mode.id])) { const a = portalArgs(portalDest(portalDests(S, selId), mode.pdest), mode.cells); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #967
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
   else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg(), ...(lightFor(S.entities[selId], SPELLS[mode.id]).length ? lightArg(lightFor(S.entities[selId], SPELLS[mode.id]), mode.object) : {}) }));
+  else if (dirAgain()) { if (mode.aim) act(directionAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1689: the space alone
   else if (zoneMove()) { if (mode.aim) act(moveAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1019: the point alone
   else if (isObjectAim(SPELLS[mode.id])) act(castAct({ object: mode.object, ...chosen(SPELLS[mode.id]) }));
   else if (isWallAim(SPELLS[mode.id])) {
@@ -2331,6 +2352,8 @@ $('dm-climb').onchange = (ev) => act({ type: 'setting', key: 'climbing', value: 
 $('dm-size').onchange = (ev) => { if (S.entities[selId]) act({ type: 'setSize', actor: selId, size: ev.target.value }); };
 // The DM's Ask for a roll (askroll.js): a save or a check with a DC for the picked creatures.
 const ASK = initAskRoll({ host: $('dm-askroll'), state: () => S, act: (a) => act(a), selected: () => selId, toast: (m) => toast(m) });
+// The DM's Give (givepanel.js, #1708): an item or coins for the selected creature, through the engine's `give`.
+const GIVE = initGivePanel({ host: $('dm-give'), state: () => S, act: (a) => act(a), selected: () => selId, toast: (m) => toast(m) });
 // The DM's Bond control (companions.md, Decision 1): bind the selected creature to a master as a familiar, steed, pet and so on, or free it.
 // The engine says no in its own words (a player's character, a creature already bound, a master that is a companion), and those words reach the DM as a toast.
 const bondRow = document.createElement('div');
@@ -2498,7 +2521,7 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM });
 const LG = initLegendary({ mount: document.body.appendChild(document.createElement('div')), skip: () => skipping(), auto: () => $('dm-auto').checked, state: () => S, isDM, act: (a) => act(a), toast: (m) => toast(m), dry, mode: () => mode, setMode: (m) => setMode(m), move: MOVE, render: () => refresh() });      // the DM's legendary window (legendary.js)
 // The cards that come after a fight: the party has fallen (defeat.js). Drawn from the state once the beats that led to it have played.
 const DF = initDefeat({ state: () => S, isDM, solo: () => !!T?.solo, info: () => T?.undoInfo ?? {}, rewind: (to) => T.rewind?.(to) });
-const CC = initConclusion({ act, state: () => S, isDM, solo: () => !!T?.solo, code: () => T?.you?.code ?? 'solo', prefs, levelUp: (id) => QE.levelUp(id) });
+const CC = initConclusion({ act, state: () => S, isDM, owns: (e) => !isDM() && ownerOf(S, e) === T?.you?.userId, solo: () => !!T?.solo, code: () => T?.you?.code ?? 'solo', prefs, levelUp: (id) => QE.levelUp(id) });
 // Decision 2 (one overlay at a time): a card (rewards, defeat) folds the menu as a prompt does, once, as it comes, and the menu does not come back by itself.
 // The cards show and hide themselves (a chip, a button of the DM's tools, a sync), so what is watched is the page: the class each puts on the body.
 { let up = false;

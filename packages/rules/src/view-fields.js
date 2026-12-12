@@ -52,6 +52,25 @@ export const PARTY_FIELDS = {
   usesAway: 'withheld',        // uses spent of a subclass whose pack is not loaded: bookkeeping until the pack is
 };
 
+// ---------- a foe a party caster holds, on the turn its caster commanded (#1703, #1712) ----------
+// What the caster's player alone is sent of a foe a Dominate spell holds, on the turn commanded and on no other, laid over the record of a foe they see
+// (view.js `thrallView`; docs/specs/companions.md, the Dominate amendment). Every field of the foe that is not named here is not sent: no Hit Points beyond up or down, Armor Class, ability
+// scores, saves, senses, traits, `reactionUsed`, bond or order. `test/dominate-turn.test.js` fails when the record has a field that neither this table nor a seen foe's own fields name.
+//   'sent'      as the engine keeps it: what plays the turn.
+//   'cut'       sent cut down to what the turn can use: `spent` and `charges` to the foe's own actions; `feats` to the features it can use (a spell line or an action of its own, by the keys below,
+//               never a trait's modifiers); `uses` to the uses of those features and of the pools they draw on.
+//   'made'      not a field of the foe: worked out for the player (`castStats`: the save DC and the spell attack bonus its casts use, as the engine reckons them; no ability score is sent).
+export const THRALL_FIELDS = {
+  commanded: 'made',           // the mark `true`: a foe's bond is never sent, so the client reads this to know the turn is the player's
+  speed: 'sent', speeds: 'sent', actions: 'sent', attacks: 'sent',
+  spent: 'cut', charges: 'cut',
+  feats: 'cut', uses: 'cut',
+  spells: 'sent', slots: 'sent', slotsMax: 'sent', pact: 'sent',
+  castStats: 'made',
+};
+// The keys of a feature that the turn can use, and so are sent: what it is called, what it casts, what it costs and what it does, and its own words.
+export const THRALL_FEAT_KEYS = ['id', 'name', 'text', 'freeCast', 'uses', 'action', 'exchange', 'swap', 'repel', 'empowered', 'overchannel', 'markSpread'];
+
 // ---------- a map object ----------
 // What a player is sent of an object on the map (view.js `shownMap` builds the record field by field: an allow list, so a field not named there is not sent). This says so in one place; `test/object-damage.test.js`
 // fails when an object has a field this table does not classify, or when a field it calls withheld is sent.

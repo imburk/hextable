@@ -13,13 +13,14 @@
 // The code is in view.js (the party record, the homebrew block, the fight and `view()`) and in the modules beside it, which `view.js` re-exports:
 // view-seen.js, view-places.js, view-map.js, view-zones.js, view-shops.js, view-events.js.
 import { conditionDef } from './modifiers.js';
+import { SPELLS } from './content/index.js';
 import { seenName, sightRule, withPartyView } from './vision.js';
 import { shownTo } from './handouts.js';
 import { playerConclusion } from './rewards.js';
 import { clipWall, SQUARE_CLIP } from './walls.js';
-import { controllerOf, hbId, homebrewBlock, ownerOf } from './engine.js';
+import { commandedNow, controllerOf, hbId, homebrewBlock, ownerOf, spellStats } from './engine.js';
 import { isOwnName } from './todo.js';
-import { SETTING_FIELDS, partyFields, sentFields } from './view-fields.js';
+import { SETTING_FIELDS, THRALL_FEAT_KEYS, partyFields, sentFields } from './view-fields.js';
 import { acShown, classify, controlledBy, foeName, heldBy, hiddenIds, holdsShown, isDM, scrub, seenRecord, tiedOpen, unseenTurns } from './view-seen.js';
 import { viewPrompt } from './view-events.js';
 import { viewShops } from './view-shops.js';
@@ -59,7 +60,53 @@ function unformed(e, rec) {
 // sent. The DM's is the state itself. Returns `base` itself when nothing changes, which is every game with no homebrew creature in the
 // party. Pure; `base` is not changed.
 export function forViewer(base, state, viewer) {
-  return placesView(homebrewView(base, state, viewer), state, viewer);
+  return thrallView(placesView(homebrewView(base, state, viewer), state, viewer), state, viewer);
+}
+
+// ---------- the commanded turn of a foe a party caster holds (#1703; docs/specs/companions.md, the Dominate amendment) ----------
+// On the turn its caster commanded, a foe a Dominate spell holds is the caster's player's to play (`ownerOf`). That player alone, and on that turn
+// alone, is sent what playing it needs, laid over the record of a foe they see: its own actions (`actions`, `attacks`) and what is spent of them
+// (`spent` recharges and `charges` uses, of those actions only), its Speeds (`speed`, `speeds`: what its move is measured by, which the turn's
+// `move` shows anyway), its spells and features to use (#1712, `thrallCasting`), the mark `commanded: true` (the client's `mine()` reads it: a foe's bond is never sent), and the turn's budget. Nothing
+// else of it: no Hit Points, Armor Class, ability scores, saves, senses, traits, conditions beyond those seen, bond or order. A foe the party does
+// not know of is not in the view and gets nothing. Every other player, and this one at any other moment, is sent what they always were.
+const THRALL_BUDGET = ['move', 'action', 'bonus', 'dashes', 'attacks', 'bonusAttacks', 'extraUsed'];      // what the turn bar and the action rows read (actionpanel.js statusHtml, attackRows; engine blocked, extraLeft, fromPool)
+// Its spells and features (#1712), cut to what the turn can use and laid out as the engine reads a monster's: the features it can use (`feats`: each line of its Spellcasting is one, with its
+// `freeCast` spells and its `uses` a day; THRALL_FEAT_KEYS), what is left of those uses and of the pools they draw on (`uses`), the spells and slots a sheet gives it, and the save DC and spell attack
+// bonus its casts use (`castStats`, as `spellStats` reckons them: its ability score is never sent). A trait that only changes a roll is no feature to use and is not sent.
+function thrallCasting(state, e, rec) {
+  // A line whose spells are all Reactions (Counterspell, Shield) is not one to use on its turn: a Reaction is set by standing instruction, which no player is sent, so it is left out and its uses with it.
+  const onTurn = (f) => !Array.isArray(f.freeCast?.spells) || f.freeCast.spells.some((id) => SPELLS[id]?.time !== 'reaction');
+  const feats = (Array.isArray(e.feats) ? e.feats : []).filter((f) => f && typeof f === 'object' && typeof f.id === 'string' && (f.freeCast !== undefined || f.action !== undefined) && onTurn(f));
+  if (feats.length) {
+    rec.feats = feats.map((f) => Object.fromEntries(THRALL_FEAT_KEYS.filter((k) => f[k] !== undefined).map((k) => [k, structuredClone(k === 'freeCast' && Array.isArray(f.freeCast.spells) ? { ...f.freeCast, spells: f.freeCast.spells.filter((id) => SPELLS[id]?.time !== 'reaction') } : f[k])])));
+    const pools = new Set(feats.flatMap((f) => [f.id, ...(typeof f.action?.cost?.resource === 'string' ? [f.action.cost.resource] : [])]));
+    const used = e.uses && typeof e.uses === 'object' ? Object.entries(e.uses).filter(([k, n]) => pools.has(k) && Number.isFinite(n)) : [];
+    if (used.length) rec.uses = Object.fromEntries(used);
+  }
+  const known = Array.isArray(e.spells) ? e.spells.filter((id) => SPELLS[id]?.time !== 'reaction') : [];      // a Reaction spell is left out here as it is from the lines
+  if (known.length) rec.spells = structuredClone(known);
+  for (const k of ['slots', 'slotsMax']) if (e[k] && typeof e[k] === 'object' && Object.keys(e[k]).length) rec[k] = structuredClone(e[k]);
+  if (e.pact !== undefined && rec.slotsMax) rec.pact = structuredClone(e.pact);
+  if (e.castAbil && e.abil && Number.isFinite(e.prof) && (feats.length || rec.spells)) { const { dc, attack } = spellStats(e, state); rec.castStats = { dc, attack }; }
+}
+function thrallView(base, state, viewer) {
+  if (isDM(viewer) || typeof viewer?.userId !== 'string' || !state.encounter) return base;
+  const id = state.encounter.order[state.encounter.turn]?.id, e = typeof id === 'string' && Object.hasOwn(state.entities, id) ? state.entities[id] : null;
+  if (!e || e.side === 'party' || e.bond?.dominated !== true || !commandedNow(state, e) || ownerOf(state, e) !== viewer.userId) return base;
+  if (!base.entities?.[id] || classify(state, id) !== 'seen') return base;
+  const rec = { ...base.entities[id], commanded: true };
+  for (const k of ['speed', 'speeds']) if (e[k] !== undefined) rec[k] = structuredClone(e[k]);
+  const own = new Set();
+  for (const k of ['actions', 'attacks']) if (Array.isArray(e[k])) { rec[k] = structuredClone(e[k]); for (const a of e[k]) if (typeof a?.id === 'string') own.add(a.id); }
+  for (const k of ['spent', 'charges']) {
+    const kept = e[k] && typeof e[k] === 'object' ? Object.fromEntries(Object.entries(e[k]).filter(([a]) => own.has(a))) : {};
+    if (Object.keys(kept).length) rec[k] = structuredClone(kept);
+  }
+  if (!homebrewBlock(e)) thrallCasting(state, e, rec);      // a homebrew foe's block is sent only to whoever runs the creature, and a foe is the DM's: its spells and features stay the DM's to cast (#1712)
+  // The turn's own fields only, never the whole budget: `servant` (an Unseen Servant's moves, keyed by its id) and a mount's `mount` name other creatures. `attacks` names the creature's own actions.
+  const b = state.encounter.budget ?? {}, budget = Object.fromEntries(THRALL_BUDGET.filter((k) => b[k] !== undefined).map((k) => [k, structuredClone(b[k])]));
+  return { ...base, entities: { ...base.entities, [id]: rec }, ...(base.encounter ? { encounter: { ...base.encounter, budget } } : {}) };
 }
 function homebrewView(base, state, viewer) {
   if (isDM(viewer)) return base;

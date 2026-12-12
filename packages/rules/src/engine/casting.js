@@ -21,9 +21,10 @@ import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, fall, HOOKS, KI
 import { roll, ROLL_MOST } from '../rng.js';
 import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
+import { dominate } from './companionsteps.js';
 import { layPortal, planPortal } from './crossing.js';
 import { weaponsFor } from '../imbue.js';
-import { incapacitatedBy, speedOf, untrainedGear } from '../modifiers.js';
+import { incapacitatedBy, pryBarred, speedOf, untrainedGear } from '../modifiers.js';
 
 // A lasting effect ended, and had marked a creature with `afterEnd` steps (Haste: Incapacitated and no Speed until the end of its next turn): they are run on it now, by the effect's source, as an effect of their own
 // (the spell's name), if the creature is still alive (durations.js `endEffect`). In a fight those steps end at the end of its turn (`ends: turnEnd`); out of one there are no turns, and they last a round of the clock (6 seconds).
@@ -325,6 +326,9 @@ function lowFloorTold(s, t, to, told) {
 }
 
 // "a Humanoid", "a Beast or an Undead": the creature types a spell is limited to, in a sentence.
+// What the DM is told of the creatures a lasting effect shields from a `pry` spell aimed at its caster (#1556).
+const PRY_WORDS = { sense: 'sense its emotions or alignment', read: 'read its thoughts', locate: 'find where it is', learn: 'gather information about it', watch: 'observe it from afar', control: 'control its mind' };
+const pryText = (name, pry, list) => `${name}: ${list.map((x) => `${x.name} (${x.by})`).join(', ')} ${list.length === 1 ? 'is' : 'are'} shielded from spells that ${PRY_WORDS[pry]}. The DM leaves ${list.length === 1 ? 'it' : 'them'} out of what ${name} tells the caster, and tells the caster nothing of the shield.`;
 const typeWords = (types) => types.map((t) => `${/^[aeiou]/.test(t) ? 'an' : 'a'} ${t[0].toUpperCase()}${t.slice(1)}`).join(' or ');
 
 // Targets of a spell that a reaction keeps from taking its damage (Shield against Magic Missile):
@@ -1244,6 +1248,7 @@ function againSpell(s, a, ctx, ev) {
   const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
   if (laterTime === 'action' && again.shift !== true) magicBar(s, e);      // a shift is barred only when it is a Magic action: the caster shifting itself is part of its move (`againShift`)
   if (again.turn === true) return againTurn(s, a, ctx, ev, e, fx, sp);
+  if (again.direct === true) return againDirect(s, a, ctx, ev, e, fx, sp);
   if (again.shift === true) return againShift(s, a, ctx, ev, e, fx, sp, again);
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
   if (again.moves === true) return againMoves(s, a, ctx, ev, e, fx, sp, again);
@@ -1347,7 +1352,8 @@ function againSpell(s, a, ctx, ev) {
   for (const text of unsentAt) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text });
   // `target.creature.types` of a later action of its own (#1119, Dismissal): a creature of another type is an invalid target, as a cast's is (SRD, "Invalid Targets"): the action is taken and spent as aimed, the creature appears to
   // have succeeded on its save with no die rolled (or the spell does nothing to it), and it is left out of the steps. One whose type the engine cannot tell is treated as one, and the DM is told.
-  const invalid = own && sp.aim === 'creature' && sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : [];
+  // A creature shielded from a `pry` spell (#1556) is one too.
+  const invalid = own && sp.aim === 'creature' ? targets.filter((t) => { const ty = sp.types ? creatureType(t) : null; return (ty !== null && !sp.types.includes(ty)) || (!!sp.def?.pry && pryBarred(s, t) !== null); }) : [];
   const untyped = own && sp.aim === 'creature' && sp.types ? targets.filter((t) => creatureType(t) === null) : [];
   if (invalid.length) {
     const first = steps[0], asSave = first && 'save' in first && !first.half && !(first.onSuccess ?? []).length;
@@ -1509,6 +1515,24 @@ function againTurn(s, a, ctx, ev, e, fx, sp) {
   showPlace(s, e, ev);
   layLine(s, ev, fx, e);
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: fx.zone.hexes.map((k) => parse(k)), targets: [] });
+}
+
+// A direction for the creatures a spell holds (`again: { time: 'bonus', direct: true }`; Compulsion, #1685: "you can take a Bonus Action to designate a direction that is horizontal to you. Each Charmed target must use as much of its movement as
+// possible to move in that direction on its next turn"). `{ type: 'again', actor, effect, hex }`: `hex` is any space but the caster's own; the direction is the way from the caster to it, its height left out. It is kept on the effect (`fx.order`, never sent to
+// a player: view-zones.js sends an effect's parts and a few named fields) with the creatures that are owed it, each one the target of a part that has not ended, and taken at the start of each one's next turn (engine/movement.js `compelled`). A new direction
+// replaces one not yet taken. Nothing in what is refused or sent depends on who is held: a caster with nothing held takes the Bonus Action all the same, and the `act` names no target. The cast's own turn is no bar (the cast is the Action; this is a Bonus Action). Outside a fight it is refused (there are no turns to take it at, and an order must not wait for a later fight's first turn); every refusal comes before anything is spent or changed.
+function againDirect(s, a, ctx, ev, e, fx, sp) {
+  for (const k of ['toward', 'target', 'targets']) a[k] === undefined || fail(`${sp.name} is directed toward a space: leave out "${k}".`);
+  const to = a.hex, G = gridOf(s.map);
+  (to && Number.isInteger(to.q) && Number.isInteger(to.r)) || fail(`Pick a direction for ${fx.name}.`);
+  G.dist(to, e.pos) > 0 || fail(`Pick a direction for ${fx.name}: not the caster's own space.`);
+  // A direction is for the targets' next turns, and only a fight has turns (the Bonus Action it takes is a fight's, as Gust of Wind's turn is spent): outside one it is refused, so none waits to be taken at some later fight's first turn.
+  s.encounter || fail(`${fx.name}'s direction is for the turns of a fight: name it when one is on.`);
+  need(s, e, 'bonus');
+  s.encounter.budget.bonus--;
+  fx.order = { fight: s.encounter.id, dq: to.q - e.pos.q, dr: to.r - e.pos.r, owed: [...new Set(fx.parts.filter((p) => !p.ended && p.ends?.at === 'moved').map((p) => p.target))] };
+  showPlace(s, e, ev);
+  ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: null, targets: [] });
 }
 
 // A zone spell's later action (`again: { time, move }`; the #1017 amendment): the area is put somewhere else, whole, up to `move` feet from where its point is, and the zone's own steps go off on every
@@ -1899,7 +1923,10 @@ function castSpell(s, a, ctx, ev, item) {
       fissures = named.list;
     }
     const warded = sp.aim === 'creature' && globes.length ? new Set(targets.filter(globed)) : new Set();      // Globe of Invulnerability
-    const invalid = sp.aim === 'creature' ? [...new Set([...(sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : []), ...warded])] : [];
+    // A spell with a `pry` key (#1556: Command, Planar Binding) has no effect on a creature a lasting effect shields from such spells (`{ on: 'pry', op: 'immune' }`, Mind Blank: "no spell ... can ... control
+    // its mind"): an invalid target, as above. The cast names only creatures the party knows of when a player sends it, so the shield is judged on a creature the party already knows is there.
+    const pried = sp.aim === 'creature' && sp.def.pry ? targets.filter((t) => pryBarred(s, t) !== null) : [];
+    const invalid = sp.aim === 'creature' ? [...new Set([...(sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : []), ...warded, ...pried])] : [];
     const untyped = sp.aim === 'creature' && sp.types ? targets.filter((t) => creatureType(t) === null && !warded.has(t)) : [];
     // Polymorph: the Beast's Challenge Rating must not be above the target's (its level, with none). Refused before anything is spent where the caster's side may know the number: the DM casting, or a target of the party. The rating of a creature
     // that is not of the party is not told to its players: the cast goes ahead, and the step does nothing and tells the DM alone (resolve.js `polymorph`).
@@ -2021,6 +2048,13 @@ function castSpell(s, a, ctx, ev, item) {
     if (laidOff) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: under part of it a level the party has not made out is nearer the height it was aimed at than the ground the party has. The engine laid it on the ground the party has made out, as with no such level, so that the players learn nothing; the DM settles the height it stands at and who it catches there.` });
     if (left.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: ${left.map((id) => s.entities[id].name).join(', ')} could not be placed beside the destination in a space the party has seen, so ${left.length === 1 ? 'it was' : 'they were'} left behind. The DM brings ${left.length === 1 ? 'it' : 'them'} along or not.` });
     if (toucher) ev.push({ type: 'delivered', id: toucher.id, by: e.id, spell: a.spell });
+    // A spell aimed at its caster that reads, senses, finds or watches creatures and that the DM runs (a `pry` key, #1556: Detect Thoughts, Locate Creature, Scrying): the DM alone is told which creatures
+    // on the map a lasting effect shields from it (`{ on: 'pry', op: 'immune' }`), to leave out of what the caster learns. A partial `manual`, which players are never sent, so the note (or its absence)
+    // says nothing of a creature the party does not know of; the caster is told nothing of the shield, as the spell would tell it nothing of the creature.
+    if (sp.aim === 'self' && sp.def.pry) {
+      const shielded = living(s).filter((t) => t.id !== e.id && pryBarred(s, t) !== null);
+      if (shielded.length) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: pryText(sp.name, sp.def.pry, shielded.map((t) => ({ name: t.name, by: pryBarred(s, t) }))) });
+    }
     // A target may answer the spell with a reaction that keeps its damage off (Shield against Magic Missile).
     const blocked = sp.harmful && sp.aim === 'creature' ? blockSpell(s, e, a.spell, targets, ev) : [];
     // Sanctuary: a creature that targets a warded one with an attack roll or a damaging spell saves first; on a failure the spell is lost against it. Area effects are not stopped.
@@ -2142,6 +2176,8 @@ function castSpell(s, a, ctx, ev, item) {
     // The line is blocked by what players are not sent: the dispel was run as if it were clear (anything else would tell the players the blocker is there), and the DM alone is told (DEBT W103 (4)).
     if (unreached) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name} was cast at a place the party has made out, but something the party has not made out (a wall, a door, a floor of another level) blocks the line to it. By the rules a spell needs a clear path to its target, so nothing there should be reached; the engine dispelled there as if the line were clear, so that the players learn nothing. The DM settles it, putting back what was ended if the blocker should have stopped it.` });
     resolve(s, ev);
+    // Dominate Beast, Person and Monster (#1697): a creature the Charmed step marked, charmed by this cast, is bonded to the caster now that the cast has run (a save it asked about, a Legendary Resistance, is settled).
+    if (fx && effectsOf(s).includes(fx)) dominate(s, e, fx, ev);
     // A strong wind disperses gas (`terrain.disperses`, Gust of Wind, #1398): asked once the cast has resolved, for a Gust laid over a cloud and for a cloud laid onto a standing Line (zones.js `disperse`).
     if (fx?.terrain) disperse(s, ev);
     endActs(s, ev, e.id, `${e.name} cast a spell`, acting);

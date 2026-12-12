@@ -10,6 +10,8 @@
 // Methods, then properties, of the interface. Properties are read or set from outside; callbacks are set by the app.
 export const METHODS = ['setState', 'settle', 'setTheme', 'setCeiling', 'setHighlights', 'focus', 'rotate', 'face', 'tilt', 'zoom', 'floater', 'planeHex', 'tapAt', 'tileHex', 'planePoint', 'screenOf', 'screenPoint', 'screenAxes', 'cameraAngles', 'zonesAt', 'hasPicture', 'setPins', 'setBars', 'stats', 'dispose'];
 export const PROPS = ['inset', 'onTap', 'onHover', 'onPoint', 'onDrag', 'onPicture', 'assetUrl'];
+// onTap(hit) is called with { hex, id, along?, pointer, at }. A tap that lands only on a floor the ceiling lifts out of the drawing (#1711) is reported
+// as { hidden: true, hex (the lifted floor's column and level), id: null }: the app says the floor is hidden and does nothing else with it.
 export const MEMBERS = [...METHODS, ...PROPS];
 export const KINDS = ['none', 'three'];
 

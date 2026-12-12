@@ -9,7 +9,7 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { moveOptions, acShown, unblocked, inFight, current, up, blocked, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent } from './shared/engine.js';
+import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed } from './shared/imbue.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
@@ -19,7 +19,8 @@ import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy } 
 import { shakeParts } from './shared/durations.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
-import { under, apart, waterAt } from './shared/space.js';
+import { under, apart, waterAt, landing, STEP_MAX } from './shared/space.js';
+import { objectDef } from './shared/walls.js';
 import { key as cellKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions, reactionRows } from './reactionsheet.js';
 import { noObjectWhy } from './objectaim.js';
@@ -161,7 +162,7 @@ export const FIND = {
 export const findWords = (ev) => (ev?.search ? { verb: ev.study ? 'studies (Investigation)' : 'searches', end: ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ' and finds nothing.' } : null);
 export const findRow = (S, e, how, { lead = '', ...rest } = {}) => {
   const f = FIND[how];
-  return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name} ${signed(skillBonus(S, e, f.skill))} · ${f.what} · ${f.feet} ft`,
+  return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name}${skillShown(S, e, f.skill)} · ${f.what} · ${f.feet} ft`,
     why: blocked(S, e, 'action'), send: how === 'study' ? { type: 'search', mode: 'study', actor: e.id } : { type: 'search', actor: e.id } };
 };
 // The Magic action of a running Detect Magic (#1574, DEBT T321; engine/features.js `search` with `mode: 'aura'`): one row beside Search and Study while the creature's own Detect Magic lasts. It rolls nothing and costs the action
@@ -254,7 +255,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   // 7. Hide, with the engine's reason when it cannot be done.
   const hideTime = e.features?.nimbleEscape ? 'bonus' : 'action';
   const hide = e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.' })
-    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `${enc ? (hideTime === 'bonus' ? 'Bonus · ' : 'Action · ') : ''}Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`,
+    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `${enc ? (hideTime === 'bonus' ? 'Bonus · ' : 'Action · ') : ''}Stealth${skillShown(S, e, 'stealth')} · DC 15`,
       why: (enc && inFight(S, e.id) ? blocked(S, e, hideTime, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
   // 8. Rituals: cast like any spell today (ritual casting is an engine item, E15).
   const rituals = (e.spells ?? []).filter((id) => SPELLS[id]?.def.ritual).map((id) => {
@@ -396,6 +397,7 @@ export function moveRows(S, e, { fly = null, mode = null, dry = null } = {}) {
   for (const u of usesFor(S, e)) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
     send: { type: 'use', actor: e.id, object: u.object, verb: u.verb }, std: false }));
   rows.push(...waterWalkRows(S, e, row));
+  rows.push(...climbRows(S, e, row));
   if (fly?.aloft) {
     // One press, one block (docs/specs/fly-swim-control.md): the next height the engine has a place at, up or down. Without `up` and `down` (an older caller) it is 5 ft a press.
     const alt = fly.alt, up = 'up' in fly ? fly.up : alt + FT, down = 'down' in fly ? fly.down : alt ? alt - FT : null;
@@ -423,6 +425,48 @@ export function waterWalkRows(S, e, row = (r) => ({ sub: '', why: '', armed: fal
   return [row({ id: below ? 'surface' : 'dive', kind: 'send', label: below ? 'Surface' : 'Go under', sub: below ? `Up to the surface · ${cost}` : `Down ${FT} ft into the water · ${cost}`,
     chip: time ? CHIP.bonus : 'Move', time, why, send: { type: 'move', actor: e.id, to }, std: true, keep: true })];
 }
+// A ladder, a rope or a stair (an object whose def `connects`) joins its hex to a far end on another level, often one that cannot be tapped (under the floor in the same column). When the creature
+// is at one end, or on the hex beside it, the Move group offers "Climb down <name>" / "Climb up <name>" ("Take the stair" for a stair): the ordinary `move` to the other end. The engine decides:
+// the row is greyed with its reason unless `moveOptions` (the same search `move` uses) lists the far end as a place to stop. The client never works out the outcome.
+export function climbRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, std: true, ...r })) {
+  if (!e?.pos || e.dead || !S.map?.objects?.length) return [];
+  const G = gridOf(S.map), z = e.pos.z ?? 0, out = [];
+  let reach;
+  for (const o of S.map.objects) {
+    const def = o.to ? objectDef(o) : null;
+    if (!def?.connects) continue;
+    const level = S.map.levels.find((l) => l.id === o.level), far = landing(S.map, o.to, o.to.z ?? 0);
+    if (!level || !far) continue;
+    const here = { q: o.at.q, r: o.at.r, z: level.z + (level.tiles[cellCol(o.at)]?.h ?? 0) };
+    const gap = (end) => { const d = G.dist(e.pos, end); return d <= 1 && Math.abs(z - end.z) <= STEP_MAX ? d : Infinity; };
+    const da = gap(here), db = gap(far);
+    if (da === Infinity && db === Infinity) continue;
+    let to = da <= db ? far : here;
+    let why = blocked(S, e, null) || '', place = null;
+    const dir = to.z > z ? 'up' : to.z < z ? 'down' : '';
+    if (!why) {
+      if (reach === undefined) { try { reach = moveOptions(S, e); } catch { reach = null; } }
+      place = reach?.get(cellKey(to));
+      if (!place?.canStop) {
+        // #1705: the landing is taken (the leader who climbed first): aim at the nearest place around it the engine lists as one to stop, least cost first, then nearest the landing.
+        let best = null;
+        for (const n of reach?.values() ?? []) {
+          if (!n.canStop || !n.h || Math.abs((n.h.z ?? 0) - to.z) > STEP_MAX || G.dist(n.h, to) !== 1) continue;
+          if (!best || n.cost < best.cost) best = n;
+        }
+        if (best) { place = best; to = { q: best.h.q, r: best.h.r, z: best.h.z ?? 0 }; }
+        else if (place) {       // the landing can be got to but not stopped on: someone is on it
+          const who = Object.values(S.entities).find((x) => x.id !== e.id && !x.dead && !x.hidden && x.pos && x.pos.q === to.q && x.pos.r === to.r && (x.pos.z ?? 0) === (to.z ?? 0));
+          why = who ? `${who.name} is in the way, and nothing around the landing can be reached.` : `The way ${dir || 'across'} is blocked.`;
+        } else why = 'No way across from here with the movement left.';
+      }
+    }
+    const name = objectName(o), stair = /stair/i.test(`${def.id} ${def.name} ${name}`);
+    out.push(row({ id: `climb:${o.id}`, kind: 'send', label: stair ? 'Take the stair' : `Climb ${dir ? `${dir} ` : ''}${name}`, sub: [stair ? name : '', dir ? `${dir === 'up' ? 'Up' : 'Down'} ${Math.abs(to.z - z)} ft` : '', place?.canStop ? `${feetShown(S, place.cost)} ft of movement` : ''].filter(Boolean).join(' · '),
+      chip: 'Move', time: null, why, send: { type: 'move', actor: e.id, to: { q: to.q, r: to.r, z: to.z } }, std: true, keep: true }));
+  }
+  return out;
+}
 // Put a Shield away or take it up (the `shield` action): one row for a built creature that carries a Shield, the sheet's own or a magic one. In a fight it costs the
 // action and is greyed with the engine's reason when that is spent or it is not the creature's turn; outside one it is free. The outcome is the engine's: a refusal is shown as it says it.
 export function shieldRow(S, e, row = (r) => r) {
@@ -439,10 +483,16 @@ export function shieldRow(S, e, row = (r) => r) {
   return row({ id: 'shield', kind: 'send', label: on ? 'Take up Shield' : 'Put Shield away', sub: on ? 'Back in hand: its Armor Class bonus returns' : 'A hand free for a Two-Handed weapon; loses its Armor Class bonus',
     chip: fight ? CHIP.action : CHIP.free, time: fight ? 'action' : 'free', why: fight ? blocked(S, e, 'action', 'utilize') : '', send });
 }
+// A check's bonus as a row shows it (with its space: " +3"), or nothing for a creature whose ability scores the viewer is not sent: a foe held by the party's caster, played on its commanded turn (#1703), is sent its actions and not its scores.
+function skillShown(S, e, skill) { return e.abil ? ` ${signed(skillBonus(S, e, skill))}` : ''; }
+// A foe held by the party's caster is the viewer's on the turn commanded (#1703): the view marks it `commanded` for that player and that turn only (rules view.js, thrallView), as its bond is never sent.
+// `playsIt` is app.js's `mine()` for a player; `turnBarShown` says the status block shows the turn's budget, which such a foe is sent without its whole record.
+export const playsIt = (S, e, you) => !!e && (ownerOf(S, e) === you || e.commanded === true);
+export const turnBarShown = (e, full) => !!full || e?.commanded === true;
 const hideRow = (S, e, row = (r) => r) => {
   const enc = S.encounter, time = e.features?.nimbleEscape ? 'bonus' : 'action';
   return e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.', time: null })
-    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`, chip: CHIP[time], time, why: (enc && inFight(S, e.id) ? blocked(S, e, time, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
+    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `Stealth${skillShown(S, e, 'stealth')} · DC 15`, chip: CHIP[time], time, why: (enc && inFight(S, e.id) ? blocked(S, e, time, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
 };
 // Feet of movement as shown: on a square map the engine keeps fractions (a diagonal is 5 x √2 ft) and the table sees the whole
 // feet left, rounded down, as the engine's own messages say them (`feetLeft`); hex maps show the number as it is.
@@ -468,10 +518,19 @@ const rangeWhy = (S, e, sp) => {
   if (sp.aim !== 'creature' || !(reach > 0) || isOpen(sp)) return '';       // #1019: an open spell's cast names nobody, so nobody need be in range
   try { return targetsFor(S, e, { spell: sp.id }).length ? '' : `Nobody within ${reach} ft.`; } catch { return ''; }
 };
+// What the cast turns on, for a creature that is sent the numbers of its casts and not its ability scores (a foe the party's caster holds, on its commanded turn: rules view.js `castStats`, #1712): the save
+// DC its target makes, or the spell attack bonus. Nothing for a creature that is sent no such numbers (a hero's own sheet shows them), or a spell that rolls neither.
+export function castNote(e, sp) {
+  const c = e.castStats;
+  if (!c || typeof c !== 'object') return '';
+  if (sp.roll === 'attack') return `spell attack ${signed(c.attack)}`;
+  const save = /^save:(str|dex|con|int|wis|cha)$/.exec(sp.roll ?? '');
+  return save ? `${save[1].toUpperCase()} save DC ${c.dc}` : '';
+}
 export function spellRow(S, e, id, { mode = null } = {}) {
-  const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : sp.short;
+  const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod && e.abil ? signed(mod(e.abil[e.castAbil])) : ''}` : sp.short;
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
-  return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what].filter(Boolean).join(' · '),
+  return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp)].filter(Boolean).join(' · '),
     why: spellWhy(S, e, sp) || rangeWhy(S, e, sp), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }
@@ -627,7 +686,7 @@ export function itemRows(S, e, { dm = false, mode = null } = {}) {
   const needsAim = (u) => !!u.spell && ((!u.self && !['self', 'none'].includes(SPELLS[u.spell]?.aim)) || (!!SPELLS[u.spell] && lightObjects(S, e, SPELLS[u.spell]).length > 0));
   const aimOnly = (u) => needsAim(u) && /^Pick (a target|a direction|where)\b/.test(u.why);
   const row = (u) => ({ id: `item:${u.key}:${u.which}`, kind: 'item', label: u.label, sub: [u.item, u.consumed ? 'used up' : '', u.spell && SPELLS[u.spell] ? SPELLS[u.spell].name : ''].filter((t, i, a) => t && a.indexOf(t) === i && t !== u.label).join(' · '),
-    aimed: needsAim(u), cost: u.cost, spell: u.spell, level: u.level, upTo: u.upTo ?? 0, armed: !!mode && mode.kind === 'spell' && mode.item?.key === u.key && mode.item.which === u.which,
+    aimed: needsAim(u), itemName: u.item, cost: u.cost, spell: u.spell, level: u.level, upTo: u.upTo ?? 0, armed: !!mode && mode.kind === 'spell' && mode.item?.key === u.key && mode.item.which === u.which,
     why: aimOnly(u) ? '' : u.why, chip: CHIP[u.time] ?? '', time: u.time, reach: u.reach, targets: u.reach ? potionTargets(S, e, u.reach) : [],
     pips: u.charges !== undefined ? { left: u.charges, max: u.max, unit: 'charges', text: u.cost ? `${u.cost} a use` : '' } : null, send: { type: 'use', actor: e.id, item: u.key, which: u.which } });
   // Two of the same potion (or scroll of one spell, or any item with no charges) are one row, "x2"; a tap uses the first.
@@ -695,7 +754,9 @@ export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defen
 export const COSTS = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', move: 'Move' };
 const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
 const spellHeals = (id) => !!(SPELLS[id]?.heals || SPELLS[id]?.heal);
-export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label)));
+export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label) || (!!r.reach && /heal/i.test(r.itemName ?? ''))));
+// In Heal a potion that heals reads as what a player there means to do with it: give it (to a dying friend, or to themself): "Give Potion of Healing". Same row id, so the same "Give it to" pick as Inventory.
+export const healLabel = (r) => (r.kind === 'item' && r.reach && r.itemName && !r.spell ? { ...r, label: `Give ${r.itemName}`, sub: '' } : r);
 // Whether a row is offered in a fight: usable, or armed (so a tap can put it down again).
 // `keep`: a row that stays on the screen greyed, with its reason, in a fight too (Go under and Surface once the Bonus Action is spent).
 export const offered = (r) => !r.why || !!r.armed || !!r.keep;
@@ -709,14 +770,14 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   switch (id) {
     case 'attacks': return [...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')];
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
-    case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow)];
-    case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
+    case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)];
+    case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
-    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
+    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
     case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
     case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
     default: return [];
@@ -871,7 +932,7 @@ export function howItEnds(S, e, key, { mine = false, dm = false } = {}) {
   }
   if (kind === 'dying') {
     const stable = e.cond?.stable;
-    return { title: stable ? 'Stable' : 'Dying', lines: [stable ? `${e.name} is at 0 Hit Points and no longer rolling death saves. Healing brings ${e.name} back up.` : `Death saves ${e.death?.s ?? 0}✓ ${e.death?.f ?? 0}✗: rolled for you at the start of your turn. Three successes make you stable; three failures end you; any healing brings you back up.`], end: null };
+    return { title: stable ? 'Stable' : 'Dying', lines: [stable ? `${e.name} is at 0 Hit Points and no longer rolling death saves. Healing brings ${e.name} back up.` : `Death saves ${e.death?.s ?? 0}✓ ${e.death?.f ?? 0}✗: ${S.encounter ? 'rolled for you at the start of your turn' : 'rolled for you as time passes (a rest, or the DM moving the clock on)'}. Three successes make you stable; three failures end you; any healing brings you back up.`], end: null };
   }
   if (kind === 'cond') {
     const def = conditionDef(id), by = effectsOn(S, e).filter((fx) => fx.parts.some((p) => p.target === e.id && p.cond === id && !p.ended));
@@ -1302,7 +1363,7 @@ export function initActionPanel(ctx) {
       openNow = tab;
       if (ctxNow.situation === 'turn' && tab && sel.tab === null) sel.tab = tab;       // the group a turn opens on stays for the turn: spending the last slot does not move it (opensOnSpells, from main)
       // the status block's turn bar says which segment is open
-      setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && full ? ctx.budget(e) : null, open: openNow }));
+      setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null, open: openNow }));
       renderHow(S, e);
 
       // the bars: each group that is shown, in the state's order, with its tip; the open one shows its rows under it
@@ -1376,7 +1437,7 @@ export function initActionPanel(ctx) {
       body.toggleAttribute('data-open-any', !!tab);
       card.dataset.tab = tab ?? '';
       card.dataset.situation = ctxNow.situation;
-      if (tab && !cost && picking) panes[tab]?.querySelector('.ap-pick')?.focus?.({ preventScroll: true });
+      if (tab && !cost && picking) { const pk = panes[tab]?.querySelector('.ap-pick'); pk?.focus?.({ preventScroll: true }); pk?.scrollIntoView?.({ block: 'nearest' }); }      // a short pane on a phone: the "Give it to" pick comes into view
       return tab;
     },
     get tab() { return openNow || card.dataset.tab; },

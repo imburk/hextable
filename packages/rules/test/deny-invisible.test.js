@@ -112,7 +112,7 @@ test("hiding is the Invisible condition against its enemies: a creature that can
 
 test("Starry Wisp: a hit takes the benefit away until the end of the caster's next turn", () => {
   const def = SPELLS["starry-wisp"].def;
-  assert.equal(def.tier, "assist");
+  assert.equal(def.tier, "auto");      // #1688: the Dim Light is the engine's now (a `light` step with its own turn end)
   assert.ok(def.effects[0].onHit.some((x) => x.modifier?.op === "deny" && x.ends?.on === "turnEnd" && x.ends.of === "source"));
   let found = 0;
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
@@ -127,7 +127,7 @@ test("Starry Wisp: a hit takes the benefit away until the end of the caster's ne
     if (!r.events.some((e) => e.type === "damage" && e.target === g)) { assert.equal(denyPart(s, g), undefined, "a miss denies nothing"); continue; }
     found++;
     assert.ok(denyPart(s, g), "a hit denies it");
-    assert.ok(r.events.some((e) => e.type === "manual" && /Dim Light/.test(e.text)), "the Dim Light is the DM's: a cantrip that does not last has no effect to hang a light on");
+    assert.ok(r.events.some((e) => e.type === "light" && e.id === g && e.bright === 0 && e.dim === 10), "the Dim Light is laid on it by the engine");
     assert.equal(canSee(s, s.entities.fighter, s.entities[g]), "yes");
     assert.ok(sent(), "seen, so sent (the sight view is not stale: nothing but the denial changed on it)");
     assert.ok(has(s.entities[g], "invisible"));

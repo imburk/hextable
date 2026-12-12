@@ -10,7 +10,7 @@
 // itself is in resolve.js, pocket and unpocket). Bonds made by spells (`fx`, `source`, `ends`, `leash`) come from the summon step;
 // a turn of none (C10, the Unseen Servant) is made by a spell only: the DM's bond refuses it. A turn straight after the
 // master's (stage C2) is kept in the fight order (world.js, initiativeSort and followMasters).
-import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, magicBar, need, pocketOf, roomForCompanions, RuleError, up } from './shared.js';
+import { BOND_MAX, companionsOf, current, ent, control, fail, fillMove, ft, inFight, magicBar, need, pocketOf, roomForCompanions, RuleError, up } from './shared.js';
 import { arrival, followMasters, lookAround, nearestFloorNote, placeCreature, sentFor, sentMap, unfollow } from './world.js';
 import { unknown } from '../vision.js';
 import { apart, footprint, FT, gap } from '../space.js';
@@ -18,10 +18,11 @@ import { effectsOf, endEffect, turnKey } from '../durations.js';
 import { canSee, hiddenFrom } from '../sight.js';
 import { gridOf, col } from '../grid.js';
 import { KIT, pocket, unpocket, unpocketForever, vanish } from './resolve.js';
-import { sharedText } from './companionsteps.js';
+import { DOMINATED_STANDING, sharedText } from './companionsteps.js';
 import { sentSpace, teleportSpot } from './casting.js';
 import { SPELLS } from '../content/index.js';
 import { incapacitatedBy } from '../modifiers.js';
+import { canReact } from '../reactions.js';
 
 // What a companion is (Decision 1). A DM's bond is a `pet` unless the DM says otherwise.
 export const BOND_KINDS = ['familiar', 'steed', 'summon', 'undead', 'object', 'servant', 'pet'];
@@ -104,6 +105,32 @@ function magicAction(s, m) {
 
 // The cap and companionsOf live in shared.js, used by the DM's `bond` here and by a cast's summon (casting.js).
 export { BOND_MAX, companionsOf } from './shared.js';
+
+// `command { actor, ids: [one], reaction: true }` (#1697): "You can command the target to take a Reaction but must take your own Reaction to do so." Of one creature a Dominate spell holds, in a fight it is in, while its master is conscious and has
+// a Reaction and it has its own. The engine spends both Reactions (`reactionUsed`) and tells the DM, who plays the creature's Reaction: the reaction machinery (reactions.js) answers a trigger from a creature's own standing instructions, and
+// a Reaction another creature commands has none to read it by, so the engine does not pretend to run it (docs/DEBT.md, T405). Nothing changes if any of it is refused.
+// Whether the creature still has its Reaction is judged as the commander's side can know it (#1703, DEBT T405 (8)): a player is never sent whether a foe has spent its Reaction (`reactionUsed`
+// is not in a seen record), so a player's command to a thrall that is not the party's is not refused for that. It is refused only for what the party can see (dead, down, or a visible condition that
+// Incapacitates it); one whose Reaction is already spent takes the command, the caster's Reaction is spent, and the DM alone is told that the creature had none left to take. The DM is refused as before.
+function reactionCommand(s, a, m, list, ctx, ev) {
+  a.reaction === true || fail('Command a Reaction with { reaction: true }, or leave `reaction` out.');
+  (a.order === undefined && a.to === undefined) || fail('A command to take a Reaction carries no order and no teleport.');
+  const e = list[0];
+  (list.length === 1 && e.bond.dominated === true) || fail('Only a creature a Dominate spell holds is commanded to take a Reaction, one at a time.');
+  s.encounter && inFight(s, e.id) || fail(`A Reaction is taken in a fight, and ${e.name} is not in this one.`);
+  up(m) && !m.cond?.unconscious || fail(`${m.name} is unconscious: ${e.name} hears no command.`);
+  canReact(m) || fail(`${m.name} has no Reaction left to spend on the command.`);
+  const blind = ctx.role !== 'dm' && e.side !== 'party';
+  canReact(blind ? { ...e, reactionUsed: false } : e) || fail(`${e.name} has no Reaction left to take.`);
+  const spent = !!e.reactionUsed;
+  m.reactionUsed = true;
+  e.reactionUsed = true;
+  const name = SPELLS[e.bond.source]?.name ?? 'Dominate';
+  ev.push({ type: 'commanded', by: m.id, ids: [e.id], reaction: true });
+  ev.push({ type: 'manual', actor: m.id, name, partial: true, text: spent
+    ? `${m.name} spends its Reaction to command ${e.name} to take a Reaction, but ${e.name} had already spent its Reaction, so it takes none. The engine took the command (${m.name}'s player is not told whether a foe has its Reaction): ${e.name} does nothing for it.`
+    : `${m.name} spends its Reaction to command ${e.name} to take a Reaction, and ${e.name}'s Reaction is spent. The engine does not run it: the DM plays ${e.name}'s Reaction as ${m.name} commanded.` });
+}
 
 export const handlers = {
   // { type: 'bond', actor, to, kind?, turn?, orders?, at0?, noAttack? }: the DM binds a creature to a
@@ -224,10 +251,18 @@ export const handlers = {
     // `to`: a teleport as part of the command (`bond.teleport`; docs/specs/companions.md, the Conjure Fey amendment). Checked now, before anything is spent.
     const unsentAt = [];      // a player's teleport to a space where something players are not sent would have refused it: told to the DM alone (DEBT W105, #1436)
     const tpTo = a.to === undefined ? null : commandSpot(s, m, list, a.to, ctx, unsentAt);
+    // A creature a Dominate spell holds (`bond.dominated`, #1697; docs/specs/companions.md, "Amendment: Dominate ..."): "On your turn, you can use this link to issue commands to the target (no action required)", while its caster is conscious.
+    // It costs nothing, but in a fight it is given on the master's own turn, as the spell says. A command to take a Reaction (`reaction: true`) is the master's Reaction and is judged on its own, below.
+    const thralls = list.filter((e) => e.bond.dominated === true);
+    if (a.reaction !== undefined) return reactionCommand(s, a, m, list, ctx, ev);
+    if (thralls.length) {
+      up(m) && !m.cond?.unconscious || fail(`${m.name} is unconscious: ${thralls[0].name} hears no command.`);
+      !s.encounter || current(s) === m.id || fail(`${m.name} commands ${thralls[0].name} on its own turn, through the spell's telepathic link.`);
+    }
     // A Bonus Action in a fight: on the master's turn, with one left. Outside a fight it costs nothing, but the master
     // must be up and able to act.
-    // `cost: 'magic'` (the Mage Hand): a Magic action; any other, a Bonus Action. A command for both costs both.
-    const magic = list.some((e) => e.bond.cost === 'magic'), bonus = list.some((e) => e.bond.cost !== 'magic');
+    // `cost: 'magic'` (the Mage Hand): a Magic action; a creature a Dominate spell holds, nothing; any other, a Bonus Action. A command for both costs both.
+    const magic = list.some((e) => e.bond.cost === 'magic'), bonus = list.some((e) => e.bond.cost !== 'magic' && e.bond.cost !== 'free');
     if (bonus) need(s, m, 'bonus');
     if (magic) magicAction(s, m);
     if (bonus && s.encounter) s.encounter.budget.bonus--;
@@ -240,7 +275,7 @@ export const handlers = {
     // A command without `to` replaces `bond.commanded` and drops `first`; a second command on the turn the creature appeared needs a second Bonus Action, which no one has.
     for (const e of list) {
       e.bond.commanded = { order: text ?? null, at };
-      if (order !== undefined) e.bond.standing = text;
+      if (order !== undefined) e.bond.standing = text ?? (e.bond.dominated === true ? DOMINATED_STANDING : null);      // a dominated creature with no order stands on its own ways, never on the Dodge
       // A creature with no turn of its own (C10) moves by the command alone, and handles one object (`use`) once.
       if (e.bond.turn === 'none') fillMove(s, e);
     }

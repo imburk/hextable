@@ -503,13 +503,20 @@ function goneCaster(s, ev, fx, t, why) {
   if (fx.conc) { endEffect(s, ev, fx, 'its caster is gone from the game'); return true; }
   const z = fx.zone;
   // A zone that spares its caster's side (`foes`) and kept the side its caster had when it was cast (DEBT T369 (1)): a creature on it is left alone, as with the caster there, and nothing is said.
-  if (z.foes && z.src?.casterSide !== undefined && t.side === z.src.casterSide) return true;
-  const asks = [...(z.foes && fx.zone.src?.casterSide === undefined ? ['whether it is on its caster\'s side'] : []), ...(z.seen ? ['whether its caster can see it'] : []), ...(picks(fx) ? ['the light its caster would choose for it'] : [])];
+  const kept = casterSideOf(s, fx);
+  if (z.foes && kept !== undefined && t.side === kept) return true;
+  const asks = [...(z.foes && kept === undefined ? ['whether it is on its caster\'s side'] : []), ...(z.seen ? ['whether its caster can see it'] : []), ...(picks(fx) ? ['the light its caster would choose for it'] : [])];
   if (!asks.length) return false;
   ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: its caster is gone from the game, so the engine cannot judge ${asks.join(' or ')} for ${t.name} (${why === 'enter' ? 'it entered' : why === 'turnEnd' ? 'it ended its turn in' : why === 'turnStart' ? 'it started its turn in' : 'it is in'} the zone). Nothing was done to ${t.name}: the DM judges it and applies ${fx.name} by hand if it should.` });
   return true;
 }
 
+// The side a zone judges its gone caster by (DEBT T370 (1)): the side the caster has in the place of the world it is in now (a parked record, `s.parked`), where the DM may have changed it since it left; the side the zone kept at the cast
+// (`zone.src.casterSide`) only where the caster is in no place of the state. Read, never written: nothing is kept in step and no player is sent it (`src` is withheld whole, view-fields.js). Undefined for a zone that kept none (a game saved before).
+export function casterSideOf(s, fx) {
+  const live = s.entities?.[fx.source] ?? Object.values(s.parked ?? {}).map((r) => r?.entities?.[fx.source]).find((c) => c);
+  return live ? live.side : fx.zone.src?.casterSide;
+}
 // One zone goes off on one creature, at most once a turn if it says so. Returns whether it did.
 function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
   if (t.bond?.thing) return false;                    // the Mage Hand is no creature: no zone goes off on it (C10)
@@ -563,8 +570,8 @@ function fire(s, ev, kit, fx, t, why, light = null) {
   ev.push({ type: 'zone', fx: fx.id, name: fx.name, id: t.id, why, ...(light ? { light: lightOf(light.side), chosen: light.by } : {}) });
   const from = ev.length;
   // A caster gone from the game (`goneCaster`): the zone's steps run with the numbers it kept and no creature to act; what needs the caster is taken out and told to the DM, once for this go (DEBT T368).
-  const gone = !Object.hasOwn(s.entities, fx.source) ? withoutCaster(structuredClone(fx.zone.steps), fx.zone.src?.casterSide) : null;
-  begin(s, { steps: gone ? gone.steps : structuredClone(fx.zone.steps), actor: gone ? null : fx.source, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}), ...(gone ? { gone: { ...fx.zone.origin }, goneBy: fx.source } : {}) } });
+  const side = casterSideOf(s, fx), gone = !Object.hasOwn(s.entities, fx.source) ? withoutCaster(structuredClone(fx.zone.steps), side) : null;
+  begin(s, { steps: gone ? gone.steps : structuredClone(fx.zone.steps), actor: gone ? null : fx.source, targets: [t.id], src: { ...structuredClone(fx.zone.src), ...(gone && side !== undefined ? { casterSide: side } : {}), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}), ...(gone ? { gone: { ...fx.zone.origin }, goneBy: fx.source } : {}) } });
   run(s, ev, kit);
   if (gone?.left.length) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: its caster is gone from the game, so the engine did not do ${gone.left.join('; ')} to ${t.name}. The rest ran with the numbers the zone kept (its save DC and what its steps say). The DM applies what was left out if it should be.` });
   // A zone with a `budget` (Guardian of Faith) is used up by the damage its steps deal: what its source dealt to this creature now is added, and at the budget the effect ends.

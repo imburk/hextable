@@ -45,7 +45,12 @@ export class Run {
   constructor(label) { this.label = label; this.step = 'start'; this.problems = []; }
   watch(page, who = '') {
     page.on('pageerror', (e) => this.problems.push(`page error${who}: ${e.message}`));
-    page.on('console', (m) => { if (m.type() === 'error') this.problems.push(`console error${who}: ${m.text()}`); });
+    page.on('console', (m) => {
+      if (m.type() !== 'error') return;
+      // A failed load says only "Failed to load resource: net::ERR_..."; the message's location is the URL that failed (#1676), so a flake names its resource.
+      const at = /^Failed to load resource/.test(m.text()) ? ` (${m.location()?.url ?? 'unknown url'})` : '';
+      this.problems.push(`console error${who}: ${m.text()}${at}`);
+    });
   }
   // Runs one step. Throws (ending this run) if the step fails or any page or console error appeared.
   async do(name, fn) {

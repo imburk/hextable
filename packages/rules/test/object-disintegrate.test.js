@@ -38,7 +38,7 @@ const notes = (r) => r.events.filter((e) => e.type === "manual" && e.partial && 
 test("the entry: Disintegrate carries the step and a creature-or-object target, lints, and is read", () => {
   const sp = SPELLS.disintegrate.def;
   assert.ok(sp.effects.some((st) => st.objects?.disintegrate === true));
-  assert.deepEqual(sp.target, { creature: { count: 1 }, object: {} });
+  assert.deepEqual(sp.target, { creature: { count: 1, see: true }, object: {} });
   assert.equal(sp.checked, true);
   assert.deepEqual(lintEntry("spells", { ...structuredClone(sp), id: "hb-t-dis", name: "T dis", source: "homebrew:t", checked: false }, { pack: "t" }), []);
   assert.equal(SPELLS.disintegrate.aim, "creature");

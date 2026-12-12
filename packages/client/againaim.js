@@ -31,6 +31,7 @@ export function againAim(sp, other = false) {
   if (!again) return null;
   if (other) { const own = laterSpell(sp, true); return own ? (own.aim === 'area' || own.aim === 'creature' ? 'new' : 'self') : null; }
   if (again.move) return 'move';
+  if (again.turn === true || again.direct === true) return 'direction';       // #1689: Gust of Wind's turn and Compulsion's direction: one tap on a space, the way from the caster to it
   const own = laterSpell(sp);
   if (own) return own.aim === 'area' || own.aim === 'creature' ? 'new' : 'self';       // #1034: the later action's own aim (the engine ignores `aim: 'same'` beside it)
   if (again.aim === 'same') return 'same';
@@ -61,7 +62,7 @@ export function againOffers(S, e) {
   }
   return out;
 }
-const WORDS = { same: 'no aim: one tap', self: 'no aim: one tap', new: 'tap the map', move: 'tap where the area moves to' };
+const WORDS = { same: 'no aim: one tap', self: 'no aim: one tap', new: 'tap the map', move: 'tap where the area moves to', direction: 'tap a space to name a direction' };
 // The rows for the Action and Bonus tabs (`time` filters to one). `mode`: the page's mode, so the row that is being aimed shows armed.
 export function againRows(S, e, { mode = null, time = null } = {}) {
   return againOffers(S, e).filter((o) => !time || o.time === time).map((o) => ({
@@ -158,3 +159,10 @@ export function laterWhy(S, e, later, hex, { player = false } = {}) {
 }
 // The cells of the reach outline a player is offered for a point aim: only explored ones ("q,r" keys in, "q,r" keys out).
 export const exploredOnly = (S, e, keys) => keys.filter((k) => { const [q, r] = k.split(',').map(Number); return !dark(S, { q, r }, e.pos.z); });
+
+// #1689: a later action that names a direction (`again.turn`, `again.direct`; engine casting.js `againTurn`, `againDirect`): one space, any but the caster's own; the direction is the way from the caster to it.
+export const isDirection = (sp) => !!sp && againAim(sp) === 'direction';
+export const directionAct = (actor, effect, hex) => againAct(actor, effect, { hex: { q: hex.q, r: hex.r } });
+// The engine's words for a tap on the caster's own space (`Pick a direction for X: not the caster's own space.`), else ''.
+export function directionWhy(S, e, name, hex) { return hex && gridOf(S.map).dist(hex, e.pos) === 0 ? `Pick a direction for ${name}: not the caster's own space.` : ''; }
+export const directionWords = (name, aimed) => (aimed ? `${name}: that way. Tap the space again, or the die, to send it` : `${name}: tap a space to name a direction (the way from you to it)`);

@@ -20,7 +20,7 @@
 // throws) gets a short plain answer and never a throw. Every kind of entry a pack can hold is read: spells, monsters, items, feats,
 // weapons, armour, objects and subclasses (task B13, three parts; docs/specs/homebrew-subclasses.md, stage B3).
 import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, SLEEPS, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
-  GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
+  GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, PRIES, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
   TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice, diceWhy, MONSTER_CAST_KEYS, MONSTER_CAST_GROUP_KEYS } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
 import { CONTENT } from './index.js';
@@ -76,6 +76,8 @@ export const WATER_WORDS = { flood: 'Flood (the standing water rises)', part: 'P
 export const SHAPE_WORDS = { passage: 'a 5-foot passage cut through a wall', other: 'any other shape (a weapon, a coffer, a statue, a door shaped shut)' };
 // A spell's roll in plain words (`roll`: 'attack', 'save:<ability>' or 'none').
 export const ROLL_WORDS = (r) => (r === 'attack' ? 'the caster makes a spell attack roll' : r === 'none' ? 'no attack roll and no saving throw' : `the target makes a ${ABILITY_WORDS[r.slice(5)] ?? r.slice(5)} saving throw`);
+// `pry` (#1556): what a spell does to a creature that a lasting effect (`{ on: "pry", op: "immune" }`) can shield it from.
+export const PRY_WORDS = { sense: 'senses a creature\'s emotions or alignment', read: 'reads a creature\'s thoughts', locate: 'magically finds where a creature is', learn: 'gathers information about a creature', watch: 'observes a creature from afar', control: 'controls a creature\'s mind' };
 export const KIND_WORDS = { damage: 'damage', healing: 'healing', control: 'control', utility: 'utility' };
 export const TIER_WORDS = {
   auto: 'Tier: auto. The engine rolls and applies all of this.',
@@ -94,7 +96,7 @@ export const HOOK_WORDS = {
   'save.str': 'Strength saving throws', 'save.dex': 'Dexterity saving throws', 'save.con': 'Constitution saving throws', 'save.int': 'Intelligence saving throws',
   'save.wis': 'Wisdom saving throws', 'save.cha': 'Charisma saving throws', 'save.death': 'Death Saving Throws', concentration: 'saving throws to keep Concentration',
   'spell.dc': 'its spell save DC', 'spell.attack': 'its spell attack rolls', 'hp.max': 'its Hit Point maximum', carry: 'its carrying capacity',
-  'speed.fly': 'its Fly Speed', 'speed.climb': 'its Climb Speed', 'speed.swim': 'its Swim Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps', healing: 'the healing it regains',
+  'speed.fly': 'its Fly Speed', 'speed.climb': 'its Climb Speed', 'speed.swim': 'its Swim Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps', healing: 'the healing it regains', pry: 'spells that read, sense, find or watch it, or control its mind',
 };
 // What a modifier does to that thing. `v` is the value in words, `h` the hook's noun.
 export const OP_WORDS = {
@@ -176,6 +178,7 @@ export const JUDGED_ON = {
   ...Object.fromEntries(UNREAD_HOOKS.map((h) => [h, []])),
   leap: [],                                  // `leapOf` reads no `when` tag (Jump)
   healing: [],                               // `healsMax` reads no `when` tag (Beacon of Hope, #1367)
+  pry: [],                                   // `pryBarred` reads no `when` tag (Mind Blank, #1556)
 };
 // Judged only some of the time. At the attack hooks `attack.str` is known for a character's attack (it says which ability it uses) and for a
 // spell's (never Strength), and never for a creature's own action. At `damage.dealt`, the damage of a character's attack from its sheet knows
@@ -290,11 +293,11 @@ export function sha256(text) {
 // ---------- the reading ----------
 // Keys the engine reads, per object; any other key is said to be unused (strict lint, task B1, refuses them).
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
-  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
+  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond'],
-  modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate'],
+  modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
@@ -513,6 +516,13 @@ class Reading {
     if (Array.isArray(d.classes) && d.classes.length) this.line(`On the spell lists of: ${list(d.classes.slice(0, 20).map((c) => (typeof c === 'string' && ID.test(c) ? c : 'an unreadable class')))}.`);
     if (d.kinds !== undefined && !(Array.isArray(d.kinds) && d.kinds.every((x) => SPELL_KINDS.includes(x)))) this.bad('`kinds` is not a list of damage, healing, control and utility.');
     if (d.roll !== undefined && !SPELL_ROLLS.includes(d.roll)) this.bad(`\`roll\` is not one of ${SPELL_ROLLS.join(', ')}.`);
+    if (d.pry !== undefined) {
+      if (!PRIES.includes(d.pry)) this.bad(`\`pry\` is not one of ${PRIES.join(', ')}.`);
+      else if (!(d.target?.self === true || isObj(d.target?.creature)) || d.target?.area !== undefined || d.zone !== undefined || d.reaction !== undefined) this.bad('`pry` is for a spell aimed at creatures or at its caster (not an area, a zone or a reaction).');
+      else this.line(d.target.self === true
+        ? `It ${PRY_WORDS[d.pry]}. A creature a lasting effect shields from such spells is left out: the engine tells the DM alone which creatures on the map are shielded, and the caster nothing.`
+        : `It ${PRY_WORDS[d.pry]}. A creature a lasting effect shields from such spells is an invalid target: it seems to succeed on its saving throw (no die is rolled), or the spell does nothing to it.`);
+    }
     const kinds = this.structOk() ? spellKinds(d) : [];
     this.line(kinds.length ? `Sorted under: ${list(kinds.map((x) => KIND_WORDS[x]))}.` : 'Sorted under no kind: the engine cannot tell what it is for, so the list shows it under every kind.');
     const roll = this.structOk() ? spellRoll(d) : null;
@@ -625,7 +635,11 @@ class Reading {
         if (c.dead !== true) this.bad('`target.creature.dead` is true or left out.');
         else this.line('The entry is aimed at a creature that is dead, and at no other: the engine refuses a creature that is up, a body that is gone (hidden for good by the DM) and one nothing is left of (dust, a frozen statue), and a body that another creature stands over, and changes nothing. Every other spell still refuses a dead creature.');
       }
-      this.odd(c, ['count', 'repeat', 'within', 'types', 'dead'], 'The creature target');
+      if (c.see !== undefined) {
+        if (c.see !== true) this.bad('`target.creature.see` is true or left out.');
+        else this.line('Every creature the cast names must be one the caster can see when it is cast: one that is Invisible, in Heavily Obscured or magical Darkness it has no sight into, or out of its line of sight is refused (unless the caster has See Invisibility, Truesight, Blindsight or Devil\'s Sight as the case needs), and nothing is spent or changed. A player is told only of the caster and that creature.');
+      }
+      this.odd(c, ['count', 'repeat', 'within', 'types', 'dead', 'see'], 'The creature target');
       const harmful = this.harmful();
       const bits = [];
       bits.push(c.repeat === true ? 'The caster picks a creature for each one, and may pick one creature more than once' : 'The caster picks the creatures, each one only once');
@@ -904,12 +918,14 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn', 'shift'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn', 'shift', 'direct'], '`again`');
     // `bolts` (engine/casting.js `againBolts`): what a zone phase's `bolts` opens; read under the phase.
     if (g.bolts !== undefined) return g.bolts === true && g.time === undefined ? this.line('Some turns of the zone let the caster call bolts (read under the zone\'s phases): an again action with `targets`, which is no action and spends nothing.') : this.bad('`again.bolts` is true and stands alone.');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
     // `shift` (engine/casting.js `againShift`): the height of the creature a Levitate spell holds is changed.
     if (g.shift !== undefined) return g.shift === true && g.time === 'action' ? this.line('On the caster\'s own turn, while the spell lasts, the caster can change the height of the creature it holds by up to 20 feet up or down (`feet`). If the caster is that creature this costs that much of its movement; otherwise it is a Magic action, and the creature must stay within the spell\'s range. The creature cannot be raised past a ceiling or lowered past the surface under it. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again.') : this.bad('`again.shift` is true, a Magic action.');
+    // `direct` (engine/casting.js `againDirect`, engine/movement.js `compelled`): a direction named for the creatures the spell holds.
+    if (g.direct !== undefined) return g.direct === true && g.time === 'bonus' ? this.line('While the spell lasts, as a Bonus Action (on the turn of the cast too, if it is left), the caster can name a horizontal direction (`hex`, any space but its own: the way from the caster to it). On its next turn each creature the spell holds uses as much of its movement as it can to move that way, by the safest route the engine finds (round ground it may not stand on and the traps it knows of, and out of an area that would harm it where it can; a walk is the ordinary one, with Opportunity Attacks, and the engine tells the DM of a creature it cannot walk: one that is ridden or riding, held aloft or with no Speed). If it moved, it then repeats its save, and a success ends the spell on it alone. A direction not yet taken is replaced by a new one; with none named, a creature moves as it pleases and makes no save. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again.') : this.bad('`again.direct` is true, a Bonus Action.');
     if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) {
       if (g.ends !== undefined && g.ends !== true) return this.bad('`again.ends` is not true.');
       if (g.other !== undefined && !isObj(g.other)) return this.bad('`again.other` is not an object.');
@@ -1248,7 +1264,7 @@ class Reading {
     else if (ends.on === 'turnStart' || ends.on === 'turnEnd') text = `It ends at the ${ends.on === 'turnStart' ? 'start' : 'end'} of ${whose} next turn, or when the fight ends${this.inAfter ? '' : this.fx === 'spell' ? ', even if the spell\'s time runs out first; ending the spell early ends it too' : ''}.${ends.keeps === true && this.fx === 'spell' ? ' The spell itself goes on after it ends.' : ''}`;
     else if (ends.on === 'save') {
       const ab = ABILITY_WORDS[ends.save] ?? 'unreadable';
-      const atw = ends.at === 'turnStart' ? 'at the start of each of its turns' : ends.at === 'turnEnd' ? 'at the end of each of its turns' : ends.at === 'damaged' ? 'each time it takes damage' : 'at an unreadable time';
+      const atw = ends.at === 'turnStart' ? 'at the start of each of its turns' : ends.at === 'turnEnd' ? 'at the end of each of its turns' : ends.at === 'damaged' ? 'each time it takes damage' : ends.at === 'moved' ? 'after it has moved the way the caster directed' : 'at an unreadable time';
       if (this.itm) {
         // engine/rolls.js `endingDc`: the ending's own `dc`, else the step's own; an item's steps have no spell save DC to fall back on.
         const own = isInt(e.dc) ? e.dc : null, base = `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}`, more = ends.orDamaged === true ? '; any damage it takes would also end it' : '';
@@ -1463,6 +1479,10 @@ export const STEP_SENTENCES = {
       if (!ABILITIES.includes(st.cureSave) || !this.fx || this.mon) this.bad(`Step ${at}: \`cureSave\` is an ability, on a condition step of a spell that lasts.`);
       else this.line(`An effect that would end it (a cure) first needs the creature to succeed on a ${{ str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }[st.cureSave]} saving throw against the spell's save DC as cast; on a failure the condition stays. The DM taking it off is not an effect and needs no save.`, depth + 1);
     }
+    if (st.dominate !== undefined) {
+      if (st.dominate !== true || st.condition !== 'charmed' || !this.fx || this.mon) this.bad(`Step ${at}: \`dominate\` is true, on the Charmed step of a spell that lasts.`);
+      else this.line('The creature that fails is bonded to the caster for as long as the charm lasts. The caster, on its own turn, commands it for nothing (no action); with no command the DM plays it as it likes, to protect itself. The caster may spend its own Reaction to have it take a Reaction (the DM plays that). A creature that is a player\'s character, or already someone\'s companion, is not bonded: the DM runs its orders. The bond ends with the charm (a save on damage, the spell ending), and the creature is then free of it.', depth + 1);
+    }
     const end = hold || st.whileCond !== undefined ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
     if (end) this.line(end, depth + 1);
     if (st.condition === 'prone' && this.fx) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
@@ -1474,11 +1494,13 @@ export const STEP_SENTENCES = {
     const m = st.modifier;
     if (!isObj(m)) { this.bad(`Step ${at}: the modifier is not an object.`); say(`${Who} gets a modifier the reader cannot read.`); return; }
     this.odd(m, MOD_KEYS, `Step ${at}: the modifier`);
-    const holder = st.to === 'caster' ? 'The caster' : Who;
-    say(`${holder} gets ${modPhrase.call(this, m, `${at}.modifier`)}.`);
+    const holder = isInt(st.allies) ? `The caster and every creature on its side within ${st.allies} feet of it` : st.to === 'caster' ? 'The caster' : Who;
+    if (isInt(st.allies)) this.num(`${at}.allies`, st.allies, 'feet');
+    say(`${holder} get${isInt(st.allies) ? '' : 's'} ${modPhrase.call(this, m, `${at}.modifier`)}.`);
     if (m.op === 'baseAc') this.dm(`Step ${at}: the Armor Class of a creature that is not a built character, or that wears armor.`);
     const extra = modExtras.call(this, m, `${at}.modifier`, st.to === 'caster');
     if (extra) this.line(extra, depth + 1);
+    if (isInt(st.allies)) this.line('It is judged where everyone stands each time it is needed: an ally that walks into the aura is covered from then on, one that walks out is not, and the caster walking away takes it with it. It ends with the spell.', depth + 1);
     if (!this.fx) {
       this.line(this.obj ? 'A thing on the map keeps no lasting effect, so the engine has nothing to hang this on: the DM applies it.' : 'The spell does not last, so the engine has nothing to hang this on: the DM applies it.', depth + 1);
       return this.dm(`The modifier of step ${at}: ${this.obj ? 'a thing on the map keeps no lasting effect' : 'the spell does not last'}.`);
@@ -1634,7 +1656,8 @@ export const STEP_SENTENCES = {
   // engine/rolls.js `eachTurn`, effects.js `turnSteps`.
   eachTurn({ st, at, depth, who, say }) {
     if (!Array.isArray(st.eachTurn) || !st.eachTurn.length || st.eachTurn.some((x) => !isObj(x) || !['heal', 'tempHp', 'damage', 'save', 'endSpell', 'manual'].includes(STEPS.find((k) => k in x)))) this.bad(`Step ${at}: an eachTurn step lists heal, tempHp, damage, save, endSpell or manual steps.`);
-    say(`At the start of each of its turns in a fight, for as long as the spell lasts, the engine runs these steps on ${who}${st.atZero === true ? ', but only if it has 0 Hit Points then and is not dead (a creature that is up, or out of the aura a step names, gets nothing)' : ''}, with the numbers of this casting:`);
+    say(`At the start of each of its turns in a fight, for as long as the spell lasts, the engine runs these steps on ${isInt(st.allies) ? `the caster and every creature on its side within ${st.allies} feet of it (judged where everyone stands then, so an ally that walks in later is covered)` : who}${st.atZero === true ? ', but only if it has 0 Hit Points then and is not dead (a creature that is up, or out of the aura a step names, gets nothing)' : ''}, with the numbers of this casting:`);
+    if (isInt(st.allies)) this.num(`${at}.allies`, st.allies, 'feet');
     if (st.whileCond !== undefined) {
       if (!CONDITIONS.includes(st.whileCond)) this.bad(`Step ${at}: \`whileCond\` is not a condition.`);
       else this.line(`They go on only while the creature has the ${cond(st.whileCond)} condition (nothing is laid when that was refused), and stop when it ends, however it ends.`, depth + 1);
@@ -1916,12 +1939,21 @@ export const STEP_SENTENCES = {
     const l = isObj(st.light) ? st.light : {};
     if (isInt(l.bright)) this.num(`${at}.light.bright`, l.bright, 'feet'); else this.bad(`Step ${at}: the light has no whole number of feet of Bright Light.`);
     if (isInt(l.dim)) this.num(`${at}.light.dim`, l.dim, 'feet'); else this.bad(`Step ${at}: the light has no whole number of feet of Dim Light.`);
-    say(`${Who} carries a light: Bright Light in a ${l.bright}-foot radius and Dim Light for ${l.dim} feet more.`);
-    if (!this.fx || this.fx === 'bound' || this.obj) {
+    // engine/effects.js (`to: "caster"`, #1688): the caster carries it, once for the cast, whoever the spell works on.
+    const who = st.to === 'caster' ? 'The caster' : Who;
+    if (st.to !== undefined && st.to !== 'caster') this.bad(`Step ${at}: a light step's \`to\` is "caster" or left out.`);
+    say(`${who} carries a light: ${l.bright > 0 ? `Bright Light in a ${l.bright}-foot radius and ` : ''}Dim Light ${l.bright > 0 ? `for ${l.dim} feet more` : `in a ${l.dim}-foot radius`}.`);
+    // A light with an ending of its own (`ends`, #1688: Starry Wisp) is held by the effect an instant spell makes for its endings (`bound`), so the spell need not last.
+    const own = st.ends !== undefined && !this.obj && this.fx !== null;
+    if (!own && (!this.fx || this.fx === 'bound' || this.obj)) {
       this.line(this.obj ? 'A thing on the map keeps no lasting effect, so the engine has nothing to hang this on: the DM applies it.' : 'The spell does not last, so the engine has nothing to hang this on: the DM hands out the light and puts it out.', depth + 1);
       return this.dm(`The light of step ${at}: ${this.obj ? 'a thing on the map keeps no lasting effect' : 'the spell does not last'}.`);
     }
-    this.line(`It goes out when the spell ends${st.replaces === true ? ', or when the caster casts the spell again: that earlier light goes out and this one takes its place' : ''}. A creature carries one light for the engine: one it already carries is not replaced, and the engine tells the DM.`, depth + 1);
+    if (own) {
+      const end = this.ending(st, at, 'modifier');
+      if (end) this.line(end, depth + 1);
+      this.line('A creature carries one light for the engine: a light the same spell and caster gave it earlier is put out and this one takes its place, and one it carries from elsewhere is not replaced (the engine tells the DM).', depth + 1);
+    } else this.line(`It goes out when the spell ends${st.replaces === true ? ', or when the caster casts the spell again: that earlier light goes out and this one takes its place' : ''}. A creature carries one light for the engine: one it already carries is not replaced, and the engine tells the DM.`, depth + 1);
     // engine/objectsteps.js `lightObject` (#1536): the cast may name a map object, which then sheds the light in the caster's place.
     if (st.object !== undefined && st.object !== true) this.bad(`Step ${at}: \`object\` on a light step is not true.`);
     if (st.object === true) this.line('The cast may name a map object within 5 feet that the caster sees instead: a Large or smaller one that nobody wears or carries. That object then sheds the light from its place, and the light moves with it. An object marked worn or carried, a Huge or larger one, a pile, a glyph, a portal and one not found yet are left as they are, and the engine tells the DM.', depth + 1);
@@ -1954,6 +1986,11 @@ function modPhrase(m, at) {
   if (hook === 'hp.zero') return 'to keep 1 Hit Point the first time damage would take it to 0 Hit Points, however large the damage (and a `kill` step does nothing to it instead)';
   // Heroism (modifiers.js `immuneTo`, `sources`): immunity to one condition for as long as the effect lasts.
   if (hook === 'condition' && !(op === 'immune' && isObj(m.scope) && Object.keys(m.scope).length === 1 && CONDITIONS.includes(m.scope.condition))) { this.bad(`${at}: a modifier on condition is { on: "condition", op: "immune", scope: { condition } }.`); return 'an immunity the reader cannot read'; }
+  // Aura of Life (durations.js `lowerMaxHp`, modifiers.js `maxHpHeld`): no reduction of the Hit Point maximum by an effect.
+  if (hook === 'hp.max' && op === 'immune') { if (Object.keys(m).length !== 2) { this.bad(`${at}: a modifier that holds up a Hit Point maximum is { on: "hp.max", op: "immune" }.`); return 'an immunity the reader cannot read'; } return 'a Hit Point maximum that no effect can reduce: a drain (a step that lowers the maximum) does nothing to it, and the log says why. Giving a maximum back when an effect that raised it ends is not a reduction'; }
+  // Mind Blank (#1556; engine/casting.js, modifiers.js `pryBarred`): spells with a `pry` key do nothing to it.
+  if (hook === 'pry' && !(op === 'immune' && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on pry is { on: "pry", op: "immune" }.`); return 'a shield the reader cannot read'; }
+  if (hook === 'pry') return 'a shield from spells that read its thoughts, sense or find it, gather information about it, watch it from afar or control its mind (a spell entered with `pry`): aimed at it, such a spell seems to fail and rolls no die; one aimed at its caster that the DM runs tells the DM alone to leave it out';
   // Freedom of Movement (world.js `moveOptions`, modifiers.js `speedOf`).
   if (hook === 'terrain' && !(op === 'immune' && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on terrain is { on: "terrain", op: "immune" }.`); return 'an immunity the reader cannot read'; }
   // See Invisibility (sight.js `sees`).
@@ -2216,7 +2253,7 @@ export const MONSTER_FIELDS = {
 };
 export const TRAIT_FIELDS = { id: 'skip', name: 'skip', text: 'skip', modifiers: 'modifiers', reaction: 'reaction', dragFree: 'dragFree', flyby: 'flyby', cast: 'cast' };
 export const ACTION_FIELDS = { id: 'skip', name: 'skip', text: 'skip', time: 'head', target: 'aim', effects: 'steps', uses: 'limits', recharge: 'limits', multiattack: 'multi' };
-export const CREATURE_FIELDS = ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held'];
+export const CREATURE_FIELDS = ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held', 'see'];
 export const AREA_FIELDS = ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'];
 export const MONSTER_TIER_WORDS = {
   auto: 'Tier: auto. The engine runs every trait and action of this creature as listed above.',
@@ -2715,6 +2752,7 @@ class MonsterReading extends Reading {
     // Aimed at the dead is a spell's too (`target.creature.dead`, Revivify): a creature's action is never aimed at a dead creature.
     if (c.dead !== undefined) this.bad(`${at}: \`dead\` on a creature target is for a spell; the engine does not aim a creature's action at a dead creature.`);
     if (c.held !== undefined && c.held !== true) this.bad(`${at}: \`held\` is true or left out.`);
+    if (c.see !== undefined) this.bad(`${at}: \`see\` on a creature target is for a spell ("a creature you can see"); the engine does not ask it of a creature's action.`);
     const first = Array.isArray(steps) && isObj(steps[0]) ? steps[0] : null;
     const bits = [`It is aimed at ${n > 1 ? `up to ${n} creatures` : 'one creature'}`];
     if (reach) bits.push(`within ${reach} feet`);

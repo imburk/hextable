@@ -28,6 +28,7 @@ const saveBy = (s, f, step) => ({ ...byOf(f), ...(Number.isFinite(step.dc) && f.
 import { DC_UNKNOWN, effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, turnKey, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 import { apart, FT } from './space.js';
+import { inAllyAura } from './modifiers.js';
 
 // A target above a step's `largest` (#495). The note about it names the creature that acted (`actor`), so the player's view keeps it only where it
 // keeps that creature's own events (view.js drops an event whose actor the party cannot see, as it drops the attack): a hidden wolf's Bite says nothing.
@@ -273,7 +274,7 @@ function summarise(def) {
   if (kind === 'objects' && step.objects?.outline !== undefined) return { short: 'outlines objects', long: `Each object in the area that is not worn or carried is outlined in light while the spell lasts, and sheds Dim Light in a ${step.objects.outline.dim}-foot radius` };
   if (kind === 'objects' && Number.isInteger(step.objects?.push)) return { short: 'pushes objects', long: `Unsecured (loose) objects entirely within the area are pushed ${step.objects.push} feet straight away from the caster, stopping short at a wall, a thing in the way or a creature` };
   if (kind === 'objects') return { short: 'sets objects alight', long: 'Flammable objects in the area that are not worn or carried start burning: each map object there that has a burning state is put in it, and it sheds the light that state gives' };
-  if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `Sheds Bright Light for ${step.light.bright} feet and Dim Light for ${step.light.dim} feet more` };
+  if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `${step.to === 'caster' ? 'The caster sheds' : 'Sheds'} ${step.light.bright > 0 ? `Bright Light for ${step.light.bright} feet and ` : ''}Dim Light for ${step.light.dim} feet${step.light.bright > 0 ? ' more' : ''}${step.ends ? `, until the ${step.ends.on === 'turnStart' ? 'start' : 'end'} of ${step.ends.of === 'source' || step.ends.of === 'caster' ? "the caster's" : 'its'} next turn` : ''}` };
   if (kind === 'cure') return { short: 'end a condition', long: `Ends ${step.cure.includes('chosen') ? 'a chosen condition' : step.cure.map((c) => (c === 'exhaustionLevel' ? 'one Exhaustion level' : c === 'abilityScore' ? 'an ability score reduction' : c === 'maxLost' ? 'a Hit Point maximum reduction' : c === 'curse' ? 'one curse' : c === 'curses' ? 'all curses' : c)).join(', ')}` };
   if (kind === 'modifier') {
     const m = step.modifier, what = m.on === 'ac' ? 'AC' : m.on;
@@ -555,7 +556,8 @@ export function begin(s, { steps, actor, targets, src, shared = null, whole = fa
     : { kind: 'each', steps, t: 0, actor, targets, src, shared });
   // A `water` step (Control Water) acts once for the cast, on the cells of its area, whether or not a creature stands in the area: it has a frame of its own, run first (the stack runs the last
   // pushed), which also says the spell's `manual` steps (they are said once, the `told` marks being shared with the creatures' frames, and an area with nobody in it would say nothing).
-  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'objects' in st || 'wall' in st || st.once === true || ('dispel' in st && (st.zones !== undefined || src.at !== undefined)))) {
+  // A `light` step aimed at the caster (`to: "caster"`, Sunbeam's mote above the caster) is one more: it is laid once for the cast, whoever the line catches and also if it catches nobody.
+  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'objects' in st || 'wall' in st || st.once === true || ('light' in st && st.to === 'caster') || ('dispel' in st && (st.zones !== undefined || src.at !== undefined)))) {
     const told = {};
     s.stack.at(-1).told = told;
     s.stack.push({ kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: steps.some((st) => st.objects?.damage === true) ? shared : null, told, once: true });
@@ -617,13 +619,25 @@ function bonusAct(s, t, step, f) {
   return true;
 }
 
+// `allies: <feet>` on a modifier or `eachTurn` step (#1682, Aura of Life: "you and your allies ... in the aura"): the part is laid once, on the caster, and holds for the caster and every creature on its side within that many feet
+// (the spell's own Emanation, which the linter checks); who is in is asked where everyone stands when the part is needed (modifiers.js `sources`, `inAllyAura` below in `turnSteps`), so a creature that walks in later is covered
+// and nothing is stored about who is in. The cast runs the step for each creature it names, so a second laying of the same part is not made. False where there is no lasting effect, no caster to follow, or the cast is not the caster's own.
+function layAllies(s, f, step, body) {
+  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, caster = fx ? s.entities[fx.source] : null;
+  if (!fx || fx.bound || !caster || caster.dead || f.actor !== fx.source) return false;
+  const key = JSON.stringify(body.modifier ?? body.turn.steps);
+  if (!fx.parts.some((q) => q.allies === true && !q.ended && JSON.stringify(q.modifier ?? q.turn?.steps) === key)) fx.parts.push({ target: caster.id, allies: true, inZone: step.allies, ...body });
+  return true;
+}
+
 // A creature's turn starts: the steps its lasting effects run then (an `eachTurn` step put a part on it: Heroism, Regenerate; engine/rolls.js `eachTurn`),
 // run on it by the effect's source, with the numbers the cast had. A creature that is dead has none. Run on top of whatever is on the stack, as a reaction is.
 export function turnSteps(s, ev, kit, e) {
   if (e.dead) return;
   for (const fx of [...effectsOf(s)]) {
     for (const p of [...fx.parts]) {
-      if (p.ended || !p.turn || p.target !== e.id || !effectsOf(s).includes(fx) || e.dead) continue;
+      // `allies` (Aura of Life): the part sits on the caster and runs on every creature of the caster's side that is in its Emanation as its turn starts, the caster included; where it stands now decides, nothing of who is in is kept.
+      if (p.ended || !p.turn || !(p.target === e.id || (p.allies === true && inAllyAura(s, fx, p, e))) || !effectsOf(s).includes(fx) || e.dead) continue;
       if (p.turn.atZero === true && !(e.hp <= 0)) continue;                        // `atZero` (Aura of Life): only a creature that is down
       // `whileCond` (#1571, Ensnaring Strike's 1d6 "While Restrained by this spell"): runs only while this effect is what holds the condition, `cond[c].effect`, as `endPart` reads it. A creature that another holder (Web, the DM) holds is not laid it,
       // and has it again if the effect becomes the holder when that ends (durations.js `passOn`); the part itself ends with this effect's own part for the condition (`endPart`).
@@ -726,7 +740,7 @@ function laidWhile(s, t, step, f) {
 function exec(s, ev, kit, f, step, at) {
   const t = f.target === null ? null : s.entities[f.target];
   const kind = stepKind(step);
-  if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'objects' && kind !== 'manual' && !(kind === 'dispel' && (step.zones !== undefined || f.src.at !== undefined))) return;      // the once-only frame of `begin`: the rest is for the creatures
+  if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'objects' && kind !== 'manual' && !(kind === 'light' && step.to === 'caster') && !(kind === 'dispel' && (step.zones !== undefined || f.src.at !== undefined))) return;      // the once-only frame of `begin`: the rest is for the creatures
   const handOver = (text, partial) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, text, ...(partial ? { partial: true } : {}) });
   const branch = (name, extra = {}) => {
     if (step[name]) s.stack.push({ kind: 'seq', steps: step[name], path: `${at}.${name}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared,
@@ -822,6 +836,13 @@ function exec(s, ev, kit, f, step, at) {
   // The source is a creature, or a thing on the map (a trap), for which the engine lends a stand-in.
   const e = f.actor === null ? (f.src.gone !== undefined ? goneActor(f, t) : kit.objectActor(s, f.src.object)) : s.entities[f.actor];
   if (!e || (f.target !== null && !t)) return;
+  // A light the caster carries (`to: "caster"`): put on the caster once for the cast, in the once-only frame (or the one a cast with no creature to aim at runs); a creature's own frame leaves it alone. It hangs on the
+  // spell's lasting effect (rolls.js `shine`), so it goes with the spell; a later action of the same spell finds it already there and adds nothing.
+  if (kind === 'light' && step.to === 'caster') {
+    if (f.target !== null) return;
+    const caster = f.actor !== null ? s.entities[f.actor] : null;
+    return (caster && kit.shine(s, caster, step, ev, f)) || handOver(`${f.src.name} makes a light above its caster, but there is no caster or lasting effect for the engine to hang it on. The DM hands it out with setLight and puts it out.`);
+  }
   if (t?.melded?.gone === true) return;   // sent home for good this action (`banish` with `forever`, #1119): no later step works on a creature that has left the game
   if (f.unrevived) return;            // a revive that did not bring the creature back: the steps after it (a cure, a penalty) have nothing to work on (rolls.js `revive`)
   if (f.src.turn && t?.dead) return;  // a turn's steps (eachTurn) stop when an earlier one killed the creature
@@ -1048,6 +1069,15 @@ function exec(s, ev, kit, f, step, at) {
       const live = effectsOf(s).find((x) => x.id === f.src.fx)?.parts.find((p) => p.target === t.id && p.cond === step.condition && !p.ended && p.ends?.on === 'turnEnd' && p.ends.of === step.ends.of);
       if (live) { live.born = turnKey(s); return; }
     }
+    // `dominate` (#1697, Dominate Beast, Person and Monster): the part the Charmed condition made is marked, and the cast bonds its creature to the caster once the spell has run (engine/companionsteps.js `dominate`, called from casting.js). The mark is the engine's:
+    // nothing is bonded here, where no caster's record or fight is at hand, and a charm that was refused (immune, a ward) made no part, so nothing is marked.
+    if (step.dominate === true && f.src.fx) {
+      const fx = effectsOf(s).find((x) => x.id === f.src.fx), n = fx ? fx.parts.length : 0;
+      kit.condition(s, t, step.condition, ev, f, step);
+      const p = fx ? fx.parts.slice(n).find((q) => q.target === t.id && q.cond === step.condition && !q.ended) : null;
+      if (p) p.dominate = true;
+      return;
+    }
     return kit.condition(s, t, step.condition, ev, f, step);
   }
   if (kind === 'cure') {
@@ -1077,6 +1107,8 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'bonusAct') return bonusAct(s, t, step, f) || handOver(`${f.src.name} lets ${t.name} take ${step.bonusAct.join(' or ')} as a Bonus Action, but it has no lasting effect for the engine to hang that on. The DM allows it.`);
   if (kind === 'afterEnd') return afterEnd(s, t, step, f) || handOver(`${f.src.name} does something to ${t.name} when it ends, but it has no lasting effect for the engine to hang that on. The DM applies it when the spell ends.`);
   if (kind === 'ward') return kit.ward(s, t, step, f, ev) || handOver(`${f.src.name} wards ${t.name}, which the engine has no lasting effect or save DC to hang on. The DM runs it: a creature that targets the warded creature with an attack roll or a damaging spell makes a ${step.ward.toUpperCase()} save or loses it.`);
+  if (kind === 'eachTurn' && step.allies !== undefined) return layAllies(s, f, step, { turn: { ...(step.atZero === true ? { atZero: true } : {}), steps: structuredClone(step.eachTurn), src: { name: f.src.name, ...(f.src.healMod !== undefined ? { healMod: f.src.healMod } : {}), ...(f.src.spell ? { spell: f.src.spell } : {}), ...(f.src.magic ? { magic: true } : {}), ...(f.src.dc !== undefined ? { dc: f.src.dc } : {}) } } }) || handOver(`${f.src.name} does something at the start of the turns of the caster's allies in its aura, but it has no lasting effect or caster for the engine to hang that on. The DM applies it on each turn.`);
+  if (kind === 'modifier' && step.allies !== undefined) return layAllies(s, f, step, { modifier: structuredClone(step.modifier) }) || handOver(`${f.src.name} changes a number for the caster's allies in its aura, but it has no lasting effect or caster for the engine to hang that on. The DM applies it.`);
   if (kind === 'eachTurn') {
     if (!laidWhile(s, t, step, f)) return;       // as for a condition step: held only while the creature has the condition, so not laid when it was refused (#1566)
     return kit.eachTurn(s, t, step, f, ev) || handOver(`${f.src.name} does something at the start of each of the creature's turns, but it has no lasting effect for the engine to hang that on. The DM applies it on each turn.`);

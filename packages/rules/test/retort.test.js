@@ -52,15 +52,15 @@ function find(pick, foes, opts, run, want) {
   assert.fail("no seed of 80 gave the case");
 }
 
-test("the entry reads: assist (the light is the DM's), the answer is data", () => {
-  assert.equal(def.tier, "assist");
+test("the entry reads: auto (the light is a light step, the answer is data), nothing is left to the DM", () => {
+  assert.equal(def.tier, "auto");   // #1680: the light is a `light` step, so nothing is left to the DM
   assert.deepEqual(lint(def), []);
   assert.deepEqual(retortStep, { on: "attack.received", op: "retort", value: "2d8", types: ["chosen"], opposite: true, when: ["within5", "melee"] });
   const said = JSON.stringify(readEntry("spell", def, {}));
   assert.match(said, /2d8 damage dealt to a creature whose attack roll hits it/);
   assert.match(said, /Cold is answered with Fire/);
-  assert.equal(def.effects.filter((x) => "manual" in x).length, 1);
-  assert.match(def.effects[2].manual, /light/);
+  assert.equal(def.effects.filter((x) => "manual" in x).length, 0);
+  assert.deepEqual(def.effects[2], { light: { bright: 10, dim: 10 } });
 });
 
 test("the linter holds a retort to what it is", () => {

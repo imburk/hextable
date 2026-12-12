@@ -56,7 +56,7 @@ test("Pass without Trace: a creature not chosen gets nothing, in the aura or out
 
 test("Aura of Life: the Resistance holds inside the aura only", () => {
   const s = field(), f = s.entities.fighter, w = s.entities.wizard;
-  ok(apply(s, { type: "cast", actor: "wizard", spell: "aura-of-life", targets: [f.id] }, DM));
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "aura-of-life" }, DM));      // the cast names nobody (#1682): the aura is the caster's Emanation
   assert.deepEqual([necrotic(s, f), necrotic(s, w)], [["necrotic"], ["necrotic"]]);
   put(s, "fighter", 9);
   assert.deepEqual(necrotic(s, f), [], "out of the aura");
@@ -65,7 +65,8 @@ test("Aura of Life: the Resistance holds inside the aura only", () => {
   put(s, "fighter", 2);
   ok(apply(s, { type: "harm", actor: "fighter", amount: 10, dtype: "necrotic" }, DM));
   assert.equal(f.hp, 25, "half of it inside");
-  assert.deepEqual(necrotic(s, s.entities.cleric), [], "an ally that was not chosen is the DM's");
+  assert.deepEqual(necrotic(s, s.entities.cleric), ["necrotic"], "an ally in the aura has it by where it stands, chosen or not (#1682)");
+  assert.deepEqual(necrotic(s, s.entities.rogue), ["necrotic"]);
 });
 
 test("Aura of Life: a downed ally that starts its turn in the aura regains 1 Hit Point; one out of it, or one that is up, does not", () => {

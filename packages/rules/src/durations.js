@@ -33,7 +33,7 @@
 //   after: [{ target, steps }]  (an `afterEnd` step: Haste's lethargy) what is run on the creature when the effect ends, however it ends (`endEffect`, ON.after in engine/resolve.js); on the effect, not a part, so that
 //          it is never sent to players (view.js sends an effect's parts).
 // Ending an effect removes its parts. Design: docs/specs/rules-expansion.md.
-import { has, incapacitated, sleepOfSpell } from './modifiers.js';
+import { has, incapacitated, maxHpHeld, sleepOfSpell } from './modifiers.js';
 import { submerged } from './space.js';
 import { leaveForm } from './forms.js';
 import { homebrewBlock, srcOf } from './homebrew.js';
@@ -102,7 +102,12 @@ export const LEAVING = new Set();
 // A Hit Point maximum goes down by `n`: never below 0, current Hit Points stay within it, and at 0 the creature dies (SRD, "Hit Point Maximum of 0. A creature dies if its Hit Point
 // maximum reaches 0."), whatever kind it is and whatever wards it has: this is the rule, not an effect that kills. One path for the `maxHp` step (effects.js; `drained`: the loss is kept as
 // `maxLost`, which a Long Rest gives back) and for a lasting effect that raised the maximum and ends (`endPart`: Aid ending on a creature a drain has since brought below Aid's own points).
+//
+// `drained`: a reduction an effect makes (the `maxHp` step). A creature a lasting effect holds up (`{ on: 'hp.max', op: 'immune' }`, Aura of Life: "can't have your Hit Point maximums reduced") loses nothing, and the log says why;
+// what only gives back a maximum an effect raised (`endPart`) is not such a reduction and is not held.
 export function lowerMaxHp(s, ev, t, n, drained = false) {
+  const held = drained && n > 0 ? maxHpHeld(s, t) : null;
+  if (held) return void ev.push({ type: 'note', id: t.id, text: `${held}: ${t.name}'s Hit Point maximum cannot be reduced, so it stays ${t.maxHp}` });
   const was = t.maxHp;
   t.maxHp = Math.max(0, t.maxHp - n);
   // `maxLostHits`: how many drains the pool is of (Greater Restoration ends the pool only when it is of one effect, engine/rolls.js `cure`). A count with no pool is a rest's leftover (rests.js clears `maxLost` only).
@@ -247,8 +252,8 @@ const targetsOf = (fx) => [...new Set(fx.parts.map((p) => p.target))];
 // Does the lasting effect its bond names still keep this creature? (a `summon` part on it, not ended: on the map; or a
 // `bond` part, Animate Dead's and Create Undead's 24 hours of control, Decision 7: under its master's control. What
 // follows when it does not is settleBonds', engine/resolve.js: a summon vanishes, a creature held by a bond part stays
-// and is freed, a foe.)
-export const holds = (s, e) => effectsOf(s).some((fx) => fx.id === e.bond?.fx && fx.parts.some((p) => (p.summon === true || p.bond === true) && p.target === e.id && !p.ended));
+// and is freed, a foe; or a `dominate: 'bonded'` part, the Charmed condition of Dominate Beast, Person or Monster, #1697: the creature obeys the caster while the charm lasts, and is freed when it ends.)
+export const holds = (s, e) => effectsOf(s).some((fx) => fx.id === e.bond?.fx && fx.parts.some((p) => (p.summon === true || p.bond === true || p.dominate === 'bonded') && p.target === e.id && !p.ended));
 
 // A creature is let go (a `release` step, Conjure Elemental): every part of the effect on it ends (its condition and its `eachTurn`), and is forgotten, so that an effect left with nothing on anyone is not
 // taken for spent (`spent`): the spell goes on, and a zone that `hold`s may hold another creature. Everything of other creatures stays.
@@ -440,6 +445,15 @@ function repeatSave(s, ev, fx, p, e, kit) {
   return sv.success === true;
 }
 
+// Compulsion (#1685, `ends: { on: 'save', save, at: 'moved' }`): "After moving in this way, a target repeats the save, ending the spell on itself on a success." Made by the engine's walk of a directed creature
+// (engine/movement.js `compelled`) once it has moved; a success ends the part (the spell on that creature alone) and the effect when nothing is left of it. Returns whether the save succeeded, or null if the part is not one.
+export function movedSave(s, ev, fx, p, e, kit) {
+  if (p.ended || p.target !== e.id || e.dead || !(p.ends?.on === 'save' && p.ends.at === 'moved') || !Number.isFinite(p.dc)) return null;
+  const success = repeatSave(s, ev, fx, p, e, kit);
+  if (success) { endPart(s, ev, fx, p); if (spent(fx)) endEffect(s, ev, fx, 'nothing is left of it'); }
+  return success;
+}
+
 function boundary(s, ev, e, kit, when) {
   const was = starting;
   starting = when === 'turnStart' ? e.id : null;
@@ -564,10 +578,21 @@ export function concentrationCheck(s, ev, t, amount, kit) {
   kit.resistFailure?.(s, t, sv, { matters: true }, ev, saved);          // Legendary Resistance: a resisted save keeps the Concentration
   if (!sv.success) breakConcentration(s, ev, t.id, `${t.name} lost Concentration`);
 }
+// A part that ends at its source's own turn boundary ("until the end of your next turn": Starry Wisp's light and its denial of Invisible, Guiding Bolt, Ray of Frost) has no boundary left once its source is dead:
+// it ends with it, and so does the effect once nothing is left of it (#1688; lead ruling, DEBT T398). Called wherever a creature dies: `concentrationLost` (a kill, massive damage), a third failed Death Saving
+// Throw (engine/rolls.js `deathSave`) and damage to a creature already dying (engine/resolve.js `damage`). A creature taken off the map (`remove`) ends what it made whole there; one at 0 Hit Points still takes its turns.
+export function sourceDied(s, ev, t) {
+  for (const fx of [...effectsOf(s)]) {
+    if (fx.source !== t.id) continue;
+    for (const p of fx.parts) if (!p.ended && p.ends?.of === 'source' && p.ends.second !== true && (p.ends.on === 'turnStart' || p.ends.on === 'turnEnd')) endPart(s, ev, fx, p);
+    if (effectsOf(s).includes(fx) && spent(fx)) endEffect(s, ev, fx, `${t.name} died`);
+  }
+}
 // Anything that stops a creature acting also ends what it was concentrating on.
 export function concentrationLost(s, ev, t, why) {
   if (!(t.dead || t.hp <= 0 || incapacitated(t))) return;
   breakConcentration(s, ev, t.id, why);
+  if (t.dead) sourceDied(s, ev, t);
   // Rage ends on being Incapacitated; `fragile: 'unconscious'` only on being Unconscious (Persistent Rage), or down or dead.
   const ends = (fx) => fx.fragile === true || t.dead || t.hp <= 0 || has(t, fx.fragile);
   for (const fx of effectsOf(s).filter((x) => x.fragile && x.source === t.id && ends(x))) endEffect(s, ev, fx, why);

@@ -33,6 +33,15 @@ export const tideText = (t, map) => {
 // The tides to list: those set on the map in play (the others wait, and are said so).
 export const tideRows = (S) => (S?.tides ?? []).map((t) => ({ id: t.id, text: tideText(t, S.map), waits: t.map !== S.map?.id }));
 
+// What a sent water action does, in words: "10 cells lowered 5 ft", "3 cells set to a surface of 0 ft", "a tide started on 4 cells".
+export const doneText = (a, n) => {
+  const cells = `${n} cell${n === 1 ? '' : 's'}`;
+  if (a.rise) return `A tide started on ${cells}, ${sgn(a.rise.by)} ft each round to ${a.rise.to} ft.`;
+  if (a.by !== undefined) return `${cells[0].toUpperCase()}${cells.slice(1)} ${a.by > 0 ? 'raised' : 'lowered'} ${Math.abs(a.by)} ft.`;
+  if (a.surface !== undefined) return `${cells[0].toUpperCase()}${cells.slice(1)} set to a surface of ${a.surface} ft.`;
+  return 'Done.';
+};
+
 export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, dmLevel }) {
   let sel = { level: null, cells: [], region: '' }, picking = false, said = '', sentAt = 0;
   const host = document.getElementById('dm-water');
@@ -66,7 +75,8 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
   function send(what) {
     const a = waterAction(sel, what);
     if (!a) return say('Choose cells first: pick them on the map, or a room by name.');
-    say(''); sentAt = Date.now(); act(a);
+    const S = getState(), room = a.region ? S?.map.regions.find((r) => r.id === a.region) : null;
+    say(doneText(a, room ? room.hexes.length : a.cells.length)); sentAt = Date.now(); act(a);      // said first: a refusal, if one comes, replaces it (refused)
   }
   host.addEventListener('click', (ev) => { const b = ev.target.closest('[data-stop]'); if (b) { sentAt = Date.now(); act(stopAction(b.dataset.stop)); } });
 
