@@ -111,7 +111,7 @@ async function solo(browser, url, label, opts) {
   });
 }
 
-// Registered in scripts/smoke.mjs as SMOKE_ONLY=todocards.
+// Registered in scripts/smoke.mjs under the `todo` entry (SMOKE_ONLY=todo runs todo.mjs, then this): one CI job already holds that entry.
 export default async function (browser, url) {
   await solo(browser, url, 'DM cards at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await solo(browser, url, 'DM cards at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } });
