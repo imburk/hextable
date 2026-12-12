@@ -162,7 +162,7 @@ export const FIND = {
 export const findWords = (ev) => (ev?.search ? { verb: ev.study ? 'studies (Investigation)' : 'searches', end: ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ' and finds nothing.' } : null);
 export const findRow = (S, e, how, { lead = '', ...rest } = {}) => {
   const f = FIND[how];
-  return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name} ${signed(skillBonus(S, e, f.skill))} · ${f.what} · ${f.feet} ft`,
+  return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name} ${skillShown(S, e, f.skill)} · ${f.what} · ${f.feet} ft`,
     why: blocked(S, e, 'action'), send: how === 'study' ? { type: 'search', mode: 'study', actor: e.id } : { type: 'search', actor: e.id } };
 };
 // The Magic action of a running Detect Magic (#1574, DEBT T321; engine/features.js `search` with `mode: 'aura'`): one row beside Search and Study while the creature's own Detect Magic lasts. It rolls nothing and costs the action
@@ -255,7 +255,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   // 7. Hide, with the engine's reason when it cannot be done.
   const hideTime = e.features?.nimbleEscape ? 'bonus' : 'action';
   const hide = e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.' })
-    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `${enc ? (hideTime === 'bonus' ? 'Bonus · ' : 'Action · ') : ''}Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`,
+    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `${enc ? (hideTime === 'bonus' ? 'Bonus · ' : 'Action · ') : ''}Stealth ${skillShown(S, e, 'stealth')} · DC 15`,
       why: (enc && inFight(S, e.id) ? blocked(S, e, hideTime, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
   // 8. Rituals: cast like any spell today (ritual casting is an engine item, E15).
   const rituals = (e.spells ?? []).filter((id) => SPELLS[id]?.def.ritual).map((id) => {
@@ -470,10 +470,12 @@ export function shieldRow(S, e, row = (r) => r) {
   return row({ id: 'shield', kind: 'send', label: on ? 'Take up Shield' : 'Put Shield away', sub: on ? 'Back in hand: its Armor Class bonus returns' : 'A hand free for a Two-Handed weapon; loses its Armor Class bonus',
     chip: fight ? CHIP.action : CHIP.free, time: fight ? 'action' : 'free', why: fight ? blocked(S, e, 'action', 'utilize') : '', send });
 }
+// A check's bonus as a row shows it, or nothing for a creature whose ability scores the viewer is not sent: a foe held by the party's caster, played on its commanded turn (#1703), is sent its actions and not its scores.
+function skillShown(S, e, skill) { return e.abil ? signed(skillBonus(S, e, skill)) : ''; }
 const hideRow = (S, e, row = (r) => r) => {
   const enc = S.encounter, time = e.features?.nimbleEscape ? 'bonus' : 'action';
   return e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.', time: null })
-    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`, chip: CHIP[time], time, why: (enc && inFight(S, e.id) ? blocked(S, e, time, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
+    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `Stealth ${skillShown(S, e, 'stealth')} · DC 15`, chip: CHIP[time], time, why: (enc && inFight(S, e.id) ? blocked(S, e, time, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
 };
 // Feet of movement as shown: on a square map the engine keeps fractions (a diagonal is 5 x √2 ft) and the table sees the whole
 // feet left, rounded down, as the engine's own messages say them (`feetLeft`); hex maps show the number as it is.
