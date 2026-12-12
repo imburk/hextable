@@ -1,5 +1,5 @@
-// #1719 (the Cliff Keep finale): the DM's own call for initiative brings in the foes standing where the party has not been shown, and shows them; a call with no foe in it is refused.
-// Every other way a fight starts (a walk with `autoEngage`, an attack, a cast) keeps the rule of #1449: what is somewhere not shown stays out.
+// #1719 (the Cliff Keep finale): the DM's own call for initiative leaves out the foes standing where the party has not been shown (the rule of #1449, as for every way a fight starts), and tells the DM alone who
+// stays out and where, so a fight that ends at once as won is no mystery. Nothing is brought in or shown.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
@@ -30,92 +30,63 @@ const named = (s, name) => Object.values(s.entities).find((e) => e.name === name
 const inFight = (s, name) => !!s.encounter?.order.some((o) => o.id === named(s, name).id);
 const call = (s, ctx = DM) => apply(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 }, ctx);
 
-test("the DM's call brings in the foes standing on a ledge not shown, and shows it to the party", () => {
+test("the DM's call names the foes it leaves out, and the places, to the DM alone; nobody joins and nothing is shown", () => {
   const s = table({ foes: 3 });
-  assert.equal(s.map.regions.find((r) => r.id === "ledge").revealed, false);
   const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
-  for (const n of ["Ledge 1", "Ledge 2", "Ledge 3"]) assert.ok(inFight(s, n), `${n} is in the order`);
-  assert.equal(s.encounter.order.length, 4 + 3, "four heroes and three foes");
-  assert.equal(s.map.regions.find((x) => x.id === "ledge").revealed, true, "the ledge is shown because the fight began");
-  assert.ok(r.events.some((e) => e.type === "region" && e.region === "ledge"));
-  assert.deepEqual(r.events.filter((e) => e.type === "encounterStart").length, 1);
-  // after the first round of turns the fight is not won: the foes stand
-  assert.ok(!r.events.some((e) => e.type === "encounterEnd"));
-  assert.ok(Object.values(s.entities).filter((e) => e.side !== "party" && !e.dead).every((e) => inFight(s, e.name)));
-});
-
-test("the DM alone is told which foes joined from a place not shown", () => {
-  const s = table({ foes: 2, near: { q: 4, r: 0 } });
-  const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
-  const notes = r.events.filter((e) => e.type === "manual" && /had not been shown/.test(e.text ?? ""));
+  for (const n of ["Ledge 1", "Ledge 2", "Ledge 3"]) assert.equal(inFight(s, n), false, `${n} stays out`);
+  assert.equal(s.encounter.order.length, 4, "the four heroes");
+  assert.equal(s.map.regions.find((x) => x.id === "ledge").revealed, false, "the ledge is not shown");
+  const notes = r.events.filter((e) => e.type === "manual");
   assert.equal(notes.length, 1);
   assert.equal(notes[0].partial, true);
-  assert.match(notes[0].text, /Ledge 1, Ledge 2 were somewhere the party had not been shown/);
-  assert.doesNotMatch(notes[0].text, /Near/, "the foe in the yard was seen all along");
+  assert.equal(notes[0].text, "Ledge 1, Ledge 2, Ledge 3 stand where the party has not been shown (The ledge) and stay out of the fight. Show The ledge (Map, sight and light) and call again to bring them in.");
   assert.ok(viewEvents(r.events, s, DM).includes(notes[0]), "the DM is sent it");
   const told = viewEvents(r.events, s, PAT);
-  assert.ok(!told.some((e) => e.type === "manual"), "a player is sent no such line");
-  assert.ok(!JSON.stringify(told).includes("had not been shown"));
-  assert.ok(told.some((e) => e.type === "region"), "they are told of the region, as with any region shown");
-  const seen = view(s, PAT).entities;
-  for (const n of ["Ledge 1", "Ledge 2", "Near"]) assert.ok(seen[named(s, n).id], `${n} is in the player's view`);
+  assert.ok(!told.some((e) => e.type === "manual" || e.type === "region"));
+  assert.ok(!JSON.stringify(told).includes("stand where the party has not been shown"));
+  assert.ok(!JSON.stringify(told).includes("Ledge"), "a player is sent nothing of them or their place");
+  assert.ok(!JSON.stringify(view(s, PAT)).includes("Ledge"));
 });
 
-test("a ledge already shown is no news: nothing is said, and the foes join as they always did", () => {
-  const s = table({ foes: 2, shown: true });
+test("one foe, and a foe in the yard in plain sight: the line names only what stays out, in the singular", () => {
+  const s = table({ foes: 1, near: { q: 4, r: 0 } });
+  const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  assert.ok(inFight(s, "Near") && !inFight(s, "Ledge 1"));
+  const note = r.events.find((e) => e.type === "manual");
+  assert.equal(note.text, "Ledge 1 stands where the party has not been shown (The ledge) and stays out of the fight. Show The ledge (Map, sight and light) and call again to bring it in.");
+});
+
+test("showing the ledge and calling again brings them in", () => {
+  const s = table({ foes: 2 });
+  must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  must(s, { type: "endEncounter" });
+  must(s, { type: "revealRegion", region: "ledge" });
   const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
   assert.ok(inFight(s, "Ledge 1") && inFight(s, "Ledge 2"));
-  assert.ok(!r.events.some((e) => e.type === "manual"));
+  assert.ok(!r.events.some((e) => e.type === "manual"), "nothing is left out, nothing is said");
 });
 
-test("a foe the DM hid, standing on the ledge, keeps the rule it had: it stays out while the ledge is not shown, and the others come", () => {
-  const s = table({ foes: 3 });
-  named(s, "Ledge 1").hidden = true;
-  const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
-  assert.equal(inFight(s, "Ledge 1"), false);
-  assert.equal(named(s, "Ledge 1").hidden, true, "still the DM's to bring out");
-  assert.ok(inFight(s, "Ledge 2") && inFight(s, "Ledge 3"));
-  assert.ok(!r.events.some((e) => e.type === "revealed"));
-  assert.doesNotMatch(r.events.find((e) => e.type === "manual").text, /Ledge 1/);
-  assert.ok(!JSON.stringify(view(s, PAT)).includes(named(s, "Ledge 1").id), "a player is sent nothing of it");
-  // with only hidden foes on the ledge nothing comes, and nothing is shown
-  const t = table({ foes: 1 });
-  named(t, "Ledge 1").hidden = true;
-  const u = must(t, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
-  assert.equal(t.map.regions.find((x) => x.id === "ledge").revealed, false);
-  assert.ok(!u.events.some((e) => e.type === "manual" || e.type === "region"));
+test("a ledge already shown, a foe the DM hid, a foe out of range, and a dead one: nothing is said", () => {
+  const shown = table({ foes: 2, shown: true });
+  assert.ok(!must(shown, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 }).events.some((e) => e.type === "manual"));
+  const hid = table({ foes: 2, near: { q: 4, r: 0 } });
+  named(hid, "Ledge 1").hidden = true;
+  const r = must(hid, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  assert.match(r.events.find((e) => e.type === "manual").text, /^Ledge 2 stands/, "the hidden one is the DM's own");
+  const far = table({ foes: 2, near: { q: 1, r: 0 } });
+  assert.ok(!must(far, { type: "startEncounter", center: { q: -2, r: 0 }, radius: 4 }).events.some((e) => e.type === "manual"));
+  const dead = table({ foes: 1, near: { q: 4, r: 0 } });
+  Object.assign(named(dead, "Ledge 1"), { hp: 0, dead: true });
+  assert.ok(!must(dead, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 }).events.some((e) => e.type === "manual"));
 });
 
-test("a foe on the ledge beyond the radius of the call stays out of it, and the ledge stays unshown", () => {
-  const s = table({ foes: 2, near: { q: 1, r: 0 } });
-  must(s, { type: "startEncounter", center: { q: -2, r: 0 }, radius: 4 });
-  assert.ok(inFight(s, "Near"));
-  assert.equal(inFight(s, "Ledge 1"), false);
-  assert.equal(s.map.regions.find((r) => r.id === "ledge").revealed, false);
-});
-
-// (b) of the issue, not built: it needs edits to about thirty scenarios of packages/server/test/twin-worlds.test.js that call for initiative with no foe in range (outside this issue's files). It waits for the lead; the
-// refusal is `if (opts?.dm && !who.some((e) => e.side !== 'party' && !e.object)) fail('No foe is in range of the fight.')` in resolve.js `startEncounter`, after the check for a party creature.
-test("a call with no foe in it is refused, and changes nothing", { todo: "#1719 (b): twin-worlds.test.js holds calls with no foe" }, () => {
-  for (const foes of [0, 2]) {
-    const s = table({ foes }), before = JSON.stringify(s);
-    const r = apply(s, { type: "startEncounter", center: { q: -3, r: 0 }, radius: 2 }, DM);   // the party's end of the yard: the ledge is out of range
-    assert.equal(r.ok, false);
-    assert.equal(r.error, "No foe is in range of the fight.");
-    assert.equal(JSON.stringify(s), before, "a refusal changes nothing");
-    assert.ok(!s.encounter);
-  }
-});
-
-test("only the DM's call brings in what is not shown: a walk that begins a fight leaves the ledge out", () => {
+test("a walk that begins a fight says nothing of the ledge, and leaves it out as before", () => {
   const s = table({ foes: 2, near: { q: 3, r: 0 } });
   must(s, { type: "setting", key: "autoEngage", value: true });
-  must(s, { type: "move", actor: "wizard", to: { q: 1, r: 0 } });
-  assert.ok(s.encounter, "the walk began a fight with the foe in the yard");
-  assert.ok(inFight(s, "Near"));
+  const r = must(s, { type: "move", actor: "wizard", to: { q: 1, r: 0 } });
+  assert.ok(s.encounter && inFight(s, "Near"));
   assert.equal(inFight(s, "Ledge 1"), false);
-  assert.equal(inFight(s, "Ledge 2"), false);
-  assert.equal(s.map.regions.find((r) => r.id === "ledge").revealed, false);
+  assert.ok(!r.events.some((e) => e.type === "manual"));
 });
 
 test("a player cannot call for initiative, and a fight under way cannot be called again", () => {

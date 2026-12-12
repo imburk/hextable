@@ -125,13 +125,11 @@ test("to a player, a creature or an object somewhere unseen does not exist", () 
   assert.notEqual(before, still);
 });
 
-// A fight the party begins (a walk up to a foe in plain sight): the DM's own call shows what waits in an unseen room and brings it in (#1719, dm-call-unseen.test.js), the walk does not.
 test("what waits in an unseen room stays out of a fight until the room is revealed", () => {
-  const { s, gob } = delve({ engage: true });
+  const { s, gob } = delve();
   const lurk = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -1, r: 2 } }, DM)).events[0].id;      // in the nook
-  const bait = ok(apply(s, { type: "spawn", monster: "giant-frog", at: { q: 0, r: 0 } }, DM)).events[0].id;      // in the hall, in plain sight
-  const start = ok(apply(s, { type: "move", actor: "fighter", to: { q: -1, r: 0 } }, PAT));
-  assert.deepEqual(s.encounter.order.map((o) => o.id).sort(), ["cleric", "fighter", "rogue", "wizard", bait].sort());
+  const start = ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 }, DM));
+  assert.deepEqual(s.encounter.order.map((o) => o.id).sort(), ["cleric", "fighter", "rogue", "wizard"]);
   const v = view(s, PAT);
   assert.deepEqual(Object.keys(v.encounter.arena).sort(), [...HALL].sort());            // the arena they are sent has no unseen hexes
   assert.deepEqual(secret(sent(s, start), gob), []);

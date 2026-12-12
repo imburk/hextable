@@ -219,9 +219,7 @@ test("the party's Cloudkill drifting onto a creature on ground not made out spar
   const run = (made, caster = "wizard") => {
     const s = driftField(made);
     const src = caster === "wizard" ? "wizard" : byName(s, "Caster").id;
-    const was = s.map.regions.map((r) => r.revealed);
     ok(apply(s, { type: "startEncounter", center: { q: -4, r: 0 }, radius: 10 }, DM));
-    s.map.regions.forEach((r, i) => { r.revealed = was[i]; });         // the DM's call shows the room of a foe it brings in (#1719); the drift is asked of a party that has not seen it
     turnOf(s, src);
     const fx = cloudkill(s, src);
     const events = [];

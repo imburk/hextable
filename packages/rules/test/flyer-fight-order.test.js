@@ -31,14 +31,6 @@ function table({ z, at = { q: 5, r: 0 }, loft = "hidden", ground = "shown", mons
 }
 const fights = (s, e) => !!s.encounter?.order.some((o) => o.id === e.id);
 const begin = (s, radius = 7) => must(s, { type: "startEncounter", center: { q: 4, r: 0 }, radius });
-// A fight that is not the DM's call (since #1719 the DM's call brings in what stands where the party has not been shown; a walk, an attack or a cast does not): a goblin in plain view (outside every region), and the wizard
-// walks up to it with `autoEngage` on. What stands somewhere not shown stays out of such a fight.
-function beginByWalk(s) {
-  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 }, name: "Bait" });
-  must(s, { type: "setting", key: "autoEngage", value: true });
-  must(s, { type: "move", actor: "wizard", to: { q: 1, r: 0 } });
-  assert.ok(s.encounter, "the walk began a fight");
-}
 const order = (s) => s.encounter.order.map((o) => [o.id, o.init]);
 
 for (const [z, at] of [[10, { q: 5, r: 0 }], [30, { q: 5, r: 0 }], [8, { q: 4, r: 0 }]]) test(`a foe flying at ${z} feet by a loft not revealed is in the fight that begins there, as with no loft`, () => {
@@ -51,18 +43,18 @@ for (const [z, at] of [[10, { q: 5, r: 0 }], [30, { q: 5, r: 0 }], [8, { q: 4, r
 
 test("a foe standing on a loft not revealed stays out of the fight, and so does a flyer that is down on it", () => {
   const walker = table({ z: 8, monster: "goblin-warrior" });
-  beginByWalk(walker.s);
+  begin(walker.s);
   assert.equal(fights(walker.s, walker.foe), false);
   const prone = table({ z: 8 });
   delete prone.foe.hover; prone.foe.cond = { prone: true };
-  beginByWalk(prone.s);
+  begin(prone.s);
   assert.equal(fights(prone.s, prone.foe), false);
 });
 
 test("a foe flying over a room not revealed stays out of the fight, with a loft over it or none", () => {
   for (const loft of ["none", "hidden"]) for (const z of [0, 10, 30]) {
     const { s, foe } = table({ z, loft, ground: "hidden" });
-    beginByWalk(s);
+    begin(s);
     assert.equal(fights(s, foe), false, `${loft} at ${z}`);
   }
 });
@@ -113,12 +105,13 @@ for (const [z, at] of [[10, { q: 5, r: 0 }], [30, { q: 5, r: 0 }], [8, { q: 4, r
   });
 }
 
-// Not asked of the DM's call, which since #1719 brings the foe on the loft in: the trail is laid out before that, as the foes the party may know of leave it (world.js `catchUp`), so the one brought up still lands
-// where it lands with no foe counted (north of its leader, 2,-1), as it did.
 test("a foe standing on a loft not revealed sets no trail: the one brought up lands as with no foe at all", () => {
-  const { s, foe } = table({ z: 8, monster: "goblin-warrior", ...BEHIND });
-  must(s, { type: "follow", actor: "fighter", leader: "wizard" });
-  begin(s, 3);
-  assert.ok(fights(s, foe), "the DM's call brought it in");
-  assert.deepEqual(s.entities.fighter.pos, { q: 2, r: -1, z: 0 });
+  const land = (there) => {
+    const { s, foe } = table({ z: 8, monster: "goblin-warrior", ...BEHIND });
+    if (!there) delete s.entities[foe.id];
+    must(s, { type: "follow", actor: "fighter", leader: "wizard" });
+    begin(s, 3);
+    return s.entities.fighter.pos;
+  };
+  assert.deepEqual(land(true), land(false));
 });
