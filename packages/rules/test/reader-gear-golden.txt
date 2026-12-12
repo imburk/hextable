@@ -368,19 +368,25 @@ DM: Whatever the description says beyond the lines above.
 == object hb-rk-ember-statue
 "Ember Statue" (a thing: it stands inside one hex).
 Placed on a map, the DM can also give it a name, a key, other DCs, links to other objects (when it enters a state, they go to another) and, for a thing that joins two places, where it leads. None of that is in this entry.
-It has 4 states: "hidden", "found", "pressed" and "wedged". The engine keeps which one it is in, and the DM can set it to any.
+It has 5 states: "hidden", "found", "traced", "pressed" and "wedged". The engine keeps which one it is in, and the DM can set it to any.
   State "hidden", called "unnoticed": it does not stand in the way of anyone.
     Hidden: players are not shown it, cannot use it and are not told it is there; the DM sees it. It still acts as said above. It stays so until it is found.
   State "found", called "spotted": it does not stand in the way of anyone.
+  State "traced", called "glyph found": it does not stand in the way of anyone.
   State "pressed", called "pressed": it does not stand in the way of anyone.
   State "wedged", called "wedged": it does not stand in the way of anyone.
 Placed with no state named, it starts in "hidden" (called "unnoticed").
 To use it, a creature must be up and able to act, on its level and within reach (beside a door's line, or on or next to a thing's hex). A player can use only what the table has shown them. A use works only in the states it lists: in any other the engine refuses it and says what state it is in.
-Use "wedge", "Wedge the plate": works while it is in "found" (called "spotted").
+Use "wedge", "Wedge the plate": works while it is in "found" (called "spotted") or "traced" (called "glyph found").
   In a fight it costs the creature's action. Outside a fight it costs nothing.
   The user must have an "Iron Wedge" in its gear, or the engine refuses it before anything changes, and one is spent when the use takes effect (a failed check keeps it), told as a gear event. A name with a count counts as that many ("Iron Wedges (10)", "10 Iron Wedges": ten), and a bare plural name ("Iron Wedges") as a bundle of 4; a bare "Iron Wedge" is one. Anything the DM judges to be a similar object is the DM's: the DM sets the object's state, or gives the creature one.
   Then it goes to "wedged" (called "wedged"). Whatever the DM linked it to goes to its own state too.
-Trigger 1: when a creature standing on the ground steps into its hex from outside it, while it is in "hidden" (called "unnoticed") or "found" (called "spotted"), whichever side the creature is on.
+Use "read", "Study the glyph": works while it is in "traced" (called "glyph found").
+  In a fight it costs the creature's action. Outside a fight it costs nothing.
+  The user first rolls an Intelligence (Arcana) check against DC 14; the DM can set another DC for this use where the object is placed. Proficiency in the skill (twice with Expertise) or, without it, in the tool adds the Proficiency Bonus.
+  If the check fails, nothing else happens: no change of state and no steps. The time is spent.
+  When it works, the user's own player (and the DM) is told: "Invented: the glyph means flame.". No other player is sent the line.
+Trigger 1: when a creature standing on the ground steps into its hex from outside it, while it is in "hidden" (called "unnoticed"), "found" (called "spotted") or "traced" (called "glyph found"), whichever side the creature is on.
   It goes to "pressed" (called "pressed").
   The creature's walk ends where it stands, and the table is told it was set off. Its steps run, from the object, on the creature that set it off and every creature the party knows of in a 20-foot Cone that starts at the object and points at the hex the placed object faces (`aim`, set by the DM on the map); damage rolled by a step that is not under an attack is rolled once and shared by all of them. A creature in the Cone that the party does not know of is left out and the DM alone is told. With no `aim` on the placed object the Cone has no direction: the steps run on the creature that set it off alone, and the DM adds the rest:
     Each creature in the area makes a Dexterity saving throw.
@@ -389,7 +395,7 @@ Trigger 1: when a creature standing on the ground steps into its hex from outsid
     On a failure:
       It takes 1d6 poison damage, rolled as many times as the dice 1d3 show (the dice are rolled for each creature the damage reaches, when its damage is rolled: after its save, so a creature that saves rolls none; each roll is its own, and they are added up).
     On a success, the failure steps run at half: their damage is halved, a roll among them is still made, and nothing else in them happens.
-Trigger 2: when a creature that is standing in its hex starts its turn in a fight, while it is in "hidden" (called "unnoticed") or "found" (called "spotted"), whichever side the creature is on.
+Trigger 2: when a creature that is standing in its hex starts its turn in a fight, while it is in "hidden" (called "unnoticed"), "found" (called "spotted") or "traced" (called "glyph found"), whichever side the creature is on.
   It goes to "pressed" (called "pressed").
   The table is told it was set off. Its steps run, from the object, on the creature that set it off:
     The creature that set it off makes a Dexterity saving throw.
@@ -403,6 +409,8 @@ Trigger 3: when a creature standing on the ground steps out of its hex, while it
 If several triggers fit one step of a creature's walk, only the first, in the order written, goes off.
 When it is found it goes to "found" (called "spotted"). A creature finds it with the Study action (an Intelligence (Investigation) check against the find DC, from within 10 feet, with nothing solid between; the Search action does not find it, and neither does a creature's passive score in passing). The DM can find it for them.
   When it is found, the DM alone is told what the engine leaves to them there.
+A second find: once it is in "found" (called "spotted"), a creature looks again with the Search action (a Perception check against DC 11, from within 5 feet, with nothing solid between), and on a success it goes to "traced" (called "glyph found"). No passive score finds it, and the DM's own find DC for the placed object is for the first find only. Until then the table is sent nothing of it: not the state, not its uses. A creature the party does not know of that looks rolls nothing and finds nothing, and the DM alone is told.
+  When the second find is made, the DM alone is told what the engine leaves to them there.
 Its save DC is 14: a save in one of its steps that gives no DC of its own is made against it, unless the DM set another where it was placed. With none, the DC is 10.
 Its find DC is 13, unless the DM set another where it was placed.
 In a fight, at the start of each creature's turn, it goes from "pressed" (called "pressed") back to "found" (called "spotted"), if it has gone off fewer than 2 times (the engine counts each time a trigger with steps goes off, on the placed object; one that has gone off 2 times stays as it is). Then a trigger `turn` goes off for a creature that starts its turn in its hex.
@@ -410,4 +418,5 @@ Tier: assist. The engine runs what is listed above as run by the engine; the DM 
 The author's description is shown beside this reading; whatever it says beyond the lines above, the DM applies.
 Not checked against any rulebook.
 DM: When it is found: "Invented: the DM is told this when the statue is found."
+DM: When the second find is made: "Invented: the DM is told this when the glyph is found."
 DM: Whatever the description says beyond the lines above.

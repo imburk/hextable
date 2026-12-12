@@ -1672,29 +1672,37 @@ export function fightPlace(s, center) {
 
 // ---------- finding hidden things ----------
 export const SEARCH_FEET = 15, NOTICE_FEET = 10;
-// Could this creature find this hidden object from where it stands? It must be within `feet`,
-// on its level, touch a hex the players have been shown, and have nothing solid in between.
-export function findable(s, e, o, feet) {
-  const def = objectDef(o);
-  if (!def.states[o.state].hidden || !def.find || Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) return false;
+// Could this creature reach this object from where it stands, to look for something on it? It must be within `feet`, on its level, touch a hex the players have been shown, and have nothing solid in between.
+function reaches(s, e, o, feet) {
+  if (Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) return false;
   const level = s.map.levels.find((l) => l.id === o.level), G = gridOf(s.map);
   const near = objectHexes(o, G).filter((h) => level.tiles[col(h)] && shown(s.map, o.level, h)).sort((x, y) => measure(s, G)(x, e.pos) - measure(s, G)(y, e.pos))[0];
   return !!near && measure(s, G)(near, e.pos) * FT <= feet && clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) });
 }
-export const findDC = (o) => o.dc?.find ?? objectDef(o).dc.find;
+// The first find only: a hidden object. (A passing creature's passive score finds only this, never a second stage: engine/movement.js `notice`.)
+export function findable(s, e, o, feet) {
+  const def = objectDef(o);
+  return !!def.states[o.state].hidden && !!def.find && reaches(s, e, o, feet);
+}
+// What the kind is looked for with from the state it is in (`find.then`, #1665, docs/specs/maps-and-objects.md, "Build notes: a second find (#1665)"): a second find, from the state the first one leads to, with its own
+// action, DC, distance and note, to a state of its own. null when the object is in no state that is looked into. The placed object's own `dc.find` is for the first find only.
+export const furtherOf = (o) => { const def = objectDef(o), f = def.find; return f?.then && o.state === f.to && !def.states[o.state].hidden ? f.then : null; };
+export const findDC = (o) => furtherOf(o)?.dc ?? o.dc?.find ?? objectDef(o).dc.find;
 
 // What a hidden object is found with (#1540, docs/specs/maps-and-objects.md, "Build notes: Study and item costs"): the action that looks for it and how close the finder stands. A Search
 // (Wisdom (Perception), 15 feet) is what every object kind had before; a kind that says `find.action: 'study'` is found by a Study (Intelligence (Investigation), within 5 feet) and by nothing else, in passing included.
 export const STUDY_FEET = 5;
 export function findBy(o) {
-  const f = objectDef(o).find, action = f?.action === 'study' ? 'study' : 'search';
+  const f = furtherOf(o) ?? objectDef(o).find, action = f?.action === 'study' ? 'study' : 'search';
   return { action, feet: f?.feet ?? (action === 'study' ? STUDY_FEET : SEARCH_FEET) };
 }
-// The hidden objects this creature could find with that action from where it stands.
-export const findsFor = (s, e, action) => s.map.objects.filter((o) => { const b = findBy(o); return b.action === action && findable(s, e, o, b.feet); });
-// An object is found: it goes to its found state, and the DM alone is told what its kind leaves to the DM there (`find.note`).
+// What is looked for on this object now, if anything: the first find while it is hidden, the second (`find.then`) once it is found and the kind has one.
+const lookedFor = (o) => { const def = objectDef(o); return def.find && (def.states[o.state].hidden || furtherOf(o)) ? findBy(o) : null; };
+// The objects this creature could find something on with that action from where it stands: hidden ones, and found ones with a second find to make.
+export const findsFor = (s, e, action) => s.map.objects.filter((o) => { const b = lookedFor(o); return b && b.action === action && reaches(s, e, o, b.feet); });
+// An object is found: it goes to its found state (or, at its second find, to the state of that), and the DM alone is told what its kind leaves to the DM there (`note`).
 export function finding(s, o, ev) {
-  const f = objectDef(o).find;
+  const f = furtherOf(o) ?? objectDef(o).find;
   setObject(s, o, f.to, ev);
   if (f.note) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: f.note });
 }
