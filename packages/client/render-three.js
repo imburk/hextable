@@ -521,7 +521,14 @@ export class ThreeRenderer {
     return norm([v.x - C.eye[0], v.y - C.eye[1], v.z - C.eye[2]]);
   }
   // The camera's turn about the board and its height above it (radians), read-only: the dice lie in the board's plane as seen from here.
-  cameraAngles() { return { yaw: this.cam.yaw, pitch: this.cam.pitch, turns: this.turns }; }
+  // `at` is the point it looks at in drawing units (its y the floor there, which the camera follows, #1715); `project(x, y, z)` takes a point of the world to the page's pixels ({ x, y }, null behind the eye)
+  // and `ground(px, py, y)` takes a pixel to the point of the horizontal plane at height `y` it shows ({ x, z }, null above the horizon): the 3D dice stand on the board with them (dice.js).
+  cameraAngles() {
+    const c = this.cam;
+    return { yaw: c.yaw, pitch: c.pitch, turns: this.turns, at: [c.x, c.y, c.z],
+      project: (x, y, z) => { const C = this.C; return C ? this.#project(C, x, y, z) : null; },
+      ground: (px, py, y) => { const C = this.C; if (!C) return null; const d = this.#dir(C, px, py), t = (y - C.eye[1]) / d[1]; return t > 0 && t < 400 ? { x: C.eye[0] + d[0] * t, z: C.eye[2] + d[2] * t } : null; } };
+  }
   screenAxes() {
     const C = this.C ?? this.#camera(), u = (a) => { const l = Math.hypot(a[0], a[2]) || 1; return [a[0] / l, a[2] / l]; };
     return { right: u(C.r), up: u(C.f) };

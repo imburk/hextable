@@ -47,7 +47,7 @@ async function solo(browser, url, label, opts) {
         await waitShown(page, '#drawer', false);
         await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
         await page.click('#dm-new');
-        await sleep(3400);
+        await sleep(6400);       // twoTap stays armed ARM_MS (6 s since #1389)
         if (/again/i.test(await text(page, '#dm-new'))) throw new Error('the button stayed armed');
         if (!(await marked(page))) throw new Error('the game was lost');
       });
@@ -106,7 +106,7 @@ async function table(browser, url) {
         await host.click('#btn-leave');
         if (!/again/i.test(await text(host, '#btn-leave'))) throw new Error('the button did not ask for a second tap');
         if (!(await session(host))) throw new Error('the table was forgotten on one tap');
-        await sleep(3400);
+        await sleep(6400);       // twoTap stays armed ARM_MS (6 s since #1389)
         if (/again/i.test(await text(host, '#btn-leave'))) throw new Error('the button stayed armed');
       });
       await run.do('the DM reloads: the window rejoins its table by itself', async () => {
