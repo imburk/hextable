@@ -102,7 +102,7 @@ test("escape from one hold leaves the other; each is escaped in its turn", () =>
 });
 
 // Blindness/Deafness (the cleric: Constitution save at the end of each of its turns) and Sunburst (the wizard: the same, and 1 minute from the cast: a timed part of a kid effect of its own).
-const blind = (s, who, spell, slot) => { cast(s, who, spell, { slot, ...(spell === "sunburst" ? {} : { target: s.gob, choice: "blinded" }) }); return s.entities[s.gob].cond.blinded; };
+const blind = (s, who, spell, slot) => { if (spell !== "sunburst") delete s.entities[who].cond.blinded; /* Sunburst blinds the caster too, and a Blinded caster cannot see its target (`see`, T400) */ cast(s, who, spell, { slot, ...(spell === "sunburst" ? {} : { target: s.gob, choice: "blinded" }) }); return s.entities[s.gob].cond.blinded; };
 const dcOf = (s, spell, n) => { for (const fx of effectsOf(s)) if (fx.spell === spell) for (const p of fx.parts) if (p.target === s.gob && p.cond === "blinded") p.dc = n; };
 function blinded(first) {
   const s = field();
