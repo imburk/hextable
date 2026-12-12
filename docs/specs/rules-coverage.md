@@ -112,6 +112,7 @@ Status key:
 | Counterspelling and other spell reactions | pause point | Needs prompts |
 | Changing shape | forms | Covered, amended |
 | Illusions, divination, social and exploration magic | text shown, DM decides | Table-side (`manual`) |
+| Protection from divination and mind control (a creature no such spell affects) | a spell's `pry` key and the hook `{ on: "pry", op: "immune" }` (#1556, Mind Blank): an invalid target, or the DM told whom a DM-run spell leaves out | Covered for spells; features and items table-side |
 | Teleporting, pushing, pulling | `move` step | Covered |
 | Variant casting systems (spell points) | a different resource on the same steps | Covered as a table rule |
 

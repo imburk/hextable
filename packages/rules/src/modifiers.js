@@ -269,6 +269,12 @@ export function maxHpHeld(s, e) {
   for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'hp.max' && m.op === 'immune') return src.name;
   return null;
 }
+// Is `e` shielded by a lasting effect from spells that read, sense, find or watch it or control its mind (`{ on: 'pry', op: 'immune' }`, #1556)? The name of the effect, or null. engine/casting.js asks
+// for a spell with a `pry` key (content/schema.js PRIES). A dead creature keeps it as its effect lasts; the caller judges whether a dead one matters.
+export function pryBarred(s, e) {
+  for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'pry' && m.op === 'immune') return src.name;
+  return null;
+}
 const value_ = (m, src) => (typeof m.value === 'object' && m.value !== null ? m.value.perLevel * src.level : m.value);
 // Where a creature's modifiers come from, each with the name to show as the reason.
 function* sources(s, e) {

@@ -536,6 +536,53 @@ It needs Concentration: it also ends if the caster loses Concentration or begins
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
 
+== hb-test-veiled-mind
+"Veiled Mind" (level 8 abjuration, touch, action, 24 hours).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw.
+One creature the caster touches gets a shield from spells that read its thoughts, sense or find it, gather information about it, watch it from afar or control its mind (a spell entered with `pry`): aimed at it, such a spell seems to fail and rolls no die; one aimed at its caster that the DM runs tells the DM alone to leave it out.
+  It lasts as long as the spell.
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+It lasts up to 24 hours. The engine times it, and when it ends, so does everything it put on creatures.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
+== hb-test-stern-word
+"Stern Word" (level 1 enchantment, 60 feet, action, instant).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+It controls a creature's mind. A creature a lasting effect shields from such spells is an invalid target: it seems to succeed on its saving throw (no die is rolled), or the spell does nothing to it.
+Sorted under: control.
+Its roll: the target makes a Wisdom saving throw (read from its steps, since the entry does not say).
+One creature within 60 feet makes a Wisdom saving throw.
+On a failure:
+  It has the Incapacitated condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
+    It ends at the end of its next turn, or when the fight ends.
+    The engine applies part of what Incapacitated does; the DM applies the rest.
+The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
+Saving throws are against the caster's spell save DC.
+It is instant, but what its steps put on creatures stays until its own ending, as said above; a step that names no ending is the DM's to end.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
+== hb-test-far-glance
+"Far Glance" (level 3 divination, self, action, 10 minutes).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+It observes a creature from afar. A creature a lasting effect shields from such spells is left out: the engine tells the DM alone which creatures on the map are shielded, and the caster nothing.
+Sorted under no kind: the engine cannot tell what it is for, so the list shows it under every kind.
+Its roll: no attack roll and no saving throw.
+The engine does not do this; the DM does this: "The caster sees a place it knows through an unseen eye; the DM says what it sees."
+It is aimed at the caster alone.
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+Tier: manual. The DM applies this spell; the engine only shows the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: "The caster sees a place it knows through an unseen eye; the DM says what it sees."
+DM: Whatever the description says beyond the steps above.
+
 == hb-test-far-step
 "Far Step" (level 7 evocation, 10 feet, action, instant).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

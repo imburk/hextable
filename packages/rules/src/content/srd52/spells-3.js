@@ -79,6 +79,7 @@ export const spells3 = [
     time: "10 minutes", range: 5280, components: ["v", "s", "m"], costly: true,
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"self": true},
+    pry: "watch",
     effects: [{"manual": "Clairvoyance: the caster creates an Invisible, intangible, invulnerable sensor within range (1 mile) in a place it knows or in an obvious unfamiliar location (behind a door, around a corner, in a grove). It stays for up to 10 minutes (Concentration). The caster chooses seeing or hearing and uses that sense through the sensor as if in its space, and can switch between them as a Bonus Action. A creature that can see the sensor (for example with See Invisibility or Truesight) sees a luminous orb the size of a fist. The DM answers what the sensor perceives."}],
     kinds: ["utility"],
     roll: "none",

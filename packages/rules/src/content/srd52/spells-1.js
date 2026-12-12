@@ -96,6 +96,7 @@ export const spells1 = [
     time: "action", range: 60, components: ["v"],
     duration: "instant", concentration: false, ritual: false,
     target: {"creature": {"count": 1}},
+    pry: "control",
     choice: {"of": "command"},
     effects: [
       {"save": "wis", "onFail": [{"command": "chosen"}]},
@@ -137,6 +138,7 @@ export const spells1 = [
     time: "action", range: "self", components: ["v", "s"],
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"self": true},
+    pry: "locate",
     effects: [{"manual": "Detect Evil and Good: for up to 10 minutes the caster senses the presence and location of Aberrations, Celestials, Elementals, Fey, Fiends and Undead within 30 feet, and whether a Hallow spell is active there. 1 foot of stone, dirt or wood, 1 inch of metal, or a thin sheet of lead blocks it. The DM tells the caster."}],
     kinds: ["utility"],
     roll: "none",
@@ -161,6 +163,7 @@ export const spells1 = [
     time: "action", range: "self", components: ["v", "s", "m"],
     duration: "10 minutes", concentration: true, ritual: true,
     target: {"self": true},
+    pry: "locate",
     effects: [{"manual": "Detect Poison and Disease: for up to 10 minutes the caster senses the location and kind of poisons, poisonous or venomous creatures, and magical contagions within 30 feet. 1 foot of stone, dirt or wood, 1 inch of metal, or a thin sheet of lead blocks it. The DM tells the caster."}],
     kinds: ["utility"],
     roll: "none",

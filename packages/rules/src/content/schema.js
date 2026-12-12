@@ -26,6 +26,10 @@ export const TIERS = ['auto', 'assist', 'manual'];
 // What a spell is for, in four words a player sorts by (docs/specs/table-ui.md, E12), in this fixed order.
 // A spell may carry them by hand in `kinds`; `spellKinds` (effects.js) derives them from the steps otherwise.
 export const SPELL_KINDS = ['damage', 'healing', 'control', 'utility'];
+// `pry` (#1556, DEBT T306): what a spell does to a creature it reaches that a lasting effect can shield it from (the hook `pry`, below): `sense` its emotions or alignment, `read` its thoughts, `locate` it
+// (magically find where it is), `learn` about it (gather information), `watch` it from afar (observe it remotely) or `control` its mind. A spell's own key, one of these; docs/specs/rules-expansion.md,
+// "Build notes: spells a creature is shielded from (#1556)".
+export const PRIES = ['sense', 'read', 'locate', 'learn', 'watch', 'control'];
 // The roll a spell turns on, said as plainly as its level (docs/specs/rules-expansion.md, "A spell's roll", #605): `attack` (the caster
 // makes a spell attack roll), `save:<ability>` (the target makes that saving throw) or `none`. A spell with two rolls takes the one that
 // decides whether it works. Optional: `spellRoll` (effects.js) reads the steps when a spell does not say.
@@ -194,7 +198,11 @@ export const HOOKS = ['check', 'save', 'attack.roll', 'attack.received', 'damage
   'leap',
   // `healing` (#1367, Beacon of Hope: "regains the maximum number of Hit Points possible from any healing"): only a modifier step `{ on: 'healing', op: 'max' }`, with no value: while the effect lasts, healing
   // dice the creature regains Hit Points from count at their highest (the bonus is added as rolled); engine/rolls.js `heal` reads it through modifiers.js `healsMax`. docs/specs/rules-expansion.md, "Build notes: Beacon of Hope and Heat Metal (#1367)".
-  'healing'];
+  'healing',
+  // `pry` (#1556): only a modifier step `{ on: 'pry', op: 'immune' }`: while the effect lasts the creature is unaffected by a spell with a `pry` key (PRIES). Aimed at it, the spell treats it as an invalid
+  // target (engine/casting.js: it appears to succeed on its save, or the spell does nothing to it, and no die is rolled); a spell aimed at its caster that the DM runs (Detect Thoughts) tells the DM alone
+  // whom it leaves out. modifiers.js `pryBarred` reads it. docs/specs/rules-expansion.md, "Build notes: spells a creature is shielded from (#1556)".
+  'pry'];
 export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'autoFail', 'autoSucceed', 'resist', 'vulnerable', 'immune', 'crit',
   // `floor`: a d20 rolled lower than `value` counts as `value` (Reliable Talent, on checks).
   'floor',
@@ -361,6 +369,8 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
     if (!(stepOk && m.op === 'immune' && m.scope && typeof m.scope === 'object' && Object.keys(m.scope).length === 1 && CONDITIONS.includes(m.scope.condition) && Object.keys(m).length === 3 + (m.from === undefined ? 0 : 1) + (m.magic === undefined ? 0 : 1))) say('a modifier on condition is a modifier step `{ on: "condition", op: "immune", scope: { condition: <a condition> }, from?: [creature types], magic?: true }`: the creature is immune to that condition for as long as the effect lasts (with `from`, only when a creature of one of those types gives it; with `magic`, only when a spell gives it)');
   }
   // `hp.max` with `immune` (#1682, Aura of Life: "your Hit Point maximums can't be reduced"): only `{ on: 'hp.max', op: 'immune' }`, as a modifier step; durations.js `lowerMaxHp` refuses a reduction an effect makes (a `maxHp` step) to a creature that has it.
+  // `pry` (#1556): only a modifier step `{ on: 'pry', op: 'immune' }`.
+  if (m.on === 'pry' && !(stepOk && m.op === 'immune' && Object.keys(m).length === 2)) say('a modifier on pry is a modifier step `{ on: "pry", op: "immune" }`: no spell with a `pry` key affects the creature while the effect lasts');
   if (m.on === 'hp.max' && m.op === 'immune' && !(stepOk && Object.keys(m).length === 2)) say('a modifier that holds up a Hit Point maximum is a modifier step `{ on: "hp.max", op: "immune" }`: no reduction of the creature\'s Hit Point maximum by an effect works while it lasts');
   // `terrain` (Freedom of Movement): only `{ on: 'terrain', op: 'immune' }`.
   if (m.on === 'terrain' && !(m.op === 'immune' && Object.keys(m).length === 2)) say('a modifier on terrain is `{ on: "terrain", op: "immune" }`: the creature\'s movement is unaffected by Difficult Terrain');
@@ -1765,6 +1775,10 @@ function lintSpell(e, say) {
       && new Set(k).size === k.length && k.every((x, i) => i === 0 || SPELL_KINDS.indexOf(k[i - 1]) < SPELL_KINDS.indexOf(x)))) {
       say(`\`kinds\` is a list of one to four of ${SPELL_KINDS.join(', ')}, no repeats, in that order`);
     }
+  }
+  // `pry` (#1556): one of PRIES, on a spell aimed at creatures (a creature shielded from it is an invalid target) or at its caster (the DM is told whom it leaves out); not on an area, a zone or a reaction.
+  if (e.pry !== undefined && !(PRIES.includes(e.pry) && (e.target?.self === true || (e.target?.creature && typeof e.target.creature === 'object')) && e.zone === undefined && e.reaction === undefined && e.target?.area === undefined)) {
+    say(`\`pry\` is one of ${PRIES.join(', ')}, on a spell aimed at creatures or at its caster (not an area, a zone or a reaction)`);
   }
   // `roll`: one of SPELL_ROLLS, and it may not contradict the steps: an attack step makes it `attack`; otherwise a save step that runs when the spell is cast
   // (a top-level one, in a spell that is not a zone or whose zone goes off at the cast) makes it one of those saves. A save inside another step's branch or
@@ -4384,7 +4398,7 @@ const NOT_HERE = {
 };
 const AMOUNT_KEYS = ['perLevel', 'column', 'mod', 'min', 'die', 'byLevel', 'prof'];
 const SHAPES = {
-  spells: { what: 'a spell', keys: ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'duration', 'concentration', 'ritual', 'target', 'effects', 'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'costly', 'terrain', 'zone', 'reaction', 'hit', 'again'] },
+  spells: { what: 'a spell', keys: ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'duration', 'concentration', 'ritual', 'target', 'effects', 'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'costly', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'] },
   monsters: { what: 'a monster', keys: ['id', 'name', 'source', 'size', 'type', 'cr', 'xp', 'pb', 'ac', 'hp', 'speed', 'senses', 'abilities', 'initiative', 'languages', 'skills', 'resist', 'vulnerable', 'immune', 'conditionImmune', 'saves', 'hover', 'mount', 'traits', 'actions', 'legendary', 'tier', 'checked', 'text'] },
   items: { what: 'an item', keys: ['id', 'name', 'category', 'rarity', 'attune', 'wear', 'base', 'bonus', 'damageType', 'properties', 'trained', 'mithral', 'grants', 'variant', 'charges', 'activate', 'tier', 'source', 'checked', 'text'] },
   feats: { what: 'a feat', keys: ['id', 'name', 'category', 'prerequisite', 'repeatable', 'tier', 'source', 'checked', 'text', 'increase', 'proficiencies', 'spellPick', 'grants'] },
@@ -4964,7 +4978,7 @@ const fits = (spec, v) => spec.split('|').some((t) => (t === 'id' ? isId(v) : t 
 const describe = (spec) => spec.split('|').map((t) => WORDS[t] ?? t).join(' or ');
 // Every step shape also takes the margin guards of a step under a save's failure (#1605: `failedBy`, `failedByLess`), added below the table.
 const HOMEBREW_TYPES_BASE = ({
-  spells: { id: 's', name: 's', source: 's', level: 'i', school: 's', classes: 'id[]', time: 's', range: 'i|s', components: 'id[]', duration: 's', concentration: 'b', ritual: 'b', target: 'o', effects: 'a', higher: 'o', tier: 's', checked: 'b', text: 's', kinds: 's[]', choice: 'o', costly: 'b', terrain: 'o', zone: 'o', reaction: 'o', roll: 's', hit: 'o', again: 'o' },
+  spells: { id: 's', name: 's', source: 's', level: 'i', school: 's', classes: 'id[]', time: 's', range: 'i|s', components: 'id[]', duration: 's', concentration: 'b', ritual: 'b', target: 'o', effects: 'a', higher: 'o', tier: 's', checked: 'b', text: 's', kinds: 's[]', choice: 'o', costly: 'b', terrain: 'o', zone: 'o', reaction: 'o', roll: 's', hit: 'o', again: 'o', pry: 's' },
   monsters: { id: 's', name: 's', source: 's', size: 's', type: 's', cr: 'n', xp: 'i', pb: 'i', ac: 'i', hp: 'i', speed: 'o', senses: 'o', abilities: 'o', initiative: 'i', languages: 's[]', skills: 'o', resist: 's[]', vulnerable: 's[]', immune: 's[]', conditionImmune: 's[]', saves: 'o', hover: '?', mount: 's', traits: 'a', actions: 'a', legendary: 'o', tier: 's', checked: 'b', text: 's' },
   items: { id: 's', name: 's', category: 's', rarity: 's', attune: 'b|o', wear: 's', base: 'o', bonus: 'i', damageType: 's', properties: 's[]', trained: 'b', mithral: 'b', grants: 'o', variant: 's', charges: 'o', activate: 'a', tier: 's', source: 's', checked: 'b', text: 's' },
   feats: { id: 's', name: 's', category: 's', prerequisite: 'o', repeatable: 's|b', tier: 's', source: 's', checked: 'b', text: 's', increase: 'o', proficiencies: 'o', spellPick: 'o', grants: 'o' },

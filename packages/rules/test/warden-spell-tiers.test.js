@@ -13,7 +13,7 @@ const manualOf = (id) => steps(id).filter((st) => "manual" in st);
 const HELD = {
   light: ["assist", false],              // colour, covering, a lit thing that changes hands (T300 (2), (3))
   "mage-armor": ["assist", false],       // a built character in armour is refused (#1564); a creature the engine does not know the armour of goes to the DM (T300 (9), T316)
-  "mind-blank": ["assist", false],       // nothing in the vocabulary says "cannot be sensed, read, watched or controlled"
+  "mind-blank": ["assist", false],       // #1556: spells with `pry` are barred; features, monster abilities, items and Wish that sense or locate it are the DM's
   "detect-magic": ["assist", true],      // run by the engine since #1568; left: stat-block magic, magic the party does not know of (T320), what a wall is made of
   teleport: ["assist", true],            // an object carried, a Similar Area or Off Target arrival, a place off the map
   "mage-hand": ["assist", true],         // what the hand handles, 10 pounds
@@ -41,9 +41,11 @@ test("an auto spell has no manual step, a manual one has: the linter's rule that
   }
 });
 
-test("Mind Blank still gives only the two immunities the vocabulary can say", () => {
+test("Mind Blank (#1556): the two immunities and the shield from spells that pry; what is left (features, items, Wish) holds it at assist", () => {
   const mods = steps("mind-blank").map((st) => st.modifier);
-  assert.deepEqual(mods.map((m) => [m.on, m.op]), [["damage.taken", "immune"], ["condition", "immune"]]);
+  assert.deepEqual(mods.map((m) => [m.on, m.op]), [["damage.taken", "immune"], ["condition", "immune"], ["pry", "immune"]]);
+  assert.match(SPELLS["mind-blank"].def.text, /features, monster abilities and items that sense or locate it, and Wish/);
+  for (const id of ["scrying", "detect-thoughts"]) assert.ok(SPELLS[id].def.pry, `${id} is a spell Mind Blank bars`);
 });
 
 test("Detect Thoughts and Scrying still have only a manual step: `sense` is traps or magic, and a save has one fixed DC", () => {
