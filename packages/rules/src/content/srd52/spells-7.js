@@ -80,7 +80,7 @@ export const spells7 = [
     level: 7, school: "necromancy", classes: ["sorcerer","warlock","wizard"],
     time: "action", range: 60, components: ["v","s"],
     duration: "instant", concentration: false, ritual: false,
-    target: {"creature":{"count":1}},
+    target: {"creature":{"count":1, "see": true}},
     effects: [{"save":"con","half":true,"onFail":[{"damage":"7d8+30","type":"necrotic"}]}],
     roll: "save:con",
     tier: "assist", checked: true,
