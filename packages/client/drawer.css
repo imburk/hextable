@@ -236,11 +236,18 @@ body[data-menu-motion="appear"] :is(.arc-b, .ab-label) { transition: none !impor
 body[data-menu-motion="appear"] .acc-chev, body[data-menu-motion="appear"] .ap-chev { transition: none; }
 @media (prefers-reduced-motion: reduce) { .acc-chev { transition: none; } }
 /* pinned: the screen does not scroll, the page fills it, and the open section takes what the bars leave (never under 164 px: a shorter screen scrolls the page instead) */
-#drawer-body:has(> .tabpanel.pin:not([hidden])) { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 8px; }
-#drawer-body > .tabpanel.pin:not([hidden]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
-#drawer-body > .tabpanel.pin > * { flex: none; }
-#drawer-body > .tabpanel.acc.pin > .acc-sec.open { flex: 1 0 164px; min-height: 0; display: flex; flex-direction: column; }
-#drawer-body > .tabpanel.acc.pin > .acc-sec.open > .acc-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#drawer-body:has(> .tabpanel.pin:where(:not(#dm)):not([hidden])) { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 8px; }
+#drawer-body > .tabpanel.pin:where(:not(#dm)):not([hidden]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
+#drawer-body > .tabpanel.pin:where(:not(#dm)) > * { flex: none; }
+#drawer-body > .tabpanel.acc.pin:where(:not(#dm)) > .acc-sec.open { flex: 1 0 164px; min-height: 0; display: flex; flex-direction: column; }
+#drawer-body > .tabpanel.acc.pin:where(:not(#dm)) > .acc-sec.open > .acc-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* DM tools is not pinned (#1725): its open section (Creatures, with Give and its coin fields) took what 8 bars left, about 110 px, and moved when a seat row or a badge came.
+   The page scrolls as a whole, and the open section comes first, so what is typed in it stays where it is whatever is added above or below. */
+#dm.acc:not([data-sec=""]):not([hidden]) { display: flex; flex-direction: column; }
+#dm.acc:not([data-sec=""]) > .acc-sec.open { order: -1; margin-top: 0; margin-bottom: 8px; }
+#dm-remove-sure { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border: 1px solid var(--bad); border-radius: var(--radius); padding: 8px; }
+#dm-remove-sure[hidden] { display: none; }
+#dm-remove-sure span { flex: 1 1 100%; }
 /* a screen under a page (Arrange, under Setup): the page's bars give way to it */
 .tabpanel.acc[data-sub] > :is(.acc-sec, .acc-all) { display: none; }
 .sub-screen[hidden] { display: none; }

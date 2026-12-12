@@ -47,7 +47,7 @@ import { spellAttrs } from './spellcard.js';          // the sheet's spell table
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
-import { initGivePanel } from './givepanel.js';
+import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
 import { initDrawer } from './drawer.js';
@@ -1479,7 +1479,7 @@ function refresh() {
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
   if (OS.picking() && isDM()) hint = OS.hint();
-  if (mode.kind === 'spawn') hint = gridWords(`Tap a hex to add a ${MONSTERS[mode.monster].name}`, gridOf(S.map));
+  if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name), gridOf(S.map));       // #1725: the mode stays on after a tap
   if (mode.kind === 'place') hint = gridWords(`Tap a hex to place ${name(selId)}`, gridOf(S.map));
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
@@ -1633,6 +1633,7 @@ function renderDM() {
   const picked = S.entities[selId], hideable = picked && picked.side !== 'party' && !picked.dead;
   $('dm-hide').disabled = !hideable || (!picked.hidden && inFight(S, picked.id));
   $('dm-hide').textContent = picked?.hidden ? 'Reveal selected' : 'Hide selected';
+  $('dm-remove').disabled = !picked; if (!picked || $('dm-remove-sure').dataset.id !== picked.id) $('dm-remove-sure').hidden = true;
   $('dm-size').disabled = !picked; if (picked) $('dm-size').value = picked.size ?? 'medium';
   $('dm-fly').disabled = !picked; $('dm-fly').textContent = picked?.speeds?.fly ? 'Take flight from selected' : 'Give selected flight';
   syncBond(picked);
@@ -2381,6 +2382,12 @@ $('dm-cond-set').onclick = () => {
   else act({ type: 'condition', actor: e.id, condition: id, on: false });
 };
 $('dm-cond-clear').onclick = () => { const e = S.entities[selId], id = $('dm-cond').value; if (e?.cond[id]) act({ type: 'condition', actor: e.id, condition: id, on: false }); else toast(e ? `${e.name} doesn't have that condition.` : 'Select a creature first.'); };
+// Remove selected (#1725): asked again on the page, beside the button, before the engine's `remove` is sent. It names who, and shuts if the selection moves to someone else.
+let removeTimer = 0;
+const removeSure = $('dm-remove-sure');
+$('dm-remove').onclick = () => { const e = S.entities[selId]; if (!e) return toast('Select a creature first.'); removeSure.dataset.id = e.id; $('dm-remove-ask').textContent = removeAsk(e); removeSure.hidden = false; removeSure.scrollIntoView({ block: 'nearest' }); clearTimeout(removeTimer); removeTimer = setTimeout(() => { removeSure.hidden = true; }, 8000); };
+$('dm-remove-yes').onclick = () => { removeSure.hidden = true; if (S.entities[removeSure.dataset.id]) act({ type: 'remove', actor: removeSure.dataset.id }); };
+$('dm-remove-no').onclick = () => { removeSure.hidden = true; };
 $('dm-hide').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'reveal', actor: e.id, hidden: !e.hidden }); };
 $('dm-engage').onchange = (ev) => act({ type: 'setting', key: 'autoEngage', value: ev.target.checked });
 $('dm-vertical').onchange = (ev) => act({ type: 'setting', key: 'vertical', value: ev.target.value });
