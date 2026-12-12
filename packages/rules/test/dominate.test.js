@@ -339,3 +339,19 @@ test("a foe the party's caster dominates: the party is not sent its bond, its st
     assert.doesNotMatch(v, /"dominated"|"standing"|"lapse"|acts and moves as it likes/);
   }
 });
+
+test("a party caster and a foe it dominates: no `manual` note of the bond or the Reaction command, no `commanded` event and no order text is sent to either player", () => {
+  const { s, g, r: cast } = dominated();
+  const cmd = ok(apply(s, { type: "command", actor: "wizard", ids: [g.id], order: "drive them off the ford" }, PAT));
+  const rxn = ok(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: true }, PAT));
+  const all = [...cast.events, ...cmd.events, ...rxn.events];
+  assert.ok(manuals({ events: all }).some((x) => /is bonded to Tavin/.test(x)), "the engine did say it, to the DM");
+  assert.ok(manuals(rxn).some((x) => /spends its Reaction to command/.test(x)), "and the Reaction note");
+  assert.ok(all.some((e) => e.type === "commanded" && e.order === "drive them off the ford"), "and the command event");
+  for (const [who, viewer] of [["pat", PAT], ["sam", SAM]]) {
+    const told = viewEvents(all, s, viewer);
+    assert.deepEqual(told.filter((e) => e.type === "manual" && /is bonded to|spends its Reaction|Dominate Monster holds it charmed|commands? .* to take a Reaction/.test(e.text ?? "")), [], `${who}: no manual note of the bond or the Reaction command`);
+    assert.deepEqual(told.filter((e) => e.type === "commanded"), [], `${who}: no commanded event (a foe's id is not the party's)`);
+    assert.doesNotMatch(JSON.stringify(told), /drive them off the ford/, `${who}: no order text`);
+  }
+});

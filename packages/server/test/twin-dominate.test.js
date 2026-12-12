@@ -1,7 +1,7 @@
 // #1697: Dominate Beast, Person and Monster bond the charmed creature to its caster (docs/specs/companions.md, "Amendment: Dominate ..."). Twin worlds through the table server; every player must be sent the same bytes
 // whether or not the hidden thing is there.
-//   1. A DM-side caster the party does not know of dominates a creature the party does not know of (alive, dead, or nobody), commands it with an order, takes its turn away with a Reaction command, and the charm ends by
-//      a save on damage and, in the second run, by the caster's spell being ended: the bond, the order, the commands and the freeing are told to the DM alone.
+//   1. A DM-side caster the party does not know of dominates a creature the party does not know of (alive, or dead by the end), commands it with an order, has it take a Reaction with its own (`command { reaction: true }`: both
+//      Reactions are spent and the DM alone is told), and the charm ends by a save on damage and, in the second run, by the caster's spell being ended: the bond, the order, the commands and the freeing are told to the DM alone.
 //   2. A party caster dominates a foe the party sees and commands it; a creature the party does not know of (alive, dead, or nobody) stands outside the fight. The foe is the caster's player's to play on the turn commanded.
 // Each body asserts its hidden case happened (the bond was made, was commanded, and was freed) and fails with a player sent a word of it.
 import assert from "node:assert/strict";
@@ -57,6 +57,7 @@ const A = (who, end) => [
   { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 } },
   to("Hexer"),
   dm((w) => { const t = byName(w, "Thrall"); assert.ok(t.bond?.dominated, "the bond was made"); w.must({ type: "command", actor: byName(w, "Hexer").id, ids: [t.id], order: "ambush the party at the ford" }); assert.equal(t.bond.standing, "ambush the party at the ford"); }),
+  dm((w) => { const t = byName(w, "Thrall"), h = byName(w, "Hexer"); w.must({ type: "command", actor: h.id, ids: [t.id], reaction: true }); assert.ok(h.reactionUsed && t.reactionUsed, "both Reactions were spent"); }),
   dm((w) => { if (who === "dead") { w.must({ type: "harm", actor: byName(w, "Thrall").id, amount: 5000 }); assert.ok(byName(w, "Thrall").dead); } }),
   dm(end),
   to("cleric"),
