@@ -64,7 +64,7 @@ test("opening a door lets everyone through, and closing it shuts them out again"
   assert.deepEqual(usesFor(s, s.entities.fighter).map((u) => [u.object, u.verb, u.why]), [["door", "open", ""]]);
   assert.deepEqual(usesFor(s, s.entities.cleric), []);
   const opened = ok(apply(s, { type: "use", actor: "fighter", object: "door", verb: "open" }, PAT));
-  assert.deepEqual(opened.events, [{ type: "object", object: "door", name: "Wooden door", state: "open", stateName: "open", actor: "fighter", verb: "open" }]);
+  assert.deepEqual(opened.events, [{ type: "object", object: "door", name: "Wooden door", state: "open", stateName: "open", was: "closed", actor: "fighter", verb: "open" }]);      // #1726: the state it left
   assert.deepEqual(viewEvents(opened.events, s, PAT), opened.events);
   assert.equal(door(s).state, "open");
   ok(apply(s, { type: "move", actor: "fighter", to: { q: 2, r: 0 } }, PAT));
