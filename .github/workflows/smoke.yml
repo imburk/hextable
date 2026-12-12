@@ -23,17 +23,27 @@ name: Smoke
 # g18 as it was ran 21.4 minutes there against a plan of 11.9, 23.9 and cut off at its 24 minute timeout in run 48695219345 (job 149680593439, #1627; adventure had not finished, and took 5.2 or more).
 # A bin's `minutes` is the sum of its passes plus 0.5 for the job's own overhead; the sums are in the matrix below.
 
+# Changed 11 Dec (Isaac's reset, section 5: cut CI drag; #1717):
+#  - A pull request runs the FULL matrix only when it touches packages/client/**, packages/server/**, scripts/smoke.mjs, scripts/smoke/**, scripts/build.mjs, assets/**, package.json
+#    or this file. One that touches only packages/rules/src/** (or packages/rules/test/fixtures/**) runs the FAST smoke instead: the `base` and `actionpanel` passes in one job. The `scope` job
+#    works out which, from `git diff --name-only` of the pull request's files against its base (no third-party action); the matrix jobs and the fast job read its output.
+#  - Nothing here is a required check (branch protection on main requires only `check`, from ci.yml), but every job name still reports: a job that does not apply shows grey "skipped", never pending.
+#  - A nightly run (03:17 UTC) and a manual run (workflow_dispatch) run the full matrix on main.
+#  - One retry for a failed pass: the job runs with SMOKE_RETRY=1, so scripts/smoke.mjs runs each pass that failed once more, alone. The job is green only if every one passes on its retry,
+#    and the log says `smoke: RETRY <pass> ok` (or `smoke: RETRY <pass> FAILED again`), so a flaky pass stays visible.
+
 on:
   push:
     branches: [main]
   # Only pull requests into main run (Isaac, 26 Nov): the lower layers of a stack target the layer below and start no runs; the train's
   # top is retargeted to main and then pushed (main merged in), which starts its run.
+  # The paths filter keeps a pull request that touches none of these (docs, tests, the other workflows) from starting a run; the `scope` job below picks full or fast for the rest.
   pull_request:
     branches: [main]
     paths:
       - 'packages/client/**'
       - 'packages/rules/src/**'
-      - 'packages/server/src/**'
+      - 'packages/server/**'
       - 'scripts/smoke.mjs'
       - 'scripts/smoke/**'
       - 'scripts/build.mjs'
@@ -41,6 +51,10 @@ on:
       - 'assets/**'
       - 'package.json'
       - '.github/workflows/smoke.yml'
+  # Nightly, the full matrix on main (the default branch).
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 
 # A newer push to a pull request cancels that pull request's older smoke run (the smoke jobs, with ci.yml's, on a free plan's 20 runners (the queue is longer than the runners)). A run on main is never cancelled.
 concurrency:
@@ -80,10 +94,41 @@ jobs:
             echo "Smoke runs: not a merge commit on main with the tree of its second parent." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  # Full or fast? Anything but a pull request is full. A pull request is full when any file it changed is on the full list, else fast (rules source or fixtures only).
+  scope:
+    name: scope (full or fast?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.pick.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          full=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+            git diff --name-only "origin/${BASE_REF}...HEAD" | tee "$RUNNER_TEMP/changed.txt"
+            if [ -s "$RUNNER_TEMP/changed.txt" ] && ! grep -Eq '^(packages/client/|packages/server/|scripts/smoke\.mjs$|scripts/smoke/|scripts/build\.mjs$|assets/|package\.json$|\.github/workflows/smoke\.yml$)' "$RUNNER_TEMP/changed.txt"; then
+              full=false
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          if [ "$full" = true ]; then
+            echo "Smoke scope: FULL matrix ($GITHUB_EVENT_NAME)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Smoke scope: FAST (only packages/rules/src or fixtures changed): the base and actionpanel passes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   smoke:
     name: smoke (${{ matrix.group }})
-    needs: tree
-    if: needs.tree.outputs.tested != 'true'
+    needs: [tree, scope]
+    if: needs.tree.outputs.tested != 'true' && needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     # `minutes` is the bin's planned time (see the top of this file); `timeout` is 1.5 times that and 5 more: the worst runs of a pass were 1.3 to 1.5 times its median.
     timeout-minutes: ${{ matrix.timeout }}
@@ -150,12 +195,63 @@ jobs:
       - name: Run the passes
         run: |
           mkdir -p "$RUNNER_TEMP/smoke-shots"
-          SMOKE_VERBOSE=1 SMOKE_SHOTS="$RUNNER_TEMP/smoke-shots" SMOKE_ONLY='${{ matrix.passes }}' npm run smoke
+          SMOKE_RETRY=1 SMOKE_VERBOSE=1 SMOKE_SHOTS="$RUNNER_TEMP/smoke-shots" SMOKE_ONLY='${{ matrix.passes }}' npm run smoke
       # One artifact per job; a folder for each pass in it.
       - name: Upload screenshots
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-${{ matrix.group }}
+          path: ${{ runner.temp }}/smoke-shots
+          if-no-files-found: ignore
+
+  # A pull request that changes only the rules source: two quick passes (base and actionpanel, about 11 minutes) instead of the 25 jobs above.
+  smoke-fast:
+    name: smoke (fast)
+    needs: [tree, scope]
+    if: needs.tree.outputs.tested != 'true' && needs.scope.outputs.full != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
+      # The next step unsets this if the image has no Chrome.
+      SMOKE_CHROME: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Fail fast, before anything is installed, if a name is not a key of REGISTRY.
+      # (An unknown SMOKE_ONLY also exits 1 in scripts/smoke.mjs itself.)
+      - name: Check the pass names are in the registry
+        run: |
+          for name in base actionpanel; do
+            grep -Eq "^  '?${name}'?: \[" scripts/smoke.mjs || { echo "not in the registry: ${name}"; exit 1; }
+          done
+      - run: npm i -g playwright
+      # The usual path: the image's Chrome. Only if it is missing, fall back to Playwright's own Chromium (the old way, with the apt install).
+      - name: Find the browser
+        run: |
+          if [ -x "$SMOKE_CHROME" ]; then
+            "$SMOKE_CHROME" --version
+          else
+            echo "::warning::no Chrome at $SMOKE_CHROME; installing Playwright's Chromium"
+            echo "SMOKE_CHROME=" >> "$GITHUB_ENV"
+            npx playwright install --with-deps chromium
+          fi
+      # scripts/smoke.mjs skips with exit 0 when playwright is not found; in CI that would be a false green.
+      - name: Check playwright is found
+        run: node -e "require(require('child_process').execSync('npm root -g').toString().trim() + '/playwright')"
+      # Every pass in the bin runs even if an earlier one failed; the log ends with `smoke: FAILED in <pass>: <step>` for each failure.
+      - name: Run the passes
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke-shots"
+          SMOKE_RETRY=1 SMOKE_VERBOSE=1 SMOKE_SHOTS="$RUNNER_TEMP/smoke-shots" SMOKE_ONLY='base actionpanel' npm run smoke
+      # One artifact per job; a folder for each pass in it.
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-fast
           path: ${{ runner.temp }}/smoke-shots
           if-no-files-found: ignore
