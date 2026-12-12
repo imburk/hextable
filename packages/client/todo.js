@@ -10,9 +10,11 @@
 // find them as they were. This module only draws them and sends actions; it keeps one thing in memory, which tool is open.
 // It is its own module with one mount point, so the one-token menu (docs/specs/one-token-menu.md, M6) can move it to "Waiting for you".
 import { CONTENT } from './shared/content/index.js';
+import { cardFacts, DAMAGE_TYPES } from './shared/todo.js';
+import { spellStats } from './shared/engine.js';
 import { escStrict as esc } from './esc.js';
 
-const TYPES = ['untyped', 'acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
+const TYPES = ['untyped', ...DAMAGE_TYPES];
 const TOOLS = [['place', 'Place'], ['harm', 'Damage'], ['mend', 'Heal'], ['cond', 'Condition'], ['ac', 'AC']];
 
 // What a badge counts, in words (#844): `things` are the short phrases of what waits ("Ana asks to join", "rewards to settle"), `cards` the open
@@ -29,6 +31,8 @@ export function waitingWords(things = [], cards = []) {
 
 export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
+  let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
+  const opened = new Set();        // 'n:more' / 'n:tools': the folds the DM opened
   let sig = null, seen = null;     // what was drawn last; the newest card number the DM has been told of
 
   const S = () => state();
@@ -53,17 +57,44 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     return `<div class="todo-cr" data-id="${esc(e.id)}"><div class="todo-line"><b>${esc(e.name)}</b><span>${esc(stat(e))}</span></div><div class="todo-tools">${tools}</div>${form ? `<div class="todo-form">${form}</div>` : ''}</div>`;
   }
 
+  // The cheat-sheet face of a card (docs/specs/table-ui.md, "DM cards"): what happened in a line, what to ask, and the one-tap buttons. Its numbers are the card's own
+  // (`cardFacts`, rules/src/todo.js); a card with none shows its words and Dismiss. The old tools under each creature stay, folded under "Tools".
+  const facts = (c) => cardFacts(c, S(), { dcOf: (e, id) => spellStats(e, S(), id).dc });
+  const name = (id) => S().entities[id]?.name ?? 'someone';
+  const chips = (f) => (f.targets.length > 1
+    ? `<div class="todo-chips" role="group" aria-label="Who">${f.targets.map((id) => `<button type="button" data-target="${esc(id)}" aria-pressed="${face.target === id}" class="${face.target === id ? 'on' : ''}">${esc(name(id))}</button>`).join('')}</div>`
+    : `<p class="todo-who1">${esc(name(f.targets[0]))}</p>`);
+  function faceForm(c, f) {
+    if (!face || face.n !== c.n || !f.targets.includes(face.target)) return '';
+    const e = S().entities[face.target];
+    if (face.tool === 'hp') {
+      const harm = face.mode === 'harm';
+      return `<div class="todo-form todo-quick" data-quick="hp">${chips(f)}<div class="todo-seg" role="group" aria-label="Damage or healing"><button type="button" data-mode="harm" aria-pressed="${harm}" class="${harm ? 'on' : ''}">Damage</button><button type="button" data-mode="mend" aria-pressed="${!harm}" class="${!harm ? 'on' : ''}">Heal</button></div>`
+        + `<input type="number" inputmode="numeric" min="1" max="9999" data-h="amount" value="${esc(face.amount)}" placeholder="${esc((harm ? f.damage?.dice : f.heal?.dice) ?? 'Amount')}" aria-label="${harm ? 'Damage' : 'Hit Points to heal'}">`
+        + (harm ? `<select data-h="type" aria-label="Damage type">${TYPES.map((x) => `<option${x === face.type ? ' selected' : ''}>${x}</option>`).join('')}</select>` : '')
+        + `<button type="button" data-go="quick">${harm ? 'Apply damage' : 'Apply healing'}</button><span class="todo-hp1">${esc(stat(e))}</span></div>`;
+    }
+    const named = f.conditions, rest = Object.keys(CONTENT.conditions).filter((id) => !named.includes(id));
+    const opt = (id) => `<option value="${id}"${id === face.cond ? ' selected' : ''}>${esc(CONTENT.conditions[id]?.name ?? id)}${e.cond?.[id] ? ' (on)' : ''}</option>`;
+    return `<div class="todo-form todo-quick" data-quick="cond">${chips(f)}<select data-h="cond" aria-label="Condition">${named.length ? `<optgroup label="On the card">${named.map(opt).join('')}</optgroup><optgroup label="Others">${rest.map(opt).join('')}</optgroup>` : rest.map(opt).join('')}</select><button type="button" data-go="quickCond">Add condition</button><span class="todo-hp1">${esc(stat(e))}</span></div>`;
+  }
+
   function card(c) {
-    const s = S();
+    const s = S(), f = facts(c);
     // The creatures the words name come first, the actor last: the tool for the target sits under the note, not under the caster.
     const named = (c.ids ?? []).filter((id) => id !== c.actor), ids = [...new Set([...named.slice(0, 3), c.actor, ...named.slice(3)])].filter((id) => typeof id === 'string' && s.entities[id]).slice(0, 4);
     const head = c.kind === 'run'
       ? `<b>You run: ${c.runs.map((r) => esc(r.name)).join(', ')}</b><span class="todo-who">${esc(c.name)}${c.why === 'turn' ? ' · its turn' : ' · added'}</span>`
       : `<b>${esc(c.name || 'A note for you')}</b>${c.actor && s.entities[c.actor] ? `<span class="todo-who">${esc(s.entities[c.actor].name)}</span>` : ''}${c.count > 1 ? `<span class="todo-count">×${c.count}</span>` : ''}`;
+    const fold = (k, label, inner) => `<details class="todo-fold" data-fold="${c.n}:${k}"${opened.has(`${c.n}:${k}`) ? ' open' : ''}><summary>${label}</summary>${inner}</details>`;
     const body = c.kind === 'run'
       ? c.runs.map((r) => `<details><summary>${esc(r.name)}</summary><p class="note">${esc(r.text)}</p></details>`).join('') + '<p class="note">The engine does not run these. Nothing is rolled or applied for you.</p>'
-      : `<p class="todo-text">${esc(c.text)}</p>`;
-    return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${ids.map((id) => creature(c, s.entities[id])).join('')}<div class="todo-foot"><button type="button" class="todo-done" data-done="${c.n}">Done</button></div></article>`;
+      : `<p class="todo-text">${esc(f.happened)}</p>${f.more ? fold('more', 'The rest of it', `<p class="todo-text">${esc(f.more)}</p>`) : ''}${f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}`;
+    const mine = face && face.n === c.n ? face.tool : null;
+    const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
+    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
+    const tools = ids.length ? fold('tools', `Tools: ${ids.map((id) => esc(s.entities[id].name)).join(', ')}`, ids.map((id) => creature(c, s.entities[id])).join('')) : '';
+    return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
 
   function sync() {
@@ -77,14 +108,42 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       seen = top;
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].kind === 'run' ? `you run ${fresh[0].name}'s abilities` : fresh[0].name || 'a note'}` : `${fresh.length} new things to do`, true);
     }
-    const next = JSON.stringify([cards, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit]);
+    const next = JSON.stringify([cards, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened]]);
     mount.hidden = !cards.length;
     if (next === sig) return;
     sig = next;
     if (edit && !cards.some((c) => c.n === edit.n)) edit = null;
-    mount.innerHTML = cards.length ? `<h3>To do <span class="todo-n">${cards.length}</span></h3><p class="note">What the engine left for you to apply. Done takes a card away.</p>${[...cards].reverse().map(card).join('')}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Done with all</button></div>' : ''}` : '';
+    if (face && !cards.some((c) => c.n === face.n)) face = null;
+    for (const k of [...opened]) if (!cards.some((c) => c.n === Number(k.split(':')[0]))) opened.delete(k);
+    mount.innerHTML = cards.length ? `<h3>To do <span class="todo-n">${cards.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${[...cards].reverse().map(card).join('')}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
     // A tool just opened is brought into view: on a phone the dock covers the foot of the menu.
-    if (edit) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
+    if (edit || face) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // The one-tap buttons of a card face. Each sends one DM action that already exists (harm, mend, condition), for one creature, so one Undo takes it back.
+  function quick(b, cardEl) {
+    const n = Number(cardEl.dataset.n), c = open().find((x) => x.n === n);
+    if (!c) return;
+    const f = facts(c);
+    const at = (tool) => {
+      const harm = !(f.heal && !f.damage), first = f.targets[0];
+      face = { n, tool, mode: harm ? 'harm' : 'mend', target: first, amount: String((harm ? f.damage?.amount : f.heal?.amount) ?? ''), type: f.damage?.type ?? 'untyped', cond: f.conditions[0] ?? Object.keys(CONTENT.conditions).find((id) => !S().entities[first]?.cond?.[id]) ?? 'prone' };
+    };
+    if (b.dataset.face) { if (face && face.n === n && face.tool === b.dataset.face) face = null; else at(b.dataset.face); edit = null; sig = null; return sync(); }
+    if (!face || face.n !== n) return;
+    if (b.dataset.target) { face.target = b.dataset.target; sig = null; return sync(); }
+    if (b.dataset.mode) {
+      face.mode = b.dataset.mode;
+      face.amount = String((face.mode === 'harm' ? f.damage?.amount : f.heal?.amount) ?? '');
+      sig = null; return sync();
+    }
+    const id = face.target, amount = Number.parseInt(face.amount, 10);
+    if (b.dataset.go === 'quick') {
+      if (face.mode === 'harm') { if (!(amount > 0)) return toast('Type how much damage.'); act({ type: 'harm', actor: id, amount, ...(face.type && face.type !== 'untyped' ? { dtype: face.type } : {}) }); }
+      else { if (!(amount > 0)) return toast('Type how many Hit Points.'); act({ type: 'mend', actor: id, amount }); }
+    } else if (b.dataset.go === 'quickCond') act({ type: 'condition', actor: id, condition: face.cond, on: true });
+    else return;
+    face = null; sig = null;
   }
 
   mount?.addEventListener('click', (ev) => {
@@ -92,6 +151,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (!b || !mount.contains(b)) return;
     if (b.dataset.done) return act({ type: 'todoDone', ...(b.dataset.done === 'all' ? { all: true } : { n: Number(b.dataset.done) }) });
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
+    if (cardEl && !crEl) return quick(b, cardEl);
     if (!cardEl || !crEl) return;
     const n = Number(cardEl.dataset.n), id = crEl.dataset.id;
     if (b.dataset.tool) {
@@ -113,6 +173,11 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       case 'acDown': act({ type: 'setAc', actor: id, ac: (S().entities[id]?.ac ?? 0) - 1 }); return done();
     }
   });
+
+  // What is typed or picked in a card's form, and which folds are open, is kept so a redraw (any change in the game) does not lose it.
+  mount?.addEventListener('input', (ev) => { const k = ev.target?.dataset?.h; if (face && k) face[k] = ev.target.value; });
+  mount?.addEventListener('change', (ev) => { const k = ev.target?.dataset?.h; if (face && k) face[k] = ev.target.value; });
+  mount?.addEventListener('toggle', (ev) => { const k = ev.target?.dataset?.fold; if (!k) return; if (ev.target.open) opened.add(k); else opened.delete(k); sig = null; }, true);
 
   // A player's own: what their creatures used that waits on the DM, by name only (rules/src/view.js, viewWaiting).
   function waiting() {

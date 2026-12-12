@@ -141,3 +141,120 @@ export function isOwnName(e, name) {
   for (const a of e.attacks ?? []) if (String(a?.name ?? '').toLowerCase() === low) return true;
   return false;
 }
+
+// ---------- what a card says at a glance (client/todo.js draws it) ----------
+// A pure reading of one card, for the DM's cheat-sheet: what happened in a line, what to ask the player (a save or a check and its DC, the damage
+// or healing, the conditions), and which creatures the card names. It reads only the engine's own words (`c.text`) and, for the standing note of a
+// spell the pack knows (the card's words are that spell's own `text`), the spell's own data: nothing is worked out or rolled here, and a number the
+// card does not carry is left out, never made up. It is computed when a card is drawn and kept nowhere, so it changes no saved state. Design: docs/specs/table-ui.md.
+const ABIL_NAMES = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+const ABIL_OF = Object.fromEntries(Object.entries(ABIL_NAMES).flatMap(([k, v]) => [[v.toLowerCase(), k], [k, k]]));
+const SKILLS = ['Acrobatics', 'Animal Handling', 'Arcana', 'Athletics', 'Deception', 'History', 'Insight', 'Intimidation', 'Investigation', 'Medicine', 'Nature', 'Perception', 'Performance', 'Persuasion', 'Religion', 'Sleight of Hand', 'Stealth', 'Survival'];
+export const DAMAGE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
+const TYPE = DAMAGE_TYPES.join('|'), DIE = String.raw`\d+d\d+(?:\s?[+−-]\s?\d+)?`;
+const RE_SAVE = new RegExp(String.raw`\b(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma|STR|DEX|CON|INT|WIS|CHA)\s+(?:saving throw|save)\b`, 'g');
+const RE_CHECK = new RegExp(String.raw`\b(?:(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)(?:\s*\(([A-Za-z ]+)\))?\s+(?:ability\s+)?check|(${SKILLS.join('|')})\s+check)\b`, 'g');
+// A DC written as a formula ("DC 8 + Strength modifier + Proficiency Bonus") is not a number the card has: only a bare one counts, so the card says it gives no DC.
+const RE_DC = /\bDC\s?(\d{1,2})\b(?!\s*(?:[+(−-]\s*\w|plus\b))/g;
+const RE_DICE_DMG = new RegExp(String.raw`(?<![\w])(${DIE})\s+(?:(${TYPE})\s+)?damage\b`, 'i');
+const RE_FIXED_DMG = new RegExp(String.raw`(?<![\w.])(\d{1,4})\s+(?:(${TYPE})\s+)?damage\b`, 'i');
+const RE_HEAL = new RegExp(String.raw`\b(?:regain\w*|heal\w*|restor\w*)\s+(?:(${DIE})|(\d{1,4}))\s+(?:Hit Points?|HP)\b`, 'i');
+const nice = (x) => String(x).replace(/\s+/g, '').replace('-', '−');
+
+// The card's first sentence (up to 160 characters) and the rest of its words.
+export function splitWords(text) {
+  const t = String(text ?? '').trim();
+  const m = /^(.+?[.!?])(?:\s+|$)/s.exec(t);
+  let one = m ? m[1] : t;
+  if (one.length > 160) one = `${one.slice(0, 159).replace(/\s+\S*$/, '')}…`;
+  const rest = t.slice(m && one === m[1] ? m[0].length : 0).trim();
+  return { happened: one, more: one.endsWith('…') ? t : rest };
+}
+
+const nearest = (dcs, i, lo = 70, hi = 110) => dcs.filter((d) => d.at >= i - lo && d.at <= i + hi).sort((a, b) => Math.abs(a.at - i) - Math.abs(b.at - i))[0]?.dc ?? null;
+
+// A spell's own first save, damage, healing and conditions, read from its `effects`. Damage and healing dice grow with the slot, which a card
+// does not know: `scales` says the pack gives the spell a higher-slot rule, so the card words them as the lowest slot's.
+function specOf(def) {
+  const out = { save: null, damage: null, heal: null, conditions: [], scales: !!def.higher };
+  const take = (x) => {
+    if (Array.isArray(x)) return x.forEach(take);
+    if (!x || typeof x !== 'object') return;
+    if (typeof x.save === 'string' && ABIL_OF[x.save] && !out.save) out.save = { ability: ABIL_OF[x.save], dc: Number.isInteger(x.dc) ? x.dc : null, half: x.half === true };
+    if (typeof x.damage === 'string' && !out.damage) {
+      const flat = /^\+?(\d+)$/.exec(x.damage);
+      out.damage = { dice: flat ? null : x.damage, amount: flat ? Number(flat[1]) : null, type: DAMAGE_TYPES.includes(x.type) ? x.type : null };
+    }
+    if (typeof x.heal === 'string' && !out.heal) { const flat = /^\+?(\d+)$/.exec(x.heal); out.heal = { dice: flat ? null : x.heal.replace(/^\+/, ''), amount: flat ? Number(flat[1]) : null }; }
+    if (typeof x.condition === 'string' && Object.hasOwn(CONTENT.conditions ?? {}, x.condition) && !out.conditions.includes(x.condition)) out.conditions.push(x.condition);
+    for (const v of Object.values(x)) if (v && typeof v === 'object') take(v);
+  };
+  take(def.effects);
+  return out;
+}
+
+// -> { happened, more, save, check, damage, heal, conditions, targets, asks, numbers }
+//   save: { ability, dc, dcWords? } | null     check: { what, dc } | null     damage: { dice, amount, type, half, base } | null     heal: { dice, amount, base } | null
+//   conditions: [condition id] the card names     targets: [creature id] the words name (the actor last), not dead
+//   asks: the words of what to ask or judge, one string each     numbers: whether the card gives an amount, so the HP button is offered
+// `lend.dcOf(entity, spellId)` is the caster's own spell save DC where the engine has one (engine's `spellStats`); it is used only for a spell the creature knows.
+export function cardFacts(c, s, lend = {}) {
+  const text = String(c?.text ?? ''), { happened, more } = splitWords(text);
+  const ents = s?.entities ?? {}, here = (id) => typeof id === 'string' && Object.hasOwn(ents, id);
+  const named = (c?.ids ?? []).filter((id) => id !== c?.actor && here(id)), ids = [...new Set([...named, ...(here(c?.actor) ? [c.actor] : [])])];
+  const targets = ids.filter((id) => !ents[id].dead);
+  const f = { happened, more, save: null, check: null, damage: null, heal: null, conditions: [], targets, asks: [], numbers: false };
+  if (c?.kind === 'run') return { ...f, happened: `You run ${(c.runs ?? []).map((r) => r.name).join(', ')} for ${c.name}.`, more: '', targets: [] };
+
+  // A spell's standing note is the spell's own text. Of an `assist` spell it is only what the engine left: the engine rolled the save and the damage and put the conditions on,
+  // so a card that asked for them again would have the DM do twice what was done. It shows its words alone. Of a `manual` spell the engine did nothing, and the card asks.
+  // Or it is one `manual` step of the spell's effects (the DM's part of it, cut as a card cuts it): the engine's own words for what the DM does, read as any note is, and the
+  // caster's own DC lent to a save it names without one.
+  const manualOf = (sp) => (function walk(x, out = []) { if (Array.isArray(x)) x.forEach((y) => walk(y, out)); else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (k === 'manual' && typeof v === 'string') out.push(cut(v, TEXT)); else walk(v, out); } return out; })(sp.effects);
+  const spell = typeof c?.name === 'string' && text ? Object.values(CONTENT.spells ?? {}).find((sp) => sp.name === c.name && (sp.text === text || manualOf(sp).includes(text))) : null;
+  const standing = !!spell && spell.text === text;
+  if (standing && spell.tier === 'assist') return f;
+  const dcs = [...text.matchAll(RE_DC)].map((m) => ({ at: m.index, dc: Number(m[1]) }));
+  const only = new Set(dcs.map((d) => d.dc)).size === 1 ? dcs[0].dc : null;
+  const sv = [...text.matchAll(RE_SAVE)][0], ck = [...text.matchAll(RE_CHECK)][0];
+  if (sv) f.save = { ability: ABIL_OF[sv[1].toLowerCase()], dc: nearest(dcs, sv.index) ?? (only !== null && !ck ? only : null) };
+  if (ck) f.check = { what: ck[3] ?? (ck[2] ? ck[2].trim() : ABIL_NAMES[ABIL_OF[ck[1].toLowerCase()]]), dc: nearest(dcs, ck.index) ?? (only !== null && !sv ? only : null) };
+
+  let m = RE_DICE_DMG.exec(text);
+  if (m) f.damage = { dice: nice(m[1]), amount: null, type: m[2]?.toLowerCase() ?? null };
+  else if ((m = RE_FIXED_DMG.exec(text))) f.damage = { dice: null, amount: Number(m[1]), type: m[2]?.toLowerCase() ?? null };
+  if (f.damage) f.damage.half = /\bhalf\b/i.test(text);
+  if ((m = RE_HEAL.exec(text))) f.heal = m[1] ? { dice: nice(m[1]), amount: null } : { dice: null, amount: Number(m[2]) };
+
+  // The conditions the words name: of a note the engine wrote, those not already on every creature it names (the engine put the others on, or the note is about taking one off).
+  // Of a spell, only those its own data puts on a target (below): its description names Invisible, Prone and the like in other senses.
+  for (const [id, def] of standing ? [] : Object.entries(CONTENT.conditions ?? {})) {
+    if (targets.length && targets.every((t) => ents[t].cond?.[id])) continue;
+    const name = String(def?.name ?? id);
+    if (new RegExp(`(?<!immun\\w+ to )(?<!can't be )(?<!cannot be )(?<![\\w])${esc(name)}(?![\\w])(?!\\s+immun)`, 'i').test(text)) f.conditions.push(id);
+  }
+
+  // The standing note of a manual spell: its data fills what the words leave out.
+  if (spell) {
+    const sp = standing ? specOf(spell) : { save: null, damage: null, heal: null, conditions: [] };
+    if (!f.save && sp.save) f.save = { ability: sp.save.ability, dc: sp.save.dc };
+    if (f.save && f.save.dc === null && lend.dcOf && here(c.actor) && ents[c.actor].spells?.includes(spell.id)) {
+      const dc = lend.dcOf(ents[c.actor], spell.id);
+      if (Number.isInteger(dc)) f.save = { ...f.save, dc, dcWords: `${ents[c.actor].name}'s spell save DC` };
+    }
+    if (!f.damage && sp.damage) f.damage = { ...sp.damage, half: sp.save?.half === true, base: sp.scales };
+    else if (f.damage && !f.damage.half && sp.save?.half) f.damage.half = true;
+    if (!f.heal && sp.heal) f.heal = { ...sp.heal, base: sp.scales };
+    for (const id of sp.conditions) if (!f.conditions.includes(id)) f.conditions.push(id);
+  }
+  f.conditions = f.conditions.slice(0, 4);
+
+  const lowest = (x) => (x.base ? ' (lowest slot)' : '');
+  if (f.save) f.asks.push(`Ask for a ${ABIL_NAMES[f.save.ability]} save${f.save.dc !== null ? `, DC ${f.save.dc}${f.save.dcWords ? ` (${f.save.dcWords})` : ''}` : ' (the card gives no DC)'}.`);
+  if (f.check) f.asks.push(`Ask for ${/^[AEIOU]/i.test(f.check.what) ? 'an' : 'a'} ${f.check.what} check${f.check.dc !== null ? `, DC ${f.check.dc}` : ' (the card gives no DC)'}.`);
+  if (f.damage) f.asks.push(`Damage: ${f.damage.dice ?? f.damage.amount}${f.damage.type ? ` ${f.damage.type}` : ''}${lowest(f.damage)}${f.damage.half ? ', half on a success' : ''}.`);
+  if (f.heal) f.asks.push(`Heals: ${f.heal.dice ?? f.heal.amount}${lowest(f.heal)} Hit Points.`);
+  if (f.conditions.length) f.asks.push(`Conditions named: ${f.conditions.map((id) => CONTENT.conditions[id]?.name ?? id).join(', ')}.`);
+  f.numbers = !!(f.damage || f.heal);
+  return f;
+}
