@@ -154,3 +154,55 @@ test("a thrall that dies on its commanded turn is no longer the caster's player'
   assert.equal(ownerOf(s, g), null);
   no(apply(s, { type: "endTurn", actor: g.id }, PAT), /isn't yours/);
 });
+
+// ---------- the controls: what the caster's player is sent on the commanded turn (view.js, thrallView) ----------
+
+const FOE_KEYS = ["id", "name", "kind", "side", "tpl", "size", "pos", "look", "dead", "hp", "health", "cond"];
+test("on the commanded turn the caster's player alone is sent the foe's own actions, Speeds and the turn's budget, and the mark; nothing else of it", () => {
+  const { s, g } = held();
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  const before = { pat: view(s, PAT), sam: view(s, SAM) };
+  assert.equal(before.pat.entities[g.id].commanded, undefined, "not before its turn");
+  turnOf(s, g.id);
+  const pat = view(s, PAT), sam = view(s, SAM), rec = pat.entities[g.id];
+  assert.equal(rec.commanded, true);
+  assert.deepEqual(rec.actions, g.actions);
+  assert.deepEqual(rec.attacks, g.attacks);
+  assert.equal(rec.speed, g.speed);
+  assert.deepEqual(pat.encounter.budget, s.encounter.budget);
+  assert.ok(pat.encounter.budget.action === 1 && pat.encounter.budget.move > 0, "a fresh turn's budget");
+  const allowed = new Set([...FOE_KEYS, "commanded", "actions", "attacks", "speed", "speeds", "spent", "charges"]);
+  assert.deepEqual(Object.keys(rec).filter((k) => !allowed.has(k)), [], "no other field of the foe");
+  for (const k of ["maxHp", "ac", "abil", "saves", "bond", "reactionUsed", "senses", "traits"]) assert.equal(rec[k], undefined, k);
+  assert.equal(pat.entities[g.id].hp, 1, "its Hit Points are still only up or down");
+  // Sam is sent what Sam would be with no command at all.
+  assert.equal(sam.entities[g.id].commanded, undefined);
+  assert.deepEqual(sam.encounter.budget, { move: 0, action: 0, bonus: 0 });
+  assert.deepEqual(Object.keys(sam.entities[g.id]), FOE_KEYS.filter((k) => k in sam.entities[g.id]));
+  // The budget follows the turn: spent, it shows spent.
+  ok(apply(s, { type: "move", actor: g.id, to: { q: 5, r: 0 } }, PAT));
+  assert.ok(view(s, PAT).encounter.budget.move < pat.encounter.budget.move, "its move is spent");
+  ok(apply(s, { type: "act", actor: g.id, action: "scimitar", target: Object.values(s.entities).find((e) => e.name === "Other").id }, PAT));
+  assert.equal(view(s, PAT).encounter.budget.action, 0);
+  // Its turn over, nothing is left of it.
+  ok(apply(s, { type: "endTurn", actor: g.id }, PAT));
+  const after = view(s, PAT);
+  assert.equal(after.entities[g.id].commanded, undefined);
+  assert.equal(after.entities[g.id].actions, undefined);
+});
+
+test("on an uncommanded turn of the foe, and on a commanded one the party cannot see, the caster's player is sent nothing more", () => {
+  const { s, g } = held();
+  turnOf(s, g.id);
+  assert.equal(view(s, PAT).entities[g.id].commanded, undefined, "uncommanded: the DM's");
+  assert.deepEqual(view(s, PAT).encounter.budget, { move: 0, action: 0, bonus: 0 });
+  ok(apply(s, { type: "endTurn", actor: g.id }, DM));
+  turnOf(s, "wizard");
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  g.hidden = true;
+  turnOf(s, g.id);
+  assert.equal(ownerOf(s, g), "pat");
+  const v = view(s, PAT);
+  assert.equal(v.entities[g.id], undefined, "not in the view at all");
+  assert.doesNotMatch(JSON.stringify(v), /"commanded":true|scimitar/);
+});

@@ -17,7 +17,7 @@ import { seenName, sightRule, withPartyView } from './vision.js';
 import { shownTo } from './handouts.js';
 import { playerConclusion } from './rewards.js';
 import { clipWall, SQUARE_CLIP } from './walls.js';
-import { controllerOf, hbId, homebrewBlock, ownerOf } from './engine.js';
+import { commandedNow, controllerOf, hbId, homebrewBlock, ownerOf } from './engine.js';
 import { isOwnName } from './todo.js';
 import { SETTING_FIELDS, partyFields, sentFields } from './view-fields.js';
 import { acShown, classify, controlledBy, foeName, heldBy, hiddenIds, holdsShown, isDM, scrub, seenRecord, tiedOpen, unseenTurns } from './view-seen.js';
@@ -59,7 +59,31 @@ function unformed(e, rec) {
 // sent. The DM's is the state itself. Returns `base` itself when nothing changes, which is every game with no homebrew creature in the
 // party. Pure; `base` is not changed.
 export function forViewer(base, state, viewer) {
-  return placesView(homebrewView(base, state, viewer), state, viewer);
+  return thrallView(placesView(homebrewView(base, state, viewer), state, viewer), state, viewer);
+}
+
+// ---------- the commanded turn of a foe a party caster holds (#1703; docs/specs/companions.md, the Dominate amendment) ----------
+// On the turn its caster commanded, a foe a Dominate spell holds is the caster's player's to play (`ownerOf`). That player alone, and on that turn
+// alone, is sent what playing it needs, laid over the record of a foe they see: its own actions (`actions`, `attacks`) and what is spent of them
+// (`spent` recharges and `charges` uses, of those actions only), its Speeds (`speed`, `speeds`: what its move is measured by, which the turn's
+// `move` shows anyway), the mark `commanded: true` (the client's `mine()` reads it: a foe's bond is never sent), and the turn's budget. Nothing
+// else of it: no Hit Points, Armor Class, ability scores, saves, senses, traits, conditions beyond those seen, bond or order. A foe the party does
+// not know of is not in the view and gets nothing. Every other player, and this one at any other moment, is sent what they always were.
+const THRALL_KEEPS = ['speed', 'speeds'];
+function thrallView(base, state, viewer) {
+  if (isDM(viewer) || typeof viewer?.userId !== 'string' || !state.encounter) return base;
+  const id = state.encounter.order[state.encounter.turn]?.id, e = typeof id === 'string' && Object.hasOwn(state.entities, id) ? state.entities[id] : null;
+  if (!e || e.side === 'party' || e.bond?.dominated !== true || !commandedNow(state, e) || ownerOf(state, e) !== viewer.userId) return base;
+  if (!base.entities?.[id] || classify(state, id) !== 'seen') return base;
+  const rec = { ...base.entities[id], commanded: true };
+  for (const k of THRALL_KEEPS) if (e[k] !== undefined) rec[k] = structuredClone(e[k]);
+  const own = new Set();
+  for (const k of ['actions', 'attacks']) if (Array.isArray(e[k])) { rec[k] = structuredClone(e[k]); for (const a of e[k]) if (typeof a?.id === 'string') own.add(a.id); }
+  for (const k of ['spent', 'charges']) {
+    const kept = e[k] && typeof e[k] === 'object' ? Object.fromEntries(Object.entries(e[k]).filter(([a]) => own.has(a))) : {};
+    if (Object.keys(kept).length) rec[k] = structuredClone(kept);
+  }
+  return { ...base, entities: { ...base.entities, [id]: rec }, ...(base.encounter ? { encounter: { ...base.encounter, budget: structuredClone(state.encounter.budget) } } : {}) };
 }
 function homebrewView(base, state, viewer) {
   if (isDM(viewer)) return base;

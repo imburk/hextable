@@ -1335,7 +1335,8 @@ export function initActionPanel(ctx) {
       openNow = tab;
       if (ctxNow.situation === 'turn' && tab && sel.tab === null) sel.tab = tab;       // the group a turn opens on stays for the turn: spending the last slot does not move it (opensOnSpells, from main)
       // the status block's turn bar says which segment is open
-      setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && full ? ctx.budget(e) : null, open: openNow }));
+      // A foe held by the party's caster, on the turn it commanded (`commanded`, #1703), is sent its turn's budget but not its whole record: the turn bar shows it all the same.
+      setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && (full || e.commanded === true) ? ctx.budget(e) : null, open: openNow }));
       renderHow(S, e);
 
       // the bars: each group that is shown, in the state's order, with its tip; the open one shows its rows under it
