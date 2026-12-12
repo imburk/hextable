@@ -620,13 +620,13 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   catchUp(s, arena, walked, ev);                         // those walking with the party are with it
   // Whatever is somewhere the party has not seen stays out of it until that place is revealed. The creature is asked, not its position (`unseenCreature`, as `concealed` asks: #1449, DEBT T209): a foe in
   // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out. Whether it flies is read from the state (`aloft`, #1513, DEBT T210): one under the Fly spell or on a mount that flies is in the air there too.
-  // The DM's own call for initiative (`opts.dm`, dm.js; not a walk, an attack or a cast) brings in what stands in a place not shown as well (the issue of #1719): the DM called the fight, so the party sees those foes because it began
-  // (their region is shown below, once the call is known to stand) and the DM alone is told who came from there.
+  // The DM's own call for initiative (`opts.dm`, dm.js; not a walk, an attack or a cast) brings in what stands in a place not shown as well (#1719): the DM called the fight, so the party sees those foes because it began (their
+  // region is shown below, once the call is known to stand) and the DM alone is told who came from there. A creature the DM hid (`hidden`) is the DM's to bring out and keeps the rule it had: it stays out while it is somewhere not shown.
   const lurks = (e) => e.side !== 'party' && unseenCreature(s.map, e, (c) => aloft(s, c));
-  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (opts?.dm || !lurks(e)));
+  const stays = (e) => lurks(e) && !(opts?.dm && !e.hidden);
+  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && !stays(e));
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
-  if (opts?.dm && !who.some((e) => e.side !== 'party' && !e.object)) fail('No foe is in range of the fight.');   // a call with no foe in it would start and end at once as won
   const came = opts?.dm ? who.filter(lurks) : [];
   const shownNow = [];
   for (const e of came) {

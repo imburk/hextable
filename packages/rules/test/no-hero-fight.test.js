@@ -24,7 +24,6 @@ test("startEncounter with no party creature in range is refused and changes noth
 
 test("startEncounter still starts when a party creature is in range", () => {
   const s = newGame(3);
-  apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: party(s)[0].pos.q + 1, r: party(s)[0].pos.r } }, DM);   // a foe in range too: since #1719 a call with none is refused
   const res = apply(s, { type: "startEncounter", center: party(s)[0].pos, radius: 3 }, DM);
   assert.ok(res.ok, res.error);
   assert.ok(s.encounter.order.some((o) => s.entities[o.id].side === "party"));

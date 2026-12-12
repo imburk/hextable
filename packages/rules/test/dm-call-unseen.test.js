@@ -68,13 +68,22 @@ test("a ledge already shown is no news: nothing is said, and the foes join as th
   assert.ok(!r.events.some((e) => e.type === "manual"));
 });
 
-test("a foe the DM hid, standing on the ledge, joins and is shown", () => {
-  const s = table({ foes: 2 });
+test("a foe the DM hid, standing on the ledge, keeps the rule it had: it stays out while the ledge is not shown, and the others come", () => {
+  const s = table({ foes: 3 });
   named(s, "Ledge 1").hidden = true;
   const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
-  assert.ok(inFight(s, "Ledge 1"));
-  assert.ok(!named(s, "Ledge 1").hidden);
-  assert.ok(r.events.some((e) => e.type === "revealed"));
+  assert.equal(inFight(s, "Ledge 1"), false);
+  assert.equal(named(s, "Ledge 1").hidden, true, "still the DM's to bring out");
+  assert.ok(inFight(s, "Ledge 2") && inFight(s, "Ledge 3"));
+  assert.ok(!r.events.some((e) => e.type === "revealed"));
+  assert.doesNotMatch(r.events.find((e) => e.type === "manual").text, /Ledge 1/);
+  assert.ok(!JSON.stringify(view(s, PAT)).includes(named(s, "Ledge 1").id), "a player is sent nothing of it");
+  // with only hidden foes on the ledge nothing comes, and nothing is shown
+  const t = table({ foes: 1 });
+  named(t, "Ledge 1").hidden = true;
+  const u = must(t, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  assert.equal(t.map.regions.find((x) => x.id === "ledge").revealed, false);
+  assert.ok(!u.events.some((e) => e.type === "manual" || e.type === "region"));
 });
 
 test("a foe on the ledge beyond the radius of the call stays out of it, and the ledge stays unshown", () => {
@@ -85,7 +94,9 @@ test("a foe on the ledge beyond the radius of the call stays out of it, and the 
   assert.equal(s.map.regions.find((r) => r.id === "ledge").revealed, false);
 });
 
-test("a call with no foe in it is refused, and changes nothing", () => {
+// (b) of the issue, not built: it needs edits to about thirty scenarios of packages/server/test/twin-worlds.test.js that call for initiative with no foe in range (outside this issue's files). It waits for the lead; the
+// refusal is `if (opts?.dm && !who.some((e) => e.side !== 'party' && !e.object)) fail('No foe is in range of the fight.')` in resolve.js `startEncounter`, after the check for a party creature.
+test("a call with no foe in it is refused, and changes nothing", { todo: "#1719 (b): twin-worlds.test.js holds calls with no foe" }, () => {
   for (const foes of [0, 2]) {
     const s = table({ foes }), before = JSON.stringify(s);
     const r = apply(s, { type: "startEncounter", center: { q: -3, r: 0 }, radius: 2 }, DM);   // the party's end of the yard: the ledge is out of range
