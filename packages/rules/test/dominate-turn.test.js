@@ -170,6 +170,11 @@ test("on the commanded turn the caster's player alone is sent the foe's own acti
   assert.deepEqual(rec.attacks, g.attacks);
   assert.equal(rec.speed, g.speed);
   assert.deepEqual(pat.encounter.budget, s.encounter.budget);
+  s.encounter.budget.servant = { m99: { move: 30 } };      // a budget key that names another creature (an Unseen Servant's) is never sent
+  const turnKeys = new Set(["move", "action", "bonus", "dashes", "attacks", "bonusAttacks", "extraUsed"]);
+  assert.deepEqual(Object.keys(view(s, PAT).encounter.budget).filter((k) => !turnKeys.has(k)), [], "only the turn's own budget fields");
+  assert.doesNotMatch(JSON.stringify(view(s, PAT)), /m99/);
+  delete s.encounter.budget.servant;
   assert.ok(pat.encounter.budget.action === 1 && pat.encounter.budget.move > 0, "a fresh turn's budget");
   const allowed = new Set([...FOE_KEYS, "commanded", "actions", "attacks", "speed", "speeds", "spent", "charges"]);
   assert.deepEqual(Object.keys(rec).filter((k) => !allowed.has(k)), [], "no other field of the foe");

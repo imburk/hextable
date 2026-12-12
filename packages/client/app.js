@@ -45,7 +45,7 @@ import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
@@ -266,8 +266,8 @@ $('pace-wait').onclick = () => TL.skip();
 
 const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).
-// A foe the party's caster holds by a Dominate spell is theirs on the turn commanded (#1703): the view marks it `commanded` for that player and that turn only (rules view.js, thrallView), as its bond is never sent.
-const mine = (e) => !!e && (isDM() || ownerOf(S, e) === T.you.userId || e.commanded === true);
+// A foe the party's caster holds by a Dominate spell is theirs on the turn commanded (#1703): actionpanel.js `playsIt` reads the mark the view gives it.
+const mine = (e) => !!e && (isDM() || playsIt(S, e, T.you.userId));
 // A creature's name in the log. One that has left the state (a companion that vanished) is still called what it was, by the name seen last.
 const known = new Map();
 // The state as the screen draws it: a companion's name reads as its master's ("Brenna's wolf", tracker.js shownName). The renderer's pawn

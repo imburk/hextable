@@ -1276,3 +1276,44 @@ test('Heal lists a Potion of Healing as Give <potion>, with the same row id and 
   assert.equal(heal.reach, 5, 'leads to the same Give it to pick');
   assert.ok(!groupRows(s, me, 'heal', { inv }).some((r) => r.id.startsWith('item:i2')));
 });
+
+// #1703: a foe the party's caster holds by Dominate Monster, as the caster's player is sent it on the turn commanded (rules view.js, thrallView): its actions, Speeds, the mark and the turn's budget, no
+// ability scores. The mark makes it the player's (`playsIt`, app.js `mine()`), the rows draw with blank check bonuses and no throw, and the turn bar shows its budget.
+test('a held foe on its commanded turn: the mark makes it the player\'s, rows draw with no ability scores (blank bonuses, one space), the turn bar shows its budget', async () => {
+  const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
+  const { playsIt, turnBarShown } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+  const PAT = { role: 'player', userId: 'pat' };
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== 'party') delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: 'grass' };
+  s.encounter = null; s.settings.autoEngage = false;
+  for (const [id, q, r] of [['wizard', 0, 0], ['fighter', -2, 0], ['rogue', -4, 4], ['cleric', -1, 1]]) ok(apply(s, { type: 'place', actor: id, to: { q, r } }, DM));
+  Object.assign(s.entities.wizard, { slots: { 8: 1 }, owner: 'pat' }); s.entities.wizard.spells.push('dominate-monster');
+  for (const e of Object.values(s.entities)) e.hp = e.maxHp = 300;
+  const g = s.entities[ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 3, r: 0 } }, DM)).events[0].id];
+  g.saveBonus = { wis: -30 };
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 12 }, DM));
+  for (let i = 0; i < 20 && current(s) !== 'wizard'; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  ok(apply(s, { type: 'cast', actor: 'wizard', spell: 'dominate-monster', target: g.id }, { role: 'player', userId: 'pat' }));
+  ok(apply(s, { type: 'command', actor: 'wizard', ids: [g.id] }, { role: 'player', userId: 'pat' }));
+  for (let i = 0; i < 20 && current(s) !== g.id; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  const v = view(s, PAT), rec = v.entities[g.id];
+  assert.equal(rec.commanded, true);
+  assert.equal(rec.abil, undefined, 'no ability scores');
+  assert.ok(playsIt(v, rec, 'pat'), 'the mark makes it the player\'s');
+  assert.ok(!playsIt(v, { ...rec, commanded: undefined }, 'pat'), 'without it, a foe is no player\'s');
+  assert.ok(turnBarShown(rec, false) && !turnBarShown({ ...rec, commanded: undefined }, false));
+  // Every group draws; the check rows show no bonus, with one space.
+  const G = groupsFor(v, rec, panelContext(v, rec, { mine: true, dm: false }), {});
+  assert.ok(G.shown.some((x) => x.id === 'attacks'));
+  const rows = ['move', 'defend', 'use', 'attacks'].flatMap((id) => groupRows(v, rec, id));
+  assert.deepEqual(ids(rows.filter((r) => r.id.startsWith('act:'))), ['act:scimitar', 'act:shortbow']);
+  assert.ok(rows.filter((r) => r.id.startsWith('act:')).every((r) => !r.why), 'its attacks are open on its turn');
+  const hide = rows.find((r) => r.id === 'hide'), search = rows.find((r) => r.id === 'search');
+  assert.match(hide.sub, /^Stealth · DC 15$/);
+  assert.match(search.sub, /^(?:\S.* )?Perception · /);
+  assert.ok(rows.every((r) => !/ {2}/.test(r.sub ?? '')), 'no doubled space');
+  const html = statusHtml(v, rec, { mine: true, full: false, budget: { ...v.encounter.budget, attacksLeft: 0 } });
+  assert.match(html, /Move 30 ft/);
+  assert.match(html, /Action/);
+});

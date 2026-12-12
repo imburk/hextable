@@ -70,6 +70,7 @@ export function forViewer(base, state, viewer) {
 // else of it: no Hit Points, Armor Class, ability scores, saves, senses, traits, conditions beyond those seen, bond or order. A foe the party does
 // not know of is not in the view and gets nothing. Every other player, and this one at any other moment, is sent what they always were.
 const THRALL_KEEPS = ['speed', 'speeds'];
+const THRALL_BUDGET = ['move', 'action', 'bonus', 'dashes', 'attacks', 'bonusAttacks', 'extraUsed'];      // what the turn bar and the action rows read (actionpanel.js statusHtml, attackRows; engine blocked, extraLeft, fromPool)
 function thrallView(base, state, viewer) {
   if (isDM(viewer) || typeof viewer?.userId !== 'string' || !state.encounter) return base;
   const id = state.encounter.order[state.encounter.turn]?.id, e = typeof id === 'string' && Object.hasOwn(state.entities, id) ? state.entities[id] : null;
@@ -83,7 +84,9 @@ function thrallView(base, state, viewer) {
     const kept = e[k] && typeof e[k] === 'object' ? Object.fromEntries(Object.entries(e[k]).filter(([a]) => own.has(a))) : {};
     if (Object.keys(kept).length) rec[k] = structuredClone(kept);
   }
-  return { ...base, entities: { ...base.entities, [id]: rec }, ...(base.encounter ? { encounter: { ...base.encounter, budget: structuredClone(state.encounter.budget) } } : {}) };
+  // The turn's own fields only, never the whole budget: `servant` (an Unseen Servant's moves, keyed by its id) and a mount's `mount` name other creatures. `attacks` names the creature's own actions.
+  const b = state.encounter.budget ?? {}, budget = Object.fromEntries(THRALL_BUDGET.filter((k) => b[k] !== undefined).map((k) => [k, structuredClone(b[k])]));
+  return { ...base, entities: { ...base.entities, [id]: rec }, ...(base.encounter ? { encounter: { ...base.encounter, budget } } : {}) };
 }
 function homebrewView(base, state, viewer) {
   if (isDM(viewer)) return base;
