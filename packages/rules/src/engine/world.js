@@ -2887,7 +2887,7 @@ function formationPlace(s, f, leader, mine, theirs, arena) {
 // `afoot`: the leader is in a fight that is running, where its options are the rest of its turn's movement (none off its turn): its walking is
 // then measured as it would be outside combat, which is what "could have walked to" means for a hero joining a fight in progress. The joiner's
 // own walk is capped at CATCH_UP feet too (its options are an exploring creature's, EXPLORE_BUDGET, and the walk spends nothing of any turn).
-function placeBehind(s, f, leader, arena, walked, foes, G, afoot = false) {
+function placeBehind(s, f, leader, arena, walked, foes, G, afoot = false, cap = Infinity) {
   const foe = foes.slice().sort((a, b) => G.dist(a.pos, leader.pos) - G.dist(b.pos, leader.pos))[0];
   const trail = trailOf(walked?.id === leader.id ? walked.path : [leader.pos], foe?.pos ?? null, G);
   const mine = moveOptions(s, f);
@@ -2896,10 +2896,12 @@ function placeBehind(s, f, leader, arena, walked, foes, G, afoot = false) {
   let best = null, bestKey = null;
   let slot = formationPlace(s, f, leader, mine, theirs, arena);       // E-P4: its place in the party's shape, when that is free
   if (slot && afoot && slot.v.cost > CATCH_UP) slot = null;
+  if (slot && slot.v.cost > cap) slot = null;
   if (slot) { best = slot; bestKey = null; }
   else for (const [k, v] of mine) {
     if (!v.canStop || !arena[col(v.h)] || peril(s, f, v.h)) continue;      // no known trap or lasting zone (Web, Moonbeam), as the formation's places
     if (afoot && v.cost > CATCH_UP) continue;                               // a hero joining a fight in progress walks at most CATCH_UP feet itself
+    if (v.cost > cap) continue;                                             // one closing up before a fight walks no further than its Speed (catchUp)
     const lc = theirs.get(k)?.cost;
     if (lc === undefined || lc > CATCH_UP) continue;
     const at = along(trail, v.h, G), rank = [at.d, at.i, lc, v.cost];
@@ -2917,8 +2919,27 @@ export function catchUp(s, arena, walked, ev) {
   const inArena = (e) => !!arena[col(e.pos)];
   const party = new Set(living(s).filter((e) => e.side === 'party' && inArena(e)).map((e) => e.id));
   const pending = living(s).filter((e) => e.follow && e.side === 'party' && !inArena(e) && !draggedBy(s, e).length).sort(byMarch);      // one that holds a creature does not follow or keep a place (Decision 6; march says so)
-  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here; one somewhere not seen sets none either, asked of the creature as `startEncounter` asks (`unseenCreature`, #1449: a foe flying over a loft not revealed sets the trail)
+  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is
+  // Arriving together (#1385): a walk that starts the fight stops the column where it is, so those following it who are already inside the arena may be a few cells behind (the
+  // lockstep gives each one cell a tick, from a start in a bunch). Before Initiative is rolled each of them closes up behind the walker, as at the end of any walk, by at most its own Speed.
+  // Only a walk does it (`walked`): a fight the DM or an attack starts finds the party where it stands. One that cannot (down, held, blocked, no gain) stays where it is, as before.
+  const walking = new Set(walked ? [walked.id] : []);
+  for (let grew = true; grew;) { grew = false; for (const x of living(s)) if (x.follow && x.side === 'party' && !walking.has(x.id) && walking.has(x.follow)) { walking.add(x.id); grew = true; } }
+  const closing = walked ? living(s).filter((e) => e.follow && e.side === 'party' && e.id !== walked.id && walking.has(e.id) && inArena(e) && up(e) && !e.riding && !draggedBy(s, e).length).sort(byMarch) : [];
   for (;;) {
+    const closer = closing.find((x) => G.dist(x.pos, s.entities[x.follow].pos) > KEEP_UP);
+    if (closer) {
+      closing.splice(closing.indexOf(closer), 1);
+      const lead = s.entities[closer.follow];
+      const { best, mine } = placeBehind(s, closer, lead, arena, walked, foes, G, false, speedOf(s, closer));
+      if (!best || G.dist(best.v.h, lead.pos) >= G.dist(closer.pos, lead.pos) || best.k === key(closer.pos)) continue;
+      closer.pos = best.v.h;
+      ev.push({ type: 'moved', id: closer.id, path: route(mine, best.k).map((x) => x.h), caughtUp: true });
+      const r = carry(s, closer);
+      if (r) ev.push({ type: 'moved', id: r.id, path: route(mine, best.k).map((x) => x.h), caughtUp: true });
+      lookAround(s, ev, r ? [closer, r] : [closer]);
+      continue;
+    }
     const f = pending.find((x) => party.has(x.follow));
     if (!f) return;
     pending.splice(pending.indexOf(f), 1);
