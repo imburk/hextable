@@ -9,7 +9,7 @@ import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, byOf, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, stepKind, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, sourceDied, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
-import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, regionAt, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
+import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown, withPartyView } from '../vision.js';
 import { silentAll } from '../terrain.js';
 import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
@@ -30,7 +30,7 @@ import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { nextFight } from '../shopids.js';
 import { stepTides } from '../tides.js';
 import { trench } from '../map.js';
-import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor, moveToEnd, newRound, presentAfter, seesFor, sensesFor, settleFound, settleOrder, takeCommand, takeUpOrders } from './encounter.js';
+import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor, moveToEnd, newRound, placesOf, presentAfter, seesFor, sensesFor, settleFound, settleOrder, takeCommand, takeUpOrders } from './encounter.js';
 import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
 import { objectsStep, overgrowTiles } from './objectsteps.js';
@@ -628,8 +628,8 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   if (opts?.dm) {
     const out = Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side !== 'party' && !e.hidden && arena[col(e.pos)] && !who.includes(e));
     if (out.length) {
-      const rooms = [...new Set(out.map((e) => { const sf = under(s.map, e.pos), r = sf && regionAt(s.map, sf.level.id, e.pos); return r?.name || r?.id; }).filter(Boolean))];
-      ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${out.map((e) => e.name).join(', ')} stand${out.length === 1 ? 's' : ''} where the party has not been shown${rooms.length ? ` (${rooms.join(', ')})` : ''} and ${out.length === 1 ? 'stays' : 'stay'} out of the fight. Show ${rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place'} (Map, sight and light) and call again to bring ${out.length === 1 ? 'it' : 'them'} in.` });
+      const rooms = placesOf(s, out), many = out.length > 1;
+      ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${out.map((e) => e.name).join(', ')} stand${many ? '' : 's'} where the party has not been shown${rooms.length ? ` (${rooms.join(', ')})` : ''} and ${many ? 'stay' : 'stays'} out of the fight. Show ${rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place'} (Map, sight and light) and ${many ? 'they join' : 'it joins'} the fight at once.` });
     }
   }
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen
