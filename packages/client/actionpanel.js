@@ -76,6 +76,8 @@ const damageAvg = (d) => {
   const m = /^\s*(?:(\d+)d(\d+))?\s*([+-]\s*\d+)?\s*$/.exec(String(d ?? ''));
   return m ? (m[1] ? (+m[1] * (+m[2] + 1)) / 2 : 0) + (m[3] ? +m[3].replace(/\s/g, '') : 0) : 0;
 };
+// #1388: an Unarmed Strike that would do 0 or 1 damage (no Strength bonus): not worth a tap that swings at once when a cantrip is known.
+export const poorStrike = (w) => !!w && /^unarmed-strike/.test(w.id ?? '') && damageAvg(w.damage) <= 1;
 export function opensOnSpells(S, e) {
   if (e.form || e.actions || !e.spells?.length) return false;
   if ((e.attacks ?? []).some((a) => !/^unarmed-strike|-two-handed$/.test(a.id) && !/improvised/i.test(`${a.id} ${a.name}`) && damageAvg(a.damage) >= WEAPON_WORTH)) return false;

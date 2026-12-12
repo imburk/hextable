@@ -30,6 +30,23 @@ export function fitChronicle(make, text, max = ACTION_MAX_BYTES - ACTION_SLACK) 
   let cut = lo; const c = text.charCodeAt(cut - 1); if (cut > 0 && c >= 0xd800 && c <= 0xdbff) cut--;      // never split a surrogate pair
   return make(text.slice(0, cut) + CUT_LINE);
 }
+// The setSheet action for a sheet, trimmed so the whole action's JSON fits the same cap (#1722). A sheet holds the gear names the importer kept (`gear`, up to 60,
+// names only: they do nothing in play), and a hero with long names for them can go over the server's 4 KB: the table then refuses the character itself. The names
+// that do not fit are left off the sheet, last first, and named in `dropped` (the import report lists them). `action` is null when even a sheet without any gear
+// is too large. Pure; the sheet given is not changed.
+export function fitSheetAction(make, sheet, max = ACTION_MAX_BYTES - ACTION_SLACK) {
+  if (bytes(make(sheet)) <= max) return { action: make(sheet), dropped: [] };
+  const names = Array.isArray(sheet.gear) ? sheet.gear : [], withGear = (k) => { const out = { ...sheet }; if (k) out.gear = names.slice(0, k); else delete out.gear; return out; };
+  if (!names.length || bytes(make(withGear(0))) > max) return { action: null, dropped: [] };
+  let lo = 0, hi = names.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bytes(make(withGear(mid))) <= max) lo = mid; else hi = mid - 1; }
+  return { action: make(withGear(lo)), dropped: names.slice(lo) };
+}
+// The report with the gear names that did not fit on the sheet listed among the gear that was not entered (a new report; the one given is not changed).
+export function withDroppedGear(rep, dropped) {
+  if (!dropped.length) return rep;
+  return { ...rep, gear: [...(rep.gear ?? []), { name: `${dropped.length} gear name${dropped.length === 1 ? '' : 's'}`, why: 'Left off the sheet: the table takes at most 4 KB for a character, and these names did not fit. Gear names do nothing in play.', items: dropped }] };
+}
 const cap = (s) => s.replace(/^./, (c) => c.toUpperCase());
 // "level 5 Fighter", or "level 3 Cleric / level 2 Wizard" for a sheet built from several classes (it has `classes`, no `class` or `level`).
 export const builtAs = (sh, up = true) => { const w = (x) => (up ? cap(String(x)) : String(x)); return Array.isArray(sh.classes) && sh.classes.length ? sh.classes.map((c) => `level ${c.level} ${w(c.class)}`).join(' / ') : `level ${sh.level} ${w(sh.class)}`; };
@@ -196,6 +213,9 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     const spellTiers = Object.entries(rep.spellTiers ?? {}).filter(([, v]) => v.length).map(([t, v]) => `${v.length} ${t}`).join(', ');
     const st = rep.state ?? {}, untrained = untrainedCasterLine(sh), suit = !mode && untrainedSuit(cur.character);      // the DM's choice is the DM's: a player (mode) never sees it
     const pickable = !suit || !!cur.armourChoice;
+    const sendSheet = () => (cur.armourChoice ? applyArmourChoice(cur.character, cur.armourChoice) : structuredClone(cur.character));
+    const fit = mode ? { action: true, dropped: [] } : fitSheetAction((x) => ({ type: 'setSheet', sheet: x }), sendSheet());
+    cur.trim = fit.dropped;
     const body = [
       `<p class="note">${esc(cur.name)} · ${Math.max(1, Math.round(cur.size / 1024))} KB. Nothing has been changed yet: read this, then choose.</p>
       ${mode ? '<p class="note" id="fgi-bring-note">This keeps the character in My characters on this device and offers it to the DM, who reads the sheet and lets it in or not. The file stays on this device.</p>' : '<p class="note" id="fgi-dm-only">Only the DM can import a character: the table refuses a sheet from anyone else.</p>'}`,
@@ -206,6 +226,8 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
         ${suit ? `<fieldset class="fgi-armour" id="fgi-armour"><legend>What should ${esc(sh.name)} do about the ${esc(suit.name)}? Pick one.</legend><p class="note">${esc(ARMOUR_RULE)}</p>${ARMOUR_CHOICES.map(([v, t, w]) => `<label class="fgi-armour-opt"><input type="radio" name="fgi-armour" value="${v}"${cur.armourChoice === v ? ' checked' : ''}> <span><b>${esc(t)}</b>: ${esc(w)}.</span></label>`).join('')}</fieldset>` : ''}
         ${hbLines.length ? `<ul class="fgi-list" id="fgi-homebrew-subclass">${hbLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
         <p class="note">Mapped: ${esc(imported.join(' · ') || 'nothing besides class, level and ability scores')}.${spellTiers ? ` Spells by how far the engine plays them: ${esc(spellTiers)}.` : ''} The engine works out Hit Points, Armor Class and the rest from this sheet; they are not copied from the file.</p>
+        ${fit.dropped.length ? `<p class="note" id="fgi-trim">The table takes at most 4 KB for a character. ${fit.dropped.length} of the ${(sh.gear ?? []).length} gear names will be left off the sheet (they do nothing in play) and listed in the report.</p>` : ''}
+        ${fit.action ? '' : '<p class="fgi-error" id="fgi-toolarge" role="alert">This character is too large for the table to take (over 4 KB), even without its gear names.</p>'}
         ${rep.loadable ? '' : `<p class="fgi-error" role="alert">This sheet cannot be played yet: ${esc((rep.problems ?? []).join(' '))}</p>`}</section>`,
       adj.length ? `<section class="fgi-adj" id="fgi-adjustments"><h3>Adjustments and stand-ins (${adj.length})</h3><p class="note">The file could not give these, so the nearest value was set so the sheet loads. Check them.</p><ul class="fgi-list">${adj.map((a) => `<li><b>${esc(a.what)}</b>${a.from !== undefined ? ` ${esc(a.from)} &rarr; ${esc(a.to)}` : ` &rarr; ${esc(a.to)}`}<br>${esc(a.why)}</li>`).join('')}</ul></section>` : `<section id="fgi-adjustments"><h3>Adjustments and stand-ins</h3><p class="note">None.</p></section>`,
       `<section><h3>Not on the sheet</h3>${lists.length ? '' : '<p class="note">Nothing was left out.</p>'}${lists.map(([k, h, sub]) => section(k, h, sub, rep[k].length, `<ul class="fgi-list">${rep[k].map(li).join('')}</ul>`, rep[k].length <= 12)).join('')}
@@ -217,8 +239,8 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     const starters = mode ? [] : untouchedStarters(getState());
     const foot = `<div class="qe-foot"><p class="fgi-error" id="fgi-refused" role="alert" hidden></p><div class="row">
       ${starters.length ? `<label class="fgi-drop"><input type="checkbox" id="fgi-drop"${dropWanted ? ' checked' : ''}> Remove the ${starters.length === 4 ? 'four' : starters.length} ready-made hero${starters.length === 1 ? '' : 'es'} (${esc(starters.map((i) => getState().entities[i].name).join(', '))})</label>` : ''}
-      <button type="button" id="fgi-add" class="qe-save"${rep.loadable && !busy && pickable ? '' : ' disabled'}>${mode ? `Save ${esc(sh.name)} and offer to the DM` : `Add ${esc(sh.name)} to the table`}</button>
-      ${canReplace ? `<button type="button" id="fgi-replace"${rep.loadable && !busy && pickable ? '' : ' disabled'}>Replace ${esc(sel.name)}</button>` : ''}
+      <button type="button" id="fgi-add" class="qe-save"${rep.loadable && !busy && pickable && fit.action ? '' : ' disabled'}>${mode ? `Save ${esc(sh.name)} and offer to the DM` : `Add ${esc(sh.name)} to the table`}</button>
+      ${canReplace ? `<button type="button" id="fgi-replace"${rep.loadable && !busy && pickable && fit.action ? '' : ' disabled'}>Replace ${esc(sel.name)}</button>` : ''}
       <button type="button" id="fgi-cancel">Cancel</button></div></div>`;
     panel.innerHTML = head + body + foot;
     panel.scrollTop = keepScroll;
@@ -233,7 +255,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     q('fgi-cancel').onclick = close;
     panel.querySelectorAll('input[name="fgi-armour"]').forEach((r) => { r.onchange = () => { cur.armourChoice = r.value; draw(); }; });
     q('fgi-save').onclick = () => {
-      const url = URL.createObjectURL(new Blob([reportText(cur.report, cur.character)], { type: 'text/plain' }));
+      const url = URL.createObjectURL(new Blob([reportText(withDroppedGear(cur.report, cur.trim ?? []), cur.character)], { type: 'text/plain' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `${(cur.character.name || 'character').replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-') || 'character'}-import-report.txt` });
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
     };
@@ -246,9 +268,12 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       }
       dropWanted = q('fgi-drop') ? q('fgi-drop').checked : dropWanted;
       dropIds = !actor && dropWanted && q('fgi-drop') ? untouchedStarters(getState()) : [];
+      const fit = fitSheetAction((sheet) => ({ type: 'setSheet', ...(actor ? { actor } : {}), sheet }), cur.armourChoice ? applyArmourChoice(cur.character, cur.armourChoice) : structuredClone(cur.character));
+      if (!fit.action) { q('fgi-refused').textContent = 'This character is too large for the table to take (over 4 KB), even without its gear names.'; q('fgi-refused').hidden = false; return; }
+      cur.sent = fit.dropped;      // the report written to the chronicle says what was left off
       busy = true; pending = actor ? 'edited' : 'spawned';
       q('fgi-refused').hidden = true; q('fgi-add').disabled = true; if (q('fgi-replace')) q('fgi-replace').disabled = true;
-      act({ type: 'setSheet', ...(actor ? { actor } : {}), sheet: cur.armourChoice ? applyArmourChoice(cur.character, cur.armourChoice) : structuredClone(cur.character) });
+      act(fit.action);
     };
     q('fgi-add').onclick = () => go(null);
     if (q('fgi-replace')) q('fgi-replace').onclick = () => go(cur.target);
@@ -291,7 +316,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       const gone = was === 'spawned' ? untouchedStarters(getState()).filter((i) => dropIds.includes(i)) : [];      // asked for, and still untouched now
       queue = gone; tries = 0;
       if (cur) {
-        const text = reportText(cur.report, cur.character);
+        const text = reportText(withDroppedGear(cur.report, cur.sent ?? []), cur.character);
         sentAt = Date.now(); act(fitChronicle((t) => importEntry(name, t), text));
       }
       // The removal starts from the character's own event, whether or not the chronicle entry is sent or refused; each later one waits for the last 'removed' (above).

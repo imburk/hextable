@@ -938,5 +938,15 @@
     ],
     "smoke": [],
     "why": "#1682: Aura of Life's entry is pinned by aura-in-zone.test.js and spell-retier-second-look.test.js (preflight missed them; owed since V098)"
+  },
+  {
+    "when": [
+      "packages/client/app.js"
+    ],
+    "tests": [],
+    "smoke": [
+      "newgame"
+    ],
+    "why": "#1389 (V101): newgame waits out twoTap's armed time (ARM_MS); a change to it there must move the smoke's sleep. CI caught it, preflight did not."
   }
 ]

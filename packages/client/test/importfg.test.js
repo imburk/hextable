@@ -143,3 +143,26 @@ test('fitChronicle: a long report is cut so the whole action fits the server cap
     assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(a.text), 'no split surrogate');
   }
 });
+
+// #1722: the setSheet action itself must fit the server's 4 KB cap; a hero with many long gear names used to be refused ("That action is too large.").
+test('fitSheetAction: a sheet that fits is sent as it is; one with too many gear names loses the last names, not the character', async () => {
+  const { fitSheetAction, withDroppedGear, ACTION_MAX_BYTES } = await imp('importfg.js');
+  const make = (sheet) => ({ type: 'setSheet', sheet });
+  const size = (a) => Buffer.byteLength(JSON.stringify(a));
+  const small = { name: 'Small', class: 'cleric', level: 1, gear: ['Rope', 'Torch'] };
+  const same = fitSheetAction(make, small);
+  assert.deepEqual(same.action, make(small)); assert.deepEqual(same.dropped, []);
+  const gear = Array.from({ length: 60 }, (_, i) => `Curious trinket ${String(i).padStart(2, '0')} from the Cliff Keep hoard of Old Varn the`.slice(0, 58));
+  const big = { name: 'Big', class: 'cleric', level: 5, bio: 'b'.repeat(700), gear };
+  assert.ok(size(make(big)) > ACTION_MAX_BYTES, 'the fixture is over the cap');
+  const fit = fitSheetAction(make, big);
+  assert.ok(fit.action && size(fit.action) <= ACTION_MAX_BYTES, `${fit.action && size(fit.action)}`);
+  assert.ok(fit.dropped.length > 0 && fit.action.sheet.gear.length + fit.dropped.length === 60, 'every name is kept or named as dropped');
+  assert.deepEqual([...fit.action.sheet.gear, ...fit.dropped], gear, 'the first names stay, in order');
+  assert.equal(big.gear.length, 60, 'the sheet given is not changed');
+  assert.ok(size(make({ ...big, gear: gear.slice(0, fit.action.sheet.gear.length + 1) })) > ACTION_MAX_BYTES - 128, 'as many names stay as fit');
+  const rep = withDroppedGear({ name: 'Big', gear: [{ name: 'Axe', why: 'x' }] }, fit.dropped);
+  assert.equal(rep.gear.length, 2); assert.deepEqual(rep.gear[1].items, fit.dropped); assert.equal(withDroppedGear({ name: 'a' }, []).gear, undefined);
+  const noGear = { name: 'Huge', class: 'cleric', level: 5, notes: 'x'.repeat(5000) };
+  assert.equal(fitSheetAction(make, noGear).action, null, 'a sheet too large without its gear is not sent');
+});

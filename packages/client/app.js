@@ -45,7 +45,7 @@ import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -1126,9 +1126,14 @@ function renderWaiting() {
 // claims it: the engine's own claim, no approval). The menu opens on it when they join and again when they lose their character or one becomes free, not
 // again after they close it until one of those happens. `pickSeen` is the free characters they have been shown since they last had none.
 const pickSeen = new Set();
+// #1722: the menu this opens is the pick's own. `pickMenu` is the count of menu closes when it was opened (-1: not open for the pick); once the player has a
+// character the pick is gone, and a menu still standing on its first level (the arc and its dimmed map, with nothing in it to read) is folded away. A menu the
+// player closed, or went into a screen of, in the meantime is left as they have it.
+let pickMenu = -1;
 function renderPick() {
   const box = $('menu-pick'), me = T?.you?.userId;
   const hasChar = !!S && Object.values(S.entities).some((x) => x.owner === me);
+  if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
   const free = !S || T.solo || isDM() || hasChar ? [] : Object.values(S.entities).filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
   if (hasChar || !S) offerForget();
@@ -1140,7 +1145,7 @@ function renderPick() {
   if (!$('lobby').hidden) return;
   const fresh = free.filter((x) => !pickSeen.has(x.id));
   pickSeen.clear(); for (const x of free) pickSeen.add(x.id);
-  if (fresh.length && !D.isOpen) D.open();
+  if (fresh.length && !D.isOpen) { D.open(); pickMenu = menuCloses; }
 }
 // Bring a character (#757): "Bring a character" opens My characters (or the build sheet) to choose or make a sheet, which is sent as `offer`. The player is not told
 // when the DM declines (the engine tells only the DM: DEBT D-bring), so what they see is "Waiting for the DM" until the DM admits it (they then have a character, and
@@ -1482,7 +1487,8 @@ function refresh() {
   if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action'))) friendAsk = null;
   if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
   $('hint').hidden = !hint; $('hint-text').textContent = hint; $('hint-go').hidden = true;
-  { const t = $('hint-tap'); t.hidden = !tapNow; t.textContent = tapNow ? tapNow.words : ''; t.setAttribute('aria-label', tapNow ? `Cast ${tapNow.words} instead` : ''); }
+  { const t = $('hint-tap'), sk = mode.kind === 'spell' && mode.strike && S.entities[mode.strike.foe] ? mode.strike : null;       // #1388: the strike beside an armed cantrip
+    t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
@@ -2112,6 +2118,11 @@ R.onTap = (hit) => {
         if (x) return act({ type: 'act', actor: e.id, action: x.id, target: tapped.id });
         return toast(`${tapped.name} is ${d} ft away. Move closer, or pick an action.`);
       }
+      { const pl = tapPlan(S, e, d, tapped);       // #1388: a caster whose only strike is an Unarmed Strike worth 0 or 1: arm its cantrip, the strike one tap away in the hint bar
+        if (pl.cantrip && pl.weapon && poorStrike(pl.weapon)) {
+          toast(`${pl.cantrip.name} is ready. Tap the die to cast it, or tap ${pl.weapon.name} in the bar to strike.`, true, 4200);
+          return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
+        } }
       const a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
       if (a) return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
       { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
@@ -2173,6 +2184,10 @@ $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : setMode(MOVE));
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
   const t = tapNow, e = S?.entities[selId];
+  if (mode.kind === 'spell' && mode.strike && e) {       // #1388: the Unarmed Strike instead of the armed cantrip
+    const k = mode.strike; if (skipping() || !S.entities[k.foe]) return;
+    setMode(MOVE); return act({ type: 'attack', actor: e.id, target: k.foe, attack: k.attack });
+  }
   if (!t || !e || skipping() || !S.entities[t.foe]) return;
   setMode({ kind: 'spell', id: t.spell, aim: null, keep: false, picked: [t.foe] });
 };
@@ -2280,6 +2295,8 @@ $('fb-btn').addEventListener('click', () => { if (D.isOpen) D.close(false); }, t
 $('pick-list').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-pick]'); if (!b || !S) return;
   const x = S.entities[b.dataset.pick]; if (!x) return;
+  const was = b.classList.contains('sure');
+  if (!was) toast(`Tap again to play as ${shownName(S, x)}`, true, ARM_MS);       // #1389
   twoTap(b, `Tap again to play ${shownName(S, x)}`, '', () => { if (!x.owner) act({ type: 'claim', entity: x.id, user: T.you.userId, userName: T.you.name }); });
 });
 $('pick-bring').addEventListener('click', (ev) => {
@@ -2400,11 +2417,12 @@ $('dm-export').onclick = () => T.export().then((table) => {
 // Anything that discards a game takes two taps, so a stray one can't. The first arms the button for 3 seconds
 // and shows what it will do; the second does it.
 const armTimers = new Map();
+const ARM_MS = 6000;       // #1389: long enough for a slow reader; the label on the button says what the second tap does
 function twoTap(btn, armed, note, go) {
   if (!btn.classList.contains('sure')) {
     btn.dataset.label = btn.textContent;
     btn.classList.add('sure'); btn.textContent = armed;
-    clearTimeout(armTimers.get(btn)); armTimers.set(btn, setTimeout(() => disarm(btn), 3000));
+    clearTimeout(armTimers.get(btn)); armTimers.set(btn, setTimeout(() => disarm(btn), ARM_MS));
     return;
   }
   clearTimeout(armTimers.get(btn)); disarm(btn); go();
