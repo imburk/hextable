@@ -6,7 +6,7 @@ import { concentrationLost, effectsOf, endEffect, LEAVING, startEffect, useUp } 
 import { under } from '../space.js';
 import { seenName, unknown } from '../vision.js';
 import { conditionName } from '../modifiers.js';
-import { companionsOf, inFight, pocketOf, roomForCompanions, RuleError, spellStats, up } from './shared.js';
+import { companionsOf, inFight, ownerOf, pocketOf, roomForCompanions, RuleError, spellStats, up } from './shared.js';
 import { arrival, holdsOf, joinEncounter, knownTo, lookAround, nearestFloorNote, objectName, isPile, pileAt, pileId, unfollow } from './world.js';
 import { makeEntity } from './sheets.js';
 import { investIn } from '../summons.js';
@@ -150,7 +150,7 @@ export const DOMINATED_STANDING = 'acts and moves as it likes, focusing on prote
 // Why the engine does not bond `t` to `m` (the DM then runs its orders), or null when it may. Nothing is judged of what players do not know.
 function domineering(s, m, t) {
   if (!up(m)) return `${m.name} is down`;
-  if (t.kind === 'pc' || t.owner) return `${t.name} is a player's character, who plays it`;
+  if (t.kind === 'pc' || ownerOf(s, t)) return `${t.name} is a player's character, who plays it`;
   if (t.side === 'party') return `${t.name} is on the party's side, so the engine does not take it from the party`;
   if (t.bond && !(t.bond.dominated === true && t.bond.to === m.id)) return `${t.name} is already ${s.entities[t.bond.to]?.name ?? 'someone'}'s companion`;
   if (m.bond) return `${m.name} is a companion itself and can't have companions`;

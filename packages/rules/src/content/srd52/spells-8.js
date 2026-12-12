@@ -98,7 +98,7 @@ export const spells8 = [
     higher: {"duration": {"9": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible creature makes a Wisdom save, with Advantage if the caster or an ally is fighting it, or is charmed while the caster concentrates, repeating the save whenever it takes damage and ending the spell on itself on a success. While it is charmed the engine bonds it to the caster: on the caster's own turn the caster commands it for no action (an order of up to 80 characters, which stands until changed), and with none the DM plays it as it likes, to protect itself. It stays on its own side. A command to take a Reaction costs the caster's Reaction: the engine spends both, the DM plays that Reaction. The bond ends with the charm. A creature that is a player's character, or already someone's companion, is charmed but not bonded: the DM runs its orders. The engine applies the save, the Advantage and the longer Concentration of a level 9 slot (up to 8 hours).",
+    text: "One visible creature makes a Wisdom save (with Advantage if the caster or an ally is fighting it) or is charmed while the caster concentrates, repeating the save whenever it takes damage. The engine bonds it to the caster while it is charmed: on the caster's own turn the caster commands it free (an order stands until changed); uncommanded, the DM plays it. A Reaction command costs the caster's Reaction and the DM plays it. A player's character is charmed, not bonded: the DM runs it. A level 9 slot lengthens Concentration to 8 hours, which the engine times.",
   },
   {
     id: "earthquake", name: "Earthquake", source: "SRD 5.2.1",
