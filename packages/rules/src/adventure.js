@@ -12,14 +12,17 @@
 //
 // Pure: no I/O, no clock, no randomness, never a zip and never a picture's bytes except through the JSON form. Nothing
 // here changes the engine; it reads the engine's own tables (SETTINGS, the sheet check, the map linter, the placing
-// tests of `spawn`) and adds nothing to them. Sections that need something not built yet (the atlas, markets and stores,
-// homebrew packs) are recognised and reported as "not in this game yet", never dropped quietly.
-import { canonical as canonicalJson } from './content/packs.js';
+// tests of `spawn`) and adds nothing to them. Sections that need something not built yet (the atlas, markets and stores)
+// are recognised and reported as "not in this game yet", never dropped quietly. The module's own homebrew packs (#1727) are
+// checked as a DM's pack is (content/packs.js `vetCarried`) and lent to the map and hero checks while the module is linted.
+import { canonical as canonicalJson, hashOf, vetCarried } from './content/packs.js';
+import { installed, using } from './content/registry.js';
+import { HOMEBREW_LIMITS } from './content/schema.js';
 import { CONTENT } from './content/index.js';
 import { AMBIENT } from './content/lights.js';
 import { applyMapDelta, diffMap, holdingMap, lintMap, migrateMap } from './map.js';
 import { apply, PILE_MAX, SETTINGS } from './engine.js';
-import { emptyCampaign } from './engine/dm.js';
+import { emptyCampaign, unresolvedHomebrew } from './engine/dm.js';
 import { VERSION } from './migrate.js';
 import { partyProblems, seatParty } from './scenario.js';
 import { validate } from './derive.js';
@@ -60,7 +63,7 @@ const TEXT_KEYS = new Set(['readAloud', 'notes', 'dm', 'roleplay', 'tactics', 't
 const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const SECTIONS = ['settings', 'start', 'links', 'maps', 'world', 'markets', 'shops', 'homebrew', 'encounters', 'npcs', 'scenes', 'handouts', 'notes', 'pregens'];
 // Not in this game yet: read, named in the report, and the module is added without them.
-const LATER = { world: 'the atlas', markets: 'markets', shops: 'stores', homebrew: 'a homebrew pack' };
+const LATER = { world: 'the atlas', markets: 'markets', shops: 'stores' };
 // Settings a module may preset that `SETTINGS` does not hold yet (docs/specs/portable-characters.md, Decision 5).
 const MODULE_SETTINGS = { characters: ['new', 'own-trusted', 'own'], takeaway: ['everything', 'level-only', 'nothing'] };
 const KEYS = {
@@ -72,7 +75,7 @@ const KEYS = {
   dataRef: ['file', 'bytes', 'sha256'],
   picture: ['file', 'mime', 'bytes', 'sha256'],
   data: SECTIONS,
-  start: ['map', 'entry', 'node', 'clock', 'light', 'weather', 'scene', 'stage'],
+  start: ['map', 'entry', 'node', 'clock', 'light', 'weather', 'scene', 'stage', 'objects'],
   link: ['to', 'text', 'from', 'node'],
   encounter: ['id', 'name', 'map', 'region', 'creatures', 'budget', 'tactics', 'stage'],
   creature: ['monster', 'count', 'at', 'hidden', 'name'],
@@ -268,15 +271,31 @@ function mapShape(doc) {
 //     encounters: { [id]: { xp, creatures, standIns } } }
 // `ok` means nothing refuses the module. `problems` holds at most `limits.problems` sentences, `more` how many were left out.
 export function lintAdventure(unpacked, opts = {}) {
-  const out = { ok: false, problems: [], more: 0, unsupported: [], missing: [], unused: [], encounters: {} };
-  try { return lintInner(unpacked, opts, out); } catch {
+  const out = { ok: false, problems: [], more: 0, unsupported: [], missing: [], unused: [], encounters: {}, packs: { carried: [], wanted: [] } };
+  try {
+    // The module's own packs are lent to every check that reads the rules (a map's `hb-` object kinds, a hero built on a homebrew subclass, a
+    // monster of the pack) for the length of the lint. Another table's homebrew installed at the time cannot be set aside (`using` does not
+    // nest): the module is then read against that table's rules alone, and the sentences say what the table lacks.
+    const hb = carriedPacks(unpacked, opts.limits ?? {});
+    return hb.overlay && !installed() ? using(hb.overlay, () => lintInner(unpacked, opts, out, hb)) : lintInner(unpacked, opts, out, hb);
+  } catch {
     // Whatever slipped past the checks (a value of a kind no field holds) is one refusal, never a throw.
     out.problems.push('module: Something in it is not what its field should hold, so it cannot be read as a module.');
     out.ok = false;
     return out;
   }
 }
-function lintInner(unpacked, opts, out) {
+// The packs a module carries, vetted: { problems: [{ at, text }], records, overlay }. Only for a module whose own budget is met (the linter says what is over).
+function carriedPacks(unpacked, limits) {
+  const none = { problems: [], records: [], overlay: null }, hb = unpacked?.data?.homebrew;
+  if (!Array.isArray(hb) || !hb.length || budget(unpacked, { ...ADVENTURE_LIMITS, ...limits }).length) return none;
+  const { problems, records, overlay } = vetCarried(hb);
+  return { problems, records, overlay };
+}
+// What the module's packs are, as `needs.homebrew` writes a pack: the hash with or without its "sha256:".
+const bareHash = (h) => (typeof h === 'string' ? h.replace(/^sha256:/, '') : h);
+
+function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overlay: null }) {
   const L = { ...ADVENTURE_LIMITS, ...(opts.limits ?? {}) };
   const say = (path, msg) => { if (out.problems.length < L.problems) out.problems.push(path ? `${path}: ${msg}` : msg); else out.more++; };
   const done = () => { out.ok = out.problems.length === 0; return out; };
@@ -364,15 +383,26 @@ function lintInner(unpacked, opts, out) {
     if (needs.rules !== 'srd-5.2.1') say('needs/rules', `must be "srd-5.2.1"; this game plays that.`);
     if (!['hex', 'square', 'both'].includes(needs.grid)) say('needs/grid', 'must be "hex", "square" or "both".');
     else if (!(needs.grid === 'both' ? grids.length > 0 && ['hex', 'square'].every((g) => grids.includes(g)) : grids.includes(needs.grid))) say('needs/grid', `this table does not draw ${needs.grid === 'both' ? 'both' : needs.grid} maps.`);
-    const hb = needs.homebrew;
-    if (hb !== undefined) {
-      const l = list('needs/homebrew', hb, 4, 'packs');
+    const wanted = needs.homebrew;
+    if (wanted !== undefined) {
+      const l = list('needs/homebrew', wanted, HOMEBREW_LIMITS.packs, 'packs');
       if (l) {
+        const seen = new Set();
         l.forEach((p, i) => {
-          if (!isRec(p)) { say(`needs/homebrew/${i}`, 'must be { id, version, hash }.'); return; }
-          closed(p, KEYS.homebrew, `needs/homebrew/${i}`);
+          const at = `needs/homebrew/${i}`;
+          if (!isRec(p)) { say(at, 'must be { id, version, hash }.'); return; }
+          closed(p, KEYS.homebrew, at);
+          if (typeof p.id !== 'string' || !ID.test(p.id) || p.id.length > HOMEBREW_LIMITS.name) say(at, 'its id is a pack\'s id: lower-case letters and digits joined by single hyphens.');
+          else if (seen.has(p.id)) say(at, `the pack "${p.id}" is listed twice.`);
+          else seen.add(p.id);
+          if (p.version !== undefined && !whole(p.version, 1, 1e6)) say(at, 'its version is a whole number of 1 or more.');
+          if (p.hash !== undefined && !(typeof p.hash === 'string' && SHA.test(bareHash(p.hash)))) say(at, 'its hash is 64 hex digits (lower case), as the table\'s list of packs gives it.');
+          // A pack the module carries is the one it names: the same version and hash. One it only names is the table's to have (the dialog says so).
+          const has = hb.records.find((r) => r.id === p.id);
+          if (has) {
+            if ((p.version !== undefined && p.version !== has.version) || (p.hash !== undefined && bareHash(p.hash) !== has.hash)) say(at, `the pack "${p.id}" the module carries is not the version and hash it names.`);
+          } else if (typeof p.id === 'string') out.packs.wanted.push({ id: p.id, ...(p.version !== undefined ? { version: p.version } : {}), ...(p.hash !== undefined ? { hash: bareHash(p.hash) } : {}) });
         });
-        if (l.length) say('needs/homebrew', 'this module needs homebrew packs, which are not in this game yet.');
       }
     }
     if (mod?.content === 'srd-only' && isRec(data) && data.homebrew !== undefined) say('homebrew', 'a module that says it is SRD-only carries no homebrew pack.');
@@ -425,6 +455,14 @@ function lintInner(unpacked, opts, out) {
   // ---- the data
   if (!isRec(data)) { say('', 'The module has no data.'); return done(); }
   closed(data, KEYS.data, '');
+  // The module's own packs (#1727): each as a DM's pack is checked, and the set as a table would hold it.
+  if (data.homebrew !== undefined) {
+    if (!Array.isArray(data.homebrew)) say('homebrew', 'must be a list of packs.');
+    else {
+      for (const p of hb.problems) say(p.at, p.text);
+      out.packs.carried = hb.records.map((r) => ({ id: r.id, version: r.version, hash: r.hash }));
+    }
+  }
   for (const [section, what] of Object.entries(LATER)) {
     if (data[section] === undefined) continue;
     const v = data[section], okShape = section === 'world' ? isRec(v) : Array.isArray(v);
@@ -662,6 +700,8 @@ function lintInner(unpacked, opts, out) {
     let bad;
     try { bad = validate(p.sheet); } catch { bad = ['It is not a sheet.']; }
     for (const b of bad.slice(0, 3)) say(`${path}/sheet`, b);
+    // A hero built on a homebrew id that no pack of the module (or of the table) has would be made without it: refused here, as Begin refuses it.
+    if (!bad.length) { const miss = unresolvedHomebrew(p.sheet); if (miss.length) say(`${path}/sheet`, `names ${miss.slice(0, 3).join(', ')}${miss.length > 3 ? ' and more' : ''}, which neither the module's packs nor this table's rules have.`); }
   });
 
   // links: the id of a module that may follow (it need not resolve: that module may never be added)
@@ -700,6 +740,22 @@ function lintInner(unpacked, opts, out) {
       else for (const [lv, v] of Object.entries(st.light)) {
         if (m && !m.levels.has(lv)) say(`start/light/${lv}`, `the level ${quote(lv)} is not a level of the map ${quote(st.map)}.`);
         else if (!AMBIENT.includes(v)) say(`start/light/${lv}`, `can be ${AMBIENT.join(', ')}.`);
+      }
+    }
+    // The states the map's objects start in (a portcullis raised): each object is one of the start map's, the state one its kind has (the map linter's own
+    // test, on a copy with the states set), so a kind of a pack of the module is read with the module's packs lent.
+    if (st.objects !== undefined) {
+      if (!isRec(st.objects)) say('start/objects', 'must be an object of states by object id.');
+      else if (m) {
+        const doc = structuredClone(m.doc);
+        let bad = false;
+        for (const [id, v] of Object.entries(st.objects)) {
+          const o = (doc.objects ?? []).find((x) => x.id === id);
+          if (!o) { say(`start/objects/${idOk(id) ? id : quote(id)}`, `the object ${quote(id)} is not an object of the map ${quote(st.map)}.`); bad = true; }
+          else if (typeof v !== 'string' || !v || v.length > L.id) { say(`start/objects/${id}`, 'its state is the name of one of its kind\'s states.'); bad = true; }
+          else o.state = v;
+        }
+        if (!bad) for (const p of lintMap(doc).slice(0, 3)) say('start/objects', p);
       }
     }
     if (st.scene !== undefined && (typeof st.scene !== 'string' || !sceneIds.has(st.scene))) say('start/scene', `the scene ${quote(st.scene)} is not in this module.`);
@@ -840,6 +896,9 @@ export function itemOf(module, record, section, id) {
 }
 
 const fillError = (m) => { throw new Error(m); };
+// The hash of a pack a module carries, as the table's list of packs has it; kept for the pack object, since Begin asks for it each time.
+const HASHES = new WeakMap();
+const hashOfCarried = (pk) => { if (!isRec(pk)) return null; if (!HASHES.has(pk)) { try { HASHES.set(pk, hashOf(pk)); } catch { return null; } } return HASHES.get(pk); };
 // The creatures of an encounter as `stage` takes them, from the module's encounter record.
 const creaturesOf = (e) => (Array.isArray(e.creatures) ? e.creatures : []).map((c) => ({ monster: c.monster, at: structuredClone(c.at), ...(c.count !== undefined ? { count: c.count } : {}), ...(c.hidden !== undefined ? { hidden: c.hidden } : {}), ...(c.name !== undefined ? { name: c.name } : {}) }));
 // The map of a module as it was prepared, migrated.
@@ -874,10 +933,26 @@ export function fillStage(state, modules, action) {
   const kept = rec.delta?.maps?.[mapId];
   const doc = kept ? applyMapDelta(prepared, kept) : prepared;
   const first = !(Array.isArray(rec.entered) && rec.entered.includes(mapId)), startMap = mapId === start.map;
+  // The packs the module carries must be the table's (the server adds them with the module): a hero or an object of one would be made without it.
+  for (const pk of Array.isArray(mod.data.homebrew) ? mod.data.homebrew : []) {
+    const id = pk?.pack?.id, have = Array.isArray(state?.packs) ? state.packs.find((x) => x?.id === id) : null;
+    if (!have || have.hash !== hashOfCarried(pk)) fillError(`${rec.title} carries the homebrew pack "${String(id).slice(0, 60)}", which this table does not have${have ? ' with those contents' : ''}. Add the module again, or add the pack, before beginning.`);
+  }
   const out = { type: 'stage', begin: alias, map: mapId, doc };
   const entry = action.entry !== undefined ? action.entry : startMap ? start.entry : undefined;
   if (entry !== undefined) out.entry = entry;
   if (startMap && first && isRec(start.light) && Object.keys(start.light).length) out.light = structuredClone(start.light);
+  // The start's own state (#1727): the objects' states are set in the map the engine loads (so a linter checks them there), and the clock moves
+  // forward to the module's hour on the first Begin of the start map, never back (a campaign's time runs on).
+  if (startMap && first && isRec(start.objects)) for (const [oid, v] of Object.entries(start.objects)) { const o = Array.isArray(doc.objects) ? doc.objects.find((x) => x?.id === oid) : null; if (o) o.state = v; }
+  if (startMap && first && Number.isInteger(start.clock) && start.clock > (state?.clock ?? 0)) out.clock = start.clock;
+  if (action.party !== undefined) {
+    const heroes = Array.isArray(mod.data.pregens) ? mod.data.pregens : [];
+    if (action.party !== 'pregens') fillError('The party can begin with the module\'s heroes: party is "pregens".');
+    if (!heroes.length) fillError(`${rec.title} brings no heroes of its own.`);
+    out.party = 'pregens';
+    out.pregens = heroes.map((h) => ({ id: h.id, sheet: structuredClone(h.sheet) }));
+  }
   if (startMap && first && typeof start.scene === 'string') {
     const sc = itemOf(mod, rec, 'scenes', start.scene);
     if (sc) {
@@ -912,29 +987,48 @@ export function fillStage(state, modules, action) {
 
 // A new game from a module (Decision 7): an empty game, the module added, then the party taken to its start, in one pure step. `opts`:
 // `hash` (64 hex digits, or "sha256:" and them: the caller hashes `canonical`), `party` (as `newGame` takes it; the four starters without
-// it), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out). The
+// it; or the string `'pregens'`: the module's own heroes, #1727), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out). The
 // module's settings are the game's (`takeaway` is not in this game yet and is left out); its clock is the game's. Throws an Error with the
 // first refusal sentence when the module is refused, as `newGame` throws on a bad party. Replaying the game's history starts from here.
 export function startAdventure(unpacked, seed = 7, opts = {}) {
   const r = lintAdventure(unpacked, opts.lint ?? {});
   if (!r.ok) throw new Error(refusal(r, 1)[0]);
-  if (opts.party !== undefined) { const bad = partyProblems(opts.party); if (bad.length) throw new Error(bad[0]); }
   const { manifest, data: raw } = migrateAdventure(unpacked);
-  const { data } = rewriteAssets(raw, opts.assets ?? {});
-  const alias = opts.alias ?? manifest.module.id;
-  const n = opts.party?.length ?? 4, spots = [];
-  for (let q = 0; spots.length < n; q++) spots.push({ q, r: 0, z: 0 });
-  const s = {
-    version: VERSION, rng: seed | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
-    map: holdingMap(n), entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], campaign: emptyCampaign(), timeline: [],
-    settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
+  const hb = carriedPacks(unpacked, opts.lint?.limits ?? {});
+  // The module's own packs are the new game's (state.packs names them; `modulePacks` gives the packs themselves to the table that keeps them) and are lent
+  // to everything below, the heroes the module brings included.
+  const build = () => {
+    const mine = opts.party === 'pregens';
+    if (mine && !(Array.isArray(raw.pregens) && raw.pregens.length)) throw new Error(`${manifest.module.title} brings no heroes of its own.`);
+    const party = mine ? raw.pregens.map((p) => ({ sheet: structuredClone(p.sheet) })) : opts.party;
+    if (party !== undefined) { const bad = partyProblems(party); if (bad.length) throw new Error(bad[0]); }
+    if (mine) for (const p of raw.pregens) { const miss = unresolvedHomebrew(p.sheet); if (miss.length) throw new Error(`${p.sheet.name ?? p.id} names ${miss[0]}, which no pack of the module has.`); }
+    const { data } = rewriteAssets(raw, opts.assets ?? {});
+    const alias = opts.alias ?? manifest.module.id;
+    const n = party?.length ?? 4, spots = [];
+    for (let q = 0; spots.length < n; q++) spots.push({ q, r: 0, z: 0 });
+    const s = {
+      version: VERSION, rng: seed | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
+      map: holdingMap(n), entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], campaign: emptyCampaign(), timeline: [],
+      settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
+    };
+    seatParty(s, party, spots);
+    const DM = { role: 'dm' }, must = (res) => { if (!res.ok) throw new Error(res.error); };
+    if (hb.records.length) must(apply(s, { type: 'setPacks', packs: hb.records.map(({ id, version, hash }) => ({ id, version, hash })) }, DM));
+    for (const [k, v] of Object.entries(isRec(data.settings) ? data.settings : {})) if (k === 'level' || Object.hasOwn(SETTINGS, k)) must(apply(s, { type: 'setting', key: k, value: v }, DM));
+    must(apply(s, { type: 'campaign', add: moduleRecord(alias, { manifest }, opts.hash) }, { role: 'dm', server: true }));
+    must(apply(s, fillStage(s, { [alias]: { manifest, data } }, { type: 'stage', begin: alias }), DM));
+    return s;
   };
-  seatParty(s, opts.party, spots);
-  const DM = { role: 'dm' }, must = (res) => { if (!res.ok) throw new Error(res.error); };
-  for (const [k, v] of Object.entries(isRec(data.settings) ? data.settings : {})) if (k === 'level' || Object.hasOwn(SETTINGS, k)) must(apply(s, { type: 'setting', key: k, value: v }, DM));
-  must(apply(s, { type: 'campaign', add: moduleRecord(alias, { manifest }, opts.hash) }, { role: 'dm', server: true }));
-  must(apply(s, fillStage(s, { [alias]: { manifest, data } }, { type: 'stage', begin: alias }), DM));
-  return s;
+  return hb.overlay && !installed() ? using(hb.overlay, build) : build();
+}
+
+// The packs a module carries, as a table keeps them: `[{ id, version, hash, data }]`, empty for a module with none. For the table that holds the game a
+// module started (`startAdventure` names them in `state.packs`; it does not hold them). Throws the first refusal sentence for a module that does not lint.
+export function modulePacks(unpacked, opts = {}) {
+  const r = lintAdventure(unpacked, opts.lint ?? {});
+  if (!r.ok) throw new Error(refusal(r, 1)[0]);
+  return carriedPacks(unpacked, opts.lint?.limits ?? {}).records.map((x) => structuredClone(x));
 }
 
 // ---------- an edition update: the table's delta rebased (Decision 11, "A newer edition of a module in the campaign") ----------
