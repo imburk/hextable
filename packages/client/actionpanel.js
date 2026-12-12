@@ -9,7 +9,7 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { moveOptions, acShown, unblocked, inFight, current, up, blocked, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent } from './shared/engine.js';
+import { moveOptions, acShown, unblocked, inFight, current, up, blocked, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed } from './shared/imbue.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
@@ -19,7 +19,8 @@ import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy } 
 import { shakeParts } from './shared/durations.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
-import { under, apart, waterAt } from './shared/space.js';
+import { under, apart, waterAt, landing, STEP_MAX } from './shared/space.js';
+import { objectDef } from './shared/walls.js';
 import { key as cellKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions, reactionRows } from './reactionsheet.js';
 import { noObjectWhy } from './objectaim.js';
@@ -396,6 +397,7 @@ export function moveRows(S, e, { fly = null, mode = null, dry = null } = {}) {
   for (const u of usesFor(S, e)) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
     send: { type: 'use', actor: e.id, object: u.object, verb: u.verb }, std: false }));
   rows.push(...waterWalkRows(S, e, row));
+  rows.push(...climbRows(S, e, row));
   if (fly?.aloft) {
     // One press, one block (docs/specs/fly-swim-control.md): the next height the engine has a place at, up or down. Without `up` and `down` (an older caller) it is 5 ft a press.
     const alt = fly.alt, up = 'up' in fly ? fly.up : alt + FT, down = 'down' in fly ? fly.down : alt ? alt - FT : null;
@@ -422,6 +424,35 @@ export function waterWalkRows(S, e, row = (r) => ({ sub: '', why: '', armed: fal
   }
   return [row({ id: below ? 'surface' : 'dive', kind: 'send', label: below ? 'Surface' : 'Go under', sub: below ? `Up to the surface · ${cost}` : `Down ${FT} ft into the water · ${cost}`,
     chip: time ? CHIP.bonus : 'Move', time, why, send: { type: 'move', actor: e.id, to }, std: true, keep: true })];
+}
+// A ladder, a rope or a stair (an object whose def `connects`) joins its hex to a far end on another level, often one that cannot be tapped (under the floor in the same column). When the creature
+// is at one end, or on the hex beside it, the Move group offers "Climb down <name>" / "Climb up <name>" ("Take the stair" for a stair): the ordinary `move` to the other end. The engine decides:
+// the row is greyed with its reason unless `moveOptions` (the same search `move` uses) lists the far end as a place to stop. The client never works out the outcome.
+export function climbRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, std: true, ...r })) {
+  if (!e?.pos || e.dead || !S.map?.objects?.length) return [];
+  const G = gridOf(S.map), z = e.pos.z ?? 0, out = [];
+  let reach;
+  for (const o of S.map.objects) {
+    const def = o.to ? objectDef(o) : null;
+    if (!def?.connects) continue;
+    const level = S.map.levels.find((l) => l.id === o.level), far = landing(S.map, o.to, o.to.z ?? 0);
+    if (!level || !far) continue;
+    const here = { q: o.at.q, r: o.at.r, z: level.z + (level.tiles[cellCol(o.at)]?.h ?? 0) };
+    const gap = (end) => { const d = G.dist(e.pos, end); return d <= 1 && Math.abs(z - end.z) <= STEP_MAX ? d : Infinity; };
+    const da = gap(here), db = gap(far);
+    if (da === Infinity && db === Infinity) continue;
+    const to = da <= db ? far : here;
+    let why = blocked(S, e, null) || '', place = null;
+    if (!why) {
+      if (reach === undefined) { try { reach = moveOptions(S, e); } catch { reach = null; } }
+      place = reach?.get(cellKey(to));
+      if (!place?.canStop) why = 'No way across from here with the movement left.';
+    }
+    const name = objectName(o), stair = /stair/i.test(`${def.id} ${def.name} ${name}`), dir = to.z > z ? 'up' : to.z < z ? 'down' : '';
+    out.push(row({ id: `climb:${o.id}`, kind: 'send', label: stair ? 'Take the stair' : `Climb ${dir ? `${dir} ` : ''}${name}`, sub: [stair ? name : '', dir ? `${dir === 'up' ? 'Up' : 'Down'} ${Math.abs(to.z - z)} ft` : '', place?.canStop ? `${feetShown(S, place.cost)} ft of movement` : ''].filter(Boolean).join(' · '),
+      chip: 'Move', time: null, why, send: { type: 'move', actor: e.id, to: { q: to.q, r: to.r, z: to.z } }, std: true, keep: true }));
+  }
+  return out;
 }
 // Put a Shield away or take it up (the `shield` action): one row for a built creature that carries a Shield, the sheet's own or a magic one. In a fight it costs the
 // action and is greyed with the engine's reason when that is spent or it is not the creature's turn; outside one it is free. The outcome is the engine's: a refusal is shown as it says it.
@@ -712,13 +743,13 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'attacks': return [...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')];
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)];
-    case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
+    case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
-    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
+    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
     case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
     case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
     default: return [];
