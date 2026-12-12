@@ -2014,9 +2014,14 @@ function friendGate(e, tapped, send) {
   if (friendAsk?.id === tapped.id) { friendAsk = null; return send(); }
   friendAsk = { id: tapped.id, send }; refresh();
 }
+const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 R.onTap = (hit) => {
   const { hex } = hit;
   if (!S || !T || skipping()) return;
+  if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
+    if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
+    return;
+  }
   const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
   if (friendAsk && friendAsk.id !== id) friendAsk = null;       // #1659: a tap elsewhere takes the question back
   const inZone = [...new Set(R.zonesAt(hex))];
