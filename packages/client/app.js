@@ -32,7 +32,7 @@ import { autoPlays } from './shared/ai.js';
 import { aiAction } from './standin.js';
 import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
-import { slotMenu, slotFor, sizedAt } from './upcast.js';
+import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind } from './spawnfind.js';
@@ -827,18 +827,21 @@ const castAct = (aim) => (mode.again
   ? againAct(selId, mode.again, aim, !!againChoice(SPELLS[mode.id]), !!mode.other)       // #1011: a spell's later action: the cast's own aim, sent as `again`
   : mode.item
   ? { type: 'use', actor: selId, item: mode.item.key, which: mode.item.which, ...(mode.item.level > mode.item.base ? { level: mode.item.level } : {}), ...itemAim(aim) }
-  : { type: 'cast', actor: selId, spell: mode.id, ...(mode.deliver ? { deliver: mode.deliver } : {}), ...slotArg(S.entities[selId], SPELLS[mode.id]), ...aim });
+  : { type: 'cast', actor: selId, spell: mode.id, ...(mode.deliver ? { deliver: mode.deliver } : {}), ...slotArg(S.entities[selId], SPELLS[mode.id]), ...ritualArg(S.entities[selId], SPELLS[mode.id]), ...aim });
 // The slot a levelled spell is cast with (issue #604): the one chosen in the hint bar while it is armed, else the lowest left at its level or above.
 // Sent as `slot` only above the spell's own level (the engine's default); a spell from an item has its own level. The engine checks it.
 const slotOf = (e, sp) => slotFor(e, sp, mode.kind === 'spell' && mode.id === sp.id && !mode.item && !mode.again ? mode.slot : null);
-const slotArg = (e, sp) => { const l = e && sp.level > 0 ? slotOf(e, sp) : null; return l && l > sp.level ? { slot: l } : {}; };
+// #1726: a prepared Ritual spell, out of a fight, may be cast as a Ritual (10 minutes longer, no slot; the engine's `cast { ritual: true }`). It is the default; the sheet's "Cast how?" choice sets `mode.ritual = false` for a slot.
+const ritualFor = (e, sp) => !!e && !!sp && sp.level > 0 && sp.def.ritual === true && !S?.encounter && !!e.spells?.includes(sp.id);
+const ritualArg = (e, sp) => (ritualFor(e, sp) && !mode.item && !mode.again && mode.ritual !== false ? { ritual: true } : {});
+const slotArg = (e, sp) => { if (ritualArg(e, sp).ritual) return {}; const l = e && sp.level > 0 ? slotOf(e, sp) : null; return l && l > sp.level ? { slot: l } : {}; };
 const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level ?? mode.item.base) : CLS.most(e, sp, targetCount(sp.def, e.level, slotOf(e, sp) ?? sp.level), slotOf(e, sp)));
 // A spell with nothing to aim is cast on the spot, unless there is a slot to choose first: then it is armed, and the hint bar asks (Cast / Cancel).
 const selfCast = (e, id) => {
   const sp = SPELLS[id];
   if (isPortalSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], pdest: null });       // #967: a portal is drawn on cells the caster taps, to a circle it names
   if (isGlyphSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], within: null });       // #958: a glyph is inscribed on cells the caster taps
-  if (destOf(sp) || slotMenu(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
+  if (destOf(sp) || slotMenu(e, sp) || ritualFor(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
@@ -908,8 +911,11 @@ function choicesFor() {
   if (!S || mode.kind !== 'spell') return null;
   const e = S.entities[selId], sp = SPELLS[mode.id];
   if (!e || !sp) return null;
-  const groups = [], menu = !mode.item && !mode.again ? slotMenu(e, sp) : null;
-  if (menu) groups.push({ id: 'slot', label: `Cast ${sp.name} at which level?`, options: slotOptions(e.slots, sp.level, menu, slotOf(e, sp)) });
+  const groups = [], menu = !mode.item && !mode.again ? slotMenu(e, sp) : null, ritual = !mode.item && !mode.again && ritualFor(e, sp), asRitual = ritual && mode.ritual !== false;
+  if (ritual) groups.push({ id: 'ritual', label: `How is ${sp.name} cast?`, options: [
+    { value: 'ritual', label: 'As a Ritual', sub: '10 minutes longer, no slot', on: asRitual, why: '' },
+    { value: 'slot', label: 'With a slot', sub: '', on: !asRitual, why: slotChoices(e, sp).length ? '' : `No level ${sp.level} spell slot left.` }] });
+  if (menu && !asRitual) groups.push({ id: 'slot', label: `Cast ${sp.name} at which level?`, options: slotOptions(e.slots, sp.level, menu, slotOf(e, sp)) });
   { const offers = lightFor(e, sp); if (offers.length) groups.push({ id: 'lit', label: `Where does ${sp.name} shine?`, options: lightOptions(offers, mode.object ?? null) }); }       // #1541
   if (isObjectAim(sp)) { const offers = objectsFor(S, e, sp); if (offers.length) groups.push({ id: 'object', label: `Which object does ${sp.name} work on?`, options: objectOptions(offers, mode.object ?? null) }); }
   if (isWard(sp)) {
@@ -954,6 +960,7 @@ function openChoices() {
 }
 function chooseOption(group, value) {
   if (group === 'slot') mode.slot = +value;
+  else if (group === 'ritual') mode.ritual = value !== 'slot';
   else if (group === 'pick') mode.choice = value;
   else if (group === 'shape') { aimRefusal = null; mode.shape = value === 'ring' ? 'ring' : 'straight'; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = false; }       // #1107
   else if (group === 'laying') { aimRefusal = null; mode.laying = value === 'chain' ? 'chain' : 'straight'; mode.chain = []; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = value === 'chain'; }
@@ -1341,7 +1348,7 @@ function refresh() {
           hint = why ? `${sp.name}: ${why}` : gridWords(directionWords(sp.name, !!mode.aim), gridOf(S.map));
           go = !!mode.aim && !why;
         }
-        else if (unaimed(sp)) { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : choicesOf(sp) && !slotMenu(e, sp) ? 'option' : 'slot'}, then tap the die`; go = true; }
+        else if (unaimed(sp)) { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : ritualFor(e, sp) && !mode.item ? (mode.ritual === false ? 'slot' : 'way to cast (as a Ritual: no slot)') : choicesOf(sp) && !slotMenu(e, sp) ? 'option' : 'slot'}, then tap the die`; go = true; }
         else if (zoneMove()) {       // #1019: a zone's later action puts its area somewhere else: the reach is from where the area is, and a player is offered only what the party has seen
           const m = zoneMove(), player = !isDM(), why = mode.aim ? moveWhy(S, e, m, mode.aim, { player }) : '';
           hl.range = moveEdge(S, m, { player });

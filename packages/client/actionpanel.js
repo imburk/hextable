@@ -146,7 +146,8 @@ export const findShown = (count, q) => count > FIND_MIN || String(q ?? '').trim(
 export function spellWhy(S, e, sp) {
   const unfit = untrainedLine(e);      // armour worn without training bars every spell (SRD Armor Training): said before any aiming
   if (unfit) return unfit;
-  return blocked(S, e, sp.time) || (sp.level > 0 && !slotChoices(e, sp).length && `${e.name} has no level ${sp.level} spell slots left.`) ||
+  const ritual = sp.def.ritual === true && !S.encounter && !!e.spells?.includes(sp.id);      // #1726: out of a fight a prepared Ritual needs no slot
+  return blocked(S, e, sp.time) || (sp.level > 0 && !ritual && !slotChoices(e, sp).length && `${e.name} has no level ${sp.level} spell slots left.`) ||
     (sp.level > 0 && S.encounter?.flags.slot && 'Only one spell slot can be spent per turn.') || '';
 }
 // Features and spells that give Hit Points back, found by what the record says.
@@ -259,10 +260,10 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   const hide = e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.' })
     : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `${enc ? (hideTime === 'bonus' ? 'Bonus · ' : 'Action · ') : ''}Stealth${skillShown(S, e, 'stealth')} · DC 15`,
       why: (enc && inFight(S, e.id) ? blocked(S, e, hideTime, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
-  // 8. Rituals: cast like any spell today (ritual casting is an engine item, E15).
+  // 8. Rituals: out of a fight the sheet offers "As a Ritual" (the default, no slot) or "With a slot" (#1726); in a fight only the slot cast.
   const rituals = (e.spells ?? []).filter((id) => SPELLS[id]?.def.ritual).map((id) => {
     const sp = SPELLS[id], armed = mode?.kind === 'spell' && mode.id === id;
-    return row({ id: `ritual:${id}`, kind: 'ritual', spell: id, armed, label: sp.name, sub: `Ritual · ${sp.level ? 'Slot' : 'Cantrip'}`, roll: sp.roll ?? null, why: spellWhy(S, e, sp) });
+    return row({ id: `ritual:${id}`, kind: 'ritual', spell: id, armed, label: sp.name, sub: `Ritual · ${!sp.level ? 'Cantrip' : S.encounter ? 'Slot' : 'no slot, 10 min'}`, roll: sp.roll ?? null, why: spellWhy(S, e, sp) });
   });
   // 9. A check, from the sheet's skills.
   const check = row({ id: 'check', kind: 'check', label: 'Check…', sub: 'Skills, on the sheet' });

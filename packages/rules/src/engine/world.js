@@ -1133,8 +1133,9 @@ export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
       went.push({ object: x, trigger: t, event });
       if (x.state === st) return;                       // out of a fight it was never put back: it is in that state still
     }
+    const was = x.state;       // #1726: the state it leaves is told (the log says "unlocked", not the new state's name), but never a hidden one: a covered trap's key would say it was a trap
     x.state = st;
-    ev.push({ type: 'object', object: x.id, name: objectName(x), state: st, stateName: objectDef(x).states[st].name, ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
+    ev.push({ type: 'object', object: x.id, name: objectName(x), state: st, stateName: objectDef(x).states[st].name, ...(was !== st && objectDef(x).states[was] && !objectDef(x).states[was].hidden ? { was } : {}), ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
   });
   // What was left is told to the DM alone: the links a step or a turn would have fired (`off`), and the links that name the way the creature opened the object (`use`, #1585), each with its own reason.
   for (const byUse of [false, true]) {

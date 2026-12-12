@@ -51,7 +51,9 @@ export function objectLogWords(ev, n, dist) {
     return ev.from ? `${the} is pushed out of sight.` : `${the} is pushed into view.`;
   }
   if (ev.stateName === undefined) return `${the} is changed.`;
-  return ev.actor ? `${n(ev.actor)}: ${the.toLowerCase()} is now ${ev.stateName}.` : `${the} is now ${ev.stateName}.`;
+  // #1726: out of `locked` into `closed` is an unlock, and into `locked` a lock: "closed" alone reads as a chest being shut. `was` is the state it left (never a hidden one: the engine leaves it out).
+  const is = ev.was === 'locked' && ev.state === 'closed' ? 'is unlocked' : ev.state === 'locked' && ev.was !== undefined ? 'is locked' : `is now ${ev.stateName}`;
+  return ev.actor ? `${n(ev.actor)}: ${the.toLowerCase()} ${is}.` : `${the} ${is}.`;
 }
 // The log's kind of an event: combat, explore, loot, talk or dm. Where it stands (inside a fight or not) refines combat and explore.
 export function kindOf(ev) {
