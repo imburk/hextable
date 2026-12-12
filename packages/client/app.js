@@ -983,6 +983,7 @@ function reachAim(e, hl, name, area, range) {
   return farWords(name, aimFeet(S, e, mode.aim), range);
 }
 // Highlights and the hint for an action being aimed.
+const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.name, sp.area, sp.range, at, toward).targets; } catch { return []; } };       // #1707: who an area catches is the engine's own answer (height and all), never a filter on columns; a lay it refuses catches nobody, as the cast would
 function actionAim(e, hl) {
   const def = e.actions.find((x) => x.id === mode.id), p = actionProfile(def);
   if (!p.area) {
@@ -1385,7 +1386,7 @@ function refresh() {
           const hexes = cubes ? cubeSt.hexes : path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
           hl.area = hexes.map(cellKey);
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
-          const caught = cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
+          const caught = cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : areaCaught(aimArea, S, e, sp, mode.aim ?? undefined, wall ? wallToward(mode) : undefined);
           const how = aimHow(sp.area, sp.range);
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
           if (sp.area.choose && aimed) mode.picked = caught.filter((x) => hostile(x, e) === sp.harmful).slice(0, spellMost(e, sp)).map((x) => x.id);
