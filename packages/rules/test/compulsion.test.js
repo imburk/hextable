@@ -46,7 +46,7 @@ function scene({ grid = "hex", wis = [FAIL, FAIL, PASS], spots = [[2, 0], [2, 2]
 
 test("the entry: auto, every chosen creature up to twenty, the order and the save after the move are data, and the linter and reader agree", () => {
   assert.equal(def.tier, "auto");
-  assert.deepEqual(def.target, { creature: { count: 20 } });
+  assert.deepEqual(def.target, { creature: { count: 20, see: true } });
   assert.deepEqual(def.again, { time: "bonus", direct: true });
   assert.deepEqual(def.effects[0].onFail[0].ends, { on: "save", save: "wis", at: "moved" });
   assert.deepEqual(lint(def), []);

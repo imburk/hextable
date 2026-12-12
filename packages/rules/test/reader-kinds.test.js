@@ -37,7 +37,9 @@ const EXTRA_MONSTERS = [
       // A creature-type limit on a creature target is a spell's (#727): the linter refuses it in a creature's action, and the reader says so.
       {"id": "man-catcher", "name": "Man Catcher", "text": "Flawed: a creature-type limit, which is a spell's.", "target": {"creature": {"reach": 5, "types": ["humanoid"]}}, "effects": [{"save": "str", "dc": 13, "onFail": [{"condition": "grappled"}]}]},
       // Aiming at a dead creature is a spell's too (#726 job 6).
-      {"id": "grave-robber", "name": "Grave Robber", "text": "Flawed: aimed at the dead, which is a spell's.", "target": {"creature": {"reach": 5, "dead": true}}, "effects": [{"save": "str", "dc": 13, "onFail": [{"condition": "grappled"}]}]}] },
+      {"id": "grave-robber", "name": "Grave Robber", "text": "Flawed: aimed at the dead, which is a spell's.", "target": {"creature": {"reach": 5, "dead": true}}, "effects": [{"save": "str", "dc": 13, "onFail": [{"condition": "grappled"}]}]},
+      // Seeing the target is a spell's too ("a creature you can see", #1691, DEBT T396): the linter refuses it in a creature's action, and the reader says so.
+      {"id": "keen-eye", "name": "Keen Eye", "text": "Flawed: aimed at a creature it can see, which is a spell's.", "target": {"creature": {"reach": 5, "see": true}}, "effects": [{"save": "str", "dc": 13, "onFail": [{"condition": "grappled"}]}]}] },
 ];
 const monsters = () => [...PACK.monsters, ...EXTRA_MONSTERS];
 const readingOf = (kind, e) => { const r = readEntry(kind, e); return [`== ${kind} ${e.id}`, ...r.lines, ...r.doesNot.map((x) => `DM: ${x}`), ...r.problems.map((x) => `PROBLEM: ${x}`), ''].join('\n'); };
