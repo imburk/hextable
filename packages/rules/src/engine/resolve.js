@@ -30,7 +30,7 @@ import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { nextFight } from '../shopids.js';
 import { stepTides } from '../tides.js';
 import { trench } from '../map.js';
-import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor, moveToEnd, newRound, presentAfter, seesFor, sensesFor, settleFound, settleOrder, takeCommand, takeUpOrders } from './encounter.js';
+import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor, moveToEnd, newRound, placesOf, presentAfter, seesFor, sensesFor, settleFound, settleOrder, takeCommand, takeUpOrders } from './encounter.js';
 import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
 import { objectsStep, overgrowTiles } from './objectsteps.js';
@@ -623,6 +623,15 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
+  // The DM's own call (`opts.dm`, dm.js): the foes of the arena that stay out because they stand where the party has not been shown are named to the DM alone (#1719), with the places, so a fight that ends at once
+  // as won is no mystery. Nothing is brought in or shown: the rule above is the same for every way a fight starts. Only a creature the DM has not hidden is named (one hidden is the DM's own).
+  if (opts?.dm) {
+    const out = Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side !== 'party' && !e.hidden && arena[col(e.pos)] && !who.includes(e));
+    if (out.length) {
+      const rooms = placesOf(s, out), many = out.length > 1;
+      ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${out.map((e) => e.name).join(', ')} stand${many ? '' : 's'} where the party has not been shown${rooms.length ? ` (${rooms.join(', ')})` : ''} and ${many ? 'stay' : 'stays'} out of the fight. Show ${rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place'} (Map, sight and light) and ${many ? 'they join' : 'it joins'} the fight at once.` });
+    }
+  }
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen
   // A fight beginning closes every portal (Teleportation Circle, engine/crossing.js), in the place in play and in a parked one (a caster that crossed left its portal there). Those in play
   // lose their objects after the action (crossing.js `sweep`); a parked place's are taken off its map here.
