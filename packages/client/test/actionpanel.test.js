@@ -111,6 +111,17 @@ test('Explore: Follow, and Lead the party for whoever controls the creature (for
   assert.equal(rankExplore(s, e, { mode: { kind: 'follow' } }).find((r) => r.id === 'follow').armed, true);
 });
 
+test('Explore: Lead the party stays a tile when objects in reach push it past the first four, not under More (#1715)', () => {
+  const s = newGame(7), e = s.entities.fighter;
+  for (let i = 0; i < 4; i++) s.map.objects.push({ id: `door${i}`, def: 'door-wooden', level: 'ground', at: { q: e.pos.q, r: e.pos.r }, edge: i, state: 'closed' });
+  const rows = rankExplore(s, e, { dm: true }), at = (id) => rows.findIndex((r) => r.id === id);
+  assert.ok(rows.filter((r) => r.id.startsWith('use:')).length >= 3, 'objects are in reach');
+  assert.ok(at('lead') > 3, 'it falls past the first four');
+  assert.equal(rows[at('lead')].grid, true, 'and is still a tile');
+  assert.equal(rows[at('follow')].grid, true === (at('follow') < 4));
+  assert.ok(rows.filter((r) => !r.grid).length > 0, 'the rest still go under More');
+});
+
 test('Explore: where passive Perception helps, Search drops below the rows above; a find moves it up', () => {
   const s = newGame(7), e = s.entities.fighter;
   door(s, e.pos); ok(apply(s, { type: 'setting', key: 'passiveFind', value: 'all' }, DM));

@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, firstSeenStep, shadowMode, isPhone, shadowBox, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, firstSeenStep, shadowMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -266,4 +266,21 @@ test('a creature first made with its own walk starts on the first step of the pa
   assert.equal(firstSeenStep([{ type: 'moved', id: 'b', path }], 'a'), null, "another creature's walk is not its own");
   assert.equal(firstSeenStep([{ type: 'revealed', id: 'b' }, { type: 'moved', id: 'b', path: [] }], 'b'), null, 'no step, no walk');
   assert.equal(firstSeenStep([], 'b'), null);
+});
+
+test('the follow camera eases to the height of the place it was sent to, and a drag moves the view as far at any height (#1715)', () => {
+  const at = (z) => B.surfY(z), c = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: { x: 4, y: at(60), z: -3 } };
+  assert.ok(at(60) > 20, 'a level at z60 is high above the ground the camera first looked at');
+  let n = 0; while (stepCamera(c, 1 / 60) && n++ < 1000);
+  assert.equal(c.goal, null, 'the goal is reached and dropped');
+  assert.ok(Math.abs(c.y - at(60)) < 0.02 && Math.abs(c.x - 4) < 0.02 && Math.abs(c.z + 3) < 0.02, 'x, y and z all arrive');
+  c.goal = { x: 4, y: at(-60), z: -3 }; n = 0; while (stepCamera(c, 1 / 60) && n++ < 1000);
+  assert.ok(Math.abs(c.y - at(-60)) < 0.02, 'and down to a level below the ground');
+  const s = { x: 1, y: 7, z: 2, goal: { x: 1, z: 2 }, dist: 22 };      // a goal with no height (a smoke script's) leaves the height alone
+  stepCamera(s, 1 / 60); assert.equal(s.y, 7); assert.equal(s.goal, null);
+  assert.equal(stepCamera(s, 1 / 60), false, 'nothing to do with no goal');
+  const lo = { x: 0, y: 0.6, z: 0, yaw: 0.5, dist: 22, goal: { x: 9, z: 9 } }, hi = { ...lo, y: at(60), goal: { x: 9, z: 9 } };
+  panBy(lo, 30, -12); panBy(hi, 30, -12);
+  assert.deepEqual([lo.x, lo.z], [hi.x, hi.z], 'a drag moves the same at every height');
+  assert.equal(hi.y, at(60), 'and does not change the height'); assert.equal(hi.goal, null, 'it cancels the follow');
 });
