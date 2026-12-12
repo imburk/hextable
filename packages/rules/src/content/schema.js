@@ -1519,6 +1519,8 @@ function lintTarget(target, say, nearOk = false, typesOk = false, dispelOk = fal
     if (c.dead !== undefined && !(c.dead === true && typesOk)) say('`dead` on a creature target is `true`, and for a spell only');
     // `held: true` (#1620, DEBT T359: the Chuul's Paralyzing Tentacles, "one creature Grappled by the chuul"): the action may be aimed only at a creature the actor holds Grappled. A creature's action only, never a spell's; docs/specs/rules-expansion.md, "Build notes: a target the actor holds".
     if (c.held !== undefined && !(c.held === true && !typesOk)) say('`held` on a creature target is `true`, and for a creature\'s action only: it may be aimed only at a creature the actor holds Grappled');
+    // `see: true` (DEBT T396: Compulsion, Mass Suggestion, "a creature you can see"): every creature the cast names must be one the caster can see when it is cast (sight.js `canSee`), checked before anything is spent. A spell's only.
+    if (c.see !== undefined && !(c.see === true && typesOk)) say('`see` on a creature target is `true`, and for a spell only: every target must be a creature the caster can see');
     if (c.types !== undefined && !typesOk) say('`types` on a creature target is for a spell (an area\'s `types` is for any action)');
     else if (c.types !== undefined && !(Array.isArray(c.types) && c.types.length && allOf(CREATURE_TYPES)(c.types) && new Set(c.types).size === c.types.length)) say('`types` lists creature types');
   }
@@ -1596,6 +1598,7 @@ function lintLater(e, g, say, key = 'again') {
   if (t && typeof t === 'object') {
     if (t.object !== undefined || t.wall !== undefined) sub('a later action is aimed at its caster, at creatures or at an area: a map object or a wall is not built');
     if (t.creature && typeof t.creature === 'object') if (t.creature.dead !== undefined) sub('`target.creature.dead` is not built for a later action (a cast judges a body; the later action does not)');
+    if (t.creature && typeof t.creature === 'object') if (t.creature.see !== undefined) sub('`target.creature.see` is not built for a later action (the cast judges what the caster sees; the later action does not)');
     if (t.area && typeof t.area === 'object') {
       for (const k of ['placed', 'space', 'count', 'path', 'ring']) if (t.area[k] !== undefined) sub(`\`target.area.${k}\` is not for a later action: its area is one shape the engine lays out, from the caster or at a point`);
       if (t.area.shape === 'line' && g.range !== 'self') sub('a Line starts from the caster: its `range` is "self"');
@@ -4410,7 +4413,7 @@ const SHAPES = {
   target: { what: 'a target', keys: ['self', 'creature', 'area', 'near', 'object', 'wall'] },
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
   ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
-  creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held'] },
+  creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead', 'held', 'see'] },
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find', 'sleep'] },
@@ -4986,7 +4989,7 @@ const HOMEBREW_TYPES_BASE = ({
   target: { self: 'b', creature: 'o', area: 'o', near: 'i', object: 'o', wall: 'o' },
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
   ring: { size: 'i', height: 'i' },
-  creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b', held: 'b' },
+  creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b', held: 'b', see: 'b' },
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b', sleep: 'b' },

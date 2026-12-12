@@ -255,7 +255,7 @@ export const spells6 = [
     level: 6, school: "enchantment", classes: ["bard","sorcerer","wizard"],
     time: "action", range: 60, components: ["v","m"],
     duration: "24 hours", concentration: false, ritual: false,
-    target: {"creature":{"count":12}},
+    target: {"creature":{"count":12,"see":true}},
     effects: [{"save":"wis","onFail":[{"condition":"charmed"}]}],
     roll: "save:wis",
     tier: "assist", checked: true,
