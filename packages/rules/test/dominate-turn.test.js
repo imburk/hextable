@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { apply, current, ownerOf } from "../src/engine.js";
 import { view, viewEvents } from "../src/view.js";
 import { newGame } from "../src/scenario.js";
+import { THRALL_FIELDS } from "../src/view-fields.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -239,8 +240,9 @@ test("on the commanded turn the caster's player alone is sent the foe's spell li
   assert.deepEqual(rec.castStats, { dc: 14, attack: 6 });
   for (const k of ["abil", "castAbil", "spellAbil", "prof", "saveBonus", "features", "legendary", "traits", "bond", "reactionUsed", "maxHp", "ac"]) assert.equal(rec[k], undefined, k);
   assert.doesNotMatch(JSON.stringify(rec), /counterspell|protective-magic|"shield"/);
-  const allowed = new Set([...FOE_KEYS, "commanded", "actions", "attacks", "speed", "speeds", "spent", "charges", ...CASTING]);
-  assert.deepEqual(Object.keys(rec).filter((k) => !allowed.has(k)), []);
+  const allowed = new Set([...FOE_KEYS, ...Object.keys(THRALL_FIELDS)]);      // what the record adds to a seen foe's is what THRALL_FIELDS (view-fields.js) names
+  assert.deepEqual(Object.keys(rec).filter((k) => !allowed.has(k)), [], "every added field is classified in THRALL_FIELDS");
+  assert.deepEqual(CASTING.filter((k) => !Object.hasOwn(THRALL_FIELDS, k)), [], "and so are the casting fields");
   assert.deepEqual(Object.keys(sam).filter((k) => !FOE_KEYS.includes(k)), [], "Sam is sent no more of it");
   for (const k of CASTING) assert.equal(sam[k], undefined, `Sam: ${k}`);
   assert.equal(view(s, DM).entities[g.id].feats.length, 6, "the DM has the record");
@@ -289,4 +291,28 @@ test("a held foe with spell slots and a feature of its own: slots, spells and th
   ok(apply(s, { type: "endTurn", actor: g.id }, PAT));
   turnOf(s, g.id);
   no(apply(s, { type: "feature", actor: g.id, feature: "second-wind" }, PAT), /isn't yours/);
+});
+
+test("a homebrew foe on its commanded turn is sent none of the casting fields (its block is its controller's alone, and a foe is the DM's); its actions and Speeds go as any foe's", () => {
+  const { s, g } = heldMage();
+  g.tpl = "hb-mage";
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  turnOf(s, g.id);
+  const rec = view(s, PAT).entities[g.id];
+  assert.equal(rec.commanded, true, "the controls of #1703 are as they were");
+  assert.ok(Array.isArray(rec.actions) && rec.speed > 0);
+  for (const k of CASTING) assert.equal(rec[k], undefined, k);
+  assert.doesNotMatch(JSON.stringify(view(s, PAT)), /spellcasting-3|castStats/);
+  g.tpl = "mage";
+  assert.ok(view(s, PAT).entities[g.id].feats, "control: the same foe not homebrew is sent its lines");
+});
+
+test("a held foe's Reaction spells are not in the `spells` a sheet gives it, as they are not in its lines", () => {
+  const { s, g } = held();
+  Object.assign(g, { spells: ["magic-missile", "shield", "counterspell"], castAbil: "int", prof: 3, abil: { ...g.abil, int: 16 }, slots: { 1: 2, 3: 1 }, slotsMax: { 1: 2, 3: 1 } });
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  turnOf(s, g.id);
+  const rec = view(s, PAT).entities[g.id];
+  assert.deepEqual(rec.spells, ["magic-missile"]);
+  assert.deepEqual(view(s, DM).entities[g.id].spells, ["magic-missile", "shield", "counterspell"], "the DM has them all");
 });

@@ -84,7 +84,9 @@ function thrallCasting(state, e, rec) {
     const used = e.uses && typeof e.uses === 'object' ? Object.entries(e.uses).filter(([k, n]) => pools.has(k) && Number.isFinite(n)) : [];
     if (used.length) rec.uses = Object.fromEntries(used);
   }
-  for (const k of ['spells', 'slots', 'slotsMax']) if (e[k] !== undefined && !(Array.isArray(e[k]) ? !e[k].length : e[k] && typeof e[k] === 'object' && !Object.keys(e[k]).length)) rec[k] = structuredClone(e[k]);
+  const known = Array.isArray(e.spells) ? e.spells.filter((id) => SPELLS[id]?.time !== 'reaction') : [];      // a Reaction spell is left out here as it is from the lines
+  if (known.length) rec.spells = structuredClone(known);
+  for (const k of ['slots', 'slotsMax']) if (e[k] && typeof e[k] === 'object' && Object.keys(e[k]).length) rec[k] = structuredClone(e[k]);
   if (e.pact !== undefined && rec.slotsMax) rec.pact = structuredClone(e.pact);
   if (e.castAbil && e.abil && Number.isFinite(e.prof) && (feats.length || rec.spells)) { const { dc, attack } = spellStats(e, state); rec.castStats = { dc, attack }; }
 }
@@ -101,7 +103,7 @@ function thrallView(base, state, viewer) {
     const kept = e[k] && typeof e[k] === 'object' ? Object.fromEntries(Object.entries(e[k]).filter(([a]) => own.has(a))) : {};
     if (Object.keys(kept).length) rec[k] = structuredClone(kept);
   }
-  thrallCasting(state, e, rec);
+  if (!homebrewBlock(e)) thrallCasting(state, e, rec);      // a homebrew foe's block is sent only to whoever runs the creature, and a foe is the DM's: its spells and features stay the DM's to cast (#1712)
   // The turn's own fields only, never the whole budget: `servant` (an Unseen Servant's moves, keyed by its id) and a mount's `mount` name other creatures. `attacks` names the creature's own actions.
   const b = state.encounter.budget ?? {}, budget = Object.fromEntries(THRALL_BUDGET.filter((k) => b[k] !== undefined).map((k) => [k, structuredClone(b[k])]));
   return { ...base, entities: { ...base.entities, [id]: rec }, ...(base.encounter ? { encounter: { ...base.encounter, budget } } : {}) };
