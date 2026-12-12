@@ -17,9 +17,26 @@
 .todo-form input, .todo-form select { min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; padding: 4px 8px; min-width: 0; }
 .todo-form input[type=number] { width: 5.5em; }
 .todo-form button { min-height: 44px; }
-.todo-foot { display: flex; }
-.todo-done { flex: 1; min-height: 48px; background: var(--accent); color: var(--accent-ink, #111); font-weight: 700; }
+.todo-foot { display: flex; flex-wrap: wrap; gap: 6px; }
+.todo-done { flex: 1 1 8em; min-height: 48px; background: var(--accent); color: var(--accent-ink, #111); font-weight: 700; }
 #todo-wait { margin: 0; align-self: flex-start; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); padding: 4px 10px; font-size: 13px; }
 #todo-wait[hidden] { display: none; }
 .todo-form, .todo-foot { scroll-margin-bottom: 16px; }
 #todo-mount { padding-bottom: 14px; }
+
+/* The cheat-sheet face of a card: one line of what happened, what to ask, and the one-tap buttons (docs/specs/table-ui.md, "DM cards"). */
+.todo-card > header b { font-size: 16px; }
+.todo-text { font-size: 15px; line-height: 1.35; }
+.todo-ask { margin: 0; padding: 6px 10px; list-style: none; display: grid; gap: 3px; background: var(--panel-2); border-left: 3px solid var(--accent); border-radius: 6px; font-weight: 600; font-size: 15px; }
+.todo-ask li { overflow-wrap: anywhere; }
+.todo-fold { margin: 0; } .todo-fold > summary { min-height: 36px; display: flex; align-items: center; cursor: pointer; color: var(--muted); font-size: 13px; }
+.todo-fold[data-fold$=":tools"] > summary { min-height: 44px; }
+.todo-act { flex: 1 1 6em; min-height: 48px; }
+.todo-act.on { border-color: var(--accent); background: var(--panel); }
+.todo-quick { background: var(--panel-2); border-radius: var(--radius); padding: 6px 8px; }
+.todo-chips, .todo-seg { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.todo-chips button, .todo-seg button { flex: 1 1 5em; min-height: 44px; }
+.todo-chips button.on, .todo-seg button.on { border-color: var(--accent); background: var(--panel); }
+.todo-who1 { margin: 0; flex-basis: 100%; font-weight: 600; }
+.todo-hp1 { flex-basis: 100%; color: var(--muted); font-size: 13px; }
+.todo-quick select { max-width: 100%; }

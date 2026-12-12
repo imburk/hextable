@@ -91,6 +91,7 @@ const REGISTRY = {
   strikefirst: ['strikefirst'],
   undobar: ['undobar'],
   todo: ['todo'],
+  todocards: ['todocards'],
   spawnfind: ['spawnfind'],
   levelup: ['levelup'],
   followfight: ['followfight'],
