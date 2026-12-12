@@ -31,14 +31,14 @@ const cast = (s, spell, ids, actor = "cleric", slot = 6, ctx = DM) => apply(s, {
 const SPELL_IDS = ["compulsion", "mass-suggestion"];
 const snap = (s) => JSON.stringify(s);
 
-test("the entry: Compulsion and Mass Suggestion carry `see`, nothing else does, and the linter and reader agree", () => {
+test("the entry: Compulsion and Mass Suggestion carry `see`, and the linter and reader agree", () => {
   for (const id of SPELL_IDS) {
     const d = SPELLS[id].def;
     assert.equal(d.target.creature.see, true, id);
     assert.deepEqual(lint(d), [], id);
     assert.match(JSON.stringify(readEntry("spell", d, {})), /must be one the caster can see/, id);
   }
-  assert.deepEqual(Object.keys(SPELLS).filter((id) => SPELLS[id].def.target?.creature?.see !== undefined).sort(), ["compulsion", "mass-suggestion"]);
+  assert.ok(SPELL_IDS.every((id) => Object.keys(SPELLS).filter((k) => SPELLS[k].def.target?.creature?.see !== undefined).includes(id)));      // the rest of the sweep (T400) is pinned by seen-targets-sweep.test.js
   assert.match(lint({ ...SPELLS.compulsion.def, target: { creature: { count: 20, see: false } } }).join(), /`see` on a creature target is `true`/);
   assert.match(lint({ ...SPELLS.compulsion.def, target: { creature: { count: 20, see: "yes" } } }).join(), /`see` on a creature target is `true`/);
 });
@@ -107,10 +107,11 @@ for (const id of SPELL_IDS) {
   });
 }
 
-test("a spell without `see` is unchanged: Hold Person takes an Invisible creature", () => {
-  assert.equal(SPELLS["hold-person"].def.target.creature.see, undefined);
+test("a spell without `see` is unchanged: Vicious Mockery (sight or hearing) takes an Invisible creature", () => {
+  assert.equal(SPELLS["vicious-mockery"].def.target.creature.see, undefined);
   const s = field(), b = spawn(s, 3, 1, "Ghost");
+  s.entities.cleric.spells.push("vicious-mockery");
   b.cond.invisible = true;
-  const r = apply(s, { type: "cast", actor: "cleric", spell: "hold-person", targets: [b.id], slot: 2 }, DM);
-  assert.ok(!/can't see/.test(r.error ?? ""), r.error);
+  const r = apply(s, { type: "cast", actor: "cleric", spell: "vicious-mockery", targets: [b.id] }, DM);
+  assert.ok(r.ok, r.error);
 });
