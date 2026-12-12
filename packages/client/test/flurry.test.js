@@ -16,7 +16,7 @@ const { tapAttack, rearm, hintOf, spentWords, granted, tapPlan, tapWords, cantri
 const { apply, current } = await imp('shared/engine.js');
 const { newGame } = await imp('shared/scenario.js');
 const { derive } = await imp('shared/derive.js');
-const { attackRows } = await imp('actionpanel.js');
+const { attackRows, poorStrike } = await imp('actionpanel.js');
 
 const DM = { role: 'dm', userId: 'dm' };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -188,4 +188,29 @@ test('#1244: a cantrip out of range is not offered (the engine lists who a spell
   assert.deepEqual(attackCantrips(s, hero, foe).map((c) => c.id).filter((id) => id === 'fire-bolt'), ['fire-bolt'], '120 ft reaches');
   hero.spells = hero.spells.filter((id) => id !== 'fire-bolt');
   assert.equal(tapPlan(s, hero, 35, foe).cantrip, null, 'no cantrip known');
+});
+
+// #1388: a caster whose only strike is an Unarmed Strike worth 0 or 1 is offered the cantrip; a martial keeps the one-tap strike.
+test('#1388: a wizard with no weapon has a poor Unarmed Strike and a cantrip to offer instead', () => {
+  const { s, hero, foe } = fightOf('wizard', [], { spells: ['fire-bolt', 'shocking-grasp'], abilities: { str: 8, dex: 12, con: 14, int: 18, wis: 12, cha: 10 } });
+  const plan = tapPlan(s, hero, 5, foe);
+  assert.match(plan.weapon.id, /^unarmed-strike/);
+  assert.ok(poorStrike(plan.weapon), plan.weapon.damage);
+  assert.ok(plan.cantrip, 'a cantrip is offered');
+});
+test('#1388: a fighter or a monk is not a poor striker, and a wizard with a dagger swings it', () => {
+  const f = fightOf('fighter', ['longsword']);
+  assert.ok(!poorStrike(tapPlan(f.s, f.hero, 5, f.foe).weapon));
+  const { s, lo, foe } = monkFight();
+  assert.ok(!poorStrike(tapPlan(s, lo, 5, foe).weapon), 'Martial Arts dice');
+  const w = fightOf('wizard', ['dagger'], { spells: ['fire-bolt'], abilities: { str: 8, dex: 12, con: 14, int: 18, wis: 12, cha: 10 } });
+  assert.ok(!poorStrike(tapPlan(w.s, w.hero, 5, w.foe).weapon));
+  assert.ok(!poorStrike(null));
+});
+test('#1389: a two-tap button stays armed at least 6 s, and "Play as" says so in a toast', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.ok(+/const ARM_MS = (\d+)/.exec(src)[1] >= 6000);
+  assert.match(src, /setTimeout\(\(\) => disarm\(btn\), ARM_MS\)/);
+  assert.match(src, /toast\(`Tap again to play as /);
 });
