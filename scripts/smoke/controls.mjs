@@ -127,6 +127,7 @@ async function controlsTable(browser, url) {
         await host.evaluate(() => { document.querySelector('#fgi-file').value = ''; });
         await host.setInputFiles('#fgi-file', fileURLToPath(new URL('../../packages/rules/test/fixtures/fgxml-cleric.xml', import.meta.url)));
         await waitShown(host, '#fgi-summary');
+        await waitShown(host, '#fgi-drop');      // #1722: a freshly hosted table offers to remove the ready-made heroes
         await host.click('#fgi-add');
         await waitShown(host, '#fgi', false);
         await wait(phone, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Mira Testwell'));

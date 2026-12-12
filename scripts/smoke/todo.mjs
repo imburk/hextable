@@ -1,7 +1,7 @@
 import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, openTab, waitShown, sleep, openMenu, spawnNear } from './lib.mjs';
 
 // ---------- the DM's to-do tray (#675) ----------
-// A manual note becomes a card on the DM's screen with the nearest tools and Done; the menu button counts the open cards; the cards survive a
+// A manual note becomes a card on the DM's screen with the nearest tools and Dismiss; the menu button counts the open cards; the cards survive a
 // reload; a monster whose abilities the engine does not run gets a "You run" card; the caster is told only that their spell waits for the DM.
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }) : null);
 const RIA = async (page) => page.evaluate(async () => {
@@ -29,6 +29,8 @@ const reachable = (page, ria, tav) => page.evaluate(async ([i, t]) => {
   for (const p of ring) { const c = structuredClone({ ...S, timeline: [] }); if (apply(c, { type: 'place', actor: t, to: p }, DM).ok && tryIt(c).ok) { h.act({ type: 'place', actor: t, to: p }); return ''; } }
   return tryIt(S).error;
 }, [ria, tav]);
+// The old per-creature tools are folded under "Tools" on a card (the cheat-sheet face, #1721): opened before one is used.
+const openTools = (page) => page.evaluate(() => { for (const d of document.querySelectorAll('#todo-mount details[data-fold$=":tools"]')) if (!d.open) d.querySelector('summary').click(); });
 const tap = (page, touch, sel) => (touch ? page.tap(sel) : page.click(sel));
 
 async function solo(browser, url, label, opts) {
@@ -84,16 +86,19 @@ async function solo(browser, url, label, opts) {
         await waitShown(page, '#todo-mount');
         await closeMenu(page);
       });
-      await run.do('the DM tab starts with the card: the note, Ria, the tools, and Done', async () => {
+      await run.do('the DM tab starts with the card: the note, Ria, the tools (folded), and Dismiss', async () => {
         await openMenu(page, []); await waitShown(page, '#todo-mount');      // M6: the tray is under "Waiting for you" on the first level
         const t = await page.textContent('#todo-mount');
         if (!/Mage Armor/.test(t) || !/Ria/.test(t) || !/Tavin/.test(t) || t.indexOf('Tavin') > t.lastIndexOf('Ria')) throw new Error(`card text: ${t}`);
-        for (const w of ['Place', 'Damage', 'Heal', 'Condition', 'AC', 'Done']) if (!(await page.locator(`#todo-mount button:text-is("${w}")`).count())) throw new Error(`no ${w} button`);
-        const small = await page.evaluate(() => [...document.querySelectorAll('#todo-mount button')].filter((b) => b.getBoundingClientRect().height < 40).map((b) => b.textContent));
+        if (!(await page.locator('#todo-mount button.todo-done:text-is("Dismiss")').isVisible())) throw new Error('no Dismiss button');
+        await openTools(page); await sleep(150);
+        for (const w of ['Place', 'Damage', 'Heal', 'Condition', 'AC']) if (!(await page.locator(`#todo-mount button:text-is("${w}")`).count())) throw new Error(`no ${w} button`);
+        const small = await page.evaluate(() => [...document.querySelectorAll('#todo-mount button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 40).map((b) => b.textContent));
         if (touch && small.length) throw new Error(`buttons under 40px: ${small}`);
         await shot(page, `todo-${tag}-card`);
       });
       await run.do('AC: the tool sets Ria to 15 in one step from the card', async () => {
+        await openTools(page);
         await page.click(`#todo-mount [data-id="${ria}"] [data-tool="ac"]`);
         await waitShown(page, '#todo-mount [data-f="ac"]');
         await page.fill('#todo-mount [data-f="ac"]', '15');
@@ -102,6 +107,7 @@ async function solo(browser, url, label, opts) {
         await wait(page, (i) => window.hextable.state.entities[i].ac === 15, ria);
       });
       await run.do('Damage, Heal and Condition from the card change Ria', async () => {
+        await openTools(page);
         const hp = () => state(page, (S, i) => S.entities[i].hp, ria);
         const was = await hp();
         await page.click(`#todo-mount [data-id="${ria}"] [data-tool="harm"]`); await page.fill('#todo-mount [data-f="n"]', '2'); await page.click('#todo-mount [data-go="harm"]');
@@ -113,7 +119,7 @@ async function solo(browser, url, label, opts) {
         await page.click(`#todo-mount [data-id="${ria}"] [data-tool="cond"]`); await page.selectOption('#todo-mount [data-f="cond"]', 'prone'); await page.click('#todo-mount [data-go="condOff"]');
         await wait(page, (i) => !window.hextable.state.entities[i].cond.prone, ria);
       });
-      await run.do('a reload finds the card still open, with the badge; Done takes it away and the badge goes', async () => {
+      await run.do('a reload finds the card still open, with the badge; Dismiss takes it away and the badge goes', async () => {
         await page.reload(); await waitShown(page, '#lobby');
         await page.click('#lobby-solo'); await wait(page, () => window.hextable?.state?.entities);
         await sleep(300);
@@ -199,6 +205,7 @@ async function players(browser, url) {
         await wait(host, () => !document.getElementById('menu-badge').hidden);
         await openMenu(host, []); await waitShown(host, '#todo-mount');
         await shot(host, 'todo-host-card');
+        await openTools(host);
         await host.click(`#todo-mount [data-id="${id}"] [data-tool="ac"]`); await host.fill('#todo-mount [data-f="ac"]', '14'); await host.click('#todo-mount [data-go="acSet"]');
         await wait(phone, (i) => window.hextable.state.entities[i].ac === 14, id);
         await host.click('#todo-mount [data-done]');
