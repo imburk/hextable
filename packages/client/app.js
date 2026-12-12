@@ -1126,9 +1126,14 @@ function renderWaiting() {
 // claims it: the engine's own claim, no approval). The menu opens on it when they join and again when they lose their character or one becomes free, not
 // again after they close it until one of those happens. `pickSeen` is the free characters they have been shown since they last had none.
 const pickSeen = new Set();
+// #1722: the menu this opens is the pick's own. `pickMenu` is the count of menu closes when it was opened (-1: not open for the pick); once the player has a
+// character the pick is gone, and a menu still standing on its first level (the arc and its dimmed map, with nothing in it to read) is folded away. A menu the
+// player closed, or went into a screen of, in the meantime is left as they have it.
+let pickMenu = -1;
 function renderPick() {
   const box = $('menu-pick'), me = T?.you?.userId;
   const hasChar = !!S && Object.values(S.entities).some((x) => x.owner === me);
+  if (hasChar && pickMenu >= 0) { const was = pickMenu; pickMenu = -1; if (was === menuCloses && D.arc) D.close(false); }
   const free = !S || T.solo || isDM() || hasChar ? [] : Object.values(S.entities).filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
   if (hasChar || !S) offerForget();
@@ -1140,7 +1145,7 @@ function renderPick() {
   if (!$('lobby').hidden) return;
   const fresh = free.filter((x) => !pickSeen.has(x.id));
   pickSeen.clear(); for (const x of free) pickSeen.add(x.id);
-  if (fresh.length && !D.isOpen) D.open();
+  if (fresh.length && !D.isOpen) { D.open(); pickMenu = menuCloses; }
 }
 // Bring a character (#757): "Bring a character" opens My characters (or the build sheet) to choose or make a sheet, which is sent as `offer`. The player is not told
 // when the DM declines (the engine tells only the DM: DEBT D-bring), so what they see is "Waiting for the DM" until the DM admits it (they then have a character, and

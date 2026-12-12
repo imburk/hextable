@@ -57,6 +57,10 @@ export default async function seating(browser, url) {
         await wait(pl, (i) => !!window.hextable.state.entities[i].owner, id);
         await wait(dm, (i) => !!window.hextable.state.entities[i].owner, id);
         await waitShown(pl, '#menu-pick', false);
+        // #1722: the menu that opened for the pick folds away with it; the arc and its dimmed map are not left up over the player's own character.
+        await wait(pl, () => !window.hextable.drawer.isOpen);
+        await waitShown(pl, '#drawer-scrim', false);
+        if (await pl.evaluate(() => /drawer-open|menu-arc/.test(document.body.className))) throw new Error('the menu is still up after the claim');
       });
 
       await run.do('the DM\'s line goes and the list shows the claim', async () => {
