@@ -1,0 +1,156 @@
+// #1703 (DEBT T405 (3), (7), (8), (9)): a party caster's player plays the turn of a foe its Dominate spell holds (docs/specs/companions.md, "Amendment: Dominate ...", the part on #1703).
+//   - The caster's player alone is told the turn is theirs (`commandedTurn`), in words made from the name the party knows the foe by; nobody else, and nothing of a foe the party does not know of.
+//   - A player's Reaction command is judged as the party can know the foe: whether it has spent its Reaction is never a refusal (the DM is told); what the party sees (dead, down, Incapacitated) is.
+//   - A thrall that dies obeys nothing: its command goes at once; it keeps its bond until the spell ends and its place in the order as every dead foe does.
+// Every cast and command goes through apply().
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { apply, current, ownerOf } from "../src/engine.js";
+import { view, viewEvents } from "../src/view.js";
+import { newGame } from "../src/scenario.js";
+
+const DM = { role: "dm", userId: "dm" };
+const PAT = { role: "player", userId: "pat" };
+const SAM = { role: "player", userId: "sam" };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+const no = (r, re) => { assert.equal(r.ok, false, "should be refused"); assert.match(r.error, re); };
+
+function field() {
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.encounter = null; s.settings.autoEngage = false;
+  for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -4, 4], ["cleric", -1, 1]]) ok(apply(s, { type: "place", actor: id, to: { q, r } }, DM));
+  const slots = { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1, 7: 1, 8: 2, 9: 1 };
+  Object.assign(s.entities.wizard, { slots: { ...slots }, slotsMax: { ...slots } });
+  for (const e of Object.values(s.entities)) e.hp = e.maxHp = 300;
+  Object.assign(s.entities.wizard, { owner: "pat", ownerName: "Pat" });
+  Object.assign(s.entities.fighter, { owner: "sam", ownerName: "Sam" });
+  s.entities.wizard.spells.push("dominate-monster");
+  return s;
+}
+const spawn = (s, q, r, name) => { const e = s.entities[ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q, r }, ...(name ? { name } : {}) }, DM)).events[0].id]; e.hp = e.maxHp = 300; return e; };
+// Ends turns until it is `id`'s, and returns every event of the way.
+const turnOf = (s, id) => { const evs = []; for (let i = 0; i < 60 && current(s) !== id; i++) evs.push(...ok(apply(s, { type: "endTurn", actor: current(s) }, DM)).events); assert.equal(current(s), id); return evs; };
+// A foe held by the party's wizard; a second foe keeps the fight going when the first dies.
+function held() {
+  const s = field(), g = spawn(s, 3, 0, "Brute");
+  spawn(s, 6, 0, "Other");
+  g.saveBonus = { wis: -30 };
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 }, DM));
+  turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "dominate-monster", target: g.id }, PAT));
+  assert.ok(g.bond?.dominated, "the bond was made");
+  return { s, g };
+}
+const prompts = (evs, viewer, s) => viewEvents(evs, s, viewer).filter((e) => e.type === "commandedTurn");
+
+// ---------- (3), (7): the prompt ----------
+
+test("the commanded turn of a foe the party sees is the caster's player's, and they alone are told: its id, the caster, the order, words of their own", () => {
+  const { s, g } = held();
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id], order: "attack the other goblin" }, PAT));
+  const evs = turnOf(s, g.id);
+  const raw = evs.find((e) => e.type === "commandedTurn");
+  assert.ok(raw && raw.to === "pat" && raw.id === g.id, "the engine raised it for Pat");
+  assert.equal(ownerOf(s, g), "pat");
+  assert.deepEqual(prompts(evs, PAT, s), [{ type: "commandedTurn", id: g.id, by: "wizard", order: "attack the other goblin", text: "Brute is yours this turn: Tavin commands it." }]);
+  assert.deepEqual(prompts(evs, SAM, s), [], "Sam is told nothing");
+  assert.deepEqual(prompts(evs, DM, s), [raw], "the DM has the engine's own");
+  // What Pat is sent besides is what Sam is: the turn is the foe's, as anyone sees it.
+  const strip = (v) => v.filter((e) => e.type !== "commandedTurn");
+  assert.deepEqual(strip(viewEvents(evs, s, PAT)), viewEvents(evs, s, SAM));
+  // Pat plays it; Sam may not.
+  ok(apply(s, { type: "move", actor: g.id, to: { q: 4, r: 0 } }, PAT));
+  no(apply(s, { type: "move", actor: g.id, to: { q: 5, r: 0 } }, SAM), /isn't yours/);
+  ok(apply(s, { type: "endTurn", actor: g.id }, PAT));
+});
+
+test("the prompt names the foe as the party knows it (a foe in a form is the Beast), never by the engine's words", () => {
+  const { s, g } = held();
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  const evs = turnOf(s, g.id);
+  g.form = { name: "Wolf", block: "wolf", kept: {}, absent: [] };
+  const [p] = prompts(evs, PAT, s);
+  assert.equal(p.text, "Wolf is yours this turn: Tavin commands it.");
+  assert.equal(p.order, undefined, "no order given, none told");
+  assert.doesNotMatch(JSON.stringify(p), /Brute/);
+});
+
+test("a thrall the party does not know of at its turn: no prompt to anyone but the DM", () => {
+  const { s, g } = held();
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id], order: "hide" }, PAT));
+  g.hidden = true;
+  const evs = turnOf(s, g.id);
+  assert.ok(evs.some((e) => e.type === "commandedTurn"), "the engine raised it");
+  for (const v of [PAT, SAM]) assert.doesNotMatch(JSON.stringify(viewEvents(evs, s, v)), /commandedTurn|hide/);
+});
+
+test("with no command its turn is the DM's and nobody is prompted", () => {
+  const { s, g } = held();
+  const evs = turnOf(s, g.id);
+  assert.equal(ownerOf(s, g), null);
+  assert.ok(!evs.some((e) => e.type === "commandedTurn"));
+});
+
+// ---------- (8): the Reaction command, judged as the party can know the foe ----------
+
+test("a player's Reaction command to a thrall whose Reaction is spent is taken: the caster's Reaction goes, the DM is told it had none, and Pat and Sam are sent what they are with one left", () => {
+  const run = (spent) => {
+    const { s, g } = held();
+    if (spent) g.reactionUsed = true;
+    const r = ok(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: true }, PAT));
+    assert.equal(s.entities.wizard.reactionUsed, true, "the caster's Reaction is spent");
+    assert.equal(g.reactionUsed, true);
+    const said = r.events.filter((e) => e.type === "manual").map((e) => e.text).join(" ");
+    assert.match(said, spent ? /had already spent its Reaction, so it takes none/ : /the DM plays Brute's Reaction/);
+    return { s, r };
+  };
+  const a = run(false), b = run(true);
+  for (const v of [PAT, SAM]) {
+    assert.equal(JSON.stringify(viewEvents(b.r.events, b.s, v)), JSON.stringify(viewEvents(a.r.events, a.s, v)), `${v.userId}: the same events`);
+    assert.equal(JSON.stringify(view(b.s, v)), JSON.stringify(view(a.s, v)), `${v.userId}: the same view`);
+  }
+});
+
+test("the DM's Reaction command is still refused for a spent Reaction; a player's is refused for what the party sees (Incapacitated), and changes nothing", () => {
+  const { s, g } = held();
+  const same = (f) => { const before = JSON.stringify(s); f(); assert.equal(JSON.stringify(s), before); };
+  g.reactionUsed = true;
+  same(() => no(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: true }, DM), /Brute has no Reaction left to take/));
+  g.reactionUsed = false;
+  g.cond.stunned = { source: null };
+  same(() => no(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: true }, PAT), /Brute has no Reaction left to take/));
+  delete g.cond.stunned;
+  s.entities.wizard.reactionUsed = true;
+  same(() => no(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: true }, PAT), /Tavin has no Reaction left to spend/));
+});
+
+// ---------- (9): a thrall that dies ----------
+
+test("a thrall that dies with a command waiting obeys nothing: the command goes at once, the bond stays with the spell, and it keeps its place in the order as a dead foe does", () => {
+  const { s, g } = held();
+  const other = Object.values(s.entities).find((e) => e.name === "Other");
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id], order: "charge" }, PAT));
+  assert.ok(g.bond.commanded);
+  ok(apply(s, { type: "harm", actor: g.id, amount: 5000 }, DM));
+  assert.equal(g.dead, true);
+  assert.equal(g.bond.commanded, null, "no command on a corpse");
+  assert.ok(g.bond.dominated, "the bond goes with the spell, not with the death");
+  spawn(s, 8, 0, "Third");      // keeps the fight going
+  ok(apply(s, { type: "harm", actor: other.id, amount: 5000 }, DM));      // a foe that is not held, for the order's sake
+  const ids = s.encounter.order.map((o) => o.id);
+  assert.ok(ids.includes(g.id) && ids.includes(other.id), "both dead foes stay in the order");
+  for (let i = 0; i < 12; i++) { assert.notEqual(current(s), g.id, "its turns are passed over"); ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); }
+});
+
+test("a thrall that dies on its commanded turn is no longer the caster's player's", () => {
+  const { s, g } = held();
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  turnOf(s, g.id);
+  assert.equal(ownerOf(s, g), "pat");
+  ok(apply(s, { type: "harm", actor: g.id, amount: 5000 }, DM));
+  assert.equal(g.bond.commanded, null);
+  assert.equal(ownerOf(s, g), null);
+  no(apply(s, { type: "endTurn", actor: g.id }, PAT), /isn't yours/);
+});

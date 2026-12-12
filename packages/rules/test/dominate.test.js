@@ -195,8 +195,8 @@ test("a command to take a Reaction spends the caster's Reaction and the creature
 test("a Reaction command is refused whole: spent Reaction, an order with it, not a fight, not a dominated creature", () => {
   const { s, g } = dominated();
   const same = (f) => { const before = JSON.stringify(s); f(); assert.equal(JSON.stringify(s), before); };
-  g.reactionUsed = true;
-  same(() => no(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: true }, PAT), /Goblin Warrior 1 has no Reaction left/));
+  g.reactionUsed = true;      // the DM is refused for it; a player is not, as whether a foe has its Reaction is not the party's to know (#1703: dominate-turn.test.js)
+  same(() => no(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: true }, DM), /Goblin Warrior 1 has no Reaction left/));
   g.reactionUsed = false;
   same(() => no(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: true, order: "x" }, PAT), /no order/));
   same(() => no(apply(s, { type: "command", actor: "wizard", ids: [g.id], reaction: "yes" }, PAT), /reaction: true/));

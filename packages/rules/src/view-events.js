@@ -366,10 +366,17 @@ function viewEventsOf(events, state, viewer) {
       case 'commanded':
         if (cls(ev.by) === 'open' && Array.isArray(ev.ids) && ev.ids.every((id) => cls(id) === 'open')) out.push(structuredClone(pick(ev, ['type', 'by', 'ids', 'order'])));
         break;
-      // The prompt that a commanded creature's turn is its player's (A2): to that player alone.
-      case 'commandedTurn':
-        if (typeof viewer?.userId === 'string' && ev.to === viewer.userId && cls(ev.id) === 'open' && cls(ev.by) === 'open') out.push(pick(ev, ['type', 'id', 'by', 'order', 'text']));
+      // The prompt that a commanded creature's turn is its player's (A2): to that player alone. Also of a foe a party caster holds by a Dominate spell (#1703, DEBT T405 (3), (7); docs/specs/companions.md,
+      // the Dominate amendment), where the party knows of it (one it does not know of was dropped above): the turn is the caster's player's by `ownerOf`, and the prompt says only what that player
+      // brought about (the creature, its caster, the order the caster gave). Of a foe its words are made again from the name the party knows it by (`seenName`: a creature in a form is the Beast),
+      // never the engine's, which use its own name. Nothing of it goes to any other player.
+      case 'commandedTurn': {
+        if (!(typeof viewer?.userId === 'string' && ev.to === viewer.userId && cls(ev.by) === 'open')) break;
+        const c = cls(ev.id);
+        if (c === 'open') out.push(pick(ev, ['type', 'id', 'by', 'order', 'text']));
+        else if (c === 'seen' && Object.hasOwn(state.entities, ev.id) && Object.hasOwn(state.entities, ev.by)) out.push({ ...pick(ev, ['type', 'id', 'by', 'order']), text: `${seenName(state.entities[ev.id])} is yours this turn: ${state.entities[ev.by].name} commands it.` });
         break;
+      }
       case 'concentration':
         if (cls(ev.id) === 'open') { const e = structuredClone(ev); delete e.resisted; out.push(e); }
         break;

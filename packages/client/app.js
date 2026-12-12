@@ -671,7 +671,8 @@ function beat(ev, ctx) {
     R.floater(f[0], f[1], f[2], ctx.instant ? floatRun.n++ * 0.28 : 0);
   }
   // A commanded creature's turn is its player's (A2): say so, and hand the card to them. `commandedTurn` is sent to that player alone.
-  if (ev.type === 'commandedTurn' && S.entities[ev.id] && mine(S.entities[ev.id])) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
+  // A foe the party's caster holds by a Dominate spell (#1703) is a seen record with no bond, so `mine` does not know it is theirs: the prompt is still said and the creature looked at. (DEBT T405: its controls are not sent yet.)
+  if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); R.focus(ev.id); }
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);

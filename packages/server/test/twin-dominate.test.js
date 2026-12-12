@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current } from "../../rules/src/engine.js";
 import { unknown } from "../../rules/src/vision.js";
-import { twin } from "./twin.js";
+import { describe, twin, twinRun } from "./twin.js";
 
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
 const AWAY = { q: -12, r: 10 };
@@ -112,5 +112,114 @@ for (const who of ["alive", "dead", "nobody"]) {
         { by: "Pat", act: { type: "check", actor: "cleric", skill: "athletics" } },
       ],
     }, { hide: lurker(who), plain: burnLurker, at: 1 });
+  });
+}
+
+// ---------- 3. #1703: the commanded turn of a foe a party caster holds ----------
+// Two players: Pat runs the wizard who casts, Sam the fighter. The fight, the cast and the failed save are the same in both worlds (the save's outcome is told to everyone, so a world where the foe saved would
+// differ by the rules). The hidden thing is the bond the charm made: the plain world takes it off just after the cast (the Charmed condition, which players are not sent on a foe, stays), so there the foe
+// is the DM's and the DM plays the very moves Pat plays in the hidden world. Sam must be sent the same bytes in both, through the foe's whole turn. Pat is not, and is not meant to be: Pat's command is
+// refused in the plain world, and in the hidden one Pat is told the turn is theirs (`commandedTurn`): the control below asserts both, so the twin is not passing by telling nobody.
+const seat = (w) => { const s = w.state; s.entities.fighter.owner = w.ids.Sam; s.entities.fighter.ownerName = "Sam"; };
+const thrallTurn = {
+  players: ["Pat", "Sam"],
+  setup(w) {
+    base(w); seat(w);
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 3 }, name: "Brute" });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 3 }, name: "Other" });
+    Object.assign(byName(w, "Brute"), { hp: 300, maxHp: 300, saveBonus: { wis: -30 } });
+  },
+  steps: [
+    { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 } },
+    to("wizard"),
+    { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "dominate-monster", target: byName(w, "Brute").id }) },
+    (w) => assert.ok(byName(w, "Brute").cond.charmed, "the charm took"),
+    { by: "Pat", act: (w) => ({ type: "command", actor: "wizard", ids: [byName(w, "Brute").id], order: "attack the other goblin" }) },
+    to("Brute"),
+    (w) => { const b = byName(w, "Brute"); w.act(w.variant === "hidden" ? "Pat" : "dm", { type: "move", actor: b.id, to: { q: -3, r: 3 } }); assert.deepEqual([b.pos.q, b.pos.r], [-3, 3], "the move was made"); },
+    (w) => { const b = byName(w, "Brute"); w.act(w.variant === "hidden" ? "Pat" : "dm", { type: "endTurn", actor: b.id }); assert.notEqual(current(w.state), b.id, "its turn is over"); },
+    to("fighter"),
+    { by: "Sam", act: { type: "check", actor: "fighter", skill: "athletics" } },
+  ],
+};
+const unbind = (w) => { const b = byName(w, "Brute"); assert.ok(b.bond?.dominated); delete b.bond; };
+test("#1703: a party caster's player plays a foe it dominates on the turn commanded: Sam is sent what Sam is sent with the foe not held and the DM playing the same moves", () => {
+  const res = twinRun(thrallTurn, { hide: () => {}, plain: unbind, at: 3 });
+  assert.deepEqual(res.diffs.filter((d) => d.who === "Sam"), [], describe(res.diffs.filter((d) => d.who === "Sam")));
+  assert.ok(res.plain.streams.Sam.length > 3);
+  // The hidden case happened, and Pat (and Pat alone) was told it was theirs.
+  const said = (r, who) => JSON.stringify(r.raw[who]);
+  assert.match(said(res.hidden, "Pat"), /"type":"commandedTurn"/, "Pat was prompted");
+  assert.match(said(res.hidden, "Pat"), /Brute is yours this turn: Tavin commands it\./);
+  assert.doesNotMatch(said(res.hidden, "Sam"), /commandedTurn|attack the other goblin/, "Sam was not");
+  assert.doesNotMatch(said(res.plain, "Pat"), /commandedTurn/);
+  assert.ok(res.diffs.some((d) => d.who === "Pat"), "control: Pat's worlds differ (the prompt, the refused command)");
+});
+
+// ---------- 4. #1703: a Reaction command to a foe whose Reaction is spent (DEBT T405 (8)) ----------
+// The hidden thing is the foe's Reaction: spent in the hidden world, there in the plain one (a foe's `reactionUsed` is never sent to players). Pat commands it to take a Reaction; both worlds take the command
+// and spend the wizard's Reaction, and the DM alone is told which it was. Pat and Sam are sent the same bytes in both. (Before #1703 Pat was refused, "Brute has no Reaction left to take", in one world only.)
+const reactionScene = {
+  players: ["Pat", "Sam"],
+  setup(w) {
+    base(w); seat(w);
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 3 }, name: "Brute" });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 3 }, name: "Other" });
+    Object.assign(byName(w, "Brute"), { hp: 300, maxHp: 300, saveBonus: { wis: -30 } });
+  },
+  steps: [
+    { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 } },
+    to("wizard"),
+    { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "dominate-monster", target: byName(w, "Brute").id }) },
+    { by: "Pat", act: (w) => ({ type: "command", actor: "wizard", ids: [byName(w, "Brute").id], reaction: true }) },
+    (w) => { assert.ok(w.state.entities.wizard.reactionUsed && byName(w, "Brute").reactionUsed, "the command was taken"); assert.ok(w.state.timeline.some((e) => e.type === "manual" && (w.variant === "hidden" ? /had already spent its Reaction/ : /the DM plays Brute's Reaction/).test(e.text)), "the DM was told which"); },
+    { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+  ],
+};
+test("#1703: a player's Reaction command to a foe it dominates is taken whether or not the foe has its Reaction: Pat and Sam are sent the same bytes", () => {
+  twin(reactionScene, { hide: (w) => { byName(w, "Brute").reactionUsed = true; }, plain: () => {}, at: 3 });
+});
+
+// ---------- 5. #1703: a foe a party caster holds that the party does not know of at its commanded turn ----------
+// Pat commands the foe; the DM then hides it before its turn (alive), or it is dead by then. The hidden thing is the bond and the command: the plain world has the same foe, charmed by the same cast, but not held.
+// Its turn comes (or, dead, is passed over): Pat is prompted of nothing, and neither player is sent a word of it, in either world.
+const lostThrall = (who) => ({
+  players: ["Pat", "Sam"],
+  setup(w) {
+    base(w); seat(w);
+    w.state.map.regions.push({ id: "vault", name: "The vault", level: w.state.map.levels[0].id, hexes: ["-12,10", "-11,10", "-12,11", "-13,11"], revealed: false });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 3 }, name: "Brute" });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 3 }, name: "Other" });
+    Object.assign(byName(w, "Brute"), { hp: 300, maxHp: 300, saveBonus: { wis: -30 } });
+  },
+  steps: [
+    { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 } },
+    to("wizard"),
+    { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "dominate-monster", target: byName(w, "Brute").id }) },
+    (w) => { if (who === "dead") w.must({ type: "harm", actor: byName(w, "Brute").id, amount: 5000 }); else w.must({ type: "place", actor: byName(w, "Brute").id, to: { q: -12, r: 10 } }); },
+    (w) => assert.ok(who === "dead" ? byName(w, "Brute").dead : unknown(w.state, byName(w, "Brute")), "the party does not know of it now, or it is dead"),
+    to("Other"),
+    to("fighter"),
+    { by: "Sam", act: { type: "check", actor: "fighter", skill: "athletics" } },
+  ],
+});
+// In the hidden world the wizard's command is given at the cast's turn (as Pat would, through apply on the table's state, so the plain world's Pat is not refused a step of its own): the bond stays, the command waits.
+const commandNow = (w) => {
+  const b = byName(w, "Brute");
+  const r = apply(w.state, { type: "command", actor: "wizard", ids: [b.id], order: "hold the ford" }, { role: "player", userId: w.ids.Pat });
+  assert.ok(r.ok, r.error);
+  assert.ok(b.bond.commanded, "the command waits for its turn");
+};
+const checkLost = (who) => (w) => {
+  if (w.variant !== "hidden") return;
+  const b = byName(w, "Brute");
+  if (who === "dead") assert.equal(b.bond.commanded, null, "a dead thrall's command goes (T405 (9))");
+  else assert.ok(w.state.timeline.some((e) => e.type === "commandedTurn" && e.id === b.id), "its commanded turn came, and the engine raised the prompt");
+};
+for (const who of ["alive", "dead"]) {
+  test(`#1703: a foe a party caster holds, ${who === "dead" ? "dead" : "hidden from the party"} by its commanded turn: Pat and Sam are sent the same bytes as with the foe not held`, () => {
+    const sc = lostThrall(who);
+    sc.steps = [...sc.steps, checkLost(who)];
+    twin(sc, { hide: commandNow, plain: unbind, at: 3 });
   });
 }
