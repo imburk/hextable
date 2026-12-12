@@ -47,6 +47,7 @@ import { spellAttrs } from './spellcard.js';          // the sheet's spell table
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
+import { initGivePanel } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
 import { initDrawer } from './drawer.js';
@@ -609,6 +610,7 @@ function words(ev) {
       if (ev.why === 'pickup') return [`${n(ev.id)} picked up ${ev.item}.`];
       return [ev.taken ? `${n(ev.id)} no longer has ${ev.item}${off}.` : `${n(ev.id)} receives ${ev.item}.`];
     }
+    case 'coins': { if (ev.why !== 'dm') return null; const c = Object.entries(ev.taken ?? ev.given ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', '); return [ev.taken ? `${n(ev.id)} loses ${c}.` : `${n(ev.id)} receives ${c}.`]; }
     case 'revealed': return [`${n(ev.id)} comes into view!`, 'head'];
     case 'concealed': return [`${n(ev.id)} is now hidden from the players.`];
     case 'hid': return [`${n(ev.id)} is hidden.`];
@@ -1602,7 +1604,7 @@ function renderDM() {
   $('dm-end').disabled = !S.encounter; $('dm-start').disabled = !!S.encounter;
   $('dm-engage').checked = S.settings.autoEngage; $('dm-passive').value = S.settings.passiveFind ?? 'off'; $('dm-engage-range').value = String(S.settings.engageRange ?? 10);
   renderMarch();
-  if (isDM()) ASK.sync();
+  if (isDM()) { ASK.sync(); GIVE.sync(); }
   { const box = $('dm-legendary'), html = creaturesHtml(S); if (box.dataset.sig !== html && !box.contains(document.activeElement)) { box.dataset.sig = html; box.innerHTML = html; } }
   $('dm-legendary-windows').checked = S.settings.legendaryWindows !== false; $('dm-legendary-resistance').checked = S.settings.legendaryResistance !== false;
   $('dm-sight').value = S.settings.sight ?? 'rooms';
@@ -2344,6 +2346,8 @@ $('dm-climb').onchange = (ev) => act({ type: 'setting', key: 'climbing', value: 
 $('dm-size').onchange = (ev) => { if (S.entities[selId]) act({ type: 'setSize', actor: selId, size: ev.target.value }); };
 // The DM's Ask for a roll (askroll.js): a save or a check with a DC for the picked creatures.
 const ASK = initAskRoll({ host: $('dm-askroll'), state: () => S, act: (a) => act(a), selected: () => selId, toast: (m) => toast(m) });
+// The DM's Give (givepanel.js, #1708): an item or coins for the selected creature, through the engine's `give`.
+const GIVE = initGivePanel({ host: $('dm-give'), state: () => S, act: (a) => act(a), selected: () => selId, toast: (m) => toast(m) });
 // The DM's Bond control (companions.md, Decision 1): bind the selected creature to a master as a familiar, steed, pet and so on, or free it.
 // The engine says no in its own words (a player's character, a creature already bound, a master that is a companion), and those words reach the DM as a toast.
 const bondRow = document.createElement('div');
