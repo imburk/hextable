@@ -412,6 +412,8 @@ closes the drawer, since the map is what was asked for; tapping a tick box or
 a DM button does not. A row of a creature whose full record the viewer has
 (`e.abil`) has a small "Sheet" button that opens tab Sheet for it.
 
+**The camera follows height** (#1715). `R.focus(id)` sends the camera's look-at point to the creature's place on all three axes, eased as x and z are: a hero on a level at z60 is looked at, not past (before, the look-at stayed at the ground's 0.6 and a hero at z20 sat near the top edge, one at z60 above it and one at z-60 or lower under the bottom). `stepCamera` and `panBy` in `render-three.js` are the pure parts and are tested. A drag pans by the camera's distance from the look-at point, so the view moves as far on screen at every height; pinch, tilt and rotate turn about the same point; the ceiling (#1699) is a separate setting and still lifts the levels above whoever is selected. A goal with no `y` (the smoke scripts set `cam.x`, `cam.z` and `cam.goal = null`) leaves the height as it is.
+
 **Why not move the order strip into the drawer too.** A fight is played with
 the drawer shut; the strip costs one line and says whose turn is next.
 
