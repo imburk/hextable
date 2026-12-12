@@ -2152,6 +2152,7 @@ R.onTap = (hit) => {
     const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e));
     if (ask) {
       if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now() }; return toast(ask, true, 4500); }
+      $('toast').hidden = true;       // the question is answered
     } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
     lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
     act({ type: 'move', actor: e.id, to });
