@@ -202,6 +202,15 @@ export const liftedFloor = (map, h, y, ceiling = Infinity) => {
   for (let i = all.length - 1; i >= 0; i--) { const top = surfY(all[i].z, all[i].tile); if (y <= top && y >= top - SLAB) return { q: h.q, r: h.r, z: all[i].z }; }
   return null;
 };
+// Whether the ceiling lifts the floor a creature stands on out of the drawing (the same test as a floor's: its level above the ceiling): it is then not drawn, not named and not tapped. A flyer is judged by the floor under it; a creature over no floor is kept.
+export const aboveCeiling = (map, e, ceiling = Infinity) => {
+  if (ceiling === Infinity || !e?.pos) return false;
+  const sf = under(map, e.pos);
+  return !!sf && sf.level.z > ceiling;
+};
+// A hit on a creature also says which hex the ray came down on (`ground`, the same ray with no creature in the way, #1724): a tap beside or behind a token meets the token first, and the app needs the hex to go there.
+// `bare` is that second march; a hit that met no creature already is the ground.
+export const withGround = (hit, bare) => (hit?.id && bare?.hex ? { ...hit, ground: { q: bare.hex.q, r: bare.hex.r, z: bare.hex.z } } : hit);
 export const firstSeenStep = (events, id) => events.find((ev) => ev.type === 'moved' && ev.id === id && ev.path?.length)?.path[0] ?? null;
 
 export class ThreeRenderer {
@@ -310,6 +319,7 @@ export class ThreeRenderer {
         this.actors.set(e.id, a);
       }
       a.unseen = !!e.hidden; a.melded = !!e.melded;
+      a.above = aboveCeiling(state.map, e, this.ceiling);       // on a floor the ceiling lifts away: not drawn, not named, not picked
       if (snap) a.lift = undefined;
       if (a.hold && (calm || appeared.has(e.id))) { a.hold = false; if (calm) a.fade = 1; else a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }
       const mid = this.#modelOf(e);
@@ -906,6 +916,7 @@ export class ThreeRenderer {
       a.piece.place(model(a.x, a.y + (a.lift ?? 0), a.z, a.yaw, 0)); a.piece.tint(1, 1, 1, alpha); a.piece.show(true);       // the token it stands on
     };
     for (const a of this.actors.values()) {
+      if (a.above) { a.pup?.show(false); a.piece.show(false); a.blob.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
       const fading = a.fade < 1, ghostly = a.melded ? MELD_ALPHA * a.fade : fading ? a.fade : 1;       // merged with stone: a faint marker on the wall point
       if (a.pup) { puppet(a, ghostly); a.dying?.piece.show(false); }
       else { a.piece.show(!(a.dying && fading)); pawn(a, a.piece, ghostly); }
@@ -945,7 +956,7 @@ export class ThreeRenderer {
     for (const a of this.actors.values()) {
       // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
       const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
-      a.el.style.display = p ? '' : 'none';
+      a.el.style.display = p && !a.above ? '' : 'none';
       if (p) a.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
     }
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
@@ -1001,14 +1012,14 @@ export class ThreeRenderer {
     const fly = this.#pickFly(px, py);
     if (fly) return fly.block !== undefined ? { block: fly.block, hex: { ...this.hl.column.at, z: fly.block }, id: null } : fly;
     const exact = this.#march(px, py, false);
-    if (exact?.id || !this.phone) return exact;
+    if (exact?.id || !this.phone) return withGround(exact, exact?.id ? this.#march(px, py, false, true) : null);
     const wide = this.#march(px, py, true);
-    return wide?.id ? wide : exact;
+    return wide?.id ? withGround(wide, this.#march(px, py, false, true)) : exact;
   }
-  #march(px, py, widen) {
+  #march(px, py, widen, bare = false) {
     const C = this.C; if (!C || !this.state) return null;
     const d = this.#dir(C, px, py);
-    const acts = [...this.actors].filter(([id]) => !this.state.entities[id]?.dead);
+    const acts = bare ? [] : [...this.actors].filter(([id, a]) => !this.state.entities[id]?.dead && !a.above);       // a creature the ceiling lifts away is no pick: the tap falls through to the floor beneath
     // On a phone a creature is never narrower than 44 CSS pixels to a finger (Decision 4): its cylinder is widened to that where it is smaller.
     const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), minR = widen ? (a) => 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : () => 0;
     // `along` is every creature the ray meets on its way to the ground, nearest first (#1387): the one met first is the hit as before, but an attack or a hostile spell that
