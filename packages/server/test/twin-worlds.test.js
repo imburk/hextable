@@ -6839,7 +6839,7 @@ test("adventure: an encounter of a module staged and not revealed (dead) is sent
 // Both worlds add the same module through the table's own path and Begin with its heroes: the starters go, the module's two come, a player claims one, the
 // door and the clock are the module's, and the DM undoes it and does it again. The hidden world's module carries more that no player may be sent: a monster in
 // its pack (a pack's monsters are the DM's), an encounter the DM has not staged (with a canary in its name and its tactics) and a note. The pack goes on the
-// table by the `pack` message here, as the table's own adding of a module's packs does it (tables.js).
+// table with the module (tables.js, `addModule`).
 const GATE_DIRS = [];
 after(() => { for (const d of GATE_DIRS) rmSync(d, { recursive: true, force: true }); });
 const gateTables = () => {
@@ -6879,10 +6879,9 @@ function gateModule(secret) {
 }
 const gateAdd = (secret) => (w) => {
   const p = gateModule(secret);
-  w.say("dm", { t: "pack", op: "add", pack: p.pack });
-  assert.equal(w.last("dm", "error"), undefined, "the pack went on the table");
   const r = w.tables.addModule(w.code, w.last("dm", "welcome").token, p, {});
   assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.deepEqual(r.body.packs, { added: ["gatehouse"], reused: [] });
 };
 test("adventure: Begin with a module's heroes, packs and start state is sent to players the same whether the module holds more (a pack's monster, an unstaged encounter, a note) or not", () => {
   const seen = {};

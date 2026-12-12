@@ -1693,9 +1693,9 @@ This is the engine half; the client half (the dialog's reading of the packs, the
 - **Where the packs go.** `addCarried(tablePacks, records)` (`content/packs.js`, pure) says what the table's packs would be with the module's: all or none, shared
   by hash, refused by id with other contents ("a different thing with the same name"), the table's four counted together. It is the table's to apply: at a table the
   `pack` message's own steps (`setPacks` through the engine, the record, the journal, `tellPacks`), solo the transport's. `modulePacks(unpacked)` gives the records a solo
-  table keeps, and `startAdventure` names them in `state.packs` and lends them while it plays the first Begin. **Not built here: the table server's call of `addCarried`
-  in `addModule` (`tables.js`), which this issue's file list does not name.** Until it is, the DM adds the pack with the `pack` message; Begin refuses without it
-  (below), and the twin test puts the pack on the table that way.
+  table keeps, and `startAdventure` names them in `state.packs` and lends them while it plays the first Begin. The table server's `addModule` (`tables.js`) does it: the DM only; `vetCarried` and `addCarried` before anything changes, so a refusal (a pack of that id with other
+  contents, no room among the table's four) is a 409 with the sentence and changes nothing; the module is added as before; then, outside `scoped`, `setPacks` through the
+  engine, the record, the journal, and `tellPacks`. The answer says `packs: { added, reused }`. A module that is refused on its own (an alias, an edition) takes no pack.
 - **The pack on a Begin.** `fillStage` refuses a Begin for a module whose pack is not on the table with the module's contents: "The Flooded Mill carries the homebrew
   pack "gatehouse", which this table does not have. Add the module again, or add the pack, before beginning."
 - **`start.objects`.** `{ objectId: state }` for the start map. The linter sets the states on a copy of the map and runs the map linter on it, so a state is the kind's own
@@ -1713,7 +1713,7 @@ This is the engine half; the client half (the dialog's reading of the packs, the
 - **Hidden information.** Nothing of a module's text goes into the action beyond what Begin already carried. The packs are sent to players as every pack is (`packForPlayer`: no
   monsters, no `dmNotes`; a player's hash is the hash of that copy). The heroes are the party and public. `twin-worlds.test.js` runs Begin with the heroes, a claim, undo and redo in
   two worlds, one whose module holds a pack monster, an unstaged encounter and a note more.
-- **Not built in A18**: the table server's call (above), solo's call (`transport.js`), the dialog, a pack's update with a new edition of the module (an edition update does not
+- **Not built in A18**: solo's call (`transport.js`), the dialog, a pack's update with a new edition of the module (an edition update does not
   touch the table's packs), and the `libraryProblems` line for an embedded pack (A16).
 
 ## Hostile file tests
