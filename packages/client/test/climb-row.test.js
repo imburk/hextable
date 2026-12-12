@@ -104,3 +104,34 @@ test('the row is among the Move rows, the Move group and the explore tiles; a ma
   assert.deepEqual(climbRows(plain, plain.entities.fighter), []);
   assert.ok(!moveRows(plain, plain.entities.fighter).some((r) => r.id.startsWith('climb:')));
 });
+
+// #1705: the leader who climbed first stands on the landing. A ladder down to a cellar of three hexes: with the landing taken the row aims at the nearest hex around it; with none around it, it says why.
+function cellar(tiles) {
+  const ground = Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.col(h), { t: 'stone' }]));
+  const map = newMap({ id: 'well', name: 'Well', starts: [{ q: -1, r: 0 }],
+    levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ground }, { id: 'cellar', name: 'Cellar', z: -30, tiles: Object.fromEntries(tiles.map((c) => [c, { t: 'stone' }])) }],
+    objects: [{ id: 'ladder', def: 'ladder', level: 'ground', at: { q: 1, r: 1 }, state: 'there', to: { q: 3, r: 1, z: -30 } }] });
+  const s = newGame(12);
+  ok(apply(s, { type: 'loadMap', map }, DM));
+  apply(s, { type: 'setting', key: 'autoEngage', value: false }, DM);
+  for (const [id, q, r] of [['fighter', 1, 1], ['rogue', 3, 1], ['cleric', 5, -3], ['wizard', 4, 0]]) s.entities[id].pos = { q, r, z: id === 'rogue' ? -30 : 0 };
+  return s;
+}
+test('the landing is taken: the row aims at a free hex beside it, and the engine takes that move', () => {
+  const s = cellar(['3,1', '4,1', '3,2']);
+  const [r] = rows(s);
+  assert.equal(r.why, ''); assert.equal(r.label, 'Climb down Ladder');
+  const to = r.send.to;
+  assert.notDeepEqual([to.q, to.r], [3, 1]); assert.equal(to.z, -30);
+  assert.equal(H.dist(to, { q: 3, r: 1 }), 1);
+  ok(apply(s, r.send, DM));
+  assert.deepEqual(s.entities.fighter.pos, to);
+});
+
+test('the landing is taken and nothing around it can be reached: the row is greyed and names who blocks it', () => {
+  const s = cellar(['3,1']);
+  const [r] = rows(s);
+  assert.match(r.why, /^Rogue|is in the way/); assert.ok(r.why.includes(s.entities.rogue.name));
+  s.entities.rogue.hidden = true;
+  assert.equal(rows(s)[0].why, 'The way down is blocked.');
+});

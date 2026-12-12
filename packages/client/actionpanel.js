@@ -441,14 +441,27 @@ export function climbRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, 
     const gap = (end) => { const d = G.dist(e.pos, end); return d <= 1 && Math.abs(z - end.z) <= STEP_MAX ? d : Infinity; };
     const da = gap(here), db = gap(far);
     if (da === Infinity && db === Infinity) continue;
-    const to = da <= db ? far : here;
+    let to = da <= db ? far : here;
     let why = blocked(S, e, null) || '', place = null;
+    const dir = to.z > z ? 'up' : to.z < z ? 'down' : '';
     if (!why) {
       if (reach === undefined) { try { reach = moveOptions(S, e); } catch { reach = null; } }
       place = reach?.get(cellKey(to));
-      if (!place?.canStop) why = 'No way across from here with the movement left.';
+      if (!place?.canStop) {
+        // #1705: the landing is taken (the leader who climbed first): aim at the nearest place around it the engine lists as one to stop, least cost first, then nearest the landing.
+        let best = null;
+        for (const n of reach?.values() ?? []) {
+          if (!n.canStop || !n.h || Math.abs((n.h.z ?? 0) - to.z) > STEP_MAX || G.dist(n.h, to) !== 1) continue;
+          if (!best || n.cost < best.cost) best = n;
+        }
+        if (best) { place = best; to = { q: best.h.q, r: best.h.r, z: best.h.z ?? 0 }; }
+        else if (place) {       // the landing can be got to but not stopped on: someone is on it
+          const who = Object.values(S.entities).find((x) => x.id !== e.id && !x.dead && !x.hidden && x.pos && x.pos.q === to.q && x.pos.r === to.r && (x.pos.z ?? 0) === (to.z ?? 0));
+          why = who ? `${who.name} is in the way, and nothing around the landing can be reached.` : `The way ${dir || 'across'} is blocked.`;
+        } else why = 'No way across from here with the movement left.';
+      }
     }
-    const name = objectName(o), stair = /stair/i.test(`${def.id} ${def.name} ${name}`), dir = to.z > z ? 'up' : to.z < z ? 'down' : '';
+    const name = objectName(o), stair = /stair/i.test(`${def.id} ${def.name} ${name}`);
     out.push(row({ id: `climb:${o.id}`, kind: 'send', label: stair ? 'Take the stair' : `Climb ${dir ? `${dir} ` : ''}${name}`, sub: [stair ? name : '', dir ? `${dir === 'up' ? 'Up' : 'Down'} ${Math.abs(to.z - z)} ft` : '', place?.canStop ? `${feetShown(S, place.cost)} ft of movement` : ''].filter(Boolean).join(' · '),
       chip: 'Move', time: null, why, send: { type: 'move', actor: e.id, to: { q: to.q, r: to.r, z: to.z } }, std: true, keep: true }));
   }
