@@ -455,3 +455,13 @@ aside.qb .qb-take .note.alert { border-left: 4px solid var(--bad); padding-left:
 /* Which class takes the level is the first thing asked: its section is given room on a phone, where the closed bars below would leave a strip of 120 px. */
 aside.qb .acc-body:has(.qb-take), aside.qb .acc-body:has(.qb-cls), aside.qb .acc-body:has(.qb-spells-all), aside.qb .acc-body:has(#qb-skills-lead) { min-height: min(300px, 42vh); }
 aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), aside.qb .qb-left > .acc:has(.qb-spells-all), aside.qb .qb-left > .acc:has(#qb-skills-lead) { overflow-y: auto; }
+
+/* The DM's Give (givepanel.js, #1708). Every target is at least 44 px; colours come from the theme. */
+#dm-give .gv-block { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; } #dm-give .gv-block[hidden], #dm-give [hidden] { display: none; }
+#dm-give .gv-seg { display: flex; gap: 6px; margin: 0 0 10px; } #dm-give .gv-opt { flex: 1; min-height: 44px; }
+#dm-give .gv-opt[aria-pressed="true"] { border-color: var(--accent, currentColor); background: color-mix(in srgb, var(--accent, #888) 18%, transparent); }
+#dm-give .assign { display: flex; flex-direction: column; gap: 4px; } #dm-give .assign input, #dm-give .assign select { min-height: 44px; box-sizing: border-box; width: 100%; }
+#dm-give .gv-results { display: flex; flex-direction: column; gap: 4px; } #dm-give .gv-hit { min-height: 44px; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#dm-give .gv-hit small { color: var(--muted); }
+#dm-give #gv-coins { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+#dm-give #gv-go { min-height: 44px; }
