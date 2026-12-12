@@ -23,7 +23,7 @@ import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { layPortal, planPortal } from './crossing.js';
 import { weaponsFor } from '../imbue.js';
-import { incapacitatedBy, speedOf, untrainedGear } from '../modifiers.js';
+import { incapacitatedBy, pryBarred, speedOf, untrainedGear } from '../modifiers.js';
 
 // A lasting effect ended, and had marked a creature with `afterEnd` steps (Haste: Incapacitated and no Speed until the end of its next turn): they are run on it now, by the effect's source, as an effect of their own
 // (the spell's name), if the creature is still alive (durations.js `endEffect`). In a fight those steps end at the end of its turn (`ends: turnEnd`); out of one there are no turns, and they last a round of the clock (6 seconds).
@@ -325,6 +325,9 @@ function lowFloorTold(s, t, to, told) {
 }
 
 // "a Humanoid", "a Beast or an Undead": the creature types a spell is limited to, in a sentence.
+// What the DM is told of the creatures a lasting effect shields from a `pry` spell aimed at its caster (#1556).
+const PRY_WORDS = { sense: 'sense its emotions or alignment', read: 'read its thoughts', locate: 'find where it is', learn: 'gather information about it', watch: 'observe it from afar', control: 'control its mind' };
+const pryText = (name, pry, list) => `${name}: ${list.map((x) => `${x.name} (${x.by})`).join(', ')} ${list.length === 1 ? 'is' : 'are'} shielded from spells that ${PRY_WORDS[pry]}. The DM leaves ${list.length === 1 ? 'it' : 'them'} out of what ${name} tells the caster, and tells the caster nothing of the shield.`;
 const typeWords = (types) => types.map((t) => `${/^[aeiou]/.test(t) ? 'an' : 'a'} ${t[0].toUpperCase()}${t.slice(1)}`).join(' or ');
 
 // Targets of a spell that a reaction keeps from taking its damage (Shield against Magic Missile):
@@ -1348,7 +1351,8 @@ function againSpell(s, a, ctx, ev) {
   for (const text of unsentAt) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text });
   // `target.creature.types` of a later action of its own (#1119, Dismissal): a creature of another type is an invalid target, as a cast's is (SRD, "Invalid Targets"): the action is taken and spent as aimed, the creature appears to
   // have succeeded on its save with no die rolled (or the spell does nothing to it), and it is left out of the steps. One whose type the engine cannot tell is treated as one, and the DM is told.
-  const invalid = own && sp.aim === 'creature' && sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : [];
+  // A creature shielded from a `pry` spell (#1556) is one too.
+  const invalid = own && sp.aim === 'creature' ? targets.filter((t) => { const ty = sp.types ? creatureType(t) : null; return (ty !== null && !sp.types.includes(ty)) || (!!sp.def?.pry && pryBarred(s, t) !== null); }) : [];
   const untyped = own && sp.aim === 'creature' && sp.types ? targets.filter((t) => creatureType(t) === null) : [];
   if (invalid.length) {
     const first = steps[0], asSave = first && 'save' in first && !first.half && !(first.onSuccess ?? []).length;
@@ -1918,7 +1922,10 @@ function castSpell(s, a, ctx, ev, item) {
       fissures = named.list;
     }
     const warded = sp.aim === 'creature' && globes.length ? new Set(targets.filter(globed)) : new Set();      // Globe of Invulnerability
-    const invalid = sp.aim === 'creature' ? [...new Set([...(sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : []), ...warded])] : [];
+    // A spell with a `pry` key (#1556: Command, Planar Binding) has no effect on a creature a lasting effect shields from such spells (`{ on: 'pry', op: 'immune' }`, Mind Blank: "no spell ... can ... control
+    // its mind"): an invalid target, as above. The cast names only creatures the party knows of when a player sends it, so the shield is judged on a creature the party already knows is there.
+    const pried = sp.aim === 'creature' && sp.def.pry ? targets.filter((t) => pryBarred(s, t) !== null) : [];
+    const invalid = sp.aim === 'creature' ? [...new Set([...(sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : []), ...warded, ...pried])] : [];
     const untyped = sp.aim === 'creature' && sp.types ? targets.filter((t) => creatureType(t) === null && !warded.has(t)) : [];
     // Polymorph: the Beast's Challenge Rating must not be above the target's (its level, with none). Refused before anything is spent where the caster's side may know the number: the DM casting, or a target of the party. The rating of a creature
     // that is not of the party is not told to its players: the cast goes ahead, and the step does nothing and tells the DM alone (resolve.js `polymorph`).
@@ -2040,6 +2047,13 @@ function castSpell(s, a, ctx, ev, item) {
     if (laidOff) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: under part of it a level the party has not made out is nearer the height it was aimed at than the ground the party has. The engine laid it on the ground the party has made out, as with no such level, so that the players learn nothing; the DM settles the height it stands at and who it catches there.` });
     if (left.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: ${left.map((id) => s.entities[id].name).join(', ')} could not be placed beside the destination in a space the party has seen, so ${left.length === 1 ? 'it was' : 'they were'} left behind. The DM brings ${left.length === 1 ? 'it' : 'them'} along or not.` });
     if (toucher) ev.push({ type: 'delivered', id: toucher.id, by: e.id, spell: a.spell });
+    // A spell aimed at its caster that reads, senses, finds or watches creatures and that the DM runs (a `pry` key, #1556: Detect Thoughts, Locate Creature, Scrying): the DM alone is told which creatures
+    // on the map a lasting effect shields from it (`{ on: 'pry', op: 'immune' }`), to leave out of what the caster learns. A partial `manual`, which players are never sent, so the note (or its absence)
+    // says nothing of a creature the party does not know of; the caster is told nothing of the shield, as the spell would tell it nothing of the creature.
+    if (sp.aim === 'self' && sp.def.pry) {
+      const shielded = living(s).filter((t) => t.id !== e.id && pryBarred(s, t) !== null);
+      if (shielded.length) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: pryText(sp.name, sp.def.pry, shielded.map((t) => ({ name: t.name, by: pryBarred(s, t) }))) });
+    }
     // A target may answer the spell with a reaction that keeps its damage off (Shield against Magic Missile).
     const blocked = sp.harmful && sp.aim === 'creature' ? blockSpell(s, e, a.spell, targets, ev) : [];
     // Sanctuary: a creature that targets a warded one with an attack roll or a damaging spell saves first; on a failure the spell is lost against it. Area effects are not stopped.

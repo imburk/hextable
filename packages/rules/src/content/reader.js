@@ -20,7 +20,7 @@
 // throws) gets a short plain answer and never a throw. Every kind of entry a pack can hold is read: spells, monsters, items, feats,
 // weapons, armour, objects and subclasses (task B13, three parts; docs/specs/homebrew-subclasses.md, stage B3).
 import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, SLEEPS, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
-  GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
+  GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, PRIES, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
   TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice, diceWhy, MONSTER_CAST_KEYS, MONSTER_CAST_GROUP_KEYS } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
 import { CONTENT } from './index.js';
@@ -76,6 +76,8 @@ export const WATER_WORDS = { flood: 'Flood (the standing water rises)', part: 'P
 export const SHAPE_WORDS = { passage: 'a 5-foot passage cut through a wall', other: 'any other shape (a weapon, a coffer, a statue, a door shaped shut)' };
 // A spell's roll in plain words (`roll`: 'attack', 'save:<ability>' or 'none').
 export const ROLL_WORDS = (r) => (r === 'attack' ? 'the caster makes a spell attack roll' : r === 'none' ? 'no attack roll and no saving throw' : `the target makes a ${ABILITY_WORDS[r.slice(5)] ?? r.slice(5)} saving throw`);
+// `pry` (#1556): what a spell does to a creature that a lasting effect (`{ on: "pry", op: "immune" }`) can shield it from.
+export const PRY_WORDS = { sense: 'senses a creature\'s emotions or alignment', read: 'reads a creature\'s thoughts', locate: 'magically finds where a creature is', learn: 'gathers information about a creature', watch: 'observes a creature from afar', control: 'controls a creature\'s mind' };
 export const KIND_WORDS = { damage: 'damage', healing: 'healing', control: 'control', utility: 'utility' };
 export const TIER_WORDS = {
   auto: 'Tier: auto. The engine rolls and applies all of this.',
@@ -94,7 +96,7 @@ export const HOOK_WORDS = {
   'save.str': 'Strength saving throws', 'save.dex': 'Dexterity saving throws', 'save.con': 'Constitution saving throws', 'save.int': 'Intelligence saving throws',
   'save.wis': 'Wisdom saving throws', 'save.cha': 'Charisma saving throws', 'save.death': 'Death Saving Throws', concentration: 'saving throws to keep Concentration',
   'spell.dc': 'its spell save DC', 'spell.attack': 'its spell attack rolls', 'hp.max': 'its Hit Point maximum', carry: 'its carrying capacity',
-  'speed.fly': 'its Fly Speed', 'speed.climb': 'its Climb Speed', 'speed.swim': 'its Swim Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps', healing: 'the healing it regains',
+  'speed.fly': 'its Fly Speed', 'speed.climb': 'its Climb Speed', 'speed.swim': 'its Swim Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps', healing: 'the healing it regains', pry: 'spells that read, sense, find or watch it, or control its mind',
 };
 // What a modifier does to that thing. `v` is the value in words, `h` the hook's noun.
 export const OP_WORDS = {
@@ -176,6 +178,7 @@ export const JUDGED_ON = {
   ...Object.fromEntries(UNREAD_HOOKS.map((h) => [h, []])),
   leap: [],                                  // `leapOf` reads no `when` tag (Jump)
   healing: [],                               // `healsMax` reads no `when` tag (Beacon of Hope, #1367)
+  pry: [],                                   // `pryBarred` reads no `when` tag (Mind Blank, #1556)
 };
 // Judged only some of the time. At the attack hooks `attack.str` is known for a character's attack (it says which ability it uses) and for a
 // spell's (never Strength), and never for a creature's own action. At `damage.dealt`, the damage of a character's attack from its sheet knows
@@ -290,7 +293,7 @@ export function sha256(text) {
 // ---------- the reading ----------
 // Keys the engine reads, per object; any other key is said to be unused (strict lint, task B1, refuses them).
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
-  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
+  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again', 'pry'];
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
@@ -513,6 +516,13 @@ class Reading {
     if (Array.isArray(d.classes) && d.classes.length) this.line(`On the spell lists of: ${list(d.classes.slice(0, 20).map((c) => (typeof c === 'string' && ID.test(c) ? c : 'an unreadable class')))}.`);
     if (d.kinds !== undefined && !(Array.isArray(d.kinds) && d.kinds.every((x) => SPELL_KINDS.includes(x)))) this.bad('`kinds` is not a list of damage, healing, control and utility.');
     if (d.roll !== undefined && !SPELL_ROLLS.includes(d.roll)) this.bad(`\`roll\` is not one of ${SPELL_ROLLS.join(', ')}.`);
+    if (d.pry !== undefined) {
+      if (!PRIES.includes(d.pry)) this.bad(`\`pry\` is not one of ${PRIES.join(', ')}.`);
+      else if (!(d.target?.self === true || isObj(d.target?.creature)) || d.target?.area !== undefined || d.zone !== undefined || d.reaction !== undefined) this.bad('`pry` is for a spell aimed at creatures or at its caster (not an area, a zone or a reaction).');
+      else this.line(d.target.self === true
+        ? `It ${PRY_WORDS[d.pry]}. A creature a lasting effect shields from such spells is left out: the engine tells the DM alone which creatures on the map are shielded, and the caster nothing.`
+        : `It ${PRY_WORDS[d.pry]}. A creature a lasting effect shields from such spells is an invalid target: it seems to succeed on its saving throw (no die is rolled), or the spell does nothing to it.`);
+    }
     const kinds = this.structOk() ? spellKinds(d) : [];
     this.line(kinds.length ? `Sorted under: ${list(kinds.map((x) => KIND_WORDS[x]))}.` : 'Sorted under no kind: the engine cannot tell what it is for, so the list shows it under every kind.');
     const roll = this.structOk() ? spellRoll(d) : null;
@@ -1974,6 +1984,9 @@ function modPhrase(m, at) {
   if (hook === 'condition' && !(op === 'immune' && isObj(m.scope) && Object.keys(m.scope).length === 1 && CONDITIONS.includes(m.scope.condition))) { this.bad(`${at}: a modifier on condition is { on: "condition", op: "immune", scope: { condition } }.`); return 'an immunity the reader cannot read'; }
   // Aura of Life (durations.js `lowerMaxHp`, modifiers.js `maxHpHeld`): no reduction of the Hit Point maximum by an effect.
   if (hook === 'hp.max' && op === 'immune') { if (Object.keys(m).length !== 2) { this.bad(`${at}: a modifier that holds up a Hit Point maximum is { on: "hp.max", op: "immune" }.`); return 'an immunity the reader cannot read'; } return 'a Hit Point maximum that no effect can reduce: a drain (a step that lowers the maximum) does nothing to it, and the log says why. Giving a maximum back when an effect that raised it ends is not a reduction'; }
+  // Mind Blank (#1556; engine/casting.js, modifiers.js `pryBarred`): spells with a `pry` key do nothing to it.
+  if (hook === 'pry' && !(op === 'immune' && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on pry is { on: "pry", op: "immune" }.`); return 'a shield the reader cannot read'; }
+  if (hook === 'pry') return 'a shield from spells that read its thoughts, sense or find it, gather information about it, watch it from afar or control its mind (a spell entered with `pry`): aimed at it, such a spell seems to fail and rolls no die; one aimed at its caster that the DM runs tells the DM alone to leave it out';
   // Freedom of Movement (world.js `moveOptions`, modifiers.js `speedOf`).
   if (hook === 'terrain' && !(op === 'immune' && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on terrain is { on: "terrain", op: "immune" }.`); return 'an immunity the reader cannot read'; }
   // See Invisibility (sight.js `sees`).

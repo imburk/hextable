@@ -89,6 +89,10 @@ const FIXTURES = [
   base('gill-breath', 'Gill Breath', { level: 3, range: 30, duration: '24 hours', target: { creature: { count: 10 } }, tier: 'auto', effects: [{ modifier: { on: 'breath', op: 'immune' } }] }),
   base('leaping', 'Leaping', { level: 1, range: 'touch', duration: '1 minute', target: { creature: { count: 1 } }, tier: 'auto', effects: [{ modifier: { on: 'leap', op: 'set', value: 30 } }] }),
   base('bright-hope', 'Bright Hope', { level: 3, range: 30, duration: '1 minute', concentration: true, target: { creature: { count: 20 } }, tier: 'auto', effects: [{ modifier: { on: 'healing', op: 'max' } }] }),
+  // #1556: a shield from spells that pry (the hook `pry`), and two spells that pry (the spell's `pry` key), one aimed at a creature, one at its caster.
+  base('veiled-mind', 'Veiled Mind', { level: 8, school: 'abjuration', range: 'touch', duration: '24 hours', target: { creature: { count: 1 } }, tier: 'auto', roll: 'none', effects: [{ modifier: { on: 'pry', op: 'immune' } }] }),
+  base('stern-word', 'Stern Word', { level: 1, school: 'enchantment', pry: 'control', target: { creature: { count: 1 } }, tier: 'auto', effects: [{ save: 'wis', onFail: [{ condition: 'incapacitated', ends: { on: 'turnEnd' } }] }] }),
+  base('far-glance', 'Far Glance', { level: 3, school: 'divination', range: 'self', duration: '10 minutes', pry: 'watch', target: { self: true }, tier: 'manual', roll: 'none', effects: [{ manual: 'The caster sees a place it knows through an unseen eye; the DM says what it sees.' }] }),
   base('far-step', 'Far Step', { level: 7, range: 10, target: { self: true }, tier: 'assist', choice: { of: 'familiarity' }, effects: [{ teleport: 1000, familiarity: 'chosen' }] }),
   base('wake-the-fallen', 'Wake the Fallen', { level: 3, school: 'necromancy', range: 'touch', target: { creature: { count: 1, dead: true } }, tier: 'assist', effects: [{ revive: 1, within: 1 }] }),
   base('giants-draught', 'Giant\'s Draught', { level: 2, school: 'transmutation', range: 30, duration: '1 minute', concentration: true, target: { creature: { count: 1 } }, tier: 'assist', choice: { of: 'resize' },
