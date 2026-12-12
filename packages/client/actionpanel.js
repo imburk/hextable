@@ -518,10 +518,19 @@ const rangeWhy = (S, e, sp) => {
   if (sp.aim !== 'creature' || !(reach > 0) || isOpen(sp)) return '';       // #1019: an open spell's cast names nobody, so nobody need be in range
   try { return targetsFor(S, e, { spell: sp.id }).length ? '' : `Nobody within ${reach} ft.`; } catch { return ''; }
 };
+// What the cast turns on, for a creature that is sent the numbers of its casts and not its ability scores (a foe the party's caster holds, on its commanded turn: rules view.js `castStats`, #1712): the save
+// DC its target makes, or the spell attack bonus. Nothing for a creature that is sent no such numbers (a hero's own sheet shows them), or a spell that rolls neither.
+export function castNote(e, sp) {
+  const c = e.castStats;
+  if (!c || typeof c !== 'object') return '';
+  if (sp.roll === 'attack') return `spell attack ${signed(c.attack)}`;
+  const save = /^save:(str|dex|con|int|wis|cha)$/.exec(sp.roll ?? '');
+  return save ? `${save[1].toUpperCase()} save DC ${c.dc}` : '';
+}
 export function spellRow(S, e, id, { mode = null } = {}) {
-  const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : sp.short;
+  const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod && e.abil ? signed(mod(e.abil[e.castAbil])) : ''}` : sp.short;
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
-  return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what].filter(Boolean).join(' · '),
+  return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp)].filter(Boolean).join(' · '),
     why: spellWhy(S, e, sp) || rangeWhy(S, e, sp), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }

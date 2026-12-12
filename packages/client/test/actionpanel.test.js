@@ -1317,3 +1317,52 @@ test('a held foe on its commanded turn: the mark makes it the player\'s, rows dr
   assert.match(html, /Move 30 ft/);
   assert.match(html, /Action/);
 });
+
+// #1712: the same foe with Spellcasting (a Mage), as the caster's player is sent it on the commanded turn: its spell lines and the features it can use, with their uses left, and the numbers its casts use, no ability scores. The Spells group
+// and the Features group draw as they do for the DM, the rows that roll a save or an attack say the number, and a tap sends the cast through its line.
+test('a held Mage on its commanded turn: its spells and lines are rows with their uses and the DC or attack bonus, and a row sends the cast through its line', async () => {
+  const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
+  const { castNote, lineSpells } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+  const { isMonsterCast, monsterCast } = await import(pathToFileURL(join(tmp, 'classes.js')));
+  const PAT = { role: 'player', userId: 'pat' }, as = { role: 'player', userId: 'pat' };
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== 'party') delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: 'grass' };
+  s.encounter = null; s.settings.autoEngage = false;
+  for (const [id, q, r] of [['wizard', 0, 0], ['fighter', -2, 0], ['rogue', -4, 4], ['cleric', -1, 1]]) ok(apply(s, { type: 'place', actor: id, to: { q, r } }, DM));
+  Object.assign(s.entities.wizard, { slots: { 8: 1 }, slotsMax: { 8: 1 }, owner: 'pat' }); s.entities.wizard.spells.push('dominate-monster');
+  for (const e of Object.values(s.entities)) e.hp = e.maxHp = 300;
+  const g = s.entities[ok(apply(s, { type: 'spawn', monster: 'mage', at: { q: 3, r: 0 } }, DM)).events[0].id];
+  g.saveBonus = { wis: -30 };
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 12 }, DM));
+  for (let i = 0; i < 20 && current(s) !== 'wizard'; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  ok(apply(s, { type: 'cast', actor: 'wizard', spell: 'dominate-monster', target: g.id }, as));
+  ok(apply(s, { type: 'command', actor: 'wizard', ids: [g.id] }, as));
+  for (let i = 0; i < 20 && current(s) !== g.id; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  const v = view(s, PAT), rec = v.entities[g.id];
+  assert.equal(rec.abil, undefined, 'no ability scores');
+  assert.deepEqual(rec.castStats, { dc: 14, attack: 6 });
+  const rows = groupRows(v, rec, 'spells');
+  const by = Object.fromEntries(rows.map((r) => [r.spell, r]));
+  assert.deepEqual(Object.keys(by).sort(), ['cone-of-cold', 'detect-magic', 'fireball', 'fly', 'invisibility', 'light', 'mage-armor', 'mage-hand', 'prestidigitation']);
+  assert.match(by.fireball.sub, /DEX save DC 14 · 2 a day, 2 left at level 4$/);
+  assert.match(by['cone-of-cold'].sub, /CON save DC 14 · 1 a day, 1 left$/);
+  assert.match(by.light.sub, /At will$/);
+  assert.ok(Object.values(by).every((r) => !r.why), 'its turn, its uses: every one is open');
+  assert.equal(by.fireball.via, 'spellcasting-2', 'a row casts through its line');
+  assert.equal(castNote({}, SPELLS.fireball), '', 'a creature sent no numbers shows none');
+  assert.equal(castNote(rec, SPELLS['fire-bolt']), 'spell attack +6');
+  // Its lines are in the Features group, with uses left; its Reaction line is not sent at all.
+  const feats = groupRows(v, rec, 'features');
+  assert.deepEqual(feats.filter((r) => r.id.startsWith('feat:')).map((r) => r.id), ['feat:spellcasting-1', 'feat:spellcasting-2', 'feat:spellcasting-3', 'feat:spellcasting-4', 'feat:spellcasting-5']);
+  assert.ok(rec.feats.every((f) => isMonsterCast(rec, f)));
+  assert.match(monsterCast(rec, rec.feats[1]).sub, /2 a day, 2 left at level 4/);
+  assert.equal(lineSpells(rec).length, 9);
+  // A use spent shows spent: the engine takes the cast from its line, the next view says one is left.
+  ok(apply(s, { type: 'cast', actor: g.id, spell: 'invisibility', target: g.id, via: 'spellcasting-3' }, as));
+  const v2 = view(s, PAT), by2 = Object.fromEntries(groupRows(v2, v2.entities[g.id], 'spells').map((r) => [r.spell, r]));
+  assert.match(by2.invisibility.sub, /2 a day, 1 left$/);
+  assert.match(by2.invisibility.why, /action/i, 'its action is spent');
+  // The rest of the panel draws with no ability score (the sheet's rows, the heal text of a spell that adds the modifier).
+  assert.ok(spellRows(v2, v2.entities[g.id]).length >= 9);
+});

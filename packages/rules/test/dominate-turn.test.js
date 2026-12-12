@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { apply, current, ownerOf } from "../src/engine.js";
 import { view, viewEvents } from "../src/view.js";
 import { newGame } from "../src/scenario.js";
+import { THRALL_FIELDS } from "../src/view-fields.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -210,4 +211,108 @@ test("on an uncommanded turn of the foe, and on a commanded one the party cannot
   const v = view(s, PAT);
   assert.equal(v.entities[g.id], undefined, "not in the view at all");
   assert.doesNotMatch(JSON.stringify(v), /"commanded":true|scimitar/);
+});
+
+// ---------- #1712 (DEBT T405 (3)): the held foe's own spells and features, on the commanded turn ----------
+// A Mage's Spellcasting is lines of the stat block (`feats`, each with `freeCast` spells and uses a day), as the engine reads a monster's. The caster's player alone is sent them on the commanded turn, with what is left
+// of their uses and the DC and attack bonus its casts use, never its ability scores, its Reaction line (Counterspell and Shield are set by standing instruction), its traits or its bond.
+function heldMage() {
+  const s = field();
+  const g = s.entities[ok(apply(s, { type: "spawn", monster: "mage", at: { q: 3, r: 0 }, name: "Brute" }, DM)).events[0].id];
+  const o = spawn(s, 6, 0, "Other");
+  g.hp = g.maxHp = 300; g.saveBonus = { wis: -30 };
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 }, DM));
+  turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "dominate-monster", target: g.id }, PAT));
+  return { s, g, o };
+}
+const CASTING = ["feats", "uses", "castStats", "spells", "slots", "slotsMax", "pact"];
+test("on the commanded turn the caster's player alone is sent the foe's spell lines and features with their uses left, and the DC and attack bonus its casts use; nothing else", () => {
+  const { s, g } = heldMage();
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  const quiet = { pat: view(s, PAT).entities[g.id], sam: view(s, SAM).entities[g.id] };
+  for (const k of CASTING) assert.equal(quiet.pat[k], undefined, `${k}: not before its turn`);
+  turnOf(s, g.id);
+  const rec = view(s, PAT).entities[g.id], sam = view(s, SAM).entities[g.id];
+  assert.deepEqual(rec.feats.map((f) => f.id), ["spellcasting-1", "spellcasting-2", "spellcasting-3", "spellcasting-4", "spellcasting-5"], "the lines it can cast on its turn; the Reaction line (Counterspell, Shield) is not sent");
+  assert.deepEqual(rec.feats[1], { id: "spellcasting-2", name: "Spellcasting", freeCast: { spells: ["fireball"], level: 4 }, uses: { max: 2, recharge: "long" } });
+  assert.deepEqual(rec.uses, { "spellcasting-2": 2, "spellcasting-3": 2, "spellcasting-4": 1, "spellcasting-5": 1 }, "uses left of those lines only: not secondWind, not the Reaction line");
+  assert.deepEqual(rec.castStats, { dc: 14, attack: 6 });
+  for (const k of ["abil", "castAbil", "spellAbil", "prof", "saveBonus", "features", "legendary", "traits", "bond", "reactionUsed", "maxHp", "ac"]) assert.equal(rec[k], undefined, k);
+  assert.doesNotMatch(JSON.stringify(rec), /counterspell|protective-magic|"shield"/);
+  const allowed = new Set([...FOE_KEYS, ...Object.keys(THRALL_FIELDS)]);      // what the record adds to a seen foe's is what THRALL_FIELDS (view-fields.js) names
+  assert.deepEqual(Object.keys(rec).filter((k) => !allowed.has(k)), [], "every added field is classified in THRALL_FIELDS");
+  assert.deepEqual(CASTING.filter((k) => !Object.hasOwn(THRALL_FIELDS, k)), [], "and so are the casting fields");
+  assert.deepEqual(Object.keys(sam).filter((k) => !FOE_KEYS.includes(k)), [], "Sam is sent no more of it");
+  for (const k of CASTING) assert.equal(sam[k], undefined, `Sam: ${k}`);
+  assert.equal(view(s, DM).entities[g.id].feats.length, 6, "the DM has the record");
+});
+
+test("the caster's player casts the foe's spells through its lines on the commanded turn: a line's uses fall in their view, and the engine refuses the same cast off that turn and from another player", () => {
+  const { s, g, o } = heldMage();
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  no(apply(s, { type: "cast", actor: g.id, spell: "light", target: g.id, via: "spellcasting-1" }, PAT), /isn't yours/);
+  turnOf(s, g.id);
+  no(apply(s, { type: "cast", actor: g.id, spell: "light", target: g.id, via: "spellcasting-1" }, SAM), /isn't yours/);
+  const left = () => view(s, PAT).entities[g.id].uses["spellcasting-3"];
+  assert.equal(left(), 2);
+  ok(apply(s, { type: "cast", actor: g.id, spell: "invisibility", target: g.id, via: "spellcasting-3" }, PAT));
+  assert.equal(left(), 1, "the use is spent, and Pat sees it");
+  assert.equal(view(s, SAM).entities[g.id].uses, undefined);
+  ok(apply(s, { type: "endTurn", actor: g.id }, PAT));
+  for (const k of CASTING) assert.equal(view(s, PAT).entities[g.id][k], undefined, `${k}: gone with the turn`);
+  // The foe's next turn is uncommanded: the DM's, and the same cast is refused to Pat.
+  turnOf(s, g.id);
+  no(apply(s, { type: "cast", actor: g.id, spell: "light", target: g.id, via: "spellcasting-1" }, PAT), /isn't yours/);
+  for (const k of CASTING) assert.equal(view(s, PAT).entities[g.id][k], undefined, `${k}: nothing on an uncommanded turn`);
+  ok(apply(s, { type: "cast", actor: g.id, spell: "light", target: g.id, via: "spellcasting-1" }, DM));
+  assert.ok(o.hp > 0);
+});
+
+test("a held foe with spell slots and a feature of its own: slots, spells and the feature's uses are sent on the commanded turn, and the caster's player may cast and use them", () => {
+  const { s, g } = held();
+  Object.assign(g, { spells: ["magic-missile"], castAbil: "int", prof: 3, abil: { ...g.abil, int: 16 }, slots: { 1: 2 }, slotsMax: { 1: 2 } });
+  const fighter = s.entities.fighter;
+  g.feats = [...structuredClone(fighter.feats.filter((f) => f.id === "second-wind")), { id: "pride", name: "Pride", modifiers: [{ op: "add", key: "ac", value: 9 }] }];
+  g.uses = { ...g.uses, "second-wind": 2, pride: 1 };
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  turnOf(s, g.id);
+  const rec = view(s, PAT).entities[g.id];
+  assert.deepEqual(rec.feats.map((f) => f.id), ["second-wind"], "a feature to use, not a trait that only changes a number");
+  assert.deepEqual(rec.uses, { "second-wind": 2 });
+  assert.deepEqual([rec.spells, rec.slots, rec.slotsMax], [["magic-missile"], { 1: 2 }, { 1: 2 }]);
+  assert.deepEqual(rec.castStats, { dc: 8 + 3 + 3, attack: 6 });
+  assert.equal(rec.abil, undefined);
+  g.hp = 10;
+  ok(apply(s, { type: "feature", actor: g.id, feature: "second-wind" }, PAT));
+  assert.equal(view(s, PAT).entities[g.id].uses["second-wind"], 1);
+  ok(apply(s, { type: "cast", actor: g.id, spell: "magic-missile", target: Object.values(s.entities).find((e) => e.name === "Other").id, slot: 1 }, PAT));
+  assert.equal(view(s, PAT).entities[g.id].slots[1], 1);
+  ok(apply(s, { type: "endTurn", actor: g.id }, PAT));
+  turnOf(s, g.id);
+  no(apply(s, { type: "feature", actor: g.id, feature: "second-wind" }, PAT), /isn't yours/);
+});
+
+test("a homebrew foe on its commanded turn is sent none of the casting fields (its block is its controller's alone, and a foe is the DM's); its actions and Speeds go as any foe's", () => {
+  const { s, g } = heldMage();
+  g.tpl = "hb-mage";
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  turnOf(s, g.id);
+  const rec = view(s, PAT).entities[g.id];
+  assert.equal(rec.commanded, true, "the controls of #1703 are as they were");
+  assert.ok(Array.isArray(rec.actions) && rec.speed > 0);
+  for (const k of CASTING) assert.equal(rec[k], undefined, k);
+  assert.doesNotMatch(JSON.stringify(view(s, PAT)), /spellcasting-3|castStats/);
+  g.tpl = "mage";
+  assert.ok(view(s, PAT).entities[g.id].feats, "control: the same foe not homebrew is sent its lines");
+});
+
+test("a held foe's Reaction spells are not in the `spells` a sheet gives it, as they are not in its lines", () => {
+  const { s, g } = held();
+  Object.assign(g, { spells: ["magic-missile", "shield", "counterspell"], castAbil: "int", prof: 3, abil: { ...g.abil, int: 16 }, slots: { 1: 2, 3: 1 }, slotsMax: { 1: 2, 3: 1 } });
+  ok(apply(s, { type: "command", actor: "wizard", ids: [g.id] }, PAT));
+  turnOf(s, g.id);
+  const rec = view(s, PAT).entities[g.id];
+  assert.deepEqual(rec.spells, ["magic-missile"]);
+  assert.deepEqual(view(s, DM).entities[g.id].spells, ["magic-missile", "shield", "counterspell"], "the DM has them all");
 });

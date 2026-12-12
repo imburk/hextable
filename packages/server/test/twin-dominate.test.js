@@ -187,6 +187,64 @@ test("#1703: a party caster's player plays a foe it dominates from the foe's own
   assert.ok(res.diffs.some((d) => d.who === "Pat"), "control: Pat's worlds differ inside the commanded turn");
 });
 
+// ---------- 3b. #1712: the same, with a foe that has Spellcasting: its spell lines and uses go to the caster's player alone, on that turn alone ----------
+// The foe is a Mage (spell lines with uses a day, a Reaction line, a save DC) in both worlds. Two hidden things, each against a plain world, so that each is witnessed on its own:
+//   - the bond (as twin 3): in the hidden world Pat commands it and plays its turn from the controls, casting Invisibility on it through its line `spellcasting-3` (a use is spent); in the plain world the DM plays the same
+//     cast. Sam is sent the same bytes in both from the first message to the last (the cast is something every player sees done; the spent use is told to none), and Pat outside the commanded turn.
+//   - the spells (below): the bond is the same in both worlds and Pat plays the same move and attack, but in the plain world the Mage has no Spellcasting. Sam is sent the same bytes; Pat differs only inside the turn.
+const CAST_ON_SELF = (b) => ({ type: "cast", actor: b.id, spell: "invisibility", target: b.id, via: "spellcasting-3" });
+const mageTurn = (play, act7) => ({
+  players: ["Pat", "Sam"],
+  final: false,
+  setup(w) {
+    base(w); seat(w);
+    w.must({ type: "spawn", monster: "mage", at: { q: -4, r: 3 }, name: "Brute" });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -2, r: 3 }, name: "Other" });
+    Object.assign(byName(w, "Brute"), { hp: 300, maxHp: 300, saveBonus: { wis: -30 } });
+    Object.assign(byName(w, "Other"), { hp: 300, maxHp: 300 });
+  },
+  steps: [
+    { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 } },
+    to("wizard"),
+    { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "dominate-monster", target: byName(w, "Brute").id }) },
+    { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+    to("Brute"),                                                                                         // step 5: the commanded turn begins
+    (w) => { const b = byName(w, "Brute"); assert.equal(w.act(play(w), { type: "move", actor: b.id, to: { q: -3, r: 3 } }), undefined); },
+    (w) => { const b = byName(w, "Brute"); assert.equal(w.act(play(w), act7(w, b)), undefined); assert.equal(w.state.encounter.budget.action, 0, "its action was taken"); },
+    (w) => { const b = byName(w, "Brute"); assert.equal(w.act(play(w), { type: "endTurn", actor: b.id }), undefined); assert.notEqual(current(w.state), b.id, "its turn is over"); },   // step 8
+    to("fighter"),
+    { by: "Sam", act: { type: "check", actor: "fighter", skill: "athletics" } },
+    to("Brute"),
+    { by: "dm", act: (w) => ({ type: "endTurn", actor: byName(w, "Brute").id }) },
+    { by: "Pat", send: { t: "sync" } },
+    { by: "Sam", send: { t: "sync" } },
+    { by: "Sam", send: { t: "history", limit: 200 } },
+  ],
+});
+const SPELLCASTING = /spellcasting-3|castStats/;
+test("#1712: a party caster's player casts a held Mage's spells from its lines on the commanded turn: Sam is sent the same bytes as with the Mage not held, and Pat is outside that turn", () => {
+  const res = twinRun(mageTurn(playBy, (w, b) => CAST_ON_SELF(b)), { hide: commandBrute, plain: unbind, at: 3 });
+  checkThrallTurn(res);
+  assert.ok(res.plain.streams.Sam.length > 3);
+  const said = (r, who) => JSON.stringify(r.raw[who]);
+  assert.match(said(res.hidden, "Pat"), /"spellcasting-3"/, "Pat was sent the Mage's lines");
+  assert.match(said(res.hidden, "Pat"), /"castStats":\{"dc":14,"attack":6\}/, "and the numbers its casts use");
+  assert.doesNotMatch(said(res.hidden, "Pat"), /protective-magic|Protective Magic/, "but not its Reaction line");
+  for (const r of [res.hidden, res.plain]) assert.doesNotMatch(said(r, "Sam"), SPELLCASTING, "Sam was sent none of it");
+  assert.doesNotMatch(said(res.plain, "Pat"), SPELLCASTING);
+  assert.ok(res.diffs.some((d) => d.who === "Pat"), "control: Pat's worlds differ inside the commanded turn");
+});
+const noSpells = (w) => { const b = byName(w, "Brute"); delete b.feats; delete b.castAbil; b.uses = {}; commandBrute(w); };
+test("#1712: the Mage's Spellcasting is the hidden thing: with and without it, bonded and played alike, Sam is sent the same bytes and Pat the same outside the commanded turn", () => {
+  const res = twinRun(mageTurn(() => "Pat", (w, b) => ({ type: "act", actor: b.id, action: "arcane-burst", target: byName(w, "Other").id })), { hide: commandBrute, plain: noSpells, at: 3 });
+  checkThrallTurn(res);
+  const said = (r, who) => JSON.stringify(r.raw[who]);
+  assert.match(said(res.hidden, "Pat"), /"spellcasting-3"/);
+  for (const r of [res.hidden, res.plain]) assert.doesNotMatch(said(r, "Sam"), SPELLCASTING);
+  assert.doesNotMatch(said(res.plain, "Pat"), SPELLCASTING, "nothing to send in the world with none");
+  assert.ok(res.diffs.some((d) => d.who === "Pat"), "control: Pat's worlds differ inside the commanded turn");
+});
+
 // ---------- 4. #1703: a Reaction command to a foe whose Reaction is spent (DEBT T405 (8)) ----------
 // The hidden thing is the foe's Reaction: spent in the hidden world, there in the plain one (a foe's `reactionUsed` is never sent to players). Pat commands it to take a Reaction; both worlds take the command
 // and spend the wizard's Reaction, and the DM alone is told which it was. Pat and Sam are sent the same bytes in both. (Before #1703 Pat was refused, "Brute has no Reaction left to take", in one world only.)
