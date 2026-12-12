@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
+import * as H from "../src/hex.js";
 import { newGame } from "../src/scenario.js";
 import { moveOptions } from "../src/engine/world.js";
 
@@ -193,4 +194,44 @@ test("joinFight: a hero whose own walk is over 60 ft stays out, though an explor
   const r = ok(apply(s, { type: "joinFight", who: ["rogue"] }, DM));
   assert.ok(!inOrder(s, "rogue"));
   assert.ok(r.events.some((e) => e.type === "note" && e.id === "rogue" && e.why === "joinFight"));
+});
+
+// #1385: the party arrives together. A walk that starts the fight stops the column where it is, with the followers a cell or more apart
+// behind the leader (the lockstep gives each one cell a tick): before Initiative they close up behind it, by at most their own Speed.
+const startOf = (events) => events.findIndex((e) => e.type === "encounterStart");
+
+test("tap toward the goblins: nobody is left more than two cells behind the leader when Initiative is rolled", () => {
+  for (const seed of [1, 2, 3, 7, 11]) {
+    const s = newGame(seed, { follow: true });
+    const [lead, ...rest] = party(s);
+    const before = Object.fromEntries(rest.map((e) => [e.id, { ...e.pos }]));
+    const r = ok(apply(s, { type: "move", actor: lead.id, to: { q: 2, r: -1 } }, DM));
+    assert.ok(s.encounter, `seed ${seed}: the walk started a fight`);
+    const upTo = r.events.slice(0, startOf(r.events));
+    // Where each stood when the fight began: the last of its moves before the encounterStart event.
+    const stood = Object.fromEntries(party(s).map((e) => [e.id, upTo.filter((x) => x.type === "moved" && x.id === e.id).map((x) => x.path.at(-1)).at(-1) ?? before[e.id]]));
+    for (const e of rest) assert.ok(H.dist(stood[e.id], stood[lead.id]) <= 2, `seed ${seed}: ${e.name} is ${H.dist(stood[e.id], stood[lead.id])} cells behind`);
+    for (const e of party(s)) assert.ok(inOrder(s, e.id), `${e.name} is in the fight`);
+    for (const x of upTo.filter((x) => x.caughtUp)) assert.ok(x.path.length * 5 <= s.entities[x.id].speed, `${x.id} closed up within its Speed`);
+    assert.ok(upTo.some((x) => x.caughtUp), `seed ${seed}: somebody closed up`);
+  }
+});
+
+test("a fight the DM starts does not close the party up: only a walk does", () => {
+  const s = newGame(7, { follow: true });
+  const [lead, ...rest] = party(s);
+  ok(apply(s, { type: "place", actor: lead.id, to: { q: 0, r: 0 } }, DM));
+  const was = rest.map((e) => ({ ...e.pos }));
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM));
+  assert.deepEqual(rest.map((e) => e.pos), was);
+});
+
+test("a follower that is down stays where it is when the walk starts the fight", () => {
+  const s = newGame(7, { follow: true });
+  const [lead, , cleric] = party(s);
+  cleric.hp = 0; cleric.cond.unconscious = true;
+  const was = { ...cleric.pos };
+  ok(apply(s, { type: "move", actor: lead.id, to: { q: 2, r: -1 } }, DM));
+  assert.ok(s.encounter);
+  assert.deepEqual(cleric.pos, was);
 });

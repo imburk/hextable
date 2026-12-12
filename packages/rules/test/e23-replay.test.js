@@ -27,9 +27,25 @@ const derive1 = (sheet) => {
 // #630: a fight is numbered by `fightSeq` and no longer by the creature counter `seq`, which main's recording has it take from. So that the recording still
 // checks everything else byte for byte, the fight counter is made to read as main's counter did (it is set to `seq` before an action, so a fight begun is numbered
 // `seq + 1`) and `seq` is moved on by the one it used to take; the counter itself is then taken out of the state (below).
+// #1385: a walk that starts the fight now closes up the followers already inside the arena before Initiative (world.js `catchUp`), where main left them where the column stopped. So that the recording still
+// checks everything else byte for byte, that closing up is put back as main had it: a `caughtUp` move of a creature that stood inside the fight's arena (main's own catch-up moves only those outside it) is
+// taken out of the events and the creature is set back on the cell its last move before it, or its place before the action, left it on. Anything else of such a walk is main's.
+const unclose = (s, was, r) => {
+  if (!r.ok || !s.encounter || !Array.isArray(r.events)) return;
+  const at = { ...was };
+  r.events = r.events.filter((e) => {
+    if (e.type !== "moved") return true;
+    if (!e.caughtUp) { at[e.id] = e.path.at(-1); return true; }
+    if (!at[e.id] || !s.encounter.arena[`${at[e.id].q},${at[e.id].r}`]) return true;
+    s.entities[e.id].pos = { ...at[e.id] };
+    return false;
+  });
+};
 const apply = (s, a, ctx) => {
   s.fightSeq = s.seq;
+  const was = Object.fromEntries(Object.values(s.entities).map((e) => [e.id, { ...e.pos }]));
   const r = E.apply(s, a, ctx);
+  unclose(s, was, r);
   if (r.ok && s.fightSeq === s.seq + 1) s.seq++;
   return r;
 };
