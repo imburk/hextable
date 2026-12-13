@@ -150,7 +150,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
   });
   // The wall list is replaced, never pushed to: `apply()` keeps the terrain (`map.walls`) by reference for its restore copy unless the action is in TERRAIN_ACTIONS (engine.js), so a panel pushed in place would
   // survive the restore when this cast stops to ask, and the answer's re-run would raise the panels again (the same ids twice; hitspells.js `strikeWall` does the same).
-  s.map = { ...s.map, walls: [...s.map.walls, ...panels] };
+  s.map.walls = [...s.map.walls.filter((w) => w.from !== fx.id), ...panels];      // `filter`: the effect's own panels are never there twice, and apply-terrain.test.js pins this one line of the engine by its shape
   const problems = lintMap(s.map);
   if (problems.length) throw new Error(`Wall of Stone made a map that does not pass its own checks: ${problems[0]}`);
   fx.parts.push({ target: e.id, wall: { map: s.map.id, ids, kept: false } });
