@@ -2,7 +2,11 @@
 // name), then raise or lower them 5 feet, set a surface, or start a tide that moves each round of a fight; a list of the running tides with Stop. Every button sends one `water`
 // action (rules `tides.js`); the engine's refusal comes back through `refused()` and is shown in the section as well as in the toast. Pure helpers first (tested in
 // test/water.test.js), then the screen.
+// Every height typed here is feet on the map's own scale, as a floor's is, never a depth of water (#1755: in a cave whose floor is at -140, "to 15" is 155 feet of water, not 15). The section
+// says so, says where the chosen cells stand now (`levelOf`), and says what the tide as typed would do before it is sent (`planText`).
 import { key as cellKey, col as cellCol } from './shared/grid.js';
+import { topOf, floorOf } from './shared/tides.js';
+import { WATER_DEPTH, depthOk } from './shared/content/terrain.js';
 
 // The level a tapped hex is on: the one whose tile there has its top at the hex's height, else the first level with a tile there.
 export function levelAt(map, hex) {
@@ -33,6 +37,31 @@ export const tideText = (t, map) => {
 // The tides to list: those set on the map in play (the others wait, and are said so).
 export const tideRows = (S) => (S?.tides ?? []).map((t) => ({ id: t.id, text: tideText(t, S.map), waits: t.map !== S.map?.id }));
 
+// Where the chosen cells stand now, read as the engine reads them for a tide with no start height (rules tides.js `waterChange`): `floor` is their lowest floor and `high` their highest,
+// `water` the highest water standing on them (null: none), `start` where such a tide begins (the water, else the lowest floor). -> null when nothing on the map is chosen.
+export function levelOf(map, sel) {
+  const room = sel.region ? map?.regions?.find((r) => r.id === sel.region) : null;
+  const level = map?.levels?.find((l) => l.id === (room ? room.level : sel.level));
+  const tiles = level ? (room ? room.hexes : sel.cells).map((k) => level.tiles[k]).filter(Boolean) : [];
+  if (!tiles.length) return null;
+  const floors = tiles.map((t) => floorOf(level, t)), wet = tiles.filter((t) => t.t === 'water' && depthOk(t.depth));
+  const floor = Math.min(...floors), water = wet.length ? Math.max(...wet.map((t) => topOf(level, t))) : null;
+  return { floor, high: Math.max(...floors), water, start: water ?? floor };
+}
+// The same in words, for the line under the count of cells: "Their floor is at -140 ft; no water stands on them."
+export const levelText = (lv) => (!lv ? '' : `Their floor is ${lv.floor === lv.high ? `at ${lv.floor} ft` : `from ${lv.floor} to ${lv.high} ft`}; ${lv.water === null ? 'no water stands on them' : `the water stands at ${lv.water} ft`}.`);
+// What the tide as typed would do, before it is sent: where it starts, where it stops, how far that is and how many rounds, and how deep the water is at the end. `to` and `from` are heights
+// (`from` null: no start typed), `by` the feet each round. A tide that could not run is said as that, with the reason a depth typed as a height gives.
+export function planText(lv, { by, to, from = null }) {
+  if (!lv || to === null || !by) return '';
+  const start = from ?? lv.start, far = Math.abs(to - start), rounds = Math.ceil(far / Math.abs(by)), deep = (z) => z - lv.floor;
+  if (by > 0 ? start >= to : start <= to) return `As typed, no tide: it would start at ${start} ft, and ${sgn(by)} ft each round never reaches ${to} ft. "to" is a height, not a depth.`;
+  const end = deep(to) > WATER_DEPTH.max ? `past the deepest water there can be (${WATER_DEPTH.max} ft): the tide stops there` : deep(to) > 0 ? `${deep(to)} ft deep over the lowest floor at the end` : 'no water over the lowest floor at the end';
+  const run = `${far} ft ${by > 0 ? 'up' : 'down'} in ${rounds} round${rounds === 1 ? '' : 's'} of a fight; ${end}`;
+  if (from === null) return `As typed: from ${start} ft to ${to} ft, ${run}. Nothing changes until a round of a fight ends.`;
+  return `As typed: the water is set to ${from} ft at once${deep(from) > 0 ? ` (${deep(from)} ft deep over the lowest floor)` : ''}, then to ${to} ft, ${run}. The tide first moves when a round of a fight ends.`;
+}
+
 // What a sent water action does, in words: "10 cells lowered 5 ft", "3 cells set to a surface of 0 ft", "a tide started on 4 cells".
 export const doneText = (a, n) => {
   const cells = `${n} cell${n === 1 ? '' : 's'}`;
@@ -52,13 +81,14 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
   const pickBtn = btn('water-pick', 'Pick on the map', () => { picking = !picking; if (picking) closeMenu(); refresh(); });
   const clearBtn = btn('water-clear', 'Clear', () => { sel = { level: null, cells: [], region: '' }; picking = false; say(''); refresh(); });
   const count = mk('p', { id: 'water-count', className: 'note' });
+  const level = mk('p', { id: 'water-level', className: 'note', hidden: true }), plan = mk('p', { id: 'water-plan', className: 'note', hidden: true });
   const says = mk('p', { id: 'water-says', className: 'note', role: 'status', hidden: true });
   const by = mk('select', { id: 'water-by', ariaLabel: 'Tide: feet each round' }, ...[5, 10, -5, -10].map((n) => mk('option', { value: n, textContent: `${sgn(n)} ft` })));
-  const from = num('water-from', 'Start at', '', 5), to = num('water-to', 'to', 5, 5), surf = num('water-surf', 'Surface', 0, 5);
+  const from = num('water-from', 'Start at height (ft)', '', 5), to = num('water-to', 'to height (ft)', 5, 5), surf = num('water-surf', 'Surface height (ft)', 0, 5);
   const tides = mk('div', { id: 'water-tides' });
   host.replaceChildren(mk('h3', { textContent: 'Water and tides' }),
-    mk('p', { className: 'note', textContent: 'Choose the cells, then change their water. A tide moves each round of a fight; outside a fight it waits.' }),
-    mk('div', { className: 'row' }, regionSel, pickBtn, clearBtn), count,
+    mk('p', { className: 'note', textContent: 'Choose the cells, then change their water. A height is feet on the map\'s own scale, as a floor\'s is: not a depth of water. A tide moves each round of a fight; outside a fight it waits.' }),
+    mk('div', { className: 'row' }, regionSel, pickBtn, clearBtn), count, level,
     mk('div', { className: 'row' }, btn('water-up', 'Raise 5 ft', () => send({ by: 5 })), btn('water-down', 'Lower 5 ft', () => send({ by: -5 }))),
     mk('div', { className: 'row' }, surf, btn('water-set', 'Set surface', () => { const v = feetOf(surf.querySelector('input').value); if (v === null) return say('A surface is a height in feet, a multiple of 5.'); send({ surface: v }); })),
     mk('div', { className: 'row' }, mk('label', { className: 'water-num' }, 'Rise each round by', by), to, from,
@@ -68,8 +98,16 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
         if (f !== '' && feetOf(f) === null) return say('A tide starts at a height in feet, a multiple of 5, or leave it empty.');
         send({ ...(f !== '' ? { surface: feetOf(f) } : {}), rise: { by: Number(by.value), to: t } });
       })),
-    says, mk('h4', { textContent: 'Running tides' }), tides);
+    plan, says, mk('h4', { textContent: 'Running tides' }), tides);
   regionSel.onchange = () => { sel = { level: null, cells: [], region: regionSel.value }; picking = false; say(''); refresh(); };
+  // The two lines that say what the numbers mean: where the chosen cells stand, and what the tide as typed would do. Written again on every refresh and as the DM types.
+  function explain(S = getState()) {
+    const lv = S?.map && !S.map.holding ? levelOf(S.map, sel) : null, f = from.querySelector('input').value.trim();
+    const words = levelText(lv), tide = planText(lv, { by: Number(by.value), to: feetOf(to.querySelector('input').value), from: f === '' ? null : feetOf(f) });
+    level.hidden = !words; level.textContent = words;
+    plan.hidden = !tide || (f !== '' && feetOf(f) === null); plan.textContent = plan.hidden ? '' : tide;
+  }
+  by.onchange = () => explain(); to.querySelector('input').oninput = () => explain(); from.querySelector('input').oninput = () => explain();
 
   function say(text) { said = text; says.hidden = !text; says.textContent = text; }
   function send(what) {
@@ -133,6 +171,7 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
       const room = rooms.find((r) => r.id === sel.region), n = room ? room.hexes.length : sel.cells.length;
       count.textContent = n ? `${n} cell${n === 1 ? '' : 's'} chosen${room ? `: ${room.name}` : ` on ${S.map.levels.find((l) => l.id === sel.level)?.name ?? sel.level}`}.` : 'No cells chosen.';
       clearBtn.disabled = !n && !picking;
+      explain(S);
       const rows = tideRows(S);
       tides.replaceChildren(...(rows.length ? rows.map((t) => mk('div', { className: 'req', id: `water-tide-${t.id}` }, mk('span', { textContent: t.text + (t.waits ? ' (waiting: another map)' : '') }),
         mk('button', { type: 'button', textContent: 'Stop', className: 'water-stop', ariaLabel: `Stop tide ${t.id}` }))) : [mk('p', { className: 'note', textContent: 'No tide is running.' })]));

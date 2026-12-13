@@ -82,8 +82,75 @@ async function walkerSmoke(browser, url) {
   }
 }
 
+// ---------- a tide in a cave far below the ground: the screen says what its heights mean (#1755) ----------
+// Solo, a sea cave whose floor is at -140 ft: a landing, a causeway one cell wide (a room by name) and the ground beyond it. With the room chosen the section says where its floor is, and what the
+// tide as typed would do ("to 15" there is 155 ft of water in 31 rounds; "to -125" is 15 ft in 3). The tide started from the screen changes no tile, and the hero on the landing walks onto the causeway.
+async function caveSmoke(browser, url) {
+  for (const [tag, opts] of SIZES) {
+    await scenario(`a tide in a cave at -140 ft at ${tag}`, async (run) => {
+      const ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage(); run.watch(page);
+        const line = (id) => page.evaluate((i) => { const e = document.getElementById(i); return e.hidden ? '' : e.textContent; }, id);
+        const until = async (id, re) => { try { await wait(page, ([i, src]) => { const e = document.getElementById(i); return !e.hidden && new RegExp(src).test(e.textContent); }, [id, re.source]); } catch { throw new Error(`#${id} says "${await line(id)}", wanted ${re}`); } };
+        await run.do('a sea cave at -140 ft, the fighter on its landing', async () => {
+          await open(page, url); await playSolo(page); await closeMenu(page);
+          await page.evaluate(async () => {
+            const tiles = {}; for (let q = -1; q <= 9; q++) tiles[`${q},0`] = { t: 'stone' };
+            for (let q = -1; q <= 2; q++) for (const r of [-1, 1]) tiles[`${q},${r}`] = { t: 'stone' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'seacave', name: 'Sea cave', starts: [{ q: 0, r: 0 }], levels: [{ id: 'cave', name: 'Cave', z: -140, tiles }],
+              regions: [{ id: 'causeway', name: 'Causeway', level: 'cave', hexes: ['3,0', '4,0', '5,0', '6,0'], revealed: true }] }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'seacave');
+          await page.evaluate(() => { const S = window.hextable.state; for (const id of Object.keys(S.entities)) if (id !== 'fighter') delete S.entities[id]; Object.assign(S.entities.fighter, { pos: { q: 1, r: 0, z: -140 }, hp: 500, maxHp: 500 }); S.settings.autoEngage = false; });
+          await calm(page);
+        });
+        await run.do('with the room chosen the section says where its floor is, and that "to 5" is 145 ft of water; nothing runs off the side of the screen', async () => {
+          await openMenu(page, 'dm/map');
+          await wait(page, () => !!document.querySelector('#dm-water:not([hidden]) #water-region'));
+          if ((await line('water-level')) || (await line('water-plan'))) throw new Error('a level or a plan with no cells chosen');
+          await page.selectOption('#water-region', 'causeway');
+          await until('water-count', /4 cells chosen: Causeway/);
+          await until('water-level', /^Their floor is at -140 ft; no water stands on them\.$/);
+          await until('water-plan', /from -140 ft to 5 ft, 145 ft up in 29 rounds of a fight; 145 ft deep/);
+          await page.locator('#water-tide').scrollIntoViewIfNeeded();
+          const wide = await page.evaluate(() => ['water-level', 'water-plan', 'water-to', 'water-from', 'water-tide'].filter((i) => { const r = document.getElementById(i).getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 1; }));
+          if (wide.length) throw new Error(`off the side of the screen: ${wide.join(', ')}`);
+          await shot(page, `water-${tag}-cave`);
+        });
+        await run.do('the plan follows what is typed: "to 15" is 155 ft in 31 rounds, "to -125" is 15 ft in 3; a start height is said as set at once', async () => {
+          await page.fill('#water-to', '15');
+          await until('water-plan', /from -140 ft to 15 ft, 155 ft up in 31 rounds of a fight; 155 ft deep over the lowest floor at the end\. Nothing changes until a round of a fight ends\./);
+          await page.fill('#water-to', '-140');
+          await until('water-plan', /^As typed, no tide: it would start at -140 ft/);
+          await page.fill('#water-to', '-125'); await page.fill('#water-from', '-135');
+          await until('water-plan', /the water is set to -135 ft at once \(5 ft deep over the lowest floor\), then to -125 ft, 10 ft up in 2 rounds/);
+          await page.fill('#water-from', '');
+          await until('water-plan', /from -140 ft to -125 ft, 15 ft up in 3 rounds of a fight; 15 ft deep/);
+          await shot(page, `water-${tag}-cave-plan`);
+        });
+        await run.do('the tide started from the screen changes no tile, and the fighter walks from the landing onto the causeway', async () => {
+          const before = await state(page, (S) => JSON.stringify(S.map.levels[0].tiles));
+          await page.click('#water-tide');
+          await wait(page, () => window.hextable.state.tides?.length === 1);
+          const t = await state(page, (S) => S.tides[0]);
+          if (t.at !== -140 || t.to !== -125 || t.by !== 5 || t.cells.length !== 4) throw new Error(JSON.stringify(t));
+          await until('water-tides', /T1: 4 cells on Cave, now at -140 ft, \+5 ft each round to -125 ft/);
+          if ((await state(page, (S) => JSON.stringify(S.map.levels[0].tiles))) !== before) throw new Error('a tile changed when the tide was started');
+          await closeMenu(page); await calm(page);
+          await page.evaluate(() => window.hextable.act({ type: 'move', actor: 'fighter', to: { q: 5, r: 0 } }));
+          try { await wait(page, () => { const p = window.hextable.state.entities.fighter.pos; return p.q === 5 && p.r === 0 && p.z === -140; }); }
+          catch { throw new Error(`the fighter is at ${JSON.stringify(await state(page, (S) => S.entities.fighter.pos))}; toast "${await page.evaluate(() => document.getElementById('toast').textContent)}"`); }
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+}
+
 export default async function water(browser, url) {
   await walkerSmoke(browser, url);
+  await caveSmoke(browser, url);
   for (const [tag, opts] of SIZES) {
     await scenario(`water and tides at ${tag}`, async (run) => {
       const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
