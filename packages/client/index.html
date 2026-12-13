@@ -103,7 +103,7 @@
     <section id="menu-pick" aria-labelledby="pick-title" hidden>
       <h3 id="pick-title">Pick who you play</h3>
       <ul id="pick-list"></ul>
-      <p class="note">Or ask the DM to give you one</p>
+      <p class="note" id="pick-note">Or ask the DM to give you one</p>
       <!-- Bring a character (#757): at a table that takes them; app.js fills it. Its words are not .note: the line above is the first one. -->
       <div id="pick-bring" class="bring" hidden></div>
     </section>
@@ -393,7 +393,7 @@
     </div>
     <p id="lobby-msg" role="status"></p>
     <!-- Joined, and waiting to be let in: this card stands in for the choices below until the DM answers (or Back is pressed). -->
-    <div id="lobby-waiting" class="waiting-card" hidden>
+    <div id="lobby-waiting" class="waiting-card" role="status" hidden>
       <h2 id="lobby-waiting-title">Waiting for the DM to let you in</h2>
       <p id="lobby-waiting-code"></p>
       <p class="note">Stay on this page. The game opens by itself as soon as the DM lets you in. Use Back to give up and leave.</p>
