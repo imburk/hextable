@@ -55,7 +55,7 @@ async function drawerPass(browser, url, label, opts) {
         const said2 = await toastNow();
         if (!/^Cancelled\. Brenna is still selected\.$/.test(said2)) throw new Error(`Esc said "${said2}"`);
         // The camera moves under a press: the hero goes to the hex the press began on (one step from it), not to the hex that is under the pointer when the finger lifts.
-        await sleep(300); await settle(page, ID); await viewStill(page);
+        await sleep(300); await calm(page); await settle(page, ID); await viewStill(page);
         const pick = await page.evaluate((i) => { const h = window.hextable, S = h.state, e = S.entities[i];
           for (const [dq, dr] of [[1, 0], [0, 1], [-1, 1], [1, -1], [0, -1], [-1, 0]]) { const q = e.pos.q + dq, r = e.pos.r + dr, p = h.R.screenOf({ q, r, z: e.pos.z });
             if (p && !Object.values(S.entities).some((o) => o.pos && o.pos.q === q && o.pos.r === r) && p.x > 20 && p.y > 20 && p.x < innerWidth - 20 && p.y < innerHeight - 140) return { q, r, x: p.x, y: p.y }; }
