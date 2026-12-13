@@ -256,8 +256,16 @@ const feedback = createFeedback({ dir: DATA, env: process.env, ...(/^\d+$/.test(
 const build = buildInfo({ file: join(SITE, "build.json"), env: process.env });
 
 // ---------- http ----------
+// The request's URL as the URL class reads it, or null when it is not one (`//`, `http://[`, a lone `%`-less authority and the like): the
+// request is then answered 400 and the server carries on. `new URL` throws on these, and a throw outside a try is an unhandled rejection
+// in the async request handler and an uncaught exception in the upgrade handler, which ends the process.
+function parseUrl(raw) {
+  try { return new URL(raw, "http://x"); } catch { return null; }
+}
 const server = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(securityHeaders(req))) res.setHeader(k, v);
+  const url = parseUrl(req.url);
+  if (!url) { res.writeHead(400, { "content-type": "text/plain" }).end("Bad request"); return; }
   if (feedbackRoute(req.url)) {
     try { return feedback.handle(req, res, { limits, addr: addressOf(req) }); }
     catch (err) { console.error(`Feedback request failed: ${err.message}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
@@ -266,18 +274,18 @@ const server = createServer(async (req, res) => {
     try { return crashReports.handleHttp(req, res, { addr: addressOf(req) }); }
     catch (err) { console.error(`Client error request failed: ${err.message}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
-  const adventure = adventureRoute(/^https?:/i.test(req.url) ? new URL(req.url).pathname + new URL(req.url).search : req.url);
+  const adventure = adventureRoute(/^https?:/i.test(req.url) ? url.pathname + url.search : req.url);
   if (adventure) {
     try { return handleAdventure(req, res, adventure, { tables, limits, addr: addressOf(req), online }); }
     catch (err) { console.error(`Adventure request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
-  const route = assetRoute(/^https?:/i.test(req.url) ? new URL(req.url).pathname : req.url);
+  const route = assetRoute(/^https?:/i.test(req.url) ? url.pathname : req.url);
   if (route) {
     try { return handleAssets(req, res, route, { assets, tables, limits, addr: addressOf(req), online }); }
     catch (err) { console.error(`Asset request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
   let path;
-  try { path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)); }
+  try { path = normalize(decodeURIComponent(url.pathname)); }
   catch { res.writeHead(400).end(); return; }
   if (path === `${sep}build.json`) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(build));
@@ -316,7 +324,9 @@ const server = createServer(async (req, res) => {
 });
 
 server.on("upgrade", (req, socket) => {
-  if (new URL(req.url, "http://x").pathname !== "/ws") { socket.end("HTTP/1.1 404 Not Found\r\n\r\n"); return; }
+  const url = parseUrl(req.url);
+  if (!url) { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); return; }
+  if (url.pathname !== "/ws") { socket.end("HTTP/1.1 404 Not Found\r\n\r\n"); return; }
   // Browsers say where the page came from; refuse a page on another site. No Origin: not a browser.
   if (req.headers.origin !== undefined) {
     let from = null;
