@@ -22,6 +22,7 @@ import { vanish } from './resolve.js';
 // held (a `manual` for the DM alone).
 // `who` is the creatures the dawns come to: by default everyone in play; a place unparked (docs/specs/travel.md,
 // Decision 5, "Catching up") gives the dawns it missed to the creatures that were there (engine/travel.js).
+const MAX_ADVANCE = 1000000;                                          // minutes in one advanceTime: the same bound as an adventure module's starting clock (adventure.js)
 export const DAWN = 6 * 60;
 export const dawnsBetween = (from, to) => Math.max(0, Math.floor((to - DAWN) / 1440) - Math.floor((from - DAWN) / 1440));
 export function dawn(s, from, ev, who = Object.values(s.entities)) {
@@ -317,7 +318,9 @@ export const handlers = {
   advanceTime(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can advance time.');
     !s.encounter || fail('Time moves in rounds during a fight.');
-    a.minutes > 0 || fail('Time only moves forward.');
+    // A number, not a string ("30" passed `> 0`) and not Infinity or NaN; fractions stay (a round is 0.1 minute: breath and death saves are told in them). The cap is the longest a module's clock may start at (adventure.js).
+    (typeof a.minutes === 'number' && Number.isFinite(a.minutes) && a.minutes > 0) || fail(a.minutes === undefined || (typeof a.minutes === 'number' && a.minutes <= 0) ? 'Time only moves forward.' : 'Give the minutes as a number above 0.');
+    a.minutes <= MAX_ADVANCE || fail(`Time moves at most ${MAX_ADVANCE.toLocaleString('en-US')} minutes in one step.`);
     endRest(s, ev);
     const from = s.clock;
     deathSavesOver(s, a.minutes, ev);                                    // each creature dying in the party rolls a save per 6 seconds that pass, told before the time is
