@@ -297,6 +297,18 @@ export function regionsInSight(s, who) {
   return found;
 }
 
+// ---------- the name a thing was given (#1749, playtest E1) ----------
+// A map's maker names a door for the room behind it as often as not ("Vault door", "Great hall doors"), and a door is sent as soon as a cell on either side of it is
+// (view-map.js): from the yard the players were sent the names of every room that opens off it. So the name an object was given is told to players only once every cell
+// it touches is one they are shown (in no region, or in a revealed one; a cell with no tile on its level is none): until then it is told by the name of its kind
+// ("Wooden door"), as a door nobody named is. Only a thing that stands on a line (a door on a cell's side, a traced door) is judged: a thing in one cell is sent only
+// when that cell is (or, pushed out of sight, where it was last seen), so its name is always its own. Read by view-map.js (the map), view-events.js (the lines about
+// it) and the engine (a refusal a player is given, engine/world.js `toldName`), so all three say one thing. Regions only, under every sight rule: a revealed region's
+// name is already sent.
+export const nameSent = (map, o) => !objectSegment(o, gridOf(map)) || objectHexes(o, gridOf(map)).every((h) => !map.levels.find((l) => l.id === o.level)?.tiles[col(h)] || shown(map, o.level, h));
+// The name players are told an object by: its own once `nameSent`, else its kind's.
+export const sentName = (map, o) => (o.name !== undefined && nameSent(map, o) ? o.name : objectDef(o).name);
+
 // May players name this thing (to use it)? Under los and light: only if they are sent it, as it is
 // in view or as remembered, and not in a hidden state.
 export function objectKnown(s, o) {

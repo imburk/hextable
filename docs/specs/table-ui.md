@@ -1790,6 +1790,11 @@ following, which stays as it was.
   in it already. Deep water and rock are never places (their tiles cannot be stood on). Difficult Terrain is a place
   like any other. A trap or zone the party does not know of plays no part in the choice, so the shape never gives
   one away; it goes off on a follower's walk as on any walk.
+  The column holds to the same rule (#1749, playtest E1): the place a follower takes behind the one in front is
+  never one `peril` names, unless it stands there already. Until then only a formation's places were held to it,
+  and a follower in a column took the cell of a pit the party knew of as its place when that was the nearest one
+  (a leader turning back through its column, a narrow passage), though its leader's way and its own both kept off
+  the pit. `packages/rules/test/follow-known-trap.test.js`.
 - **Capture.** `partyFollow` without a shape, for a leader with no formation, captures where everyone stands, facing
   away from the middle of those following (one standing ahead is taken as beside the leader). A held shape that is
   single file (every `side` 0) is walked as the column, by the trail in marching order: a party lined up in a
