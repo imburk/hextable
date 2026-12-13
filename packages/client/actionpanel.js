@@ -143,10 +143,13 @@ export const untrainedLine = (e) => { const unfit = untrainedGear(e); return unf
 export const FIND_MIN = 8;
 export const findSpells = (rows, q) => { const t = String(q ?? '').trim().toLowerCase(); return t ? rows.filter((r) => String(r.label ?? '').toLowerCase().includes(t)) : rows; };
 export const findShown = (count, q) => count > FIND_MIN || String(q ?? '').trim() !== '';
+const TURN_TIMES = ['action', 'bonus', 'reaction', 'free'];      // the casting times that fit in a turn; any other is a minute or more
 export function spellWhy(S, e, sp) {
   const unfit = untrainedLine(e);      // armour worn without training bars every spell (SRD Armor Training): said before any aiming
   if (unfit) return unfit;
   const ritual = sp.def.ritual === true && !S.encounter && !!e.spells?.includes(sp.id);      // #1726: out of a fight a prepared Ritual needs no slot
+  // A casting time longer than a turn (1 minute, 1 hour...) is refused in a fight (engine/casting.js): the row says so here, so it is not offered as a quick action nor left as noise (#1751).
+  if (S.encounter && !TURN_TIMES.includes(sp.time)) return `${sp.name} takes longer than a turn to cast, so it can't be cast during a fight.`;
   return blocked(S, e, sp.time) || (sp.level > 0 && !ritual && !slotChoices(e, sp).length && `${e.name} has no level ${sp.level} spell slots left.`) ||
     (sp.level > 0 && S.encounter?.flags.slot && 'Only one spell slot can be spent per turn.') || '';
 }
@@ -515,13 +518,26 @@ export function moveBudget(S, e) {
 // (`targetsFor`, the engine's own list of who it could be aimed at). The Bonus tab lists the spells that cost a Bonus Action; the Spells tab lists them all.
 const LONGER = { minute: '1 minute', hour: '1 hour' };
 export const castGroup = (sp) => (CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : 'Longer');
-const rangeWhy = (S, e, sp) => {
-  const reach = rangeAt(sp.def, e.level);
-  if (sp.aim === 'object') return noObjectWhy(S, e, sp);
-  if (sp.aim === 'wall') return noWallWhy(S, e, sp);
-  if (sp.aim !== 'creature' || !(reach > 0) || isOpen(sp)) return '';       // #1019: an open spell's cast names nobody, so nobody need be in range
-  try { return targetsFor(S, e, { spell: sp.id }).length ? '' : `Nobody within ${reach} ft.`; } catch { return ''; }
-};
+// #1751: a spell aimed at "a creature you can see" (`target.creature.see`) in the dark, or by a Blinded caster, has nobody to aim at though creatures stand in range. Its row says why, and a fight keeps it
+// on the list greyed (`sight`) instead of letting it vanish: the table sees that the spell is there and what stops it. { why, sight }; `sight` only when the reason is the caster's sight.
+export const needsSight = (sp) => sp.aim === 'creature' && sp.def.target?.creature?.see === true;
+export function rangeIssue(S, e, sp) {
+  const none = { why: '', sight: false }, reach = rangeAt(sp.def, e.level);
+  if (sp.aim === 'object') return { ...none, why: noObjectWhy(S, e, sp) };
+  if (sp.aim === 'wall') return { ...none, why: noWallWhy(S, e, sp) };
+  if (sp.aim !== 'creature' || !(reach > 0) || isOpen(sp)) return none;       // #1019: an open spell's cast names nobody, so nobody need be in range
+  try {
+    if (targetsFor(S, e, { spell: sp.id }).length) return none;
+    if (needsSight(sp)) {
+      const G = gridOf(S.map), near = Object.values(S.entities).some((x) => x.id !== e.id && !x.dead && x.pos && G.dist(e.pos, x.pos) * FT <= reach && unblocked(S, e, x));
+      const need = `${sp.name} needs a creature the caster can see`;
+      if (e.cond?.blinded) return { why: `${e.name} is Blinded and can't see: ${need}.`, sight: true };
+      if (near) return { why: `${e.name} can't see anyone within ${reach} ft${S.settings?.sight === 'light' ? ' (too dark to see: sight needs light)' : ''}: ${need}.`, sight: true };
+    }
+    return { ...none, why: `Nobody within ${reach} ft.` };
+  } catch { return none; }
+}
+const rangeWhy = (S, e, sp) => rangeIssue(S, e, sp).why;
 // What the cast turns on, for a creature that is sent the numbers of its casts and not its ability scores (a foe the party's caster holds, on its commanded turn: rules view.js `castStats`, #1712): the save
 // DC its target makes, or the spell attack bonus. Nothing for a creature that is sent no such numbers (a hero's own sheet shows them), or a spell that rolls neither.
 export function castNote(e, sp) {
@@ -534,8 +550,9 @@ export function castNote(e, sp) {
 export function spellRow(S, e, id, { mode = null } = {}) {
   const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod && e.abil ? signed(mod(e.abil[e.castAbil])) : ''}` : sp.short;
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
+  const early = spellWhy(S, e, sp), issue = early ? null : rangeIssue(S, e, sp);
   return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp)].filter(Boolean).join(' · '),
-    why: spellWhy(S, e, sp) || rangeWhy(S, e, sp), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
+    why: early || issue.why, ...(issue?.sight ? { keep: true, sight: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }
 
@@ -569,7 +586,8 @@ export function lineRow(S, e, { id, f }, { mode = null } = {}) {
   const r = spellRow(S, e, id, { mode }), sp = SPELLS[id], mc = monsterCast(e, f), left = usesLeft(e, f);
   const why = untrainedLine(e) || blocked(S, e, sp.time) || (left !== null && !f.freeCast.atWill && left < 1 ? `${e.name} has no uses of ${f.name} left.` : '') || rangeWhy(S, e, sp);
   const at = f.freeCast.level ? ` at level ${f.freeCast.level}` : '';
-  return { ...r, via: f.id, why, sub: [r.sub, `${mc.how}${at}`].join(' · ') };
+  const { keep, sight, ...plain } = r;      // a row kept for its sight reason stays kept only while that is still the reason
+  return { ...plain, via: f.id, why, ...(keep && why === r.why ? { keep, sight } : {}), sub: [r.sub, `${mc.how}${at}`].join(' · ') };
 }
 const lineRows = (S, e, o) => lineSpells(e).map((x) => lineRow(S, e, x, o));
 // The filters combine: a creature's row must pass every kind of chip that is on, and any one chip of the same kind (Action or Bonus; Cantrips or Prepared;
@@ -881,7 +899,8 @@ export function groupsFor(S, e, ctx, o = {}) {
       g.shown = fight ? g.offered.length > 0 : g.rows.length > 0 || id === 'heal' || id === 'explore';
       if (id === 'spells' && g.rows.some((r) => r.spell) && untrainedLine(e)) { g.shown = true; g.why = untrainedLine(e); }      // #1249 kept in a fight too, with the reason
       if (id === 'heal' && !g.rows.length) g.why = `${e.name} has no healing spell or item.`;
-      g.tip = g.offered.length ? names(g.offered) : g.why || g.rows.find((r) => r.why)?.why || '';
+      const usable = g.offered.filter((r) => !(r.sight && r.why));      // a spell kept greyed for its sight reason is not a thing to do now: the tip names what can be done, else says why
+      g.tip = usable.length ? names(usable) : g.why || g.offered.find((r) => r.why)?.why || g.rows.find((r) => r.why)?.why || '';
     }
     groups.push(g);
   }
@@ -968,13 +987,24 @@ export function statusHtml(S, e, { mine = false, full = false, formLabel = '', b
   }).join('');
   return (b ? pip('Action', b.action > 0, 'action') + (hasExtra(S, e) ? pip('Extra action', !b.extraUsed, 'action') : '') + (b.attacks ? pip(`Attacks left ${b.attacksLeft}`, true) : '') + pip('Bonus Action', b.bonus > 0, 'bonus') + pip(`Move ${feetShown(S, b.move)} ft`, b.move >= 5, 'move') : '') +
     (full && enc && inFight(S, e.id) ? pip('Reaction', !e.reactionUsed, 'reaction') : '') +
-    Object.keys(e.slotsMax || {}).map((l) => pip(`Level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}`, e.slots[l] > 0)).join('') +
+    Object.keys(e.slotsMax || {}).map((l) => pip(`<span class="sl-long">Level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}</span><span class="sl-short" aria-hidden="true">L${l} ${e.slots[l]}/${e.slotsMax[l]}</span>`, e.slots[l] > 0)).join('') +
     (e.melded && !e.dead ? `<span class="stone">Melded into stone${meldedLeft(S, e) ? ` · ${esc(meldedLeft(S, e))}` : ''}</span>` : '') + plain + (formLabel ? `<b class="form">${esc(formLabel)} form</b>` : '') + (dying ? pill('dying', esc(dying)) : '') + (e.hidden ? '<span>Hidden from players</span>' : '') +
     conds.map((c) => pill(`cond:${c}`, esc(c === 'grappled' ? heldText(S, e) : conditionName(c) + (e.cond[c].level ? ` ${e.cond[c].level}` : '')))).join('') + lasting;
 }
 
 // ---------- the page ----------
 const $ = (id) => document.getElementById(id);
+// #1751: a row that scrolls sideways (the pinned status line: turn bar, slots, lasting effects) says so: a fade on each edge that has more beyond it (`more-l`, `more-r`, drawn by actionpanel.css), so a pill
+// cut by the edge reads as "scroll for more" and not as a clipped label. Re-read after every draw, on a scroll and when the window changes size.
+export function edgeClasses(el) {
+  const max = el.scrollWidth - el.clientWidth, at = el.scrollLeft;
+  el.classList.toggle('more-l', max > 1 && at > 1);
+  el.classList.toggle('more-r', max > 1 && at < max - 1);
+}
+function edges(el) {
+  if (!el.dataset.edges) { el.dataset.edges = '1'; el.addEventListener('scroll', () => edgeClasses(el), { passive: true }); window.addEventListener('resize', () => edgeClasses(el)); }
+  edgeClasses(el);
+}
 const ARMS = (m) => !!m && m.kind !== 'move';
 
 // ctx: { prefs, state(), isDM(), mine(e), act, toast, skipping(), setMode(m), move (the idle mode), castSpell(e, id, armed), openSheet(),
@@ -1044,7 +1074,8 @@ export function initActionPanel(ctx) {
 
   const setHtml = (el, html) => { if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; } };
 
-  // A bar opens its group; the open one closes by a second tap. `''` is "none open" (a choice: it stays), `null` is "not chosen yet" (the likeliest opens).
+  // A bar opens its group; a second tap on the open one leaves it open (#1751: on a phone a second tap shut the section and the whole page jumped; another bar, or the turn bar's segments, change what is open).
+  // `''` is "none open" (a choice: it stays), `null` is "not chosen yet" (the likeliest opens).
   function choose(id) {
     sel.tab = id;
     if (pref() === 'remember' && ctxNow && id) prefs.set('hextable.panelLast', { ...last(), [ctxNow.situation]: id });
@@ -1052,7 +1083,7 @@ export function initActionPanel(ctx) {
   }
   body.addEventListener('click', (ev) => {
     const bar = ev.target.closest('.ap-bar');
-    if (bar) { choose(openNow === bar.dataset.sec ? '' : bar.dataset.sec); bar.focus({ preventScroll: true }); return; }
+    if (bar) { if (openNow !== bar.dataset.sec) choose(bar.dataset.sec); bar.focus({ preventScroll: true }); return; }
     const lk = ev.target.closest('[data-likely]');
     if (lk) { const r = rowOfId(lk.dataset.rid); if (r) run(r); return; }
   });
@@ -1300,6 +1331,7 @@ export function initActionPanel(ctx) {
   return {
     // Events of an update: a `noticed` or `triggered` one moves Search up for the next two updates.
     updated(events) {
+      for (const ev of events) if (ev.type === 'cast' && ev.actor && ev.actor === findFor && findText) { findText = ''; findIn.value = ''; }      // #1751: the name typed to find the spell was for that cast; the next list opens whole
       for (const ev of events) if (ev.type === 'cast' && ev.actor && ev.spell && !ev.via && !ev.item) recentCasts.set(ev.actor, noteCast(recentCasts.get(ev.actor) ?? [], ev.spell));      // #1223: a spell from an item or a feature is not one the creature has to find again
       found = [events.some((ev) => ev.type === 'noticed' || ev.type === 'triggered'), found[0]]; },
     // The quick actions of the turn line (#717): the rows for the selected creature as last drawn, and a tap on one.
@@ -1368,6 +1400,7 @@ export function initActionPanel(ctx) {
       if (ctxNow.situation === 'turn' && tab && sel.tab === null) sel.tab = tab;       // the group a turn opens on stays for the turn: spending the last slot does not move it (opensOnSpells, from main)
       // the status block's turn bar says which segment is open
       setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null, open: openNow }));
+      edges($('c-res'));
       renderHow(S, e);
 
       // the bars: each group that is shown, in the state's order, with its tip; the open one shows its rows under it

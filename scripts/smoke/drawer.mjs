@@ -374,8 +374,10 @@ async function drawerPass(browser, url, label, opts) {
         if (ch.pane[2] < 120) throw new Error(`the open section of the character's page shows ${ch.pane[2]} px`);
         if (ch.bars.some((b) => b.h < 44 || b.w < 44 || b.top < ch.body[0] - 1 || b.bottom > ch.tok + 1)) throw new Error(`a bar of the character's page is small, off the screen or under the token: ${JSON.stringify(ch.bars)}`);
         if (ch.sub !== 'none' || !ch.name) throw new Error('the status block is not compact with the name still shown');
-        await page.click('#ap-bar-sheet'); await wait(page, () => !document.getElementById('sheet').classList.contains('pin'));
-        if ((await page.evaluate(() => getComputedStyle(document.getElementById('c-sub')).display)) === 'none') throw new Error('with none open the status block is not the full one');
+        // #1751: a second tap on the open bar leaves it open: the page stays pinned and nothing moves (it shut the section, and the whole page jumped)
+        await page.click('#ap-bar-sheet'); await sleep(250);
+        const again = await page.evaluate(() => ({ pin: document.getElementById('sheet').classList.contains('pin'), open: document.getElementById('ap-bar-sheet').getAttribute('aria-expanded'), pane: Math.round(document.querySelector('.ap-sec.open > .ap-pane')?.getBoundingClientRect().top ?? -1) }));
+        if (!again.pin || again.open !== 'true' || again.pane !== Math.round(ch.pane[0])) throw new Error(`a second tap on the open Sheet bar changed the page: ${JSON.stringify(again)} (was pane top ${ch.pane[0]})`);
         await closeMenu(page);
       });
       await run.do('the token sits at the bottom centre, right or left as chosen, and keeps its place', async () => {

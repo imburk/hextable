@@ -65,6 +65,25 @@ function byOf(a, b) {
 }
 const trayOp = (a, b) => { const by = byOf(a, b); return { p: ['todo'], k: { from: cardNs(a), to: b === undefined ? null : b, ...(by.length ? { by } : {}) } }; };
 
+// The offered characters (`offers`, a list of { user, sheet }, one for each player) are put back by player, not whole (#1746). `offer` and `decline` are never undone (`LOBBY`), so a player may offer
+// after a step that took an offer away (an `admit`), and putting the whole list back with the step would drop that offer. A step's change to the list is told as what it did to each player's entry:
+// { p: ['offers'], u: user, v: entry, i: where it stood } to put one back, { p: ['offers'], u: user, d: 1 } to take one away. Null where the lists are not plain lists of one offer a player (then the whole list
+// is put back as any other value is), or only their order differs.
+const offerOps = (a, b) => {
+  const plainList = (l) => l.every((o) => isObj(o) && typeof o.user === 'string' && o.user) && new Set(l.map((o) => o.user)).size === l.length;
+  if (!plainList(a) || !plainList(b)) return null;
+  const ops = [];
+  b.forEach((o, i) => { const was = a.find((x) => x.user === o.user); if (!was || !same(was, o)) ops.push({ p: ['offers'], u: o.user, v: o, i }); });
+  for (const o of a) if (!b.some((x) => x.user === o.user)) ops.push({ p: ['offers'], u: o.user, d: 1 });
+  return ops.length ? ops : null;
+};
+// One of those, applied: a list that is not one (or not there) is read as empty, as `offersOf` (engine/characters.js) reads it.
+function applyOffer(state, op) {
+  const list = (Array.isArray(state.offers) ? state.offers : []).filter((o) => isObj(o) && o.user !== op.u);
+  if (!op.d) list.splice(Number.isInteger(op.i) ? Math.min(Math.max(op.i, 0), list.length) : list.length, 0, structuredClone(op.v));
+  state.offers = list;
+}
+
 // The changes that turn `a` into `b`, as a list of { p: path, v } (set), { p, d: 1 } (delete) and
 // { p, o: keys } (put an object's keys back in this order). Objects are followed key by key and
 // arrays of the same length item by item; anything else is replaced whole. Values come from `b`,
@@ -75,6 +94,7 @@ function changes(a, b, path = [], ops = []) {
     for (const k of kb) {
       if (!path.length && k === 'timeline') continue;
       if (!path.length && k === 'todo') { if (!Object.hasOwn(a, k) || !same(plain(a[k]), plain(b[k]))) ops.push(trayOp(a[k], b[k])); continue; }
+      if (!path.length && k === 'offers' && Array.isArray(a[k]) && Array.isArray(b[k]) && !same(a[k], b[k])) { const by = offerOps(a[k], b[k]); if (by) { ops.push(...by); continue; } }
       if (!Object.hasOwn(a, k)) ops.push({ p: [...path, k], v: b[k] });
       // The market packs (`markets`) are an atom: put back whole, never edited item by item, since `mark()` and the pins share the list
       // with the state by reference and nothing may change it in place (docs/specs/shops.md, build notes P3).
@@ -125,6 +145,7 @@ function applyChanges(state, ops) {
       if (!op.p.length && !op.o.includes('todo') && Object.hasOwn(was, 'todo')) o.todo = was.todo;      // only a tray that stays (below) is kept, at the end; every other key goes as the step says
       continue;
     }
+    if (op.u !== undefined) { applyOffer(state, op); continue; }      // an offered character, by player (above)
     if (op.k) {                                          // the to-do tray, by card (above)
       const gone = new Set(op.k.from), now = state.todo, by = op.k.by ?? [];
       const base = op.k.to === null ? null : structuredClone(op.k.to);      // a copy: `to` may be shared with a pin's tree
@@ -171,9 +192,11 @@ function flip(state, step) {
 // Reading a history back from a file. Anything that is not exactly the shape this module writes is
 // refused whole, so that a damaged file can never leave a step that breaks when it is undone.
 const BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
+// A step's change to one player's offered character (`offerOps`): about the offers list alone, naming the player, with the entry to put back (or `d: 1`) and where it stood.
+const offerShape = (o) => !('u' in o) || (typeof o.u === 'string' && o.p.length === 1 && o.p[0] === 'offers' && (o.d === 1 || (isObj(o.v) && o.v.user === o.u)) && (!('i' in o) || Number.isInteger(o.i)));
 const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === null || typeof s.shown === 'string')
   && Array.isArray(s.ops) && s.ops.every((o) => isObj(o) && Array.isArray(o.p) && o.p.every((k) => (typeof k === 'string' && !BAD_KEY.has(k)) || Number.isInteger(k))
-    && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
+    && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && offerShape(o) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
     && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
 const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; step.bytes = JSON.stringify(step).length; return step; };

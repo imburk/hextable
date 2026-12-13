@@ -1,7 +1,7 @@
 // The table UI: selection, action bar, character sheet, log, DM tools, lobby.
 // It asks the engine what is legal (to grey things out and explain why) and sends
 // intents through the transport. It never changes game state itself.
-import { key as cellKey, col as cellCol, gridOf } from './shared/grid.js';
+import { key as cellKey, col as cellCol, gridOf, pathTo } from './shared/grid.js';
 import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
@@ -15,7 +15,9 @@ import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from '.
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
-import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
+import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk } from './hitwall.js';
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords } from './hints.js';       // #1750
+import { provokers } from './provokes.js';
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
@@ -420,7 +422,7 @@ function throwsOf(state, events) {
       case 'damage': g.sub = `${ev.rolled ?? ev.amount} ${ev.dtype}`; g.key = JSON.stringify([ev.dice, ev.bonus, ev.dtype]); g.to = nm(ev.target); break;
       case 'heal': g.sub = `${ev.rolled ?? ev.amount} Hit Points`; g.key = JSON.stringify([ev.dice, ev.bonus, 'heal']); g.to = nm(ev.target); break;
       case 'tempHp': g.sub = `${ev.rolled ?? ev.amount}`; break;
-      case 'save': g.label += behalf(who); g.sub = `${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''} · ${ev.success ? 'Saved' : 'Failed'}`; break;
+      case 'save': g.label += behalf(who); g.sub = `${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''} · ${ev.success ? 'Saved' : 'Failed'}${ev.mode === 'adv' ? ' · Advantage' : ev.mode === 'dis' ? ' · Disadvantage' : ''}`; break;
       case 'concentration': g.label += behalf(who); g.sub = `${ev.total} vs DC ${ev.dc} · ${ev.success ? 'Held' : 'Lost'}`; break;
       case 'check': g.sub = checkSub(ev); break;
       case 'deathSave': g.label += behalf(who); g.sub = `${ev.roll}`; g.mark = ev.roll === 20 ? 'crit' : ev.roll === 1 ? 'fumble' : null; break;
@@ -483,6 +485,7 @@ const HOLD = createHold({
 }
 
 const ED = new Editor({ R, act, toast, state: () => S, isDM, refresh: () => refresh(), assets: () => T?.assets });     // the DM's map editor
+let dieTold = (() => { try { return prefs.get('hextable.dieTold') === true; } catch { return false; } })();       // #1750: the d20-as-confirm has been explained on this device
 let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at, say }; the same tap on the same hex within MOVE_ASK_MS sends it
 // #1741: a question put away (another creature selected, Esc) is no longer on the screen: its toast goes with it, so nobody taps "again" on a question that is gone.
 function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.textContent === moveAsk.say) t.hidden = true; }
@@ -506,11 +509,38 @@ function coverHint(e, ids) {
   return tags.length ? ` (${tags.join(', ')})` : '';
 }
 const COVER_NAME = { half: 'half cover', threeQuarters: 'three-quarters cover' };
+// #1750: the cover each of these targets stands behind, as words, for the ones that have any (the aim line names a foe with its cover beside it).
+function coverOnly(e, ids) {
+  const all = Object.values(S.entities), out = new Map();
+  for (const id of inTheFight(S, ids)) {
+    const t = S.entities[id], c = COVER_NAME[(isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all) }).cover];
+    if (c) out.set(id, c);
+  }
+  return out;
+}
+// #1750: when an armed attack or feature has no one to tap, the nearest foe of the fight and why it is no target: `probe(id)` is the engine's own refusal for it on a copy of the state ('' if none).
+// A foe out of reach is named with how far it is; one in reach that the engine still refuses (a wall between) is named with the engine's words. null when no foe is left to name.
+function nearestFoe(e, reach, probe) {
+  const ids = inTheFight(S, Object.values(S.entities).filter((f) => tapsAt(e, f) && !f.hidden && f.pos).map((f) => f.id));
+  let best = null;
+  for (const id of ids) { const d = gap(S, e.pos, S.entities[id].pos) * FT; if (!best || d < best.d) best = { id, d }; }
+  if (!best) return null;
+  if (best.d <= reach) { const why = probe(best.id); return why ? { name: name(best.id), feet: best.d, why } : null; }
+  return { name: name(best.id), feet: best.d };
+}
+// The engine's answer on a copy to this armed attack or action aimed at `id`: '' if it would go through.
+// A tap on a foe the armed attack cannot reach: the engine's refusal for it (how far it is, a wall between), or ours. The aim stays, so another can be tapped.
+function refuseReach(e, tapped, atk, probe) {
+  const d = gap(S, e.pos, tapped.pos) * FT, reach = atk ? (atk.type === 'melee' ? atk.reach ?? 5 : atk.range?.[1] ?? 0) : 0;
+  toast(outOfReach(probe(tapped.id), tapped.name, d, atk?.name ?? mode.name ?? 'It', reach), false, 4500);
+}
+const strikeProbe = (e) => (id) => dry(mode.kind === 'action' ? { type: 'act', actor: e.id, action: mode.id, target: id } : { type: 'attack', actor: e.id, target: id, attack: mode.id, ...(mode.extra ?? {}) });
 const behind = (c) => (COVER_NAME[c] ? ` behind ${COVER_NAME[c]}` : '');
 
 // The log's line for an event: [text, class, kind], kind being what the log filters by (logview.js). null when the event says nothing.
 function describe(ev) {
-  const d = words(ev);
+  const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
+  const d = c ? [c, ''] : words(ev);
   return d ? withLuck([d[0], d[1] || '', kindOf(ev)], ev) : null;
 }
 function words(ev) {
@@ -547,7 +577,7 @@ function words(ev) {
       // A failed save rolled again for a use of a feature (Indomitable, Disciplined Survivor): `reroll` is { name, was, add? } (`true` for a plain reroll, Countercharm).
       const again = ev.reroll && typeof ev.reroll === 'object' ? ` ${ev.reroll.name}: rolled again, the first roll was ${ev.reroll.was}${ev.reroll.add ? ` and ${signed(ev.reroll.add)} is added` : ''}.` : ev.reroll ? ' Rolled again.' : '';
       if (!('roll' in ev)) return [`${n(ev.id)} makes a ${ev.abil.toUpperCase()} save${ev.dc === undefined ? '' : ` against DC ${ev.dc}`}${cv}. ${ev.success ? 'Saved.' : 'Failed.'}${again}`];
-      return [`${n(ev.id)} ${ev.roll ? `rolls a ${ev.abil.toUpperCase()} save: ${ev.total}${ev.dc === undefined ? '' : ` vs DC ${ev.dc}`}${cv}.` : `automatically fails the ${ev.abil.toUpperCase()} save.`} ${ev.success ? 'Saved.' : 'Failed.'}${again}`];
+      return [`${n(ev.id)} ${ev.roll ? `rolls a ${ev.abil.toUpperCase()} save${saveHow(ev)}: ${ev.total}${ev.dc === undefined ? '' : ` vs DC ${ev.dc}`}${cv}.` : `automatically fails the ${ev.abil.toUpperCase()} save.`} ${ev.success ? 'Saved.' : 'Failed.'}${again}`];
     }
     case 'down': return [`${n(ev.id)} drops to 0 Hit Points and is dying.`, 'bad'];
     case 'died': return [`${n(ev.id)} dies.`, 'bad'];
@@ -1024,7 +1054,8 @@ function actionAim(e, hl) {
     hl.targets = targetsFor(S, e, { action: def.id }).filter((id) => hostile(S.entities[id], e));
     const walls = hitOffers(e), over = hitHover(walls, hl);       // #986 (hitwall.js): a single weapon attack of its own may be aimed at a wall too
     if (over) return { hint: hoverWords(over), go: false };
-    return { hint: hl.targets.length ? `${def.name}: tap a target${coverHint(e, hl.targets)}${hitWords(def.name, walls, true)}` : walls.length ? hitWords(def.name, walls, false) : `${def.name}: nobody in reach (${p.far} ft)`, go: false };
+    const cover = coverOnly(e, hl.targets), near = hl.targets.length ? null : nearestFoe(e, p.far, strikeProbe(e));       // #1750
+    return { hint: hl.targets.length ? foeWords(def.name, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), hitWords(def.name, walls, true)) : walls.length ? `${nobodyWords(def.name, p.far, near)}. Tap ${litWall(walls)} to attack it` : nobodyWords(def.name, p.far, near), go: false };
   }
   const aimed = !!mode.aim || p.area.shape === 'emanation';
   hl.area = aimed ? areaHexes(S, e, { area: p.area }, mode.aim).map(cellKey) : [];
@@ -1314,6 +1345,8 @@ function refresh() {
         const stops = row ? row.cells.map((c) => [c.key, c.cost, c.floor ? most : left.fly]) : [...moveOptions(previewState(S, e), e)].filter(([, v]) => v.canStop).map(([k, v]) => [k, v.cost, most]);
         hl.move = stops.map(([k]) => k); hl.moveBand = Object.fromEntries(stops.map(([k, cost, of]) => [k, band(cost, of)]));
       }
+      // #1750: an attack armed with a weapon the creature no longer has (it was put away, dropped or changed by a spell that ended) is put down, and said, not drawn from a record that is gone
+      if (mode.kind === 'attack' && !e.attacks?.some((x) => x.id === mode.id)) { const gone = mode.name ?? mode.label ?? 'That attack'; mode = MOVE; toast(`${gone} is no longer in hand.`, true); }
       if (mode.kind === 'attack') {
         const a = e.attacks.find((x) => x.id === mode.id);
         hl.targets = targetsFor(S, e, { attack: mode.id }).filter((id) => hostile(S.entities[id], e));
@@ -1322,13 +1355,22 @@ function refresh() {
         if (bad.length) hl.targets = hl.targets.filter((id) => !bad.some((b) => b.id === id));
         // #981 (hitwall.js): a wall within reach is a thing to attack too, lit where the engine would take it.
         const walls = hitOffers(e), over = hitHover(walls, hl);
-        hint = hl.targets.length ? `${a.name}${mode.label ? ` with ${mode.label}` : ''}: tap a target${coverHint(e, hl.targets)}${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}`
-          : bad.length ? `${a.name} with ${mode.label}: ${bad[0].why}` : walls.length ? hitWords(a.name, walls, false) : `${a.name}: nobody in reach (${a.type === 'melee' ? a.reach : a.range[1]} ft)`;
+        // #1750: the foes in reach are named (with their cover); with none, the nearest foe says why it is no target (too far, a wall between) before the lit wall is offered.
+        const what = `${a.name}${mode.label ? ` with ${mode.label}` : ''}`, reach = a.type === 'melee' ? a.reach : a.range[1], cover = coverOnly(e, hl.targets);
+        const near = hl.targets.length || bad.length ? null : nearestFoe(e, reach, strikeProbe(e));
+        hint = hl.targets.length ? foeWords(what, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), `${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}`)
+          : bad.length ? `${a.name} with ${mode.label}: ${bad[0].why}` : walls.length ? `${nobodyWords(a.name, reach, near)}. Tap ${litWall(walls)} to attack it` : nobodyWords(a.name, reach, near);
         if (over) hint = hoverWords(over);
       }
       if (mode.kind === 'attack' && mode.flurry && hl.targets.length) hint = flurryHint(S, e, mode) || hint;
       if (mode.kind === 'feature' && mode.area) ({ hint, go } = featureAim(e, hl));
-      else if (mode.kind === 'feature') hint = `${mode.name}: tap a creature`;
+      else if (mode.kind === 'feature') {       // #1750: how far it reaches is drawn and said before a target is chosen (Divine Spark: "40 ft away" came after the tap)
+        const far = featureReading(e)?.far ?? 0;
+        if (far > 5) hl.range = reachEdge(S, e, far);
+        const unchosen = !!(e.feats ?? []).find((x) => x.id === mode.id)?.action?.modes && mode.extra?.mode === undefined;       // a mode not yet chosen names no target
+        let ids = null; try { if (far > 0 && !unchosen) ids = targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }); } catch { ids = null; }
+        hint = featureWords(mode.name, far, ids);
+      }
       if (mode.kind === 'fly') hint = flyAim(e, hl);
       if (mode.kind === 'leap') hint = gridWords(`Tap a hex to leap${mode.spell ? ' (Jump)' : ''}`, gridOf(S.map));
       if (mode.kind === 'drift') {       // #1103 (driftaim.js): the spaces the engine would accept are lit; it refuses any other in its own words
@@ -1454,6 +1496,7 @@ function refresh() {
           if (hasExcept(sp) && aimed && mode.pinned && mode.except?.length) hl.range = [...(hl.range ?? []), ...mode.except];       // the cells left out, outlined where they sit
         } else {
           const ids = spellTargets(e, sp);
+          { const far = rangeAt(sp.def, e.level); if (Number.isFinite(far) && far > 5 && !mode.again && !hl.range) hl.range = reachEdge(S, e, far); }       // #1750: the reach, drawn before a target is chosen
           if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
           else hl.targets = ids.filter((id) => hostile(S.entities[id], e));
           // Several targets (Magic Missile's darts, Bless): each tap adds one until there are enough, or Cast.
@@ -1518,6 +1561,7 @@ function refresh() {
   // #750: what waits for the die. Not the movement an Opportunity Attack gave: that keeps its own two buttons.
   waitFor = hint && !owedUi && (go || multi) ? { name: mode.kind === 'fly' ? 'move' : mode.kind === 'action' ? e.actions.find((x) => x.id === mode.id)?.name ?? 'action' : mode.kind === 'spell' ? SPELLS[mode.id].name : mode.name ?? 'action', ...(multi ?? {}) } : null;
   if (!waitFor) { confirming = 0; aimRefusal = null; }
+  else if (!dieTold) { dieTold = true; try { prefs.set('hextable.dieTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(DIE_HELP, true, 6000); }       // #1750: what the die is for, said the first time one waits on this device
   { const note = targetNote(waitFor?.most, waitFor?.n, aimRefusal), n = $('aim-note');
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
   if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action'))) friendAsk = null;
@@ -2098,6 +2142,16 @@ function friendGate(e, tapped, send) {
   if (friendAsk?.id === tapped.id) { friendAsk = null; return send(); }
   friendAsk = { id: tapped.id, send }; refresh();
 }
+// #1750: a step that leaves a foe's reach on the hero's own turn can draw an Opportunity Attack (the V103 playtest had no word of it before): asked first, as a drop is (the same tap again goes).
+function oaAsk(e, to) {
+  if (!S.encounter || e.side !== 'party' || current(S) !== e.id) return null;
+  try {
+    const reach = moveOptions(previewState(S, e), e), k = cellKey(to);
+    if (!reach.get(k)?.canStop) return null;
+    const who = provokers(S, e, [e.pos, ...pathTo(reach, k)]);
+    return who.length ? provokeWords(who.map((o) => name(o.id))) : null;
+  } catch { return null; }
+}
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 const MOVE_ASK_MS = 6000;
 // #1741: a tap is the hex that was under the pointer when it went down. The view can move between the press and the lift (the camera follows a creature, a turn begins), and the renderer
@@ -2145,15 +2199,21 @@ R.onTap = (raw) => {
   }
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
   if (mode.kind === 'attack') {
+    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { attack: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750: out of reach or behind a wall: said, and the aim stays
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'attack', actor: selId, target: id, attack: m.id, ...(m.extra ?? {}) })); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #981: a tap beside a lit wall attacks it
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
     return setMode(MOVE);
   }
   if (mode.kind === 'feature' && mode.area) return aimTap(hex);       // T121 (1): an area aimed at a hex; the second tap on it (or the die) sends
+  if (mode.kind === 'feature' && tapped && e && tapped.id !== selId && !targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }).includes(tapped.id)) {       // #1750: a creature the feature cannot reach: the engine's words, and the aim stays (Divine Spark dropped out of it)
+    const why = dry({ type: 'feature', actor: selId, feature: mode.id, target: id, ...(mode.extra ?? {}) });
+    return toast(why || `${tapped.name} is out of reach of ${mode.name}.`, false, 4500);
+  }
   if (mode.kind === 'feature') { const f = mode.id, mode0 = mode; setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : undefined; }
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);
+    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'act', actor: selId, action: m.id, target: id })); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #986: a tap beside a lit wall attacks it with this action
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
@@ -2242,7 +2302,7 @@ R.onTap = (raw) => {
     // #1741: a tap on the space the creature already stands in is no move ("Can't get there"): it says so.
     if (!aloft(S, e) && (to.z ?? e.pos.z ?? 0) === (e.pos.z ?? 0) && to.q === e.pos.q && to.r === e.pos.r) return toast(`${shownName(S, e)} is already there. Tap a hex to move.`, true);
     // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
-    const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e));
+    const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, to);
     if (ask) {
       if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now(), say: saidOnce(ask) }; return toast(saidOnce(ask), true, 4500); }
       $('toast').hidden = true;       // the question is answered

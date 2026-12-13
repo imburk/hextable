@@ -623,13 +623,24 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
-  // The DM's own call (`opts.dm`, dm.js): the foes of the arena that stay out because they stand where the party has not been shown are named to the DM alone (#1719), with the places, so a fight that ends at once
-  // as won is no mystery. Nothing is brought in or shown: the rule above is the same for every way a fight starts. Only a creature the DM has not hidden is named (one hidden is the DM's own).
+  // The DM's own call (`opts.dm`, dm.js) is the DM saying that a fight begins here. The creatures of the arena that stand where the party has not been shown, and that the DM has not hidden (one hidden is
+  // the DM's own), are `out`. Nothing is shown to the players either way, and the rule above stands for every other way a fight starts.
+  //  - With a foe among those the party can know of, the fight is with them: `out` stay out and join when their place is revealed (`revealRegion`), and the DM alone is told who and where (#1719).
+  //  - With none (#1749, playtest E1: the Warden on a ledge not shown), the foes the DM called the fight for are all in `out`. By the rules every participant of a combat rolls Initiative, whether or
+  //    not the others can see it, so they are in the order, unseen: the fight used to start with the heroes alone and end as won at the first turn's end. To the players they are what any creature
+  //    the party does not know of in a fight is (view.js `viewEncounter`, view-events.js): no entry in the order, no roll, no name; "someone" acts under the table's `unseenTurns`, or nothing is said.
+  // Both notes are for the DM alone (partial). Each opens with a short sentence that stands whole in the to-do card's first line (todo.js `splitWords` cuts a first sentence longer than 160
+  // characters), and the names follow.
   if (opts?.dm) {
     const out = Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side !== 'party' && !e.hidden && arena[col(e.pos)] && !who.includes(e));
     if (out.length) {
-      const rooms = placesOf(s, out), many = out.length > 1;
-      ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${out.map((e) => e.name).join(', ')} stand${many ? '' : 's'} where the party has not been shown${rooms.length ? ` (${rooms.join(', ')})` : ''} and ${many ? 'stay' : 'stays'} out of the fight. Show ${rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place'} (Map, sight and light) and ${many ? 'they join' : 'it joins'} the fight at once.` });
+      const rooms = placesOf(s, out), many = out.length > 1, names = out.map((e) => e.name).join(', '), where = rooms.length ? ` (${rooms.join(', ')})` : '', show = rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place';
+      if (!who.some((e) => e.side === 'foe') && out.some((e) => e.side === 'foe')) {
+        who.push(...out);
+        ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `Every foe of this fight stands where the party has not been shown. ${many ? 'They are' : 'It is'} in the initiative order unseen: ${names}${where}. The players are told only that someone they cannot see acts, or nothing (the table's setting for unseen turns), never who or how many. Show ${show} (Map, sight and light) when the party sees ${many ? 'them' : 'it'}.` });
+      } else {
+        ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${many ? `${out.length} creatures stay` : 'One creature stays'} out of this fight, where the party has not been shown. ${many ? 'They are' : 'It is'}: ${names}${where}. Show ${show} (Map, sight and light) and ${many ? 'they join' : 'it joins'} the fight at once.` });
+      }
     }
   }
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen

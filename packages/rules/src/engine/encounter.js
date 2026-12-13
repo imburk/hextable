@@ -63,7 +63,7 @@ export function checkEnd(s, ev) {
   endEncounter(s, ev, !foes ? 'victory' : 'defeat');
   if (left.length) {
     const rooms = placesOf(s, left.filter((e) => unseenCreature(s.map, e, (c) => aloft(s, c))));
-    ev.push({ type: 'manual', actor: null, name: 'Fight won', partial: true, text: `The fight is won, but ${left.map((e) => e.name).join(', ')} still ${left.length > 1 ? 'stand' : 'stands'} in its arena, outside the initiative order${rooms.length ? ` (not shown to the party: ${rooms.join(', ')})` : ''}, and ${left.length > 1 ? 'were' : 'was'} not fought.${rooms.length ? ` Show ${rooms.length > 1 ? 'those places' : rooms[0]} (Map, sight and light), then call for initiative again to fight ${left.length > 1 ? 'them' : 'it'}.` : ' Call for initiative again to fight them, or deal with them as you see fit.'}` });   // for the DM alone (a partial manual, view-events.js), #1719
+    ev.push({ type: 'manual', actor: null, name: 'Fight won', partial: true, text: `The fight is won, but ${left.length > 1 ? `${left.length} foes still stand` : 'one foe still stands'} in its arena and ${left.length > 1 ? 'were' : 'was'} not fought. Outside the initiative order: ${left.map((e) => e.name).join(', ')}${rooms.length ? ` (not shown to the party: ${rooms.join(', ')})` : ''}.${rooms.length ? ` Show ${rooms.length > 1 ? 'those places' : rooms[0]} (Map, sight and light), then call for initiative again to fight ${left.length > 1 ? 'them' : 'it'}.` : ' Call for initiative again to fight them, or deal with them as you see fit.'}` });   // for the DM alone (a partial manual, view-events.js), #1719
   }
 }
 // The names of the places (regions) the creatures stand in, once each, for a note to the DM alone (#1719).

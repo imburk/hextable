@@ -13,10 +13,12 @@ const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const tiles = (n) => Object.fromEntries(H.range({ q: 0, r: 0 }, n).map((h) => [H.col(h), { t: "stone" }]));
 // A corridor at z 0 (row r=0, q -8..8), over a wider cellar at z -30. Pits at the given columns; the leader starts at q 3, beyond them,
 // and the followers behind it, so the followers' trail runs over the pits and the leader never touches one.
+// The pits stand open but the last, which nobody has found (#1749): a follower no longer takes a pit the party knows of as its place in the column (movement.js `march`, world.js `peril`;
+// follow-known-trap.test.js), so the follower these tests need to fall is the one whose place is the pit not found. Until #1749 all three were open and it stopped on an open one.
 function world(pits, at = [3, -3, -4, -5, -6], drop = 30) {
   const s = newGame(8);
   const levels = [{ id: "ground", name: "Ground", z: 0, tiles: Object.fromEntries(H.range({ q: 0, r: 0 }, 9).filter((h) => h.r === 0).map((h) => [H.col(h), { t: "stone" }])) }, { id: "cellar", name: "Cellar", z: -drop, tiles: tiles(9) }];
-  const objects = pits.map((q, i) => ({ id: `pit${i}`, def: "spiked-pit", level: "ground", at: { q, r: 0 }, state: "open", fall: Math.max(10, drop) }));
+  const objects = pits.map((q, i) => ({ id: `pit${i}`, def: "spiked-pit", level: "ground", at: { q, r: 0 }, state: i === pits.length - 1 ? "hidden" : "open", fall: Math.max(10, drop) }));
   ok(apply(s, { type: "loadMap", map: newMap({ id: "f", name: "Column", starts: [{ q: 0, r: 0 }], levels, objects }) }, DM));
   apply(s, { type: "setting", key: "autoEngage", value: false }, DM);
   for (const i of ["fighter", "rogue", "cleric", "wizard"]) ok(apply(s, { type: "remove", actor: i }, DM));

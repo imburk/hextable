@@ -1,7 +1,7 @@
 // The map as players are sent it: the hexes, walls and objects of revealed regions, and what the party remembers under the los and
 // light rules. Part of view.js; it imports only view-seen.js among the view modules.
 import { gridOf, col, parse } from './grid.js';
-import { memoryOf, partyView, rememberedAs, sightRule, tileSent } from './vision.js';
+import { memoryOf, nameSent, partyView, rememberedAs, sightRule, tileSent } from './vision.js';
 import { lightAt, lightSources } from './sight.js';
 import { barriers, clipWall, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from './walls.js';
 import { isPile, openContents, pileOpen } from './engine.js';
@@ -64,7 +64,8 @@ function shownMap(state) {
     objects: map.objects.filter((o) => { const st = stateOf(o); return st !== undefined && !stateDef(o, st)?.hidden && objectHexes(shownAs(o), G).some((h) => has(o.level, h)) && pileOpen(o); })
       .map((o) => {
         const out = { id: o.id, def: o.def, level: o.level, at: structuredClone(shownAs(o).at), state: stateOf(o) };
-        for (const k of ['edge', 'seg', 'name', 'key']) if (o[k] !== undefined) out[k] = structuredClone(o[k]);
+        // The name it was given only once every cell it touches is shown (#1749, vision.js `nameSent`): a door between the room they stand in and one not revealed is sent, and told by its kind's name.
+        for (const k of ['edge', 'seg', 'name', 'key']) if (o[k] !== undefined && (k !== 'name' || nameSent(map, o))) out[k] = structuredClone(o[k]);
         if (o.to && levels.some((l) => l.tiles[col(o.to)] && (o.to.z === undefined || l.z === o.to.z))) out.to = structuredClone(o.to);
         // An outline (Faerie Fire) is light everyone can see, so its colour is sent, only while the party is sent this object in view now (a remembered one may have lost it unseen), never `dim` or the spell (#1285).
         if (o.outlined && (rule === 'rooms' || pv.objects.has(o.id))) out.outlined = { colour: outlineColour(state, o) };

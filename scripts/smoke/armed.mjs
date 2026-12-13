@@ -4,7 +4,7 @@ import { sleep, scenario, wait, state, shown, open, playSolo, settle, tapAt, onC
 // ---------- armed class features ----------
 // Stunning Strike, a row of the Features tab (packages/client/actionpanel.js, features.js): arm it, then tap a creature. A monk
 // is added beside a goblin and the fight started; `touch` taps with a finger. Arm and cancel sends nothing; arm and
-// tap a creature out of reach is sent and refused by the engine, spending nothing; arm and tap the goblin sends it.
+// tap a creature out of reach is told why (the aim stays), spending nothing; arm and tap the goblin sends it.
 async function armed(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const touch = !!opts.hasTouch;
@@ -71,6 +71,50 @@ async function armed(browser, url, label, opts) {
         await btn().waitFor({ state: 'visible', timeout: 5000 });
       });
 
+      await run.do('an armed Unarmed Strike names the foe in reach; a tap on one out of reach says how far and keeps the aim (#1750)', async () => {
+        const a = await snap();
+        await panelTab(page, 'attacks');
+        const row = page.locator('#ap-attacks [data-row="atk:unarmed-strike"]');
+        await (touch ? row.tap() : row.click());
+        await wait(page, () => window.hextable.mode.kind === 'attack');
+        const foeName = await state(page, (S, i) => S.entities[i].name, foe);
+        const hint = await page.evaluate(() => document.getElementById('hint-text').textContent);
+        if (!hint.includes('tap a target') || !hint.includes(foeName) || /lit wall/.test(hint)) throw new Error(`the aim line does not name the foe: ${hint}`);
+        await tapEntity(far);
+        await wait(page, () => !document.getElementById('toast').hidden);
+        const t = await page.evaluate(() => ({ toast: document.getElementById('toast').textContent, kind: window.hextable.mode.kind }));
+        if (t.kind !== 'attack' || !/ft away\. .* reaches 5 ft/.test(t.toast)) throw new Error(`a tap out of reach: ${JSON.stringify(t)}`);
+        if ((await snap()).tl !== a.tl) throw new Error('a tap out of reach changed the game');
+        await (touch ? page.locator('#hint-cancel').tap() : page.click('#hint-cancel'));
+        await wait(page, () => window.hextable.mode.kind !== 'attack');
+      });
+
+      await run.do('a step away from the goblin asks first: an Opportunity Attack can follow, and the first tap sends nothing (#1750)', async () => {
+        const a = await snap();
+        const to = await page.evaluate(async ([L, F]) => {
+          const { apply } = await import('./shared/engine.js'), { gridOf } = await import('./shared/grid.js');
+          const S = window.hextable.state, G = gridOf(S.map), me = S.entities[L].pos, foe = S.entities[F].pos;
+          for (const n of G.range(me, 1)) {
+            if (G.dist(me, n) !== 1 || G.dist(foe, n) < 2) continue;
+            const r = apply(structuredClone({ ...S, timeline: [] }), { type: 'move', actor: L, to: { ...n, z: me.z } }, { role: 'dm', userId: 'dm' });
+            if (r.ok) return { q: n.q, r: n.r, z: me.z };
+          }
+          return null;
+        }, [lo, foe]);
+        if (!to) throw new Error('no hex to step away to on this map');
+        await page.evaluate(async ([L]) => {
+          const H = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = H.toWorld(window.hextable.state.entities[L].pos);
+          R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 16;
+        }, [lo]);
+        await settle(page, lo);
+        const pt = await page.evaluate((h) => window.hextable.R.screenOf(h), to);
+        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the hex is not on screen where a tap can reach it: ${JSON.stringify(pt)}`);
+        await tapAt(page, touch, pt.x, pt.y);
+        await wait(page, () => /Opportunity Attack/.test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden);
+        const b = await snap();
+        if (b.tl !== a.tl) throw new Error('the first tap moved her');
+      });
+
       await run.do('arm Stunning Strike, then cancel: armed, hint shown, nothing sent', async () => {
         const a = await snap();
         await panelTab(page, 'features');                   // arming folds the menu: open the group again
@@ -86,12 +130,16 @@ async function armed(browser, url, label, opts) {
         if (/armed/.test(await btn().getAttribute('class'))) throw new Error('the button still shows as armed');
       });
 
-      await run.do('arm and tap a creature out of reach: refused, nothing spent, disarmed', async () => {
+      await run.do('arm and tap a creature out of reach: told why, nothing spent, still armed (#1750), then Cancel', async () => {
         const a = await snap();
         await panelTab(page, 'features');                   // arming folds the menu: open the group again
         await (touch ? btn().tap() : btn().click());
         await wait(page, () => window.hextable.mode.kind === 'feature');
         await tapEntity(far);
+        await wait(page, () => !document.getElementById('toast').hidden);
+        await sleep(300);
+        if ((await state(page, () => window.hextable.mode.kind)) !== 'feature') throw new Error('a tap out of reach put the aim down');
+        await (touch ? page.locator('#hint-cancel').tap() : page.click('#hint-cancel'));
         await wait(page, () => window.hextable.mode.kind !== 'feature');
         await sleep(500);
         const b = await snap();

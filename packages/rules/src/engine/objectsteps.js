@@ -9,7 +9,7 @@ import { memoryOf, objectKnown, partyView, sightRule, unknown } from '../vision.
 import { objectDef, objectSegment } from '../walls.js';
 import { overgrow } from '../map.js';
 import { living } from './shared.js';
-import { aimArea, lookAround, objectShown, objectName, objectZ, isPile, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing, litFollow } from './world.js';
+import { aimArea, lookAround, objectShown, objectName, toldName, objectZ, isPile, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing, litFollow } from './world.js';
 
 // The `objects` step (`{ ignite: true }`: Burning Hands, Fireball), once for the cast: every map object in the area that has a `lit` state is put in it (`setObject`: its light follows, and what a lit object is linked to).
 // The area is the one the cast event names (its cells) with the heights the spell's shape reaches (world.js `areaObjects`). Objects carry no mark for what is flammable, so only a `lit` state counts; the others the
@@ -213,7 +213,7 @@ function lightObject(s, ev, f, handOver, step) {
   if (step.replaces) for (const old of [...effectsOf(s)]) if (old !== fx && old.spell === fx.spell && old.source === fx.source) endEffect(s, ev, old, `${f.src.name} was cast again`);
   fx.terrain = { area: { shape: 'sphere', size: l.bright }, hexes: [col(o.at)], origin: { q: o.at.q, r: o.at.r, z: objectZ(s, o) }, ...(l.dim > 0 ? { light: l.dim } : { bright: true }), object: o.id, map: s.map.id };
   lookAround(s, ev);                                    // the party looks again by the new light
-  if (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id) || objectKnown(s, o)) ev.push({ type: 'note', id: f.actor, text: `${f.src.name}: the ${name.toLowerCase()} sheds light` });
+  if (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id) || objectKnown(s, o)) ev.push({ type: 'note', id: f.actor, text: `${f.src.name}: the ${toldName(s, o).toLowerCase()} sheds light` });      // a line for the whole table: by the name players are told (#1749)
   else tell(`${name} sheds light now. The party has not found it, so the table was not told which thing was lit.`);
 }
 export function objectsStep(s, ev, f, handOver, step) {
