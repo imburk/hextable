@@ -2172,7 +2172,7 @@ R.onTap = (hit) => {
   }
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
   if (mode.kind === 'attack') {
-    if (tapped && tapped.id !== selId && e && !targetsFor(S, e, { attack: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750: out of reach or behind a wall: said, and the aim stays
+    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { attack: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750: out of reach or behind a wall: said, and the aim stays
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'attack', actor: selId, target: id, attack: m.id, ...(m.extra ?? {}) })); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #981: a tap beside a lit wall attacks it
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
@@ -2186,7 +2186,7 @@ R.onTap = (hit) => {
   if (mode.kind === 'feature') { const f = mode.id, mode0 = mode; setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : undefined; }
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);
-    if (tapped && tapped.id !== selId && e && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750
+    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'act', actor: selId, action: m.id, target: id })); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #986: a tap beside a lit wall attacks it with this action
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
