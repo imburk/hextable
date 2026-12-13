@@ -42,6 +42,116 @@ export const pushRecent = (list, id, max = RECENT_MAX) => [id, ...(Array.isArray
 // What was saved, without what is not here now (a homebrew monster whose pack is gone, a saved value that is not a list).
 export const keepKnown = (list, known) => (Array.isArray(list) ? list : []).filter((id) => typeof id === 'string' && known(id)).slice(0, RECENT_MAX);
 
+// ---------- the Creatures screen's folds (#1735) ----------
+// DM tools > Creatures held seven sections one under the other (about 390 controls, 2,700 px at a phone's width). Each section is now a short bar that
+// opens it, one open at a time, none at first. A section stays where it is in the page (its id, its `hidden`, whatever redraws inside it are not touched):
+// a bar is put before it, and CSS shows the open one only (drawer.css, `.fold-sec`). With "All tools on one page" every section is shown and no bar.
+// `defs` are [{ id (the section's id), key, title, tip }]. Returns { open(key), toggle(key), get current, keys }.
+export const FOLDS = [
+  { id: 'dm-give', key: 'give', title: 'Give', tip: 'An item or coins to a creature' },
+  { id: 'dm-askroll', key: 'askroll', title: 'Ask for a roll', tip: 'A save or a check, for the party or anyone' },
+  { id: 'dm-creatures-box', key: 'creatures', title: 'Add and place', tip: 'Add a monster, place, hide, conditions, rests' },
+  { id: 'dm-legendary-box', key: 'legendary', title: 'Legendary creatures', tip: 'Windows, resistance, who is legendary' },
+  { id: 'dm-chars-box', key: 'chars', title: 'Who plays whom', tip: 'Seat a character with a player' },
+  { id: 'dm-bring-box', key: 'bring', title: 'Characters people bring', tip: 'What players may bring, their level' },
+  { id: 'dm-qe', key: 'qe', title: 'Characters', tip: 'Add, build, import, level up' },
+];
+// The key to open when `key` is not on screen (a section the DM's table has no use for is hidden): who plays whom is the page that seats, so its way in lands on Characters in solo play.
+export const FOLD_FALLBACK = { chars: 'qe' };
+
+export function mountFolds(screen, defs = FOLDS, doc = screen.ownerDocument) {
+  if (screen.classList.contains('folds')) return screen._folds;
+  const bars = new Map(), secs = new Map();
+  let at = '';
+  const paint = () => {
+    for (const [key, bar] of bars) { const on = key === at; bar.setAttribute('aria-expanded', String(on)); secs.get(key).classList.toggle('open', on); }
+  };
+  for (const d of defs) {
+    const sec = screen.querySelector(`:scope > #${d.id}`);
+    if (!sec) continue;
+    const bar = doc.createElement('button'), t = doc.createElement('span'), tip = doc.createElement('small'), chev = doc.createElement('span');
+    bar.type = 'button'; bar.className = 'fold-bar'; bar.id = `dm-fold-${d.key}`; bar.dataset.fold = d.key;
+    bar.setAttribute('aria-expanded', 'false'); bar.setAttribute('aria-controls', d.id);
+    t.className = 'fold-t'; t.textContent = d.title; tip.className = 'fold-tip'; tip.textContent = d.tip ?? ''; chev.className = 'fold-chev'; chev.setAttribute('aria-hidden', 'true'); chev.textContent = '›';
+    bar.append(t, tip, chev);
+    sec.classList.add('fold-sec'); sec.before(bar);
+    bar.hidden = sec.hidden;
+    if (typeof MutationObserver === 'function') new MutationObserver(() => { bar.hidden = sec.hidden; if (sec.hidden && at === d.key) { at = ''; paint(); } }).observe(sec, { attributes: true, attributeFilter: ['hidden'] });
+    bars.set(d.key, bar); secs.set(d.key, sec);
+    bar.onclick = () => api.toggle(d.key);
+  }
+  const api = {
+    get keys() { return [...bars.keys()]; },
+    get current() { return at; },
+    // Opens a section (the one named, or the one that stands in for it when that is hidden); `''` shuts all. Returns the key that is open.
+    open(key) {
+      let k = key;
+      while (k && secs.get(k)?.hidden) k = FOLD_FALLBACK[k];
+      at = k && secs.has(k) ? k : '';
+      paint();
+      return at;
+    },
+    toggle(key) { return api.open(at === key ? '' : key); },
+  };
+  screen.classList.add('folds'); screen._folds = api; paint();
+  return api;
+}
+
+// ---------- a finder's results above the keyboard (#1735) ----------
+// On a phone the keyboard covers the bottom of the page, and a finder's results sit under it. `visualViewport` is what is left to see. Two pure sums
+// (tested in test/spawnfind.test.js) and `keepAboveKeyboard`, which draws them: while a finder's box has the focus and a keyboard is up, its list is
+// given the room from its top to the bottom of what is seen (`--kb-room`, class `kb-room`: it scrolls by itself) and the page is scrolled just enough
+// to show a few rows. Nothing happens with no keyboard (a desktop, a tablet with a hardware one).
+export const MIN_ROOM = 132;
+// Is a keyboard up? The visible part of the window is clearly shorter than the window.
+export const keyboardUp = ({ innerHeight, vvHeight }) => innerHeight - vvHeight > 80;
+// The height the list may take: from its top to the bottom of the visible window, never under `min` (a short window scrolls the page instead).
+export const listRoom = ({ listTop, viewTop, viewHeight, gap = 8, min = MIN_ROOM }) => Math.max(min, Math.floor(viewTop + viewHeight - listTop - gap));
+// How far the page must scroll so that at least `min` px of the list are in the visible window, and never so far that the box goes off its top.
+export const scrollNeed = ({ listTop, boxTop, viewTop, viewHeight, gap = 8, min = MIN_ROOM }) => {
+  const need = Math.ceil(listTop + Math.min(min, viewHeight / 3) - (viewTop + viewHeight - gap));
+  return need <= 0 ? 0 : Math.max(0, Math.min(need, Math.floor(boxTop - viewTop - 4)));
+};
+const scrollParent = (node) => { for (let n = node?.parentElement; n; n = n.parentElement) { const o = getComputedStyle(n).overflowY; if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight) return n; } return null; };
+
+// `finders`: [[input selector, list selector], ...], looked up when a box takes the focus (the boxes are made at different times). One listener pair for the document.
+export function keepAboveKeyboard(finders, win = window) {
+  const doc = win.document;
+  let cur = null, off = 0;
+  const timers = [];
+  const clear = (c) => { if (!c) return; c.list.classList.remove('kb-room'); c.list.style.removeProperty('--kb-room'); };
+  // Takes the room away without moving what is in view: the page keeps its place.
+  const release = (c) => { const sp = scrollParent(c.list), y = sp?.scrollTop; clear(c); if (sp) sp.scrollTop = y; };
+  const apply = () => {
+    if (!cur || doc.activeElement !== cur.input || !cur.list.isConnected) return;
+    const { input, list, vv } = cur;
+    if (!keyboardUp({ innerHeight: win.innerHeight, vvHeight: vv.height })) { if (list.classList.contains('kb-room')) release(cur); return; }
+    const v = { viewTop: vv.offsetTop, viewHeight: vv.height }, top = () => list.getBoundingClientRect().top;
+    list.classList.add('kb-room');
+    list.style.setProperty('--kb-room', `${listRoom({ listTop: top(), ...v })}px`);
+    const need = scrollNeed({ listTop: top(), boxTop: input.getBoundingClientRect().top, ...v });
+    if (need) { const sp = scrollParent(list) ?? doc.scrollingElement; if (sp) sp.scrollTop += need; list.style.setProperty('--kb-room', `${listRoom({ listTop: top(), ...v })}px`); }
+  };
+  const stop = (c) => { c.vv.removeEventListener('resize', apply); c.vv.removeEventListener('scroll', apply); };
+  const focusin = (ev) => {
+    const input = ev.target?.closest?.('input'), vv = win.visualViewport; if (!input || !vv) return;
+    const pair = finders.find(([q]) => input.matches(q)); if (!pair) return;
+    const list = doc.querySelector(pair[1]); if (!list) return;
+    clearTimeout(off);
+    if (cur) { stop(cur); if (cur.list !== list) clear(cur); }
+    cur = { input, list, vv };
+    vv.addEventListener('resize', apply); vv.addEventListener('scroll', apply);
+    for (const ms of [0, 300, 800]) timers.push(setTimeout(apply, ms));      // the keyboard arrives after the focus
+  };
+  // After the focus has gone the list keeps its room a moment, so a tap on a result is not moved out from under the finger while the keyboard closes.
+  const focusout = () => {
+    const c = cur; clearTimeout(off);
+    off = setTimeout(() => { if (!c || cur !== c || doc.activeElement === c.input) return; stop(c); release(c); cur = null; }, 450);
+  };
+  doc.addEventListener('focusin', focusin); doc.addEventListener('focusout', focusout);
+  return () => { doc.removeEventListener('focusin', focusin); doc.removeEventListener('focusout', focusout); clearTimeout(off); timers.forEach(clearTimeout); if (cur) { stop(cur); clear(cur); cur = null; } };
+}
+
 // Draws the controls just above `list` (the element that holds the "Add ..." buttons) and fills `list`. `store` is prefs (get/set that never
 // throw); `key()` is the saved list's key, which names the table. `pick(id)` is what a button does.
 export function initSpawnFind({ list, store, key, pick }) {

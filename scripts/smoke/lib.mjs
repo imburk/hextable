@@ -289,6 +289,12 @@ export const menuStill = (page) => page.evaluate(() => new Promise((ok) => {
 }));
 // The drawer can be closing by itself (a fight starting closes it) when we look: then its close control is already gone, and what we want is that it ends hidden.
 // A sheet closes by its handle, a wide menu by its x.
+// #1735: DM tools > Creatures is seven bars (give, askroll, creatures, legendary, chars, bring, qe), none open at first. This opens one and waits for its section.
+export const openFold = async (page, key) => {
+  const bar = `#dm-fold-${key}`;
+  if ((await page.getAttribute(bar, 'aria-expanded')) !== 'true') await page.click(bar);
+  await page.waitForFunction((k) => document.getElementById(`dm-fold-${k}`).getAttribute('aria-expanded') === 'true' && document.getElementById(document.getElementById(`dm-fold-${k}`).getAttribute('aria-controls')).getClientRects().length > 0, key, { timeout: 5000 });
+};
 export const closeMenu = async (page) => {
   if ((await menuIs(page).catch(() => ({}))).arc) { await page.click('#btn-menu'); await waitShown(page, '#menu-arc', false); return; }      // the arc folds on a tap on the die
   if (!(await shown(page, '#drawer'))) return;

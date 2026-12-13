@@ -35,7 +35,7 @@ import { holdWords, heldEndText, noteText, previewState, targetRefusals } from '
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
-import { initSpawnFind } from './spawnfind.js';
+import { initSpawnFind, mountFolds, keepAboveKeyboard } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
@@ -1726,7 +1726,7 @@ function renderDM() {
       const row = document.createElement('div'); row.className = 'req nochar';
       row.innerHTML = `<span><b>${esc(m.name)}</b> has no character</span><span class="row"></span>`;
       const give = document.createElement('button'); give.type = 'button'; give.textContent = 'Give a character';
-      give.onclick = () => D.open('dm/creatures');
+      give.onclick = () => { D.open('dm/creatures'); FOLDS.open('chars'); };
       row.lastChild.append(give); table.append(row);
     }
     offerRows(table, lb);
@@ -2566,6 +2566,9 @@ $('dm-new').onclick = newWorld;
 const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id) => { closeDM(); setMode({ kind: 'spawn', monster: id }); } });
 function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
 buildSpawn();
+// DM tools > Creatures is seven bars, one section open at a time (#1735). The ways in that name a section open it: "Give a character" (Who plays whom) and Setup's row of the same name.
+const FOLDS = mountFolds($('dm-sec-creatures'));
+document.addEventListener('click', (ev) => { if (ev.target.closest?.('#set-chars-dm [data-menu-open="dm/creatures"]')) FOLDS.open('chars'); });
 for (const b of document.querySelectorAll('[data-time]')) b.onclick = () => act({ type: 'advanceTime', minutes: +b.dataset.time });
 $('dm-chron').onsubmit = (ev) => { ev.preventDefault(); const t = $('chron-title').value.trim(); if (t) { act({ type: 'chronicle', title: t }); $('chron-title').value = ''; } };
 addEventListener('keydown', (ev) => {
@@ -2685,6 +2688,8 @@ const AP = initActionPanel({ comp: CP, dry, canDry: () => isDM() || T.solo, pref
   flyOpen: (e, armed, list) => flyOpen(e, armed, list) });
 // #1731: two search boxes that had no id: the DM's monster search (spawnfind.js) and the spell finder (actionpanel.js), reachable by a label or a script.
 { const q = document.querySelector('.spawn-find input.sf-q'), f = document.querySelector('input[data-find]'); if (q && !q.id) q.id = 'dm-monster-search'; if (f && !f.id) f.id = 'spell-search'; }
+// #1735: a finder's results stay above a phone's keyboard (the DM's monster search, the spell finder, the Give panel's item search).
+keepAboveKeyboard([['#dm-monster-search', '#dm-spawn'], ['#spell-search', '.ap-spellres'], ['#gv-q', '#gv-results']]);
 // The formation popup (formation.js): Lead sends `partyFollow`, and the popup opens once the table says someone follows (`pendingLead`).
 let pendingLead = null;
 const FM = initFormation({ state: () => S, act, isDM, mine, refresh: () => refresh() });

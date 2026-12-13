@@ -374,3 +374,24 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 #dm-override button[hidden] { display: none; }
 /* With a screen of DM tools open the page is pinned and the open screen needs the room (a bar may never be pushed off the screen): the block waits above the list, and is there again when the screen is shut. */
 #dm.pin > #dm-override { display: none; }
+
+/* DM tools > Creatures as seven bars, one section open at a time (#1735, spawnfind.js mountFolds). A bar is put before each section; only the open section is
+   shown. "All tools on one page" (#dm[data-sec="all"]) shows every section and no bar. A section the table has no use for stays `hidden`, and so does its bar. */
+.sec-screen.folds > .fold-bar { width: 100%; min-height: 48px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0 12px; text-align: left; padding: 4px 12px; margin-top: 6px; }
+.sec-screen.folds > .fold-bar:first-child { margin-top: 0; }
+.fold-bar[hidden] { display: none; }
+.fold-bar .fold-t { grid-column: 1; font-weight: 700; font-size: 15px; }
+.fold-bar .fold-tip { grid-column: 1; color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-bar .fold-tip:empty { display: none; }
+.fold-bar .fold-chev { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); font-size: 20px; line-height: 1; transition: transform .15s; }
+.fold-bar[aria-expanded="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.fold-bar[aria-expanded="true"] .fold-chev { color: var(--accent); transform: rotate(90deg); }
+body[data-menu-motion="appear"] .fold-chev { transition: none; }
+@media (prefers-reduced-motion: reduce) { .fold-chev { transition: none; } }
+.sec-screen.folds > .fold-sec { border-top: 0; margin-top: 0; padding-top: 8px; }
+.sec-screen.folds > .fold-sec:not(.open) { display: none; }
+.sec-screen.folds > .fold-sec[hidden] { display: none; }
+.sec-screen.folds > .fold-sec > h3:first-child { display: none; }      /* the bar says it */
+#dm[data-sec="all"] .sec-screen.folds > .fold-sec:not([hidden]) { display: block; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+#dm[data-sec="all"] .sec-screen.folds > .fold-sec:not([hidden]) > h3:first-child { display: block; }
+#dm[data-sec="all"] .sec-screen.folds > .fold-bar { display: none; }

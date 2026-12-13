@@ -1,4 +1,4 @@
-import { scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, spotsFor, spawnNear, placeBeside, calm } from './lib.mjs';
+import { scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, openFold, spotsFor, spawnNear, placeBeside, calm } from './lib.mjs';
 
 // ---------- the DM's screens for hidden creatures and handouts (#1161) ----------
 // A hosted table with a DM window and a player window, each in a browser context of its own. Run twice, so each screen is used at 1280x800 with a mouse
@@ -32,7 +32,7 @@ async function table(browser, url, label, dmOpts, plOpts) {
       });
 
       await run.do('hidden creatures: with Add hidden ticked, a monster placed by a tap on the map is there for the DM and not in the player\'s state', async () => {
-        await openMenu(dm, 'dm/creatures');
+        await openMenu(dm, 'dm/creatures'); await openFold(dm, 'creatures');
         await dm.locator('#dm-hidden').scrollIntoViewIfNeeded();
         await dm.locator('#dm-hidden').check();
         if (!(await dm.locator('#dm-hidden').isChecked())) throw new Error('Add hidden would not stay ticked');
@@ -56,7 +56,7 @@ async function table(browser, url, label, dmOpts, plOpts) {
 
       await run.do('hidden creatures: the DM selects it, the button says Reveal selected, and a tap on it shows the creature to the player', async () => {
         await dm.evaluate((i) => window.hextable.select(i), id);
-        await openMenu(dm, 'dm/creatures');
+        await openMenu(dm, 'dm/creatures'); await openFold(dm, 'creatures');
         await dm.locator('#dm-hide').scrollIntoViewIfNeeded();
         await wait(dm, () => /Reveal selected/.test(document.getElementById('dm-hide').textContent) && !document.getElementById('dm-hide').disabled);
         await press(dm, dmTouch, '#dm-hide');
@@ -121,7 +121,7 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await dm.evaluate((i) => window.hextable.R.onTap({ hex: window.hextable.state.entities[i].pos, id: i }), g);
         await new Promise((r) => setTimeout(r, 700));
         if ((await state(dm, (S, i) => S.entities[i].hp, g)) !== hp0 || (await state(dm, (S) => JSON.stringify([S.encounter.budget.action, S.encounter.budget.attacks ?? null]))) !== act0) throw new Error('the hero attacked the monster the DM tapped');
-        await openMenu(dm, 'dm/creatures');
+        await openMenu(dm, 'dm/creatures'); await openFold(dm, 'creatures');
         await dm.locator('#dm-cond').scrollIntoViewIfNeeded(); await dm.selectOption('#dm-cond', 'prone');
         await dm.locator('#dm-cond-set').scrollIntoViewIfNeeded(); await press(dm, dmTouch, '#dm-cond-set');
         await wait(dm, ([i]) => !!window.hextable.state.entities[i].cond?.prone, [g]);
