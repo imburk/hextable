@@ -11,7 +11,8 @@
 // It is its own module with one mount point, so the one-token menu (docs/specs/one-token-menu.md, M6) can move it to "Waiting for you".
 import { CONTENT } from './shared/content/index.js';
 import { cardFacts, DAMAGE_TYPES } from './shared/todo.js';
-import { spellStats } from './shared/engine.js';
+import { spellStats, current } from './shared/engine.js';
+import { groupCards } from './todogroups.js';
 import { escStrict as esc } from './esc.js';
 
 const TYPES = ['untyped', ...DAMAGE_TYPES];
@@ -116,6 +117,20 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
 
+  // The tray is quieter (#1756): a note made again stands once with its older twins folded under it; the "You run" cards of turns that are not on now are folded together.
+  // Every card is still there, whole, one tap down. A fold keeps the number of the card it hangs from, so it stays as the DM left it while that card is open.
+  function stack(cards) {
+    const s = S(), cur = s?.encounter ? current(s) : null;
+    const { notes, runs } = groupCards(cards, { live: (c) => c.why === 'turn' && c.actor === cur });
+    const fold = (k, label, inner) => `<details class="todo-fold todo-stack" data-fold="${k}"${opened.has(k) ? ' open' : ''}><summary>${label}</summary>${inner}</details>`;
+    const out = notes.map(({ head, more }) => card(head) + (more.length ? fold(`${head.n}:more`, `${more.length} earlier of the same: ${esc(head.name || 'a note')}`, more.map(card).join('')) : ''));
+    if (runs.length) {
+      const first = runs[runs.length - 1];       // the oldest stays open while it is: the fold keeps its place
+      out.push(fold(`${first.n}:runs`, `Creatures you run (${runs.length}): ${esc([...new Set(runs.map((c) => c.name))].slice(0, 3).join(', '))}${runs.length > 3 ? ', ...' : ''}`, runs.map(card).join('')));
+    }
+    return out.join('');
+  }
+
   function sync() {
     if (!mount) return;
     const s = S(), cards = isDM() && s ? open() : [];
@@ -123,18 +138,18 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const top = cards.reduce((m, c) => Math.max(m, c.up ?? c.n), 0);
     if (seen === null) seen = top;
     else if (top > seen) {
-      const fresh = cards.filter((c) => (c.up ?? c.n) > seen);
+      const fresh = cards.filter((c) => (c.up ?? c.n) > seen && c.kind !== 'run');      // a "You run" card is routine: the badge counts it, the tray holds it, nothing is said (#1756)
       seen = top;
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].kind === 'run' ? `you run ${fresh[0].name}'s abilities` : fresh[0].name || 'a note'}` : `${fresh.length} new things to do`, true);
     }
-    const next = JSON.stringify([cards, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened]]);
+    const next = JSON.stringify([cards, s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened]]);
     mount.hidden = !cards.length;
     if (next === sig) return;
     sig = next;
     if (edit && !cards.some((c) => c.n === edit.n)) edit = null;
     if (face && !cards.some((c) => c.n === face.n)) face = null;
     for (const k of [...opened]) if (!cards.some((c) => c.n === Number(k.split(':')[0]))) opened.delete(k);
-    mount.innerHTML = cards.length ? `<h3>To do <span class="todo-n">${cards.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${[...cards].reverse().map(card).join('')}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
+    mount.innerHTML = cards.length ? `<h3>To do <span class="todo-n">${cards.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
     // A tool just opened is brought into view: on a phone the dock covers the foot of the menu.
     if (edit || face) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
   }

@@ -90,7 +90,7 @@ const REGISTRY = {
   newversion: ['newversion'],
   strikefirst: ['strikefirst'],
   undobar: ['undobar', 'dmoverride'],
-  todo: ['todo', 'todocards'],
+  todo: ['todo', 'todocards', 'waitnote'],
   spawnfind: ['spawnfind'],
   levelup: ['levelup'],
   followfight: ['followfight'],
