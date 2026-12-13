@@ -89,7 +89,7 @@ const REGISTRY = {
   windows: ['windows'],
   newversion: ['newversion'],
   strikefirst: ['strikefirst'],
-  undobar: ['undobar'],
+  undobar: ['undobar', 'dmoverride'],
   todo: ['todo', 'todocards'],
   spawnfind: ['spawnfind'],
   levelup: ['levelup'],

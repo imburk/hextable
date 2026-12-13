@@ -177,6 +177,13 @@
   <ul id="dm-waiting-ul" class="menu-list" aria-label="Waiting for you">
     <li id="dm-waiting-li" hidden><button type="button" class="menu-row" id="dm-waiting"><span class="mr-name">Waiting for you (<span id="dm-waiting-n"></span>)</span><span class="mr-sum" id="dm-waiting-says"></span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
   </ul>
+  <!-- DM override (#1733): the things that unstick a game, on the first screen of DM tools, so the die and DM tools reach them in two taps. Only existing actions: harm, mend, setHp, place, endTurn, legendary (done), undo. A waiting question needs nothing here: the menu folds away under it and the DM's own card for it (reactionprompt.js) answers it. -->
+  <section id="dm-override" class="dmo" aria-labelledby="dmo-h" hidden>
+    <h3 id="dmo-h">DM override</h3>
+    <div class="row dmo-who"><select id="dmo-who" aria-label="Creature to change"></select><input id="dmo-amt" type="number" inputmode="numeric" min="1" max="9999" placeholder="Amount" aria-label="Hit Points to heal or take"></div>
+    <div class="row"><button type="button" id="dmo-heal" disabled>Heal</button><button type="button" id="dmo-dmg" disabled>Damage</button><button type="button" id="dmo-full" disabled>Full HP</button><button type="button" id="dmo-move" disabled>Move&hellip;</button></div>
+    <div class="row"><button type="button" id="dmo-skip" disabled>Skip turn</button><button type="button" id="dmo-undo" class="undo" disabled aria-label="Undo"><span class="sym-slot"></span><small></small></button><button type="button" id="dmo-window" hidden>Close the legendary pause</button></div>
+  </section>
   <div id="dm-table"></div>
   <section id="dm-fallen" hidden><h3>The party has fallen</h3>
     <p class="note">Everyone in the party is dead or down and stable. The card with your choices can be brought back.</p>
