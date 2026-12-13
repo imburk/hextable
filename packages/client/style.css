@@ -144,7 +144,7 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; } td, th { text
 #lobby-host, #lobby-join { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 #lobby-code { text-transform: uppercase; letter-spacing: .15em; } #lobby-msg:empty { display: none; } #lobby-msg { color: var(--ink); }
 button.quiet { background: transparent; }
-#toast { position: fixed; left: 50%; bottom: 46%; transform: translateX(-50%); background: var(--bad); color: #fff; padding: 10px 16px; border-radius: var(--radius); font-weight: 600; max-width: calc(100% - 32px); text-align: center; z-index: 20; box-shadow: 0 4px 20px #0006; }
+#toast { position: fixed; left: 50%; bottom: 46%; transform: translateX(-50%); background: var(--bad); color: #fff; padding: 10px 16px; border-radius: var(--radius); font-weight: 600; max-width: calc(100% - 32px); text-align: center; z-index: 20; pointer-events: none; box-shadow: 0 4px 20px #0006; }
 @media (max-width: 480px) { #cam { top: 38%; } }
 @media (prefers-reduced-motion: reduce) { .bar i, .label .breath i { transition: none; } }
 #toast.info { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); bottom: auto; top: 30%; }

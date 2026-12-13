@@ -1,0 +1,55 @@
+// The words of the aim bar and the log that the V103 playtests found wrong or missing (#1750). Pure: plain data in, a sentence out; nothing here decides a rule.
+// The engine's own refusal stays the one that refuses; these say, before the tap, who an armed attack or feature can reach and why not, and say a few things the log left out.
+
+// A list of names for a line of words: "A", "A or B", "A, B or C", "A, B, C or 2 more". At most `most` are named.
+export function nameList(names, most = 3) {
+  const list = names.filter((x) => typeof x === 'string' && x);
+  if (list.length <= 1) return list[0] ?? '';
+  const shown = list.length > most ? list.slice(0, most) : list.slice(0, -1), last = list.length > most ? `${list.length - most} more` : list.at(-1);
+  return `${shown.join(', ')} or ${last}`;
+}
+
+// An armed attack with foes in reach: "Longsword: tap a target, Goblin 1 or Wolf 1". `foes` are `{ name, cover? }` (cover: "half cover"). `rest` is what follows (the lit wall's words, a refusal's).
+export function foeWords(what, foes, rest = '') {
+  return `${what}: tap a target, ${nameList(foes.map((f) => (f.cover ? `${f.name} (${f.cover})` : f.name)))}${rest}`;
+}
+
+// Why an armed attack or feature has no one to tap, from the nearest foe: `near` is `{ name, feet, why? }` (`why` is the engine's own refusal for that foe when it is within reach, a wall between, say) or null
+// when no foe is in the fight. `reach` is how far the attack goes, in feet. A foe out of reach is named with how far it is.
+export function nobodyWords(what, reach, near) {
+  if (!near) return `${what}: nobody in reach (${reach} ft)`;
+  if (near.why) return `${what}: ${near.why.replace(/\.$/, '')}`;
+  return `${what}: ${near.name} is ${near.feet} ft away, and it reaches ${reach} ft`;
+}
+
+// A tap on a creature the armed attack cannot reach: the engine's words for it, or ours if the engine had none to give.
+export const outOfReach = (why, name, feet, what, reach) => why || `${name} is ${feet} ft away. ${what} reaches ${reach} ft.`;
+
+// A class feature aimed at a creature (Divine Spark): how far it reaches, said before the tap, and who is in reach (`ids`: null when that is not known yet).
+export function featureWords(name, far, ids) {
+  if (!(far > 0)) return `${name}: tap a creature`;
+  return ids === null || ids.length ? `${name}: tap a creature within ${far} ft` : `${name}: nobody within ${far} ft`;
+}
+
+// A spell or feature that waits for the die says so once on a device (the weapon attack does not: it goes on the tap itself).
+export const DIE_HELP = 'The die is the confirm: choose your target, then tap the d20 to cast. A weapon attack goes on the tap itself.';
+
+// A move that leaves the reach of foes who may take an Opportunity Attack: the question, answered by tapping the same hex again.
+export function provokeWords(names) {
+  return `Leaving ${nameList(names, 2)}'s reach can draw an Opportunity Attack. Tap again to go anyway, or Disengage first`;
+}
+
+// A save in the log: "with Advantage (Pack Tactics)" when two d20 were rolled and one kept. `mode` and `why` are on the event when so; empty otherwise.
+export function saveHow(ev) {
+  if (ev?.mode !== 'adv' && ev?.mode !== 'dis') return '';
+  const why = Array.isArray(ev.why) ? ev.why.filter((x) => typeof x === 'string' && x) : [];
+  return ` with ${ev.mode === 'adv' ? 'Advantage' : 'Disadvantage'}${why.length ? ` (${[...new Set(why)].join(', ')})` : ''}`;
+}
+
+// A spell that failed to Counterspell, in the log. The view sends the spell's name only for a caster the viewer knows, and `by` only for a counterspeller they know of; `n` is the name of a creature.
+// null for any other event.
+export function counterWords(ev, n) {
+  if (ev?.type !== 'countered') return null;
+  const spell = typeof ev.name === 'string' && ev.name ? ev.name : 'spell';
+  return `${n(ev.id)}'s ${spell} is countered${ev.by !== undefined ? ` by ${n(ev.by)}` : ''}.`;
+}
