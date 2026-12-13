@@ -12,7 +12,7 @@ cpSync(join(here, '..', 'water.js'), join(tmp, 'water.js'));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows } = await imp('water.js');
+const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText } = await imp('water.js');
 
 const map = { id: 'm', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' } } }, { id: 'up', name: 'Upper', z: 10, tiles: { '1,0': { t: 'stone' } } }], regions: [] };
 const none = { level: null, cells: [], region: '' };
@@ -61,4 +61,49 @@ test('the actions the buttons build are ones the engine takes: raise, a tide, st
   ok(apply(g, stopAction('T1'), DM));
   assert.deepEqual(tideRows(g), []);
   assert.equal(apply(g, stopAction('T9'), DM).ok, false);
+});
+
+// #1755: every height on the screen is feet on the map's own scale. A sea cave whose floor is at -140: a causeway, two ledges 5 feet lower, a pool 10 feet deep beside them.
+const cave = { id: 'c', levels: [{ id: 'cave', name: 'Sea cave', z: -140, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' }, '2,0': { t: 'stone', h: -5 }, '3,0': { t: 'water', depth: 10 }, '4,0': { t: 'water', h: 5, depth: 5, dry: { t: 'stone' } } } }],
+  regions: [{ id: 'causeway', name: 'Causeway', level: 'cave', hexes: ['0,0', '1,0'] }, { id: 'ledge', name: 'Ledge', level: 'cave', hexes: ['2,0'] }] };
+const room = (id) => ({ level: null, cells: [], region: id }), picked = (...cells) => ({ level: 'cave', cells, region: '' });
+
+test('where the chosen cells stand: the lowest floor, the highest water, and where a tide with no start begins', () => {
+  assert.deepEqual(levelOf(cave, room('causeway')), { floor: -140, high: -140, water: null, start: -140 });
+  assert.deepEqual(levelOf(cave, room('ledge')), { floor: -145, high: -145, water: null, start: -145 });
+  assert.deepEqual(levelOf(cave, picked('1,0', '2,0')), { floor: -145, high: -140, water: null, start: -145 });
+  assert.deepEqual(levelOf(cave, picked('1,0', '3,0')), { floor: -150, high: -140, water: -140, start: -140 }, 'a pool: its bed is the floor, its surface the water');
+  assert.deepEqual(levelOf(cave, picked('4,0')), { floor: -140, high: -140, water: -135, start: -135 }, 'flooded stone: the floor is the dry tile kept under it');
+  for (const sel of [none, room('nowhere'), picked('9,9'), { level: 'gone', cells: ['0,0'], region: '' }]) assert.equal(levelOf(cave, sel), null);
+  assert.equal(levelText(levelOf(cave, room('causeway'))), 'Their floor is at -140 ft; no water stands on them.');
+  assert.equal(levelText(levelOf(cave, picked('1,0', '3,0'))), 'Their floor is from -150 to -140 ft; the water stands at -140 ft.');
+  assert.equal(levelText(null), '');
+});
+test('the tide as typed is said before it is sent: "to 15" in a cave at -140 is 155 feet of water, 31 rounds', () => {
+  const lv = levelOf(cave, room('causeway'));
+  assert.equal(planText(lv, { by: 5, to: 15 }), 'As typed: from -140 ft to 15 ft, 155 ft up in 31 rounds of a fight; 155 ft deep over the lowest floor at the end. Nothing changes until a round of a fight ends.');
+  assert.equal(planText(lv, { by: 5, to: -125 }), 'As typed: from -140 ft to -125 ft, 15 ft up in 3 rounds of a fight; 15 ft deep over the lowest floor at the end. Nothing changes until a round of a fight ends.');
+  assert.equal(planText(lv, { by: 10, to: -125 }), 'As typed: from -140 ft to -125 ft, 15 ft up in 2 rounds of a fight; 15 ft deep over the lowest floor at the end. Nothing changes until a round of a fight ends.');
+  assert.equal(planText(lv, { by: 5, to: -130, from: -135 }), 'As typed: the water is set to -135 ft at once (5 ft deep over the lowest floor), then to -130 ft, 5 ft up in 1 round of a fight; 10 ft deep over the lowest floor at the end. The tide first moves when a round of a fight ends.');
+  assert.equal(planText(levelOf(cave, picked('4,0')), { by: -5, to: -140 }), 'As typed: from -135 ft to -140 ft, 5 ft down in 1 round of a fight; no water over the lowest floor at the end. Nothing changes until a round of a fight ends.');
+  assert.match(planText(lv, { by: 5, to: 100 }), /240 ft up in 48 rounds of a fight; past the deepest water there can be \(200 ft\): the tide stops there/);
+  assert.equal(planText(lv, { by: 5, to: -140 }), 'As typed, no tide: it would start at -140 ft, and +5 ft each round never reaches -140 ft. "to" is a height, not a depth.');
+  assert.match(planText(lv, { by: -5, to: 15 }), /^As typed, no tide: it would start at -140 ft, and -5 ft each round never reaches 15 ft\./);
+  for (const nothing of [planText(null, { by: 5, to: 15 }), planText(lv, { by: 5, to: null })]) assert.equal(nothing, '');
+});
+test('the screen and the engine agree: the start it shows is the tide\'s, nothing moves at the start, and the rounds it counts are the rounds the tide takes', async () => {
+  const { apply } = await imp('shared/engine.js'), { newGame } = await imp('shared/scenario.js'), { newMap } = await imp('shared/map.js'), { stepTides } = await imp('shared/tides.js');
+  const DM = { role: 'dm', userId: 'dm' }, ok = (r) => { assert.ok(r.ok, r.error); return r; };
+  for (const [sel, what] of [[room('causeway'), { rise: { by: 5, to: -125 } }], [room('ledge'), { rise: { by: 10, to: -120 } }], [picked('1,0', '3,0'), { rise: { by: 5, to: -130 } }], [picked('4,0'), { rise: { by: -5, to: -140 } }]]) {
+    const g = newGame(7);
+    for (const id of Object.keys(g.entities)) delete g.entities[id];
+    ok(apply(g, { type: 'loadMap', map: newMap({ ...structuredClone(cave), name: 'Cave', starts: [{ q: 0, r: 0 }] }) }, DM));
+    const lv = levelOf(g.map, sel), before = JSON.stringify(g.map.levels), said = planText(lv, { by: what.rise.by, to: what.rise.to });
+    ok(apply(g, waterAction(sel, what), DM));
+    assert.equal(g.tides[0].at, lv.start, 'the start the screen shows is where the engine starts the tide');
+    assert.equal(JSON.stringify(g.map.levels), before, 'no tile changes when the tide is started');
+    let rounds = 0;
+    while (g.tides && rounds < 100) { stepTides(g, []); rounds++; }
+    assert.match(said, new RegExp(` in ${rounds} rounds? of a fight`), `${said} (the tide took ${rounds})`);
+  }
 });
