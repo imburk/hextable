@@ -26,10 +26,13 @@ export const UNDO_BYTES = 8 * 1024 * 1024;       // per game, both lists togethe
 
 // Lobby changes are who sits where, not the game: they are never undone.
 const LOBBY = new Set(['claim', 'release', 'ping', 'offer', 'decline']);      // a ping changes nothing to take back
+// Nor is talk at the table: a line said (`say`, out of character or in) is a message, not a step of the game, so an Undo takes back the last real step and
+// leaves the chat on the timeline (#1759). Steps recorded before this, with a `say` among them, are plain steps and still undo and redo as they were.
+const TALK = new Set(['say']);
 // Nor are what pairs with files the table keeps (docs/specs/adventure-module.md, Decision 7, "Undo"): a module added to the campaign,
 // updated or removed (`campaign`, the table's own action) is outside the undo set, as a homebrew pack is.
 const OUTSIDE = new Set(['campaign']);
-export const undoable = (action) => !LOBBY.has(action?.type) && !OUTSIDE.has(action?.type);
+export const undoable = (action) => !LOBBY.has(action?.type) && !OUTSIDE.has(action?.type) && !TALK.has(action?.type);
 
 // What a state looked like, cheaply enough to take before every action. The timeline only ever
 // grows, so only its length is kept; its place among the keys is kept with a null.
