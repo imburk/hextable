@@ -459,6 +459,10 @@ Where the build settled a detail the design left open, or changed it.
 - **Unseen creatures stay out of fights** (M3). A creature in an unrevealed
   region does not join a fight or trigger one; it joins when its region is
   revealed. If it attacks or casts from there, its region is revealed.
+  One case apart (#1749): when the DM calls for initiative and the arena holds
+  no foe the party can know of, the creatures there on ground not shown are
+  the fight, and are in its order unseen (`docs/specs/rules-expansion.md`,
+  the build note of #1719, amended).
 - **Walls are sent in pieces** (M3). Players get only the stretches of a wall
   that run beside hexes they have been shown, so a long wall does not draw the
   outline of rooms they have not seen. A level with nothing shown is not

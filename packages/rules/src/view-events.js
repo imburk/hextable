@@ -3,7 +3,8 @@
 import { col } from './grid.js';
 import { conditionDef } from './modifiers.js';
 import { under, unseenCreature } from './space.js';
-import { aloftIn, seenName, sightRule, withPartyView } from './vision.js';
+import { aloftIn, nameSent, seenName, sightRule, withPartyView } from './vision.js';
+import { objectDef } from './walls.js';
 import { playerShop } from './shopids.js';
 import { playerConclusion } from './rewards.js';
 import { playerNode } from './known.js';
@@ -120,6 +121,8 @@ function viewEventsOf(events, state, viewer) {
   // A copy of an order entry or a `joined` of one of theirs, with `after` only where its master is theirs too.
   const afterOpen = (o) => { const { after, before, ...rest } = o; return { ...rest, ...tiedOpen({ after, before }, (id) => cls(id) === 'open') }; };
   const sm = shownMap(state), byRule = sightRule(state) !== 'rooms';
+  // The name a line gives a thing on the map, as players are told it (#1749, vision.js `nameSent`): a door's own name only once the rooms on both sides of it are shown, else its kind's, as on the map they are sent.
+  const told = (o, name) => (o && name === o.name && !nameSent(state.map, o) ? objectDef(o).name : name);
   // Cells named by an area, only where they are sent, under every rule (under `rooms` too, DEBT
   // P26: an area reaching into a region not yet revealed does not show its cells there).
   const hexesOf = (hs) => (!hs ? hs : hs.filter((h) => sm.cols.has(col(h))).map((h) => ({ q: h.q, r: h.r })));
@@ -411,6 +414,8 @@ function viewEventsOf(events, state, viewer) {
           if (!(e.escape !== undefined && state.entities[e.escape]?.side === 'party')) delete e.dc;
           if (e.escape !== undefined && cls(e.escape) === 'hidden') e.escape = 'someone';
           if (e.secret) delete e.success;
+          // A check made at a thing on the map (a lock picked, a door forced) says which in `what`: by the name players are told it (`told`). Which object it was is the DM's field.
+          if (e.object !== undefined) { const o = state.map.objects.find((x) => x.id === e.object); if (o && typeof e.what === 'string' && typeof o.name === 'string' && e.what.endsWith(`: ${o.name}`)) e.what = `${e.what.slice(0, -o.name.length)}${told(o, o.name)}`; delete e.object; }
           out.push(e);
         } else if (ev.escape !== undefined) out.push({ ...pick(ev, ['type', 'id', 'skill', 'success']), escape: cls(ev.escape) === 'hidden' ? 'someone' : ev.escape });   // one they see tries to break free
         break;
@@ -431,7 +436,7 @@ function viewEventsOf(events, state, viewer) {
         // Under the los and light rules only while it is in view: one remembered is shown as it was.
         // A pile picked up to nothing is gone from the map; `seen` (the engine's) says the party could see it then,
         // so its lines still reach them, live or read from the record.
-        if (sm.live ? sm.live.has(ev.object) : sm.doc.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; out.push(e); }
+        if (sm.live ? sm.live.has(ev.object) : sm.doc.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; if (typeof e.name === 'string') e.name = told(state.map.objects.find((o) => o.id === ev.object), e.name); out.push(e); }
         else if (ev.type === 'object' && ev.seen && !state.map.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; out.push(e); }
         break;
       case 'moved': {                                  // a creature not theirs is seen only where players may know of it: under los and light where it is in view, under the regions rule where it is not in a room not revealed

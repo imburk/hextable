@@ -22,7 +22,7 @@ import { FT, footprint, measure, STEP_MAX, surfaces } from '../space.js';
 import { objectDef, objectHexes } from '../walls.js';
 import { DiceError } from '../rng.js';
 import { fail, RuleError } from './shared.js';
-import { aimArea, creatureType, objectActor, objectName, objectOf, objectShown, objectZ, reveal, setObject } from './world.js';
+import { aimArea, creatureType, nameFor, objectActor, objectName, objectOf, objectShown, objectZ, reveal, setObject } from './world.js';
 import { resolve } from './resolve.js';
 
 export const GLYPH_DEF = 'glyph';
@@ -73,10 +73,10 @@ export function planGlyph(s, e, sp, a, ctx, slot, { item = null, via = null } = 
     typeof within === 'string' || fail(`Name the container for ${sp.name} by its id.`);
     container = objectOf(s, within, ctx);
     const open = objectDef(container).use?.find((u) => u.id === 'open'), unlock = objectDef(container).use?.find((u) => u.id === 'unlock');
-    (open && (open.from.includes(container.state) || unlock?.from.includes(container.state))) || fail(`The ${objectName(container).toLowerCase()} can't hold a glyph: ${sp.name} needs something that closes and can be opened, not one that stands open.`);
+    (open && (open.from.includes(container.state) || unlock?.from.includes(container.state))) || fail(`The ${nameFor(s, container, ctx).toLowerCase()} can't hold a glyph: ${sp.name} needs something that closes and can be opened, not one that stands open.`);
     const near = Math.min(...objectHexes(container, G).map((h) => Math.min(...footprint(e, e.pos, G).map((f) => far(f, h)))));
-    near * FT <= 5 || fail(`The ${objectName(container).toLowerCase()} is out of reach: ${sp.name} is cast within Touch (5 ft).`);
-    Math.abs(objectZ(s, container) - e.pos.z) <= STEP_MAX || fail(`The ${objectName(container).toLowerCase()} is out of reach: ${sp.name} is cast within Touch (5 ft).`);
+    near * FT <= 5 || fail(`The ${nameFor(s, container, ctx).toLowerCase()} is out of reach: ${sp.name} is cast within Touch (5 ft).`);
+    Math.abs(objectZ(s, container) - e.pos.z) <= STEP_MAX || fail(`The ${nameFor(s, container, ctx).toLowerCase()} is out of reach: ${sp.name} is cast within Touch (5 ft).`);
     cells = [{ q: container.at.q, r: container.at.r }];
     level = container.level;
   } else {

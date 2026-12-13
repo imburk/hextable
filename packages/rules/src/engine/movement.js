@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, barredWay, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, barredWay, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { effectsOf, endEffect, movedSave } from '../durations.js';
@@ -474,11 +474,21 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     const spots = [...(crowded ? [] : [{ k: key(f.pos), h: f.pos, cost: 0 }]), ...[...reach].filter(([, v]) => v.canStop).map(([k, v]) => ({ k, h: v.h, cost: v.cost }))];
     // Kept up: close to the one in front and on its footing (#728; `footingOf`, world.js). The foot of a ledge the one in front has climbed,
     // or of its ladder, is close on the map and is not with it: from there the follower goes on up, as far along the trail as it gets.
+    // Never a stop on a trap the party knows of, or in a lasting zone it knows of (`peril`, world.js; #1749, playtest E1): the leader's way keeps off a spotted trap (`moveOptions` runs no way across
+    // one, though a walker may be sent onto one on purpose), and so does a follower's way, but the place a follower chose to stop at was picked from every place it could stop, the trap's own cell
+    // among them, and a follower walked onto the pit its leader had gone round. Where it stands already is no choice (it is there). The best place is asked, not every place: `peril` reads every
+    // object of the map.
     let best = null, bestKey = null;
-    for (const sp of spots) {
-      const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G);
-      const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
-      if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
+    for (const barred = new Set(); ;) {
+      best = null; bestKey = null;
+      for (const sp of spots) {
+        if (barred.has(sp.k)) continue;
+        const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G);
+        const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
+        if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
+      }
+      if (!best || best.k === key(f.pos) || !peril(s, f, best.h)) break;
+      barred.add(best.k);
     }
     // It can get through if some way it could walk comes up beside the one in front (others in the party do not bar the way).
     const through = [...reach.values()].some((v) => apartAt(s, front, front.pos, f, v.h) <= 1);
@@ -836,8 +846,9 @@ function moveOn(s, a, ctx, ev, own) {
       // #1742 (playtest PK1): a place a wall or a door alone puts out of reach is refused as that, with the length of the way round. A player is answered on the map players are sent, the creatures the
       // mover does not know of left out (`knownMap`, `barredWay`): a door not yet found is the wall it passes for, and a wall, a door or ground they are not sent changes no word of it. Where what they
       // are sent says the place is in reach, something they do not know of is in the way, and the refusal is the plain one, as before. The DM is answered on the map as it is.
+      // The door is named as its asker may be told it (#1749): to a player, by its own name only once the rooms on both sides of it are shown (`toldName`).
       const dm = ctx?.role === 'dm', bar = barredWay(dm ? refusing : without(refusing, e, living(s).filter((o) => o.id !== e.id && unseen(o))), e, tk, dm ? refusing.map : knownMap(refusing));
-      const why = !bar ? '' : ` ${bar.door ? `The ${objectName(bar.door).toLowerCase()}` : { door: 'A door', wall: 'A wall', both: 'A wall and a door' }[bar.what]} ${bar.what === 'both' ? 'are' : 'is'} in the way${bar.feet === null ? '.' : `: the way round ${bar.what === 'both' ? 'them' : 'it'} is ${bar.feet} ft.`}`;
+      const why = !bar ? '' : ` ${bar.door ? `The ${(dm ? objectName(bar.door) : toldName(s, bar.door)).toLowerCase()}` : { door: 'A door', wall: 'A wall', both: 'A wall and a door' }[bar.what]} ${bar.what === 'both' ? 'are' : 'is'} in the way${bar.feet === null ? '.' : `: the way round ${bar.what === 'both' ? 'them' : 'it'} is ${bar.feet} ft.`}`;
       fail(`Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.${why}`);
     }
     // Water Walk: each step between the surface of the water and the liquid takes a Bonus Action (docs/specs/fly-swim-control.md, "Build notes (Water Walk)"); refused before anything moves. Outside a fight none is counted.

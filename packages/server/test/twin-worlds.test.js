@@ -7786,3 +7786,104 @@ test("too far (twin): the way round a wall is the one on the players' map, wheth
   assert.ok(JSON.stringify(r.hidden.raw.Pat).includes("Too far. Brenna has 15 ft of movement left. A wall is in the way: the way round it is 30 ft."), "Pat is told the way round that the players' map shows");
   // What differs is real: the DM, asking the same, is told 20 ft in the plain world and 30 ft in the hidden one (packages/rules/test/movement-reason.test.js).
 });
+
+// ---- a door's name (#1749, playtest E1): the name a door was given is told to players only once the rooms on both sides of it are shown ----
+// A map's maker names a door for the room behind it ("Great hall doors", "Vault door"), and a door is sent as soon as a cell on one side of it is. A hall with a locked door in its east wall; the room
+// behind it is not revealed. In the hidden world the door is named for that room and the room has its name; in the plain one the door has no name and the room another. Pat's heroes try it, unlock it,
+// lock it, pick it, and light it, without ever opening it. Every line and refusal about it names it "Wooden door" in both worlds. Fails if view-map.js sends the name, if view-events.js leaves it in
+// a line, or if a refusal (engine/features.js `use`) says it.
+const doorNameScene = (rule) => (w) => {
+  const s = w.state, cells = H.range({ q: 0, r: 0 }, 6), tiles = Object.fromEntries(cells.map((h) => [H.col(h), { t: "stone" }]));
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  // The east wall of the hall: every side between a cell of column 0 and one of column 1, but the side the door stands on.
+  const walls = cells.filter((h) => h.q === 0).flatMap((h) => [0, 1].filter((edge) => !(h.r === 0 && edge === 0)).map((edge) => gridOf({ grid: "hex" }).edgeSegment(h, edge))).map((seg, i) => ({ id: `e${i}`, level: "ground", kind: "wall", a: seg[0], b: seg[1] }));
+  w.must({ type: "loadMap", map: newMap({ id: "hall", name: "Hall", starts: [{ q: -2, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }], walls,
+    objects: [{ id: "dx", def: "door-wooden", level: "ground", at: { q: 0, r: 0 }, edge: 0, state: "locked", key: "Iron key" }],
+    regions: [{ id: "east", name: "A room", level: "ground", hexes: cells.filter((h) => h.q >= 1).map(H.col), revealed: false }] }) });
+  if (rule !== "rooms") w.must({ type: "setting", key: "sight", value: rule });
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["rogue", 0, 0], ["fighter", -4, 0], ["cleric", -1, 0], ["wizard", -2, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+  for (const id of ["rogue", "fighter", "cleric", "wizard"]) Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat" });
+  for (const g of ["Iron key", "Thieves' Tools"]) if (!s.entities.rogue.gear.includes(g)) s.entities.rogue.gear.push(g);
+  if (!s.entities.cleric.spells.includes("light")) s.entities.cleric.spells.push("light");
+  w.putIn();
+};
+const doorNameSteps = [
+  { by: "Pat", act: { type: "use", actor: "rogue", object: "dx", verb: "open" } },          // refused: it is locked
+  { by: "Pat", act: { type: "use", actor: "fighter", object: "dx", verb: "force" } },       // refused: too far from it
+  { by: "Pat", act: { type: "use", actor: "rogue", object: "dx", verb: "unlock" } },        // with the key: a line about the door
+  { by: "Pat", act: { type: "use", actor: "rogue", object: "dx", verb: "lock" } },
+  { by: "Pat", act: { type: "use", actor: "rogue", object: "dx", verb: "pick" } },          // a check that says what it was made at
+  { by: "Pat", act: { type: "use", actor: "rogue", object: "dx", verb: "lock" } },          // locked again if the pick worked, refused if not
+  { by: "Pat", act: { type: "cast", actor: "cleric", spell: "light", object: "dx" } },      // "the wooden door sheds light"
+  { by: "Pat", act: { type: "say", as: "rogue", text: "Locked." } },
+];
+for (const rule of ["rooms", "los"]) {
+  test(`a door's name (twin, ${rule}): a door named for the room behind it, that room not revealed, is sent and told as a door with no name is`, () => {
+    const r = twin({ players: ["Pat", "Sam"], setup: doorNameScene(rule), steps: doorNameSteps }, {
+      hide: (w) => { w.state.map.objects.find((o) => o.id === "dx").name = "Treasury door"; w.state.map.regions[0].name = "The treasury"; },
+      plain: () => {},
+    });
+    const hs = r.hidden.w.state, door = hs.map.objects.find((o) => o.id === "dx");
+    assert.ok(door.name === "Treasury door" && !hs.map.regions[0].revealed && door.state !== "open", "the hidden case happened: the door has its name and the room behind it is still not revealed");
+    const pat = JSON.stringify(r.hidden.raw.Pat), dm = JSON.stringify(r.hidden.raw.dm);
+    assert.ok(r.hidden.raw.Pat.findLast((m) => m.state)?.state.map.objects.some((o) => o.id === "dx" && o.name === undefined), "Pat is sent the door, with no name");
+    assert.ok(!/treasur/i.test(pat) && !/treasur/i.test(JSON.stringify(r.hidden.raw.Sam)), "and no player is sent the word, in a view, a line, the record or a refusal");
+    for (const said of ["The wooden door is locked.", "is too far from the wooden door.", "Wooden door", "the wooden door sheds light"]) assert.ok(pat.includes(said), `Pat is told "${said}"`);
+    assert.ok(pat.includes("\"what\":\"Pick the lock: Wooden door\""), "the check says what it was made at by the name players are told");
+    assert.ok(dm.includes("Treasury door") && dm.includes("\"what\":\"Pick the lock: Treasury door\""), "the DM's lines keep the name the door was given");
+  });
+}
+
+// ---- initiative with every foe unshown (#1749, playtest E1): the foes are in the order, and the players are not told who ----
+// The DM calls for initiative with the party in a hall and the only foe on a ledge the party has not been shown. By the rules it rolls Initiative with everyone else, so it is in the order (engine/resolve.js
+// `startEncounter`); the fight used to start with the heroes alone. The worlds differ in who it is: an Ogre called the Warden, or a goblin called the rat-catcher, at another cell of the ledge (both made to
+// roll Initiative alike, as the legendary twin above does: the place of "someone" in the order is the one thing a roll would tell). Two rounds go by; on its turns the DM walks it a step on the ledge.
+// Players are sent the fight, the heroes' order and "someone" acting, the same bytes in both. Fails if the call shows the place or the creature instead (tried: revealing the ledge at the call).
+test("initiative with every foe unshown (twin): the foe on ground not shown is in the order, and players are sent the same whoever it is", () => {
+  const LEDGE = H.range({ q: 0, r: 0 }, 7).filter((h) => h.q >= 4).map(H.col);
+  const putIn = (monster, at, name) => (w) => {
+    w.must({ type: "spawn", monster, at, name });
+    const e = byName(w, name);
+    e.abil = { ...e.abil, dex: 12 }; e.initBonus = 1;
+  };
+  const foeOf = (w) => Object.values(w.state.entities).find((e) => e.side !== "party");
+  const r = twin({
+    setup(w) {
+      const s = w.state, tiles = Object.fromEntries(H.range({ q: 0, r: 0 }, 7).map((h) => [H.col(h), { t: "stone" }]));
+      for (const [n, id] of [["Pat", "fighter"], ["Sam", "cleric"]]) s.entities[id].owner = w.ids[n];
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      w.must({ type: "loadMap", map: newMap({ id: "hall", name: "Hall", starts: [{ q: -3, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }],
+        regions: [{ id: "ledge", name: "The altar ledge", level: "ground", hexes: LEDGE, revealed: false }] }) });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -2, 0], ["cleric", -3, 0], ["rogue", -2, 1], ["wizard", -3, 1]]) w.must({ type: "place", actor: id, to: { q, r } });
+      w.putIn();
+    },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 } },
+      (w) => {
+        for (let i = 0; i < 10; i++) {
+          const id = current(w.state), e = w.state.entities[id];
+          if (e.side !== "party") w.must({ type: "move", actor: id, to: { q: e.pos.q, r: e.pos.r + (i < 5 ? 1 : -1) } });      // a step on the ledge, where nobody sees it
+          w.must({ type: "endTurn", actor: id });
+        }
+      },
+      { by: "Pat", act: { type: "say", as: "fighter", text: "Who is there?" } },
+      { by: "Pat", send: { t: "history", limit: 200 } },
+    ],
+  }, { hide: putIn("ogre", { q: 5, r: 0 }, "The Warden"), plain: putIn("goblin-warrior", { q: 6, r: -2 }, "The rat-catcher") });
+  for (const world of [r.plain, r.hidden]) {
+    const s = world.w.state, foe = foeOf(world.w);
+    assert.ok(s.encounter && s.encounter.round >= 2, "the fight was not won at the first turn's end: it is still on, two rounds in");
+    assert.ok(s.encounter.order.some((o) => o.id === foe.id), "the hidden case happened: the foe on the ledge is in the initiative order");
+    assert.equal(s.map.regions[0].revealed, false, "and the ledge is still not shown");
+    assert.ok(JSON.stringify(world.raw.dm).includes("Every foe of this fight stands where the party has not been shown."), "the DM is told");
+  }
+  assert.notEqual(foeOf(r.hidden.w).name, foeOf(r.plain.w).name);
+  for (const n of ["Pat", "Sam"]) {
+    const raw = JSON.stringify(r.hidden.raw[n]);
+    assert.ok(raw.includes('"someone":true'), `${n} is told that someone they cannot see acts`);
+    for (const bad of ["Warden", "Ogre", "ogre", "altar ledge", "where the party has not been shown"]) assert.ok(!raw.includes(bad), `${n} was sent "${bad}"`);
+    assert.ok(!r.hidden.raw[n].some((m) => (m.state ?? m.patch)?.entities?.[foeOf(r.hidden.w).id]), `${n} is sent no record of it`);
+  }
+});

@@ -60,9 +60,10 @@ export const hitWallAction = (actor, attack, got, offers) => {
   return { type: 'hitWall', actor, at: { x: got.point[0], y: got.point[1] }, level: o?.level, attack };
 };
 // The hint while the aim is armed.
+export const litWall = (offers) => (offers.length === 1 ? 'the lit wall' : 'a lit wall');
 export function hitWords(name, offers, targets) {
   if (!offers.length) return targets ? '' : `${name}: nobody in reach`;
-  const w = offers.length === 1 ? 'the lit wall' : 'a lit wall';
+  const w = litWall(offers);
   return targets ? `, or tap ${w}` : `${name}: tap ${w} to attack it`;
 }
 // The engine's answer to the attack on a copy, as the offer filter: `dry(action)` is '' for an answer of yes (app.js `dry`).
