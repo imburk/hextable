@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, closeMenu, openMenu, openArc, menuStill } from './lib.mjs';
+import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, closeMenu, openMenu, openFold, openArc, menuStill } from './lib.mjs';
 
 // ---------- the drawer (docs/specs/table-ui.md, Decisions 2 and 3) ----------
 // The drawer opens and closes every way the spec lists, at both sizes; the side is a preference; About holds the SRD attribution
@@ -138,6 +138,12 @@ async function drawerPass(browser, url, label, opts) {
         }
         // M10: a page with sections keeps its own name while a section is open; the section's bar says it is open, and Left shuts it with the focus on its bar.
         await openMenu(page, 'dm/creatures');
+        // #1735: the Creatures screen is short bars with none open (it was one list of about 390 controls); one tap opens one section and shuts the one before.
+        { const f = await page.evaluate(() => { const s = document.getElementById('dm-sec-creatures'), v = (e) => e.getClientRects().length > 0; return { bars: [...s.querySelectorAll(':scope > .fold-bar')].filter(v).length, open: [...s.querySelectorAll(':scope > .fold-bar[aria-expanded="true"]')].length, controls: [...s.querySelectorAll('button, input, select, textarea')].filter(v).length, h: Math.round(s.getBoundingClientRect().height) }; });
+          if (f.bars < 5 || f.open !== 0 || f.controls !== f.bars || f.h > 400) throw new Error(`the Creatures screen on opening: ${JSON.stringify(f)}`);
+          await openFold(page, 'give'); await openFold(page, 'creatures');
+          const g = await page.evaluate(() => ({ give: document.getElementById('dm-fold-give').getAttribute('aria-expanded'), sec: document.getElementById('dm-give').getClientRects().length > 0, spawn: document.getElementById('dm-spawn').getClientRects().length > 0 }));
+          if (g.give !== 'false' || g.sec || !g.spawn) throw new Error(`one open at a time: ${JSON.stringify(g)}`); }
         if ((await page.textContent('#drawer-title')) !== 'DM tools') throw new Error(`the heading with a section open: ${await page.textContent('#drawer-title')}`);
         if (await shown(page, '#drawer-back')) throw new Error('a section of a page is not a screen under it: there is no way back to show');
         if ((await page.getAttribute('#acc-bar-dm-creatures', 'aria-expanded')) !== 'true' || !(await shown(page, '#dm-spawn'))) throw new Error('Creatures is not open');

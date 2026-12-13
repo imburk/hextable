@@ -1,4 +1,4 @@
-import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, calm } from './lib.mjs';
+import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, openFold, calm } from './lib.mjs';
 
 // ---------- the DM's Ask for a roll (#1226) ----------
 // A hosted table with a DM window and a player window, run twice (the DM at 1280x800 with a mouse, then the DM on a phone, 390x844 with touch). The DM opens DM tools,
@@ -35,7 +35,7 @@ async function table(browser, url, label, dmOpts, plOpts) {
 
       await run.do('the selected creature is the one asked; the form is on the Creatures screen and its line says what it will do', async () => {
         await dm.evaluate((i) => window.hextable.select(i), party[0]);
-        await openMenu(dm, 'dm/creatures');
+        await openMenu(dm, 'dm/creatures'); await openFold(dm, 'askroll');
         await waitShown(dm, '#dm-askroll');
         const on = await dm.evaluate(() => [...document.querySelectorAll('#ar-whos input:checked')].map((i) => i.dataset.who));
         if (on.join() !== party[0]) throw new Error(`asked: ${JSON.stringify(on)}`);
