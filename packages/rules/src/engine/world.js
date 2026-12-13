@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, memoryOf, objectKnown, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
+import { knownAs, memoryOf, objectKnown, sentName, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
 import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
@@ -974,6 +974,10 @@ export const objectOf = (s, id, ctx = null) => {
   return (o && (!ctx || ctx.role === 'dm' || ((sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o)) && pileOpen(o))) && o) || fail('No such object.');
 };
 export const objectName = (o) => o.name ?? objectDef(o).name;
+// The name of an object as the players are told it (#1749, vision.js `nameSent`): a door's own name only once the rooms on both sides of it are shown, else its kind's. `nameFor` is the name a refusal
+// uses: the DM (and the engine's own callers, which hand no `ctx`) are answered by the name it was given, a player by the one players are told.
+export const toldName = (s, o) => sentName(s.map, o);
+export const nameFor = (s, o, ctx) => (!ctx || ctx.role === 'dm' ? objectName(o) : toldName(s, o));
 // The pits dug in the map (`sunk`: resolve.js `intoPit`): `level|column` to the height of its bottom, or null if none is dug. Climbing gear the engine can name: a Climber's Kit in the creature's gear (the SRD's
 // kit of boot tips, gloves, pitons and a harness). A rope, or a creature at the top of the pit to lower one, is not read by anything: the DM moves the creature out (`place`).
 export function pitFloors(s) {
@@ -1715,18 +1719,18 @@ export function finding(s, o, ev) {
 // Last, that it is a thing that can be locked (a use named `unlock`), so Knock is not cast at a lever or a torch. Returns the object.
 export function aimObject(s, e, name, range, id, ctx, what = 'lock') {
   typeof id === 'string' || fail(`Pick an object for ${name}.`);
-  const o = objectOf(s, id, ctx);
-  !e.cond?.blinded || fail(`${e.name} is Blinded and can't see the ${objectName(o).toLowerCase()}.`);
+  const o = objectOf(s, id, ctx), its = nameFor(s, o, ctx).toLowerCase();      // a player is told a door by the name players are sent (#1749)
+  !e.cond?.blinded || fail(`${e.name} is Blinded and can't see the ${its}.`);
   const level = s.map.levels.find((l) => l.id === o.level), G = gridOf(s.map), m = measure(s, G);
   const near = level ? objectHexes(o, G).filter((h) => level.tiles[col(h)]).sort((x, y) => m(x, e.pos) - m(y, e.pos))[0] : null;
   near || fail('No such object.');
   const d = m(near, e.pos) * FT;
-  d <= range || fail(`The ${objectName(o).toLowerCase()} is ${d} ft away. ${name} reaches ${range} ft.`);
-  clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) }) || fail(`${e.name} can't see the ${objectName(o).toLowerCase()} from here.`);
+  d <= range || fail(`The ${its} is ${d} ft away. ${name} reaches ${range} ft.`);
+  clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) }) || fail(`${e.name} can't see the ${its} from here.`);
   if (what === 'light') return o;             // what the spell can do to this object is `lightObject`'s (objectsteps.js): a held, huge or hidden one is the DM's, after the cast
   if (what === 'disintegrate') return o;      // what it can do to this object is `disintegrateObject`'s (resolve.js): a magical, held or huge one is the DM's, after the cast
-  if (what === 'glyph') { o.glyph && o.state !== 'spent' || fail(`${name} ends a glyph, and the ${objectName(o).toLowerCase()} is none.`); return o; }
-  objectDef(o).use?.some((u) => u.id === 'unlock') || fail(`${name} opens a lock, and the ${objectName(o).toLowerCase()} has none.`);
+  if (what === 'glyph') { o.glyph && o.state !== 'spent' || fail(`${name} ends a glyph, and the ${its} is none.`); return o; }
+  objectDef(o).use?.some((u) => u.id === 'unlock') || fail(`${name} opens a lock, and the ${its} has none.`);
   return o;
 }
 
@@ -2032,7 +2036,7 @@ function magicNear(s, e, within) {
     if (!bits.length) continue;
     const d = reach(o);
     if (d === null) continue;
-    add(d, objectName(o), objectName(o), told(o), inView(o), bits);
+    add(d, objectName(o), party ? toldName(s, o) : objectName(o), told(o), inView(o), bits);      // the DM's line by the name it was given, a player's aura by the name players are told (#1749)
   }
   for (const fx of zonesOf(s)) {
     if (mine(fx) || fx.terrain?.object) continue;

@@ -108,6 +108,22 @@ client; that is fine. What is hidden is this particular creature's state.
   without a null check.
 - `id`, `center`, `radius`, `arena`, `round`, `turn`, `flags`: as is.
 
+#### A door's name (#1749)
+
+A door is sent as soon as a cell on one side of it is, and a map's maker names a
+door for the room behind it as often as not ("Great hall doors", "Vault door").
+So the name an object was given is told to players only once every cell it
+touches is one they are shown (in no region, or in a revealed one):
+`vision.js` `nameSent`. Until then a door is sent with no `name` and is told by
+the name of its kind ("Wooden door"), as a door nobody named is: on the map
+(`view-map.js`), in the lines about it (`view-events.js`: `object`, `triggered`,
+`noticed`, and a check's `what`) and in what a refusal says to a player
+(`engine/world.js` `toldName` and `nameFor`: a use, a spell aimed at it, a
+glyph, "Too far"). The DM is sent and told the name it was given. Only a thing
+that stands on a line is judged; a thing in one cell is sent when its cell is,
+so its name is always its own. The rule reads regions alone, under every sight
+rule: a revealed region's name is already sent.
+
 #### Lasting zones (#842)
 
 A zone that lasts (Moonbeam, Spirit Guardians, Flaming Sphere, Web, Magic Circle, a Conjure Animals pack) is a thing on the ground, so players are sent its
