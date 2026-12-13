@@ -42,6 +42,7 @@ import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight } from './tracker.js';
+import { initWaiting, awayTurnWords, turnMovedWords } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
@@ -272,8 +273,10 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) TL.skip(); });      // a tab that was hidden shows everything at once on its return
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
 const skipping = () => TL.pace === 'wait' && TL.busy() && TL.skip();
-const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !on; document.body.classList.toggle('playing', on); };
+const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !on; document.body.classList.toggle('playing', on); WAIT.playing(on); };
 $('pace-wait').onclick = () => TL.skip();
+// What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => TL.skip(), note: $('hp-note') });
 
 const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).
@@ -551,7 +554,7 @@ function words(ev) {
     case 'back': return [ev.asked ? `${n(ev.id)} takes back asking to step away.` : `${n(ev.id)} is back.`];
     // A character set aside under `standIn` (E20): its turn starts as any does and the DM's screen plays it with the AI (ai-casting.md, AC2). The other
     // ways to set a turn aside are the engine's alone, and say nothing here.
-    case 'awayTurn': return ev.how === 'standIn' ? [`${n(ev.id)} is played by the stand-in.`] : null;
+    case 'awayTurn': return ev.how === 'standIn' ? [`${n(ev.id)} is played by the stand-in.`] : awayTurnWords(ev, n);      // a turn the engine passes over by itself is said too (#1756)
     case 'joined': return [`${n(ev.id)} joins the fight${ev.init === undefined ? '' : ` (initiative ${ev.init})`}.`];
     case 'attack': {
       const how = `${ev.actor === null ? `The ${ev.name.toLowerCase()}` : n(ev.actor)} ${ev.opportunity ? 'makes an Opportunity Attack on' : 'attacks'} ${ev.wall ? wallTarget(ev) : n(ev.target)}${behind(ev.cover)}${ev.actor === null ? '' : ` with ${ev.name}`}`;
@@ -681,7 +684,7 @@ function words(ev) {
     case 'redone': return [`Done again: ${ev.label}.`, 'head'];
     // The transcript of a scene, one line each, until the scene screen is built.
     case 'say': return [ev.as === null ? `(${ev.name}, out of character) ${ev.text}` : `${ev.name}: “${ev.text}”`];
-    default: return holdWords(ev, n) ?? HO.describe(ev) ?? SC.describe(ev) ?? ADV.describe(ev);       // handouts and private notes; scenes
+    default: return holdWords(ev, n) ?? turnMovedWords(ev, n) ?? HO.describe(ev) ?? SC.describe(ev) ?? ADV.describe(ev);       // handouts and private notes; scenes
   }
 }
 // The floating text an event throws, as [id, text, class], or null.
@@ -716,6 +719,7 @@ const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?
 function beat(ev, ctx) {
   if (!S) return;
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
+  WAIT.beat(ev);
   const line = describe(ev);
   LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
@@ -1098,7 +1102,7 @@ function hintWords(offer, waits) {
 }
 // The turn line (tracker.js `screenTurnLine`): one line above the token in a fight, with End turn on the viewer's own turn.
 function showTurnLine() {
-  const tl = screenTurnLine(S, plays, { dm: isDM() }), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
+  const tl = WAIT.line(screenTurnLine(S, plays, { dm: isDM() })), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
   box.hidden = !tl;
   if (!tl) return;
   if ($('turn-text').textContent !== tl.text) $('turn-text').textContent = tl.text;
@@ -1285,7 +1289,7 @@ function refresh() {
   const out = enc && isDM() && !T.readOnly && joinNo !== enc.id ? outsiders(S) : [];
   $('join').hidden = !out.length;
   if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); }
-  showTurnLine(); turnStarts(); showOffline(); hpNote(); deadLine(e);
+  showTurnLine(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
   { const n = leaveNote(); if ($('set-leave-note').textContent !== n) $('set-leave-note').textContent = n; }
@@ -2622,7 +2626,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
+  TL.skip(); WAIT.fresh(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turnline').hidden = true;

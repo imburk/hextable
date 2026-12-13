@@ -1,0 +1,19 @@
+/* The note over the die while beats play, and the timer of a turn that has gone long (waiting.js, #1756). */
+#wait-note { position: fixed; z-index: 4; left: calc(50% + (var(--inset-l, 0px) - var(--inset-r, 0px)) / 2); transform: translateX(-50%);
+  bottom: calc(var(--dock-h, 0px) + var(--turn-h, 0px) + 12px); width: max-content; max-width: calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px));
+  min-height: 32px; padding: 4px 12px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font: 600 13px/1.25 var(--body); text-align: center; }
+#wait-note[hidden] { display: none; }
+#wait-note.skip { min-height: 44px; color: inherit; cursor: pointer; }
+#wait-note:disabled { opacity: 1; cursor: default; }
+#wait-note.nudge { border-color: var(--accent); color: inherit; animation: wait-nudge 1.6s ease-in-out infinite; }
+body.turn-nudge #btn-end { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes wait-nudge { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); } }
+@media (prefers-reduced-motion: reduce) { #wait-note.nudge { animation: none; } }
+body:is(.drawer-open, .menu-arc, .in-scene, .drawer-pretable) #wait-note { visibility: hidden; }
+body[data-token] #wait-note { left: calc(50% + 30px); }
+/* A foe's health word shares the health note: it may be long, so it wraps beside the die instead of running off the screen. */
+#hp-note.foe { white-space: normal; max-width: calc(50% - 56px); text-align: right; }
+/* A folded stack in the to-do tray reads as something to open (#1756). */
+.todo-stack > summary { color: inherit; font-weight: 600; min-height: 44px; }
+.todo-stack > summary::before { content: '\25B8\00a0'; }
+.todo-stack[open] > summary::before { content: '\25BE\00a0'; }

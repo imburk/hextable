@@ -1,0 +1,101 @@
+import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, openMenu, waitShown, sleep, spawnNear, setPace } from './lib.mjs';
+
+// ---------- waiting at the table (#1756) ----------
+// While beats play in pace `wait` a note over the die names whose turn it is and says how to skip; a turn that has gone long shows its timer, and the viewer's own is
+// nudged; a foe's health word is said when its band changes; the log words a turn the engine passes over; the DM's tray folds routine "You run" cards and keeps each reachable.
+// At 390x844 with touch and at 1280x800. SMOKE_SHOTS=<dir> saves a screenshot of each.
+const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
+const PARTY = ['fighter', 'rogue', 'cleric', 'wizard'];
+const inside = (page, sel) => page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1; }, sel);
+
+async function solo(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const tag = opts.hasTouch ? 'phone' : 'wide', ctx = await browser.newContext(opts, { pace: 'wait' });
+    await ctx.addInitScript(() => { const real = Date.now.bind(Date); window.__skew = 0; Date.now = () => real() + window.__skew; });
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      await run.do('a monster\'s turn plays: the note names it and says how to skip, the chip says it too, and the note is on screen', async () => {
+        await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
+        let got = null;
+        for (let i = 0; i < 80 && !got; i++) {
+          const s = await page.evaluate(() => { const n = document.getElementById('wait-note'), h = window.hextable, e = h.state.encounter; return { text: n.hidden ? null : n.textContent, chip: document.getElementById('pace-wait').getAttribute('aria-label'), cur: e?.order[e.turn].id, busy: h.timeline.busy() }; });
+          if (s.text && /'s turn · tap to skip$/.test(s.text)) got = s;
+          else if (s.cur && PARTY.includes(s.cur) && !s.busy) await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), s.cur);
+          else await sleep(120);
+        }
+        if (!got) throw new Error('the note never named a turn');
+        if (!/^Playing: .+'s turn\. Tap to skip$/.test(got.chip)) throw new Error(`the chip says: ${got.chip}`);
+        if (!(await inside(page, '#wait-note'))) throw new Error('the note is off the screen');
+        await shot(page, `waitnote-${tag}-playing`);
+        await page.click('#wait-note');
+        await wait(page, () => !window.hextable.timeline.busy());
+        // The next automatic turn can start playing again at once: the note may only stand while something plays (read together, in one go).
+        const left = await page.evaluate(() => ({ busy: window.hextable.timeline.busy(), note: document.getElementById('wait-note').hidden ? null : document.getElementById('wait-note').textContent }));
+        if (!left.busy && left.note) throw new Error(`the note stays after the beats were skipped: ${left.note}`);
+      });
+      await run.do('a turn gone long shows its timer; the viewer\'s own is nudged', async () => {
+        for (let i = 0; i < 80; i++) {
+          await calm(page);
+          const cur = await page.evaluate(() => { const e = window.hextable.state.encounter; return e?.order[e.turn].id; });
+          if (PARTY.includes(cur)) break;
+          await sleep(250);
+        }
+        await page.evaluate(() => { window.__skew = 50000; });
+        await wait(page, () => /^Your turn, .+ · \d:\d\d$/.test(document.getElementById('wait-note').textContent) && !document.getElementById('wait-note').hidden, null, 4000);
+        await page.evaluate(() => { window.__skew = 100000; });
+        await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && /tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
+        if (!(await inside(page, '#wait-note'))) throw new Error('the nudge is off the screen');
+        if (!(await page.evaluate(() => document.body.classList.contains('turn-nudge')))) throw new Error('End turn is not pointed at');
+        await shot(page, `waitnote-${tag}-nudge`);
+      });
+      await run.do('a foe hurt to Bloodied is said beside the die', async () => {
+        await calm(page);
+        await page.evaluate(() => { const e = window.hextable.state.entities.m3; window.hextable.act({ type: 'harm', actor: 'm3', amount: Math.floor(e.hp / 2) + 1 }); });
+        await wait(page, () => /Goblin Warrior 3: Bloodied/.test(document.getElementById('hp-note').textContent) && !document.getElementById('hp-note').hidden, null, 4000);
+        if (!(await inside(page, '#hp-note'))) throw new Error('the health word is off the screen');
+        await shot(page, `waitnote-${tag}-band`);
+      });
+      await run.do('the log words a turn passed over', async () => {
+        const w = await page.evaluate(() => [window.hextable.describe({ type: 'awayTurn', id: 'fighter', how: 'hold', round: 1 }), window.hextable.describe({ type: 'turnMoved', id: 'fighter', to: 'end', round: 1 })]);
+        if (!/turn is held/.test(w[0]) || !/moves to the end of the round/.test(w[1])) throw new Error(`lines: ${JSON.stringify(w)}`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
+async function tray(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      await run.do('two "You run" cards fold together; the fold opens onto both, each with Dismiss, and no toast is made for them', async () => {
+        await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
+        const a = await spawnNear(page, 'mage', { near: 'fighter' }); await calm(page);
+        const b = await spawnNear(page, 'mage', { near: 'rogue', name: 'Mage Two' }); await calm(page);
+        await wait(page, () => window.hextable.state.todo?.cards?.filter((c) => c.kind === 'run').length === 2);
+        const toast = await page.evaluate(() => (document.getElementById('toast')?.hidden === false ? document.getElementById('toast').textContent : ''));
+        if (/you run/i.test(toast)) throw new Error(`a routine card was announced: ${toast}`);
+        await openMenu(page, []); await waitShown(page, '#todo-mount');
+        const f = await page.evaluate(() => { const d = document.querySelector('#todo-mount details[data-fold$=":runs"]'); return d ? { open: d.open, summary: d.querySelector('summary').textContent, cards: d.querySelectorAll('.todo-card').length } : null; });
+        if (!f || f.open || f.cards !== 2 || !/Creatures you run \(2\)/.test(f.summary)) throw new Error(`the fold: ${JSON.stringify(f)}`);
+        await shot(page, `waitnote-${tag}-tray-folded`);
+        await page.click('#todo-mount details[data-fold$=":runs"] > summary');
+        await waitShown(page, '#todo-mount details[data-fold$=":runs"] .todo-card [data-done]');
+        const over = await page.evaluate(() => { const m = document.getElementById('todo-mount'); return m.scrollWidth - m.clientWidth; });
+        if (over > 1) throw new Error(`the tray scrolls sideways by ${over}px`);
+        await shot(page, `waitnote-${tag}-tray-open`);
+        await page.click('#todo-mount details[data-fold$=":runs"] .todo-card [data-done]');
+        await wait(page, () => window.hextable.state.todo.cards.filter((c) => c.kind === 'run').length === 1);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
+// Registered in scripts/smoke.mjs under the `todo` entry (SMOKE_ONLY=todo runs todo.mjs, todocards.mjs, then this): one CI job already holds that entry.
+export default async function (browser, url) {
+  for (const [label, opts] of [['waiting at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }], ['waiting at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } }]]) {
+    await solo(browser, url, label, opts);
+    await tray(browser, url, `${label}: the tray`, opts);
+  }
+}

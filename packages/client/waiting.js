@@ -1,0 +1,175 @@
+// Waiting at the table (issue #1756): what a person is told while something else has the turn.
+//
+//   words        pure: the lines this module draws, tested alone (test/waiting.test.js)
+//   initWaiting  the page's piece: a note over the die that says whose turn it plays and how to skip it, a visible turn timer with a nudge on a
+//                turn that has gone long, and the word for a foe that was hurt (the engine sends the band in `health`; only the state is read)
+//
+// It reads the state it is given and sends nothing. The engine is not asked for anything: a turn the engine passes over by itself already comes as
+// `awayTurn` and `turnMoved` events, and those are only worded here.
+import { current } from './shared/engine.js';
+import { shownName } from './tracker.js';
+
+export const SLOW_MS = 45000;      // a turn this long shows its timer
+export const NUDGE_MS = 90000;     // the viewer's own turn this long is nudged: the End turn button is pointed at
+const BAND = { healthy: 'Healthy', bloodied: 'Bloodied', down: 'Down', dead: 'Dead' };
+
+// ---------- pure ----------
+
+// "1:05". Whole seconds, never negative.
+export const clockWords = (ms) => { const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+// The creature whose turn it is, as this viewer is told of it: { name } for one the viewer is sent, { unseen: true } for a turn the viewer sees nobody take, or null.
+export function whoseTurn(S) {
+  const enc = S?.encounter;
+  if (!enc || enc.between) return null;
+  const o = enc.order?.[enc.turn];
+  if (!o) return null;
+  if (o.someone) return { unseen: true };
+  const e = S.entities?.[o.id];
+  return e ? { id: e.id, name: shownName(S, e) } : null;
+}
+
+// The turn line's words while the table waits for a reaction (`S.prompt.waiting`, which a player is sent in place of the question): whose turn it is is added, because
+// the reaction is part of that turn. Any other line is returned as it was. `tl` is `screenTurnLine`'s answer; a table that says nothing of an unseen turn keeps saying nothing.
+export function turnLineWords(S, tl) {
+  if (!tl || !tl.waiting || S?.prompt?.waiting !== true) return tl;
+  const who = whoseTurn(S);
+  if (!who || who.unseen) return tl;
+  return { ...tl, text: `${tl.text.replace(/…$/, '')} · ${who.name}'s turn` };
+}
+
+// The note over the die while beats play and the player's controls skip instead of acting (`pace: wait`). `who` is the turn the last beat started.
+export function playingWords(S, who) {
+  const turn = who?.unseen ? (S?.settings?.unseenTurns === 'quiet' ? '' : 'Something moves unseen') : who?.name ? (who.acts ? `${who.name} acts` : `${who.name}'s turn`) : '';
+  return { text: `${turn || 'Playing'} · tap to skip`, label: `Playing${turn ? `: ${turn}` : ''}. Tap to skip` };
+}
+
+// A turn that has gone long. `ms` is how long this device has seen it go on; `mine` says whether the viewer plays the creature. Returns { text, nudge } or null.
+// Nothing before SLOW_MS; the viewer's own turn also says what to do, and from NUDGE_MS on it is a nudge.
+export function slowTurnWords(S, ms, mine = () => false) {
+  const enc = S?.encounter;
+  if (!enc || enc.between || S.prompt || !(ms >= SLOW_MS)) return null;
+  const who = whoseTurn(S);
+  if (!who) return null;
+  const own = !who.unseen && mine(S.entities[who.id]);
+  const t = clockWords(ms);
+  if (who.unseen) return S?.settings?.unseenTurns === 'quiet' ? null : { text: `Something moves unseen · ${t}`, nudge: false };
+  if (!own) return { text: `${who.name}'s turn · ${t}`, nudge: false };
+  return ms >= NUDGE_MS ? { text: `Still your turn, ${who.name} · ${t} · tap End turn`, nudge: true } : { text: `Your turn, ${who.name} · ${t}`, nudge: false };
+}
+
+// The clock of a turn: how long this device has seen the same turn go on. A turn joined in the middle counts from the joining (nothing earlier is known).
+export function createTurnClock(now = () => Date.now()) {
+  let key = null, since = 0;
+  return {
+    see(S) {
+      const enc = S?.encounter, k = enc && !enc.between ? `${enc.id ?? ''}/${enc.round}/${enc.turn}/${enc.order?.[enc.turn]?.id ?? ''}` : null;
+      if (k !== key) { key = k; since = now(); }
+      return k === null ? 0 : now() - since;
+    },
+    reset() { key = null; since = 0; },
+  };
+}
+
+// The words of the turns the engine passes over by itself (`awayTurn`; the view sends them for a party creature only, as it does `away` and `back`).
+// `standIn` has its line in app.js. null for a kind this does not word.
+export function awayTurnWords(ev, n) {
+  const who = n(ev.id);
+  if (ev.how === 'hold') return [`${who} is away: ${who}'s turn is held, to be taken later this round.`];
+  if (ev.how === 'dodge') return [`${who} is away: ${who}'s turn passes with the Dodge action.`];
+  if (ev.how === 'resumed') return [`${who} takes the turn that was set aside.`];
+  return null;
+}
+export function turnMovedWords(ev, n) {
+  if (ev.type !== 'turnMoved') return null;
+  const who = n(ev.id);
+  return ev.to === 'next' ? [`${who}'s held turn comes next.`] : ev.to === 'end' ? [`${who}'s turn moves to the end of the round.`] : null;
+}
+
+// What a foe's health band says, when it changes: "Goblin Warrior 1: Bloodied". The band is the engine's own word (`health`); a creature sent without it is read
+// from its numbers the way the bar is (three-build.js barFor), and one with neither says nothing. `dm` adds the numbers the DM is sent.
+export function bandOf(e) {
+  if (e.health) return e.health;
+  if (e.dead) return 'dead';
+  if (typeof e.hp !== 'number') return null;
+  return typeof e.maxHp === 'number' && e.maxHp > 0 ? (e.hp <= 0 ? 'down' : e.hp <= e.maxHp / 2 ? 'bloodied' : 'healthy') : e.hp > 0 ? 'healthy' : 'down';
+}
+export function bandChanges(S, seen, { dm = false } = {}) {
+  const out = [];
+  const hidden = !dm && S?.settings?.foeHealth === 'hidden';
+  for (const e of Object.values(S?.entities ?? {})) {
+    if (e.side === 'party' || e.kind === 'pc' || e.hidden) { seen.delete(e.id); continue; }
+    const w = hidden ? null : bandOf(e);
+    const was = seen.get(e.id);
+    if (w) seen.set(e.id, w); else seen.delete(e.id);
+    if (w && was !== undefined && was !== w && BAND[w]) out.push(`${shownName(S, e)}: ${BAND[w]}${dm && typeof e.maxHp === 'number' ? ` (${e.hp} / ${e.maxHp} HP)` : ''}`);
+  }
+  return out;
+}
+
+// ---------- the page ----------
+
+// ctx: { state(), isDM(), mine(e), plays(e), skip(), note (the element of the health note, #hp-note), now() }
+export function initWaiting(ctx) {
+  const now = ctx.now ?? (() => Date.now());
+  const clock = createTurnClock(now);
+  const seen = new Map();
+  let who = null, turn = null, on = false, hpTimer = 0, first = true;
+  const el = document.createElement('button');
+  el.type = 'button'; el.id = 'wait-note'; el.hidden = true;
+  el.addEventListener('click', () => ctx.skip());
+  document.body.append(el);
+  const chip = document.getElementById('pace-wait');
+
+  function render() {
+    const S = ctx.state();
+    if (!S) { el.hidden = true; return; }
+    let text = '', cls = '', label = '', go = false;
+    if (!S.encounter) turn = null;
+    if (on) { const p = playingWords(S, who ?? turn); text = p.text; label = p.label; go = true; }
+    else {
+      const slow = slowTurnWords(S, clock.see(S), ctx.plays);
+      if (slow) { text = slow.text; cls = slow.nudge ? 'nudge' : ''; label = slow.text; }
+    }
+    if (chip) chip.setAttribute('aria-label', on ? label : 'Playing: tap to skip');
+    el.hidden = !text;
+    el.classList.toggle('nudge', cls === 'nudge');
+    el.classList.toggle('skip', go);
+    el.disabled = !go;                    // only the playing note acts (a tap skips); the timer is words
+    if (text && el.textContent !== text) el.textContent = text;
+    if (text) el.setAttribute('aria-label', label || text);
+    document.body.classList.toggle('turn-nudge', cls === 'nudge');
+  }
+
+  // A foe's band said aloud for three seconds beside the die, in the place the health note of one's own character uses.
+  function bands() {
+    const S = ctx.state();
+    if (!S) return;
+    const said = bandChanges(S, seen, { dm: ctx.isDM() });
+    if (first) { first = false; return; }          // the first look is not news
+    const note = ctx.note;
+    if (!said.length || !note) return;
+    note.textContent = said.slice(0, 2).join(' · ') + (said.length > 2 ? ` · +${said.length - 2}` : '');
+    note.hidden = false; note.classList.add('bad', 'foe');
+    clearTimeout(hpTimer); hpTimer = setTimeout(() => { note.hidden = true; note.classList.remove('bad', 'foe'); }, 3000);
+  }
+
+  setInterval(render, 1000);
+  return {
+    // The playing state of the timeline changed (app.js syncPlaying). The turn is forgotten when the beats end.
+    playing(v) { if (v !== on) { on = v; if (!v) who = null; render(); } },      // `turn` outlives a run of beats: a monster's turn begins in one update and is played in the next
+    // One event plays: a turn beginning names whose turn the note is about.
+    beat(ev) {
+      if (ev?.type === 'turn') { const S = ctx.state(); who = turn = ev.someone ? { unseen: true } : S?.entities?.[ev.id] ? { id: ev.id, name: shownName(S, S.entities[ev.id]) } : null; render(); }
+      else if (ev?.type === 'undone' || ev?.type === 'redone') { clock.reset(); turn = null; }
+      else if (!who && !turn && on) {          // beats of a turn that began before this run: the creature that acts is named until the turn's own beat comes
+        const S = ctx.state(), id = typeof ev?.actor === 'string' ? ev.actor : ev?.type === 'moved' || ev?.type === 'move' ? ev.id : null;
+        if (id && S?.entities?.[id] && S.entities[id].side !== 'party') { who = { id, name: shownName(S, S.entities[id]), acts: true }; render(); }
+      }
+    },
+    refresh() { render(); bands(); },
+    line: (tl) => turnLineWords(ctx.state(), tl),
+    fresh() { on = false; who = null; turn = null; clock.reset(); seen.clear(); first = true; el.hidden = true; document.body.classList.remove('turn-nudge'); },
+    current: () => { const S = ctx.state(); return S?.encounter ? current(S) : null; },
+  };
+}
