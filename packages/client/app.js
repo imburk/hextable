@@ -255,7 +255,8 @@ const TL = createTimeline({
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
   },
-  onDone: (u) => { if (S && u.meta.first && selId) R.focus(selId, true); },
+  // The first look at a table is at the player's hero; a player with none yet (they have still to pick) is shown the party, never the bare map's middle (#1737).
+  onDone: (u) => { if (S && u.meta.first) lookWhenDrawn(selId || partyFocus(S)); },
   onIdle: () => { R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
 });
 setInterval(() => TL.tick(), 33);
@@ -679,6 +680,13 @@ function floatOf(ev) {
 // Whom the camera goes to in a new place: the selected creature if it is still there (a module's Begin may have replaced the ready-made heroes), else the first of the party.
 // #1731: a level whose name already carries its depth ("the cellars (-30 ft)") is not followed by the same figure again: "down to the cellars (30 ft)".
 const saidOnce = (t) => (typeof t === 'string' ? t.replace(/\((-?\d+) ft\) \((\d+) ft\)(?=\. Tap again$)/, (m, a, b) => (Math.abs(+a) === +b ? `(${b} ft)` : m)) : t);
+// The renderer has no figure for anyone yet when the first update of a table is done (`focus` then returns false and does nothing):
+// the first look waits, a frame at a time, until the figure is there and `focus` returns true (#1737). Gives up after about two seconds (a creature the viewer is not shown has none).
+function lookWhenDrawn(id, tries = 40) {
+  if (!id || !S) return;
+  if (R.focus(id, true)) return;
+  if (tries > 0) setTimeout(() => lookWhenDrawn(id, tries - 1), 50);
+}
 const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
 function beat(ev, ctx) {
   if (!S) return;
@@ -1164,6 +1172,8 @@ function renderPick() {
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
   if (hasChar || !S) offerForget();
   box.hidden = !free.length && !bring;
+  // #1737: a section that is not shown says nothing either, so no read of the page (the arc is in it) still says "Pick who you play" to a player who has a hero.
+  for (const [id, words] of [['pick-title', 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
   bringHtml(bring);
   const html = free.map((x) => `<li><span><b>${esc(shownName(S, x))}</b><small>Level ${esc(x.level)} ${esc(classTitle(x))}</small></span><button type="button" data-pick="${esc(x.id)}">Play as ${esc(shownName(S, x))}</button></li>`).join('');
   if ($('pick-list').dataset.sig !== html) { $('pick-list').dataset.sig = html; $('pick-list').innerHTML = html; }

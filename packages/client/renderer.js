@@ -37,7 +37,7 @@ export class EmptyRenderer {
   setTheme(theme) { this.theme = theme; }
   setCeiling(feet) { this.ceiling = feet; }
   setHighlights(hl) { this.hl = hl; }
-  focus() {}
+  focus() { return false; }
   rotate() {}
   face() {}
   tilt() {}
@@ -107,7 +107,7 @@ export class LazyThree {
   setHighlights(...a) { if (this.inner) this.inner.setHighlights(...a); else this.kept.setHighlights = a; }
   setPins(...a) { if (this.inner) this.inner.setPins(...a); else this.kept.setPins = a; }
   setBars(...a) { if (this.inner) this.inner.setBars(...a); else this.kept.setBars = a; }
-  focus(...a) { if (this.inner) this.inner.focus(...a); else this.moves.push(['focus', a]); }
+  focus(...a) { if (this.inner) return this.inner.focus(...a); this.moves.push(['focus', a]); return false; }
   rotate(...a) { if (this.inner) this.inner.rotate(...a); else this.moves.push(['rotate', a]); }
   face(...a) { if (this.inner) this.inner.face(...a); else this.moves.push(['face', a]); }
   tilt(...a) { if (this.inner) this.inner.tilt(...a); else this.moves.push(['tilt', a]); }
