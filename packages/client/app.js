@@ -2327,22 +2327,35 @@ const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), c
 const openPanel = (id) => D.open(id);
 foldMenu = () => { if (D.isOpen) D.close(false); };
 showSheet = () => { if (choicesNow && !(D.isOpen && D.tab === 'sheet')) D.open('sheet'); };
-// #1731: while a target is aimed on the map, an open sheet (a phone's bottom sheet) folds down to its handle, so the map shows; a tap on the handle (or Cancel, or the end of the aim) brings it back as it was.
-// An aim with nothing to tap on the map (a spell that only waits for its slot or option, a move owed) leaves the sheet alone. A new aim starts folded again.
-let aimNow = '', aimUp = false;
-function aimFold() {
+// #1731: the sheet stays up at its choices when an aim is armed (#750, #793), but a person who drags the dimmed map is asking for the map: the sheet (a phone's bottom sheet) folds down to its handle,
+// a small tab above the token, and the scrim goes. A tap on the tab brings the sheet back as it was; so does the end of the aim (Cancel, the cast) or the next aim. A column on a wide screen does not fold.
+let aimNow = '', aimTucked = false;
+const aimingNow = () => {
   const sp = mode.kind === 'spell' ? SPELLS[mode.id] : null;
-  const aiming = !!S && mode !== MOVE && !['owed', 'legendary', 'fly'].includes(mode.kind) && !(sp && unaimed(sp));
-  const key = aiming ? `${selId}|${mode.kind}|${mode.id ?? ''}|${mode.again ? 1 : 0}` : '';
-  if (key !== aimNow) { aimNow = key; aimUp = false; }
-  const fold = aiming && !aimUp && D.isOpen && !D.columns && D.tab === 'sheet';
+  return !!S && mode !== MOVE && !['owed', 'legendary', 'fly'].includes(mode.kind) && !(sp && unaimed(sp));
+};
+function aimFold() {
+  const aiming = aimingNow(), key = aiming ? `${selId}|${mode.kind}|${mode.id ?? ''}|${mode.again ? 1 : 0}` : '';
+  if (key !== aimNow) { aimNow = key; aimTucked = false; }
+  const fold = aiming && aimTucked && D.isOpen && !D.columns && D.tab === 'sheet';
   document.body.classList.toggle('aim-fold', fold);
   const h = $('drawer-handle'), label = fold ? 'Show the menu again' : 'Close menu';
   if (h.getAttribute('aria-label') !== label) h.setAttribute('aria-label', label);
 }
+{ let down = null;       // a drag that began on the dimmed map (a tap there is the scrim's own: it closes the sheet and passes the tap on)
+  const scrim = $('drawer-scrim');
+  scrim.addEventListener('pointerdown', (ev) => { down = { id: ev.pointerId, x: ev.clientX, y: ev.clientY }; });
+  scrim.addEventListener('pointermove', (ev) => {
+    if (!down || down.id !== ev.pointerId || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < 14) return;
+    down = null;
+    if (aimingNow() && D.isOpen && !D.columns && D.tab === 'sheet') { aimTucked = true; aimFold(); }
+  });
+  for (const t of ['pointerup', 'pointercancel']) scrim.addEventListener(t, () => { down = null; });
+  scrim.addEventListener('wheel', () => { if (aimingNow() && D.isOpen && !D.columns && D.tab === 'sheet') { aimTucked = true; aimFold(); } }, { passive: true });
+}
 $('drawer-handle').addEventListener('click', (ev) => {       // folded to its handle, a tap opens the sheet again instead of closing it
   if (!document.body.classList.contains('aim-fold')) return;
-  ev.stopImmediatePropagation(); aimUp = true; aimFold();
+  ev.stopImmediatePropagation(); aimTucked = false; aimFold();
 }, true);
 // #1731: the sheet never rises over the hint bar, so its Cancel stays in reach: the bar's height is told to the style sheet.
 if (typeof ResizeObserver === 'function') new ResizeObserver(() => document.documentElement.style.setProperty('--hint-bottom', $('hint').hidden ? '0px' : `${Math.ceil($('hint').getBoundingClientRect().bottom)}px`)).observe($('hint'));

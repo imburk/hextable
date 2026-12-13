@@ -30,14 +30,17 @@ test('selecting another creature puts away the confirm armed for the first', () 
   assert.equal((app.match(/let moveAsk = null/g) ?? []).length, 1);
 });
 
-test('aiming folds the open sheet, once per aim, and a tap on the handle opens it again', () => {
-  const fn = app.match(/function aimFold\(\) \{[\s\S]*?\n\}\n/)[0];
-  assert.match(fn, /mode !== MOVE/);
-  assert.match(fn, /unaimed\(sp\)/, 'a spell that only waits for its slot or option keeps the sheet');
+test('a drag on the dimmed map folds the open sheet while a target is aimed, and a tap on the handle opens it again', () => {
+  const fn = app.match(/function aimFold\(\) \{[\s\S]*?\n\}\n/)[0], aiming = app.match(/const aimingNow = \(\) => \{[\s\S]*?\n\};/)[0];
+  assert.match(aiming, /mode !== MOVE/);
+  assert.match(aiming, /unaimed\(sp\)/, 'a spell that only waits for its slot or option is not an aim');
   assert.match(fn, /!D\.columns/, 'only the bottom sheet folds; a column does not cover the map the same way');
-  assert.match(fn, /if \(key !== aimNow\) \{ aimNow = key; aimUp = false; \}/);
+  assert.match(fn, /if \(key !== aimNow\) \{ aimNow = key; aimTucked = false; \}/, 'a new aim, or the end of one, puts the sheet back');
+  assert.match(fn, /aiming && aimTucked && D\.isOpen/);
+  assert.doesNotMatch(fn, /aimTucked = true/, 'arming alone does not fold: the sheet stays up at its choices (#750, #793)');
+  assert.match(app, /scrim\.addEventListener\('pointermove'[\s\S]*?aimTucked = true; aimFold\(\)/);
   assert.match(app, /\n  D\.sync\(S\);\n  aimFold\(\);/);
-  assert.match(app, /\$\('drawer-handle'\)\.addEventListener\('click', \(ev\) => \{[\s\S]*?ev\.stopImmediatePropagation\(\); aimUp = true; aimFold\(\);[\s\S]*?\}, true\);/);
+  assert.match(app, /\$\('drawer-handle'\)\.addEventListener\('click', \(ev\) => \{[\s\S]*?ev\.stopImmediatePropagation\(\); aimTucked = false; aimFold\(\);[\s\S]*?\}, true\);/);
 });
 
 test('the folded sheet is a tab above the token, the scrim goes, and the sheet stays under the hint', () => {

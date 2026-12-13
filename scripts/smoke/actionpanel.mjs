@@ -537,8 +537,8 @@ async function auraRow(browser, url, label, opts) {
   });
 }
 
-// #1731: aiming folds the sheet. A cleric arms Cure Wounds (a slot to choose, so the sheet is up on her spells): on a phone the sheet folds to its handle with the map clear and the hint's Cancel in reach,
-// a tap on the handle opens it again, Cancel puts it back as it was; on the wide screen (a column) nothing folds. The two search boxes have their ids.
+// #1731: dragging the dimmed map folds the sheet. A cleric arms Cure Wounds (a slot to choose, so the sheet stays up on her spells, #750): on a phone a drag on the dimmed map folds the sheet to its handle
+// with the map clear and the hint's Cancel in reach, a tap on the handle opens it again, Cancel leaves it up as it was; on the wide screen (a column) a drag folds nothing. The two search boxes have their ids.
 async function aimFold(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const phone = opts.viewport.width <= 600;
@@ -568,8 +568,16 @@ async function aimFold(browser, url, label, opts) {
         const at = await page.evaluate(() => { const r = document.getElementById('hint-cancel').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e?.id; });
         if (at !== 'hint-cancel') throw new Error(`Cancel is covered by ${at}`);
       });
+      const drag = () => page.evaluate(() => {       // a finger drawn across the dimmed map: pointer events on the scrim, which sits over the map
+        const sc = document.getElementById('drawer-scrim'), r = sc.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 20;
+        const fire = (type, dx) => sc.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x + dx, clientY: y, isPrimary: true }));
+        fire('pointerdown', 0); fire('pointermove', 8); fire('pointermove', 40); fire('pointerup', 40);
+      });
       if (phone) {
-        await run.do('on a phone the sheet is folded to its handle, the scrim is gone, and the map is clear', async () => {
+        await run.do('on a phone the sheet stays up at its choices until the dimmed map is dragged; then it is folded to its handle, the scrim is gone, and the map is clear', async () => {
+          const up = await box('#drawer');
+          if (up.h < 400 || (await page.evaluate(() => document.body.classList.contains('aim-fold')))) throw new Error(`the sheet is not up at its choices: ${JSON.stringify(up)}`);
+          await drag();
           await wait(page, () => document.body.classList.contains('aim-fold'));
           const d = await box('#drawer');
           if (!d || d.h > 60) throw new Error(`the sheet is not folded: ${JSON.stringify(d)}`);
@@ -588,7 +596,9 @@ async function aimFold(browser, url, label, opts) {
           if (!(await page.evaluate(() => window.hextable.drawer.isOpen)) || (await box('#drawer')).h < 400) throw new Error('the sheet is not back as it was');
         });
       } else {
-        await run.do('on the wide screen nothing folds', async () => {
+        await run.do('on the wide screen a drag folds nothing', async () => {
+          if (await shown(page, '#drawer-scrim')) await drag();
+          await sleep(200);
           if (await page.evaluate(() => document.body.classList.contains('aim-fold'))) throw new Error('a column folded');
           await page.click('#hint-cancel');
         });
@@ -609,6 +619,6 @@ export default async function (browser, url) {
   await solo(browser, url, 'action panel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'action panel at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await table(browser, url);
-  await aimFold(browser, url, 'aiming folds the sheet at 1280x800', { viewport: { width: 1280, height: 800 } });
-  await aimFold(browser, url, 'aiming folds the sheet at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await aimFold(browser, url, 'a drag on the map folds the sheet at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await aimFold(browser, url, 'a drag on the map folds the sheet at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }
