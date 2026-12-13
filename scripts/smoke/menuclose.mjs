@@ -13,7 +13,7 @@ const STATES = [
   ['Dice', { path: 'dice' }],
   ['a character\'s page with a group open', { path: 'sheet', make: () => { const b = document.querySelector('#ap-body .ap-sec:not([hidden]) .ap-bar:not(#ap-bar-sheet)'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }, until: () => !!document.querySelector('#sheet.pin .ap-sec.open:not([data-sec="sheet"])') }],
   ['a character\'s page with the Sheet section open', { path: 'sheet', make: () => { const b = document.getElementById('ap-bar-sheet'); if (b.getAttribute('aria-expanded') !== 'true') b.click(); }, until: () => document.getElementById('ap-bar-sheet').getAttribute('aria-expanded') === 'true' }],
-  ['a character\'s page with no section open', { path: 'sheet', make: () => { document.querySelector('#ap-body .ap-bar[aria-expanded="true"]')?.click(); }, until: () => !document.getElementById('sheet').classList.contains('pin') }],
+  // #1751: a second tap on the open bar leaves it open, so a character's page with no section open cannot be reached by tapping a bar: that state is no longer one to close.
   ['Log and chat, the log open', { path: 'log/log' }],
   ['Log and chat, Talk open', { path: 'log/talk' }],
   ['Setup with no section open', { path: 'settings', shut: true }],

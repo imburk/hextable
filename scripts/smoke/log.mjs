@@ -63,6 +63,27 @@ async function solo(browser, url, label, opts) {
         const o = await page.evaluate(() => { const l = document.getElementById('log-list'); return [l.scrollWidth, l.clientWidth]; });
         if (o[0] > o[1] + 1) throw new Error(`overflow ${o}`);
       });
+      await run.do('a long log keeps its filters on the screen, and the Say box has room to write in (#1751)', async () => {
+        await page.evaluate(() => { for (let i = 0; i < 40; i++) window.hextable.act({ type: 'say', as: null, text: `Line ${i} of a long talk at the table` }); });
+        await wait(page, () => document.querySelectorAll('#log-list li').length > 40);
+        await sleep(300);
+        // the log follows its end, so the top of it is scrolled away: the filters are still inside the box they scroll in, at its top edge
+        const box = await page.evaluate(() => {
+          let sc = document.getElementById('log-list').parentElement; while (sc && !(['auto', 'scroll'].includes(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
+          const c = document.getElementById('log-chips').getBoundingClientRect(), b = sc?.getBoundingClientRect();
+          const mid = document.elementFromPoint(c.left + 20, c.top + c.height / 2);
+          return { scrolled: sc ? sc.scrollTop : -1, chipTop: c.top, chipBottom: c.bottom, boxTop: b?.top, boxBottom: b?.bottom, vh: innerHeight, onTop: !!mid?.closest('#log-chips') };
+        });
+        if (box.scrolled < 100) throw new Error(`the log did not scroll, so this proves nothing: ${JSON.stringify(box)}`);
+        if (box.chipTop < box.boxTop - 1 || box.chipBottom > box.boxBottom || box.chipTop < 0 || box.chipBottom > box.vh || !box.onTop) throw new Error(`the log filters are out of sight: ${JSON.stringify(box)}`);
+        await shot(page, `log-filters-${tag}`);
+        await page.click('#acc-bar-log-talk'); await waitShown(page, '#say-form');
+        const f = await page.evaluate(() => { const r = (i) => { const b = document.querySelector(i).getBoundingClientRect(); return { l: b.left, r: b.right, w: b.width }; }; return { text: r('#say-text'), as: r('#say-as'), send: r('#say-form button'), vw: innerWidth }; });
+        if (f.text.w < 150) throw new Error(`the Say box is ${Math.round(f.text.w)} px wide: ${JSON.stringify(f)}`);
+        if (f.text.r > f.vw || f.send.r > f.vw || f.as.r > f.vw) throw new Error(`the Say form runs off the screen: ${JSON.stringify(f)}`);
+        await shot(page, `log-say-${tag}`);
+        await page.click('#acc-bar-log-log'); await waitShown(page, '#log-list');
+      });
       await run.do('a reload rebuilds the groups', async () => {
         await closeMenu(page);
         await page.reload(); await waitShown(page, '#lobby');
