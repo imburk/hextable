@@ -47,7 +47,7 @@ test('the folded sheet is a tab above the token, the scrim goes, and the sheet s
   assert.match(drawerCss, /body\.aim-fold\[data-menu-shape="sheet"\] #drawer\.open \{ top: auto; bottom: calc\(92px/);
   assert.match(drawerCss, /body\.aim-fold\[data-menu-shape="sheet"\] #drawer-scrim \{ display: none; \}/);
   assert.match(drawerCss, /#drawer \{ top: max\(12vh, env\(safe-area-inset-top\), calc\(var\(--hint-bottom, 0px\) \+ 8px\)\); \}/);
-  assert.match(styleCss, /#hint \{ z-index: 6; \}/);
+  assert.doesNotMatch(styleCss, /#hint \{ z-index/, 'the hint is not lifted over the sheet: it would cover the close control of a column');
   assert.match(app, /setProperty\('--hint-bottom'/);
 });
 
