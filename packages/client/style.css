@@ -99,7 +99,10 @@ body.editing #cam-fly, body.in-scene #cam-fly { display: none; }
 #log-list li.bad { border-left-color: var(--bad); } #log-list li.good { border-left-color: var(--good); }
 /* the log by combat (logview.js): chips, then fights and exploring runs as <details> */
 .lg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+/* #1751: the filters stay at the top of the log's scroll box while a long log scrolls under them (the log follows its end, so they were scrolled out of sight) */
+#log-sec-log .lg-chips { position: sticky; top: -10px; z-index: 2; padding: 10px 0 6px; margin: -10px 0 6px; background: linear-gradient(var(--panel), var(--panel)), var(--bg); }
 .lg-chip { border: 1px solid var(--line); border-radius: 20px; padding: 6px 12px; min-height: 36px; font-size: 13px; }
+@media (max-width: 480px) { .lg-chips { gap: 4px; } .lg-chip { padding: 4px 9px; font-size: 12.5px; } }      /* #1751: the five filters fit one line of a phone */
 .lg-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--bg, #fff); }
 .lg-group { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; }
 .lg-group > details > summary { cursor: pointer; padding: 8px 10px; min-height: 40px; display: grid; gap: 2px; list-style: none; }
@@ -394,6 +397,8 @@ body.readonly #sheet button, body.readonly #sheet input, body.readonly #sheet se
 #say-form { margin-top: 12px; padding: 8px 0 0; flex-wrap: nowrap; gap: 6px; }
 #say-form select { min-height: 44px; max-width: 9.5em; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; font: inherit; }
 #say-form input { flex: 1; min-width: 0; min-height: 44px; }
+/* #1751: on a phone the Say-as menu takes its own line and the text box the rest of the next one beside Send (it was left about twelve characters wide) */
+@media (max-width: 480px) { #say-form { flex-wrap: wrap; } #say-form select { flex: 1 1 100%; max-width: none; } #say-form input { flex: 1 1 0; min-width: 8em; } }
 #say-form button { min-height: 44px; }
 /* The DM's object states (objectstate.js): a row for each object, a thumb-sized button for each state. */
 #dm-objects .row { flex-wrap: wrap; gap: 8px; align-items: center; }

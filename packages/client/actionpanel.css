@@ -122,8 +122,18 @@ button.ap-fchip[aria-pressed="true"] { background: var(--accent); color: var(--a
 #sheet.pin #c-sub { display: none; }
 #sheet.pin #c-hp { grid-column: 2; grid-row: 1; gap: 8px; white-space: nowrap; }
 #sheet.pin #c-hp .bar { display: none; }
-#sheet.pin #c-res { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+/* #1751: the status line stays one row while a section is open, and scrolls sideways: a fade on the edge that has more beyond it (actionpanel.js edgeClasses), pills that snap to the edge rather than stop half
+   cut, and slot counts in their short form on a narrow screen (L1 4/4). */
+#sheet.pin #c-res { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
 #sheet.pin #c-res::-webkit-scrollbar { display: none; }
+#sheet.pin #c-res > * { scroll-snap-align: start; }
+#sheet.pin #c-res > span, #sheet.pin #c-res > button.pill { align-self: center; }
+#sheet.pin #c-res.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+#sheet.pin #c-res.more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+#sheet.pin #c-res.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+#c-res .sl-long, #c-res .sl-short { border: 0; padding: 0; border-radius: 0; opacity: 1; text-decoration: inherit; }
+#c-res .sl-short { display: none; }
+@media (max-width: 480px) { #c-res .sl-long { display: none; } #c-res .sl-short { display: inline; } }
 #sheet.pin #c-level:not(:empty) { font-size: 13px; }
 #ap-sheet > #sheet-body { padding-top: 2px; }
 

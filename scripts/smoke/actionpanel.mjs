@@ -121,14 +121,16 @@ async function solo(browser, url, label, opts) {
         await page.evaluate(() => window.hextable.act({ type: 'condition', actor: 'fighter', condition: 'poisoned', on: false }));
       });
 
-      await run.do('the groups are bars: one open at a time, each closed bar shows its tip, with one open the others show their titles only; a second tap closes it', async () => {
+      await run.do('the groups are bars: one open at a time, with one open the others show their titles only; a second tap on the open one leaves it open (#1751)', async () => {
         await panelTab(page, 'explore');
-        await page.click('#ap-bar-explore');                                   // closes it: no group is open
-        await wait(page, () => !document.querySelector('#ap-body .ap-bar[aria-expanded="true"]'));
-        const tips = await page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (bs) => bs.map((b) => [b.dataset.sec, getComputedStyle(b.querySelector('.ap-tip')).display, b.querySelector('.ap-tip').textContent.trim()]));
-        if (tips.length < 3) throw new Error(`too few bars: ${JSON.stringify(tips)}`);
-        if (tips.some(([, d]) => d === 'none')) throw new Error(`a closed bar hides its tip with none open: ${JSON.stringify(tips)}`);
-        if (!tips.find(([k]) => k === 'explore')?.[2]) throw new Error('Explore has no tip');
+        const bars = () => page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (bs) => bs.map((b) => [b.dataset.sec, b.getAttribute('aria-expanded'), Math.round(b.getBoundingClientRect().top)]));
+        const before = await bars();
+        if (before.length < 3) throw new Error(`too few bars: ${JSON.stringify(before)}`);
+        await page.click('#ap-bar-explore'); await sleep(250);                // a second tap: the section stays open and nothing on the page moves
+        const after = await bars();
+        if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`a second tap changed the bars: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+        if (!(await page.$eval('#ap-explore', (e) => !e.hidden && e.getClientRects().length > 0))) throw new Error('a second tap on the open bar shut the section');
+        if (!(await page.evaluate(() => document.activeElement?.id === 'ap-bar-explore'))) throw new Error('the tapped bar lost the focus');
         await page.click('#ap-bar-rest'); await waitShown(page, '#ap-rest');
         await page.click('#ap-bar-explore'); await waitShown(page, '#ap-explore'); await waitShown(page, '#ap-rest', false);
         const open = await page.$$eval('#ap-body .ap-bar[aria-expanded="true"]', (b) => b.length);
