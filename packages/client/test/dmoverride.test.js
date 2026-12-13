@@ -40,6 +40,7 @@ test('it is shown only to the DM, and adds no layering: no z-index, no fixed pos
   assert.ok(!/z-index|position\s*:/.test(mine));
   for (const id of ['dmo-heal', 'dmo-dmg', 'dmo-full', 'dmo-move', 'dmo-skip', 'dmo-window']) assert.ok(html.includes(`id="${id}"`));
   assert.ok(/min-height: 44px/.test(mine));
+  assert.ok(/#dm\.pin > #dm-override \{ display: none; \}/.test(mine), 'with a screen open the page is pinned and the block gives way, or the bars after the open one run off the screen');
 });
 
 test('the actions it sends are accepted from the DM: harm, mend, setHp, place, endTurn', () => {

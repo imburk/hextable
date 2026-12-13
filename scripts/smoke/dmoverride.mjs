@@ -106,7 +106,7 @@ async function solo(browser, url, label, opts) {
   });
 }
 
-// Registered in scripts/smoke.mjs as SMOKE_ONLY=dmoverride.
+// Registered in scripts/smoke.mjs after `undobar` (SMOKE_ONLY=undobar runs both), so it runs in that pass's CI job without a new entry in smoke.yml.
 export default async function (browser, url) {
   await solo(browser, url, 'DM override at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'DM override at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

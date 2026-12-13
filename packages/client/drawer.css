@@ -372,3 +372,5 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 #dm-override .row > button:not(.undo) { flex: 1 1 auto; }
 #dm-override button.undo { flex: 1 1 8em; }
 #dm-override button[hidden] { display: none; }
+/* With a screen of DM tools open the page is pinned and the open screen needs the room (a bar may never be pushed off the screen): the block waits above the list, and is there again when the screen is shut. */
+#dm.pin > #dm-override { display: none; }

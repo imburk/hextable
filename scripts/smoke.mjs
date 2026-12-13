@@ -89,7 +89,7 @@ const REGISTRY = {
   windows: ['windows'],
   newversion: ['newversion'],
   strikefirst: ['strikefirst'],
-  undobar: ['undobar'],
+  undobar: ['undobar', 'dmoverride'],
   todo: ['todo', 'todocards'],
   spawnfind: ['spawnfind'],
   levelup: ['levelup'],
@@ -121,7 +121,6 @@ const REGISTRY = {
   cubes: ['cubes'],
   dmscreens: ['dmscreens', 'askroll'],
   adventure: ['adventure'],
-  dmoverride: ['dmoverride'],
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
