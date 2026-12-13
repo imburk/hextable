@@ -20,6 +20,9 @@ export default async function seating(browser, url) {
         code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
         await open(pl, url); await pl.fill('#lobby-name', 'Smoke Player'); await pl.fill('#lobby-code', code); await pl.click('#lobby-join');
         await wait(pl, () => /waiting for the DM/i.test(document.querySelector('#lobby-msg').textContent));
+        // #1737: the waiting card is words in a status region of the panel, not only a picture of one.
+        const card = await pl.evaluate(() => { const c = document.getElementById('lobby-waiting'); return { role: c.getAttribute('role'), text: c.innerText, shown: c.getClientRects().length > 0 }; });
+        if (card.role !== 'status' || !card.shown || !/Waiting for the DM to let you in/.test(card.text)) throw new Error(`the waiting card is not words in the panel: ${JSON.stringify(card)}`);
       });
 
       await run.do('the DM lets the player in', async () => {
@@ -32,6 +35,9 @@ export default async function seating(browser, url) {
       await run.do('the player\'s menu opens on Pick who you play, with a row for each free character and the DM line', async () => {
         await wait(pl, () => window.hextable.drawer.isOpen && window.hextable.drawer.arc);
         await waitShown(pl, '#menu-pick');
+        // #1737: before they have picked, the first look is at the party (the bare middle of the map is not it).
+        await wait(pl, () => { const R = window.hextable.R, cam = R.cam; return [...R.actors.values()].some((a) => Math.hypot(a.x - cam.x, a.z - cam.z) < 4); }, null, 5000)
+          .catch(async () => { throw new Error(`a player with no hero yet is not shown the party: ${await pl.evaluate(() => { const R = window.hextable.R; return JSON.stringify({ cam: [R.cam.x, R.cam.z], at: [...R.actors.values()].map((a) => [a.x, a.z]) }); })}`); });
         const got = await pl.evaluate(() => ({ head: document.getElementById('pick-title').textContent, rows: [...document.querySelectorAll('#pick-list button')].map((b) => b.textContent), note: document.querySelector('#menu-pick .note').textContent, free: Object.values(window.hextable.state.entities).filter((e) => e.kind === 'pc' && !e.owner).length }));
         if (got.head !== 'Pick who you play' || !got.rows.length || got.rows.length !== got.free || !got.rows.every((r) => r.startsWith('Play as ')) || got.note !== 'Or ask the DM to give you one') throw new Error(`the section is wrong: ${JSON.stringify(got)}`);
         name = got.rows[0].replace('Play as ', '');
@@ -61,6 +67,11 @@ export default async function seating(browser, url) {
         await wait(pl, () => !window.hextable.drawer.isOpen);
         await waitShown(pl, '#drawer-scrim', false);
         if (await pl.evaluate(() => /drawer-open|menu-arc/.test(document.body.className))) throw new Error('the menu is still up after the claim');
+        // #1737: the camera is on the hero they took, and nothing on the page still tells a player who has one to pick.
+        await wait(pl, (i) => { const R = window.hextable.R, a = R.actors.get(i); return !!a && Math.hypot(a.x - R.cam.x, a.z - R.cam.z) < 1; }, id)
+          .catch(async () => { throw new Error(`the camera is not on the hero: ${await pl.evaluate((i) => { const R = window.hextable.R, a = R.actors.get(i); return JSON.stringify({ cam: [R.cam.x, R.cam.z], hero: a && [a.x, a.z] }); }, id)}`); });
+        const stale = await pl.evaluate(() => (document.getElementById('menu-arc').textContent + document.getElementById('menu-pick').textContent).match(/Pick who you play|Play as /)?.[0] ?? null);
+        if (stale) throw new Error(`the page still says "${stale}" to a player who has a hero`);
       });
 
       await run.do('the DM\'s line goes and the list shows the claim', async () => {
