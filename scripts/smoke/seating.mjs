@@ -48,6 +48,24 @@ export default async function seating(browser, url) {
         await shot(dm, 'seating-dm-wide');
       });
 
+      await run.do('#1741: asking about a second character puts the first question away: only one "tap again" stands, and a tap on the first is a first tap again', async () => {
+        const other = await pl.evaluate((i) => [...document.querySelectorAll('#pick-list button[data-pick]')].map((x) => x.dataset.pick).find((x) => x !== i), id);
+        if (!other) throw new Error('only one character is free: nothing to ask about second');
+        const a = pl.locator(`#pick-list button[data-pick="${id}"]`), c = pl.locator(`#pick-list button[data-pick="${other}"]`);
+        const armed = () => pl.evaluate(() => [...document.querySelectorAll('#pick-list button.sure')].map((x) => x.dataset.pick));
+        await a.tap(); await wait(pl, (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure'), id);
+        await c.tap(); await wait(pl, (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure'), other);
+        if (JSON.stringify(await armed()) !== JSON.stringify([other])) throw new Error(`after asking about a second character, armed: ${await armed()}`);
+        if (!/^Play as /.test(await a.textContent())) throw new Error(`the first button still says "${await a.textContent()}"`);
+        await a.tap();       // within the arm time of the first question: it must be a first tap (it asks), not the second of the old pair
+        await wait(pl, (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure'), id);
+        if (await state(pl, (S, i) => !!S.entities[i].owner, id).catch(() => false)) throw new Error('a tap on the first character claimed it though another was asked about in between');
+        await c.tap(); await wait(pl, (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure'), other);
+        await sleep(100);
+        if (JSON.stringify(await armed()) !== JSON.stringify([other])) throw new Error(`armed: ${await armed()}`);
+        if (await state(pl, (S, i) => !!S.entities[i].owner, other).catch(() => false)) throw new Error('the second tap on the second character claimed it, and no claim was meant');
+      });
+
       await run.do('one tap only arms Play as; the second claims', async () => {
         const b = pl.locator(`#pick-list button[data-pick="${id}"]`);
         await b.tap();
