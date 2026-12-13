@@ -2184,7 +2184,8 @@ R.onTap = (raw) => {
   const hit = steady(raw), { hex } = hit;
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
-    if (['spawn', 'place', 'encounter', 'party'].includes(mode.kind)) toast(HIDDEN_FLOOR);
+    if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
+    if (mode.kind === 'party') toast(HIDDEN_FLOOR, true);
     return;
   }
   const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
