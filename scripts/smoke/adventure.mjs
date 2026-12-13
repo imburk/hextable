@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { sleep, scenario, wait, waitShown, open, openTab, openMenu, closeMenu, calm, shown } from './lib.mjs';
 import { readModuleZip, writeModuleZip } from '../../packages/client/modulezip.js';
 import { run as adventure } from '../adventure.mjs';
+import { PREGEN_SHEETS } from '../../packages/rules/src/content/index.js';
 
 // ---------- adventure modules, solo and at a table (docs/specs/adventure-module.md, Decisions 6 and 7, build rows A4 and A5) ----------
 // At 1280x800 and at 390x844 with touch: the worked example (examples/adventures/flooded-mill/, built into a zip here by scripts/adventure.mjs) is read from a file in the lobby and
@@ -18,11 +19,18 @@ import { run as adventure } from '../adventure.mjs';
 // stages the goblins, opens the gate scene with Oswin, edits his roleplay note (and the edit shows, with Undo my edit), shows the ledger to one player, then goes on to a second module by the
 // panel's link; the other player's screen never shows the ledger, and no player is ever sent a word of what the module only prepared. Every button of the panel is a thumb high and the panel does not scroll sideways.
 
+// A module of our own for the game night (#1728): the example's mill, made private, with a pack of its own (a spell) and two heroes, one of them built on the pack's spell.
+const NIGHT_SPELL = { id: 'hb-gatehouse-cinder-lash', name: 'Cinder Lash', source: 'homebrew:gatehouse', level: 1, school: 'evocation', classes: ['wizard'], time: 'action', range: 60,
+  components: ['v', 's'], duration: 'instant', concentration: false, ritual: false, target: { creature: { count: 1 } },
+  effects: [{ save: 'dex', half: true, onFail: [{ damage: '3d6', type: 'fire' }] }], tier: 'auto', checked: false, text: 'A lash of embers.' };
+const NIGHT_PACK = { format: 'hextable-pack', v: 1, pack: { id: 'gatehouse', name: 'The gatehouse pack', version: 1, license: 'CC0, by the author', attribution: 'Written for a smoke test.' }, spells: [NIGHT_SPELL] };
+const NIGHT_HEROES = () => [{ id: 'brannoch', sheet: { ...structuredClone(PREGEN_SHEETS.fighter), name: 'Brannoch' } }, { id: 'isolt', sheet: { ...structuredClone(PREGEN_SHEETS.wizard), name: 'Isolt', spells: [...PREGEN_SHEETS.wizard.spells, NIGHT_SPELL.id] } }];
+
 const EXAMPLE = fileURLToPath(new URL('../../examples/adventures/flooded-mill/', import.meta.url));
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.trim());
 
 // The module as a zip: the example folder built by the script; the second module is the same one under another id and title (written again with writeModuleZip).
-async function zipOf(id, title, { lean = false, settings = null, version = null } = {}) {
+async function zipOf(id, title, { lean = false, settings = null, version = null, night = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'smoke-adventure-'));
   try {
     const file = join(dir, 'mill.zip');
@@ -31,11 +39,12 @@ async function zipOf(id, title, { lean = false, settings = null, version = null 
     let bytes = new Uint8Array(readFileSync(file));
     const read = await readModuleZip(bytes);
     if (!read.ok) throw new Error(`the built example does not read: ${read.problems?.join(' ')}`);
-    if (id !== 'flooded-mill' || title !== 'The Flooded Mill' || lean || settings || version) {
+    if (id !== 'flooded-mill' || title !== 'The Flooded Mill' || lean || settings || version || night) {
       read.manifest.module.id = id; read.manifest.module.title = title;
       if (version) read.manifest.module.version = version;
-      if (settings) {           // the data file changes, so the manifest's line for it must say its new bytes and fingerprint
-        read.data.settings = settings;
+      if (night) { read.manifest.module.content = 'private'; read.manifest.module.licence = { name: 'CC0-1.0', attribution: 'Written for a smoke test.' }; read.data.homebrew = [structuredClone(NIGHT_PACK)]; read.data.pregens = NIGHT_HEROES(); }
+      if (settings || night) {           // the data file changes, so the manifest's line for it must say its new bytes and fingerprint
+        if (settings) read.data.settings = settings;
         const raw = Buffer.from(`${JSON.stringify(read.data, null, 2)}\n`, 'utf8');
         read.manifest.data = { file: 'adventure.json', bytes: raw.length, sha256: createHash('sha256').update(raw).digest('hex') };
       }
@@ -435,9 +444,110 @@ async function panelPass(browser, url, label, opts) {
   });
 }
 
+// ---------- #1728: a game night in one step, at a table ----------
+// The DM hosts, adds a module that carries a pack and two heroes (the dialog lists them), and begins with the module's heroes from the panel: the ready-made party goes, the module's two come,
+// the pack is the table's own, the camera is on the party, and the valley's own goblins are no "Left behind" card. A phone joins and claims one of the heroes. The taps from Host to ready
+// are counted (`SMOKE_TAPS=1` prints them): a thumb's own, the file picker and the typing not among them.
+async function nightPass(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide';
+    const dir = process.env.SMOKE_SHOTS; if (dir) mkdirSync(dir, { recursive: true });
+    const ctx = await browser.newContext(opts), pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    let taps = 0;
+    try {
+      const dm = await ctx.newPage(), ph = await pctx.newPage();
+      run.watch(dm, ' (DM)'); run.watch(ph, ' (phone)');
+      const shot = (n) => (dir ? dm.screenshot({ path: `${dir}/adventure-night-${n}-${tag}.png` }).catch(() => {}) : null);
+      const tap = (pg, sel) => { taps++; return touch || pg === ph ? pg.tap(sel) : pg.click(sel); };
+      const night = await zipOf('gatehouse-night', 'The Gatehouse Night', { night: true });
+      const D = (fn, arg) => dm.evaluate(`(${fn})(window.hextable.state, ${JSON.stringify(arg ?? null)})`);
+      const calmed = () => calm(dm, 20000);
+      let code;
+
+      await run.do('the DM hosts a table; the valley and its ready-made party are there', async () => {
+        await open(dm, url);
+        await dm.fill('#lobby-name', 'Smoke DM'); await tap(dm, '#lobby-host');
+        await wait(dm, () => document.querySelector('#dm-table code')?.textContent.length === 6 || window.hextable?.state, null, 15000);
+        await wait(dm, () => window.hextable.state?.entities?.fighter, null, 15000);
+        code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
+      });
+      await run.do('Add a module lists the module\'s heroes and its pack before anything is kept', async () => {
+        await openTab(dm, 'dm'); await waitShown(dm, '#tab-dm'); await waitShown(dm, '#dm-table-module');
+        taps++;
+        const [fc] = await Promise.all([dm.waitForEvent('filechooser'), touch ? dm.tap('#dm-table-module') : dm.click('#dm-table-module')]); await fc.setFiles(night);
+        await waitShown(dm, '#mi-name', true, 20000);
+        const counts = await text(dm, '#mi-counts'), report = await text(dm, '#mi-report');
+        if (!/2 ready-made heroes/.test(counts) || !/1 homebrew pack/.test(counts) || /characters/.test(counts)) throw new Error(`counts: ${counts}`);
+        if (!/Brings 2 ready-made heroes: Brannoch, Isolt/.test(report) || !/Carries 1 homebrew pack: The gatehouse pack \(gatehouse, version 1\)/.test(report)) throw new Error(`report: ${report}`);
+        if (await dm.$('#mi-report li.mi-bad')) throw new Error(`a refusal: ${report}`);
+        if (await dm.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('the page scrolls sideways');
+        if ((await D((st) => (st.packs ?? []).length)) !== 0) throw new Error('the pack was the table\'s before the DM said so');
+        await shot('1-dialog');
+        await tap(dm, '#mi-go'); await waitShown(dm, '#mi-done', true, 20000);
+        await wait(dm, () => window.hextable.state.campaign.modules['gatehouse-night'] && (window.hextable.state.packs ?? []).some((p) => p.id === 'gatehouse'), null, 15000);
+        await tap(dm, '#mi-done'); await waitShown(dm, '#modimport', false);
+      });
+      await run.do('the panel offers the module\'s heroes first and Begin with this party second; the heroes are named', async () => {
+        await openMenu(dm, ['dm', 'scenes']); await waitShown(dm, '#ap-shown');
+        await wait(dm, () => document.querySelector('#ap-mods [data-heroes="1"]'), null, 15000);
+        const btns = await dm.$$eval('#ap-mods .ap-btns button', (l) => l.map((b) => [b.textContent.trim(), b.dataset.heroes === '1', b.getBoundingClientRect().height]));
+        if (btns[0][0] !== 'Play with the module\'s 2 heroes' || !btns[0][1] || btns[1][0] !== 'Begin with this party') throw new Error(JSON.stringify(btns));
+        if (btns.some((b) => b[2] < 43.5)) throw new Error(`a button is too short: ${JSON.stringify(btns)}`);
+        if (!/Brannoch, Isolt/.test(await text(dm, '#ap-mods .ap-heroes'))) throw new Error('the heroes are not named');
+        await shot('2-panel');
+      });
+      await run.do('Play with the module\'s heroes replaces the ready-made party, sets the table down in the mill, and looks at the party', async () => {
+        // A ready-made hero is selected (it is about to go) and the view is elsewhere: the camera must come to the party, not stay where it was.
+        await dm.evaluate(() => { window.hextable.select('fighter'); const c = window.hextable.R.cam; c.x += 150; c.z += 150; c.goal = null; });
+        await tap(dm, '#ap-mods [data-heroes="1"]');
+        await wait(dm, () => window.hextable.state.map.from === 'gatehouse-night/mill', null, 15000);
+        await calmed();
+        const r = await D((st) => ({ party: Object.values(st.entities).filter((e) => e.side === 'party').map((e) => e.name).sort(), foes: Object.values(st.entities).filter((e) => e.side !== 'party' && !e.enc).length, spell: Object.values(st.entities).find((e) => e.name === 'Isolt')?.sheet?.spells?.includes('hb-gatehouse-cinder-lash') }));
+        if (r.party.join() !== 'Brannoch,Isolt') throw new Error(JSON.stringify(r));
+        if (r.foes) throw new Error(`${r.foes} creatures of the valley are still here`);
+        if (!r.spell) throw new Error('Isolt has no Cinder Lash: the pack is not the table\'s');
+        // The camera is on the party (it was at the valley's heroes): within a few hexes of one of them.
+        await wait(dm, () => { const R = window.hextable.R, cam = R.cam; return [...R.actors.values()].some((a) => Math.hypot(a.x - cam.x, a.z - cam.z) < 4); }, null, 10000)
+          .catch(async () => { throw new Error(`the camera is not on the party: ${await dm.evaluate(() => { const R = window.hextable.R; return JSON.stringify({ cam: [R.cam.x, R.cam.z], at: [...R.actors.values()].map((a) => [a.x, a.z]) }); })}`); });
+        await shot('3-begun');
+      });
+      await run.do('the valley\'s own goblins and wolf leave no "Left behind" card on the new table', async () => {
+        const cards = await D((st) => (st.todo?.cards ?? []).map((c) => c.name));
+        if (!cards.includes('Left behind')) throw new Error(`the engine's own note is not in the state any more (${cards.join()}): the client's filter is not needed; take it out`);
+        await openMenu(dm, ['dm']);
+        if (/Left behind/.test(await dm.evaluate(() => document.getElementById('todo-mount')?.innerText ?? '')) || await shown(dm, '#todo-mount')) throw new Error('the card is shown');
+        if (/to-do card/.test(await dm.evaluate(() => document.getElementById('menu-waiting')?.innerText ?? ''))) throw new Error('the badge counts it');
+        await closeMenu(dm);
+      });
+      await run.do('a phone joins, is let in, and claims one of the module\'s heroes with two taps', async () => {
+        await open(ph, url);
+        await ph.fill('#lobby-name', 'Smoke Player'); await ph.fill('#lobby-code', code); await tap(ph, '#lobby-join');
+        await wait(ph, () => /waiting for the DM/i.test(document.querySelector('#lobby-msg').textContent));
+        await openMenu(dm, ['dm']); await waitShown(dm, '#dm');
+        taps++; await dm.click('#dm-table button:has-text("Let in")');
+        await waitShown(ph, '#lobby', false);
+        await wait(ph, () => Object.values(window.hextable.state?.entities ?? {}).some((e) => e.name === 'Brannoch'), null, 15000);
+        await closeMenu(dm);
+        await wait(ph, () => window.hextable.drawer.isOpen && window.hextable.drawer.arc);
+        await waitShown(ph, '#menu-pick');
+        const rows = await ph.$$eval('#pick-list button', (l) => l.map((b) => b.textContent)), id = await ph.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Brannoch').id);
+        if (rows.join() !== "Play as Brannoch,Play as Isolt") throw new Error(`the phone is offered ${rows.join()}`);
+        await tap(ph, `#pick-list button[data-pick="${id}"]`); await tap(ph, `#pick-list button[data-pick="${id}"]`);
+        await wait(ph, (i) => !!window.hextable.state.entities[i].owner, id, 10000);
+        await wait(dm, (i) => !!window.hextable.state.entities[i].owner, id, 10000);
+        if (await ph.evaluate(() => JSON.stringify(window.hextable.state).includes('Left behind'))) throw new Error('the phone was sent the DM\'s note');
+        if (process.env.SMOKE_TAPS) console.log(`adventure night (${tag}): ${taps} taps from Host to a phone playing a hero (the DM's menu path excluded)`);
+      });
+      await sleep(100);
+    } finally { await ctx.close(); await pctx.close(); }
+  });
+}
+
 export default async function (browser, url) {
   await pass(browser, url, 'adventure: wide', { viewport: { width: 1280, height: 800 } });
   await pass(browser, url, 'adventure: phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await panelPass(browser, url, 'adventure panel: wide', { viewport: { width: 1280, height: 800 } });
   await panelPass(browser, url, 'adventure panel: phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await nightPass(browser, url, 'adventure night: wide', { viewport: { width: 1280, height: 800 } });
+  await nightPass(browser, url, 'adventure night: phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }

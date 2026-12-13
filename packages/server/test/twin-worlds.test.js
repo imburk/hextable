@@ -3,16 +3,19 @@
 // rules/test/monster-area-choose.test.js (creatures), server/test/sight.test.js (sight), server/test/travel-view.test.js (travel W4),
 // server/test/shops.test.js (hidden lines and stalls), server/test/packs.test.js (homebrew monsters) and rules/test/grapple*.test.js (grapple).
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import * as H from "../../rules/src/hex.js";
 import { newMap } from "../../rules/src/map.js";
-import { CONTENT, SPELLS } from "../../rules/src/content/index.js";
+import { CONTENT, PREGEN_SHEETS, SPELLS } from "../../rules/src/content/index.js";
 import { spellProfile } from "../../rules/src/effects.js";
 import { riverPack } from "../../rules/test/fixtures/world-pack.js";
 import { createAssets } from "../src/assets.js";
+import { createModuleFiles, moduleAssets } from "../src/adventure-http.js";
+import { lintAdventure, readAdventureJson } from "../../rules/src/adventure.js";
+import { hashOf } from "../../rules/src/content/packs.js";
 import { worldAssets } from "../src/tables.js";
 import { createDesks } from "../src/desks.js";
 import { apply, current, makeEntity } from "../../rules/src/engine.js";
@@ -6831,6 +6834,82 @@ const staged = (state) => twin({
 });
 test("adventure: an encounter of a module staged and not revealed (alive) is sent to players the same as none", () => { staged("alive"); });
 test("adventure: an encounter of a module staged and not revealed (dead) is sent to players the same as none", () => { staged("dead"); });
+
+// ---- adventure modules that carry packs and heroes (#1727; docs/specs/adventure-module.md, "Build notes: A18"): Begin with the module's heroes ----
+// Both worlds add the same module through the table's own path and Begin with its heroes: the starters go, the module's two come, a player claims one, the
+// door and the clock are the module's, and the DM undoes it and does it again. The hidden world's module carries more that no player may be sent: a monster in
+// its pack (a pack's monsters are the DM's), an encounter the DM has not staged (with a canary in its name and its tactics) and a note. The pack goes on the
+// table with the module (tables.js, `addModule`).
+const GATE_DIRS = [];
+after(() => { for (const d of GATE_DIRS) rmSync(d, { recursive: true, force: true }); });
+const gateTables = () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-twin-gate-"));
+  GATE_DIRS.push(dir);
+  const assets = createAssets({ dir: join(dir, "assets") });
+  return { moduleFiles: createModuleFiles({ dir }), moduleAssets: moduleAssets(() => assets) };
+};
+const GATE_CANARY = "CANARY-gate-91c2";
+function gateModule(secret) {
+  const r = readAdventureJson(readFileSync(new URL("../../rules/test/fixtures/adventure-flooded-mill.json", import.meta.url), "utf8"));
+  assert.ok(r.ok, r.problems.join("; "));
+  const { manifest, data } = r.unpacked;
+  manifest.module.content = "private"; manifest.module.licence = { name: "CC0-1.0", attribution: "Written for a test." };
+  const spell = { id: "hb-gatehouse-cinder-lash", name: "Cinder Lash", source: "homebrew:gatehouse", level: 1, school: "evocation", classes: ["wizard"], time: "action", range: 60,
+    components: ["v", "s"], duration: "instant", concentration: false, ritual: false, target: { creature: { count: 1 } },
+    effects: [{ save: "dex", half: true, onFail: [{ damage: "3d6", type: "fire" }] }], tier: "auto", checked: false, text: "A lash of embers." };
+  const door = { id: "hb-gatehouse-sluice", name: "Sluice gate", kind: "door", source: "homebrew:gatehouse", tier: "auto", checked: false,
+    states: { shut: { name: "shut", blocks: ["move"] }, open: { name: "open", blocks: [] } }, initial: "shut", use: [{ id: "wind", name: "Wind it open", from: ["shut"], to: "open", time: "action" }], text: "A wooden gate." };
+  const pack = { format: "hextable-pack", v: 1, pack: { id: "gatehouse", name: "The gatehouse pack", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, spells: [spell], objects: [door] };
+  if (secret) pack.monsters = [{ ...structuredClone(CONTENT.monsters["goblin-warrior"]), id: "hb-gatehouse-lurker", name: `${GATE_CANARY} lurker`, source: "homebrew:gatehouse", checked: false, text: `${GATE_CANARY} text` }];
+  manifest.needs.homebrew = [{ id: "gatehouse", version: 1, hash: hashOf(pack) }];
+  data.homebrew = [pack];
+  data.maps.mill.objects.push({ id: "gate", def: "hb-gatehouse-sluice", level: "ground", at: { q: 1, r: 0 }, edge: 0, state: "shut" });
+  data.start.objects = { gate: "open" };
+  data.start.clock = 1200;
+  data.pregens = [{ id: "brannoch", sheet: { ...structuredClone(PREGEN_SHEETS.fighter), name: "Brannoch" } },
+    { id: "isolt", sheet: { ...structuredClone(PREGEN_SHEETS.wizard), name: "Isolt", spells: [...PREGEN_SHEETS.wizard.spells, spell.id] } }];
+  if (secret) {
+    data.encounters.push({ id: "gate-lurker", name: `${GATE_CANARY} encounter`, map: "mill", tactics: `${GATE_CANARY} tactics`, stage: "dm", creatures: [{ monster: "hb-gatehouse-lurker", at: { q: 3, r: 1 }, hidden: true }] });
+    data.notes.push({ id: "n-gate", at: { map: "mill", region: "loft" }, title: `${GATE_CANARY} note`, dm: `${GATE_CANARY} secret` });
+  }
+  const unpacked = { manifest, data, found: ["a-gate", "a-oswin"] };
+  const lint = lintAdventure(unpacked, { found: unpacked.found });
+  assert.deepEqual(lint.problems, []);
+  return { unpacked, read: { found: [], pictures: {} }, lint, hash: `sha256:${hashOf(unpacked)}`, pack };
+}
+const gateAdd = (secret) => (w) => {
+  const p = gateModule(secret);
+  const r = w.tables.addModule(w.code, w.last("dm", "welcome").token, p, {});
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.deepEqual(r.body.packs, { added: ["gatehouse"], reused: [] });
+};
+test("adventure: Begin with a module's heroes, packs and start state is sent to players the same whether the module holds more (a pack's monster, an unstaged encounter, a note) or not", () => {
+  const seen = {};
+  const hero = (w, name) => Object.values(w.state.entities).find((e) => e.name === name)?.id;
+  twin({
+    players: ["Pat", "Sam"],
+    tables: gateTables,
+    steps: [
+      { by: "Pat", act: { type: "stage", begin: "flooded-mill", party: "pregens" } },                          // a player cannot: the same words
+      { by: "dm", act: { type: "stage", begin: "flooded-mill", party: "pregens" } },
+      { by: "Pat", act: (w) => ({ type: "claim", entity: hero(w, "Brannoch"), user: w.ids.Pat, userName: "Pat" }) },
+      { by: "Sam", act: (w) => ({ type: "claim", entity: hero(w, "Brannoch"), user: w.ids.Sam, userName: "Sam" }), allowError: true },   // taken: the same words
+      { by: "Sam", act: (w) => ({ type: "claim", entity: hero(w, "Isolt"), user: w.ids.Sam, userName: "Sam" }) },
+      { by: "Pat", act: (w) => ({ type: "move", actor: hero(w, "Brannoch"), to: { q: 2, r: 1 } }), allowError: true },
+      { by: "dm", send: { t: "undo" } },
+      { by: "dm", send: { t: "redo" } },
+      { by: "dm", act: { type: "stage", encounter: "flooded-mill/gate-lurker" }, allowError: true },       // the hidden world's only: refused in the plain one (and not sent in either)
+      { by: "Pat", send: { t: "history", limit: 200 } },
+      { by: "Sam", send: { t: "sync" } },
+      (w) => { if (w.variant === "hidden") { seen.dm = JSON.stringify(w.raw.dm); seen.state = w.state; } },
+    ],
+  }, { hide: gateAdd(true), plain: gateAdd(false) });
+  assert.ok(seen.dm.includes(GATE_CANARY), "the hidden world's DM was sent the module with its canary");
+  assert.deepEqual(Object.values(seen.state.entities).filter((e) => e.side === "party").map((e) => e.name).sort(), ["Brannoch", "Isolt"], "the module's heroes are the party");
+  assert.equal(seen.state.clock, 1200);
+  const lurker = Object.values(seen.state.entities).filter((e) => e.tpl === "hb-gatehouse-lurker");
+  assert.ok(lurker.length === 1 && lurker[0].hidden, "the pack's monster was staged, hidden, in the hidden world: the hidden thing happened");
+});
 
 // ---- Calm Emotions (#1340; docs/specs/rules-expansion.md, "Build notes: Calm Emotions"): a Humanoid the party does not know of, in the Sphere, fails its save ----
 // It stands in a region the party has not explored. Cast for immunity it carries two parts of the spell's effect; cast for indifference the DM is told of it by name (a `named` manual line, which is the DM's

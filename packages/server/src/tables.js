@@ -18,7 +18,7 @@ import { migrate as rawMigrate } from "../../rules/src/migrate.js";
 import { keyedRng } from "../../rules/src/rng.js";
 import { newGame } from "../../rules/src/scenario.js";
 import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
-import { forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
+import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetCarried, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
 import { installed, overlayOf, PackError, using } from "../../rules/src/content/registry.js";
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
@@ -1389,7 +1389,30 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const m = memberByToken(t, token);
     if (!t || !m?.approved || m.role !== "dm") return { status: 403, body: { error: "Only the DM of this table can add an adventure module." } };
     if (!moduleFiles || !moduleAssets) return { status: 503, body: { error: "This server keeps no files, so adventure modules cannot be added here." } };
-    return scoped(t, () => addModuleTo(t, m, prepared, asked, accept));
+    // The module's own packs become the table's, as the `pack` message would add them (#1727): vetted before anything changes (a refusal changes nothing),
+    // taken after the module is, and outside `scoped` (the table's packs change only while no overlay is installed).
+    const carried = vetCarried(prepared.unpacked.data?.homebrew ?? []).records;
+    const plan = carried.length ? addCarried(t.packs, carried, { loaded: cacheOf(t).loaded }) : null;
+    if (plan && !plan.ok) return { status: 409, body: { error: plan.problems[0], problems: plan.problems } };
+    const res = scoped(t, () => addModuleTo(t, m, prepared, asked, accept));
+    if (plan && res.status < 300) {
+      if (plan.added.length) takeModulePacks(t, m, plan);
+      res.body.packs = { added: plan.added.map((p) => p.id), reused: plan.reused };
+    }
+    return res;
+  }
+  function takeModulePacks(t, me, plan) {
+    const was = mark(t.state);
+    let r;
+    try { r = engine.apply(t, t.state, { type: "setPacks", packs: plan.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash })) }, { role: me.role, userId: me.id }); }
+    catch (err) { putBack(t.state, was); crashed(t.code, "setPacks", me.role, err, { table: t, me, action: { type: "setPacks" } }); return; }
+    if (!r.ok) { console.error(`Table ${t.code}: a module's packs could not be set in the game (${r.error})`); return; }
+    t.packs = plan.packs;
+    journal.reset(t, "packs");
+    touch(t);
+    save(t);
+    broadcast(t, []);
+    for (const p of plan.added) tellPacks(t, { op: "add", id: p.id, version: p.version });
   }
   function addModuleTo(t, me, prepared, asked, accept) {
     const { unpacked, read, lint, hash } = prepared;

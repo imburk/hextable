@@ -465,3 +465,19 @@ aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), a
 #dm-give .gv-hit small { color: var(--muted); }
 #dm-give #gv-coins { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
 #dm-give #gv-go { min-height: 44px; }
+
+/* #1235: the start screen's three choices and their panels (startscreen.js) */
+#lobby { display: flex; overflow-y: auto; } #lobby-card { margin: auto; flex: none; width: min(420px, 100%); }
+#lobby-bar { position: relative; } .sf-about { position: absolute; top: 0; right: 0; min-height: 44px; min-width: 44px; }
+#start-choices { display: grid; gap: 10px; } .start-sec { display: grid; gap: 8px; } .start-sec h2 { margin: 0; font-size: inherit; }
+.start-choice { width: 100%; min-height: 64px; display: grid; gap: 2px; justify-items: start; text-align: left; padding: 10px 44px 10px 16px; position: relative; background: var(--panel-2); }
+.start-choice::after { content: ""; position: absolute; right: 18px; top: 50%; width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-70%) rotate(45deg); transition: transform .15s; }
+.start-choice[aria-expanded="true"] { border-color: var(--accent); } .start-choice[aria-expanded="true"]::after { transform: translateY(-30%) rotate(-135deg); }
+.start-choice .sc-name { font-size: 22px; font-weight: 700; color: var(--accent); } .start-choice .sc-note { font-size: 13px; color: var(--muted); }
+.start-panel { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; } .start-panel[hidden] { display: none; }
+.start-panel > * { min-width: 0; } .start-h { margin: 6px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); } .start-h:first-child { margin-top: 0; }
+#start-name { display: grid; gap: 4px; } #start-name input, #lobby-code, #lobby-party-count { min-height: 44px; }
+.start-panel .row > button { min-height: 44px; }
+#lobby-card:not(.start-open) #lobby-draft { display: none; }
+.waiting-card { display: grid; gap: 6px; border: 2px solid var(--accent); border-radius: var(--radius); padding: 16px; text-align: center; background: var(--panel-2); } .waiting-card[hidden], #start-choices[hidden] { display: none; }
+.waiting-card h2 { margin: 0; font-size: 20px; color: var(--accent); } .waiting-card p { margin: 0; } #lobby-waiting-code { font-size: 22px; font-weight: 700; color: var(--ink); letter-spacing: .1em; }

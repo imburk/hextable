@@ -3,7 +3,7 @@
 // handouts and scenes, and table settings.
 import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
 import { gridOf, col, parse } from '../grid.js';
-import { CONTENT, MONSTERS, SPELLS, summonTemplate, TILES } from '../content/index.js';
+import { CONTENT, HOMEBREW_LOOKUPS, MONSTERS, PREGEN_SHEETS, SPELLS, summonTemplate, TILES } from '../content/index.js';
 import { effectsOf, endEffect, LEAVING, release, useUp } from '../durations.js';
 import { FT, ground, landing, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
 import { AMBIENT, LIGHTS } from '../content/lights.js';
@@ -19,13 +19,14 @@ import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
 import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
-import { ARENA_RADIUS, control, current, ent, fail, inFight, living, ownerOf, pocketOf, spot, up } from './shared.js';
+import { ARENA_RADIUS, control, current, ent, fail, inFight, living, ownerOf, pocketOf, RuleError, spot, up } from './shared.js';
 import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
 import { makeEntity } from './sheets.js';
-import { levelRange } from './characters.js';
+import { handlers as characterHandlers, levelRange } from './characters.js';
+import { handlers as restHandlers } from './rests.js';
 import { noteRuns, settle } from '../todo.js';
 import { questionOn } from '../reactions.js';
 import { advanceTurn, AWAY, evades, awayTurn, checkEnd, damage, endEncounter, finishTurn, heldBack, moveToEnd, presentAfter, startEncounter } from './resolve.js';
@@ -135,7 +136,7 @@ export const handlers = {
     !s.encounter || fail('A fight is already under way.');
     spot(a.center, 'where the fight is centred');
     (a.radius === undefined || a.radius === null || (Number.isInteger(a.radius) && a.radius >= 1 && a.radius <= 100)) || fail('The fight\'s radius is a whole number of hexes, 1 to 100.');
-    startEncounter(s, a.center, ev, a.radius || ARENA_RADIUS);
+    startEncounter(s, a.center, ev, a.radius || ARENA_RADIUS, null, { dm: true });   // the DM's own call: foes left out for standing where the party has not been shown are named to the DM (#1719)
   },
   endEncounter(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can end the fight.');
@@ -813,10 +814,58 @@ function stageEncounter(s, a, ev, begun = null) {
   ev.push({ type: 'staged', encounter: a.encounter, name, ids });
 }
 
-// `stage { begin: alias, map, doc, entry?, light?, scene?, encounters?, left? }`: the party goes to a module's map (Decision 11). The
+// The ready-made heroes of the starter valley that nobody has touched: still on the table with their own sheet, undamaged, run by no player, out of a
+// fight (#1229). Their ids, in the table's order; [] when there is none. The client's `untouchedStarters` (importfg.js) is the same test.
+export function untouchedStarters(state) {
+  const inFight = new Set((state?.encounter?.order ?? []).map((o) => o.id));
+  return Object.keys(PREGEN_SHEETS).filter((id) => {
+    const e = state?.entities?.[id];
+    return e && e.kind === 'pc' && e.side === 'party' && !ownerOf(state, e) && !e.dead && e.hp === e.maxHp && !inFight.has(id) && JSON.stringify(e.sheet) === JSON.stringify(PREGEN_SHEETS[id]);
+  });
+}
+
+// The homebrew ids a sheet names that this table's rules do not have (`hb-<pack>-<name>`, as a value anywhere in the sheet). `validate` lets a sheet name
+// a homebrew subclass whose pack is not loaded (it plays without the features and the DM is told); a hero a module brings never does: never half-made.
+const HB_ID = /^hb-[a-z0-9]+(?:-[a-z0-9]+)+$/;
+export function unresolvedHomebrew(sheet) {
+  const found = new Set(), stack = [sheet];
+  while (stack.length) {
+    const v = stack.pop();
+    if (typeof v === 'string') { if (HB_ID.test(v)) found.add(v); }
+    else if (v && typeof v === 'object') for (const k of Object.keys(v)) stack.push(v[k]);
+  }
+  const kinds = Object.values(HOMEBREW_LOOKUPS).map((l) => l[0][0]);
+  return [...found].filter((id) => !kinds.some((t) => Object.hasOwn(t, id)));
+}
+
+// The module's heroes for a Begin that asks for them: the party must be the untouched ready-made heroes and no one else (a table whose party is the
+// DM's own is not given another), and every sheet must be one this table can make whole. Returns the list, or refuses with a sentence.
+function pregensOf(s, a, rec) {
+  a.party === 'pregens' || fail('The party can begin with the module\'s heroes: party is "pregens".');
+  const list = a.pregens;
+  (Array.isArray(list) && list.length >= 1 && list.length <= 8) || fail(`${rec.title} brings no heroes of its own to begin with (a module brings 1 to 8).`);
+  const starters = new Set(untouchedStarters(s));
+  const others = Object.values(s.entities).filter((e) => e.side === 'party' && !starters.has(e.id));
+  others.length === 0 || fail(`The party is not only the ready-made heroes nobody has touched (${others.slice(0, 3).map((e) => e.name).join(', ')}${others.length > 3 ? ', and more' : ''}), so ${rec.title}'s heroes are not added: begin without them, or take the others out first.`);
+  Object.values(s.entities).filter((e) => e.kind === 'pc').length - starters.size + list.length <= 12 || fail('A table holds twelve characters at most.');
+  const seen = new Set();
+  for (const h of list) {
+    (isRec(h) && kebab(h.id) && isRec(h.sheet)) || fail('A hero of a module is { id, sheet }.');
+    !seen.has(h.id) || fail(`The hero "${h.id}" is listed twice.`);
+    seen.add(h.id);
+    const name = typeof h.sheet.name === 'string' && h.sheet.name.trim() ? h.sheet.name : h.id;
+    const missing = unresolvedHomebrew(h.sheet);
+    missing.length === 0 || fail(`${name} needs ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ' and more' : ''}, which this table's rules do not have. Add the module's homebrew pack, then begin again. No hero was made.`);
+  }
+  return list;
+}
+
+// `stage { begin: alias, map, doc, entry?, light?, scene?, encounters?, left?, clock?, party?, pregens? }`: the party goes to a module's map (Decision 11). The
 // table fills it from its copy of the module (adventure.js, `fillStage`): `map` the module's map id, `doc` the map document (the module's
 // map with the table's delta for it applied), `light` the start light (on first entry only), `scene` the start scene to open, `encounters`
 // the start encounters not yet staged, `left` how the map in play is left when it came from a module ({ map: campaign id, edition, ops }).
+// `clock` is the minute the module starts at, sent only when it is later than the table's own (#1727: the clock moves forward as `advanceTime` moves it, and never back);
+// `party: 'pregens'` with `pregens: [{ id, sheet }]` replaces the untouched ready-made heroes with the module's own, DM-owned, as `setSheet` makes them.
 function begin(s, a, ctx, ev) {
   const c = campaignOf(s), rec = moduleOf(s, a.begin) ?? fail('No such module in this campaign.'), alias = a.begin;
   usable(rec, true);
@@ -843,6 +892,8 @@ function begin(s, a, ctx, ev) {
     bad === null || fail(bad);
     leftOps = structuredClone(l.ops);
   } else a.left === undefined || a.left === null || fail('The map in play is not a module\'s: there is nothing of it to keep.');
+  (a.clock === undefined || (Number.isInteger(a.clock) && a.clock >= 0 && a.clock <= 1000000)) || fail('The module\'s clock is a whole number of minutes.');
+  const heroes = a.party === undefined ? null : pregensOf(s, a, rec);
   const doc = structuredClone(a.doc);
   for (const [lv, v] of Object.entries(a.light ?? {})) {
     const level = Array.isArray(doc.levels) ? doc.levels.find((x) => isRec(x) && x.id === lv) : null;
@@ -862,6 +913,16 @@ function begin(s, a, ctx, ev) {
     }
   }
   const oldName = s.map?.name ?? 'the map';
+  // The module's own hour, forward only: time passes as the DM's `advanceTime` has it pass (a dawn, the lasting effects), and a table already past it is left.
+  if (a.clock !== undefined && a.clock > s.clock) restHandlers.advanceTime(s, { type: 'advanceTime', minutes: a.clock - s.clock }, ctx, ev);
+  // The ready-made heroes go and the module's come, before the party is set down on the map's starts.
+  if (heroes) {
+    for (const id of untouchedStarters(s)) handlers.remove(s, { type: 'remove', actor: id }, ctx, ev);
+    for (const h of heroes) {
+      try { characterHandlers.setSheet(s, { type: 'setSheet', sheet: h.sheet }, ctx, ev); }
+      catch (err) { if (err instanceof RuleError) fail(`${h.sheet?.name ?? h.id}: ${err.message}`); throw err; }
+    }
+  }
   handlers.loadMap(s, { type: 'loadMap', map: doc, ...(a.entry !== undefined ? { entry: a.entry } : {}) }, ctx, ev);
   if (behind.length) ev.push({ type: 'manual', actor: null, name: 'Left behind', partial: true, text: `${behind.length === 1 ? 'One creature was' : `${behind.length} creatures were`} left on ${oldName} and ${behind.length === 1 ? 'is' : 'are'} not kept: ${behind.map((e) => e.name).join(', ')}. ${from ? `The map itself is kept as the party left it, in ${from.rec.title}.` : 'The map is not kept either.'} Stage or add them again if the party goes back.` });
   for (const e of enc) { isRec(e) || fail('An encounter to stage is { encounter, creatures, name? }.'); stageEncounter(s, { ...e, map: target, again: false }, ev, alias); }

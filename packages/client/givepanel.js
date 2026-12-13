@@ -17,7 +17,27 @@ const low = (s) => String(s ?? '').trim().toLowerCase();
 const rarityWords = (r) => nice(r ?? '');
 
 // A blank form. `who` is a creature id; `pack` the id of a magic item picked from the list ('' for a name typed as it is).
-export const blank = (who = null) => ({ mode: 'item', who, q: '', pack: '', count: 1, base: '', damageType: '', spell: '', coins: {} });
+// `to` is who gets it: the selected creature, each hero (all of it, to every one) or the heroes sharing it out evenly.
+export const blank = (who = null) => ({ mode: 'item', to: 'selected', who, q: '', pack: '', count: 1, base: '', damageType: '', spell: '', coins: {} });
+export const GIVE_TO = [['selected', 'The selected creature'], ['each', 'Each hero, the whole amount'], ['split', 'The heroes, split evenly']];
+
+// The heroes of the party, in marching order: a player's character that is not dead. Companions and summons are not heroes.
+export function heroes(S) {
+  return Object.values(S?.entities ?? {}).filter((e) => e.side === 'party' && e.kind === 'pc' && !e.dead)
+    .map((e, i) => [e, i]).sort((a, b) => ((a[0].march ?? Infinity) - (b[0].march ?? Infinity)) || a[1] - b[1]).map(([e]) => e);
+}
+// `n` shared among `k`: each gets the whole part, and the first few one more of the rest (marching order, so the lead gets the odd coin).
+const share = (n, k) => Array.from({ length: k }, (_, i) => Math.floor(n / k) + (i < n % k ? 1 : 0));
+// Who is given what: [{ e, coins }] for coins, [{ e, count }] for items. Heroes who would get nothing are left out.
+function plan(f, S, total, key) {
+  const e = S?.entities?.[f.who], to = f.to ?? 'selected';
+  if (to === 'selected') return e ? [{ e, [key]: total }] : [];
+  const hs = heroes(S);
+  if (to === 'each') return hs.map((h) => ({ e: h, [key]: total }));
+  if (key === 'count') { const n = share(total, hs.length); return hs.map((h, i) => ({ e: h, count: n[i] })).filter((x) => x.count > 0); }
+  const per = Object.fromEntries(Object.entries(total).map(([k, n]) => [k, share(n, hs.length)]));
+  return hs.map((h, i) => ({ e: h, coins: Object.fromEntries(Object.keys(per).map((k) => [k, per[k][i]]).filter(([, n]) => n > 0)) })).filter((x) => Object.keys(x.coins).length);
+}
 
 // The magic items of the game that match what was typed: names that start with it first, then those that hold it. Nothing typed, nothing listed.
 export function search(q, limit = MATCHES) {
@@ -60,20 +80,20 @@ export function purse(coins) {
 
 // The action(s) a form means: { actions: [...] } or { error: words }. Nothing is sent from here.
 export function build(f, S) {
-  const e = S?.entities?.[f.who];
-  if (!e) return { error: 'Select a creature first.' };
+  const to = f.to ?? 'selected', e = S?.entities?.[f.who];
+  if (to === 'selected' ? !e : !heroes(S).length) return { error: to === 'selected' ? 'Select a creature first.' : 'There are no heroes to give to.' };
   if (f.mode === 'coins') {
     const want = purse(f.coins);
     if (!Object.keys(want).length) return { error: 'Type how many coins.' };
     if (!Object.values(want).every((n) => Number.isInteger(n) && n >= 1 && n <= COIN_MOST)) return { error: `Coins are whole numbers, up to ${COIN_MOST.toLocaleString('en')} of a kind.` };
-    return { actions: [{ type: 'give', actor: e.id, coins: want }] };
+    return { actions: plan(f, S, want, 'coins').map((x) => ({ type: 'give', actor: x.e.id, coins: x.coins })) };
   }
   const count = Number(f.count);
   if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) return { error: `How many is a whole number from 1 to ${MAX_COUNT}.` };
   const def = resolve(f);
   let a;
   if (def) {
-    a = { type: 'give', actor: e.id, item: def.id };
+    a = { item: def.id };
     for (const n of needs(def)) {
       const v = f[n.key];
       if (!v || !n.options.some(([o]) => o === v)) return { error: `Choose: ${n.label.toLowerCase()}.` };
@@ -83,25 +103,42 @@ export function build(f, S) {
     const name = String(f.q ?? '').trim();
     if (!name) return { error: 'Name the item.' };
     if (name.length > NAME_MOST) return { error: `An item's name is up to ${NAME_MOST} letters.` };
-    a = { type: 'give', actor: e.id, item: name };
+    a = { item: name };
   }
-  return { actions: Array.from({ length: count }, () => ({ ...a })) };
+  return { actions: plan(f, S, count, 'count').flatMap((x) => Array.from({ length: x.count }, () => ({ type: 'give', actor: x.e.id, ...a }))) };
 }
 
 const coinWords = (p) => COIN_KINDS.filter((k) => p[k]).map((k) => `${p[k].toLocaleString('en')} ${k.toUpperCase()}`).join(', ');
 // What pressing the button will do, in plain words: the line under the form.
 export function words(f, S) {
-  const e = S?.entities?.[f.who];
-  if (!e) return 'Select a creature on the map or in the list, then say what they get.';
+  const to = f.to ?? 'selected', e = S?.entities?.[f.who], hs = to === 'selected' ? [] : heroes(S), n = hs.length;
+  if (to === 'selected' ? !e : !n) return to === 'selected' ? 'Select a creature on the map or in the list, then say what they get.' : 'There are no heroes to give to.';
+  const who = to === 'selected' ? e.name : `each of the ${n} heroes`;
   if (f.mode === 'coins') {
     const p = purse(f.coins);
-    return Object.keys(p).length ? `Give ${e.name} ${coinWords(p)}.` : `Type the coins ${e.name} gets.`;
+    if (!Object.keys(p).length) return to === 'selected' ? `Type the coins ${e.name} gets.` : `Type the coins ${to === 'each' ? 'each hero gets' : 'the heroes share'}.`;
+    if (to === 'selected') return `Give ${e.name} ${coinWords(p)}.`;
+    if (to === 'each') return `Give ${who} ${coinWords(p)}.`;
+    if (!Object.values(p).every((x) => Number.isInteger(x) && x > 0)) return 'Coins are whole numbers.';
+    const got = plan(f, S, p, 'coins');
+    const even = got.length === n && got.every((x) => coinWords(x.coins) === coinWords(got[0].coins));
+    return got.length ? `Split ${coinWords(p)} among the ${n} heroes: ${even ? `${coinWords(got[0].coins)} each` : got.map((x) => `${x.e.name} ${coinWords(x.coins)}`).join(', ')}.` : 'Nothing to share out.';
   }
-  const def = resolve(f), name = String(f.q ?? '').trim(), many = Number(f.count) > 1 ? `${Number(f.count)} × ` : '';
-  if (!name) return `Search for a magic item, or type any name, to give ${e.name}.`;
-  if (def) return `Give ${e.name} ${many}${def.name}${e.sheet ? ': it joins their items, carried' : ': it goes on their gear list by name'}.`;
-  return `Give ${e.name} ${many}“${name}”. It is not a magic item of the game, so it goes on their gear list as typed.`;
+  const def = resolve(f), name = String(f.q ?? '').trim(), c = Number(f.count), many = c > 1 ? `${c} × ` : '';
+  if (!name) return to === 'selected' ? `Search for a magic item, or type any name, to give ${e.name}.` : `Search for a magic item, or type any name, to give the heroes.`;
+  const what = def ? def.name : `“${name}”`;
+  if (to === 'split') {
+    const got = plan(f, S, c, 'count');
+    return `Share out ${many}${what} among the ${n} heroes: ${got.map((x) => `${x.e.name}${x.count > 1 ? ` ${x.count}` : ''}`).join(', ')}.`;
+  }
+  const who1 = to === 'selected' ? e : hs[0];
+  if (def) return `Give ${who} ${many}${def.name}${who1.sheet ? ': it joins their items, carried' : ': it goes on their gear list by name'}.`;
+  return `Give ${who} ${many}“${name}”. It is not a magic item of the game, so it goes on their gear list as typed.`;
 }
+
+// The words of the Creatures page: the hint while the DM taps hexes to add a creature (the mode stays on until Cancel), and the question before a removal.
+export const spawnHint = (name) => `Tap hexes to add ${name}. Cancel when done`;
+export const removeAsk = (e) => `Remove ${e.name} from the game?`;
 
 // ---------- the form ----------
 const MODES = [['item', 'Item'], ['coins', 'Coins']];
@@ -111,6 +148,7 @@ export function initGivePanel({ host, state, act, selected, toast }) {
   const $ = (id) => host.querySelector(`#${id}`);
   host.innerHTML = `
     <h3>Give</h3>
+    <label class="assign">Give to <select id="gv-to">${GIVE_TO.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
     <p class="note" id="gv-who" role="status"></p>
     <div class="gv-seg" role="group" aria-label="What to give">${MODES.map(([v, l]) => `<button type="button" class="gv-opt" data-mode="${v}" aria-pressed="false">${l}</button>`).join('')}</div>
     <div id="gv-item" class="gv-block">
@@ -127,10 +165,13 @@ export function initGivePanel({ host, state, act, selected, toast }) {
 
   const whoName = () => state()?.entities?.[f.who]?.name ?? '';
   const says = () => {
-    const S = state(), has = !!S?.entities?.[f.who];
+    const S = state(), has = !!S?.entities?.[f.who], hs = heroes(S), sel = f.to === 'selected';
     $('gv-says').textContent = words(f, S);
-    $('gv-go').disabled = !has;
-    $('gv-who').textContent = has ? `Giving to ${whoName()}. Select someone else on the map to change.` : 'Select a creature first.';
+    $('gv-go').disabled = sel ? !has : !hs.length;
+    // The words are set only when they change, so a field being typed in (or a list being opened) is never touched by an update.
+    const put = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+    put($('gv-who'), sel ? (has ? `Giving to ${whoName()}. Select someone else on the map to change.` : 'Select a creature first.') : hs.length ? `Giving to ${hs.map((h) => h.name).join(', ')}.` : 'There are no heroes to give to.');
+    const opt = $('gv-to').options[0]; put(opt, has ? `The selected creature: ${whoName()}` : 'The selected creature');
   };
   const results = () => {
     const box = $('gv-results'), list = f.pack ? [] : search(f.q).filter((x) => low(x.name) !== low(f.q));
@@ -158,6 +199,7 @@ export function initGivePanel({ host, state, act, selected, toast }) {
   host.addEventListener('change', (ev) => {
     const t = ev.target;
     if (t.dataset.need) { f[t.dataset.need] = t.value; says(); }
+    else if (t.id === 'gv-to') { f.to = GIVE_TO.some(([v]) => v === t.value) ? t.value : 'selected'; says(); }
   });
   host.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'gv-q') { ev.preventDefault(); ev.target.blur(); } });
   host.addEventListener('click', (ev) => {

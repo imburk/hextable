@@ -1,7 +1,7 @@
 // Fights and turns: finding a hidden creature by a reaction, the order of a round (stepping away), the end of a fight, strike first, and Command and Confusion at the start of a turn.
 import { die, rand } from '../rng.js';
 import { effectsOf, fightOver, restamp, thisTurn, turnKey } from '../durations.js';
-import { apart, concealed, FT } from '../space.js';
+import { apart, concealed, FT, regionAt, under, unseenCreature } from '../space.js';
 import { raised, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
 import { canSee, inViewOf } from '../sight.js';
@@ -10,6 +10,7 @@ import { aloft, detectOn, followMasters, initiativeSort, tieOf, unhide } from '.
 import { passive, condition, COMMAND_WORDS } from './rolls.js';
 import { tryLand } from './sheets.js';
 import { refill } from '../tides.js';
+import { col } from '../grid.js';
 
 // Off (the SRD's way; a new table has it off): an attack, a hostile cast or a creature's harmful action outside a fight
 // starts the fight and is not made. Everyone rolls Initiative, and the creature
@@ -57,8 +58,21 @@ export function checkEnd(s, ev) {
   const f = fighters(s);
   // A party lying at 0 Hit Points is down, not beaten: the fight goes on while anyone is still rolling.
   const foes = f.some((e) => e.side === 'foe' && up(e)), party = partyOf(f).some((e) => up(e) || dying(e));
-  if (!foes || !party) endEncounter(s, ev, !foes ? 'victory' : 'defeat');
+  if (foes && party) return;
+  const left = !foes && party ? standingOut(s) : [];      // read before the fight (and its arena) is gone
+  endEncounter(s, ev, !foes ? 'victory' : 'defeat');
+  if (left.length) {
+    const rooms = placesOf(s, left.filter((e) => unseenCreature(s.map, e, (c) => aloft(s, c))));
+    ev.push({ type: 'manual', actor: null, name: 'Fight won', partial: true, text: `The fight is won, but ${left.map((e) => e.name).join(', ')} still ${left.length > 1 ? 'stand' : 'stands'} in its arena, outside the initiative order${rooms.length ? ` (not shown to the party: ${rooms.join(', ')})` : ''}, and ${left.length > 1 ? 'were' : 'was'} not fought.${rooms.length ? ` Show ${rooms.length > 1 ? 'those places' : rooms[0]} (Map, sight and light), then call for initiative again to fight ${left.length > 1 ? 'them' : 'it'}.` : ' Call for initiative again to fight them, or deal with them as you see fit.'}` });   // for the DM alone (a partial manual, view-events.js), #1719
+  }
 }
+// The names of the places (regions) the creatures stand in, once each, for a note to the DM alone (#1719).
+export function placesOf(s, list) {
+  return [...new Set(list.map((e) => { const sf = under(s.map, e.pos), r = sf && regionAt(s.map, sf.level.id, e.pos); return r?.name || r?.id; }).filter(Boolean))];
+}
+// Foes a won fight leaves standing in its arena outside the order (#1719): awake (up and not unconscious), not hidden (the DM's own), not merged with stone, not an object or a thing with no turn.
+const standingOut = (s) => Object.values(s.entities).filter((e) => e.side === 'foe' && up(e) && !e.cond?.unconscious && !e.hidden && !e.melded && !e.object && !e.bond?.thing
+  && s.encounter.arena[col(e.pos)] && !s.encounter.order.some((o) => o.id === e.id));
 // The window for legendary actions (engine/legendary.js, docs/specs/legendary.md, Decision 3) is opened from here, but it is made in a module
 // above this one (it plays turns, so it imports advanceTurn): it hands its opener over when it loads (engine.js imports it), so no import cycle.
 export const HOOKS = { window: null, drift: null, walk: null, plates: null, compel: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")

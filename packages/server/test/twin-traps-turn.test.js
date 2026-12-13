@@ -256,3 +256,52 @@ for (const who of WHO) test(`a creature the party does not know of (${who}) that
   }
   assert.deepEqual(res.diffs, [], "Pat was sent the same in both worlds");
 });
+
+// ---------- a glyph nobody has found (#1665: the statue's second find) ----------
+// The Fire-Casting Statue's plate at 0,0 is found (the party sees it as `found`), its glyph is not. Lurker, which the party does not know of, stands beside the plate and Searches for the glyph, tries to read it and to
+// deface it; Pat's fighter, 10 feet off, searches twice (the glyph is looked for within 5 feet, so Pat finds nothing, in both worlds). A creature the party does not know of rolls nothing for its Search (the DM alone is told
+// what lay within its reach, the glyph and its DC with it) and has no glyph to read or deface (the use is refused, to the DM), so the dice Pat rolls, the state of the plate and everything Pat is sent are the same as with no
+// one there. Each body asserts its hidden case happened (alive: the DM was told, the glyph still unfound) and that nothing of a second stage ever reaches Pat. The alive case fails with the guard of the Search out
+// (engine/features.js `search`: `unknown`).
+const searcher = (w) => ({ type: "search", actor: byName(w, "Lurker")?.id ?? "nobody" });
+const reader = (verb) => (w) => ({ type: "use", actor: byName(w, "Lurker")?.id ?? "nobody", object: "statue", verb });
+const beside = (who) => (w) => {
+  const s = w.state;
+  w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true });
+  const o = byName(w, "Lurker");
+  o.pos = { q: 1, r: 0, z: 0 };
+  if (who === "dead") { o.hp = 0; o.dead = true; }
+  if (who === "nobody") delete s.entities[o.id];
+  else assert.ok(unknown(s, o), "the party does not know of it");
+};
+for (const who of WHO) test(`a creature the party does not know of (${who}) that searches for, reads and defaces a glyph nobody has found sends Pat the same as with none there`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w);
+      w.state.map.objects[0].dc = { find: 1 };
+      w.state.entities.fighter.pos = { q: -2, r: 0, z: 0 };
+      w.state.entities.wizard.pos = { q: 0, r: -4, z: 0 };
+      w.state.entities.rogue.pos = { q: 3, r: 3, z: 0 };
+    },
+    steps: [
+      { by: "dm", allowError: true, act: searcher },
+      { by: "Pat", act: { type: "search", actor: "fighter" } },
+      { by: "dm", allowError: true, act: reader("read") },
+      { by: "dm", allowError: true, act: reader("deface") },
+      { by: "Pat", act: { type: "search", actor: "fighter" } },
+      { by: "dm", allowError: true, act: searcher },
+      check,
+    ],
+  }, { hide: beside(who), plain: burn, at: 0 });
+  const s = res.hidden.w.state;
+  assert.equal(s.map.objects[0].state, "found", "the glyph is still unfound");
+  assert.ok(events(res.hidden, "Pat").filter((e) => e.type === "check" && e.search).every((e) => e.found === 0), "Pat's searches found nothing: the glyph is out of reach");
+  const text = JSON.stringify(res.hidden.raw.Pat);
+  assert.ok(!/traced|glyph|"deface"|Lurker/.test(text), "Pat is sent nothing of a second stage, nor of the creature");
+  if (who === "alive") {
+    assert.ok(unknown(s, byName(res.hidden.w, "Lurker")), "the creature is where it was put and still unknown");
+    assert.ok(told(res.hidden, /does not know of, takes the Search action/g) >= 2 && told(res.hidden, /Fire-Casting Statue \(DC 10\)/g) >= 2, "the hidden case happened: the DM was told what lay within its reach");
+  }
+  assert.equal(told(res.plain, /does not know of, takes the Search action/g), 0);
+});

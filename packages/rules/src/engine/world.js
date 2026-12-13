@@ -1133,8 +1133,9 @@ export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
       went.push({ object: x, trigger: t, event });
       if (x.state === st) return;                       // out of a fight it was never put back: it is in that state still
     }
+    const was = x.state;       // #1726: the state it leaves is told (the log says "unlocked", not the new state's name), but never a hidden one: a covered trap's key would say it was a trap
     x.state = st;
-    ev.push({ type: 'object', object: x.id, name: objectName(x), state: st, stateName: objectDef(x).states[st].name, ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
+    ev.push({ type: 'object', object: x.id, name: objectName(x), state: st, stateName: objectDef(x).states[st].name, ...(was !== st && objectDef(x).states[was] && !objectDef(x).states[was].hidden ? { was } : {}), ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
   });
   // What was left is told to the DM alone: the links a step or a turn would have fired (`off`), and the links that name the way the creature opened the object (`use`, #1585), each with its own reason.
   for (const byUse of [false, true]) {
@@ -1672,29 +1673,37 @@ export function fightPlace(s, center) {
 
 // ---------- finding hidden things ----------
 export const SEARCH_FEET = 15, NOTICE_FEET = 10;
-// Could this creature find this hidden object from where it stands? It must be within `feet`,
-// on its level, touch a hex the players have been shown, and have nothing solid in between.
-export function findable(s, e, o, feet) {
-  const def = objectDef(o);
-  if (!def.states[o.state].hidden || !def.find || Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) return false;
+// Could this creature reach this object from where it stands, to look for something on it? It must be within `feet`, on its level, touch a hex the players have been shown, and have nothing solid in between.
+function reaches(s, e, o, feet) {
+  if (Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) return false;
   const level = s.map.levels.find((l) => l.id === o.level), G = gridOf(s.map);
   const near = objectHexes(o, G).filter((h) => level.tiles[col(h)] && shown(s.map, o.level, h)).sort((x, y) => measure(s, G)(x, e.pos) - measure(s, G)(y, e.pos))[0];
   return !!near && measure(s, G)(near, e.pos) * FT <= feet && clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) });
 }
-export const findDC = (o) => o.dc?.find ?? objectDef(o).dc.find;
+// The first find only: a hidden object. (A passing creature's passive score finds only this, never a second stage: engine/movement.js `notice`.)
+export function findable(s, e, o, feet) {
+  const def = objectDef(o);
+  return !!def.states[o.state].hidden && !!def.find && reaches(s, e, o, feet);
+}
+// What the kind is looked for with from the state it is in (`find.then`, #1665, docs/specs/maps-and-objects.md, "Build notes: a second find (#1665)"): a second find, from the state the first one leads to, with its own
+// action, DC, distance and note, to a state of its own. null when the object is in no state that is looked into. The placed object's own `dc.find` is for the first find only.
+export const furtherOf = (o) => { const def = objectDef(o), f = def.find; return f?.then && o.state === f.to && !def.states[o.state].hidden ? f.then : null; };
+export const findDC = (o) => furtherOf(o)?.dc ?? o.dc?.find ?? objectDef(o).dc.find;
 
 // What a hidden object is found with (#1540, docs/specs/maps-and-objects.md, "Build notes: Study and item costs"): the action that looks for it and how close the finder stands. A Search
 // (Wisdom (Perception), 15 feet) is what every object kind had before; a kind that says `find.action: 'study'` is found by a Study (Intelligence (Investigation), within 5 feet) and by nothing else, in passing included.
 export const STUDY_FEET = 5;
 export function findBy(o) {
-  const f = objectDef(o).find, action = f?.action === 'study' ? 'study' : 'search';
+  const f = furtherOf(o) ?? objectDef(o).find, action = f?.action === 'study' ? 'study' : 'search';
   return { action, feet: f?.feet ?? (action === 'study' ? STUDY_FEET : SEARCH_FEET) };
 }
-// The hidden objects this creature could find with that action from where it stands.
-export const findsFor = (s, e, action) => s.map.objects.filter((o) => { const b = findBy(o); return b.action === action && findable(s, e, o, b.feet); });
-// An object is found: it goes to its found state, and the DM alone is told what its kind leaves to the DM there (`find.note`).
+// What is looked for on this object now, if anything: the first find while it is hidden, the second (`find.then`) once it is found and the kind has one.
+const lookedFor = (o) => { const def = objectDef(o); return def.find && (def.states[o.state].hidden || furtherOf(o)) ? findBy(o) : null; };
+// The objects this creature could find something on with that action from where it stands: hidden ones, and found ones with a second find to make.
+export const findsFor = (s, e, action) => s.map.objects.filter((o) => { const b = lookedFor(o); return b && b.action === action && reaches(s, e, o, b.feet); });
+// An object is found: it goes to its found state (or, at its second find, to the state of that), and the DM alone is told what its kind leaves to the DM there (`note`).
 export function finding(s, o, ev) {
-  const f = objectDef(o).find;
+  const f = furtherOf(o) ?? objectDef(o).find;
   setObject(s, o, f.to, ev);
   if (f.note) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: f.note });
 }
@@ -2887,7 +2896,7 @@ function formationPlace(s, f, leader, mine, theirs, arena) {
 // `afoot`: the leader is in a fight that is running, where its options are the rest of its turn's movement (none off its turn): its walking is
 // then measured as it would be outside combat, which is what "could have walked to" means for a hero joining a fight in progress. The joiner's
 // own walk is capped at CATCH_UP feet too (its options are an exploring creature's, EXPLORE_BUDGET, and the walk spends nothing of any turn).
-function placeBehind(s, f, leader, arena, walked, foes, G, afoot = false) {
+function placeBehind(s, f, leader, arena, walked, foes, G, afoot = false, cap = Infinity) {
   const foe = foes.slice().sort((a, b) => G.dist(a.pos, leader.pos) - G.dist(b.pos, leader.pos))[0];
   const trail = trailOf(walked?.id === leader.id ? walked.path : [leader.pos], foe?.pos ?? null, G);
   const mine = moveOptions(s, f);
@@ -2896,10 +2905,12 @@ function placeBehind(s, f, leader, arena, walked, foes, G, afoot = false) {
   let best = null, bestKey = null;
   let slot = formationPlace(s, f, leader, mine, theirs, arena);       // E-P4: its place in the party's shape, when that is free
   if (slot && afoot && slot.v.cost > CATCH_UP) slot = null;
+  if (slot && slot.v.cost > cap) slot = null;
   if (slot) { best = slot; bestKey = null; }
   else for (const [k, v] of mine) {
     if (!v.canStop || !arena[col(v.h)] || peril(s, f, v.h)) continue;      // no known trap or lasting zone (Web, Moonbeam), as the formation's places
     if (afoot && v.cost > CATCH_UP) continue;                               // a hero joining a fight in progress walks at most CATCH_UP feet itself
+    if (v.cost > cap) continue;                                             // one closing up before a fight walks no further than its Speed (catchUp)
     const lc = theirs.get(k)?.cost;
     if (lc === undefined || lc > CATCH_UP) continue;
     const at = along(trail, v.h, G), rank = [at.d, at.i, lc, v.cost];
@@ -2918,7 +2929,26 @@ export function catchUp(s, arena, walked, ev) {
   const party = new Set(living(s).filter((e) => e.side === 'party' && inArena(e)).map((e) => e.id));
   const pending = living(s).filter((e) => e.follow && e.side === 'party' && !inArena(e) && !draggedBy(s, e).length).sort(byMarch);      // one that holds a creature does not follow or keep a place (Decision 6; march says so)
   const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here; one somewhere not seen sets none either, asked of the creature as `startEncounter` asks (`unseenCreature`, #1449: a foe flying over a loft not revealed sets the trail)
+  // Arriving together (#1385): a walk that starts the fight stops the column where it is, so those following it who are already inside the arena may be a few cells behind (the
+  // lockstep gives each one cell a tick, from a start in a bunch). Before Initiative is rolled each of them closes up behind the walker, as at the end of any walk, by at most its own Speed.
+  // Only a walk does it (`walked`): a fight the DM or an attack starts finds the party where it stands. One that cannot (down, held, blocked, no gain) stays where it is, as before.
+  const walking = new Set(walked ? [walked.id] : []);
+  for (let grew = true; grew;) { grew = false; for (const x of living(s)) if (x.follow && x.side === 'party' && !walking.has(x.id) && walking.has(x.follow)) { walking.add(x.id); grew = true; } }
+  const closing = walked ? living(s).filter((e) => e.follow && e.side === 'party' && e.id !== walked.id && walking.has(e.id) && inArena(e) && up(e) && !e.riding && !draggedBy(s, e).length).sort(byMarch) : [];
   for (;;) {
+    const closer = closing.find((x) => G.dist(x.pos, s.entities[x.follow].pos) > KEEP_UP);
+    if (closer) {
+      closing.splice(closing.indexOf(closer), 1);
+      const lead = s.entities[closer.follow];
+      const { best, mine } = placeBehind(s, closer, lead, arena, walked, foes, G, false, speedOf(s, closer));
+      if (!best || G.dist(best.v.h, lead.pos) >= G.dist(closer.pos, lead.pos) || best.k === key(closer.pos)) continue;
+      closer.pos = best.v.h;
+      ev.push({ type: 'moved', id: closer.id, path: route(mine, best.k).map((x) => x.h), caughtUp: true });
+      const r = carry(s, closer);
+      if (r) ev.push({ type: 'moved', id: r.id, path: route(mine, best.k).map((x) => x.h), caughtUp: true });
+      lookAround(s, ev, r ? [closer, r] : [closer]);
+      continue;
+    }
     const f = pending.find((x) => party.has(x.follow));
     if (!f) return;
     pending.splice(pending.indexOf(f), 1);

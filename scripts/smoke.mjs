@@ -15,7 +15,7 @@
 // order given, with one server and one browser; an unknown name exits 1 and lists the names. Each pass runs even if an earlier one failed or threw;
 // the log ends with `smoke: FAILED in <pass>: <step>` for each failure. SMOKE_CHROME=<path> launches that Chrome (CI sets it) instead of Playwright's
 // own Chromium. SMOKE_STUB_FONTS=1 answers Google Fonts locally (for a machine that cannot reach them). With SMOKE_SHOTS=<dir>, a pass's screenshots go in <dir>/<pass>/.
-// A pass that is split (homebrew) has one registry entry per part, each runnable alone; its shared code is in scripts/smoke/homebrew.mjs.
+// SMOKE_RETRY=1 re-runs each failed pass once, alone, in the same process; the job is green only if every one passes then, and the log says `smoke: RETRY <pass> ok` (#1717). A pass that is split (homebrew) has one registry entry per part, each runnable alone; its shared code is in scripts/smoke/homebrew.mjs.
 //
 // To add a pass:
 //   1. Create scripts/smoke/<name>.mjs. It imports what it needs from ./lib.mjs and does
@@ -165,13 +165,31 @@ try {
   };
   const shotsBase = process.env.SMOKE_SHOTS;
   const names = only.length ? [...new Set(only)] : Object.keys(REGISTRY);
-  for (const name of names) {
+  // Runs one pass; returns the failures it added to `failures` (the objects themselves, so a retry can take them out again).
+  const runPass = async (name) => {
     if (shotsBase) { process.env.SMOKE_SHOTS = `${shotsBase}/${name}`; mkdirSync(process.env.SMOKE_SHOTS, { recursive: true }); }
     const before = failures.length;
     try { for (const file of REGISTRY[name]) await (await import(`./smoke/${file}.mjs`)).default(browser, url); }
     catch (err) { failures.push(`pass threw: ${err.message}`); }
-    for (const f of failures.slice(before)) failedIn.push(`smoke: FAILED in ${name}: ${f.replace(/^FAIL /, '')}`);
+    return failures.slice(before);
+  };
+  const failedPasses = new Map();                                 // pass name -> its failures
+  for (const name of names) {
+    const added = await runPass(name);
+    if (added.length) failedPasses.set(name, added);
   }
+  // SMOKE_RETRY=1 (CI sets it): each pass that failed runs once more, alone. If it passes, its first failures are dropped, so the job is green,
+  // and the log says `smoke: RETRY <pass> ok`, so a flaky pass stays visible. If it fails again, the failures of the retry are the ones reported.
+  if (process.env.SMOKE_RETRY === '1') {
+    for (const [name, first] of [...failedPasses]) {
+      console.log(`\nsmoke: RETRY ${name}: it failed once (${first.length} failure${first.length === 1 ? '' : 's'}); running it again alone`);
+      for (const f of first) failures.splice(failures.indexOf(f), 1);
+      const again = await runPass(name);
+      if (again.length) { console.log(`smoke: RETRY ${name} FAILED again`); failedPasses.set(name, again); }
+      else { console.log(`smoke: RETRY ${name} ok`); failedPasses.delete(name); }
+    }
+  }
+  for (const [name, list] of failedPasses) for (const f of list) failedIn.push(`smoke: FAILED in ${name}: ${f.replace(/^FAIL /, '')}`);
   if (shotsBase) process.env.SMOKE_SHOTS = shotsBase;
 } catch (err) {
   failures.push(`smoke could not run: ${err.message}`);

@@ -161,22 +161,31 @@ export const objects = [
     states: {
       hidden: { name: 'unnoticed', blocks: [], hidden: true },
       found: { name: 'spotted', blocks: [] },
+      traced: { name: 'glyph found', blocks: [] },
       pressed: { name: 'pressed', blocks: [] },
-      safe: { name: 'wedged', blocks: [] },
+      safe: { name: 'disarmed', blocks: [] },
     },
-    // The plate is found by a Search (Perception, DC 15). The glyph on the statue is a second find, DC 10 within 5 feet: the engine does not keep it, so finding the plate tells the DM of it (`note`).
+    // The plate is found by a Search (Perception, DC 15). The glyph on the statue is a second find (`then`, #1665): a Search, DC 10 Perception, within 5 feet, once the plate is found. Reading it is a Study (Arcana, DC 15: the use `read`, which
+    // tells the reader what it means) and is not needed to deface it (`deface`, one action, which disarms the trap). The glyph is found from the plate, which is the object: the statue itself is not placed on the map.
     initial: 'hidden', dc: { find: 15, save: 15 }, magic: true,
-    find: { to: 'found', action: 'search', skill: 'perception', note: 'Plate found. The statue\'s glyph is a DC 10 Search (Perception) within 5 feet; reading it is a Study (DC 15 Arcana); defacing it with a sharp tool disarms the trap. The DM rules on these.' },
+    find: {
+      to: 'found', action: 'search', skill: 'perception',
+      then: { to: 'traced', action: 'search', skill: 'perception', feet: 5, dc: 10, note: 'Glyph found. The engine asks for no tool to deface it: a sharp tool is the SRD\'s, so the DM may refuse it if the creature has none.' },
+    },
     // "Instantaneous, and the trap resets at the start of the next turn": it stays pressed until the next turn of the fight begins (`reset`), and then fires again for a creature that starts its turn on the plate (`on: 'turn'`).
     // Outside a fight there are no turns: the plate comes up when the creature steps off it (`calm`). The Cone is 15 feet, from the object toward the hex the placed object faces (`aim` on the map).
     reset: { from: 'pressed', to: 'found' },
-    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } }],
+    use: [
+      { id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found', 'traced'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } },
+      { id: 'read', name: 'Study the glyph', from: ['traced'], time: 'action', check: { ability: 'int', skill: 'arcana', dc: 15 }, tells: 'The glyph means "fire".' },
+      { id: 'deface', name: 'Deface the glyph with a sharp tool', from: ['traced'], to: 'safe', time: 'action' },
+    ],
     triggers: [
-      { on: 'enter', from: ['hidden', 'found'], to: 'pressed', cone: 15, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }] },
-      { on: 'turn', from: ['hidden', 'found'], to: 'pressed', cone: 15, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }] },
+      { on: 'enter', from: ['hidden', 'found', 'traced'], to: 'pressed', cone: 15, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }] },
+      { on: 'turn', from: ['hidden', 'found', 'traced'], to: 'pressed', cone: 15, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }] },
       { on: 'leave', from: ['pressed'], to: 'found', calm: true },
     ],
-    text: 'A pressure plate makes a nearby statue exhale a 15-foot Cone of magical flame, when a creature moves onto the plate for the first time on a turn or starts its turn there; the trap resets at the start of the next turn. Each creature in the Cone makes a DC 15 Dexterity save, taking 2d10 Fire on a failed save or half as much on a success. The engine lays the Cone from the object toward the hex the map says it faces and catches every creature the party knows of in it; with no direction on the map it applies the fire to the creature on the plate and tells the DM to add the others. The plate is found by a Search (DC 15 Perception). The statue bears a glyph: DC 10 Perception finds it (within 5 feet), a Study action and DC 15 Arcana reads it, and defacing it with a sharp tool as an action disarms the trap; the DM handles those, and is told of them when the plate is found. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
+    text: 'A pressure plate makes a nearby statue exhale a 15-foot Cone of magical flame, when a creature moves onto the plate for the first time on a turn or starts its turn there; the trap resets at the start of the next turn. Each creature in the Cone makes a DC 15 Dexterity save, taking 2d10 Fire on a failed save or half as much on a success. The engine lays the Cone from the object toward the hex the map says it faces and catches every creature the party knows of in it; with no direction on the map it applies the fire to the creature on the plate and tells the DM to add the others. The plate is found by a Search (DC 15 Perception). The statue bears a glyph: a Search (DC 10 Perception, within 5 feet) finds it once the plate is found, a Study (DC 15 Arcana) reads it and tells the reader what it means, and defacing it as an action disarms the trap. The engine asks for no tool to deface it (the SRD says a sharp one), so the DM may refuse it if the creature has none; reading it is not needed. The glyph is looked for from the plate, and a plate that goes off and comes back is found again but its glyph is not. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
   },
   {
     id: 'hidden-pit', name: 'Hidden Pit', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
@@ -215,18 +224,25 @@ export const objects = [
     states: {
       hidden: { name: 'unnoticed', blocks: [], hidden: true },
       found: { name: 'spotted', blocks: [] },
+      traced: { name: 'holes found', blocks: [] },
       pressed: { name: 'pressed', blocks: [] },
-      safe: { name: 'wedged', blocks: [] },
+      safe: { name: 'disarmed', blocks: [] },
     },
-    // The plate is found by a Search (Perception, DC 15). The holes in the walls are a second Search, also DC 15: the engine does not keep them, so finding the plate tells the DM of them (`note`).
+    // The plate is found by a Search (Perception, DC 15). The holes in the walls are a second Search (`then`, #1665), also DC 15 Perception, from within 15 feet ("examine the walls": the SRD gives no distance), once the plate is found; plugging every one (`plug`, one action) disarms the trap.
     initial: 'hidden', dc: { find: 15, save: 13 },
-    find: { to: 'found', action: 'search', skill: 'perception', note: 'Plate found. The dart holes in the walls are a second Search (DC 15 Perception); plugging every one disarms the trap. The DM rules on it.' },
+    find: {
+      to: 'found', action: 'search', skill: 'perception', note: 'Plate found. The SRD gives the darts no path: when the trap goes off, the DM judges who besides the creature on the plate is struck.',
+      then: { to: 'traced', action: 'search', skill: 'perception', dc: 15, note: 'Holes found. The engine asks for no wax, cloth or detritus to plug them, and counts no holes: one action plugs them all, and the DM may refuse it if the creature has nothing to plug them with.' },
+    },
     // "Resets at the start of the next turn if it has activated fewer than three times": `reset` with `times`, counted on the placed object. A failed save is struck by 1d3 darts of 1d6 Poison each (`times` is the dice, rolled for each creature that fails its save: #1577).
     reset: { from: 'pressed', to: 'found', times: 3 },
-    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } }],
+    use: [
+      { id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found', 'traced'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } },
+      { id: 'plug', name: 'Plug every dart hole', from: ['traced'], to: 'safe', time: 'action' },
+    ],
     triggers: [
       {
-        on: 'enter', from: ['hidden', 'found'], to: 'pressed',
+        on: 'enter', from: ['hidden', 'found', 'traced'], to: 'pressed',
         effects: [
           { save: 'dex', onFail: [{ damage: '1d6', type: 'poison', times: '1d3' }] },
           { manual: 'The SRD says each creature in the darts\' path makes the same save, and gives no path. The engine applied it to the creature on the plate; the DM judges who else is in the path and has them save.' },
@@ -234,7 +250,7 @@ export const objects = [
       },
       { on: 'leave', from: ['pressed'], to: 'found', calm: true },
     ],
-    text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (each creature struck rolls its own number of darts, after its save, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. The plate is found by a Search (DC 15 Perception). A second Search of the walls (DC 15 Perception) finds the dart holes, and plugging them all disarms it; the DM handles that, and is told of it when the plate is found. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
+    text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (each creature struck rolls its own number of darts, after its save, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. The plate is found by a Search (DC 15 Perception). A second Search of the walls (DC 15 Perception) finds the dart holes once the plate is found, and plugging them all disarms it: the engine asks for nothing to plug them with and counts no holes, so one action plugs them all and the DM may refuse it if the creature has nothing for it. A plate that goes off and comes back is found again but its holes are not. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
   },
   {
     id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'auto', checked: true,

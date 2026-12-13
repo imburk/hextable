@@ -147,15 +147,24 @@ test("passive scores find what a Search finds and never what only a Study finds"
   }
 });
 
-test("finding the statue's plate or the darts' plate tells the DM alone what the SRD leaves to them", () => {
+test("finding the darts' plate tells the DM alone what the SRD leaves to them (the statue's plate leaves nothing since #1665: its glyph is a second find), and so does a second find", () => {
   const s = floor([thing("statue", "fire-casting-statue", -1, 0, EASY), thing("darts", "poisoned-darts", -1, 1, EASY), PIT({ ...EASY, id: "pit", at: { q: -2, r: 1 } })]);
   const r = ok(search(s));
   const notes = r.events.filter((e) => e.type === "manual");
-  assert.equal(notes.length, 2);
+  assert.equal(notes.length, 1, "the statue's plate has nothing left to the DM; the darts' path does");
   assert.ok(notes.every((e) => e.partial === true && e.actor === null), "partial: for the DM");
-  assert.ok(notes.some((e) => /glyph/.test(e.text) && e.name === "Fire-Casting Statue") && notes.some((e) => /holes/.test(e.text) && e.name === "Poisoned Darts"));
+  assert.ok(notes.some((e) => /path/.test(e.text) && e.name === "Poisoned Darts"));
   const seen = viewEvents(r.events, s, { role: "player", userId: "pat" });
   assert.ok(!seen.some((e) => e.type === "manual"), "the players are sent neither");
+  // The second find (the glyph, the holes) tells the DM alone what the engine leaves to them there: the tool and the plugs.
+  let second = null;
+  for (let seed = 1; seed < 300 && !second; seed++) { const c = structuredClone(s); c.rng = seed; const x = search(c); if (x.ok && of(x, "check")[0].found === 2) { second = x; s.rng = seed; } }
+  assert.ok(second, "a seed that finds both");
+  ok(search(s));
+  const more = second.events.filter((e) => e.type === "manual");
+  assert.ok(more.every((e) => e.partial === true && e.actor === null), "partial: for the DM");
+  assert.ok(more.some((e) => /sharp tool/.test(e.text) && e.name === "Fire-Casting Statue") && more.some((e) => /nothing to plug/.test(e.text) && e.name === "Poisoned Darts"));
+  assert.ok(!viewEvents(second.events, s, { role: "player", userId: "pat" }).some((e) => e.type === "manual"), "the players are sent neither");
   // A pit has nothing left to the DM when it is found.
   const p = ok(study(s));
   assert.equal(p.events.filter((e) => e.type === "manual").length, 0);
@@ -164,7 +173,7 @@ test("finding the statue's plate or the darts' plate tells the DM alone what the
   ok(apply(n, { type: "setting", key: "passiveFind", value: "traps" }, DM));
   ok(apply(n, { type: "place", actor: "fighter", to: { q: -2, r: 1 } }, DM));
   const walked = ok(apply(n, { type: "move", actor: "fighter", to: { q: -2, r: 0 } }, PAT));
-  assert.ok(of(walked, "noticed").length === 1 && walked.events.some((e) => e.type === "manual" && /holes/.test(e.text)));
+  assert.ok(of(walked, "noticed").length === 1 && walked.events.some((e) => e.type === "manual" && /path/.test(e.text)));
 });
 
 test("a Study in a fight costs the action, on the creature's own turn; a mode that is not search or study is refused and changes nothing", () => {

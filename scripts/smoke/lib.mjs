@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { panelFor } from '../../packages/client/startscreen.js';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const ARGS = ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -83,8 +84,47 @@ export const wait = (page, fn, arg, timeout = 8000) => page.waitForFunction(fn, 
 });
 export const state = (page, fn, arg) => page.evaluate(`(${fn})(window.hextable.state, ${JSON.stringify(arg ?? null)})`);
 export const shown = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0; }, sel);
-export const waitShown = (page, sel, on = true, timeout = 5000) =>
-  wait(page, ([s, want]) => { const e = document.querySelector(s); return (!!e && !e.hidden && e.getClientRects().length > 0) === want; }, [sel, on], timeout);
+// #1235: the start screen is Play, Host and Prep, one panel open at a time. A pass that taps or fills a lobby control (by its id, as before) has the panel that holds it
+// opened first, here and not in each pass: `open()` below wraps the page's own click, fill, tap, type, press, selectOption and the like, and `waitShown` asks for it when it waits for a lobby control.
+// startscreen.js says which panel holds which id (`panelFor`); a selector that is not a lobby id, or a page with no lobby up, is left alone.
+export async function lobbyPanel(page, sel) {
+  if (typeof sel !== 'string') return;
+  const open = await page.evaluate(() => { const l = document.getElementById('lobby'); if (!l || l.hidden) return undefined; return document.querySelector('.start-choice[aria-expanded="true"]')?.dataset.choice ?? null; }).catch(() => undefined);
+  if (open === undefined) return;
+  const want = panelFor(sel, open);
+  if (want) await page.click(`#start-${want}`);
+  // The solo party is a <details> inside Play: a control in it (a slot's select, the count) needs it open. Its own summary is left to the pass.
+  const sum = await page.evaluate((s) => {
+    let el = null; try { el = document.querySelector(s); } catch { return null; }
+    const d = el?.closest('#lobby-party:not([open])');
+    return d && !el.matches('summary') ? 'lobby-party-sum' : null;
+  }, sel).catch(() => null);
+  if (sum) await page.click(`#${sum}`);
+}
+// A locator made from a lobby id opens the panel the same way (`page.locator('#seat-open').first().tap()`, the desks and seating passes); `.first()`, `.nth()` and the like keep the selector.
+const LOCATOR_ACTS = ['click', 'fill', 'tap', 'type', 'press', 'dblclick', 'selectOption', 'check', 'focus', 'setInputFiles', 'pressSequentially'];
+const lobbyLocator = (page, sel, loc) => new Proxy(loc, {
+  get(target, key) {
+    const v = Reflect.get(target, key, target);
+    if (typeof v !== 'function') return v;
+    if (LOCATOR_ACTS.includes(key)) return async (...a) => { await lobbyPanel(page, sel); return v.apply(target, a); };
+    if (['first', 'last', 'nth', 'locator', 'filter'].includes(key)) return (...a) => lobbyLocator(page, sel, v.apply(target, a));
+    return v.bind(target);
+  },
+});
+const lobbyAware = (page) => {
+  if (page.__lobbyAware) return; page.__lobbyAware = true;
+  for (const m of ['click', 'fill', 'tap', 'type', 'press', 'dblclick', 'selectOption', 'check', 'focus', 'setInputFiles']) {
+    const orig = page[m].bind(page);
+    page[m] = async (sel, ...rest) => { await lobbyPanel(page, sel); return orig(sel, ...rest); };
+  }
+  const locator = page.locator.bind(page);
+  page.locator = (sel, ...rest) => lobbyLocator(page, sel, locator(sel, ...rest));
+};
+export async function waitShown(page, sel, on = true, timeout = 5000) {
+  if (on) await lobbyPanel(page, sel);
+  return wait(page, ([s, want]) => { const e = document.querySelector(s); return (!!e && !e.hidden && e.getClientRects().length > 0) === want; }, [sel, on], timeout);
+}
 
 // The lobby starts the valley on squares on a first visit (nothing remembered, `hextable.valleyGrid`). Every pass that starts from the
 // lobby and expects the hex valley is served here, in one place: before the page loads, a device with no remembered choice is given
@@ -92,6 +132,7 @@ export const waitShown = (page, sel, on = true, timeout = 5000) =>
 // device as a first visit, which is what the pass about the lobby's own default needs.
 export async function open(page, url, { grid = 'hex' } = {}) {
   if (grid) await page.context().addInitScript(([k, g]) => { try { if (localStorage.getItem(k) === null) localStorage.setItem(k, g); } catch { /* storage unavailable */ } }, ['hextable.valleyGrid', grid]);
+  lobbyAware(page);
   await page.goto(url);
   await waitShown(page, '#lobby', true, 15000);                         // a page just loaded in a cold context on a busy runner: the 5 s of the other waits ran out (#1485)
 }

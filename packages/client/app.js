@@ -25,14 +25,14 @@ import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostil
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
-import { gap, under, hasColumn } from './shared/space.js';
+import { gap, under, hasColumn, footprint } from './shared/space.js';
 import { tapAttack, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { autoPlays } from './shared/ai.js';
 import { aiAction } from './standin.js';
 import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
-import { slotMenu, slotFor, sizedAt } from './upcast.js';
+import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind } from './spawnfind.js';
@@ -47,7 +47,7 @@ import { spellAttrs } from './spellcard.js';          // the sheet's spell table
 import { faceSum } from './shared/rng.js';
 import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
-import { initGivePanel } from './givepanel.js';
+import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
 import { initDrawer } from './drawer.js';
@@ -83,10 +83,11 @@ import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames }
 import { levelOf } from './shared/derive.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
+import { initStartScreen } from './startscreen.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
-import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
+import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
@@ -247,7 +248,13 @@ const TL = createTimeline({
   pace: pace(),
   gridOf: (st) => gridOf(st?.map),
   onBeat: (ev, ctx) => beat(ev, ctx),
-  onShow: (state, events) => { if (S) R.setState(shownState(state), events, { instant: TL.pace === 'instant' || snapping }); },
+  onShow: (state, events) => {
+    if (!S) return;
+    const shown = shownState(state);
+    R.setState(shown, events, { instant: TL.pace === 'instant' || snapping });
+    // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
+    if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+  },
   onDone: (u) => { if (S && u.meta.first && selId) R.focus(selId, true); },
   onIdle: () => { R.settle(); idled(); },        // whatever the renderer is still easing (a door, a fall) is brought to its end state
 });
@@ -662,6 +669,8 @@ function floatOf(ev) {
 }
 // An event plays: its log line, its floating text, and where the camera goes. With pace `instant` the floaters are
 // staggered by 0.28 s as they always were; on a beat they come when the beat does.
+// Whom the camera goes to in a new place: the selected creature if it is still there (a module's Begin may have replaced the ready-made heroes), else the first of the party.
+const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
 function beat(ev, ctx) {
   if (!S) return;
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
@@ -679,7 +688,7 @@ function beat(ev, ctx) {
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); R.focus(ev.id); }
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
-  else if (ev.type === 'map') R.focus(selId ?? Object.values(S.entities).find((e) => e.side === 'party')?.id, true);     // a new place: look at the party
+  else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
 
 // ---------- state updates ----------
@@ -818,18 +827,21 @@ const castAct = (aim) => (mode.again
   ? againAct(selId, mode.again, aim, !!againChoice(SPELLS[mode.id]), !!mode.other)       // #1011: a spell's later action: the cast's own aim, sent as `again`
   : mode.item
   ? { type: 'use', actor: selId, item: mode.item.key, which: mode.item.which, ...(mode.item.level > mode.item.base ? { level: mode.item.level } : {}), ...itemAim(aim) }
-  : { type: 'cast', actor: selId, spell: mode.id, ...(mode.deliver ? { deliver: mode.deliver } : {}), ...slotArg(S.entities[selId], SPELLS[mode.id]), ...aim });
+  : { type: 'cast', actor: selId, spell: mode.id, ...(mode.deliver ? { deliver: mode.deliver } : {}), ...slotArg(S.entities[selId], SPELLS[mode.id]), ...ritualArg(S.entities[selId], SPELLS[mode.id]), ...aim });
 // The slot a levelled spell is cast with (issue #604): the one chosen in the hint bar while it is armed, else the lowest left at its level or above.
 // Sent as `slot` only above the spell's own level (the engine's default); a spell from an item has its own level. The engine checks it.
 const slotOf = (e, sp) => slotFor(e, sp, mode.kind === 'spell' && mode.id === sp.id && !mode.item && !mode.again ? mode.slot : null);
-const slotArg = (e, sp) => { const l = e && sp.level > 0 ? slotOf(e, sp) : null; return l && l > sp.level ? { slot: l } : {}; };
+// #1726: a prepared Ritual spell, out of a fight, may be cast as a Ritual (10 minutes longer, no slot; the engine's `cast { ritual: true }`). It is the default; the sheet's "Cast how?" choice sets `mode.ritual = false` for a slot.
+const ritualFor = (e, sp) => !!e && !!sp && sp.level > 0 && sp.def.ritual === true && !S?.encounter && !!e.spells?.includes(sp.id);
+const ritualArg = (e, sp) => (ritualFor(e, sp) && !mode.item && !mode.again && mode.ritual !== false ? { ritual: true } : {});
+const slotArg = (e, sp) => { if (ritualArg(e, sp).ritual) return {}; const l = e && sp.level > 0 ? slotOf(e, sp) : null; return l && l > sp.level ? { slot: l } : {}; };
 const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level ?? mode.item.base) : CLS.most(e, sp, targetCount(sp.def, e.level, slotOf(e, sp) ?? sp.level), slotOf(e, sp)));
 // A spell with nothing to aim is cast on the spot, unless there is a slot to choose first: then it is armed, and the hint bar asks (Cast / Cancel).
 const selfCast = (e, id) => {
   const sp = SPELLS[id];
   if (isPortalSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], pdest: null });       // #967: a portal is drawn on cells the caster taps, to a circle it names
   if (isGlyphSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], within: null });       // #958: a glyph is inscribed on cells the caster taps
-  if (destOf(sp) || slotMenu(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
+  if (destOf(sp) || slotMenu(e, sp) || ritualFor(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
@@ -899,8 +911,11 @@ function choicesFor() {
   if (!S || mode.kind !== 'spell') return null;
   const e = S.entities[selId], sp = SPELLS[mode.id];
   if (!e || !sp) return null;
-  const groups = [], menu = !mode.item && !mode.again ? slotMenu(e, sp) : null;
-  if (menu) groups.push({ id: 'slot', label: `Cast ${sp.name} at which level?`, options: slotOptions(e.slots, sp.level, menu, slotOf(e, sp)) });
+  const groups = [], menu = !mode.item && !mode.again ? slotMenu(e, sp) : null, ritual = !mode.item && !mode.again && ritualFor(e, sp), asRitual = ritual && mode.ritual !== false;
+  if (ritual) groups.push({ id: 'ritual', label: `How is ${sp.name} cast?`, options: [
+    { value: 'ritual', label: 'As a Ritual', sub: '10 minutes longer, no slot', on: asRitual, why: '' },
+    { value: 'slot', label: 'With a slot', sub: '', on: !asRitual, why: slotChoices(e, sp).length ? '' : `No level ${sp.level} spell slot left.` }] });
+  if (menu && !asRitual) groups.push({ id: 'slot', label: `Cast ${sp.name} at which level?`, options: slotOptions(e.slots, sp.level, menu, slotOf(e, sp)) });
   { const offers = lightFor(e, sp); if (offers.length) groups.push({ id: 'lit', label: `Where does ${sp.name} shine?`, options: lightOptions(offers, mode.object ?? null) }); }       // #1541
   if (isObjectAim(sp)) { const offers = objectsFor(S, e, sp); if (offers.length) groups.push({ id: 'object', label: `Which object does ${sp.name} work on?`, options: objectOptions(offers, mode.object ?? null) }); }
   if (isWard(sp)) {
@@ -945,6 +960,7 @@ function openChoices() {
 }
 function chooseOption(group, value) {
   if (group === 'slot') mode.slot = +value;
+  else if (group === 'ritual') mode.ritual = value !== 'slot';
   else if (group === 'pick') mode.choice = value;
   else if (group === 'shape') { aimRefusal = null; mode.shape = value === 'ring' ? 'ring' : 'straight'; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = false; }       // #1107
   else if (group === 'laying') { aimRefusal = null; mode.laying = value === 'chain' ? 'chain' : 'straight'; mode.chain = []; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = value === 'chain'; }
@@ -1332,7 +1348,7 @@ function refresh() {
           hint = why ? `${sp.name}: ${why}` : gridWords(directionWords(sp.name, !!mode.aim), gridOf(S.map));
           go = !!mode.aim && !why;
         }
-        else if (unaimed(sp)) { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : choicesOf(sp) && !slotMenu(e, sp) ? 'option' : 'slot'}, then tap the die`; go = true; }
+        else if (unaimed(sp)) { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : ritualFor(e, sp) && !mode.item ? (mode.ritual === false ? 'slot' : 'way to cast (as a Ritual: no slot)') : choicesOf(sp) && !slotMenu(e, sp) ? 'option' : 'slot'}, then tap the die`; go = true; }
         else if (zoneMove()) {       // #1019: a zone's later action puts its area somewhere else: the reach is from where the area is, and a player is offered only what the party has seen
           const m = zoneMove(), player = !isDM(), why = mode.aim ? moveWhy(S, e, m, mode.aim, { player }) : '';
           hl.range = moveEdge(S, m, { player });
@@ -1470,7 +1486,7 @@ function refresh() {
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
   if (OS.picking() && isDM()) hint = OS.hint();
-  if (mode.kind === 'spawn') hint = gridWords(`Tap a hex to add a ${MONSTERS[mode.monster].name}`, gridOf(S.map));
+  if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name), gridOf(S.map));       // #1725: the mode stays on after a tap
   if (mode.kind === 'place') hint = gridWords(`Tap a hex to place ${name(selId)}`, gridOf(S.map));
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
@@ -1624,6 +1640,7 @@ function renderDM() {
   const picked = S.entities[selId], hideable = picked && picked.side !== 'party' && !picked.dead;
   $('dm-hide').disabled = !hideable || (!picked.hidden && inFight(S, picked.id));
   $('dm-hide').textContent = picked?.hidden ? 'Reveal selected' : 'Hide selected';
+  $('dm-remove').disabled = !picked; if (!picked || $('dm-remove-sure').dataset.id !== picked.id) $('dm-remove-sure').hidden = true;
   $('dm-size').disabled = !picked; if (picked) $('dm-size').value = picked.size ?? 'medium';
   $('dm-fly').disabled = !picked; $('dm-fly').textContent = picked?.speeds?.fly ? 'Take flight from selected' : 'Give selected flight';
   syncBond(picked);
@@ -2021,9 +2038,12 @@ function friendGate(e, tapped, send) {
   friendAsk = { id: tapped.id, send }; refresh();
 }
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
+let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at }; the same tap on the same hex within MOVE_ASK_MS sends it
+const MOVE_ASK_MS = 6000;
 R.onTap = (hit) => {
   const { hex } = hit;
   if (!S || !T || skipping()) return;
+  const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
     if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
     return;
@@ -2107,7 +2127,10 @@ R.onTap = (hit) => {
     }
     return refresh();
   }
-  if (tapped) {
+  // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
+  // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
+  const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !footprint(tapped, tapped.pos, gridOf(S.map)).some((f) => f.q === hit.ground.q && f.r === hit.ground.r) && !tapped.melded && !aloft(S, tapped) ? hit.ground : null;
+  if (tapped && !stray) {
     // #1227: at an online table the DM's tap on a creature selects it, when the one up is another player's or nobody's hero: the DM's tools (a condition, damage) read the selection, and the DM attacks with the Attacks tab
     const myTurn = tapsFoes(e);
     if (myTurn && tapped.id !== e.id && tapsAt(e, tapped)) {         // tap an enemy on your turn: attack with whatever reaches
@@ -2128,19 +2151,29 @@ R.onTap = (hit) => {
       { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
       return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
     }
-    select(tapped.id); return refresh();
+    const same = tapped.id === selId;
+    select(tapped.id); refresh();
+    toast(same ? `${name(tapped.id)} is selected.${mine(tapped) ? ' Tap a hex to move.' : ''}` : `Selected ${name(tapped.id)}.${mine(tapped) ? ' Tap a hex to move.' : ''}`, true);       // #1724: a tap that only selects says so
+    return;
   }
-  if (e && mine(e) && hex) {
+  const to = stray ?? hex;
+  if (e && mine(e) && to) {
     // Movement an Opportunity Attack gave is spent only once the Move button was pressed (allowance.js), so that a tap that meant something else does not spend it.
     if (offerOf(S, e) && mode.kind !== 'owed') return toast(`Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.`);
     // A flyer goes to the tapped hex at its chosen height; if it cannot stop there, say so.
     { const row = flyRow(e);
       if (row && !row.ground) {
-        const spot = cellAt(row, hex);
+        const spot = cellAt(row, to);
         return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that at ${row.ft} ft up.`);
       } }
-    lastMove = { hex, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
-    act({ type: 'move', actor: e.id, to: hex });
+    // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
+    const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e));
+    if (ask) {
+      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now() }; return toast(ask, true, 4500); }
+      $('toast').hidden = true;       // the question is answered
+    } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
+    lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
+    act({ type: 'move', actor: e.id, to });
   }
 };
 R.onHover = (hex, hit) => {
@@ -2357,6 +2390,12 @@ $('dm-cond-set').onclick = () => {
   else act({ type: 'condition', actor: e.id, condition: id, on: false });
 };
 $('dm-cond-clear').onclick = () => { const e = S.entities[selId], id = $('dm-cond').value; if (e?.cond[id]) act({ type: 'condition', actor: e.id, condition: id, on: false }); else toast(e ? `${e.name} doesn't have that condition.` : 'Select a creature first.'); };
+// Remove selected (#1725): asked again on the page, beside the button, before the engine's `remove` is sent. It names who, and shuts if the selection moves to someone else.
+let removeTimer = 0;
+const removeSure = $('dm-remove-sure');
+$('dm-remove').onclick = () => { const e = S.entities[selId]; if (!e) return toast('Select a creature first.'); removeSure.dataset.id = e.id; $('dm-remove-ask').textContent = removeAsk(e); removeSure.hidden = false; removeSure.scrollIntoView({ block: 'nearest' }); clearTimeout(removeTimer); removeTimer = setTimeout(() => { removeSure.hidden = true; }, 8000); };
+$('dm-remove-yes').onclick = () => { removeSure.hidden = true; if (S.entities[removeSure.dataset.id]) act({ type: 'remove', actor: removeSure.dataset.id }); };
+$('dm-remove-no').onclick = () => { removeSure.hidden = true; };
 $('dm-hide').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'reveal', actor: e.id, hidden: !e.hidden }); };
 $('dm-engage').onchange = (ev) => act({ type: 'setting', key: 'autoEngage', value: ev.target.checked });
 $('dm-vertical').onchange = (ev) => act({ type: 'setting', key: 'vertical', value: ev.target.value });
@@ -2590,6 +2629,8 @@ setTimeout(splashDone, 10000);
 // While a host or join request is in flight, the buttons are off so a second tap can't send a second request.
 const seatCodes = new Map(), seatNote = new Map();      // the DM's seat codes by player id, shown on this screen only (never saved, never sent on); cleared with the table
 const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = on; };
+// Waiting to be let in: a card says so in place of the choices (and the join form among them); `lobbyWaiting(null)` gives them back. Its text sits beside #lobby-msg, which keeps saying it too.
+const lobbyWaiting = (code) => { $('lobby-waiting').hidden = !code; $('start-choices').hidden = !!code; if (code) $('lobby-waiting-code').textContent = `Table ${code}`; };
 let pendingMap = null;
 function start(transport, map = null) {
   pendingMap = map;
@@ -2663,7 +2704,7 @@ function start(transport, map = null) {
   T.on.welcome = (you) => {
     SC.resync(); $('lobby').hidden = you.approved; if (you.approved) $('lobby-rejoining').hidden = true;
     $('lobby-code').value = ''; saveFront();                    // the code did its job
-    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; }
+    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); }
   };
   FB.attach(T);                 // feedback.js notes the actions sent and the answers (nothing else is read from the transport)
   T.start();
@@ -2673,18 +2714,19 @@ function start(transport, map = null) {
 function showLobby(msg = '') {
   HC.reset();
   const own = savedSession(), last = own ? null : lastSession(), sess = own ?? last, solo = hasSoloGame(windowSoloKey());
-  $('lobby-rejoining').hidden = true;
+  $('lobby-rejoining').hidden = true; lobbyWaiting(null);
   $('lobby-remember').hidden = !sess;
   $('lobby-else').hidden = !last;
   if (own) { $('lobby-table').textContent = `This window remembers table ${own.code}.`; $('lobby-rejoin').textContent = 'Rejoin'; }
   else if (last) { $('lobby-table').textContent = `This window has no seat yet. This device last sat at table ${last.code}${last.name ? ` as ${last.name}` : ''}.`; $('lobby-rejoin').textContent = `Rejoin ${last.code}${last.name ? ` as ${last.name}` : ''}`; }
   $('lobby-solo').textContent = solo ? 'Continue solo game' : 'Play solo on this device';
   $('lobby-new').hidden = !solo;
+  $('start-play').querySelector('.sc-note').textContent = solo ? 'Join a game, or continue your solo game' : 'Join a game, or play on your own';
   $('lobby-msg').textContent = msg;
   syncWhere(); syncStartOver();
   $('lobby').hidden = false;
-  showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
-  (sess ? $('lobby-rejoin') : $('lobby-solo')).focus?.({ preventScroll: true });
+  showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { SS.open('play'); $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
+  if (sess) $('lobby-rejoin').focus?.({ preventScroll: true }); else SS.focus();
 }
 // ---------- My tables (docs/specs/dm-desks.md, step 3) ----------
 // A browser that holds a desk key lists the desk's tables on the start screen; a row opens that table in THIS window (per-window seats stay).
@@ -2838,7 +2880,7 @@ $('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forge
 const MC = initMyCharacters({ twoTap, toast });
 function newSolo(key = windowSoloKey()) {
   const { party, problems } = MC.party();
-  if (!party) { $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
+  if (!party) { SS.open('play'); $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
   $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), party, saveKey: key }), TC.lobbyChoice());
   return true;
 }
@@ -2884,6 +2926,9 @@ function lobbyAt(trail, back = null) {
 }
 const syncWhere = () => { const p = $('lobby-party'); if (p.open) lobbyAt([SOLO_ROOT, 'Party'], () => { p.open = false; $('lobby-party-sum').focus?.({ preventScroll: true }); }); else lobbyAt(['Start a game']); };
 $('lobby-party').addEventListener('toggle', syncWhere);
+// #1235: Play, Host and Prep, one panel open at a time (startscreen.js); the Solo party's "Manage my characters" is the Prep panel's My characters.
+const SS = initStartScreen();
+$('lobby-party-chars').onclick = () => { SS.open('prep'); $('lobby-mychars').click(); };
 $('lobby-back').onclick = () => lobbyBack?.();
 // Backing out of a host or join that has not got in: the connection is closed, the lobby is back as it was, what was typed is still there.
 function leaveWaiting() { T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }

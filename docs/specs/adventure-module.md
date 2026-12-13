@@ -331,13 +331,14 @@ one map (or a world whose root leads to one).
     weather: 'Rain since noon; the river is high.',   // words for the DM: the engine has no weather
     scene: 'arrival',                         // a prepared scene to open at once, or absent
     stage: ['cellar-rats'],                   // encounters placed at the start (Decision 3)
+    objects: { gate: 'raised' },              // object id -> the state it starts in, on the start map (A18)
   },
   links:      [ { to: 'drowned-chapel', text: 'The ledger names the chapel downriver.' } ],   // Decision 11
   maps:       { mill: { format: 2, … } },     // map documents, by the module's id
   world:      { format: 'hextable-world', … },       // travel.md's world pack, its maps and assets taken from the module
   markets:    [ { format: 'hextable-market', … } ],   // shops.md's market packs
   shops:      [ { id: 'miller-stall', market: 'mill-goods', template: 'stall', name: "The miller's stall", at: { map: 'mill', area: 'stall' } } ],      // `area`: a shop area of that map (shops.md Decision 4)
-  homebrew:   [ { format: 'hextable-pack', … } ],    // the DM's own pack, optional copy (Decision 3)
+  homebrew:   [ { format: 'hextable-pack', … } ],    // the module's own packs, up to four (Decision 3, amended by A18)
   encounters: [ … ],                          // Decision 3
   npcs:       [ … ],                          // Decision 3
   scenes:     [ { id: 'arrival', title: 'At the mill gate', image: 'a-gate', present: ['miller'], notes: '…', readAloud: '…' } ],
@@ -465,8 +466,20 @@ uses. A module may also carry a copy of the DM's own pack in `homebrew`. This ke
   pack first, or do not add the module). A second DM given a module with an embedded
   pack is importing a stranger's pack: the dialog shows its reading and asks, as the
   pack manager does.
-- Until homebrew B5 is built, a module whose `needs.homebrew` is not empty is refused
-  with that reason.
+- **Amendment (A18, #1727): a module carries its packs, and they become the table's.** B5
+  is built, so the refusal is gone. `data.homebrew` is a list of at most four pack
+  documents. The linter reads each as the DM's own pack (`vetCarried` in `content/packs.js`:
+  `loadPack`, then `overlayOf` for the set), and **lends** the set (`using`) to every check
+  that reads the rules: a map's `hb-` object kinds, the monsters of an encounter, the
+  heroes of `pregens`. Adding the module to a table or a solo game makes each pack the
+  table's own, exactly as if the DM had added it with the `pack` message (`addCarried`:
+  the four-pack limit and the id rules of `vetAdd`; a pack the table has already with the
+  same hash is shared; one of the same id with other contents is refused, nothing is
+  added). `needs.homebrew` need not list a pack the module carries; one it lists must be
+  the same version and hash (`hashOf` the pack, 64 hex digits, "sha256:" before them
+  allowed); one it lists and does not carry is **wanted**: the table must have it
+  already (`lintAdventure(...).packs.wanted`; the dialog says "not in this table's rules").
+  A module that says it is `srd-only` still carries none.
 
 **Pregenerated heroes.** `pregens` are sheets the DM made (what `setSheet` takes and
 `validate` passes), at most 8. They are the "from the DM's stable" route of
@@ -475,6 +488,8 @@ assigned by the DM as `addCharacter` does today. In a campaign they are offered
 whenever the DM adds a character, not only when the module is added. They carry no
 history; a hero who leaves the table becomes a travelling character whose history
 starts with one line, `born.how: 'pregen'`, as that spec already says.
+**Begin with them (A18):** `stage { begin, party: 'pregens' }` (see Decision 11) takes
+the module's heroes in place of the ready-made ones, when the party is only those.
 
 ### Decision 4: identity: the module id and the hash
 
@@ -561,7 +576,7 @@ for the dialog and again on the server before anything is kept.
    used is in `manifest.pictures`, every shop's market and template); every `monster`
    is in the content the table has (SRD, plus the homebrew the module names);
    `settings` keys and values are in `SETTINGS`; `start.clock` a whole number from 0
-   to 1,000,000; `start.light` values in `AMBIENT`; `links[].to` a kebab id (it need
+   to 1,000,000; `start.light` values in `AMBIENT`; `start.objects` ids of the start map's objects, each in a state its kind has (A18); `links[].to` a kebab id (it need
    not resolve: the linked module may never be added); every `pregens` sheet passes
    `validate`. Then the sections' own linters: `lintMap` for every map (and the
    creatures' cells against it), `lintMarket` (`shops.md`), the world linter
@@ -709,7 +724,7 @@ second session, a restart, or a second DM work?
 same thing (Decision 11): the module is unpacked and checked, its pictures kept, its
 record added to `s.campaign`, nothing else in play touched. **A new game from a
 module** is an empty game plus one module added, then the party taken to its start:
-`startAdventure(unpacked, seed, { party?, grid? })` in `adventure.js`, pure, is that
+`startAdventure(unpacked, seed, { party?, grid? })` (`party: 'pregens'` is the module's own heroes, and the module's packs are the game's `packs`, A18) in `adventure.js`, pure, is that
 composition and returns a state as `newGame` does: version, seed, clock
 (`start.clock`), settings (the module's, over the defaults), the start map (with
 `start.light` applied to its levels), the party set down at `start.entry` (or the
@@ -1043,7 +1058,10 @@ campaign exactly.
   settings** (on by default for a new game, off for a game with a party), as ordinary
   `settings` actions, undoable. `start.clock` sets the clock only in a new game; in a
   campaign the panel shows it as advice with **Set the clock** (the existing time
-  action) **(design choice: campaign time runs on)**.
+  action) **(design choice: campaign time runs on)**. *Amended by A18 (#1727): at the
+  first Begin of the module's start map the clock moves forward to `start.clock`, as
+  `advanceTime` moves it, when the table's clock is earlier; it is never set back, so a
+  campaign that has run on keeps its time and the panel's advice stands for that case.*
 - **A new game from a module** is adding one to an empty game, then `stage { begin }`
   (below), in one pure step (`startAdventure`, Decision 7). A game started from the
   valley is a campaign with no modules; adding one to it works the same way.
@@ -1421,6 +1439,7 @@ unchanged.
 | A15 | **Friendly NPCs on the map**, if the owner wants it (question 6): a side for creatures that are neither party nor foe, and what `autoEngage` and the arena do with it, after a spec amendment | engine | Opus | `engine/shared.js`, `engine/dm.js`, `engine/resolve.js`, tests | to be written in the amendment |
 | A16 | **What a library needs of a module.** `libraryProblems(unpacked)` (Decision 9), the dialog's "This module could be shared" line; the other half of the library (storage, listing, moniker check, take-down) is the service's and is not a row here. Planned now (the owner, 15 November). Needs A1 | engine (pure, no engine file) | Opus | `packages/rules/src/adventure.js`, `packages/rules/test/adventure.test.js` | the worked example reports "could be shared"; a `private` module, an embedded pack, a `CC-BY-NC-4.0` licence, a missing statement and an inexact SRD sentence each give their own sentence; nothing is checked that only the author can state |
 | A17 | **Add from the library.** The dialog's second source beside the file, once the service has a library to list: the server fetches the zip by hash and runs passes 1 to 5. Waits for the service's library interface and for A3 and A5 | server + client | Opus then Sonnet | to be written when the service's interface exists | a module added from the library behaves as one added from a file, and a library that lies about a hash or a module is refused by the same passes |
+| A18 | **A module carries its packs, starting objects and clock, and Begin takes its heroes** (#1727, the engine half). `data.homebrew` linted with the module's packs lent; `addCarried` and `vetCarried`; `start.objects`; `start.clock` at Begin; `stage { begin, party: 'pregens' }`; `startAdventure` with `party: 'pregens'`, `modulePacks` | engine | Opus | `packages/rules/src/adventure.js`, `engine/dm.js`, `content/packs.js`, tests in `adventure.test.js` and `adventure-packs.test.js`, `packages/server/test/twin-worlds.test.js` | a test module of our own with a pack, a pack's door kind, a raised grille, an hour and two heroes lints; Begin with the heroes replaces the starters, sets the door and the clock, refuses an unresolved id with a sentence and changes nothing, and undo restores; a twin shows no player a difference |
 
 **Order and what waits.** A0a needs the owner once (to approve a pick and its licence)
 and A0b, after it, gates every row that reads a zip; A1 does not need either. A1 first;
@@ -1660,6 +1679,42 @@ What was settled while building A8, where the spec was silent. Each is the build
 - **The smoke pass builds the example** (#1339, T174 (3)): `scripts/smoke/adventure.mjs` builds `examples/adventures/flooded-mill/` with the script (the second module is the same zip under another id and title) and checks the module's picture is in the device's files instead of the scene's.
 - **The authoring guide** is `docs/adventures.md`. It carries the agent brief of Decision 10 and the wording rule of Decision 9. The trademark words appear in it
   nowhere, not even to forbid them.
+
+### Build notes: A18 (a module's packs, starting objects and clock, and Begin with its heroes, #1727)
+
+What was settled while building A18, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.
+This is the engine half; the client half (the dialog's reading of the packs, the Begin button's choice) is the next issue.
+
+- **Packs.** `data.homebrew` is read by `vetCarried` (`content/packs.js`) and lent to the whole lint with `using(overlayOf(...))`, so a map's `hb-` object kind, an
+  encounter's homebrew monster and a hero built on a pack's spell all resolve. `using` does not nest: when another table's overlay is installed at the time
+  (the solo page with a game open), the module is read against that table's rules alone and the sentences say what is missing. A module read in the lobby, before a
+  table is open, has its packs lent. `lintAdventure` gives `packs: { carried, wanted }` (`{ id, version, hash }` each). Every pack passes `loadPack`, so the caps are the DM's
+  own (256 KB a pack, 200 entries, four packs, no `checked: true`); the lint's sentences are prefixed `homebrew/<pack id>`.
+- **Where the packs go.** `addCarried(tablePacks, records)` (`content/packs.js`, pure) says what the table's packs would be with the module's: all or none, shared
+  by hash, refused by id with other contents ("a different thing with the same name"), the table's four counted together. It is the table's to apply: at a table the
+  `pack` message's own steps (`setPacks` through the engine, the record, the journal, `tellPacks`), solo the transport's. `modulePacks(unpacked)` gives the records a solo
+  table keeps, and `startAdventure` names them in `state.packs` and lends them while it plays the first Begin. The table server's `addModule` (`tables.js`) does it: the DM only; `vetCarried` and `addCarried` before anything changes, so a refusal (a pack of that id with other
+  contents, no room among the table's four) is a 409 with the sentence and changes nothing; the module is added as before; then, outside `scoped`, `setPacks` through the
+  engine, the record, the journal, and `tellPacks`. The answer says `packs: { added, reused }`. A module that is refused on its own (an alias, an edition) takes no pack.
+- **The pack on a Begin.** `fillStage` refuses a Begin for a module whose pack is not on the table with the module's contents: "The Flooded Mill carries the homebrew
+  pack "gatehouse", which this table does not have. Add the module again, or add the pack, before beginning."
+- **`start.objects`.** `{ objectId: state }` for the start map. The linter sets the states on a copy of the map and runs the map linter on it, so a state is the kind's own
+  (a pack's kind included). At the first Begin of the start map `fillStage` sets them in the document it sends, and the engine's `loadMap` lints that document again under
+  the table's rules; no link fires (a starting state is not a change). The map's `state` is what the map is: nothing else records it, and undo of the Begin restores the old map.
+- **`start.clock`.** Sent by `fillStage` only on the first Begin of the start map and only when later than the table's clock; the engine then moves the clock as
+  `advanceTime` does (the `time` event, a dawn, lasting effects, a rest closed), so players are told what they are told when the DM moves the clock. Never back. A new
+  game already has it (`startAdventure`).
+- **Begin with the module's heroes.** `stage { begin, party: 'pregens' }`; the table fills `pregens: [{ id, sheet }]` from the module (never trusted from the client).
+  The engine refuses unless every creature of the party's side is an untouched ready-made hero (`untouchedStarters`, moved from the client's `importfg.js` into
+  `engine/dm.js`; the client keeps its own copy until the client half uses this one; making the two one is the client issue's), refuses a sheet that names a
+  homebrew id the table's rules lack (`unresolvedHomebrew`: `validate` lets a subclass of a missing pack through, so this is the check that no hero is half made), and
+  otherwise removes the starters (`remove`), makes each hero with `setSheet`, DM-owned (no `owner`, so players claim them as any free hero), and then lets `loadMap` set the party on the map's starts. One apply, one undo step.
+  Begin without `party` is as it was.
+- **Hidden information.** Nothing of a module's text goes into the action beyond what Begin already carried. The packs are sent to players as every pack is (`packForPlayer`: no
+  monsters, no `dmNotes`; a player's hash is the hash of that copy). The heroes are the party and public. `twin-worlds.test.js` runs Begin with the heroes, a claim, undo and redo in
+  two worlds, one whose module holds a pack monster, an unstaged encounter and a note more.
+- **Not built in A18**: solo's call (`transport.js`), the dialog, a pack's update with a new edition of the module (an edition update does not
+  touch the table's packs), and the `libraryProblems` line for an embedded pack (A16).
 
 ## Hostile file tests
 

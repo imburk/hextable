@@ -12,7 +12,7 @@ import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionName, conditionPhrase, countsFor, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
-import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, magicBar, mod, need, payAction, extraLeft, rollDice, RuleError, spellStats, up, walled } from './shared.js';
+import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, magicBar, mod, need, ownerOf, payAction, extraLeft, rollDice, RuleError, spellStats, up, walled } from './shared.js';
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
@@ -612,6 +612,9 @@ export const handlers = {
     if (u.cost) { spendOne(e, u.cost); ev.push({ type: 'gear', id: e.id, item: u.cost.item, why: 'used', taken: true }); }      // spent once the use takes effect: a failed check keeps the item
     const went = u.to ? setObject(s, o, u.to, ev, e, u.id) : [];
     if (u.effects) objectEffects(s, o, u.effects, [e], ev);
+    // What the use tells whoever worked it (#1665, `tells`: reading the Fire-Casting Statue's glyph, "the glyph means fire"): a line for the player of the creature that worked it, and the DM, and nobody else at the table. It goes as a `say`
+    // that is `far` and `to` that player alone (view-events.js sends such a line only to the players it names), spoken by the object. A creature no player runs (the DM's, a hero nobody has claimed) tells the DM only.
+    if (u.tells) { const who = ownerOf(s, e); ev.push({ type: 'say', from: 'dm', as: o.id, name, text: u.tells, far: true, to: who ? [who] : [] }); }
     // What a link of the object that names this use went off for the creature (#1585: a pick on a lock with a Poisoned Needle in it): its steps run, from the linked object, on the creature (setObject has told it and moved it).
     for (const w of went) objectEffects(s, w.object, w.trigger.effects, offTargets(s, w.object, w.trigger, e, ev, true), ev);
     if (u.id === 'open') openedWithin(s, o, e, ev);        // a glyph inscribed within it goes off (glyphs.js)

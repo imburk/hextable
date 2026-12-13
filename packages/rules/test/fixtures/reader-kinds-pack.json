@@ -2315,6 +2315,10 @@
           "name": "spotted",
           "blocks": []
         },
+        "traced": {
+          "name": "glyph found",
+          "blocks": []
+        },
         "pressed": {
           "name": "pressed",
           "blocks": []
@@ -2330,7 +2334,15 @@
         "action": "study",
         "skill": "investigation",
         "feet": 10,
-        "note": "Invented: the DM is told this when the statue is found."
+        "note": "Invented: the DM is told this when the statue is found.",
+        "then": {
+          "to": "traced",
+          "action": "search",
+          "skill": "perception",
+          "feet": 5,
+          "dc": 11,
+          "note": "Invented: the DM is told this when the glyph is found."
+        }
       },
       "dc": {
         "save": 14,
@@ -2346,7 +2358,8 @@
           "id": "wedge",
           "name": "Wedge the plate",
           "from": [
-            "found"
+            "found",
+            "traced"
           ],
           "to": "wedged",
           "time": "action",
@@ -2354,6 +2367,20 @@
             "item": "Iron Wedge",
             "bundle": 4
           }
+        },
+        {
+          "id": "read",
+          "name": "Study the glyph",
+          "from": [
+            "traced"
+          ],
+          "time": "action",
+          "check": {
+            "ability": "int",
+            "skill": "arcana",
+            "dc": 14
+          },
+          "tells": "Invented: the glyph means flame."
         }
       ],
       "triggers": [
@@ -2361,7 +2388,8 @@
           "on": "enter",
           "from": [
             "hidden",
-            "found"
+            "found",
+            "traced"
           ],
           "to": "pressed",
           "cone": 20,
@@ -2383,7 +2411,8 @@
           "on": "turn",
           "from": [
             "hidden",
-            "found"
+            "found",
+            "traced"
           ],
           "to": "pressed",
           "effects": [
