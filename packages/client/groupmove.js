@@ -1,0 +1,57 @@
+// The group move (#1761, playtest finding dm4): one control on the map that walks the whole party to a tapped hex, so the DM does not select five heroes
+// and tap five times. It sends the engine's own actions and nothing else: `partyFollow { leader }` once, when the others are not yet falling in behind
+// the leader (the marching order and the formation they keep are the engine's), then `move { actor: leader, to }`, and the party walks after the
+// leader as it always does outside a fight (movement.js). Nothing here decides what the rules allow: the plan is run on a copy of the state through
+// the engine first, and a refusal comes back as its own words with nothing sent, so a rejected move leaves the party as it was (a follow that went
+// before a move that could not be made would be a change). Pure helpers, so the test lays this file beside the rules as formation.test.js does.
+import { apply, up } from './shared/engine.js';
+
+const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
+const parties = (S) => Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead && x.pos).sort(byMarch);
+
+// Who leads the walk: the selected creature if it is the party's and the viewer controls it, else the first of the party in marching order that the
+// viewer controls and that can walk. `mine(e)` says whether the viewer controls `e` (the DM controls all). null when there is nobody.
+export function leaderFor(S, selId, mine) {
+  if (!S) return null;
+  const ok = (x) => x && x.side === 'party' && !x.dead && x.pos && up(x) && mine(x);
+  const sel = S.entities[selId];
+  return ok(sel) ? sel : parties(S).find(ok) ?? null;
+}
+
+// Why the control cannot be used now, or '' when it can. A rejected move is the engine's to explain; this is only what is plain from the table.
+export function groupWhy(S, leader) {
+  if (!S) return 'There is no game yet.';
+  if (S.encounter) return 'Nobody falls into line in the middle of a fight.';
+  if (!leader) return 'Select one of your characters to lead the party.';
+  const others = parties(S).filter((x) => x.id !== leader.id && up(x));
+  if (!others.length) return `Nobody else in the party can walk with ${leader.name}.`;
+  return '';
+}
+
+// Whether `partyFollow` has to go first: someone who would fall in behind the leader does not yet, or the leader itself follows another.
+// (The engine leaves out a rider, who goes with its mount, and the mount of a rider the leader carries; so does this.)
+export function needsFollow(S, leader) {
+  if (leader.follow) return true;
+  return parties(S).some((x) => x.id !== leader.id && up(x) && !x.riding && x.rider !== leader.id && x.follow !== leader.id);
+}
+
+// The actions for walking the party to `to` behind `leader`, each checked in turn on a copy of the state (a copy that cannot be run, as a
+// player's view may be, is no answer: the actions go and the table decides). { actions, why }: `why` is the engine's refusal, with no actions.
+export function plan(S, leader, to, who) {
+  const want = [];
+  if (needsFollow(S, leader)) want.push({ type: 'partyFollow', leader: leader.id });
+  want.push({ type: 'move', actor: leader.id, to: { q: to.q, r: to.r, z: to.z ?? leader.pos.z ?? 0 } });
+  let copy;
+  try { copy = structuredClone({ ...S, timeline: [] }); } catch { copy = null; }
+  if (copy) {
+    for (const a of want) {
+      let r;
+      try { r = apply(copy, a, { role: who.role, userId: who.userId }); } catch { break; }
+      if (!r.ok) return { actions: [], why: r.error };
+    }
+  }
+  return { actions: want, why: '' };
+}
+
+// What the hint bar says while the control waits for a hex.
+export const hintWords = (leader, grid = 'hex') => `Tap a ${grid === 'square' ? 'square' : 'hex'} to walk the party there, ${leader.name} in front`;
