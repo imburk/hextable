@@ -6,7 +6,7 @@
 // and opens it before it taps). The bottom half wires the page.
 
 export const CHOICES = [
-  { id: 'play', label: 'Play', note: 'On your own, or join a game' },
+  { id: 'play', label: 'Play', note: 'Join a game, or play on your own' },
   { id: 'host', label: 'Host', note: 'Run a table as the DM' },
   { id: 'prep', label: 'Prep', note: 'Characters, modules and homebrew' },
 ];

@@ -2128,7 +2128,8 @@ R.onTap = (hit) => {
     return refresh();
   }
   // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
-  const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !footprint(tapped, tapped.pos, gridOf(S.map)).some((f) => f.q === hit.ground.q && f.r === hit.ground.r) ? hit.ground : null;
+  // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
+  const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !footprint(tapped, tapped.pos, gridOf(S.map)).some((f) => f.q === hit.ground.q && f.r === hit.ground.r) && !tapped.melded && !aloft(S, tapped) ? hit.ground : null;
   if (tapped && !stray) {
     // #1227: at an online table the DM's tap on a creature selects it, when the one up is another player's or nobody's hero: the DM's tools (a condition, damage) read the selection, and the DM attacks with the Attacks tab
     const myTurn = tapsFoes(e);
@@ -2628,6 +2629,8 @@ setTimeout(splashDone, 10000);
 // While a host or join request is in flight, the buttons are off so a second tap can't send a second request.
 const seatCodes = new Map(), seatNote = new Map();      // the DM's seat codes by player id, shown on this screen only (never saved, never sent on); cleared with the table
 const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = on; };
+// Waiting to be let in: a card says so in place of the choices (and the join form among them); `lobbyWaiting(null)` gives them back. Its text sits beside #lobby-msg, which keeps saying it too.
+const lobbyWaiting = (code) => { $('lobby-waiting').hidden = !code; $('start-choices').hidden = !!code; if (code) $('lobby-waiting-code').textContent = `Table ${code}`; };
 let pendingMap = null;
 function start(transport, map = null) {
   pendingMap = map;
@@ -2701,7 +2704,7 @@ function start(transport, map = null) {
   T.on.welcome = (you) => {
     SC.resync(); $('lobby').hidden = you.approved; if (you.approved) $('lobby-rejoining').hidden = true;
     $('lobby-code').value = ''; saveFront();                    // the code did its job
-    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; }
+    if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); }
   };
   FB.attach(T);                 // feedback.js notes the actions sent and the answers (nothing else is read from the transport)
   T.start();
@@ -2711,14 +2714,14 @@ function start(transport, map = null) {
 function showLobby(msg = '') {
   HC.reset();
   const own = savedSession(), last = own ? null : lastSession(), sess = own ?? last, solo = hasSoloGame(windowSoloKey());
-  $('lobby-rejoining').hidden = true;
+  $('lobby-rejoining').hidden = true; lobbyWaiting(null);
   $('lobby-remember').hidden = !sess;
   $('lobby-else').hidden = !last;
   if (own) { $('lobby-table').textContent = `This window remembers table ${own.code}.`; $('lobby-rejoin').textContent = 'Rejoin'; }
   else if (last) { $('lobby-table').textContent = `This window has no seat yet. This device last sat at table ${last.code}${last.name ? ` as ${last.name}` : ''}.`; $('lobby-rejoin').textContent = `Rejoin ${last.code}${last.name ? ` as ${last.name}` : ''}`; }
   $('lobby-solo').textContent = solo ? 'Continue solo game' : 'Play solo on this device';
   $('lobby-new').hidden = !solo;
-  $('start-play').querySelector('.sc-note').textContent = solo ? 'Continue your solo game, or join one' : 'On your own, or join a game';
+  $('start-play').querySelector('.sc-note').textContent = solo ? 'Join a game, or continue your solo game' : 'Join a game, or play on your own';
   $('lobby-msg').textContent = msg;
   syncWhere(); syncStartOver();
   $('lobby').hidden = false;

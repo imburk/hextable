@@ -80,3 +80,18 @@ test('index.html: every id on the start screen is unique, and each choice button
   assert.deepEqual(ids.filter((x, i) => ids.indexOf(x) !== i), []);
   for (const id of IDS) assert.match(card, new RegExp(`id="start-${id}"[^>]*aria-controls="start-${id}-panel"`));
 });
+
+// Join a game comes before Solo in Play; a joined player waiting for the DM sees a card in place of the choices, and #lobby-msg keeps saying it too.
+test('index.html: Play lists Join a game before Solo', () => {
+  const play = panelHtml('play');
+  assert.ok(play.indexOf('Join a game</h3>') > 0 && play.indexOf('Join a game</h3>') < play.indexOf('>Solo</h3>'));
+  assert.ok(play.indexOf('id="lobby-join"') < play.indexOf('id="lobby-solo"'));
+});
+test('the waiting card replaces the choices while the DM has not let the player in', () => {
+  assert.match(html, /<div id="lobby-waiting"[^>]*hidden>\s*<h2 id="lobby-waiting-title">Waiting for the DM to let you in<\/h2>/);
+  assert.ok(html.indexOf('id="lobby-waiting"') < html.indexOf('id="start-choices"'));
+  const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app.js'), 'utf8');
+  assert.match(app, /const lobbyWaiting = \(code\) => \{ \$\('lobby-waiting'\)\.hidden = !code; \$\('start-choices'\)\.hidden = !!code;/);
+  assert.match(app, /waiting for the DM to let you in…`; lobbyWaiting\(you\.code\);/);
+  assert.match(app, /\$\('lobby-rejoining'\)\.hidden = true; lobbyWaiting\(null\);/);
+});
