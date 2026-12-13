@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 
 // ---------- the party follows by default; a fight asks to bring the others in (issue #671, playability PB-2) ----------
 // Solo at 1280x800 and at 390x844 with touch. A new game has the heroes after the first following it, so the walk toward the goblins takes all
-// four into the fight. With one hero left standing apart, "Bring the others in?" shows once the fight starts; one tap sends `joinFight` and the
+// four into the fight. With one hero left standing apart, "Bring Pip into the fight?" shows once the fight starts; one tap sends `joinFight` and the
 // hero is in the turn order; "Not now" puts it off for that fight. SMOKE_SHOTS=<dir> saves screenshots.
 
 // A slow machine (CI is about 3x slower than a laptop; swiftshader draws every frame of the Initiative dice) needs far longer than a laptop's two seconds to play a fight's start out.
@@ -64,7 +64,7 @@ async function pass(browser, url, label, opts) {
         if (how !== 'walked') throw new Error('no fight started by a walk');
         await calm(page, PLAYED);
         for (const id of ['fighter', 'rogue', 'cleric', 'wizard']) if (!(await inFight(page, id))) throw new Error(`${id} is not in the fight`);
-        if (await shown(page, '#join')) throw new Error('"Bring the others in?" shown with everyone in');
+        if (await shown(page, '#join')) throw new Error('the join question shown with everyone in');
         await shot(page, 'all-in');
       });
 
@@ -76,13 +76,14 @@ async function pass(browser, url, label, opts) {
         for (let tries = 0; tries < 8; tries++) { page = await fresh(); await apart(page); how = await walkIn(page, 'fighter'); if (how === 'walked') return; }
         throw new Error(`no fight started by a walk (${how})`);
       };
-      await run.do('with the rogue standing apart, the fight starts and asks "Bring the others in?"', async () => {
+      await run.do('with the rogue standing apart, the fight starts and asks "Bring Pip into the fight?"', async () => {
         await apartFight();
         await wait(page, () => window.hextable.timeline && window.hextable.waiting === 0, null, PLAYED);
         if (await inFight(page, 'rogue')) throw new Error(`the rogue is in already: ${await state(page, (S) => JSON.stringify([S.entities.rogue.pos, S.entities.rogue.follow, S.entities.fighter.pos, S.encounter.center, S.encounter.order.map((o) => o.id)]))}`);
         await waitShown(page, '#join', true, PLAYED);
         const t = await page.textContent('#join-text');
-        if (!/Bring the others in\?/.test(t) || !/Pip/.test(t)) throw new Error(`asks: ${t}`);
+        if (!/^Bring Pip into the fight\?$/.test(t)) throw new Error(`asks: ${t}`);
+        { const y = await page.textContent('#join-yes'); if (y !== 'Bring Pip in') throw new Error(`the button says: ${y}`); }
         const b = await box(page, '#join-yes'), vp = page.viewportSize();
         if (b.x < 0 || b.y < 0 || b.x + b.width > vp.width || b.y + b.height > vp.height) throw new Error(`the button is off screen: ${JSON.stringify(b)}`);
         if (opts.hasTouch && (b.height < 44 || b.width < 44)) throw new Error(`the touch target is ${b.width}x${b.height}`);

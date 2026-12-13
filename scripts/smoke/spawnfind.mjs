@@ -27,6 +27,26 @@ async function solo(browser, url, label, opts) {
         if (touch) for (const s of ['.sf-q', '.sf-band', '#dm-spawn button']) { const r = await page.$eval(s, (e) => { const b = e.getBoundingClientRect(); return [b.width, b.height]; }); if (r[1] < 44) throw new Error(`${s} is ${r[1]}px tall`); }
         await shot(page, `spawn-${tag}-1-list`);
       });
+      // #1738: the monster search has an id and a label of its own, apart from the Give panel's item search; the Map screen's list names each room and the foes standing in it.
+      await run.do('the monster box has its own id and label, the item search another; each room of the map lists the foes standing in it, read from the state', async () => {
+        const ids = await page.evaluate(() => { const m = document.getElementById('dm-monster-search'), g = document.getElementById('gv-q'); return { m: !!m && m.matches('.sf-q'), label: m ? [...m.labels].map((l) => l.textContent) : [], gv: g?.getAttribute('aria-label') ?? '', same: m === g }; });
+        if (!ids.m || ids.same || ids.label.join() !== 'Monster to add' || !/item/i.test(ids.gv) || /monster/i.test(ids.gv)) throw new Error(`the two search boxes: ${JSON.stringify(ids)}`);
+        await page.evaluate(() => window.hextable.act({ type: 'mapEdit', ops: [
+          { op: 'region', region: { id: 'camp', name: 'Goblin camp', level: 'ground', hexes: ['4,-1', '5,-2', '5,0', '6,-1', '3,-1'], revealed: true } },
+          { op: 'region', region: { id: 'crypt', name: 'The crypt', level: 'ground', hexes: ['0,-9', '1,-10', '0,-10'] } }] }));
+        await wait(page, () => document.querySelectorAll('#dm-places .rf-room').length === 2);
+        const rooms = await page.$$eval('#dm-places .rf-room', (rs) => rs.map((r) => [r.querySelector('b').textContent, r.querySelector('.rf-foes').textContent]));
+        const want = await state(page, (S) => Object.values(S.entities).filter((e) => e.side !== 'party').map((e) => e.name));
+        const got = rooms.flatMap(([, f]) => f.split(', '));
+        if (rooms[0][0] !== 'Goblin camp' || rooms[1][0] !== 'The crypt' || !/Goblin Warrior 1/.test(rooms[0][1]) || !/Skeleton 1/.test(rooms[1][1]) || got.length !== want.length || want.some((n) => !got.includes(n))) throw new Error(`rooms and foes: ${JSON.stringify(rooms)} of ${want}`);
+        await page.locator('#dm-places-box').scrollIntoViewIfNeeded();
+        if (touch) for (const b of await page.$$('#dm-places .rf-room button')) { const r = await b.boundingBox(); if (r.height < 44) throw new Error(`a Reveal button is ${r.height}px tall`); }
+        const over = await page.evaluate(() => { const b = document.getElementById('dm-places-box'); return b.scrollWidth - b.clientWidth; });
+        if (over > 1) throw new Error(`the rooms list scrolls sideways by ${over}px`);
+        await shot(page, `spawn-${tag}-1b-rooms`);
+        await page.evaluate(() => window.hextable.act({ type: 'mapEdit', ops: [{ op: 'unregion', id: 'camp' }, { op: 'unregion', id: 'crypt' }] }));      // the pass goes on with the valley as it was
+        await wait(page, () => !window.hextable.state.map.regions.length);
+      });
       // #1735: a phone's keyboard cannot be raised in headless Chromium, so `window.visualViewport` is replaced by one half the window's height (what a keyboard leaves),
       // which is all keepAboveKeyboard reads. At 1280x800 the same sums run, with the window as the one that is short.
       await run.do('with the keyboard up (a visible window of half the height) the list is given the room above it and the first result shows; it lets go after the box does', async () => {
