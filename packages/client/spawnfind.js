@@ -48,9 +48,9 @@ export const keepKnown = (list, known) => (Array.isArray(list) ? list : []).filt
 // a bar is put before it, and CSS shows the open one only (drawer.css, `.fold-sec`). With "All tools on one page" every section is shown and no bar.
 // `defs` are [{ id (the section's id), key, title, tip }]. Returns { open(key), toggle(key), get current, keys }.
 export const FOLDS = [
-  { id: 'dm-give', key: 'give', title: 'Give', tip: 'An item or coins to a creature' },
-  { id: 'dm-askroll', key: 'askroll', title: 'Ask for a roll', tip: 'A save or a check, for the party or anyone' },
-  { id: 'dm-creatures-box', key: 'creatures', title: 'Add and place', tip: 'Add a monster, place, hide, conditions, rests' },
+  { id: 'dm-give', key: 'give', title: 'Give item', tip: 'An item or coins to a creature' },
+  { id: 'dm-askroll', key: 'askroll', title: 'Ask for roll', tip: 'A save or a check, for the party or anyone' },
+  { id: 'dm-creatures-box', key: 'creatures', title: 'Add monsters', tip: 'Search and add; place, hide, conditions, rests' },
   { id: 'dm-legendary-box', key: 'legendary', title: 'Legendary creatures', tip: 'Windows, resistance, who is legendary' },
   { id: 'dm-chars-box', key: 'chars', title: 'Who plays whom', tip: 'Seat a character with a player' },
   { id: 'dm-bring-box', key: 'bring', title: 'Characters people bring', tip: 'What players may bring, their level' },
@@ -156,11 +156,14 @@ export function keepAboveKeyboard(finders, win = window) {
 // throw); `key()` is the saved list's key, which names the table. `pick(id)` is what a button does.
 export function initSpawnFind({ list, store, key, pick }) {
   let entries = [], query = '', band = 'all';
-  const input = el('input', { type: 'search', class: 'sf-q', placeholder: 'Search by name or type, e.g. undead', 'aria-label': 'Search monsters', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, enterKeyHint: 'search' });
+  const input = el('input', { type: 'search', id: 'dm-monster-search', class: 'sf-q', placeholder: 'Search by name or type, e.g. undead', 'aria-label': 'Search monsters to add', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, enterKeyHint: 'search' });
   const bands = el('div', { class: 'sf-bands', role: 'group', 'aria-label': 'Challenge rating' }, ...BANDS.map((b) => el('button', { type: 'button', class: 'sf-band', 'data-band': b.id, text: b.label })));
   const recentRow = el('div', { class: 'sf-recent', hidden: true });
   const count = el('p', { class: 'note sf-count', 'aria-live': 'polite' });
-  const box = el('div', { class: 'spawn-find' }, input, bands, recentRow, count);
+  // A label of its own (#1738): the DM's tools hold two boxes that say "Search" (this one and the Give panel's item search), and a screen reader or a script
+  // must not mix them up. The label is for this box by its id, whatever the placeholder says.
+  const label = el('label', { class: 'sf-label-q', for: 'dm-monster-search', text: 'Monster to add' });
+  const box = el('div', { class: 'spawn-find' }, label, input, bands, recentRow, count);
   list.before(box);
   list.classList.add('spawn-list');
   const byId = () => new Map(entries.map((m) => [m.id, m]));
@@ -196,4 +199,31 @@ export function initSpawnFind({ list, store, key, pick }) {
     set(pairs, content) { entries = pairs.map(([id, m]) => ({ id, name: m.name, type: content[id]?.type ?? '', cr: content[id]?.cr })); draw(); },
     note(id) { store.set(key(), pushRecent(store.get(key()), id)); draw(); },
   };
+}
+
+// ---------- the map's rooms and the foes in them (#1738) ----------
+// The DM's list of the map's regions with the foes standing in each, and the foes in none. It reads the game state it is given and nothing else (the DM is sent all of
+// it: no engine change, no view change): a region is `map.regions` (its level and its hexes), a foe is a creature that is not on the party's side, and where it stands is
+// the region that holds its hex on the level `under` it (`under` and `regionAt` are space.js's, handed in: this file is read by tests that have no `./shared`). A creature with no place on the map (gone, carried off) is left out. Pure; tested in test/spawnfind.test.js.
+// -> { rooms: [{ id, name, revealed, foes: [{ id, name, dead, hidden }] }], elsewhere: [{ ... }] }, the foes in the order the state keeps them.
+export function roomsAndFoes(S, { under, regionAt }) {
+  const map = S?.map, regions = Array.isArray(map?.regions) ? map.regions : [];
+  const rooms = regions.map((r) => ({ id: r.id, name: r.name ?? r.id, revealed: !!r.revealed, foes: [] })), by = new Map(rooms.map((r) => [r.id, r]));
+  const elsewhere = [];
+  for (const e of Object.values(S?.entities ?? {})) {
+    if (!e || e.side === 'party' || !e.pos) continue;
+    const foe = { id: e.id, name: String(e.name ?? e.id), dead: !!e.dead, hidden: !!e.hidden };
+    const sf = regions.length && map.levels ? under(map, e.pos) : null, r = sf ? regionAt(map, sf.level.id, e.pos) : null;
+    (r && by.get(r.id) ? by.get(r.id).foes : elsewhere).push(foe);
+  }
+  return { rooms, elsewhere };
+}
+// A line for a list of foes: "Goblin 1, Wolf 1 (hidden), Skeleton 2 (dead)", or `none` when there is nobody.
+export const foesLine = (foes, none = 'no foes') => (foes.length ? foes.map((f) => `${f.name}${f.dead ? ' (dead)' : f.hidden ? ' (hidden)' : ''}`).join(', ') : none);
+
+// The question when party members stand outside a fight (#1738): it names who, and the button says whom it brings ("Bring Pip in", "Bring them in" for several).
+// -> { ask, yes, who }: `who` is the names as a list in words ("Pip", "Pip and Tam", "Pip, Tam and Brenna").
+export function joinWords(names) {
+  const list = names.map(String), who = list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+  return { ask: `Bring ${who} into the fight?`, yes: list.length === 1 ? `Bring ${list[0]} in` : 'Bring them in', who };
 }

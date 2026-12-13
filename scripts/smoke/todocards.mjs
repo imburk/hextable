@@ -51,6 +51,12 @@ async function solo(browser, url, label, opts) {
         for (const c of await page.locator('#todo-mount .todo-card').all()) if (!(await c.locator('header + .todo-text').isVisible()) || !(await c.locator('button.todo-done:text-is("Dismiss")').isVisible())) throw new Error('a card without its line or Dismiss');
         await shot(page, `todocards-${tag}-all`);
       });
+      // #1738: a card shows all its words (the first sentence, then the rest under it; it used to fold the rest and cut a long first sentence with an ellipsis).
+      await run.do('each card shows its engine text whole: nothing cut, nothing folded away', async () => {
+        const rows = await page.evaluate(() => [...document.querySelectorAll('#todo-mount .todo-card')].map((c) => [Number(c.dataset.n), [...c.querySelectorAll(':scope > .todo-text')].map((p) => p.textContent).join(' ').replace(/\s+/g, ' ').trim(), !!c.querySelector('details[data-fold$=":more"]')]));
+        const texts = await state(page, (S) => Object.fromEntries(S.todo.cards.map((c) => [c.n, String(c.text ?? '').replace(/\s+/g, ' ').trim()])));
+        for (const [n, shownText, folded] of rows) if (shownText !== texts[n] || folded) throw new Error(`card ${n} shows "${shownText.slice(0, 80)}" of "${String(texts[n]).slice(0, 80)}"${folded ? ' (folded)' : ''}`);
+      });
       await run.do('Dragon\'s Breath: the save with Ria\'s DC and the dice; Apply HP takes the amount typed and sends harm', async () => {
         const c = await card(page, "Dragon's Breath");
         const asks = await page.textContent(`${c} .todo-ask`);

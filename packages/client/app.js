@@ -25,7 +25,7 @@ import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostil
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
-import { gap, under, hasColumn, footprint } from './shared/space.js';
+import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
 import { tapAttack, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { autoPlays } from './shared/ai.js';
@@ -35,7 +35,7 @@ import { holdWords, heldEndText, noteText, previewState, targetRefusals } from '
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
-import { initSpawnFind, mountFolds, keepAboveKeyboard } from './spawnfind.js';
+import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
@@ -1253,7 +1253,7 @@ function refresh() {
   // A fight with party members outside it: the DM (in solo, the player) is asked once per fight whether to bring them in (`joinFight`, #671).
   const out = enc && isDM() && !T.readOnly && joinNo !== enc.id ? outsiders(S) : [];
   $('join').hidden = !out.length;
-  if (out.length) $('join-text').textContent = `Bring the others in? ${out.map((x) => shownName(S, x)).join(', ')}`;
+  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); }
   showTurnLine(); turnStarts(); showOffline(); hpNote(); deadLine(e);
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
@@ -1741,16 +1741,19 @@ function renderDM() {
     }
     offerRows(table, lb);
   }
-  // Places: the map's regions, and whether the players have been shown each.
+  // Places: the map's regions, whether the players have been shown each, and the foes standing in each (#1738, read from the state; the foes in no region come last).
   const places = $('dm-places'); places.textContent = '';
   $('dm-places-box').hidden = !S.map.regions.length;
-  for (const r of S.map.regions) {
-    const row = document.createElement('div'); row.className = 'req';
-    row.innerHTML = `<span><b>${esc(r.name)}</b> ${r.revealed ? 'revealed' : 'unseen'}</span><span class="row"></span>`;
+  const RF = roomsAndFoes(S, { under, regionAt });
+  for (const r of RF.rooms) {
+    const row = document.createElement('div'); row.className = 'req rf-room';
+    row.innerHTML = `<span><b>${esc(r.name)}</b> ${r.revealed ? 'revealed' : 'unseen'}<small class="rf-foes">${esc(foesLine(r.foes))}</small></span><span class="row"></span>`;
     const b = document.createElement('button'); b.type = 'button'; b.textContent = r.revealed ? 'Hide' : 'Reveal';
+    b.setAttribute('aria-label', `${r.revealed ? 'Hide' : 'Reveal'} ${r.name}`);
     b.onclick = () => act({ type: 'revealRegion', region: r.id, revealed: !r.revealed });
     row.lastChild.append(b); places.append(row);
   }
+  if (RF.elsewhere.length) { const row = document.createElement('div'); row.className = 'req rf-room rf-else'; row.innerHTML = `<span><b>Elsewhere on the map</b><small class="rf-foes">${esc(foesLine(RF.elsewhere))}</small></span>`; places.append(row); }
   // Who plays whom: the DM can hand any character to any player, or take it back.
   const players = lb.members.filter((m) => m.role === 'player');
   $('dm-chars-box').hidden = T.solo; $('dm-leave-box').hidden = T.solo;

@@ -395,3 +395,11 @@ body[data-menu-motion="appear"] .fold-chev { transition: none; }
 #dm[data-sec="all"] .sec-screen.folds > .fold-sec:not([hidden]) { display: block; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 #dm[data-sec="all"] .sec-screen.folds > .fold-sec:not([hidden]) > h3:first-child { display: block; }
 #dm[data-sec="all"] .sec-screen.folds > .fold-bar { display: none; }
+
+/* The DM screen pass (#1738): the monster search has a label of its own; a to-do card shows all its words; a room lists the foes standing in it. */
+.spawn-find .sf-label-q { font-size: 13px; color: var(--muted); }
+.todo-card .todo-rest { font-size: 14px; }
+#dm-places .rf-room > span:first-child { min-width: 0; display: grid; gap: 2px; justify-items: start; }
+#dm-places .rf-foes { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+#dm-places .rf-room { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+#dm-places .rf-room button { min-height: 44px; }
