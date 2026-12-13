@@ -169,18 +169,37 @@ function loadHistory(code) {
   catch (err) { console.error(`Ignoring unreadable undo history for table ${code}: ${err.message}`); return null; }
 }
 const dirty = new Map();
+// A save that fails is tried again (#1745): a full disk or a moment's permission trouble must not leave the table's latest state unwritten
+// until someone happens to change it again. At most SAVE_RETRIES more tries, SAVE_RETRY_MS, twice that, four times that... apart (1, 2, 4, 8
+// and 16 seconds by default), one timer for a table at a time, `unref`ed so that a server that is stopping is never kept waiting by one.
+// The failure is logged once, when it first happens, and once more if the tries run out; the tries in between are quiet. The table stays
+// in `dirty` throughout, so the next change, a backup's flush or the server's own shutdown saves it as well.
+const SAVE_RETRIES = 5;
+const SAVE_RETRY_MS = /^\d+$/.test(process.env.SAVE_RETRY_MS ?? "") && Number(process.env.SAVE_RETRY_MS) > 0 ? Number(process.env.SAVE_RETRY_MS) : 1000;
+const retrying = new Map();                 // table code -> { n: tries made so far, timer }
+function retryLater(code) {
+  let r = retrying.get(code);
+  if (!r) retrying.set(code, r = { n: 0, timer: null });
+  if (r.timer) return;                      // one is already waiting
+  if (r.n >= SAVE_RETRIES) { retrying.delete(code); console.error(`Table ${code} still could not be saved after ${SAVE_RETRIES} more tries: giving up until it changes again or the server stops.`); return; }
+  r.timer = setTimeout(() => { r.timer = null; r.n++; try { flushOne(code); } catch (err) { console.error(`Retrying the save of table ${code} failed: ${err?.message ?? err}`); } }, SAVE_RETRY_MS * 2 ** r.n);
+  r.timer.unref();
+}
 // Write one table's save and undo history now. False if the save itself could not be written (the table must then stay in memory).
 function flushOne(code) {
   const t = dirty.get(code);
   if (!t) return true;
   dirty.delete(code);
+  const again = retrying.has(code);         // a failure that has already been logged and is being retried is not logged again
   let ok = true;
   try { writeFileSync(file(code) + ".tmp", JSON.stringify(t)); renameSync(file(code) + ".tmp", file(code)); }
-  catch (err) { ok = false; console.error(`Could not save table ${code}: ${err.message}`); }
+  catch (err) { ok = false; if (!again) console.error(`Could not save table ${code}: ${err.message} (trying again shortly)`); }
   try {
     const h = tables.exportHistory(code);
     if (h) { writeFileSync(historyFile(code) + ".tmp", JSON.stringify(h)); renameSync(historyFile(code) + ".tmp", historyFile(code)); }
-  } catch (err) { ok = false; tables.historyFailed(code); console.error(`Could not save undo history for table ${code}: ${err.message}`); }       // false: a table is not evicted with its undo history unwritten
+  } catch (err) { ok = false; tables.historyFailed(code); if (!again) console.error(`Could not save undo history for table ${code}: ${err.message} (trying again shortly)`); }       // false: a table is not evicted with its undo history unwritten
+  if (ok) { const r = retrying.get(code); if (r) { clearTimeout(r.timer); retrying.delete(code); } }
+  else { if (!dirty.has(code)) dirty.set(code, t); retryLater(code); }
   return ok;
 }
 function flush() { for (const code of [...dirty.keys()]) flushOne(code); }
@@ -256,8 +275,16 @@ const feedback = createFeedback({ dir: DATA, env: process.env, ...(/^\d+$/.test(
 const build = buildInfo({ file: join(SITE, "build.json"), env: process.env });
 
 // ---------- http ----------
+// The request's URL as the URL class reads it, or null when it is not one (`//`, `http://[`, a lone `%`-less authority and the like): the
+// request is then answered 400 and the server carries on. `new URL` throws on these, and a throw outside a try is an unhandled rejection
+// in the async request handler and an uncaught exception in the upgrade handler, which ends the process.
+function parseUrl(raw) {
+  try { return new URL(raw, "http://x"); } catch { return null; }
+}
 const server = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(securityHeaders(req))) res.setHeader(k, v);
+  const url = parseUrl(req.url);
+  if (!url) { res.writeHead(400, { "content-type": "text/plain" }).end("Bad request"); return; }
   if (feedbackRoute(req.url)) {
     try { return feedback.handle(req, res, { limits, addr: addressOf(req) }); }
     catch (err) { console.error(`Feedback request failed: ${err.message}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
@@ -266,18 +293,18 @@ const server = createServer(async (req, res) => {
     try { return crashReports.handleHttp(req, res, { addr: addressOf(req) }); }
     catch (err) { console.error(`Client error request failed: ${err.message}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
-  const adventure = adventureRoute(/^https?:/i.test(req.url) ? new URL(req.url).pathname + new URL(req.url).search : req.url);
+  const adventure = adventureRoute(/^https?:/i.test(req.url) ? url.pathname + url.search : req.url);
   if (adventure) {
     try { return handleAdventure(req, res, adventure, { tables, limits, addr: addressOf(req), online }); }
     catch (err) { console.error(`Adventure request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
-  const route = assetRoute(/^https?:/i.test(req.url) ? new URL(req.url).pathname : req.url);
+  const route = assetRoute(/^https?:/i.test(req.url) ? url.pathname : req.url);
   if (route) {
     try { return handleAssets(req, res, route, { assets, tables, limits, addr: addressOf(req), online }); }
     catch (err) { console.error(`Asset request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
   let path;
-  try { path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)); }
+  try { path = normalize(decodeURIComponent(url.pathname)); }
   catch { res.writeHead(400).end(); return; }
   if (path === `${sep}build.json`) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(build));
@@ -316,7 +343,9 @@ const server = createServer(async (req, res) => {
 });
 
 server.on("upgrade", (req, socket) => {
-  if (new URL(req.url, "http://x").pathname !== "/ws") { socket.end("HTTP/1.1 404 Not Found\r\n\r\n"); return; }
+  const url = parseUrl(req.url);
+  if (!url) { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); return; }
+  if (url.pathname !== "/ws") { socket.end("HTTP/1.1 404 Not Found\r\n\r\n"); return; }
   // Browsers say where the page came from; refuse a page on another site. No Origin: not a browser.
   if (req.headers.origin !== undefined) {
     let from = null;

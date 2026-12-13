@@ -2,7 +2,8 @@
 // the table server has no dependencies. Text messages only, which is all the
 // table protocol uses.
 //
-//   acceptWebSocket(req, socket, { maxPayload, maxBacklog }) -> conn | null
+//   acceptWebSocket(req, socket, { maxPayload, maxBacklog, maxFrames }) -> conn | null
+//   maxFrames: the most frames one message may be split into (default MAX_FRAMES); past it the connection is closed with 1009
 //   conn.maxPayload can be changed while open (the table server raises it for the DM)
 //   conn.send(string), conn.close(), conn.onmessage = (string) => {}, conn.onclose = () => {}
 //   conn.oncontrol = () => boolean   asked before a ping or pong frame is handled; false drops the frame and closes the connection
@@ -25,8 +26,12 @@ const CONTROL_MAX = 125;
 // frame and the limit again are ever held for one connection (#1426: the rule was once "a frame larger than the limit", which closed a
 // 7 MiB frame sent with 2 MiB waiting and let a 9 MiB one through).
 export const MAX_BACKLOG = 8 * 1024 * 1024;
+// How many frames one message may arrive in (#1745). A frame with no payload adds nothing to the size of the message, so the size limit
+// alone never stopped a peer from sending unfinished empty frames for ever, six bytes each, and each one kept a buffer waiting in memory.
+// Browsers send a message as one frame; a thousand is far more than any honest client splits one into.
+export const MAX_FRAMES = 1024;
 
-export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBacklog = MAX_BACKLOG } = {}) {
+export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBacklog = MAX_BACKLOG, maxFrames = MAX_FRAMES } = {}) {
   const key = req.headers["sec-websocket-key"];
   if (req.headers.upgrade?.toLowerCase() !== "websocket" || !key) {
     socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
@@ -38,10 +43,10 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
     `Sec-WebSocket-Accept: ${accept}\r\n\r\n`);
   socket.setNoDelay(true);
 
-  const conn = { onmessage: null, onclose: null, oncontrol: null, onbacklog: null, open: true, maxPayload, maxBacklog };
+  const conn = { onmessage: null, onclose: null, oncontrol: null, onbacklog: null, open: true, maxPayload, maxBacklog, maxFrames };
   // What has arrived and is not yet a whole frame: the chunks as they came and their total length. They are joined once, when the
   // frame they belong to is all here, so a large frame that arrives in small pieces is copied once and not once per piece.
-  let chunks = [], have = 0, parts = [], partsSize = 0;
+  let chunks = [], have = 0, parts = [], partsSize = 0, partsFrames = 0;
   // The first n bytes waiting, in one piece. Only a frame's header is read this way (14 bytes at most), so at most the first
   // chunks are joined, once for a frame.
   const front = (n) => {
@@ -74,7 +79,7 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
     if (!conn.open) return;
     conn.open = false;
     draining = true;
-    chunks = []; have = 0; parts = []; partsSize = 0;
+    chunks = []; have = 0; parts = []; partsSize = 0; partsFrames = 0;
     socket.end(closeFrame);
     const timer = setTimeout(() => socket.destroy(), 2000);
     timer.unref?.();
@@ -102,7 +107,7 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
   const overflow = (waiting) => {
     conn.open = false;
     draining = true;
-    chunks = []; have = 0; parts = []; partsSize = 0;
+    chunks = []; have = 0; parts = []; partsSize = 0; partsFrames = 0;
     try { conn.onbacklog?.(waiting, conn.maxBacklog); } catch { /* a log that fails is no reason to fail */ }
     socket.destroy();
   };
@@ -164,11 +169,13 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
         continue;
       }
       if (opcode !== 0x1 && opcode !== 0x0) return shut();      // binary is not part of the protocol
-      parts.push(payload); partsSize += len;
-      if (partsSize > conn.maxPayload) return tooBig();
+      // Every frame of an unfinished message counts, empty ones too: they add no bytes but each is work and, kept, memory.
+      if (len > 0) parts.push(payload);
+      partsSize += len; partsFrames++;
+      if (partsSize > conn.maxPayload || partsFrames > conn.maxFrames) return tooBig();
       if (!fin) continue;
       const text = Buffer.concat(parts).toString("utf8");
-      parts = []; partsSize = 0;
+      parts = []; partsSize = 0; partsFrames = 0;
       conn.onmessage?.(text);
       if (!conn.open) return;
     }

@@ -11,6 +11,7 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 | `PORT` | `8080` | Port to listen on (`0`: any free port, printed at start) |
 | `DATA_DIR` | `./data` | Where tables are saved, one JSON file each |
 | `JOURNAL` / `JOURNAL_FILE_BYTES` / `JOURNAL_FILES` / `JOURNAL_TOTAL_BYTES` | on / `5242880` / `5` / `524288000` | The action journal (below): `JOURNAL=off` turns it off; a file (its snapshot counted in) is closed at this many bytes; this many files are kept per table; the cap on all journals on the server (500 MB) |
+| `SAVE_RETRY_MS` | `1000` | A table save that fails (a full disk, a permission problem) is tried again up to five more times, `SAVE_RETRY_MS`, twice that, four times that... apart (1, 2, 4, 8 and 16 s). The failure is logged once when it happens (`Could not save table ...`) and once more if the tries run out; the table stays unsaved-but-in-memory and is saved by its next change or at shutdown. The timers never keep a stopping server alive |
 | `IDLE_EVICT_MINUTES` | `30` | A table with nobody connected for this long is saved and dropped from memory; the next join or resume loads it from its save. `0`: never |
 | `ARCHIVE_DAYS` | `90` | A table untouched for this long moves, with its journals and files, to `DATA_DIR/archive/<code>/`; joining its code brings it back. `0`: never |
 | `BACKUP_DIR` | none | Where the nightly backup goes. Unset: no backups (see "Backups") |
@@ -639,6 +640,8 @@ with no entries.
   `{t:"error", error:"Too many requests. Wait a moment and try again."}`. Too many
   connections, or too many messages on one connection, also closes the connection; an
   over-limit `host` or `join` is refused and the connection stays open.
+- **Unreadable request URLs (#1745).** A request line whose URL cannot be parsed (`GET //`, `GET http://[`), on a plain request or an upgrade, is answered `400` and the server carries on.
+- **Frames per message (#1745).** A message may arrive in at most 1024 frames (`MAX_FRAMES` in `ws.js`), empty unfinished frames counted as any other; one more closes the connection with code 1009.
 - **WebSocket frames (#1392).** A control frame (close, ping, pong) of more than 125 bytes, or one
   split across frames, closes the connection with code 1002 (RFC 6455, 5.5). A WebSocket ping or
   pong frame takes a token from the connection's message bucket as a message does; over the
