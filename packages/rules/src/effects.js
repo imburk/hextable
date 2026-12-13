@@ -19,6 +19,11 @@ import { srcOf } from './homebrew.js';
 // creature's is, and only a DC fixed in the spell's data (`dcBy: null`, below) is sent (#1642, the ruling of #1631).
 const whoOf = (f) => (typeof f.actor === 'string' ? f.actor : typeof f.src?.goneBy === 'string' ? f.src.goneBy : null);
 export const byOf = (f) => (whoOf(f) !== null && f.src?.object === undefined ? { by: whoOf(f) } : {});
+// The spells whose save a target's cover does not help (#1749). SRD 5.2.1, Sacred Flame: "The target gains no benefit from Half Cover or Three-Quarters Cover for this save." It is the only spell in
+// the SRD that says so, and the content vocabulary has no word for it (a save step's keys are a closed list, content/schema.js), so the spell is named here, as vision.js names the one zone that is
+// camouflaged. A homebrew spell cannot say it. The save step below then judges no cover at all for the save (rolls.js `savingThrow` with no `from`); whether the caster can aim at the target is the
+// cast's own check, before any step runs.
+export const SAVES_PAST_COVER = new Set(['sacred-flame']);
 // A save step whose DC its spell's own data fixes (`dc` on the step: Contact Other Plane's 15; DEBT T366 (3)) is no creature's number: its `save` event keeps `by` (who made the creature save) and is marked `dcBy: null`, as
 // engine/rolls.js `ending` marks such a part (T344 (1)), so that `view-events.js` sends its DC to a party creature whoever the caster is, and drops `by` alone for one the party does not know of. The frame is a spell's:
 // `src.spell`, or the lasting effect it runs for (a zone's frame, zones.js `fire`, carries only `fx`); not a creature's action (`src.action`: its `dc` is its block's) nor a feature's (a class's `dc` is baked into
@@ -928,7 +933,8 @@ function exec(s, ev, kit, f, step, at) {
     // Is the save against magic (Magic Resistance)? A spell's steps say so (`src.spell`, `src.magic`, or the lasting effect or zone they belong to); a thing on the map that no spell made (a trap, a lever) says it is not;
     // a creature's own action or a feature does not say, so it stays unknown and the DM is told (rolls.js `savingThrow`).
     const magical = f.src.magic ?? (f.src.spell || (f.src.fx && effectsOf(s).find((x) => x.id === f.src.fx)?.spell) ? true : f.src.object !== undefined ? false : undefined);
-    let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical, e, step.sleep ?? null);      // cover is judged from where the effect starts; `e` made it (for a point: rolls.js `knownCover`)
+    const pastCover = SAVES_PAST_COVER.has(spellOfFrame(s, f));        // Sacred Flame: cover does not help this save, so it is judged from nowhere
+    let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, pastCover ? null : f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical, e, step.sleep ?? null);      // cover is judged from where the effect starts; `e` made it (for a point: rolls.js `knownCover`)
     let saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, ...saveBy(s, f, step), ...srcOf(s, whoOf(f), f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);                                            // a single-use modifier the save took ends now, after it
