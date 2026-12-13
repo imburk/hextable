@@ -206,7 +206,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   // The arc: the places as round buttons on rings round the die (menuarc.js works out where). The words are in each button from the start, for a screen
   // reader; on the screen they come up after 3 s. With more places than slots the last slot is More.
   function paintArc(list, on) {
-    if (!on) { if (arcUp) { arcUp = false; labelsUp = false; dwell.reset(); arcEl.classList.remove('out', 'labels'); } arcEl.hidden = true; return; }
+    if (!on) { if (arcUp) { arcUp = false; labelsUp = false; dwell.reset(); arcEl.classList.remove('out', 'labels'); } arcEl.hidden = true; if (arc.dataset.sig) { arc.dataset.sig = ''; arc.textContent = ''; } return; }      // a closed arc holds no words (#1737): its buttons were for the places as they were
     const t = token.getBoundingClientRect(), cx = t.left + t.width / 2, cy = t.top + t.height / 2;
     const shape = arcShape({ w: innerWidth, h: innerHeight, x: cx });
     const lay = arcLayout(list.length, shape, innerWidth / 2 - 30);

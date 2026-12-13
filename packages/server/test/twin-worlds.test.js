@@ -7734,3 +7734,55 @@ for (const who of ["alive", "dead", "gone"]) {
     assert.ok(!("dc" in pat[0]), "without the DC");
   });
 }
+
+// ---- why a move is "Too far" (#1742, playtest PK1): the reason names only what players are sent ----
+// A stone floor 6 hexes round 0,0, Pat's fighter at 0,0 on its turn in a fight. The refusal of a place a wall or a door puts out of reach says so, and how long the way round is; it is worked
+// out on the players' map (world.js `knownMap`, `barredWay`), so it is the same whatever the players are not sent. Each twin fails if the reason is read on the map as it is.
+const tooFarScene = (walls, vault) => (w) => {
+  const s = w.state, tiles = Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.col(h), { t: "stone" }]));
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  w.must({ type: "loadMap", map: newMap({ id: "hall", name: "Hall", starts: [{ q: -2, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }], walls: walls.map((x, i) => ({ id: `k${i}`, level: "ground", kind: "wall", a: x[0], b: x[1] })),
+    regions: vault ? [{ id: "vault", name: "Vault", level: "ground", hexes: H.range({ q: 0, r: 0 }, 6).filter((h) => h.r >= 1).map(H.col), revealed: false }] : [] }) });
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -3, 0], ["cleric", -3, -1], ["wizard", -4, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+  Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: -5 }, name: "Foe" });
+  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+  turnOf(w, "fighter");
+  for (const g of w.state.map.regions) g.revealed = false;      // the fight's start showed the room: it is one the party has not explored
+  w.putIn();      // after that: a wall put in the room is then on ground the players are not sent
+};
+const tooFarSteps = (to, feet) => [
+  (w) => { if (feet !== undefined) w.state.encounter.budget.move = feet; },
+  { by: "Pat", act: { type: "move", actor: "fighter", to }, allowError: true },
+  { by: "Pat", act: { type: "say", as: "fighter", text: "Hm." } },
+  { by: "Pat", act: { type: "endTurn", actor: "fighter" } },
+];
+const errorsTo = (raw) => raw.filter((m) => m.type === "error" || m.error).map((m) => m.error ?? m.message ?? JSON.stringify(m));
+
+// The 3 ft between 0,0 and 1,0 in a wall that crosses the whole floor: a secret door nobody has found in one world, a piece of wall in the other. Players are sent a wall in both, and told a wall is in the way.
+test("too far (twin): a place behind a secret door nobody has found is refused in the same words as one behind a wall, and no door is named", () => {
+  const GAP = [[1.25, -1.5], [1.25, 1.5]];
+  const r = twin({ players: ["Pat", "Sam"], setup: tooFarScene([[[1.25, -100], [1.25, -1.5]], [[1.25, 1.5], [1.25, 100]]], false), steps: tooFarSteps({ q: 1, r: 0 }) }, {
+    hide: (w) => { w.state.map.objects.push({ id: "sd", def: "secret-door", level: "ground", at: { q: 0, r: 0 }, seg: { a: GAP[0], b: GAP[1] }, state: "secret" }); },
+    plain: (w) => { w.state.map.walls.push({ id: "mid", level: "ground", kind: "wall", a: GAP[0], b: GAP[1] }); },
+  });
+  assert.equal(r.hidden.w.state.map.objects.find((o) => o.id === "sd")?.state, "secret", "the hidden case happened: the door is there and nobody has found it");
+  assert.deepEqual(r.hidden.w.state.entities.fighter.pos, { q: 0, r: 0, z: 0 }, "and the move was refused");
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.ok(told.includes("Too far. Brenna has 30 ft of movement left. A wall is in the way."), "Pat is told a wall is in the way");
+  assert.ok(!/door/i.test(errorsTo(r.hidden.raw.Pat).join(" ")), "and of no door");
+});
+
+// A wall the players are sent stands between the fighter (15 ft left) and a place 10 ft off; the way round it that they are sent is 30 ft, by the north. South of the fighter's row is a room the party has
+// not explored, through which the way is 20 ft in the plain world; in the hidden one a wall in that room closes it. The move is refused in both, and the way round is the 30 ft of the players' map in both.
+test("too far (twin): the way round a wall is the one on the players' map, whether a room not explored holds a shorter way or a wall across it", () => {
+  const r = twin({ players: ["Pat", "Sam"], setup: tooFarScene([[[1.25, -10], [1.25, 2.2]]], true), steps: tooFarSteps({ q: 2, r: 0 }, 15) }, {
+    hide: (w) => { w.state.map.walls.push({ id: "hw", level: "ground", kind: "wall", a: [0, 3.5], b: [0, 100] }); },
+    plain: () => {},
+  });
+  assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "hw") && !r.hidden.w.state.map.regions[0].revealed, "the hidden case happened: the room not explored holds a wall");
+  for (const world of [r.plain, r.hidden]) assert.deepEqual(world.w.state.entities.fighter.pos, { q: 0, r: 0, z: 0 }, "the move was refused in both worlds");
+  assert.ok(JSON.stringify(r.hidden.raw.Pat).includes("Too far. Brenna has 15 ft of movement left. A wall is in the way: the way round it is 30 ft."), "Pat is told the way round that the players' map shows");
+  // What differs is real: the DM, asking the same, is told 20 ft in the plain world and 30 ft in the hidden one (packages/rules/test/movement-reason.test.js).
+});
