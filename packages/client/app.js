@@ -1546,7 +1546,7 @@ function refresh() {
   // #750: what waits for the die. Not the movement an Opportunity Attack gave: that keeps its own two buttons.
   waitFor = hint && !owedUi && (go || multi) ? { name: mode.kind === 'fly' ? 'move' : mode.kind === 'action' ? e.actions.find((x) => x.id === mode.id)?.name ?? 'action' : mode.kind === 'spell' ? SPELLS[mode.id].name : mode.name ?? 'action', ...(multi ?? {}) } : null;
   if (!waitFor) { confirming = 0; aimRefusal = null; }
-  else if (!dieTold) { dieTold = true; try { prefs.set('hextable.dieTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(DIE_HELP, true, 7000); }       // #1750: what the die is for, said the first time one waits on this device
+  else if (!dieTold) { dieTold = true; try { prefs.set('hextable.dieTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(DIE_HELP, true, 6000); }       // #1750: what the die is for, said the first time one waits on this device
   { const note = targetNote(waitFor?.most, waitFor?.n, aimRefusal), n = $('aim-note');
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
   if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action'))) friendAsk = null;
