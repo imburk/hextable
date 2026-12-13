@@ -190,3 +190,37 @@ test("a throw while a question waits leaves the question waiting, byte for byte,
   assert.equal(s.pending, undefined);
   assert.equal(s.entities.wizard.slots[1], 1);
 });
+
+// #1746 (3): the copy `apply()` keeps for a restore holds `map.walls` by reference (unless the action is in TERRAIN_ACTIONS), so a Wall of Stone that stopped to ask must not have pushed its panels
+// into that array: the restore would leave them standing, and the answer's re-run would raise them again (the same ids twice, a throw). An ogre with Legendary Resistance set to "ask" is pushed by the wall
+// into a patch of Grease, fails its save, and the cast stops to ask the DM whether it spends one.
+test("a Wall of Stone that stops to ask puts up no panel until it is answered, and the answer raises them once", () => {
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.map.walls = []; s.map.objects = [];
+  ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
+  [["wizard", -6, 0], ["fighter", -6, 2], ["rogue", -6, 4], ["cleric", 0, 3]].forEach(([id, q, r]) => ok(apply(s, { type: "place", actor: id, to: { q, r } }, DM)));
+  Object.assign(s.entities.wizard, { slots: { 5: 3 }, slotsMax: { 5: 3 } });
+  s.entities.wizard.spells.push("wall-of-stone");
+  Object.assign(s.entities.cleric, { slots: { 1: 3 }, slotsMax: { 1: 3 } });
+  s.entities.cleric.spells.push("grease");
+  const og = ok(apply(s, { type: "spawn", monster: "ogre", at: { q: 3, r: 0 }, name: "Ogre" }, DM)).events[0].id;
+  s.entities[og].side = "foe";
+  s.entities[og].legendary = { resistance: { day: 3 } };
+  ok(apply(s, { type: "reactions", actor: og, set: { "legendary-resistance": "ask" } }, DM));
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
+  const turn = (id) => { for (let i = 0; i < 30 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(current(s), id); };
+  turn("cleric");
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "grease", slot: 1, hex: { q: 5, r: 0 } }, DM));
+  turn("wizard");
+  const asked = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, hex: { q: 4, r: 0 }, side: "far" }, DM));
+  assert.deepEqual(asked.events.map((e) => e.type), ["reactionAsked"], "the cast stops to ask");
+  assert.ok(s.pending);
+  assert.equal(s.map.walls.length, 0, "no panel stands while the question waits");
+  const done = apply(s, { type: "react", prompt: s.pending.n, take: null }, DM);
+  assert.ok(done.ok, done.error);
+  assert.equal(s.pending, undefined);
+  assert.equal(s.map.walls.length, 10, "ten panels, once");
+  assert.equal(new Set(s.map.walls.map((w) => w.id)).size, 10);
+});

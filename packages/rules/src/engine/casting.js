@@ -142,12 +142,15 @@ function raiseWall(s, e, sp, fx, plan, ev) {
   // Who the party knows of is asked before the panels go up (a panel through a creature's space may hide it): the room over the ground a creature it knows of is pushed onto is read on the tiles
   // players are sent (`seenBody`, `overFor`; DEBT W113), since they see where it lands.
   const seen = new Map(living(s).map((t) => [t.id, seenBody(s, t)]));
-  const ids = [];
+  const ids = [], panels = [];
   plan.panels.forEach((p, i) => {
     const id = `${fx.id}-${i + 1}`;
     ids.push(id);
-    s.map.walls.push({ id, level: plan.level, kind: 'wall', a: [...p.a], b: [...p.b], from: fx.id, hp: plan.hp, maxHp: plan.hp, ac: PANEL.ac });
+    panels.push({ id, level: plan.level, kind: 'wall', a: [...p.a], b: [...p.b], from: fx.id, hp: plan.hp, maxHp: plan.hp, ac: PANEL.ac });
   });
+  // The wall list is replaced, never pushed to: `apply()` keeps the terrain (`map.walls`) by reference for its restore copy unless the action is in TERRAIN_ACTIONS (engine.js), so a panel pushed in place would
+  // survive the restore when this cast stops to ask, and the answer's re-run would raise the panels again (the same ids twice; hitspells.js `strikeWall` does the same).
+  s.map = { ...s.map, walls: [...s.map.walls, ...panels] };
   const problems = lintMap(s.map);
   if (problems.length) throw new Error(`Wall of Stone made a map that does not pass its own checks: ${problems[0]}`);
   fx.parts.push({ target: e.id, wall: { map: s.map.id, ids, kept: false } });
