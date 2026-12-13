@@ -152,7 +152,7 @@ export function initGivePanel({ host, state, act, selected, toast }) {
     <p class="note" id="gv-who" role="status"></p>
     <div class="gv-seg" role="group" aria-label="What to give">${MODES.map(([v, l]) => `<button type="button" class="gv-opt" data-mode="${v}" aria-pressed="false">${l}</button>`).join('')}</div>
     <div id="gv-item" class="gv-block">
-      <label class="assign">Item <input type="search" id="gv-q" placeholder="Search magic items, or type a name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-controls="gv-results"></label>
+      <label class="assign">Item <input type="search" id="gv-q" placeholder="Search magic items, or type a name" aria-label="Item to give: search magic items, or type a name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-controls="gv-results"></label>
       <div id="gv-results" class="gv-results" role="group" aria-label="Matching magic items"></div>
       <div id="gv-needs" class="gv-block"></div>
       <label class="assign">How many <input type="number" id="gv-count" min="1" max="${MAX_COUNT}" step="1" inputmode="numeric" value="1"></label>

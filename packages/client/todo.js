@@ -39,6 +39,14 @@ export function valleyLeftovers(card) {
   return !!m && m[1].split(', ').every((n) => VALLEY_FOES.includes(n));
 }
 
+// A manual card's words, all of them (#1738). `cardFacts` gives the first sentence (cut at 160 characters, with an ellipsis, when it is long) and the rest; the card used to show
+// the cut line and fold the rest away, so a DM read half a rule. The first sentence stays the card's line; what follows is shown under it, not folded. A line that was cut
+// is not shown cut: `more` then holds the whole text, and that is the line.
+export function textParts(f) {
+  const cut = String(f?.happened ?? '').endsWith('…');
+  return cut ? { line: String(f.more ?? f.happened), rest: '' } : { line: String(f?.happened ?? ''), rest: String(f?.more ?? '') };
+}
+
 export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
@@ -69,6 +77,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
 
   // The cheat-sheet face of a card (docs/specs/table-ui.md, "DM cards"): what happened in a line, what to ask, and the one-tap buttons. Its numbers are the card's own
   // (`cardFacts`, rules/src/todo.js); a card with none shows its words and Dismiss. The old tools under each creature stay, folded under "Tools".
+  const textOf = (f) => { const t = textParts(f); return `<p class="todo-text">${esc(t.line)}</p>${t.rest ? `<p class="todo-text todo-rest">${esc(t.rest)}</p>` : ''}`; };
   const facts = (c) => cardFacts(c, S(), { dcOf: (e, id) => spellStats(e, S(), id).dc });
   const name = (id) => S().entities[id]?.name ?? 'someone';
   const chips = (f) => (f.targets.length > 1
@@ -99,7 +108,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const fold = (k, label, inner) => `<details class="todo-fold" data-fold="${c.n}:${k}"${opened.has(`${c.n}:${k}`) ? ' open' : ''}><summary>${label}</summary>${inner}</details>`;
     const body = c.kind === 'run'
       ? c.runs.map((r) => `<details><summary>${esc(r.name)}</summary><p class="note">${esc(r.text)}</p></details>`).join('') + '<p class="note">The engine does not run these. Nothing is rolled or applied for you.</p>'
-      : `<p class="todo-text">${esc(f.happened)}</p>${f.more ? fold('more', 'The rest of it', `<p class="todo-text">${esc(f.more)}</p>`) : ''}${f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}`;
+      : `${textOf(f)}${f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
     const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
