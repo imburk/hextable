@@ -474,11 +474,21 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     const spots = [...(crowded ? [] : [{ k: key(f.pos), h: f.pos, cost: 0 }]), ...[...reach].filter(([, v]) => v.canStop).map(([k, v]) => ({ k, h: v.h, cost: v.cost }))];
     // Kept up: close to the one in front and on its footing (#728; `footingOf`, world.js). The foot of a ledge the one in front has climbed,
     // or of its ladder, is close on the map and is not with it: from there the follower goes on up, as far along the trail as it gets.
+    // Never a stop on a trap the party knows of, or in a lasting zone it knows of (`peril`, world.js; #1749, playtest E1): the leader's way keeps off a spotted trap (`moveOptions` runs no way across
+    // one, though a walker may be sent onto one on purpose), and so does a follower's way, but the place a follower chose to stop at was picked from every place it could stop, the trap's own cell
+    // among them, and a follower walked onto the pit its leader had gone round. Where it stands already is no choice (it is there). The best place is asked, not every place: `peril` reads every
+    // object of the map.
     let best = null, bestKey = null;
-    for (const sp of spots) {
-      const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G);
-      const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
-      if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
+    for (const barred = new Set(); ;) {
+      best = null; bestKey = null;
+      for (const sp of spots) {
+        if (barred.has(sp.k)) continue;
+        const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G);
+        const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
+        if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
+      }
+      if (!best || best.k === key(f.pos) || !peril(s, f, best.h)) break;
+      barred.add(best.k);
     }
     // It can get through if some way it could walk comes up beside the one in front (others in the party do not bar the way).
     const through = [...reach.values()].some((v) => apartAt(s, front, front.pos, f, v.h) <= 1);
