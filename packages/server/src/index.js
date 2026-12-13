@@ -169,18 +169,37 @@ function loadHistory(code) {
   catch (err) { console.error(`Ignoring unreadable undo history for table ${code}: ${err.message}`); return null; }
 }
 const dirty = new Map();
+// A save that fails is tried again (#1745): a full disk or a moment's permission trouble must not leave the table's latest state unwritten
+// until someone happens to change it again. At most SAVE_RETRIES more tries, SAVE_RETRY_MS, twice that, four times that... apart (1, 2, 4, 8
+// and 16 seconds by default), one timer for a table at a time, `unref`ed so that a server that is stopping is never kept waiting by one.
+// The failure is logged once, when it first happens, and once more if the tries run out; the tries in between are quiet. The table stays
+// in `dirty` throughout, so the next change, a backup's flush or the server's own shutdown saves it as well.
+const SAVE_RETRIES = 5;
+const SAVE_RETRY_MS = /^\d+$/.test(process.env.SAVE_RETRY_MS ?? "") && Number(process.env.SAVE_RETRY_MS) > 0 ? Number(process.env.SAVE_RETRY_MS) : 1000;
+const retrying = new Map();                 // table code -> { n: tries made so far, timer }
+function retryLater(code) {
+  let r = retrying.get(code);
+  if (!r) retrying.set(code, r = { n: 0, timer: null });
+  if (r.timer) return;                      // one is already waiting
+  if (r.n >= SAVE_RETRIES) { retrying.delete(code); console.error(`Table ${code} still could not be saved after ${SAVE_RETRIES} more tries: giving up until it changes again or the server stops.`); return; }
+  r.timer = setTimeout(() => { r.timer = null; r.n++; try { flushOne(code); } catch (err) { console.error(`Retrying the save of table ${code} failed: ${err?.message ?? err}`); } }, SAVE_RETRY_MS * 2 ** r.n);
+  r.timer.unref();
+}
 // Write one table's save and undo history now. False if the save itself could not be written (the table must then stay in memory).
 function flushOne(code) {
   const t = dirty.get(code);
   if (!t) return true;
   dirty.delete(code);
+  const again = retrying.has(code);         // a failure that has already been logged and is being retried is not logged again
   let ok = true;
   try { writeFileSync(file(code) + ".tmp", JSON.stringify(t)); renameSync(file(code) + ".tmp", file(code)); }
-  catch (err) { ok = false; console.error(`Could not save table ${code}: ${err.message}`); }
+  catch (err) { ok = false; if (!again) console.error(`Could not save table ${code}: ${err.message} (trying again shortly)`); }
   try {
     const h = tables.exportHistory(code);
     if (h) { writeFileSync(historyFile(code) + ".tmp", JSON.stringify(h)); renameSync(historyFile(code) + ".tmp", historyFile(code)); }
-  } catch (err) { ok = false; tables.historyFailed(code); console.error(`Could not save undo history for table ${code}: ${err.message}`); }       // false: a table is not evicted with its undo history unwritten
+  } catch (err) { ok = false; tables.historyFailed(code); if (!again) console.error(`Could not save undo history for table ${code}: ${err.message} (trying again shortly)`); }       // false: a table is not evicted with its undo history unwritten
+  if (ok) { const r = retrying.get(code); if (r) { clearTimeout(r.timer); retrying.delete(code); } }
+  else { if (!dirty.has(code)) dirty.set(code, t); retryLater(code); }
   return ok;
 }
 function flush() { for (const code of [...dirty.keys()]) flushOne(code); }
