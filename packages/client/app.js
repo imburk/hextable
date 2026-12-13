@@ -2172,9 +2172,9 @@ R.onTap = (hit) => {
         return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that at ${row.ft} ft up.`);
       } }
     // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
-    const ask = aloft(S, e) ? null : saidOnce(tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)));
+    const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e));
     if (ask) {
-      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now() }; return toast(ask, true, 4500); }
+      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now() }; return toast(saidOnce(ask), true, 4500); }
       $('toast').hidden = true;       // the question is answered
     } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
     lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
@@ -2634,7 +2634,7 @@ const AP = initActionPanel({ comp: CP, dry, canDry: () => isDM() || T.solo, pref
   fly: (e, delta) => { const row = flyRow(e), next = row ? stepRow(flyH(e), row, Math.sign(delta)) : null; if (next) flyPick = makePick(S, e, next.z); refresh(); },
   flyOpen: (e, armed, list) => flyOpen(e, armed, list) });
 // #1731: two search boxes that had no id: the DM's monster search (spawnfind.js) and the spell finder (actionpanel.js), reachable by a label or a script.
-{ const q = $('dm-spawn').previousElementSibling?.querySelector('input.sf-q'), f = document.querySelector('input[data-find]'); if (q && !q.id) q.id = 'dm-monster-search'; if (f && !f.id) f.id = 'spell-search'; }
+{ const q = document.querySelector('.spawn-find input.sf-q'), f = document.querySelector('input[data-find]'); if (q && !q.id) q.id = 'dm-monster-search'; if (f && !f.id) f.id = 'spell-search'; }
 // The formation popup (formation.js): Lead sends `partyFollow`, and the popup opens once the table says someone follows (`pendingLead`).
 let pendingLead = null;
 const FM = initFormation({ state: () => S, act, isDM, mine, refresh: () => refresh() });

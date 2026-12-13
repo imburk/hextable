@@ -19,7 +19,7 @@ test('the level-change confirm says its figure once', () => {
   assert.equal(saidOnce('This takes Bram down to the cellars (-60 ft) (30 ft). Tap again'), 'This takes Bram down to the cellars (-60 ft) (30 ft). Tap again', 'two different figures are two facts');
   assert.equal(saidOnce('Open pit, 10 ft. Tap again'), 'Open pit, 10 ft. Tap again');
   assert.equal(saidOnce(null), null);
-  assert.match(app, /const ask = aloft\(S, e\) \? null : saidOnce\(tapAsk\(/);
+  assert.match(app, /return toast\(saidOnce\(ask\), true, 4500\)/);
 });
 
 test('selecting another creature puts away the confirm armed for the first', () => {
