@@ -675,11 +675,11 @@ function floatOf(ev) {
 // Whom the camera goes to in a new place: the selected creature if it is still there (a module's Begin may have replaced the ready-made heroes), else the first of the party.
 // #1731: a level whose name already carries its depth ("the cellars (-30 ft)") is not followed by the same figure again: "down to the cellars (30 ft)".
 const saidOnce = (t) => (typeof t === 'string' ? t.replace(/\((-?\d+) ft\) \((\d+) ft\)(?=\. Tap again$)/, (m, a, b) => (Math.abs(+a) === +b ? `(${b} ft)` : m)) : t);
-// The renderer has no figure for anyone yet when the first update of a table is done (R.actors is empty), and `focus` of a creature it does not know does nothing:
-// the first look waits, a frame at a time, until the figure is there (#1737). Gives up after about two seconds (a creature the viewer is not shown has none).
+// The renderer has no figure for anyone yet when the first update of a table is done (`focus` then returns false and does nothing):
+// the first look waits, a frame at a time, until the figure is there and `focus` returns true (#1737). Gives up after about two seconds (a creature the viewer is not shown has none).
 function lookWhenDrawn(id, tries = 40) {
   if (!id || !S) return;
-  if (R.actors?.has?.(id)) { R.focus(id, true); return; }
+  if (R.focus(id, true)) return;
   if (tries > 0) setTimeout(() => lookWhenDrawn(id, tries - 1), 50);
 }
 const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
