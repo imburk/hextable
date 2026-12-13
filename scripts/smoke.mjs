@@ -121,6 +121,7 @@ const REGISTRY = {
   cubes: ['cubes'],
   dmscreens: ['dmscreens', 'askroll'],
   adventure: ['adventure'],
+  dmoverride: ['dmoverride'],
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);

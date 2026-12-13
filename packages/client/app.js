@@ -1628,6 +1628,42 @@ function sigilsHtml(e) {
   return `<section id="sheet-sigils"><h3>Sigils</h3><p class="note">${sigilRows.some((r) => r.has) ? `${esc(e.name)} knows ${sigilRows.filter((r) => r.has).length === 1 ? 'one circle' : `${sigilRows.filter((r) => r.has).length} circles`}. A sigil lets Teleportation Circle open to that circle.` : `${esc(e.name)} knows no circle's sigil yet. Giving one lets Teleportation Circle open to that circle.`}</p><div class="row" style="flex-wrap:wrap;gap:6px">${sigilRows.map(btn).join('')}</div></section>`;
 }
 
+// DM override (#1733): the unsticking tools on the first screen of DM tools. Each sends an action that already exists (harm, mend, setHp, place, endTurn, legendary done, undo); none is new to the engine.
+// The creature is the selected one (the same `selId` the other DM tools use), chosen here from a list so no tap on the map is needed first.
+function renderOverride() {
+  const box = $('dm-override'); if (!box) return;
+  box.hidden = !isDM() || !S;
+  if (box.hidden) return;
+  const who = $('dmo-who'), list = Object.values(S.entities).filter((x) => !x.object).sort((x, y) => (x.side === 'party' ? 0 : 1) - (y.side === 'party' ? 0 : 1));
+  const sig = JSON.stringify([selId, list.map((x) => [x.id, shownName(S, x), x.dead ? 1 : 0])]);
+  if (who.dataset.sig !== sig && document.activeElement !== who) {
+    who.dataset.sig = sig;
+    who.innerHTML = `<option value="">Creature&hellip;</option>${list.map((x) => `<option value="${esc(x.id)}">${esc(shownName(S, x))}${x.dead ? ' (dead)' : ''}</option>`).join('')}`;
+    who.value = S.entities[selId] && !S.entities[selId].object ? selId : '';
+  }
+  const e = S.entities[selId], hp = typeof e?.maxHp === 'number', enc = S.encounter, cur = enc && !enc.between ? S.entities[current(S)] : null;
+  for (const id of ['dmo-heal', 'dmo-dmg', 'dmo-full']) $(id).disabled = !hp;
+  $('dmo-move').disabled = !e;
+  $('dmo-skip').disabled = !cur; $('dmo-skip').textContent = cur ? `Skip ${shownName(S, cur)}'s turn` : 'Skip turn';
+  $('dmo-window').hidden = !enc?.between;
+}
+const overridePick = () => { const e = S?.entities[selId]; if (!e) toast('Choose a creature first.'); return e; };
+function overrideHp(sign) {
+  const e = overridePick(); if (!e) return;
+  const n = Math.floor(Number($('dmo-amt').value));
+  if (!(n > 0)) return toast('Type an amount first.');
+  // By the rules (Temporary Hit Points, Resistance, Concentration, death saves); raising the dead is a ruling and sets Hit Points, as the Turns list does.
+  if (e.dead) return act({ type: 'setHp', actor: e.id, hp: sign > 0 ? Math.min(e.maxHp, n) : 0 });
+  act(sign < 0 ? { type: 'harm', actor: e.id, amount: n } : { type: 'mend', actor: e.id, amount: n });
+}
+$('dmo-who').onchange = (ev) => { const id = ev.target.value; if (id) select(id); else { selId = null; mode = MOVE; } refresh(); };
+$('dmo-heal').onclick = () => overrideHp(1);
+$('dmo-dmg').onclick = () => overrideHp(-1);
+$('dmo-full').onclick = () => { const e = overridePick(); if (e) act({ type: 'setHp', actor: e.id, hp: e.maxHp }); };
+$('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); setMode({ kind: 'place' }); };
+$('dmo-skip').onclick = () => { if (S?.encounter && !S.encounter.between) act({ type: 'endTurn', actor: current(S) }); };
+$('dmo-window').onclick = () => act({ type: 'legendary', done: true });
+
 function renderDM() {
   SR.sync(S);
   $('dm-end').disabled = !S.encounter; $('dm-start').disabled = !!S.encounter;
@@ -1650,6 +1686,7 @@ function renderDM() {
   $('dm-size').disabled = !picked; if (picked) $('dm-size').value = picked.size ?? 'medium';
   $('dm-fly').disabled = !picked; $('dm-fly').textContent = picked?.speeds?.fly ? 'Take flight from selected' : 'Give selected flight';
   syncBond(picked);
+  renderOverride();
   QE.sync(S, selId); WT.sync(S); OS.sync(S);
   $('dm-solo').hidden = !T.solo;
   const lb = T.lobby || { members: [], pending: [] }, table = $('dm-table');
@@ -1827,7 +1864,7 @@ function raiseChips() {
 }
 function showUndo() {
   const { undo = [], redo = [] } = T?.undoInfo ?? {}, dm = isDM();
-  for (const [id, list, verb] of [['btn-undo', undo, 'Undo'], ['btn-redo', redo, 'Redo'], ['ed-undo', undo, 'Undo'], ['dm-undo', undo, 'Undo'], ['dm-redo', redo, 'Redo']]) {
+  for (const [id, list, verb] of [['btn-undo', undo, 'Undo'], ['btn-redo', redo, 'Redo'], ['ed-undo', undo, 'Undo'], ['dm-undo', undo, 'Undo'], ['dm-redo', redo, 'Redo'], ['dmo-undo', undo, 'Undo']]) {
     const b = $(id);
     b.disabled = !dm || !list.length;
     b.setAttribute('aria-label', nameOf(verb, list));
@@ -1840,10 +1877,10 @@ function showUndo() {
   chipSig = sig;
   if (!dm) chipsShow(false);
 }
-for (const [id, key] of [['btn-undo', 'undo'], ['btn-redo', 'redo'], ['dm-undo', 'undo'], ['dm-redo', 'redo']]) { const b = $(id), slot = b.querySelector('.sym-slot'); (slot ?? b).innerHTML = symbol(key); }
+for (const [id, key] of [['btn-undo', 'undo'], ['btn-redo', 'redo'], ['dm-undo', 'undo'], ['dm-redo', 'redo'], ['dmo-undo', 'undo']]) { const b = $(id), slot = b.querySelector('.sym-slot'); (slot ?? b).innerHTML = symbol(key); }
 wireUndo($('btn-undo'), 'Undo', () => T?.undoInfo?.undo); wireUndo($('btn-redo'), 'Redo', () => T?.undoInfo?.redo);
 const undo = () => isDM() && T.undo?.(), redo = () => isDM() && T.redo?.();
-$('btn-undo').onclick = undo; $('btn-redo').onclick = redo; $('ed-undo').onclick = undo; $('dm-undo').onclick = undo; $('dm-redo').onclick = redo;
+$('btn-undo').onclick = undo; $('btn-redo').onclick = redo; $('ed-undo').onclick = undo; $('dm-undo').onclick = undo; $('dm-redo').onclick = redo; $('dmo-undo').onclick = undo;
 
 // ---------- taps ----------
 let lastMove = null;

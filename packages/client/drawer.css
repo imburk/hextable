@@ -360,3 +360,15 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 #dm-waiting { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 56px; width: 100%; text-align: left; }
 #dm-waiting .mr-name { white-space: normal; }
 #dm-waiting .mr-chev { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+/* DM override (#1733): the unsticking tools on the first screen of DM tools. Every control is 44 px; the creature's name takes the row's room, the amount stays narrow. */
+#dm-override { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; margin: 0 0 10px; }
+#dm-override[hidden] { display: none; }
+#dm-override h3 { margin: 0 0 6px; font-size: 14px; }
+#dm-override .row { margin-bottom: 6px; align-items: stretch; }
+#dm-override .row:last-child { margin-bottom: 0; }
+#dm-override :is(button, select, input) { min-height: 44px; }
+#dm-override .dmo-who select { flex: 1 1 10em; min-width: 0; }
+#dm-override .dmo-who input { flex: 0 1 7em; min-width: 0; width: 7em; box-sizing: border-box; }
+#dm-override .row > button:not(.undo) { flex: 1 1 auto; }
+#dm-override button.undo { flex: 1 1 8em; }
+#dm-override button[hidden] { display: none; }
