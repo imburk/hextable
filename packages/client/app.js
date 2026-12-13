@@ -481,7 +481,9 @@ const HOLD = createHold({
 }
 
 const ED = new Editor({ R, act, toast, state: () => S, isDM, refresh: () => refresh(), assets: () => T?.assets });     // the DM's map editor
-function select(id) { selId = id; mode = MOVE; }
+let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at }; the same tap on the same hex within MOVE_ASK_MS sends it
+// #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
+function select(id) { if (id !== selId) { moveAsk = null; const rm = document.getElementById('dm-remove-sure'); if (rm) rm.hidden = true; } selId = id; mode = MOVE; }
 
 // ---------- events -> log lines and floating numbers ----------
 // For the hint line: which of these targets the attacker would find behind cover.
@@ -670,6 +672,8 @@ function floatOf(ev) {
 // An event plays: its log line, its floating text, and where the camera goes. With pace `instant` the floaters are
 // staggered by 0.28 s as they always were; on a beat they come when the beat does.
 // Whom the camera goes to in a new place: the selected creature if it is still there (a module's Begin may have replaced the ready-made heroes), else the first of the party.
+// #1731: a level whose name already carries its depth ("the cellars (-30 ft)") is not followed by the same figure again: "down to the cellars (30 ft)".
+const saidOnce = (t) => (typeof t === 'string' ? t.replace(/\((-?\d+) ft\) \((\d+) ft\)(?=\. Tap again$)/, (m, a, b) => (Math.abs(+a) === +b ? `(${b} ft)` : m)) : t);
 const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
 function beat(ev, ctx) {
   if (!S) return;
@@ -686,7 +690,8 @@ function beat(ev, ctx) {
   // A foe the party's caster holds by a Dominate spell (#1703): the prompt may come before the view marks it theirs (`commanded`), so it is said and the creature selected either way.
   if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
-  if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); R.focus(ev.id); }
+  if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
+  else if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); R.focus(ev.id); }
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
@@ -1533,6 +1538,7 @@ function refresh() {
   RP.refresh();
   CLS.sync(mode);
   D.sync(S);
+  aimFold();
   ST.sync(S);
   syncCards();
   if (!$('about').hidden) renderAbout();
@@ -2038,7 +2044,6 @@ function friendGate(e, tapped, send) {
   friendAsk = { id: tapped.id, send }; refresh();
 }
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
-let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at }; the same tap on the same hex within MOVE_ASK_MS sends it
 const MOVE_ASK_MS = 6000;
 R.onTap = (hit) => {
   const { hex } = hit;
@@ -2167,7 +2172,7 @@ R.onTap = (hit) => {
         return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that at ${row.ft} ft up.`);
       } }
     // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
-    const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e));
+    const ask = aloft(S, e) ? null : saidOnce(tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)));
     if (ask) {
       if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now() }; return toast(ask, true, 4500); }
       $('toast').hidden = true;       // the question is answered
@@ -2322,6 +2327,25 @@ const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), c
 const openPanel = (id) => D.open(id);
 foldMenu = () => { if (D.isOpen) D.close(false); };
 showSheet = () => { if (choicesNow && !(D.isOpen && D.tab === 'sheet')) D.open('sheet'); };
+// #1731: while a target is aimed on the map, an open sheet (a phone's bottom sheet) folds down to its handle, so the map shows; a tap on the handle (or Cancel, or the end of the aim) brings it back as it was.
+// An aim with nothing to tap on the map (a spell that only waits for its slot or option, a move owed) leaves the sheet alone. A new aim starts folded again.
+let aimNow = '', aimUp = false;
+function aimFold() {
+  const sp = mode.kind === 'spell' ? SPELLS[mode.id] : null;
+  const aiming = !!S && mode !== MOVE && !['owed', 'legendary', 'fly'].includes(mode.kind) && !(sp && unaimed(sp));
+  const key = aiming ? `${selId}|${mode.kind}|${mode.id ?? ''}|${mode.again ? 1 : 0}` : '';
+  if (key !== aimNow) { aimNow = key; aimUp = false; }
+  const fold = aiming && !aimUp && D.isOpen && !D.columns && D.tab === 'sheet';
+  document.body.classList.toggle('aim-fold', fold);
+  const h = $('drawer-handle'), label = fold ? 'Show the menu again' : 'Close menu';
+  if (h.getAttribute('aria-label') !== label) h.setAttribute('aria-label', label);
+}
+$('drawer-handle').addEventListener('click', (ev) => {       // folded to its handle, a tap opens the sheet again instead of closing it
+  if (!document.body.classList.contains('aim-fold')) return;
+  ev.stopImmediatePropagation(); aimUp = true; aimFold();
+}, true);
+// #1731: the sheet never rises over the hint bar, so its Cancel stays in reach: the bar's height is told to the style sheet.
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => document.documentElement.style.setProperty('--hint-bottom', $('hint').hidden ? '0px' : `${Math.ceil($('hint').getBoundingClientRect().bottom)}px`)).observe($('hint'));
 $('party').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-id]'); if (b) pickChar(b.dataset.id); });
 // Help and feedback is a row of the menu; its panel is its own overlay, so the menu folds away first (one overlay at a time).
 $('fb-btn').addEventListener('click', () => { if (D.isOpen) D.close(false); }, true);
@@ -2609,6 +2633,8 @@ const AP = initActionPanel({ comp: CP, dry, canDry: () => isDM() || T.solo, pref
   armItem,
   fly: (e, delta) => { const row = flyRow(e), next = row ? stepRow(flyH(e), row, Math.sign(delta)) : null; if (next) flyPick = makePick(S, e, next.z); refresh(); },
   flyOpen: (e, armed, list) => flyOpen(e, armed, list) });
+// #1731: two search boxes that had no id: the DM's monster search (spawnfind.js) and the spell finder (actionpanel.js), reachable by a label or a script.
+{ const q = $('dm-spawn').previousElementSibling?.querySelector('input.sf-q'), f = document.querySelector('input[data-find]'); if (q && !q.id) q.id = 'dm-monster-search'; if (f && !f.id) f.id = 'spell-search'; }
 // The formation popup (formation.js): Lead sends `partyFollow`, and the popup opens once the table says someone follows (`pendingLead`).
 let pendingLead = null;
 const FM = initFormation({ state: () => S, act, isDM, mine, refresh: () => refresh() });

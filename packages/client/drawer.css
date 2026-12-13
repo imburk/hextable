@@ -285,6 +285,11 @@ body[data-menu-motion="appear"] .acc-chev, body[data-menu-motion="appear"] .ap-c
 body[data-menu-shape="sheet"] #drawer { left: 0; right: 0; margin: 0 auto; width: min(100%, 560px); top: max(12vh, env(safe-area-inset-top)); bottom: 0;
   border-width: 1px 1px 0; border-radius: 16px 16px 0 0; transform: translateY(100%); transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 body[data-menu-shape="sheet"] #drawer.open { transform: none; transition: transform var(--menu-in) cubic-bezier(.16, .84, .3, 1); }
+/* #1731: a target is being aimed on the map: the sheet folds down to its handle, a small tab above the token, and the dimmed scrim goes (the map takes the taps). It never rises over the hint bar (--hint-bottom, set in app.js). */
+body[data-menu-shape="sheet"] #drawer { top: max(12vh, env(safe-area-inset-top), calc(var(--hint-bottom, 0px) + 8px)); }
+body.aim-fold[data-menu-shape="sheet"] #drawer.open { top: auto; bottom: calc(92px + env(safe-area-inset-bottom)); height: 44px; width: 140px; border-width: 1px; border-radius: 22px; transform: none; }
+body.aim-fold[data-menu-shape="sheet"] #drawer.open > :not(#drawer-handle) { display: none; }
+body.aim-fold[data-menu-shape="sheet"] #drawer-scrim { display: none; }
 body[data-menu-shape="sheet"] #drawer-handle { display: grid; place-items: center; flex: none; width: 100%; height: 44px; min-height: 44px; padding: 0; background: none; border: 0; border-radius: 16px 16px 0 0; touch-action: none; }
 body[data-menu-shape="sheet"] #drawer-handle[hidden] { display: none; }
 #drawer-handle i { display: block; width: 56px; height: 6px; border-radius: 3px; background: var(--muted); opacity: .6; }
