@@ -479,6 +479,7 @@ const HOLD = createHold({
 {
   const el = $('gl'), at = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   // The map editor owns the pointer while it is open (it paints and traces), and no table is open in the lobby.
+  el.addEventListener('pointerdown', (e) => { pressedTap = S && T && e.isPrimary ? { at: at(e), cell: cellUnder(...at(e)), t: performance.now() } : null; });       // #1741 (steady)
   el.addEventListener('pointerdown', (e) => HOLD.down(e.pointerId, ...at(e), { button: e.button, enabled: !!S && !!T && !R.onPoint && !R.onDrag }));
   el.addEventListener('pointermove', (e) => HOLD.move(e.pointerId, ...at(e)));
   el.addEventListener('pointerup', (e) => HOLD.up(e.pointerId));
@@ -488,9 +489,13 @@ const HOLD = createHold({
 
 const ED = new Editor({ R, act, toast, state: () => S, isDM, refresh: () => refresh(), assets: () => T?.assets });     // the DM's map editor
 let dieTold = (() => { try { return prefs.get('hextable.dieTold') === true; } catch { return false; } })();       // #1750: the d20-as-confirm has been explained on this device
-let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at }; the same tap on the same hex within MOVE_ASK_MS sends it
+let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at, say }; the same tap on the same hex within MOVE_ASK_MS sends it
+// #1741: a question put away (another creature selected, Esc) is no longer on the screen: its toast goes with it, so nobody taps "again" on a question that is gone.
+function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.textContent === moveAsk.say) t.hidden = true; }
+// Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
+function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
-function select(id) { if (id !== selId) { moveAsk = null; const rm = document.getElementById('dm-remove-sure'); if (rm) rm.hidden = true; } selId = id; mode = MOVE; }
+function select(id) { if (id !== selId) { liftAsk(); moveAsk = null; friendAsk = null; const rm = document.getElementById('dm-remove-sure'); if (rm) rm.hidden = true; } selId = id; mode = MOVE; }
 
 // ---------- events -> log lines and floating numbers ----------
 // For the hint line: which of these targets the attacker would find behind cover.
@@ -1714,7 +1719,7 @@ function overrideHp(sign) {
   if (e.dead) return act({ type: 'setHp', actor: e.id, hp: sign > 0 ? Math.min(e.maxHp, n) : 0 });
   act(sign < 0 ? { type: 'harm', actor: e.id, amount: n } : { type: 'mend', actor: e.id, amount: n });
 }
-$('dmo-who').onchange = (ev) => { const id = ev.target.value; if (id) select(id); else { selId = null; mode = MOVE; } refresh(); };
+$('dmo-who').onchange = (ev) => { const id = ev.target.value; if (id) select(id); else deselect(); refresh(); };
 $('dmo-heal').onclick = () => overrideHp(1);
 $('dmo-dmg').onclick = () => overrideHp(-1);
 $('dmo-full').onclick = () => { const e = overridePick(); if (e) act({ type: 'setHp', actor: e.id, hp: e.maxHp }); };
@@ -2153,9 +2158,21 @@ function oaAsk(e, to) {
 }
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 const MOVE_ASK_MS = 6000;
-R.onTap = (hit) => {
-  const { hex } = hit;
+// #1741: a tap is the hex that was under the pointer when it went down. The view can move between the press and the lift (the camera follows a creature, a turn begins), and the renderer
+// picks at the lift: where the same pixel now shows another hex, the hex the press began on is the tap's. A still view changes nothing.
+let pressedTap = null;       // the press that may become a tap: { at: [x, y], cell, t }
+const cellUnder = (x, y) => cellAtPoint(S, (px, py, feet) => R.planeHex(px, py, feet), x, y);
+function steady(hit) {
+  const d = pressedTap; pressedTap = null;
+  if (!d?.cell || !S || !hit.at || hit.hidden || performance.now() - d.t > 1500 || Math.hypot(hit.at[0] - d.at[0], hit.at[1] - d.at[1]) > 12) return hit;
+  const now = cellUnder(...hit.at);
+  if (!now || (now.q === d.cell.q && now.r === d.cell.r && now.z === d.cell.z)) return hit;
+  const G = gridOf(S.map), here = Object.values(S.entities).find((x) => !x.dead && !x.melded && x.pos.z === d.cell.z && footprint(x, x.pos, G).some((f) => f.q === d.cell.q && f.r === d.cell.r));
+  return { hex: d.cell, id: here?.id ?? null, along: here ? [here.id] : [], pointer: hit.pointer, at: hit.at };
+}
+R.onTap = (raw) => {
   if (!S || !T || skipping()) return;
+  const hit = steady(raw), { hex } = hit;
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
     if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
@@ -2248,6 +2265,7 @@ R.onTap = (hit) => {
   }
   // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
   // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
+  if (tapped?.id === selId) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over
   const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !footprint(tapped, tapped.pos, gridOf(S.map)).some((f) => f.q === hit.ground.q && f.r === hit.ground.r) && !tapped.melded && !aloft(S, tapped) ? hit.ground : null;
   if (tapped && !stray) {
     // #1227: at an online table the DM's tap on a creature selects it, when the one up is another player's or nobody's hero: the DM's tools (a condition, damage) read the selection, and the DM attacks with the Attacks tab
@@ -2285,10 +2303,12 @@ R.onTap = (hit) => {
         const spot = cellAt(row, to);
         return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that at ${row.ft} ft up.`);
       } }
+    // #1741: a tap on the space the creature already stands in is no move ("Can't get there"): it says so.
+    if (!aloft(S, e) && (to.z ?? e.pos.z ?? 0) === (e.pos.z ?? 0) && to.q === e.pos.q && to.r === e.pos.r) return toast(`${shownName(S, e)} is already there. Tap a hex to move.`, true);
     // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
     const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, to);
     if (ask) {
-      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now() }; return toast(saidOnce(ask), true, 4500); }
+      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now(), say: saidOnce(ask) }; return toast(saidOnce(ask), true, 4500); }
       $('toast').hidden = true;       // the question is answered
     } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
     lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
@@ -2480,6 +2500,7 @@ $('pick-list').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-pick]'); if (!b || !S) return;
   const x = S.entities[b.dataset.pick]; if (!x) return;
   const was = b.classList.contains('sure');
+  for (const o of $('pick-list').querySelectorAll('button.sure')) if (o !== b) disarm(o);       // #1741: one "tap again" at a time: asking about another character puts the first away
   if (!was) toast(`Tap again to play as ${shownName(S, x)}`, true, ARM_MS);       // #1389
   twoTap(b, `Tap again to play ${shownName(S, x)}`, '', () => { if (!x.owner) act({ type: 'claim', entity: x.id, user: T.you.userId, userName: T.you.name }); });
 });
@@ -2653,7 +2674,11 @@ addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); return ev.shiftKey ? redo() : undo(); }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); return redo(); }
   if (ev.key === 'Escape' && skipping()) return;
-  if (ev.key === 'Escape' && !armed) setMode(MOVE);
+  if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
+    const put = mode !== MOVE || (moveAsk && Date.now() - moveAsk.at < MOVE_ASK_MS) || friendAsk, who = S?.entities[selId];
+    liftAsk(); moveAsk = null; setMode(MOVE);
+    if (put) toast(`Cancelled.${who ? ` ${shownName(S, who)} is still selected.` : ''}`, true);
+  }
   if (!S || !$('lobby').hidden) return;
   if (ev.key === 'Shift') { KB.shift(true); return; }
   // #750: Enter confirms what waits (the die's job), unless a control has the focus or a dice tray is open.

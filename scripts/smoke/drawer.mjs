@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, closeMenu, openMenu, openFold, openArc, menuStill } from './lib.mjs';
+import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, closeMenu, openMenu, openFold, openArc, menuStill, settle, viewStill, onCanvas, calm, panelTab } from './lib.mjs';
 
 // ---------- the drawer (docs/specs/table-ui.md, Decisions 2 and 3) ----------
 // The drawer opens and closes every way the spec lists, at both sizes; the side is a preference; About holds the SRD attribution
@@ -29,6 +29,46 @@ async function drawerPass(browser, url, label, opts) {
         await playSolo(page);
         await waitShown(page, '#btn-menu'); await waitShown(page, '#drawer', false);
         for (const id of ['btn-tracker', 'btn-log', 'btn-look', 'btn-dm']) if (await page.$('#' + id)) throw new Error(`#${id} is still on the page`);
+      });
+      // #1741: selection and stale confirms. The valley has no pit or lower level to ask about (the unit tests pin those words); what is checked here is on the map itself.
+      await run.do('a tap on the selected hero sends it no move; Esc says what it put away and that the hero is still selected; a view that moves between a press and its lift does not change the hex tapped', async () => {
+        const ID = 'fighter', posOf = () => state(page, (S, i) => ({ q: S.entities[i].pos.q, r: S.entities[i].pos.r, z: S.entities[i].pos.z }), ID);
+        const toastNow = () => page.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; });
+        await calm(page); await page.evaluate((i) => window.hextable.R.focus(i, true), ID); await settle(page, ID); await viewStill(page);       // the hero is looked at (a phone starts with it off the screen)
+        const at0 = await posOf(), body = await page.evaluate((i) => { const h = window.hextable, p = h.R.screenOf(h.state.entities[i].pos); return p && { x: p.x, y: p.y }; }, ID);
+        let said = false;
+        for (const dy of [0, -14, -28, -42]) {       // the hero's body, from its feet up: a tap there is on the hero, whatever hex the ray meets behind it
+          if (!(await onCanvas(page, body.x, body.y + dy))) continue;
+          await tapAt(page, touch, body.x, body.y + dy); await sleep(350);
+          const t = await toastNow(), at = await posOf();
+          if (at.q !== at0.q || at.r !== at0.r || /get there|Moving/.test(t)) throw new Error(`a tap on the selected hero at ${dy} moved it or asked to: ${JSON.stringify(at)} "${t}"`);
+          if (/is selected|already there/.test(t)) said = true;
+        }
+        if (!said) throw new Error('a tap on the selected hero said nothing');
+        // Esc after an arm: the Leap row (the Move group's "More" outside a fight) arms the aim, Esc puts it down and says so.
+        await panelTab(page, 'explore');
+        await page.evaluate(() => { const d = document.querySelector('#ap-explore details.ap-more'); if (d && !d.open) d.open = true; });
+        await (touch ? page.locator('#ap-explore [data-row="leap"]').tap({ timeout: 5000 }) : page.click('#ap-explore [data-row="leap"]', { timeout: 5000 }));
+        await wait(page, () => window.hextable.mode.kind === 'leap');
+        await closeMenu(page); await page.keyboard.press('Escape');
+        await wait(page, () => window.hextable.mode.kind === 'move');
+        const said2 = await toastNow();
+        if (!/^Cancelled\. Brenna is still selected\.$/.test(said2)) throw new Error(`Esc said "${said2}"`);
+        // The camera moves under a press: the hero goes to the hex the press began on (one step from it), not to the hex that is under the pointer when the finger lifts.
+        await sleep(300); await calm(page); await settle(page, ID); await viewStill(page);
+        const pick = await page.evaluate((i) => { const h = window.hextable, S = h.state, e = S.entities[i];
+          for (const [dq, dr] of [[1, 0], [0, 1], [-1, 1], [1, -1], [0, -1], [-1, 0]]) { const q = e.pos.q + dq, r = e.pos.r + dr, p = h.R.screenOf({ q, r, z: e.pos.z });
+            if (p && !Object.values(S.entities).some((o) => o.pos && o.pos.q === q && o.pos.r === r) && p.x > 20 && p.y > 20 && p.x < innerWidth - 20 && p.y < innerHeight - 140) return { q, r, x: p.x, y: p.y }; }
+          return null; }, ID);
+        if (!pick || !(await onCanvas(page, pick.x, pick.y))) throw new Error(`no free hex beside the hero could be pressed: ${JSON.stringify(pick)}`);
+        const cdp = await page.context().newCDPSession(page), still = { x: Math.round(pick.x), y: Math.round(pick.y) };
+        const pointer = (type, touchPoints) => (touch ? cdp.send('Input.dispatchTouchEvent', { type, touchPoints }) : cdp.send('Input.dispatchMouseEvent', { type, x: still.x, y: still.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'mouse' }));
+        await pointer(touch ? 'touchStart' : 'mousePressed', [still]);
+        await page.evaluate(() => { const c = (window.hextable.R.inner ?? window.hextable.R).cam; c.x += 3.6; c.z += 1.2; });       // the follow camera moves the view by two hexes or so
+        await sleep(120);
+        await pointer(touch ? 'touchEnd' : 'mouseReleased', []);
+        await wait(page, (p) => { const e = window.hextable.state.entities.fighter; return e.pos.q === p.q && e.pos.r === p.r; }, pick);
+        await cdp.detach();
       });
       await run.do('the token is one 64 px die at the bottom centre, over the map, and the dock is gone', async () => {
         const r = await rectOf(page, '#btn-menu');
