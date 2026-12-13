@@ -7834,3 +7834,56 @@ for (const rule of ["rooms", "los"]) {
     assert.ok(dm.includes("Treasury door") && dm.includes("\"what\":\"Pick the lock: Treasury door\""), "the DM's lines keep the name the door was given");
   });
 }
+
+// ---- initiative with every foe unshown (#1749, playtest E1): the foes are in the order, and the players are not told who ----
+// The DM calls for initiative with the party in a hall and the only foe on a ledge the party has not been shown. By the rules it rolls Initiative with everyone else, so it is in the order (engine/resolve.js
+// `startEncounter`); the fight used to start with the heroes alone. The worlds differ in who it is: an Ogre called the Warden, or a goblin called the rat-catcher, at another cell of the ledge (both made to
+// roll Initiative alike, as the legendary twin above does: the place of "someone" in the order is the one thing a roll would tell). Two rounds go by; on its turns the DM walks it a step on the ledge.
+// Players are sent the fight, the heroes' order and "someone" acting, the same bytes in both. Fails if the call shows the place or the creature instead (tried: revealing the ledge at the call).
+test("initiative with every foe unshown (twin): the foe on ground not shown is in the order, and players are sent the same whoever it is", () => {
+  const LEDGE = H.range({ q: 0, r: 0 }, 7).filter((h) => h.q >= 4).map(H.col);
+  const putIn = (monster, at, name) => (w) => {
+    w.must({ type: "spawn", monster, at, name });
+    const e = byName(w, name);
+    e.abil = { ...e.abil, dex: 12 }; e.initBonus = 1;
+  };
+  const foeOf = (w) => Object.values(w.state.entities).find((e) => e.side !== "party");
+  const r = twin({
+    setup(w) {
+      const s = w.state, tiles = Object.fromEntries(H.range({ q: 0, r: 0 }, 7).map((h) => [H.col(h), { t: "stone" }]));
+      for (const [n, id] of [["Pat", "fighter"], ["Sam", "cleric"]]) s.entities[id].owner = w.ids[n];
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      w.must({ type: "loadMap", map: newMap({ id: "hall", name: "Hall", starts: [{ q: -3, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }],
+        regions: [{ id: "ledge", name: "The altar ledge", level: "ground", hexes: LEDGE, revealed: false }] }) });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -2, 0], ["cleric", -3, 0], ["rogue", -2, 1], ["wizard", -3, 1]]) w.must({ type: "place", actor: id, to: { q, r } });
+      w.putIn();
+    },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 } },
+      (w) => {
+        for (let i = 0; i < 10; i++) {
+          const id = current(w.state), e = w.state.entities[id];
+          if (e.side !== "party") w.must({ type: "move", actor: id, to: { q: e.pos.q, r: e.pos.r + (i < 5 ? 1 : -1) } });      // a step on the ledge, where nobody sees it
+          w.must({ type: "endTurn", actor: id });
+        }
+      },
+      { by: "Pat", act: { type: "say", as: "fighter", text: "Who is there?" } },
+      { by: "Pat", send: { t: "history", limit: 200 } },
+    ],
+  }, { hide: putIn("ogre", { q: 5, r: 0 }, "The Warden"), plain: putIn("goblin-warrior", { q: 6, r: -2 }, "The rat-catcher") });
+  for (const world of [r.plain, r.hidden]) {
+    const s = world.w.state, foe = foeOf(world.w);
+    assert.ok(s.encounter && s.encounter.round >= 2, "the fight was not won at the first turn's end: it is still on, two rounds in");
+    assert.ok(s.encounter.order.some((o) => o.id === foe.id), "the hidden case happened: the foe on the ledge is in the initiative order");
+    assert.equal(s.map.regions[0].revealed, false, "and the ledge is still not shown");
+    assert.ok(JSON.stringify(world.raw.dm).includes("Every foe of this fight stands where the party has not been shown."), "the DM is told");
+  }
+  assert.notEqual(foeOf(r.hidden.w).name, foeOf(r.plain.w).name);
+  for (const n of ["Pat", "Sam"]) {
+    const raw = JSON.stringify(r.hidden.raw[n]);
+    assert.ok(raw.includes('"someone":true'), `${n} is told that someone they cannot see acts`);
+    for (const bad of ["Warden", "Ogre", "ogre", "altar ledge", "where the party has not been shown"]) assert.ok(!raw.includes(bad), `${n} was sent "${bad}"`);
+    assert.ok(!r.hidden.raw[n].some((m) => (m.state ?? m.patch)?.entities?.[foeOf(r.hidden.w).id]), `${n} is sent no record of it`);
+  }
+});

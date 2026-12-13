@@ -11,7 +11,9 @@ const CELLS = ["5,0", "6,0", "4,0", "5,1", "5,-1", "6,-1", "4,1"];
 const must = (s, a, ctx = DM) => { const r = apply(s, a, ctx); assert.ok(r.ok, `${a.type}: ${r.error}`); return r; };
 // An open field with the wizard at `wizard` and the fighter at `fighter` (the others far off), one foe `z` feet up at `at`, and a loft 8 feet up over CELLS in a region revealed or not
 // (`loft`: "none", "hidden", "shown"); the ground under it is in a region revealed unless `ground` is "hidden".
-function table({ z, at = { q: 5, r: 0 }, loft = "hidden", ground = "shown", monster = "animated-flying-sword", wizard = { q: 0, r: 0 }, fighter = { q: 5, r: 5 } }) {
+// `near`: a second foe in plain sight in the arena (no region: shown), so that the fight the DM calls is with a foe the party can know of. With none, the DM's call is for the foe on ground not
+// shown, and it is in the order unseen (#1749; dm-call-unseen.test.js): the two "stays out" tests below are about the rule with a fight to stay out of.
+function table({ z, at = { q: 5, r: 0 }, loft = "hidden", ground = "shown", monster = "animated-flying-sword", wizard = { q: 0, r: 0 }, fighter = { q: 5, r: 5 }, near = false }) {
   const s = newGame(5);
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
   const lv = s.map.levels[0];
@@ -25,6 +27,7 @@ function table({ z, at = { q: 5, r: 0 }, loft = "hidden", ground = "shown", mons
   must(s, { type: "setting", key: "autoEngage", value: false });
   for (const [id, to] of [["wizard", wizard], ["fighter", fighter], ["rogue", { q: -4, r: 4 }], ["cleric", { q: -3, r: 1 }]]) must(s, { type: "place", actor: id, to });
   must(s, { type: "spawn", monster, at: { q: at.q, r: at.r }, name: "Foe" });
+  if (near) must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: -2 }, name: "Near" });
   const foe = Object.values(s.entities).find((e) => e.name === "Foe");
   foe.pos = { q: at.q, r: at.r, z };
   return { s, foe };
@@ -42,10 +45,10 @@ for (const [z, at] of [[10, { q: 5, r: 0 }], [30, { q: 5, r: 0 }], [8, { q: 4, r
 });
 
 test("a foe standing on a loft not revealed stays out of the fight, and so does a flyer that is down on it", () => {
-  const walker = table({ z: 8, monster: "goblin-warrior" });
+  const walker = table({ z: 8, monster: "goblin-warrior", near: true });
   begin(walker.s);
   assert.equal(fights(walker.s, walker.foe), false);
-  const prone = table({ z: 8 });
+  const prone = table({ z: 8, near: true });
   delete prone.foe.hover; prone.foe.cond = { prone: true };
   begin(prone.s);
   assert.equal(fights(prone.s, prone.foe), false);
@@ -53,7 +56,7 @@ test("a foe standing on a loft not revealed stays out of the fight, and so does 
 
 test("a foe flying over a room not revealed stays out of the fight, with a loft over it or none", () => {
   for (const loft of ["none", "hidden"]) for (const z of [0, 10, 30]) {
-    const { s, foe } = table({ z, loft, ground: "hidden" });
+    const { s, foe } = table({ z, loft, ground: "hidden", near: true });
     begin(s);
     assert.equal(fights(s, foe), false, `${loft} at ${z}`);
   }

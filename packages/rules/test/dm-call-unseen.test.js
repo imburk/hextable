@@ -1,9 +1,13 @@
 // #1719 (the Cliff Keep finale): the DM's own call for initiative leaves out the foes standing where the party has not been shown (the rule of #1449, as for every way a fight starts), and tells the DM alone who
 // stays out and where, so a fight that ends at once as won is no mystery. Nothing is brought in or shown.
+// #1749 (playtest E1) changed one case of it: where the arena holds no foe the party can know of, the foes on ground not shown are the fight the DM called, and are in the initiative order unseen (every
+// participant rolls Initiative). The tests below that had only such foes now give the yard a foe in plain sight ("Near") to keep the #1719 case, and the new case has its own tests at the end and a twin
+// in packages/server/test/twin-worlds.test.js ("initiative with every foe unshown").
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
+import { splitWords } from "../src/todo.js";
 import { view, viewEvents } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -31,19 +35,19 @@ const inFight = (s, name) => !!s.encounter?.order.some((o) => o.id === named(s, 
 const call = (s, ctx = DM) => apply(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 }, ctx);
 
 test("the DM's call names the foes it leaves out, and the places, to the DM alone; nobody joins and nothing is shown", () => {
-  const s = table({ foes: 3 });
+  const s = table({ foes: 3, near: { q: 4, r: 0 } });
   const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
   for (const n of ["Ledge 1", "Ledge 2", "Ledge 3"]) assert.equal(inFight(s, n), false, `${n} stays out`);
-  assert.equal(s.encounter.order.length, 4, "the four heroes");
+  assert.equal(s.encounter.order.length, 5, "the four heroes and the foe in the yard");
   assert.equal(s.map.regions.find((x) => x.id === "ledge").revealed, false, "the ledge is not shown");
   const notes = r.events.filter((e) => e.type === "manual");
   assert.equal(notes.length, 1);
   assert.equal(notes[0].partial, true);
-  assert.equal(notes[0].text, "Ledge 1, Ledge 2, Ledge 3 stand where the party has not been shown (The ledge) and stay out of the fight. Show The ledge (Map, sight and light) and they join the fight at once.");
+  assert.equal(notes[0].text, "3 creatures stay out of this fight, where the party has not been shown. They are: Ledge 1, Ledge 2, Ledge 3 (The ledge). Show The ledge (Map, sight and light) and they join the fight at once.");
   assert.ok(viewEvents(r.events, s, DM).includes(notes[0]), "the DM is sent it");
   const told = viewEvents(r.events, s, PAT);
   assert.ok(!told.some((e) => e.type === "manual" || e.type === "region"));
-  assert.ok(!JSON.stringify(told).includes("stand where the party has not been shown"));
+  assert.ok(!JSON.stringify(told).includes("where the party has not been shown"));
   assert.ok(!JSON.stringify(told).includes("Ledge"), "a player is sent nothing of them or their place");
   assert.ok(!JSON.stringify(view(s, PAT)).includes("Ledge"));
 });
@@ -53,7 +57,7 @@ test("one foe, and a foe in the yard in plain sight: the line names only what st
   const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
   assert.ok(inFight(s, "Near") && !inFight(s, "Ledge 1"));
   const note = r.events.find((e) => e.type === "manual");
-  assert.equal(note.text, "Ledge 1 stands where the party has not been shown (The ledge) and stays out of the fight. Show The ledge (Map, sight and light) and it joins the fight at once.");
+  assert.equal(note.text, "One creature stays out of this fight, where the party has not been shown. It is: Ledge 1 (The ledge). Show The ledge (Map, sight and light) and it joins the fight at once.");
 });
 
 test("showing the ledge and calling again brings them in (a second call, after the fight is ended)", () => {
@@ -72,7 +76,7 @@ test("a ledge already shown, a foe the DM hid, a foe out of range, and a dead on
   const hid = table({ foes: 2, near: { q: 4, r: 0 } });
   named(hid, "Ledge 1").hidden = true;
   const r = must(hid, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
-  assert.match(r.events.find((e) => e.type === "manual").text, /^Ledge 2 stands/, "the hidden one is the DM's own");
+  assert.match(r.events.find((e) => e.type === "manual").text, /^One creature stays out of this fight, where the party has not been shown\. It is: Ledge 2 /, "the hidden one is the DM's own");
   const far = table({ foes: 2, near: { q: 1, r: 0 } });
   assert.ok(!must(far, { type: "startEncounter", center: { q: -2, r: 0 }, radius: 4 }).events.some((e) => e.type === "manual"));
   const dead = table({ foes: 1, near: { q: 4, r: 0 } });
@@ -98,7 +102,7 @@ test("a player cannot call for initiative, and a fight under way cannot be calle
 
 // "Show The ledge and they join the fight at once": the claim in the line, held to a running fight.
 test("showing the ledge during the fight brings its foes into the order at once, the foe the DM hid excepted", () => {
-  const s = table({ foes: 3 });
+  const s = table({ foes: 3, near: { q: 4, r: 0 } });
   named(s, "Ledge 3").hidden = true;
   must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
   assert.ok(!inFight(s, "Ledge 1") && !inFight(s, "Ledge 2"));
@@ -109,9 +113,11 @@ test("showing the ledge during the fight brings its foes into the order at once,
 });
 
 // A fight won with a foe left standing outside the order (#1719): the DM alone is told, naming them.
+// The foe in the yard ("Near"), where there is one, is the fight; it is struck down and the turns go on until the fight ends.
 const won = (s) => {
   must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
-  const events = [];
+  const events = [], near = named(s, "Near");
+  if (near && inFight(s, "Near")) events.push(...must(s, { type: "harm", actor: near.id, amount: 500 }).events);
   for (let i = 0; i < 12 && s.encounter; i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events);
   assert.equal(s.encounter, null, "the fight is over");
   return events;
@@ -119,13 +125,13 @@ const won = (s) => {
 const wonNote = (events) => events.filter((e) => e.type === "manual" && e.name === "Fight won");
 
 test("a won fight with foes standing on the unshown ledge tells the DM alone, naming them and the place", () => {
-  const s = table({ foes: 2 });
+  const s = table({ foes: 2, near: { q: 4, r: 0 } });
   const events = won(s);
   assert.equal(events.find((e) => e.type === "encounterEnd").result, "victory");
   const notes = wonNote(events);
   assert.equal(notes.length, 1);
   assert.equal(notes[0].partial, true);
-  assert.equal(notes[0].text, "The fight is won, but Ledge 1, Ledge 2 still stand in its arena, outside the initiative order (not shown to the party: The ledge), and were not fought. Show The ledge (Map, sight and light), then call for initiative again to fight them.");
+  assert.equal(notes[0].text, "The fight is won, but 2 foes still stand in its arena and were not fought. Outside the initiative order: Ledge 1, Ledge 2 (not shown to the party: The ledge). Show The ledge (Map, sight and light), then call for initiative again to fight them.");
   assert.ok(viewEvents(events, s, DM).includes(notes[0]), "the DM is sent it");
   const told = viewEvents(events, s, PAT);
   assert.ok(!told.some((e) => e.type === "manual"));
@@ -142,12 +148,12 @@ test("a won fight with a foe in sight but outside the order (a late spawn, or ke
   for (let i = 0; i < 12 && s.encounter; i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events);
   const notes = wonNote(events);
   assert.equal(notes.length, 1);
-  assert.equal(notes[0].text, "The fight is won, but Near still stands in its arena, outside the initiative order, and was not fought. Call for initiative again to fight them, or deal with them as you see fit.");
+  assert.equal(notes[0].text, "The fight is won, but one foe still stands in its arena and was not fought. Outside the initiative order: Near. Call for initiative again to fight them, or deal with them as you see fit.");
   assert.ok(!viewEvents(events, s, PAT).some((e) => e.type === "manual"));
 });
 
 test("a won fight says nothing of a foe that is hidden, dead, out of range, melded or asleep, nor when the foe in the order was beaten with none outside", () => {
-  const s = table({ foes: 4 });
+  const s = table({ foes: 4, near: { q: 4, r: 0 } });
   named(s, "Ledge 1").hidden = true;
   Object.assign(named(s, "Ledge 2"), { hp: 0, dead: true });
   named(s, "Ledge 3").melded = true;
@@ -162,8 +168,97 @@ test("a won fight says nothing of a foe that is hidden, dead, out of range, meld
 });
 
 test("a fight lost, or ended by the DM, says nothing of foes outside it", () => {
-  const s = table({ foes: 2 });
+  const s = table({ foes: 2, near: { q: 4, r: 0 } });
   must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
   const r = must(s, { type: "endEncounter" });
   assert.deepEqual(wonNote(r.events), []);
+});
+
+// ---- #1749 (playtest E1): the DM's call where every foe of the arena stands on ground not shown ----
+// By the rules every participant of a combat rolls Initiative, seen or not. The fight the DM called is with them, so they are in the order, unseen: it used to start with the heroes alone and end as
+// won at the first turn's end. The players are sent what they are of any creature in a fight that the party does not know of: no entry, no roll, no name; "someone" acts, or nothing is said.
+const turnTo = (s, pred) => { const events = []; for (let i = 0; i < 12 && s.encounter && !pred(s.entities[s.encounter.order[s.encounter.turn].id]); i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events); return events; };
+
+test("every foe unshown: the DM's call puts them in the initiative order, unseen, and tells the DM alone in words that stand whole on the card", () => {
+  const s = table({ foes: 3 });
+  const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  for (const n of ["Ledge 1", "Ledge 2", "Ledge 3"]) assert.equal(inFight(s, n), true, `${n} is in the order`);
+  assert.equal(s.encounter.order.length, 7, "the four heroes and the three on the ledge");
+  assert.equal(s.map.regions.find((x) => x.id === "ledge").revealed, false, "the ledge is not shown");
+  const notes = r.events.filter((e) => e.type === "manual");
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].partial, true);
+  assert.equal(notes[0].text, "Every foe of this fight stands where the party has not been shown. They are in the initiative order unseen: Ledge 1, Ledge 2, Ledge 3 (The ledge). The players are told only that someone they cannot see acts, or nothing (the table's setting for unseen turns), never who or how many. Show The ledge (Map, sight and light) when the party sees them.");
+  assert.equal(splitWords(notes[0].text).happened, "Every foe of this fight stands where the party has not been shown.", "the card's first line is a whole sentence");
+  assert.ok(s.todo.cards.some((c) => c.kind === "manual" && c.text === notes[0].text), "and the card holds the whole of it");
+  // The players: the fight has begun, with the heroes in its order and nothing of the three.
+  const told = viewEvents(r.events, s, PAT), start = told.find((e) => e.type === "encounterStart");
+  assert.equal(start.order.length, 4);
+  assert.ok(!told.some((e) => e.type === "manual" || e.type === "region"));
+  const sent = view(s, PAT);
+  assert.ok(!JSON.stringify(told).includes("Ledge") && !JSON.stringify(sent).includes("Ledge"), "a player is sent nothing of them or their place");
+  for (const n of ["Ledge 1", "Ledge 2", "Ledge 3"]) assert.equal(sent.entities[named(s, n).id], undefined);
+  assert.equal(sent.encounter.order.filter((o) => o.id).length, 4);
+});
+
+test("every foe unshown: the fight is not won at the first turn's end, and an unseen turn is told as someone's, never whose", () => {
+  const s = table({ foes: 2 });
+  must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  const events = turnTo(s, (e) => e.side === "foe");
+  assert.ok(s.encounter, "the fight goes on");
+  const foe = s.entities[s.encounter.order[s.encounter.turn].id];
+  assert.match(foe.name, /^Ledge/);
+  const sent = view(s, PAT);
+  assert.deepEqual(sent.encounter.order[sent.encounter.turn], { someone: true }, "the order shows someone's turn");
+  assert.ok(!JSON.stringify(sent).includes("Ledge"));
+  const told = viewEvents(events, s, PAT);
+  assert.ok(told.some((e) => e.type === "turn" && e.someone === true && e.id === undefined), "and the turn is told as someone's");
+  assert.ok(!JSON.stringify(told).includes(foe.id));
+  // Through a whole round and more: still no victory.
+  for (let i = 0; i < 9; i++) must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id });
+  assert.ok(s.encounter && s.encounter.round >= 2);
+  // Under the table's quiet setting nothing is said of the turn.
+  must(s, { type: "setting", key: "unseenTurns", value: "quiet" });
+  const quiet = turnTo(s, (e) => e.side === "foe");
+  assert.ok(!viewEvents(quiet, s, PAT).some((e) => e.type === "turn" && e.someone));
+  assert.equal(view(s, PAT).encounter.turn, -1);
+});
+
+test("every foe unshown: showing the ledge then shows them where they are in the order, with no second roll", () => {
+  const s = table({ foes: 2 });
+  must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  const before = JSON.stringify(s.encounter.order);
+  const r = must(s, { type: "revealRegion", region: "ledge" });
+  assert.equal(JSON.stringify(s.encounter.order), before, "the order is as it was");
+  assert.ok(!r.events.some((e) => e.type === "joined"));
+  assert.equal(view(s, PAT).encounter.order.filter((o) => o.id).length, 6, "the players now see them in it");
+});
+
+test("every foe unshown: one the DM hid stays the DM's own, and a fight with nobody to bring in starts as before", () => {
+  const s = table({ foes: 2 });
+  named(s, "Ledge 1").hidden = true;
+  const r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  assert.ok(inFight(s, "Ledge 2") && !inFight(s, "Ledge 1"));
+  assert.equal(named(s, "Ledge 1").hidden, true, "and it is not revealed");
+  assert.match(r.events.find((e) => e.type === "manual").text, /^Every foe of this fight stands where the party has not been shown\. It is in the initiative order unseen: Ledge 2 \(The ledge\)\./);
+  const alone = table({ foes: 1 });
+  named(alone, "Ledge 1").hidden = true;
+  const q = must(alone, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  assert.equal(alone.encounter.order.length, 4, "the heroes alone, as before");
+  assert.ok(!q.events.some((e) => e.type === "manual"));
+});
+
+test("the DM's lines about foes outside a fight open with a sentence that stands whole on the card, however many are named", () => {
+  const big = () => { const s = table({ foes: 4, near: { q: 4, r: 0 } }); for (const e of Object.values(s.entities)) if (/^Ledge/.test(e.name)) e.name = `${e.name}, the long-named sentinel of the drowned gate`; return s; };
+  const s = big(), r = must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  const out = r.events.find((e) => e.type === "manual");
+  assert.ok(out.text.length > 160);
+  assert.equal(splitWords(out.text).happened, "4 creatures stay out of this fight, where the party has not been shown.");
+  const events = [...must(s, { type: "harm", actor: named(s, "Near").id, amount: 500 }).events];
+  for (let i = 0; i < 12 && s.encounter; i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events);
+  assert.equal(splitWords(wonNote(events)[0].text).happened, "The fight is won, but 4 foes still stand in its arena and were not fought.");
+  const t = table({ foes: 4 });
+  for (const e of Object.values(t.entities)) if (/^Ledge/.test(e.name)) e.name = `${e.name}, the long-named sentinel of the drowned gate`;
+  const all = must(t, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 }).events.find((e) => e.type === "manual");
+  assert.ok(!splitWords(all.text).happened.endsWith("…"));
 });
