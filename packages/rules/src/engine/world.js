@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, objectKnown, partyView, regionsInSight, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
+import { knownAs, memoryOf, objectKnown, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
 import { EDITS, firings, lintMap, OVERGROWN_COST } from '../map.js';
 import { canSee, hiddenFrom, lightSources } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
@@ -2424,6 +2424,49 @@ export function sentMap(s, walls = false) {
   return { ...map, levels,
     walls: map.walls.flatMap((w) => (centres.has(w.level) ? clipWall(w, centres.get(w.level), reachOf(G), G.kind === 'square' ? SQUARE_CLIP : 0) : [])),
     objects: map.objects.filter((o) => objectHexes(o, G).some((h) => has(o.level, h))) };
+}
+// ---------- why a move is too far (#1742, playtest PK1) ----------
+// The map as players are sent it, for a way laid out on what the party knows: `sentMap` with its walls, and the objects as view-map.js sends them. A door not yet found (a hidden state that blocks
+// movement and sight) is the piece of wall it passes for; any other object in a hidden state, and one the party has never seen, is left out; one out of the party's sight is where and as it was last
+// seen (a door remembered open is open). Nothing here reads what players are not sent, so nothing worked out on it can tell them of it. Nothing is changed.
+export function knownMap(s) {
+  const map = s.map, G = gridOf(map), rooms = sightRule(s) === 'rooms', K = sentMap(s, true);
+  const pv = rooms ? null : partyView(s), mem = rooms ? null : memoryOf(map), inView = (o) => rooms || pv.objects.has(o.id);
+  const centres = new Map(K.levels.map((l) => [l.id, Object.keys(l.tiles).map((k) => G.center(parse(k)))]).filter(([, cs]) => cs.length));
+  const walls = [...K.walls], objects = [];
+  for (const o of map.objects) {
+    const st = inView(o) ? o.state : mem.objects[o.id], def = objectDef(o)?.states[st ?? o.state], seg = objectSegment(o, G);
+    if (def?.hidden) {
+      if (seg && centres.has(o.level) && ['move', 'sight'].every((w) => def.blocks.includes(w))) walls.push(...clipWall({ id: o.id, level: o.level, kind: 'wall', a: seg[0], b: seg[1] }, centres.get(o.level), reachOf(G), G.kind === 'square' ? SQUARE_CLIP : 0));
+      continue;
+    }
+    if (st === undefined || !def || !pileOpen(o)) continue;
+    const as = inView(o) ? o : rememberedAs(map, o);
+    if (objectHexes(as, G).some((h) => !!K.levels.find((l) => l.id === o.level)?.tiles[col(h)])) objects.push(as.state === st ? as : { ...as, state: st });
+  }
+  return { ...K, walls, objects };
+}
+// Is a wall or a door what puts the place `tk` out of `e`'s reach this turn, on the map `map`? Null if the place is in reach on that map, or out of reach with every wall and door of it taken away (it
+// is simply too far). Else { what: 'door' | 'wall' | 'both', door, feet }: `door` is the one door whose opening alone would put the place in reach (if there is one), `feet` the length of the way round
+// on that map (null if there is none within EXPLORE_BUDGET, or the creature's movement is not its own turn's). `s` is the game the refusal is judged in; a player's refusal is asked on `knownMap`, so
+// the answer is one the player could work out from what they are sent, and never turns on a wall, a door or ground they are not (the caller leaves out the creatures the mover does not know of).
+export function barredWay(s, e, tk, map) {
+  const opts = { dive: true, through: true }, G = gridOf(map);
+  const on = (m, st = s) => !!moveOptions({ ...st, map: m }, e, opts).get(tk)?.canStop;
+  if (on(map)) return null;
+  const door = (o) => !!objectSegment(o, G) && objectBlocks(o, 'move'), doors = map.objects.filter(door);
+  const noDoors = { ...map, objects: map.objects.filter((o) => !door(o)) };
+  const what = doors.length && on(noDoors) ? 'door' : map.walls.length && on({ ...map, walls: [] }) ? 'wall' : doors.length && map.walls.length && on({ ...noDoors, walls: [] }) ? 'both' : null;
+  if (!what) return null;
+  const one = what === 'door' ? doors.find((d) => on({ ...map, objects: map.objects.filter((o) => o !== d) })) ?? null : null;
+  let feet = null;
+  const enc = s.encounter, bud = enc && turnBudget(s, e);
+  if (bud) {
+    const far = { ...bud, move: EXPLORE_BUDGET, dashes: -1 }, st = { ...s, map, encounter: { ...enc, turn: enc.order.findIndex((o) => o.id === e.id), budget: far } };
+    const n = turnBudget(st, e) === far ? moveOptions(st, e, opts).get(tk) : null;
+    if (n?.canStop) feet = Math.ceil(n.cost - EPS_FT);
+  }
+  return { what, door: one, feet };
 }
 // The place on the surface of the column of `h` nearest the height `z`, among the surfaces players are sent: how a player's tap is read (`landing` on what they are sent). Null if they are sent no tile
 // of the column (no ground and ground not yet seen are one to a player).
