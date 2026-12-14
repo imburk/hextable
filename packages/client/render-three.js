@@ -326,8 +326,8 @@ export class ThreeRenderer {
         else if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
         this.actors.set(e.id, a);
       }
-      a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead ? levelOfPos(state.map, e.pos) : null;       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       a.above = aboveCeiling(state.map, e, this.ceiling);       // on a floor the ceiling lifts away: not drawn, not named, not picked
+      a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead && !a.above ? levelOfPos(state.map, e.pos) : null;       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       if (snap) a.lift = undefined;
       if (a.hold && (calm || appeared.has(e.id))) { a.hold = false; if (calm) a.fade = 1; else a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }
       const mid = this.#modelOf(e);
@@ -925,7 +925,7 @@ export class ThreeRenderer {
       a.piece.place(model(a.x, a.y + (a.lift ?? 0), a.z, a.yaw, 0)); a.piece.tint(1, 1, 1, alpha); a.piece.show(true);       // the token it stands on
     };
     for (const [id, a] of this.actors) {
-      if (a.above) { a.pup?.show(false); a.piece.show(false); a.xray.show(false); a.blob.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
+      if (a.above) { a.pup?.show(false); a.piece.show(false); a.blob.show(false); a.xray.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
       const seen = (a.party || id === this.hl.selected) && !a.unseen && !a.melded && a.fade >= 1;       // #1792: shown through a wall block or a floor that hides it, where it truly is
       a.xray.show(seen);
       if (seen) { a.xray.place(model(a.x, a.y + (a.lift ?? 0) + 0.15 * Math.min(1, (a.tiltNow ?? 0) / 0.5) + (a.hop ?? 0), a.z, a.yaw, a.tiltNow ?? 0)); a.xray.tint(1.1, 1.15, 1.35, 1); }

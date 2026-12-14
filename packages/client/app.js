@@ -2345,8 +2345,8 @@ R.onTap = (raw) => {
     }
     const same = tapped.id === selId;
     select(tapped.id); refresh();
-    const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` on ${on.words}` : '';       // #1792: on a map of several levels, a creature picked says which it is on
-    toast(same ? `${name(tapped.id)} is selected${where}.${mine(tapped) ? ' Tap a hex to move.' : ''}` : `Selected ${name(tapped.id)}${where}.${mine(tapped) ? ' Tap a hex to move.' : ''}`, true);       // #1724: a tap that only selects says so
+    const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` On ${on.words}.` : '';       // #1792: on a map of several levels, a creature picked says which it is on
+    toast(same ? `${name(tapped.id)} is selected.${where}${mine(tapped) ? ' Tap a hex to move.' : ''}` : `Selected ${name(tapped.id)}.${where}${mine(tapped) ? ' Tap a hex to move.' : ''}`, true);       // #1724: a tap that only selects says so
     return;
   }
   const to = stray ?? hex;

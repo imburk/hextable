@@ -962,5 +962,26 @@
       "log"
     ],
     "why": "#1760: a change to what Undo takes back (history.js) broke smoke g14 in scenes, which preflight did not pick"
+  },
+  {
+    "when": [
+      "packages/client/render-three.js",
+      "packages/client/app.js"
+    ],
+    "tests": [
+      "packages/client/test/tapfeedback.test.js"
+    ],
+    "smoke": [],
+    "why": "#1792: tapfeedback.test.js reads render-three.js and app.js as text (the ceiling's drawing, labels and pick; the tap that moves the selected hero beside a party token and the toast that says a tap only selects); it copies the files to a temp folder, so preflight's import scan misses it"
+  },
+  {
+    "when": [
+      "scripts/smoke/*.mjs"
+    ],
+    "tests": [
+      "packages/client/test/smoke-matrix.test.js"
+    ],
+    "smoke": [],
+    "why": "#1792: smoke-matrix.test.js fails a pass file that no registry entry runs; a new file under scripts/smoke/ must be folded into a registered pass"
   }
 ]
