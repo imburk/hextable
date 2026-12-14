@@ -1003,9 +1003,11 @@ test("scenes: nothing the DM keeps back reaches a player by any message, joining
   act(dm, { type: "sceneNpc", npc: { id: "npc1", notes: "NOTES-TWO-zq" } });
   act(player, { type: "say", as: "rogue", text: "Who are you?" });
   act(dm, { type: "say", as: "npc1", text: "A friend." });
+  // (A line said is no undo step, #1759: this takes back the NPC's notes, of which players are told nothing.)
+  const mid = player.raw.length;
   dm.say({ t: "undo" });
   dm.say({ t: "redo" });
-  assert.deepEqual(player.last("update").events.map((e) => e.type), ["redone"]);
+  assert.deepEqual(player.raw.slice(mid), [], "players are sent nothing of the notes taken back and put again");
   // A second player sits down in the middle of the scene: the whole view, then the record.
   const kim = client(tables);
   kim.say({ t: "join", code, name: "Kim" });
