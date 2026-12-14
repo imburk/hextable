@@ -38,6 +38,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
+import { warnsFriends, friendsIn, candidates, safeAim, whereWords, friendWords } from './castaims.js';
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -1066,6 +1067,22 @@ function reachAim(e, hl, name, area, range) {
   hl.areaBad = true;
   return farWords(name, aimFeet(S, e, mode.aim), range);
 }
+// #1771: a harmful area that catches a friend says what to do about it. Who each spot would catch is asked of the engine once per state of the table (not per pointer move).
+let friendMemo = null;
+function friendHint(e, sp, caught, hl) {
+  const friends = friendsIn(caught, e, hostile);
+  if (!friends.length) return null;
+  const G = gridOf(S.map), live = Object.values(S.entities).filter((x) => !x.dead && x.pos), fromSelf = !atSpot(sp.area, sp.range);
+  const id = `${e.id}|${sp.id ?? sp.name}|${live.map((x) => `${x.id}@${x.pos.q},${x.pos.r},${x.pos.z ?? 0}`).join(';')}`;
+  if (!friendMemo || friendMemo.map !== S.map || friendMemo.id !== id) {
+    const foes = live.filter((x) => !x.melded && hostile(x, e));
+    friendMemo = { map: S.map, id, got: new Map(), spots: candidates(G, e, foes, (h) => hasColumn(S.map, h) && inReach(S, e, h, sp.range)) };
+  }
+  const m = friendMemo, caughtAt = (h) => { const k = cellKey(h); if (!m.got.has(k)) m.got.set(k, areaCaught(aimArea, S, e, sp, h)); return m.got.get(k); };
+  const alt = safeAim(m.spots, caughtAt, hostile, e, G, mode.aim);
+  if (alt) hl.range = [...(hl.range ?? []), cellKey(alt.hex)];
+  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) } });
+}
 // Highlights and the hint for an action being aimed.
 const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.name, sp.area, sp.range, at, toward).targets; } catch { return []; } };       // #1707: who an area catches is the engine's own answer (height and all), never a filter on columns; a lay it refuses catches nobody, as the cast would
 function actionAim(e, hl) {
@@ -1502,6 +1519,7 @@ function refresh() {
           { const ask = isWard(sp) && aimed ? wardWords(sp, mode) : null; if (ask) { hint = ask; go = false; } }       // Magic Circle: at least one kind before the die confirms
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
           if (far) { hint = far; go = false; }
+          else if (warnsFriends(sp) && aimed && !!mode.aim && !cubes && !path && !ring && !wall) { const warn = friendHint(e, sp, caught, hl); if (warn) hint = `${sp.name} catches ${named.join(', ')}. ${gridWords(warn, gridOf(S.map))}`; }       // #1771
           if (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
             const player = !isDM(), why = laterWhy(S, e, sp, mode.aim, { player });
             if (player && hl.range) hl.range = exploredOnly(S, e, hl.range);
