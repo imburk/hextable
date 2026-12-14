@@ -2775,14 +2775,16 @@ export function keepUpWhy(f, ways, perilous) {
   return { why: 'too far to keep up' };
 }
 
+// What a trail knows of the cells added past its walk (`trailOf`; `along` reads it): where they begin, and the height they stand at (null for none).
+const TAILS = new WeakMap();
 // The line a column walks along: the leader's path from where it stands back to where it set
 // off, then on the same way for a while, so that those at the back have somewhere to be.
 // `path` runs from the leader backwards; `away` is a place the line leads away from if the path is one hex.
 // `G` is the map's grid (hexes if not given), as for `along`.
 export function trailOf(path, away = null, G = HEX) {
   const t = path.map((h) => ({ q: h.q, r: h.r }));
-  // The cells added below are the line's guess, not a place anyone walked: they stand at the height the walk set off from (`tailZ`, null when the path has none), and `along` holds them to it (#1797).
-  t.tailFrom = t.length; t.tailZ = path.at(-1)?.z ?? null;
+  // The cells added below are the line's guess, not a place anyone walked: they stand at the height the walk set off from (null when the path has none), and `along` holds them to it (#1797).
+  TAILS.set(t, { from: t.length, z: path.at(-1)?.z ?? null });
   const a = t.length > 1 ? t.at(-2) : away, b = t.at(-1);
   if (!a) return t;
   const wa = G.toWorld(a), wb = G.toWorld(b);
@@ -2803,12 +2805,12 @@ export function trailOf(path, away = null, G = HEX) {
 }
 // How far a place is from the trail, and how far back along it. The cells of the trail past the walk's own cells (the line carried on, `trailOf`) are the walk's start's height and no other: a place
 // a climb away from it (the ground above a cellar corridor, 30 feet up) is not on that line, however close it lies on the map (#1797). A place in the air is judged by the ground under it, as `footingOf`;
-// a trail with no height to hold it to (`tailZ` null, a hand-made one) is read as ever. `s`: the game, for the ground under a place in the air; without it the place's own height is used.
+// a trail with no height to hold it to is read as ever. `s`: the game, for the ground under a place in the air; without it the place's own height is used.
 export function along(trail, h, G = HEX, s = null) {
-  const tz = trail.tailZ ?? null, hz = tz === null || h.z === undefined ? null : s && !ground(s.map, h) ? under(s.map, h)?.z ?? h.z : h.z;
+  const tail = TAILS.get(trail), tz = tail?.z ?? null, hz = tz === null || h.z === undefined ? null : s && !ground(s.map, h) ? under(s.map, h)?.z ?? h.z : h.z;
   const off = hz !== null && Math.abs(hz - tz) > STEP_MAX;
   let d = Infinity, i = 0;
-  trail.forEach((p, j) => { if (off && j >= trail.tailFrom) return; const x = G.dist(p, h); if (x < d) { d = x; i = j; } });
+  trail.forEach((p, j) => { if (off && j >= tail.from) return; const x = G.dist(p, h); if (x < d) { d = x; i = j; } });
   return { d, i };
 }
 

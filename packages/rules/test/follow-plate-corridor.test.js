@@ -62,11 +62,9 @@ test("a column led over a plate in a corridor: the followers the plate keeps bac
 
 test("the line a column is drawn along holds its carried-on cells to the height the walk set off from; the cells walked are held to nothing", () => {
   const trail = trailOf([{ q: 5, r: 7, z: -30 }, { q: 5, r: 6, z: -30 }], null);
-  assert.equal(trail.tailFrom, 2);
-  assert.equal(trail.tailZ, -30);
   const tail = trail[3];
   assert.deepEqual(along(trail, { ...tail, z: -30 }), { d: 0, i: 3 }, "a place at the walk's height is on the line");
   assert.ok(along(trail, { ...tail, z: 0 }).d >= 1, "the ground 30 feet above is off it: only the walked cells are near it");
   assert.deepEqual(along(trail, { q: 5, r: 7, z: 0 }), { d: 0, i: 0 }, "but a walked cell counts at any height, as before");
-  assert.equal(trailOf([{ q: 5, r: 7 }, { q: 5, r: 6 }], null).tailZ, null, "a path with no heights holds nothing to one");
+  assert.deepEqual(along(trailOf([{ q: 5, r: 7 }, { q: 5, r: 6 }], null), { ...tail, z: 0 }), { d: 0, i: 3 }, "a path with no heights holds nothing to one");
 });
