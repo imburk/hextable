@@ -663,9 +663,9 @@ const base = {
       sc || fail(`${e.name} has nothing that ends a condition at the end of its turn.`);
       (typeof a.cure === 'string' && can.includes(a.cure)) || fail(can.length ? `${sc.name} can end ${can.map(conditionName).join(' or ')} on ${e.name} now.` : `${e.name} has none of the conditions ${sc.name} ends.`);
     }
-    // The DM ends a turn that is a player's to play (the Skip turn button, #1770): the log says who did it. Not a skip: a turn the DM's own screen plays for a creature set aside under
-    // `standIn`, nor a companion on free orders, which its master's player never plays (the brain ends its turns). Told to players as a `turn` is (view-events.js `skipped`).
-    if (ctx.role === 'dm' && ownerOf(s, e) && (!e.bond || e.bond.orders === 'command') && awayHow(s, e) !== 'standIn') ev.push({ type: 'skipped', id: e.id, round: s.encounter.round });
+    // The DM's Skip turn button (`skip: true`, #1770) on a turn that is a player's to play: the log says who did it. Only that button says so: the DM's own screen ends turns the same way
+    // when it plays a creature itself (the stand-in, a companion's brain, a script), and those are not skips. A player's `skip` is no skip: it is read only from the DM.
+    if (a.skip === true && ctx.role === 'dm' && ownerOf(s, e) && awayHow(s, e) !== 'standIn') ev.push({ type: 'skipped', id: e.id, round: s.encounter.round });
     if (finishTurn(s, e, ev, a.cure)) advanceTurn(s, ev, e.id);
   },
 };

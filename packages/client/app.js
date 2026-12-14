@@ -1753,7 +1753,7 @@ $('dmo-heal').onclick = () => overrideHp(1);
 $('dmo-dmg').onclick = () => overrideHp(-1);
 $('dmo-full').onclick = () => { const e = overridePick(); if (e) act({ type: 'setHp', actor: e.id, hp: e.maxHp }); };
 $('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); setMode({ kind: 'place' }); };
-$('dmo-skip').onclick = () => { if (S?.encounter && !S.encounter.between) act({ type: 'endTurn', actor: current(S) }); };
+$('dmo-skip').onclick = () => { if (S?.encounter && !S.encounter.between) act({ type: 'endTurn', actor: current(S), skip: true }); };
 $('dmo-window').onclick = () => act({ type: 'legendary', done: true });
 
 function renderDM() {

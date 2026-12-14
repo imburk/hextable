@@ -26,7 +26,7 @@ const into = (w) => {                   // the Lurker is in the order, after who
 const claim = (w) => { Object.assign(byName(w, "Lurker"), { owner: w.ids.Pat, ownerName: "Pat" }); };
 const skipRound = (w) => {
   const r = w.state.encounter.round;
-  for (let i = 0; i < 40 && w.state.encounter.round === r; i++) w.must({ type: "endTurn", actor: current(w.state) });
+  for (let i = 0; i < 40 && w.state.encounter.round === r; i++) w.must({ type: "endTurn", actor: current(w.state), skip: true });
 };
 // The hidden case happened: the claimed Lurker's turn was skipped (in the DM's record), and the party was not told.
 const happened = (w) => {

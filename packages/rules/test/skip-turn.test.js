@@ -1,4 +1,4 @@
-// #1770: the DM's Skip turn (`endTurn` on a creature a player plays) leaves a `skipped` event: who, and the round. The log says "The DM skipped X's turn".
+// #1770: the DM's Skip turn (`endTurn` with `skip: true` on a creature a player plays) leaves a `skipped` event: who, and the round. The log says "The DM skipped X's turn".
 // Not told: a turn the DM plays for its own creature, a turn the stand-in plays for a creature set aside, a companion on free orders ending its turn. Players are told by the name
 // the party knows the creature by, and nothing of a creature it does not know of.
 import assert from "node:assert/strict";
@@ -20,26 +20,27 @@ const until = (s, pick) => { for (let i = 0; i < 40 && !pick(s.entities[current(
 test("the DM ending a player's turn says it was skipped; the player ending it, or the DM a foe's, does not", () => {
   const s = fight();
   const mine = until(s, (e) => e.owner === "pat");
-  const r = ok(apply(s, { type: "endTurn", actor: mine }, DM));
+  assert.equal(ok(apply(structuredClone(s), { type: "endTurn", actor: mine }, DM)).events.some((e) => e.type === "skipped"), false, "the DM's screen ending a turn it plays is no skip: only the Skip button says `skip`");
+  const r = ok(apply(s, { type: "endTurn", actor: mine, skip: true }, DM));
   assert.deepEqual(r.events.filter((e) => e.type === "skipped"), [{ type: "skipped", id: mine, round: s.encounter.round }]);
   assert.ok(r.events.findIndex((e) => e.type === "skipped") < r.events.findIndex((e) => e.type === "turn"), "said before the next turn begins");
   const foe = until(s, (e) => e.side !== "party");
-  assert.equal(ok(apply(s, { type: "endTurn", actor: foe }, DM)).events.some((e) => e.type === "skipped"), false);
+  assert.equal(ok(apply(s, { type: "endTurn", actor: foe, skip: true }, DM)).events.some((e) => e.type === "skipped"), false);
   const again = until(s, (e) => e.owner === "pat");
-  assert.equal(ok(apply(s, { type: "endTurn", actor: again }, PAT)).events.some((e) => e.type === "skipped"), false, "its own player ending it is no skip");
+  assert.equal(ok(apply(s, { type: "endTurn", actor: again, skip: true }, PAT)).events.some((e) => e.type === "skipped"), false, "its own player ending it is no skip");
 });
 
 test("a turn the stand-in plays is not a skip", () => {
   const s = fight();
   const id = until(s, (e) => e.owner === "pat");
   s.entities[id].away = { how: "standIn" };
-  assert.equal(ok(apply(s, { type: "endTurn", actor: id }, DM)).events.some((e) => e.type === "skipped"), false);
+  assert.equal(ok(apply(s, { type: "endTurn", actor: id, skip: true }, DM)).events.some((e) => e.type === "skipped"), false);
 });
 
 test("a skip is told to a player by the name the party knows, and nothing is said of a creature it does not know of", () => {
   const s = fight();
   const id = until(s, (e) => e.owner === "pat");
-  const ev = ok(apply(s, { type: "endTurn", actor: id }, DM)).events;
+  const ev = ok(apply(s, { type: "endTurn", actor: id, skip: true }, DM)).events;
   const told = viewEvents(ev, s, PAT).filter((e) => e.type === "skipped");
   assert.deepEqual(told, [{ type: "skipped", id, round: s.encounter.round }]);
   const foe = Object.values(s.entities).find((e) => e.side !== "party");
