@@ -948,5 +948,19 @@
       "newgame"
     ],
     "why": "#1389 (V101): newgame waits out twoTap's armed time (ARM_MS); a change to it there must move the smoke's sleep. CI caught it, preflight did not."
+  },
+  {
+    "when": [
+      "packages/rules/src/history.js"
+    ],
+    "tests": [
+      "packages/rules/test/history.test.js"
+    ],
+    "smoke": [
+      "scenes",
+      "undobar",
+      "log"
+    ],
+    "why": "#1760: a change to what Undo takes back (history.js) broke smoke g14 in scenes, which preflight did not pick"
   }
 ]
