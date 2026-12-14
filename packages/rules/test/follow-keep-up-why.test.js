@@ -17,15 +17,15 @@ const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const follow = (r, id) => r.events.find((e) => e.type === "follow" && e.id === id);
 
 // A single row of floor, q -12 to 12, the party placed at `places` (fighter first) and the three behind it following.
-function row(places, { objects = [], walls = [], engage = false } = {}) {
+function row(places, { objects = [], walls = [], engage = false, z = 0 } = {}) {
   const tiles = {};
   for (let q = -12; q <= 12; q++) tiles[`${q},0`] = { t: "stone" };
   const s = newGame(4);
-  ok(apply(s, { type: "loadMap", map: newMap({ id: "row", name: "Row", starts: [{ q: -12, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }], walls, objects }) }, DM));
+  ok(apply(s, { type: "loadMap", map: newMap({ id: "row", name: "Row", starts: [{ q: -12, r: 0 }], levels: [{ id: "ground", name: "Ground", z, tiles }], walls, objects }) }, DM));
   if (!engage) ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
   ok(apply(s, { type: "claim", entity: "fighter", user: "pat", userName: "Pat" }, PAT));
-  ["fighter", "rogue", "cleric", "wizard"].forEach((id, i) => { s.entities[id].pos = { q: places[i], r: 0, z: 0 }; });
+  ["fighter", "rogue", "cleric", "wizard"].forEach((id, i) => { s.entities[id].pos = { q: places[i], r: 0, z }; });
   ok(apply(s, { type: "partyFollow", leader: "fighter", shape: "column" }, DM));
   return s;
 }
@@ -115,4 +115,14 @@ test("too far, not perilous: a wall between the follower and a known trap on the
   const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 6, r: 0 } }, PAT));
   assert.equal(follow(r, "rogue").why, "too far to keep up");
   assert.equal(follow(r, "rogue").hazard, undefined);
+});
+
+test("the way is perilous off the ground floor too: a follower not beside the plate, on a level 10 feet up, is told so", () => {
+  const s = row([2, 0, -1, -3], { z: 10, objects: [{ id: "plate", def: "poisoned-darts", level: "ground", at: { q: 5, r: 0 }, state: "found" }] });
+  s.entities.fighter.pos.q = -1; s.entities.rogue.pos.q = -3; s.entities.cleric.pos.q = -4; s.entities.wizard.pos.q = -5;
+  s.entities.fighter.speeds = { ...s.entities.fighter.speeds, fly: 60 };
+  s.entities.fighter.hover = true;
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 9, r: 0 } }, PAT));
+  assert.equal(follow(r, "rogue").why, "the way is perilous");
+  assert.equal(follow(r, "rogue").hazard, "Poisoned Darts");
 });

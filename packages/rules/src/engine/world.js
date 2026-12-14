@@ -2925,9 +2925,11 @@ export function perilOf(s, f, h) {
 // cell) must be among the places it could reach (`reach`, its `moveOptions`), so a wall or a drop between them reads as too far, not as the hazard. { hazard } as `perilOf`, or null.
 export function perilAlong(s, f, trail, frontI, G, reach) {
   const mine = along(trail, f.pos, G).i, lo = Math.min(mine, frontI), hi = Math.max(mine, frontI), toward = mine < frontI ? -1 : 1;
+  const at = (i) => ({ ...trail[i], z: trail[i].z ?? f.pos.z });       // a trail cell has no height of its own: the follower's (`reach` is keyed by place, height and all)
   for (let i = lo + 1; i < hi; i++) {
-    const pr = perilOf(s, f, { ...trail[i], z: trail[i].z ?? f.pos.z });
-    if (pr && (reach.has(key(trail[i])) || i + toward === mine || reach.has(key(trail[i + toward])))) return pr;
+    if (!(reach.has(key(at(i))) || i + toward === mine || reach.has(key(at(i + toward))))) continue;
+    const pr = perilOf(s, f, at(i));
+    if (pr) return pr;
   }
   return null;
 }
