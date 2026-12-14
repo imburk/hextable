@@ -1,6 +1,6 @@
 import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, openMenu, waitShown, sleep, spawnNear, setPace } from './lib.mjs';
 
-// ---------- waiting at the table (#1756) ----------
+// ---------- waiting at the table (#1756) and a question that waits (#1784) ----------
 // While beats play in pace `wait` a note over the die names whose turn it is and says how to skip; a turn that has gone long shows its timer, and the viewer's own is
 // nudged; a foe's health word is said when its band changes; the log words a turn the engine passes over; the DM's tray folds routine "You run" cards and keeps each reachable.
 // At 390x844 with touch and at 1280x800. SMOKE_SHOTS=<dir> saves a screenshot of each.
@@ -64,6 +64,63 @@ async function solo(browser, url, label, opts) {
   });
 }
 
+// #1784: a tap on a creature while a reaction question waits (Divine Smite at a paladin's hit) says so in words, the question is drawn, and the toast is on the screen.
+// A hit is not certain, so the paladin strikes once each turn until a hit asks; the tap is the map's own (`R.onTap`), as the late window sends it (the modal covers the map once drawn).
+async function question(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const tag = opts.hasTouch ? 'phone' : 'wide', ctx = await browser.newContext(opts, { pace: 'wait' });
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      await run.do('a paladin\'s hit asks about Divine Smite; a tap on the foe then says a question is waiting, and the question is on screen', async () => {
+        await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
+        await page.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          const sheet = { name: 'Zaarth', class: 'paladin', level: 5, subclass: 'devotion', abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 12, cha: 16 }, skills: ['athletics', 'religion'], choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', weapons: ['longsword'], spells: [] };
+          const r = D.derive(sheet); if (!r.record) throw new Error(JSON.stringify(D.validate(sheet)));
+          h.act({ type: 'addCharacter', record: r.record, at: { q: 0, r: 0, z: 0 } });
+        });
+        const hero = await wait(page, () => Object.values(window.hextable.state.entities).find((e) => e.name === 'Zaarth')?.id, null).then((j) => j.jsonValue());
+        await calm(page);
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'place', actor: 'm1', to: { q: 1, r: 0, z: 0 } }); });
+        await calm(page);
+        // Deterministic: the fight is the paladin and one goblin whose Armor Class is 0 (only a natural 1 misses, and the strike is made again), so a hit asks at once and a round is two turns.
+        await page.evaluate((id) => { const h = window.hextable; for (const x of Object.keys(h.state.entities)) if (x !== id && x !== 'm1') h.act({ type: 'remove', actor: x }); h.act({ type: 'setAc', actor: 'm1', ac: 0 }); }, hero);
+        await calm(page);
+        const left = await page.evaluate(() => Object.keys(window.hextable.state.entities).join(','));
+        if (!/^(pc\d+,m1|m1,pc\d+)$/.test(left)) throw new Error(`the field was not cleared: ${left}`);
+        await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }));
+        const tap = () => page.evaluate(() => { const h = window.hextable, m = h.state.entities.m1; h.R.onTap({ hex: m.pos, id: 'm1', along: ['m1'], at: null, pointer: 'touch' }); });
+        let asked = false, strikes = 0;
+        for (let t0 = Date.now(); Date.now() - t0 < 150000 && !asked;) {
+          const s = await page.evaluate((id) => { const h = window.hextable, e = h.state.encounter; return { cur: e?.order[e.turn].id, busy: h.timeline.busy(), w: h.waiting, q: !!h.state.pending, dead: !h.state.entities.m1 || h.state.entities.m1.dead }; }, hero);
+          if (s.q) asked = true;
+          else if (s.dead) throw new Error('the goblin died before a hit asked');
+          else if (s.cur === hero && !s.busy && !s.w) {
+            // The goblin may have walked off on its own turn: it is put back beside the paladin (the DM's place), then the strike.
+            await page.evaluate((id) => { const h = window.hextable, S = h.state, a = S.entities[id].pos, m = S.entities.m1.pos; if (Math.abs(a.q - m.q) + Math.abs(a.r - m.r) > 1) h.act({ type: 'place', actor: 'm1', to: { q: a.q + 1, r: a.r, z: a.z } }); }, hero);
+            await sleep(300); await calm(page);
+            await tap(); strikes++;                             // the strike
+            await sleep(900); await calm(page);
+            if (await page.evaluate(() => !!window.hextable.state.pending)) asked = true;
+            else await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), hero);
+          } else if (s.cur && s.cur !== hero && ['fighter', 'rogue', 'cleric', 'wizard'].includes(s.cur) && !s.busy && !s.w) await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), s.cur);
+          else if (s.busy && !s.w) { await page.evaluate(() => window.hextable.timeline.skip()); await sleep(100); }       // the other turns' beats are not what this checks
+          else await sleep(150);
+        }
+        if (!asked) throw new Error(`no hit asked about Divine Smite in ${strikes} strikes: ${await page.evaluate(() => { const h = window.hextable, e = h.state.encounter; return JSON.stringify({ cur: e?.order[e.turn].id, round: e?.round, m1: h.state.entities.m1?.pos, hp: h.state.entities.m1?.hp }); })}`);
+        await page.evaluate(() => { document.getElementById('toast').hidden = true; });
+        await tap();                                            // a tap on the foe while the question waits
+        await wait(page, () => !document.getElementById('toast').hidden && document.getElementById('toast').textContent.length > 0, null, 4000);
+        const said = await page.evaluate(() => document.getElementById('toast').textContent);
+        if (said !== 'A question is waiting: answer it first.') throw new Error(`the tap said: ${said}`);
+        await waitShown(page, '#rp');
+        if (!(await inside(page, '#toast'))) throw new Error('the toast is off the screen');
+        await shot(page, `waitnote-${tag}-question`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 async function tray(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', ctx = await browser.newContext(opts);
@@ -97,5 +154,6 @@ export default async function (browser, url) {
   for (const [label, opts] of [['waiting at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }], ['waiting at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } }]]) {
     await solo(browser, url, label, opts);
     await tray(browser, url, `${label}: the tray`, opts);
+    await question(browser, url, `${label}: a question waits`, opts);
   }
 }
