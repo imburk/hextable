@@ -2,7 +2,7 @@
 // the foe's health word, and the quieter to-do tray (todogroups.js). Laid beside the rules as ./shared the way the page has them (as tracker.test.js does).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -69,6 +69,17 @@ test('a turn shows its timer once it has gone long; the viewer\'s own turn says 
   assert.equal(W.slowTurnWords(s, 99999, nobody), null, 'a question is waiting: that is what the line says');
   delete s.prompt; s.encounter = null;
   assert.equal(W.slowTurnWords(s, 99999, nobody), null);
+});
+
+test('a question that waits is said to the one who may answer it; another player is told the table waits; with none, nothing (#1784)', () => {
+  assert.equal(W.questionWords(null, false), '');
+  assert.equal(W.questionWords({}, false), '');
+  assert.equal(W.questionWords({ prompt: { n: 3, reactor: 'a', options: [] } }, false), 'A question is waiting: answer it first.');
+  assert.equal(W.questionWords({ prompt: { waiting: true } }, false), 'The table is waiting for another player to answer a question.');
+  assert.equal(W.questionWords({ pending: { n: 3 } }, false), '', 'a player is sent the prompt, not the DM\'s record');
+  assert.equal(W.questionWords({ pending: { n: 3 } }, true), 'A question is waiting: answer it first.');
+  assert.equal(W.questionWords({ prompt: { n: 3 } }, true), '', 'the DM is sent the pending record');
+  assert.ok(readFileSync(join(here, '../../rules/src/engine.js'), 'utf8').includes(`fail('${W.QUESTION_ENGINE}')`), 'the engine\'s own refusal, which the page rewords: the words are still its');
 });
 
 test('the turn clock counts from the first sight of a turn and starts again on the next', () => {
