@@ -1368,6 +1368,7 @@ function refresh() {
   const hl = { selected: selId, turn: enc ? cur : null };
   let hint = '', go = false, multi = null;
   let tapLit = false;       // #1765: the aim waits for a tap on a creature
+  let spotLit = [];       // #1789: a harmful spell aimed at a spot has no lit creature; the foes within its reach stand for them, so Next target can bring one in
   exceptUi = false; bringUi = false; fissureUi = false; friendUi = false;
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
@@ -1522,6 +1523,7 @@ function refresh() {
           if (path && shapeWhy) hl.areaBad = true;
           { const ask = isWard(sp) && aimed ? wardWords(sp, mode) : null; if (ask) { hint = ask; go = false; } }       // Magic Circle: at least one kind before the die confirms
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
+          if (sp.harmful && atSpot(sp.area, sp.range) && !cubes && !path && !ring && !wall) spotLit = Object.values(S.entities).filter((x) => x.pos && up(x) && hostile(x, e) && inReach(S, e, x.pos, sp.range)).map((x) => x.id);
           if (far) { hint = far; go = false; }
           else if (warnsFriends(sp) && aimed && !!mode.aim && !cubes && !path && !ring && !wall) { const warn = friendHint(e, sp, caught, hl); if (warn) hint = `${hint}. ${gridWords(warn, gridOf(S.map))}`; }       // #1771
           if (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
@@ -1630,7 +1632,7 @@ function refresh() {
   if (FM.isOpen()) hl.move = [...(hl.move ?? []), ...FM.ghosts()];     // the places being chosen, as faint cells on the map
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
-  tapLitIds = tapLit && !ED.on ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [];
+  tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : spotLit.sort();
   R.setHighlights(ED.on ? ED.marks() : hl);
   sizeDock();
   NT.sync();
