@@ -148,6 +148,8 @@ function viewEventsOf(events, state, viewer) {
       if (unseenTurns(state) === 'say' && !before) out.push({ type: 'turn', round: ev.round, someone: true });
       continue;
     }
+    // The DM skipped a player's turn (engine/attacks.js `endTurn`, #1770): told as its `turn` is, by the name the party knows it by; a creature the party does not know of is not named, and nothing is said.
+    if (ev.type === 'skipped') { if (cls(ev.id) !== 'hidden') out.push(pick(ev, ['type', 'id', 'round'])); continue; }
     if (ev.type === 'encounterStart' || ev.type === 'encounterEnd') lastTurnHidden = false;
     // A companion left the map (docs/specs/companions.md, Decision 4). It is gone from the state, so the engine
     // said on the event whether the party knew of it then (`seen`) and whether it was theirs (`party`): told as

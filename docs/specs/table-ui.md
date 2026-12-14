@@ -1779,7 +1779,7 @@ following, which stays as it was.
   height where it can). If **every** follower has such a place, they walk to them, each when its place is clear; a
   follower whose place is still held by another (a swap) takes the best place free then. If **any** has none (a
   corridor, a door, a crowd), nobody is laid out: the column takes them all, in marching order along the leader's
-  trail, with today's keep-up and "couldn't keep up" rules unchanged. The next walk with room brings the shape back.
+  trail, with today's keep-up rules unchanged (a follower left behind is told why: too far, the way is perilous, or not able to move; #1766). The next walk with room brings the shape back.
   Followers of followers, and followers with no slot, walk as the column after the formation. A follower who is
   down, cannot move (Speed 0, Grappled) or cannot get up beside the leader is left out of the layout and walks (or is
   dropped as not keeping up) in the column after the others, who keep their places (review of #310).
@@ -1852,7 +1852,7 @@ following, which stays as it was.
   "Nobody falls into line in a fight" (in a fight), "Pip isn't leading anyone" (a player, nobody following),
   "Nobody else in the party can follow" (alone).
 - **Log.** `formation`: "The party walks behind Pip two abreast / four across / in a wedge / in single file / as they
-  stand", or "Places behind Pip were changed" with slots. A follower dropped stays the existing "couldn't keep up".
+  stand", or "Places behind Pip were changed" with slots. A follower dropped is told why, as #1766 has it (too far to keep up, the way is perilous or dangerous, not able to move).
 - **Moves.** Nothing new to draw: followers' `moved` events come as before (in the order they walk).
 
 

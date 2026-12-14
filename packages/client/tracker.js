@@ -205,7 +205,7 @@ export function createTracker(ctx) {
     else if (w === 'dmg') setHp(id, -1);
     else if (w === 'heal') setHp(id, 1);
     else if (w === 'inspire') ctx.act({ type: 'inspire', actor: id, on: !ctx.state().entities[id]?.inspired });
-    else if (w === 'skip') ctx.act({ type: 'endTurn', actor: id });
+    else if (w === 'skip') ctx.act({ type: 'endTurn', actor: id, skip: true });
     else if (w === 'reveal') ctx.act({ type: 'reveal', actor: id, hidden: false });
   });
   q('tr-dm').addEventListener('click', (ev) => {

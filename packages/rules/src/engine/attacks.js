@@ -5,7 +5,7 @@ import { effectsOf, startEffect } from '../durations.js';
 import { apart, FT } from '../space.js';
 import { checkHitChoices } from '../hitchoices.js';
 import { canReact, checkInstructions, instruction, reactionsOf, underEffect } from '../reactions.js';
-import { able, ask, control, current, ent, fail, featOf, ft, hostile, inFight, need, payAction, RuleError, steering, tellDM, unblocked, up, walled } from './shared.js';
+import { able, ask, control, current, ent, fail, featOf, ft, hostile, inFight, need, ownerOf, payAction, RuleError, steering, tellDM, unblocked, up, walled } from './shared.js';
 import { grantOf, rollMode, withGrant } from './rolls.js';
 import { targetable, aimAction, heldRefusal, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
@@ -14,7 +14,7 @@ import { attackRefusal, freshAction, handsFull, isLoading, isUnarmed, steadiest 
 import { canSee } from '../sight.js';
 import { makesRangedWeapon, rangedBarred } from '../terrain.js';
 import { conditionName, speedOf } from '../modifiers.js';
-import { advanceTurn, checkEnd, confusedFoe, confusedOnly, damage, engage, findFor, finishTurn, heavyWeak, hitNamed, mountAct, resolveAttack, runAction, seesFor, strikeWall, sensesFor, startEncounter, strikeOption, strikesFirst, strikeStart, thenFight, unfind } from './resolve.js';
+import { advanceTurn, awayHow, checkEnd, confusedFoe, confusedOnly, damage, engage, findFor, finishTurn, heavyWeak, hitNamed, mountAct, resolveAttack, runAction, seesFor, strikeWall, sensesFor, startEncounter, strikeOption, strikesFirst, strikeStart, thenFight, unfind } from './resolve.js';
 import { unknown } from '../vision.js';
 import { roll } from '../rng.js';
 import { attackSeat, handlers as featureHandlers } from './features.js';
@@ -663,6 +663,9 @@ const base = {
       sc || fail(`${e.name} has nothing that ends a condition at the end of its turn.`);
       (typeof a.cure === 'string' && can.includes(a.cure)) || fail(can.length ? `${sc.name} can end ${can.map(conditionName).join(' or ')} on ${e.name} now.` : `${e.name} has none of the conditions ${sc.name} ends.`);
     }
+    // The DM's Skip turn button (`skip: true`, #1770) on a turn that is a player's to play: the log says who did it. Only that button says so: the DM's own screen ends turns the same way
+    // when it plays a creature itself (the stand-in, a companion's brain, a script), and those are not skips. A player's `skip` is no skip: it is read only from the DM.
+    if (a.skip === true && ctx.role === 'dm' && ownerOf(s, e) && awayHow(s, e) !== 'standIn') ev.push({ type: 'skipped', id: e.id, round: s.encounter.round });
     if (finishTurn(s, e, ev, a.cure)) advanceTurn(s, ev, e.id);
   },
 };
