@@ -785,6 +785,20 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
             else if (dm && a.actor !== undefined) say(`${path}/expect/${j}/actor`, 'is left out: a cue to the DM names its creature by "creature", its place in the encounter (1, 2, ...).');
             else if (dm && a.creature !== undefined && !whole(a.creature, 1, L.creatures)) say(`${path}/expect/${j}/creature`, `must be the creature's place in the encounter, 1 to ${L.creatures}.`);
             else if (!dm && a.creature !== undefined) say(`${path}/expect/${j}/creature`, 'is for a cue to the DM.');
+            // Who an action is aimed at is named the same way: { encounter, creature } or { hero }, since the table gives the ids.
+            if (isRec(a)) for (const [k, v] of [['target', a.target], ...(Array.isArray(a.targets) ? a.targets.map((x, n) => [`targets/${n}`, x]) : [])]) {
+              const tp = `${path}/expect/${j}/${k}`;
+              if (v === undefined) continue;
+              if (typeof v === 'string') say(tp, 'names who the action is aimed at as { "encounter", "creature" } or { "hero" }: the table gives the ids, so a module cannot know them.');
+              else if (isRec(v) && v.encounter !== undefined) {
+                if (typeof v.encounter !== 'string' || !encIds.has(v.encounter)) say(`${tp}/encounter`, `the encounter ${quote(v.encounter)} is not in this module.`);
+                if (!whole(v.creature, 1, L.creatures)) say(`${tp}/creature`, `must be the creature's place in the encounter, 1 to ${L.creatures}.`);
+                closed(v, ['encounter', 'creature'], tp);
+              } else if (isRec(v) && v.hero !== undefined) {
+                if (typeof v.hero !== 'string' || !heroIds.has(v.hero)) say(`${tp}/hero`, `the hero ${quote(v.hero)} is not one of this module's pregens.`);
+                closed(v, ['hero'], tp);
+              }
+            }
           });
         }
       });
