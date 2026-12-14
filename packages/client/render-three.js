@@ -219,6 +219,14 @@ export const aboveCeiling = (map, e, ceiling = Infinity) => {
 // A hit on a creature also says which hex the ray came down on (`ground`, the same ray with no creature in the way, #1724): a tap beside or behind a token meets the token first, and the app needs the hex to go there.
 // `bare` is that second march; a hit that met no creature already is the ground.
 export const withGround = (hit, bare) => (hit?.id && bare?.hex ? { ...hit, ground: { q: bare.hex.q, r: bare.hex.r, z: bare.hex.z } } : hit);
+// #1800: a tap on a creature that a nearer bit of the ground is drawn over (the rim of the pit it stands in, the step in front of it) meets that ground first, and the app, finding no creature under the
+// finger, may take the hex for the wall beside it and strike that. Two pure tests say when the creature is the tap instead. `restsBy`: the ground the ray came down on is the creature's own space or the next to it,
+// and no more than 10 ft above its feet (a floor overhead is the silhouette's business, #1792). `bodyUnder`: the tap is on the creature's drawn body, the segment from foot to head (screen points), within `r` pixels.
+export const restsBy = (hex, e, G) => !!hex && !!e?.pos && (hex.z ?? 0) - e.pos.z <= 10 && footprint(e, e.pos, G).some((f) => G.dist(f, hex) <= 1);
+export function bodyUnder(tap, foot, head, r) {
+  const dx = head.x - foot.x, dy = head.y - foot.y, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, ((tap[0] - foot.x) * dx + (tap[1] - foot.y) * dy) / len)) : 0;
+  return Math.hypot(tap[0] - (foot.x + t * dx), tap[1] - (foot.y + t * dy)) <= r;
+}
 export const firstSeenStep = (events, id) => events.find((ev) => ev.type === 'moved' && ev.id === id && ev.path?.length)?.path[0] ?? null;
 
 export class ThreeRenderer {
@@ -1030,11 +1038,28 @@ export class ThreeRenderer {
   // The hex-column march, as the old renderer had it (Decision 8); only the ray comes from Three.
   // A creature the ray meets as it is wins; only where it meets none, a finger's width is allowed (a widened cylinder in front must not steal a tap that is on another creature).
   #pick(px, py) {
-    const hit = this.#pickDrawn(px, py);
+    const hit = this.#pickDrawn(px, py), ground = hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined;
+    // #1800: a creature drawn under the finger wins over the ground drawn in front of it (see `restsBy`): the tap is on it, not on the wall beside it.
+    const body = ground ? this.#bodyAt(px, py, hit.hex) : null;
+    if (body) return { id: body, hex: this.state.entities[body].pos, along: [body], ground: { q: hit.hex.q, r: hit.hex.r, z: hit.hex.z } };
     // #1792: a tap on the silhouette of a party creature the floor above hides is also a tap on it. The hit stays the floor hex under the finger (every mode that aims at a hex, a place or an area, uses that);
     // `ghost` names the creature, and the app takes it for a pick only where a tap selects (mode move).
-    if (hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined) { const ghost = this.#ghostAt(px, py); if (ghost) return { ...hit, ghost }; }
+    if (ground) { const ghost = this.#ghostAt(px, py); if (ghost) return { ...hit, ghost }; }
     return hit;
+  }
+  // The creature whose drawn body (foot to head, at least a finger wide on a phone) is under a pixel where the ray met only ground beside or in front of it (#1800), the nearest to the eye.
+  #bodyAt(px, py, at) {
+    const C = this.C; if (!C || !this.state) return null;
+    const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    let best = null;
+    for (const [id, a] of this.actors) {
+      const e = this.state.entities[id];
+      if (!e || e.dead || e.melded || a.above || a.unseen || a.fade < 1 || !restsBy(at, e, this.G)) continue;
+      const y0 = a.y + (a.lift ?? 0), k = a.k ?? 1, far = Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) || 1;
+      const foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + 1.7 * k, a.z);
+      if (foot && head && bodyUnder([px, py], foot, head, Math.max(0.5 * k * pxUnit / far, this.phone ? 22 : 0)) && (!best || far < best.far)) best = { id, far };
+    }
+    return best?.id ?? null;
   }
   // The party creature whose see-through silhouette (a floor over it hides the pawn itself) is under a pixel: the ray goes on through the floors, as the pawn is drawn.
   #ghostAt(px, py) {
