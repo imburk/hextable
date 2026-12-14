@@ -80,14 +80,20 @@ async function scenes(browser, url) {
         if (r.bottom > r.h || r.top < 0) throw new Error(`the box to speak in is off screen: ${JSON.stringify(r)}`);
       });
 
-      await run.do('taking back a line removes it from the phone too', async () => {
+      // A line said is not an undo step (#1759): Undo takes back the last real step and the line stays on both screens.
+      await run.do('a line said is not taken back by Undo: the last real step is, and the line stays on the phone too', async () => {
         await host.fill('#sc-text', 'Oops, wrong line.');
         await host.click('#sc-say button[type=submit]');
-        await sees(phone, 'Oops, wrong line.');
+        await sees(phone, 'Oops, wrong line.'); await sees(host, 'Oops, wrong line.');
+        const t0 = await host.evaluate(() => window.hextable.state.clock);
+        await host.evaluate(() => window.hextable.act({ type: 'advanceTime', minutes: 10 }));
+        await wait(host, (t) => (window.hextable.state.clock) !== t, t0, 8000);
+        await wait(host, () => { const b = document.getElementById('btn-undo'); return !b.hidden && !b.disabled && !/said|spoke/.test(b.getAttribute('aria-label') ?? ''); }, null, 8000);
         await host.click('#btn-undo');
-        await sees(phone, 'Oops, wrong line.', false); await sees(host, 'Oops, wrong line.', false);
+        await wait(host, (t) => (window.hextable.state.clock) === t, t0, 8000);
+        await sees(phone, 'Oops, wrong line.'); await sees(host, 'Oops, wrong line.');
         const l = await lines(phone);
-        if (l.length !== 2) throw new Error(`expected two lines on the phone, found ${l.length}`);
+        if (l.length !== 3) throw new Error(`expected three lines on the phone, found ${l.length}`);
       });
 
       await run.do('the DM calls for a check: it is rolled, and the phone is never sent the DC', async () => {
