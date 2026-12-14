@@ -665,7 +665,7 @@ const base = {
     }
     // The DM ends a turn that is a player's to play (the Skip turn button, #1770): the log says who did it. Not a skip: a turn the DM's own screen plays for a creature set aside under
     // `standIn`, nor a companion on free orders, which its master's player never plays (the brain ends its turns). Told to players as a `turn` is (view-events.js `skipped`).
-    if (ctx.role === 'dm' && (e.owner || (e.bond?.orders === 'command' && ownerOf(s, e))) && awayHow(s, e) !== 'standIn') ev.push({ type: 'skipped', id: e.id, round: s.encounter.round });
+    if (ctx.role === 'dm' && ownerOf(s, e) && (!e.bond || e.bond.orders === 'command') && awayHow(s, e) !== 'standIn') ev.push({ type: 'skipped', id: e.id, round: s.encounter.round });
     if (finishTurn(s, e, ev, a.cure)) advanceTurn(s, ev, e.id);
   },
 };
