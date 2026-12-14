@@ -1519,7 +1519,7 @@ function refresh() {
           { const ask = isWard(sp) && aimed ? wardWords(sp, mode) : null; if (ask) { hint = ask; go = false; } }       // Magic Circle: at least one kind before the die confirms
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
           if (far) { hint = far; go = false; }
-          else if (warnsFriends(sp) && aimed && !!mode.aim && !cubes && !path && !ring && !wall) { const warn = friendHint(e, sp, caught, hl); if (warn) hint = `${sp.name} catches ${named.join(', ')}. ${gridWords(warn, gridOf(S.map))}`; }       // #1771
+          else if (warnsFriends(sp) && aimed && !!mode.aim && !cubes && !path && !ring && !wall) { const warn = friendHint(e, sp, caught, hl); if (warn) hint = `${hint}. ${gridWords(warn, gridOf(S.map))}`; }       // #1771
           if (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
             const player = !isDM(), why = laterWhy(S, e, sp, mode.aim, { player });
             if (player && hl.range) hl.range = exploredOnly(S, e, hl.range);
