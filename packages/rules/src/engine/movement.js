@@ -494,7 +494,7 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     const through = [...reach.values()].some((v) => apartAt(s, front, front.pos, f, v.h) <= 1);
     if (cap && (!up(f) || !best || !through)) continue;    // in lockstep one that cannot step is left for the end of the walk, which refuses or unfollows it as ever
     if (crowded && (!up(f) || !best || !through)) fail(`${f.name} cannot make room.`);   // the move is refused whole (apply restores the game): nobody shares a place
-    if (!up(f) || !best || !through) { const k = keepUpWhy(f, reach, up(f) ? perilAlong(s, f, trail, frontI, G) : null); unfollow(s, f, ev, k.why, k.extra); continue; }   // each cause its own words (#1766): not able to move, a known hazard on the way between it and the one in front, else too far
+    if (!up(f) || !best || !through) { const k = keepUpWhy(f, reach, up(f) ? perilAlong(s, f, trail, frontI, G, reach) : null); unfollow(s, f, ev, k.why, k.extra); continue; }   // each cause its own words (#1766): not able to move, a known hazard on the way between it and the one in front, else too far
     if (best.k !== key(f.pos)) {
       const had = !!s.encounter;
       // One cell, but never a stop on a cell another creature stands on (an ally is passed through, not stood on): it goes on to the first place it can stop.

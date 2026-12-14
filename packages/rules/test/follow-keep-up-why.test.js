@@ -107,3 +107,12 @@ test("a fight starts: a follower a wall keeps out of it is told it was too far t
   assert.ok(s.encounter, "the walk started a fight");
   assert.equal(follow(r, "rogue")?.why, "too far to keep up");
 });
+
+test("too far, not perilous: a wall between the follower and a known trap on the leader's way reads as too far", () => {
+  const s = row([2, -1, -2, -3], { walls: WALL, objects: [{ id: "plate", def: "poisoned-darts", level: "ground", at: { q: 3, r: 0 }, state: "found" }] });
+  s.entities.fighter.speeds = { ...s.entities.fighter.speeds, fly: 60 };
+  s.entities.fighter.hover = true;
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 6, r: 0 } }, PAT));
+  assert.equal(follow(r, "rogue").why, "too far to keep up");
+  assert.equal(follow(r, "rogue").hazard, undefined);
+});

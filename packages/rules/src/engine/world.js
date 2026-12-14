@@ -2921,10 +2921,14 @@ export function perilOf(s, f, h) {
   return zonesOf(s).some((fx) => known(s.entities[fx.source]) && (fx.zone.on ?? []).length > 0 && holds(s, fx, there) && !holds(s, fx, f)) ? { hazard: 'a lasting effect' } : null;
 }
 // A known hazard on the leader's trail between a follower and the one in front (a trap plate the leader went over, a zone it crossed): the way back to the column runs through it, and `moveOptions` runs no way across one,
-// so a follower that cannot get through is told the way is perilous rather than that it was too far (#1766). { hazard } as `perilOf`, or null.
-export function perilAlong(s, f, trail, frontI, G) {
-  const mine = along(trail, f.pos, G).i, lo = Math.min(mine, frontI), hi = Math.max(mine, frontI);
-  for (let i = lo + 1; i < hi; i++) { const pr = perilOf(s, f, { ...trail[i], z: trail[i].z ?? f.pos.z }); if (pr) return pr; }
+// so a follower that cannot get through is told the way is perilous rather than that it was too far (#1766). Only a hazard the follower can walk up to counts: the trail cell on its own side of the hazard (or the hazard's
+// cell) must be among the places it could reach (`reach`, its `moveOptions`), so a wall or a drop between them reads as too far, not as the hazard. { hazard } as `perilOf`, or null.
+export function perilAlong(s, f, trail, frontI, G, reach) {
+  const mine = along(trail, f.pos, G).i, lo = Math.min(mine, frontI), hi = Math.max(mine, frontI), toward = mine < frontI ? -1 : 1;
+  for (let i = lo + 1; i < hi; i++) {
+    const pr = perilOf(s, f, { ...trail[i], z: trail[i].z ?? f.pos.z });
+    if (pr && (reach.has(key(trail[i])) || i + toward === mine || reach.has(key(trail[i + toward])))) return pr;
+  }
   return null;
 }
 const hazardName = (s, o) => ((sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o)) ? toldName(s, o) : null);
