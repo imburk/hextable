@@ -3,6 +3,7 @@ import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePan
 // ---------- "Next target": a creature that must be tapped but is off the visible map (#1765) ----------
 // A level 5 wizard on her turn with Magic Missile armed (every foe in reach is lit). The view is brought in close so some lit foes are off the screen or under the hint bar:
 // the hint bar then offers "Next target (n off the map)". One tap brings the next such foe to the map, the aim is as it was, and a tap on that foe is taken as a target.
+// #1789: a harmful spell aimed at a spot (Fireball) lights no creature, so the foes within its reach stand for them: the same button, the same one-tap bring.
 export async function nextTarget(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const touch = !!opts.hasTouch;
@@ -26,7 +27,7 @@ export async function nextTarget(browser, url, label, opts) {
         await open(page, url); await playSolo(page);
         await page.evaluate(async () => {
           const D = await import('./shared/derive.js'), h = window.hextable;
-          const rec = D.derive({ name: 'Ria', class: 'wizard', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['magic-missile'] }).record;
+          const rec = D.derive({ name: 'Ria', class: 'wizard', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['magic-missile', 'fireball'] }).record;
           h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
@@ -91,6 +92,45 @@ export async function nextTarget(browser, url, label, opts) {
         const me = (await lit()).find((x) => x.id === want);
         if (!me?.on) throw new Error(`${want} (the next off the map after ${first}) is not on the map: ${JSON.stringify(me)}`);
         await shot('3-second');
+      });
+
+      await run.do('Fireball (a spot, no creature lit): the foes in its reach off the map are offered too, one tap brings one in, the aim stays', async () => {
+        await page.click('#hint-cancel');
+        await wait(page, () => window.hextable.mode.kind === 'move');
+        await chip(page, 'Ria'); await panelTab(page, 'spells');
+        await page.click('#ap-spells [data-row="spell:fireball"]');
+        await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'fireball');
+        await closePanels(page);
+        // the foes within 150 ft (30 hexes) of her, where each is drawn
+        const reach = () => page.evaluate(() => {
+          const h = window.hextable, S = h.state, R = h.R, me = Object.values(S.entities).find((e) => e.name === 'Ria');
+          const d = (a, b) => { const dq = a.q - b.q, dr = a.r - b.r; return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2; };
+          return Object.values(S.entities).filter((e) => e.side === 'foe' && e.hp > 0 && e.pos && d(e.pos, me.pos) <= 30).map((e) => {
+            const p = R.screenOf(e.pos), t = p && document.elementFromPoint(p.x, p.y);
+            return { id: e.id, on: !!p && p.x > 4 && p.y > 4 && p.x < innerWidth - 4 && p.y < innerHeight - 4 && t?.id === 'gl', x: p?.x, y: p?.y };
+          });
+        });
+        let foes = [];
+        for (const dist of [9, 6, 4, 3]) {
+          await page.evaluate((d) => { const R = window.hextable.R; R.cam.dist = d; R.focus(Object.values(window.hextable.state.entities).find((e) => e.name === 'Ria').id, true); }, dist);
+          await viewStill(page).catch(() => {}); await sleep(500);
+          foes = await reach();
+          if (foes.some((x) => !x.on)) break;
+        }
+        const offNow = foes.filter((x) => !x.on);
+        if (!offNow.length) throw new Error(`no foe in Fireball's reach is off the map even close in: ${JSON.stringify(foes)}`);
+        await wait(page, () => !document.getElementById('hint-next').hidden, null, 3000);
+        const b = await btn();
+        if (!b.shown || b.text !== `Next target (${offNow.length} off the map)`) throw new Error(`button: ${JSON.stringify(b)} for ${offNow.length} off: ${JSON.stringify(offNow)}`);
+        if (touch && b.h < 44) throw new Error(`a touch target of ${b.h}px`);
+        await shot('4-fireball-offered');
+        await (touch ? page.locator('#hint-next').tap() : page.locator('#hint-next').click());
+        await sleep(300); await viewStill(page).catch(() => {}); await sleep(500);
+        const on = (await reach()).filter((x) => x.on).length;
+        if (on <= foes.filter((x) => x.on).length) throw new Error(`no foe came onto the map: ${JSON.stringify(await reach())}`);
+        const mode = await page.evaluate(() => ({ kind: window.hextable.mode.kind, id: window.hextable.mode.id }));
+        if (mode.kind !== 'spell' || mode.id !== 'fireball') throw new Error(`the aim changed: ${JSON.stringify(mode)}`);
+        await shot('5-fireball-brought');
       });
 
       await run.do('a different aim (cancelled) has no button', async () => {
