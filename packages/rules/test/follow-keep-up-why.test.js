@@ -117,12 +117,13 @@ test("too far, not perilous: a wall between the follower and a known trap on the
   assert.equal(follow(r, "rogue").hazard, undefined);
 });
 
-test("the way is perilous off the ground floor too: a follower not beside the plate, on a level 10 feet up, is told so", () => {
-  const s = row([2, 0, -1, -3], { z: 10, objects: [{ id: "plate", def: "poisoned-darts", level: "ground", at: { q: 5, r: 0 }, state: "found" }] });
-  s.entities.fighter.pos.q = -1; s.entities.rogue.pos.q = -3; s.entities.cleric.pos.q = -4; s.entities.wizard.pos.q = -5;
+test("the way is perilous off the ground floor too: a follower well short of the plate, on a level 10 feet up, is told so", () => {
+  const s = row([-1, -3, -4, -5], { z: 10, objects: [{ id: "plate", def: "poisoned-darts", level: "ground", at: { q: 5, r: 0 }, state: "found" }] });
   s.entities.fighter.speeds = { ...s.entities.fighter.speeds, fly: 60 };
   s.entities.fighter.hover = true;
   const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 9, r: 0 } }, PAT));
-  assert.equal(follow(r, "rogue").why, "the way is perilous");
-  assert.equal(follow(r, "rogue").hazard, "Poisoned Darts");
+  const far = ["rogue", "cleric", "wizard"].filter((id) => s.entities[id].pos.q < 4);
+  assert.ok(far.length, "a follower stopped well short of the plate, not beside it");
+  for (const id of far) assert.equal(follow(r, id).why, "the way is perilous", id);
+  assert.equal(follow(r, far[0]).hazard, "Poisoned Darts");
 });
