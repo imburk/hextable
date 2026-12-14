@@ -1,3 +1,4 @@
+import nextTargetPass from './nexttarget.mjs';       // #1765
 import { sleep, scenario, wait, state, open, playSolo, settle, tapAt, onCanvas, closePanels, panelTab, chip } from './lib.mjs';
 
 // ---------- aiming an area: the reach on the map, the preview, the same-spot tap (issue #600) ----------
@@ -105,4 +106,5 @@ async function aim(browser, url, label, opts) {
 export default async function (browser, url) {
   await aim(browser, url, 'aiming range and area at 1280x800', { viewport: { width: 1280, height: 800 } });
   await aim(browser, url, 'aiming range and area at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await nextTargetPass(browser, url);       // #1765: the same wizard's Magic Missile, with foes off the map
 }

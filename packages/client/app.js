@@ -16,6 +16,7 @@ import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } 
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk } from './hitwall.js';
+import { initNextTarget } from './nexttarget.js';       // #1765
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords } from './hints.js';       // #1750
 import { provokers } from './provokes.js';
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
@@ -381,6 +382,18 @@ function preview(e, a) {
 }
 const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'four across', wedge: 'in a wedge', held: 'as they stand' };
 let flick = null, closeTray = null, armed = null;
+// #1765: the creatures that wait for a tap (what an attack, an action or a spell lit), and "Next target", which brings one that is off the visible map to its middle.
+let tapLitIds = [];
+const NT = initNextTarget({
+  button: $('hint-next'), lit: () => tapLitIds,
+  screenOf: (id) => { const e = S?.entities[id]; return e?.pos ? R.screenOf(e.pos) : null; },
+  size: () => ({ vw: innerWidth, vh: innerHeight }),
+  covers: () => {
+    const box = (sel, edge) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge }; };
+    return [box('#hint'), box('#turnline'), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+  },
+  focus: (id) => R.focus(id),
+});
 let friendAsk = null, friendUi = false;       // #1659 (T323 (2)): a tap that would attack a creature that is no foe waits here for its confirm ({ id, send }); friendUi: the hint bar shows it
 let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
 let fissureUi = false;       // #1408: Earthquake's centre is marked and its fissures are being named (fissureaim.js; hintWords: Done, with Undo last and Skip beside it)
@@ -1331,6 +1344,7 @@ function refresh() {
   // selected creature card
   const hl = { selected: selId, turn: enc ? cur : null };
   let hint = '', go = false, multi = null;
+  let tapLit = false;       // #1765: the aim waits for a tap on a creature
   exceptUi = false; bringUi = false; fissureUi = false; friendUi = false;
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
@@ -1354,7 +1368,7 @@ function refresh() {
       if (mode.kind === 'attack' && !e.attacks?.some((x) => x.id === mode.id)) { const gone = mode.name ?? mode.label ?? 'That attack'; mode = MOVE; toast(`${gone} is no longer in hand.`, true); }
       if (mode.kind === 'attack') {
         const a = e.attacks.find((x) => x.id === mode.id);
-        hl.targets = targetsFor(S, e, { attack: mode.id }).filter((id) => hostile(S.entities[id], e));
+        hl.targets = targetsFor(S, e, { attack: mode.id }).filter((id) => hostile(S.entities[id], e)); tapLit = true;
         // Grapple, Shove and Punch and Grab: a target the engine would refuse (too big, no hand free) is not offered, and the hint says why (grapple.js).
         const bad = targetRefusals(S, e, mode.id, mode.extra, hl.targets, dry);
         if (bad.length) hl.targets = hl.targets.filter((id) => !bad.some((b) => b.id === id));
@@ -1383,7 +1397,7 @@ function refresh() {
         hint = driftWords(mode.name, drifters(S, e).find((d) => d.id === mode.effect)?.feet ?? 10);
       }
       if (mode.kind === 'roll') hint = rollWords(mode.name, rollers(S, e).find((r) => r.id === mode.effect)?.feet ?? 30, !!mode.pack);
-      if (mode.kind === 'action') ({ hint, go } = actionAim(e, hl));
+      if (mode.kind === 'action') { ({ hint, go } = actionAim(e, hl)); const d = e.actions.find((x) => x.id === mode.id); tapLit = !!d && !actionProfile(d).area; }
       if (mode.kind === 'spell') {
         const sp = aimOf();
         if (isPortalSpell(sp)) {       // #967: the circle and the cells; the preview is the engine's own answer to the cast
@@ -1500,7 +1514,7 @@ function refresh() {
           if (!far && hasExcept(sp) && aimed && mode.pinned) { hint = gridWords(exceptWords(sp.name, mode.except.length), gridOf(S.map)); exceptUi = go; }
           if (hasExcept(sp) && aimed && mode.pinned && mode.except?.length) hl.range = [...(hl.range ?? []), ...mode.except];       // the cells left out, outlined where they sit
         } else {
-          const ids = spellTargets(e, sp);
+          const ids = spellTargets(e, sp); tapLit = true;
           { const far = rangeAt(sp.def, e.level); if (Number.isFinite(far) && far > 5 && !mode.again && !hl.range) hl.range = reachEdge(S, e, far); }       // #1750: the reach, drawn before a target is chosen
           if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
           else hl.targets = ids.filter((id) => hostile(S.entities[id], e));
@@ -1523,6 +1537,7 @@ function refresh() {
         // #912: a teleport or a chosen-space move asks for one more tap, the space; the engine's own answer says which spaces it would take (destaim.js).
         if (askNow(sp, mode.picked)) {
           const d = destOf(sp), spots = destSpots(e, sp), G = gridOf(S.map);
+          tapLit = false;       // #1765: the space is what waits for the tap
           if (mode.dest && spots.tried && !spots.lit.some((h) => cellKey(h) === cellKey(mode.dest))) mode.dest = null;
           hl.range = spots.lit.filter((h) => !mode.dest || cellKey(h) !== cellKey(mode.dest)).map(cellKey);
           hl.area = mode.dest ? [cellKey(mode.dest)] : [];
@@ -1591,8 +1606,10 @@ function refresh() {
   if (FM.isOpen()) hl.move = [...(hl.move ?? []), ...FM.ghosts()];     // the places being chosen, as faint cells on the map
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
+  tapLitIds = tapLit && !ED.on ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [];
   R.setHighlights(ED.on ? ED.marks() : hl);
   sizeDock();
+  NT.sync();
   ED.sync();
   FM.sync();
   if (pendingLead && S.entities[pendingLead] && followersOf(S, pendingLead).length) { const id = pendingLead; pendingLead = null; foldMenu(); FM.open(id); }
