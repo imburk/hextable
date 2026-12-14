@@ -43,11 +43,12 @@ export function whereWords(G, e, h) {
   return `${windOf(w.x - o.x, w.z - o.z)}, ${ft} ft`;
 }
 const list = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-// The words after the catch: who is a friend, what to do, and the spot that spares them (or that there is none). `sure` is what taps the die does.
+// The words after the catch: who is a friend (the first three by name), what to do, and the spot that spares them (or that there is none). The die still casts the spell as aimed.
 // { friends: names, fromSelf, alt: { where, foes: names } | null }. The caller passes the words through `gridWords` for a square map.
 export function friendWords(name, { friends, fromSelf, alt }) {
-  const who = friends.length === 1 ? `${friends[0]} is a friend` : `${list(friends)} are friends`;
+  const shown = friends.length > 3 ? [...friends.slice(0, 3), `${friends.length - 3} more`] : friends;
+  const who = friends.length === 1 ? `${friends[0]} is a friend` : `${list(shown)} are friends`;
   const todo = fromSelf ? 'Tap another hex to aim it elsewhere, or move to change where it starts' : 'Tap another hex to put it elsewhere, or move';
-  const rest = alt ? `${alt.where} (outlined) would catch ${list(alt.foes)} and no friend` : `no hex in reach catches a foe and spares them`;
+  const rest = alt ? `${alt.where} (outlined) would catch ${list(alt.foes)} and no friend` : 'no hex in reach catches a foe and spares them';
   return `${who}. ${todo}: ${rest}. The die casts ${name} as aimed`;
 }

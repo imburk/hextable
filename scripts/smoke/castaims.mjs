@@ -212,6 +212,32 @@ export default async function castaims(browser, url) {
           await chip(page, 'Ria');
         });
 
+        await run.do('#1771: Cone of Cold aimed through a friend says who is a friend, what to do, and where to aim instead', async () => {
+          await page.evaluate(async () => {
+            const D = await import('./shared/derive.js'), h = window.hextable;
+            h.act({ type: 'addCharacter', record: D.derive({ name: 'Cora', class: 'wizard', level: 9, abilities: { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 }, skills: [], spells: ['cone-of-cold'] }).record, at: { q: -8, r: -2, z: 0 } });
+            h.act({ type: 'addCharacter', record: D.derive({ name: 'Pip', class: 'fighter', level: 3, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 8 }, skills: [], spells: [] }).record, at: { q: -9, r: 1, z: 0 } });
+            await h.act({ type: 'spawn', monster: 'ogre', at: { q: -12, r: 3, z: 0 }, name: 'Gorm' });
+          });
+          await wait(page, () => ['Cora', 'Pip', 'Gorm'].every((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n)));
+          await chip(page, 'Cora');
+          await panelTab(page, 'spells');
+          await page.click('#ap-spells [data-row="spell:cone-of-cold"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'cone-of-cold');
+          await closePanels(page);
+          await page.evaluate(() => window.hextable.R.onTap({ hex: { q: -12, r: 3 } }));       // aimed at the foe, the cone runs through Pip
+          await wait(page, () => window.hextable.mode.aim);
+          await sleep(500);
+          const v = await view();
+          if (!/(is a friend|are friends)/.test(v.hint ?? '') || !/Tap another hex/.test(v.hint) || !/would catch Gorm and no friend/.test(v.hint)) throw new Error(`the friend hint: ${JSON.stringify(v)}`);
+          if (!(await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).hl.range.length > 0))) throw new Error('the spot that spares the friends is not outlined');
+          await shot('9-cone-friend');
+          await page.keyboard.press('Escape'); await wait(page, () => window.hextable.mode.kind === 'move');
+          const gone = await page.evaluate(async () => { const h = window.hextable, ids = Object.values(h.state.entities).filter((e) => ['Cora', 'Pip', 'Gorm'].includes(e.name)).map((e) => e.id); for (const id of ids) await h.act({ type: 'remove', actor: id }); return ids; });       // the meadow as the next step expects it
+          await wait(page, (ids) => ids.every((i) => !window.hextable.state.entities[i]), gone, 15000);
+          await chip(page, 'Ria');
+        });
+
         await run.do('a rat joins: the fight starts, and it is the wizard\'s turn', async () => {
           // A harmful cast (Telekinesis has a save) outside a fight only starts one, so the cast waits for the caster's turn. The DM ends the turns before it.
           rat = await spawnNear(page, 'rat', { near: ria, radius: 6, min: 4, sightFrom: ria, range: 50, name: 'Mote' });

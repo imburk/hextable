@@ -76,6 +76,10 @@ test('the words say who is a friend, what to do, and where to aim instead', () =
   assert.match(friendWords('Fireball', { friends: ['A', 'B'], fromSelf: false, alt: null }), /A and B are friends\. Tap another hex .*, or move: no hex in reach catches a foe and spares them/);
 });
 
+test('a long list of friends is cut to three names and a count', () => {
+  assert.match(friendWords('Cone of Cold', { friends: ['A', 'B', 'C', 'D', 'E', 'F'], fromSelf: true, alt: null }), /^A, B, C and 3 more are friends\./);
+});
+
 test('app.js shows the words for a plain aimed area, after the reach check', () => {
   assert.match(src, /from '\.\/castaims\.js'/);
   assert.match(src, /else if \(warnsFriends\(sp\) && aimed && !!mode\.aim/);
