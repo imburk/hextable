@@ -88,6 +88,7 @@ import { dmLine, tableRule } from './shared/scores.js';
 import { initTableControls, importLine, gridWords, aimedWords } from './tablecontrols.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
 import { levelOf } from './shared/derive.js';
+import { levelOfPos } from './floors.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
@@ -2224,7 +2225,9 @@ function steady(hit) {
 }
 R.onTap = (raw) => {
   if (!S || !T || skippedBy()) return;
-  const hit = steady(raw), { hex } = hit;
+  // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
+  const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
+  const hit = steady(ghosted), { hex } = hit;
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
     if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
@@ -2344,7 +2347,8 @@ R.onTap = (raw) => {
     }
     const same = tapped.id === selId;
     select(tapped.id); refresh();
-    toast(same ? `${name(tapped.id)} is selected.${mine(tapped) ? ' Tap a hex to move.' : ''}` : `Selected ${name(tapped.id)}.${mine(tapped) ? ' Tap a hex to move.' : ''}`, true);       // #1724: a tap that only selects says so
+    const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` On ${on.words}.` : '';       // #1792: on a map of several levels, a creature picked says which it is on
+    toast(same ? `${name(tapped.id)} is selected.${where}${mine(tapped) ? ' Tap a hex to move.' : ''}` : `Selected ${name(tapped.id)}.${where}${mine(tapped) ? ' Tap a hex to move.' : ''}`, true);       // #1724: a tap that only selects says so
     return;
   }
   const to = stray ?? hex;

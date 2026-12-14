@@ -362,3 +362,14 @@ test('squares: a level of rock with open squares is a cave: rock tiles make a cl
   assert.ok(cave.rock.every((r) => r.ring.length === 12), 'four sides of three pieces');
   assert.ok(cave.chains.every((c) => c.points.length >= 12));
 });
+
+test('levelOfPos: the level a creature stands on, in words, with its height when the name has none (#1792)', () => {
+  const m = mk(block(0, 1, 0, 0), []);
+  m.levels[0].name = 'Ground';
+  m.levels.push({ id: 'cellar', name: 'Cellars (-30 ft)', z: -30, tiles: { '0,0': { t: 'stone' } } }, { id: 'tower', name: 'Tower', z: 20, tiles: { '1,0': { t: 'stone' } } });
+  assert.deepEqual(F.levelOfPos(m, { q: 0, r: 0, z: 0 }), { id: 'ground', z: 0, words: 'Ground (0 ft)' });
+  assert.deepEqual(F.levelOfPos(m, { q: 0, r: 0, z: -30 }), { id: 'cellar', z: -30, words: 'Cellars (-30 ft)' }, 'a name that carries its depth is not followed by it again');
+  assert.deepEqual(F.levelOfPos(m, { q: 1, r: 0, z: 20 }), { id: 'tower', z: 20, words: 'Tower (+20 ft)' });
+  assert.equal(F.levelOfPos(m, { q: 9, r: 9, z: 0 }), null, 'over no floor: no level');
+  assert.equal(F.levelOfPos(m, null), null);
+});

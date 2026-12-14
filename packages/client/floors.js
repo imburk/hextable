@@ -20,7 +20,7 @@
 // carried on through the hex too, so the hex falls apart into convex wedges; the wedges the wall does not
 // separate are joined again into one patch. A wall that ends in the open inside a hex (a dead end) does not cut.
 import { HEX, gridOf, col as cellCol, parse as cellParse } from './shared/grid.js';
-import { FT, surfaces, regionAt } from './shared/space.js';
+import { FT, surfaces, regionAt, under } from './shared/space.js';
 import { WALL_KINDS, objectSegment } from './shared/walls.js';
 
 const S3 = Math.sqrt(3);
@@ -506,4 +506,14 @@ function sideOf(h, a, b, G) {
   let best = 0, bd = -Infinity;
   G.neighbors(h).slice(0, G.EDGES).forEach((n, i) => { const cn = G.center(n), d = dot2([cn[0] - c[0], cn[1] - c[1]], m); if (d > bd) { bd = d; best = i; } });      // across a side: not the diagonal squares, which tie with a side's middle
   return best;
+}
+
+// ---------- the level a creature stands on, in words (#1792) ----------
+// A creature on another level than the one in view is named with it: { id, z, words } for the level under a position ("Cellars (-30 ft)": the level's own name,
+// with its height added when the name does not already carry one), or null over no floor (in the air above nothing). The renderer tags a label with it and the app says it when a creature is picked.
+export function levelOfPos(map, pos) {
+  const sf = pos ? under(map, pos) : null, lv = sf?.level;
+  if (!lv) return null;
+  const name = String(lv.name ?? lv.id), z = lv.z ?? 0;
+  return { id: lv.id, z, words: /\bft\b/.test(name) ? name : `${name} (${z > 0 ? '+' : ''}${z} ft)` };
 }
