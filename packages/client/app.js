@@ -53,6 +53,7 @@ import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
+import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
 import { initSettings } from './settings.js';
 import { aboutHTML } from './about.js';
@@ -1557,6 +1558,10 @@ function refresh() {
   if (mode.kind === 'place') hint = gridWords(`Tap a hex to place ${name(selId)}`, gridOf(S.map));
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
+  if (mode.kind === 'party') {       // #1761: the party's walk (no reach is shaded: outside a fight the whole map is in reach, and the wash only dulled it); the engine answers each tap
+    const lead = S.entities[mode.id];
+    hint = lead ? GM.hintWords(lead, gridOf(S.map).kind) : '';
+  }
   if (mode.kind === 'recall' || mode.kind === 'famAttack' || mode.kind === 'cmdTp') hint = CP.hintFor(mode);
   if (mode.kind === 'legendary') hint = LG.hintFor(mode);
   { const h = CP.render(); if (h) { hl.area = h.area; hl.targets = h.targets; hl.allies = h.allies; } }
@@ -1579,6 +1584,10 @@ function refresh() {
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'); b.hidden = !st?.has; b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
   R.setCeiling(ED.on ? ED.ceiling() : S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);     // floors above whoever is selected are lifted out of the way
+  { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
+    if (mode.kind === 'party' && (why || !S.entities[mode.id])) { mode = MOVE; refresh(); return; }
+    b.hidden = ED.on || !!S.encounter || !lead; b.classList.toggle('off', !!why); b.setAttribute('aria-pressed', String(mode.kind === 'party'));
+    b.title = why || 'Walk the whole party to a hex'; }
   if (FM.isOpen()) hl.move = [...(hl.move ?? []), ...FM.ghosts()];     // the places being chosen, as faint cells on the map
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
@@ -2176,6 +2185,7 @@ R.onTap = (raw) => {
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
     if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
+    if (mode.kind === 'party') toast(HIDDEN_FLOOR, true);
     return;
   }
   const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
@@ -2186,6 +2196,7 @@ R.onTap = (raw) => {
   if (OS.tap(hex)) return;
   if (CP.tap(mode, hex, id)) return;
   if (LG.tap(mode, hex, id)) return;
+  if (mode.kind === 'party') return partyTap(asked, hex);
   if (mode.kind === 'spawn') { FIND.note(mode.monster); return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked }); }
   if (mode.kind === 'place') { act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
   if (mode.kind === 'encounter') { act({ type: 'startEncounter', center: hex }); return setMode(MOVE); }
@@ -2426,6 +2437,30 @@ $('hint-down').onclick = () => { const e = S?.entities[selId]; if (e && mode.kin
 $('hint-fly').onchange = (ev) => { if (mode.kind !== 'fly') return; mode.point = ev.target.value || null; mode.marked = !!mode.point; refresh(); };
 // A tap on a creature's height tag (the renderer says which): its own opens the column, another's selects it as a tap on the token does.
 addEventListener('hextable-height-tag', (ev) => { const e = S?.entities[ev.detail?.id]; if (!e || skipping()) return; if (e.id !== selId) { select(e.id); refresh(); } if (mine(e) && mode.kind !== 'fly') flyOpen(e); });
+// #1761: the party walks together. The button arms the walk (or puts it down); a tap on a hex sends the engine's `partyFollow` if the others are not yet behind the leader, then the leader's `move`.
+$('cam-party').onclick = () => {
+  if (!S || skipping()) return;
+  if (mode.kind === 'party') return setMode(MOVE);
+  const lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);
+  if (why) return toast(why, true);
+  setMode({ kind: 'party', id: lead.id });
+};
+function partyTap(asked, hex) {
+  const lead = S.entities[mode.id];
+  if (!lead || !hex) return;
+  const to = { q: hex.q, r: hex.r, z: hex.z ?? lead.pos.z ?? 0 };
+  if (!aloft(S, lead) && (to.z === (lead.pos.z ?? 0)) && to.q === lead.pos.q && to.r === lead.pos.r) return toast(`${shownName(S, lead)} is already there. Tap another hex.`, true);
+  const p = GM.plan(S, lead, to, { role: T.you.role, userId: T.you.userId });
+  if (p.why) return toast(p.why, true, 4500);       // the engine's own words; nothing was sent, the walk stays armed
+  const ask = aloft(S, lead) ? null : tapAsk(S, lead, to, () => moveOptions(previewState(S, lead), lead));
+  if (ask) {
+    if (!(asked && asked.id === lead.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: lead.id, k: cellKey(to), at: Date.now(), say: saidOnce(ask) }; return toast(saidOnce(ask), true, 4500); }
+    $('toast').hidden = true;
+  }
+  lastMove = { hex: to, at: Date.now() };
+  setMode(MOVE);
+  for (const a of p.actions) act(a);
+}
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
 $('cam-l').onclick = () => R.rotate(-Math.PI / 6); $('cam-r').onclick = () => R.rotate(Math.PI / 6);
 $('cam-in').onclick = () => R.zoom(0.8); $('cam-out').onclick = () => R.zoom(1.25);

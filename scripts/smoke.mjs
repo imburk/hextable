@@ -71,7 +71,7 @@ const REGISTRY = {
   items: ['items'],
   link: ['link'],
   square: ['square'],
-  formation: ['formation'],
+  formation: ['formation', 'groupmove'],
   mychars: ['mychars'],
   companions: ['companions'],
   feedback: ['feedback'],
