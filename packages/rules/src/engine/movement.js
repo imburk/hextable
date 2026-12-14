@@ -469,7 +469,7 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     // In lockstep one that is kept up stays where it is, even in the very cell the one in front passes through (the end of the walk sorts out who must make room): it takes a cell only once the one in front is further than that (what it does then is judged as at the end of a walk).
     if (cap && up(f) && apartAt(s, front, front.pos, f, f.pos) <= KEEP_UP && withFront(f.pos)) { moved.add(f.id); front = f; continue; }
     const reach = lurkers.length ? knownWays(s, f, lurkers, dropped(f)) : moveOptions(s, f, dropped(f));
-    const frontI = along(trail, front.pos, G).i;
+    const frontI = along(trail, front.pos, G, s).i;
     // The places it could stop, and where it stands now (staying put costs nothing).
     const spots = [...(crowded ? [] : [{ k: key(f.pos), h: f.pos, cost: 0 }]), ...[...reach].filter(([, v]) => v.canStop).map(([k, v]) => ({ k, h: v.h, cost: v.cost }))];
     // Kept up: close to the one in front and on its footing (#728; `footingOf`, world.js). The foot of a ledge the one in front has climbed,
@@ -483,7 +483,7 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
       best = null; bestKey = null;
       for (const sp of spots) {
         if (barred.has(sp.k)) continue;
-        const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G);
+        const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G, s);
         const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
         if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
       }
