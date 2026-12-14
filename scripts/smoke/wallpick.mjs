@@ -132,8 +132,82 @@ async function aim(browser, url, label, opts) {
   });
 }
 
+// ---------- a foe drawn under the rim of its pit, beside a wall (#1800) ----------
+// A goblin stands in a hex one step lower than the ground around it, the fighter on the rim beside it, a wall along the side of both. The fighter's "Attack a wall" aim is armed (the Explore tab; the same aim a
+// weapon armed in a fight has). The rim in front draws over the goblin's feet, and a tap on its feet used to meet only that rim, a hex within a finger of the wall: the swing went at the wall ("The DM judges
+// it"). Taken at the foot, the point a hero's script taps, the tap now attacks the goblin and no wall is struck.
+async function pitFoe(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      let foe = null, tap = null;
+      await run.do('a goblin in a pit, the fighter on the rim, a wall along the side of both', async () => {
+        await open(page, url); await playSolo(page); await closePanels(page);
+        await page.evaluate(async () => {
+          const ring = (n) => { const o = {}; for (let q = -n; q <= n; q++) for (let r = Math.max(-n, -q - n); r <= Math.min(n, -q + n); r++) o[`${q},${r}`] = { t: 'stone' }; return o; };
+          const { newMap } = await import('./shared/map.js'), tiles = ring(5);
+          tiles['2,0'] = { t: 'stone', h: -5 };
+          await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'pitfoe', name: 'Pit foe', starts: [{ q: -3, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }] }) });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'pitfoe');
+        foe = await page.evaluate(async () => {
+          const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), before = Object.keys(h.state.entities);
+          h.act({ type: 'spawn', monster: 'goblin-warrior', at: { q: 2, r: 0, z: -5 } });
+          await new Promise((r) => { const t = setInterval(() => { if (Object.keys(h.state.entities).length > before.length) { clearInterval(t); r(); } }, 50); });
+          const id = Object.keys(h.state.entities).find((k) => !before.includes(k));
+          h.act({ type: 'place', actor: 'fighter', to: { q: 1, r: 0, z: 0 } });
+          await new Promise((r) => { const t = setInterval(() => { if (h.state.entities.fighter.pos.q === 1) { clearInterval(t); r(); } }, 50); });
+          const cf = G.center(h.state.entities[id].pos), ch = G.center(h.state.entities.fighter.pos), len = Math.hypot(cf[0] - ch[0], cf[1] - ch[1]), ux = (cf[0] - ch[0]) / len, uy = (cf[1] - ch[1]) / len;
+          const mx = (cf[0] + ch[0]) / 2 - uy * 4, my = (cf[1] + ch[1]) / 2 + ux * 4;       // beside the line between them, a wall of 14 ft along it
+          h.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { id: 'pit-wall', kind: 'wall', level: 'ground', a: [mx - ux * 7, my - uy * 7], b: [mx + ux * 7, my + uy * 7] } }] });
+          await new Promise((r) => { const t = setInterval(() => { if (h.state.map.walls.some((w) => w.id === 'pit-wall')) { clearInterval(t); r(); } }, 50); });
+          return id;
+        });
+        await chip(page, 'Brenna');
+      });
+      await run.do('the Explore row arms the aim at the wall', async () => {
+        await panelTab(page, 'explore');
+        const row = '#ap-explore [data-row^="hitwall:"]';
+        await wait(page, (q) => !!document.querySelector(q), row, 8000);
+        await page.click(row);
+        await wait(page, () => window.hextable.mode.kind === 'attack');
+        await sleep(400);
+      });
+      await run.do('a view where the rim draws over the goblin\'s feet and the space shown there is within a finger of the wall', async () => {
+        tap = await page.evaluate(async (id) => {
+          const h = window.hextable, R = h.R, S = h.state, G = (await import('./shared/grid.js')).gridOf(S.map), { distToSegment } = await import('./shared/walls.js'), w = S.map.walls.find((x) => x.id === 'pit-wall');
+          for (const yaw of [0, 0.7, 5.6, 1.4, 4.9, 2.1, 4.2, 2.8, 3.5]) {
+            R.focus(id, true); R.cam.yaw = yaw; R.cam.goal = null;
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            await new Promise((r) => setTimeout(r, 300));
+            const f = R.screenOf(S.entities[id].pos); if (!f) continue;
+            const x = f.x, y = f.y - 6, hex = R.tileHex(x, y, S.map.levels[0]);
+            if (hex && !(hex.q === 2 && hex.r === 0) && distToSegment(G.center(hex), [w.a, w.b]) <= 5 && document.elementFromPoint(x, y)?.id === 'gl') return { x, y, yaw, hex };
+          }
+          return null;
+        }, foe);
+        if (!tap) throw new Error('no view shows the rim over the goblin\'s feet beside the wall');
+      });
+      await run.do('a tap on the goblin\'s feet attacks the goblin, not the wall', async () => {
+        // An attack at a creature outside a fight starts the fight (`encounterStart`; the swing itself waits its turn in the order); one at a wall never does (stonewall.mjs).
+        const n = await state(page, (S) => S.timeline.length);
+        await tapAt(page, touch, tap.x, tap.y);
+        await wait(page, (n0) => window.hextable.state.timeline.slice(n0).some((e) => e.type === 'encounterStart' || e.type === 'attack'), n, 15000).catch(async (err) => {
+          throw new Error(`${err.message}; toast ${JSON.stringify(await page.evaluate(() => [document.getElementById('toast')?.textContent, document.getElementById('hint-text')?.textContent, window.hextable.mode]))}`);
+        });
+        const evs = await page.evaluate(([f, n0]) => window.hextable.state.timeline.slice(n0).map((e) => (e.type === 'attack' ? { type: e.type, actor: e.actor, target: e.target, wall: !!e.wall } : { type: e.type })), [foe, n]);
+        if (evs.some((e) => e.type === 'attack' && e.wall) || !evs.some((e) => e.type === 'encounterStart' || (e.type === 'attack' && e.actor === 'fighter' && e.target === foe))) throw new Error(`the tap on the goblin's feet went elsewhere: ${JSON.stringify(evs)} (goblin ${foe})`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=wallpick.
 export default async function (browser, url) {
   await aim(browser, url, 'aiming Stone Shape at a wall at 1280x800', { viewport: { width: 1280, height: 800 } });
   await aim(browser, url, 'aiming Stone Shape at a wall at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await pitFoe(browser, url, 'a foe under the rim of its pit beside a wall at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await pitFoe(browser, url, 'a foe under the rim of its pit beside a wall at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }

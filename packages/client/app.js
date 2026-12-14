@@ -396,8 +396,8 @@ const NT = initNextTarget({
   screenOf: (id) => { const e = S?.entities[id]; return e?.pos ? R.screenOf(e.pos) : null; },
   size: () => ({ vw: innerWidth, vh: innerHeight }),
   covers: () => {
-    const box = (sel, edge) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge }; };
-    return [box('#hint'), box('#turnline'), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+    const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
+    return [box('#hint', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);       // #1799: on a desk the hint bar and the action row are not bands: each is a hole
   },
   focus: (id) => R.focus(id),
 });
@@ -1379,6 +1379,7 @@ function refresh() {
   const hl = { selected: selId, turn: enc ? cur : null };
   let hint = '', go = false, multi = null;
   let tapLit = false;       // #1765: the aim waits for a tap on a creature
+  let featLit = [];       // #1799: a class feature aimed at a creature (Divine Spark) lights none on the map; the creatures it may reach stand for them
   let spotLit = [];       // #1789: a harmful spell aimed at a spot has no lit creature; the foes within its reach stand for them, so Next target can bring one in
   exceptUi = false; bringUi = false; fissureUi = false; friendUi = false;
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
@@ -1423,6 +1424,7 @@ function refresh() {
         if (far > 5) hl.range = reachEdge(S, e, far);
         const unchosen = !!(e.feats ?? []).find((x) => x.id === mode.id)?.action?.modes && mode.extra?.mode === undefined;       // a mode not yet chosen names no target
         let ids = null; try { if (far > 0 && !unchosen) ids = targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }); } catch { ids = null; }
+        featLit = ids ?? [];       // #1799: the creatures it may be aimed at wait for a tap as an attack's do
         hint = featureWords(mode.name, far, ids);
       }
       if (mode.kind === 'fly') hint = flyAim(e, hl);
@@ -1616,7 +1618,8 @@ function refresh() {
   }
   if (mode.kind === 'recall' || mode.kind === 'famAttack' || mode.kind === 'cmdTp') hint = CP.hintFor(mode);
   if (mode.kind === 'legendary') hint = LG.hintFor(mode);
-  { const h = CP.render(); if (h) { hl.area = h.area; hl.targets = h.targets; hl.allies = h.allies; } }
+  let auxLit = [];       // #1799: a familiar's attack is a creature to tap too
+  { const h = CP.render(); if (h) { hl.area = h.area; hl.targets = h.targets; hl.allies = h.allies; if (mode.kind === 'famAttack') auxLit = h.targets ?? []; } }
   { const h = LG.render(); if (h) { hl.move = h.move; hl.moveBand = h.moveBand; hl.area = h.area; hl.targets = h.targets; } }
   if (mode.kind === 'fly') go = !!(mode.marked && mode.point);
   // #750: what waits for the die. Not the movement an Opportunity Attack gave: that keeps its own two buttons.
@@ -1643,7 +1646,7 @@ function refresh() {
   if (FM.isOpen()) hl.move = [...(hl.move ?? []), ...FM.ghosts()];     // the places being chosen, as faint cells on the map
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
-  tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : spotLit.sort();
+  tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [...new Set([...spotLit, ...featLit, ...auxLit])].sort();
   R.setHighlights(ED.on ? ED.marks() : hl);
   sizeDock();
   NT.sync();

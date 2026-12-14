@@ -102,3 +102,30 @@ test('a creature behind the eye (no screen point) among others that are placed i
   p.nt.sync();
   assert.equal(p.button.textContent, nextWords(1));
 });
+
+// #1799: on a desk the hint bar and the action row are narrower than the screen, so neither is a band; a creature drawn under one is still out of reach of a tap.
+test('a solid box that is no band is a hole in the map: a creature under it is out of view, one beside it is not', () => {
+  const desk = { vw: 1280, vh: 800 }, bar = { top: 20, bottom: 90, left: 262, right: 1018, solid: true }, row = { top: 597, bottom: 700, left: 430, right: 850, solid: true };
+  const r = visibleRect({ ...desk, covers: [bar, row] });
+  assert.equal(r.top, 6);
+  assert.equal(r.bottom, 794);
+  assert.equal(inView({ x: 600, y: 50 }, r), false);
+  assert.equal(inView({ x: 640, y: 650 }, r), false);
+  assert.equal(inView({ x: 100, y: 50 }, r), true);
+  assert.equal(inView({ x: 100, y: 650 }, r), true);
+  assert.equal(inView({ x: 640, y: 400 }, r), true);
+});
+test('a solid box across the page is a band as before, and a box that is not solid still leaves the map as it is', () => {
+  assert.deepEqual(visibleRect({ ...PHONE, covers: [{ ...hint, solid: true }] }), { left: 6, top: 96, right: 384, bottom: 838 });
+  assert.deepEqual(visibleRect({ ...PHONE, covers: [{ top: 300, bottom: 344, left: 330, right: 380 }] }), { left: 6, top: 6, right: 384, bottom: 838 });
+});
+test('Next target offers a creature under the action row on a desk, and brings it', () => {
+  const where = { a: { x: 640, y: 650 }, b: { x: 100, y: 400 } };
+  const button = { hidden: true, textContent: '', setAttribute() {} }, brought = [];
+  const nt = initNextTarget({ button, lit: () => ['a', 'b'], screenOf: (id) => where[id], size: () => ({ vw: 1280, vh: 800 }), covers: () => [{ top: 597, bottom: 700, left: 430, right: 850, solid: true }], focus: (id) => brought.push(id), setTimer: () => 1, clearTimer: () => {} });
+  assert.deepEqual(nt.sync(), ['a']);
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, 'Next target (1 off the map)');
+  button.onclick();
+  assert.deepEqual(brought, ['a']);
+});

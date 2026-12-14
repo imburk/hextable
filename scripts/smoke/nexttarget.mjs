@@ -142,7 +142,113 @@ export async function nextTarget(browser, url, label, opts) {
   });
 }
 
+// ---------- #1799: Next target for every aim whose target is a creature ----------
+// A level 5 cleric (Bless, a light crossbow) on her turn. A weapon armed from the attack row lights the foes in reach; Bless lights the friends in reach (the next friend, not a foe). Both are
+// offered "Next target" when one is off the map or under a button, the first tap brings it in, and the aim is as it was. Cancel and the sheet do not hide the hint bar's button when it shows.
+export async function nextTargetAims(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch;
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-nexttarget-${n}.png` }); };
+      const lit = () => page.evaluate(() => {
+        const h = window.hextable, R = h.R, hl = (R.inner ?? R).hl, S = h.state;
+        return [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort().map((id) => {
+          const p = R.screenOf(S.entities[id].pos), t = p && document.elementFromPoint(p.x, p.y);
+          return { id, on: !!p && p.x > 4 && p.y > 4 && p.x < innerWidth - 4 && p.y < innerHeight - 4 && t?.id === 'gl', x: p?.x, y: p?.y };
+        });
+      });
+      const btn = () => page.evaluate(() => { const b = document.getElementById('hint-next'); return { shown: !b.hidden && b.getClientRects().length > 0, text: b.textContent, h: b.getBoundingClientRect().height }; });
+      const closeIn = async (id, mustOff) => {       // as close as it takes: some lit creatures, not all, are out of reach of a finger
+        let off = [];
+        for (const dist of [9, 6, 4, 3]) {
+          await page.evaluate(([d, i]) => { const R = window.hextable.R; R.cam.dist = d; R.focus(i, true); }, [dist, id]);
+          await viewStill(page).catch(() => {}); await sleep(500);
+          off = (await lit()).filter((x) => !x.on);
+          if (off.length) break;
+        }
+        if (mustOff && !off.length) throw new Error(`nobody lit is off the map even close in: ${JSON.stringify(await lit())}`);
+        return off;
+      };
+      const offered = async (off, tag) => {
+        await wait(page, () => !document.getElementById('hint-next').hidden, null, 3000);
+        const b = await btn();
+        if (!b.shown || b.text !== `Next target (${off.length} off the map)`) throw new Error(`button: ${JSON.stringify(b)} for ${off.length} off: ${JSON.stringify(off)}`);
+        if (touch && b.h < 44) throw new Error(`a touch target of ${b.h}px`);
+        await shot(`${tag}-offered`);
+      };
+      const bring = async (off, kind, id, tag) => {
+        const first = off[0].id;
+        await (touch ? page.locator('#hint-next').tap() : page.locator('#hint-next').click());
+        await sleep(300); await viewStill(page).catch(() => {}); await sleep(500);
+        const me = (await lit()).find((x) => x.id === first);
+        if (!me?.on) throw new Error(`${first} is still off the map after Next target: ${JSON.stringify(me)}`);
+        const mode = await page.evaluate(() => ({ kind: window.hextable.mode.kind, id: window.hextable.mode.id }));
+        if (mode.kind !== kind || mode.id !== id) throw new Error(`the aim changed: ${JSON.stringify(mode)}`);
+        await shot(`${tag}-brought`);
+      };
+      let cleric;
+
+      await run.do('a level 5 cleric on her turn in a fight', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          const rec = D.derive({ name: 'Tam', class: 'cleric', level: 5, subclass: 'life', abilities: { str: 12, dex: 14, con: 14, int: 10, wis: 17, cha: 10 }, skills: ['insight', 'medicine'], weapons: ['light-crossbow'], spells: ['bless', 'sacred-flame'] }).record;
+          h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Tam'));
+        cleric = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Tam').id);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; const S = window.hextable.state; const foe = Object.values(S.entities).find((e) => e.side === 'foe' && e.hp > 0); window.hextable.act({ type: 'startEncounter', center: foe.pos, radius: 14 }); });
+        await wait(page, () => window.hextable.state.encounter, null, 8000);
+        await wait(page, () => window.hextable.waiting === 0, null, 20000);
+        for (let i = 0; i < 30; i++) {
+          const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
+          if (cur === cleric) break;
+          await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), cur);
+          await wait(page, () => window.hextable.waiting === 0, null, 20000);
+        }
+        await wait(page, (i) => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id === i; }, cleric, 20000);
+        await closePanels(page);
+      });
+
+      await run.do('a weapon armed from the attack row: a foe in reach is off the map, Next target is offered and brings it in, the aim stays', async () => {
+        await chip(page, 'Tam');
+        await panelTab(page, 'attacks');
+        await page.click('#ap-attacks [data-row^="atk:"]');
+        await wait(page, () => window.hextable.mode.kind === 'attack');
+        const id = await page.evaluate(() => window.hextable.mode.id);
+        await closePanels(page);
+        const off = await closeIn(cleric, true);
+        await offered(off, '6-weapon');
+        await bring(off, 'attack', id, '7-weapon');
+      });
+
+      await run.do('Bless armed: friends in reach are lit; one off the map is offered and brought in, the aim stays', async () => {
+        await page.click('#hint-cancel');
+        await wait(page, () => window.hextable.mode.kind === 'move');
+        await chip(page, 'Tam'); await panelTab(page, 'spells');
+        await page.click('#ap-spells [data-row="spell:bless"]');
+        await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'bless');
+        await closePanels(page);
+        const off = await closeIn(cleric, true);
+        await offered(off, '8-bless');
+        await bring(off, 'spell', 'bless', '9-bless');
+      });
+
+      await run.do('Cancel ends the aim and the button goes', async () => {
+        await page.click('#hint-cancel');
+        await wait(page, () => window.hextable.mode.kind === 'move');
+        await wait(page, () => document.getElementById('hint-next').hidden, null, 3000);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 export default async function (browser, url) {
   await nextTarget(browser, url, 'Next target at 1280x800', { viewport: { width: 1280, height: 800 } });
   await nextTarget(browser, url, 'Next target at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await nextTargetAims(browser, url, 'Next target for a weapon and Bless at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await nextTargetAims(browser, url, 'Next target for a weapon and Bless at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }
