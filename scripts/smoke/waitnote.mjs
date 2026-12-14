@@ -83,6 +83,11 @@ async function question(browser, url, label, opts) {
         await calm(page);
         await page.evaluate(() => { const h = window.hextable; h.act({ type: 'place', actor: 'm1', to: { q: 1, r: 0, z: 0 } }); });
         await calm(page);
+        // Deterministic: the fight is the paladin and one goblin whose Armor Class is 0 (only a natural 1 misses, and the strike is made again), so a hit asks at once and a round is two turns.
+        await page.evaluate((id) => { const h = window.hextable; for (const x of Object.keys(h.state.entities)) if (x !== id && x !== 'm1') h.act({ type: 'remove', actor: x }); h.act({ type: 'setAc', actor: 'm1', ac: 0 }); }, hero);
+        await calm(page);
+        const left = await page.evaluate(() => Object.keys(window.hextable.state.entities).join(','));
+        if (!/^(pc\d+,m1|m1,pc\d+)$/.test(left)) throw new Error(`the field was not cleared: ${left}`);
         await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }));
         const tap = () => page.evaluate(() => { const h = window.hextable, m = h.state.entities.m1; h.R.onTap({ hex: m.pos, id: 'm1', along: ['m1'], at: null, pointer: 'touch' }); });
         let asked = false, strikes = 0;

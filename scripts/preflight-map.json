@@ -962,29 +962,5 @@
       "log"
     ],
     "why": "#1760: a change to what Undo takes back (history.js) broke smoke g14 in scenes, which preflight did not pick"
-  },
-  {
-    "when": [
-      "packages/rules/src/engine/attacks.js",
-      "packages/client/tracker.js"
-    ],
-    "tests": [
-      "packages/rules/test/e23-replay.test.js",
-      "packages/rules/test/no-world-golden.test.js",
-      "packages/rules/test/starters-built-golden.test.js",
-      "packages/client/test/tracker.test.js"
-    ],
-    "smoke": [],
-    "why": "#1782: a new event from endTurn changed three goldens that play the DM ending a player's turn, and tracker.test.js pins the Skip button; preflight picked none of them"
-  },
-  {
-    "when": [
-      "packages/client/app.js"
-    ],
-    "tests": [],
-    "smoke": [
-      "armed"
-    ],
-    "why": "#1780: a hint added in app.js replaced the Aimed text that smoke armed checks after the aim locks; preflight did not pick armed"
   }
 ]
