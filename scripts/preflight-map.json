@@ -981,8 +981,10 @@
     "tests": [
       "packages/client/test/foe-over-wall.test.js"
     ],
-    "smoke": [],
-    "why": "#1800: foe-over-wall.test.js copies render-three.js to a temp folder to test what a tap on a foe under the rim in front of it picks (restsBy, bodyUnder), so preflight's import scan misses it"
+    "smoke": [
+      "stonewall"
+    ],
+    "why": "#1800: foe-over-wall.test.js copies render-three.js to a temp folder to test what a tap on a foe under the rim in front of it picks (restsBy, bodyUnder), so preflight's import scan misses it; the pick's creature-over-ground rule once took the tap on a lit wall panel (smoke stonewall, #1801)"
   },
   {
     "when": [

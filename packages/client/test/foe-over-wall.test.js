@@ -17,18 +17,23 @@ const G = gridOf({ grid: 'hex', cellFeet: 5, levels: [{ id: 'ground', z: 0, tile
 const foe = (q, r, z, size = 'medium') => ({ id: 'm1', size, pos: { q, r, z } });
 
 test('the ground a ray came down on is the creature\'s own space or the next to it', () => {
-  assert.equal(restsBy({ q: 2, r: 0, z: -5 }, foe(2, 0, -5), G), true);
+  assert.equal(restsBy({ q: 2, r: 0, z: 0 }, foe(2, 0, -5), G), true);
   assert.equal(restsBy({ q: 2, r: 1, z: 0 }, foe(2, 0, -5), G), true);
   assert.equal(restsBy({ q: 3, r: -1, z: 0 }, foe(2, 0, -5), G), true);
   assert.equal(restsBy({ q: 4, r: 0, z: 0 }, foe(2, 0, -5), G), false);
 });
+test('only ground higher than its feet can cover it: level ground beside it is the tap\'s own (a wall lit beside a fighter, #981)', () => {
+  assert.equal(restsBy({ q: 2, r: 1, z: 0 }, foe(2, 0, 0), G), false);
+  assert.equal(restsBy({ q: 2, r: 0, z: -5 }, foe(2, 0, -5), G), false);
+  assert.equal(restsBy({ q: 2, r: 1, z: -10 }, foe(2, 0, -5), G), false);
+});
 test('a floor high above it is not the rim in front of it (the silhouette of #1792 is for that)', () => {
   assert.equal(restsBy({ q: 2, r: 0, z: 20 }, foe(2, 0, 0), G), false);
   assert.equal(restsBy({ q: 2, r: 0, z: 10 }, foe(2, 0, 0), G), true);
-  assert.equal(restsBy({ q: 2, r: 0, z: -40 }, foe(2, 0, 0), G), true);
+  assert.equal(restsBy({ q: 2, r: 0, z: -40 }, foe(2, 0, 0), G), false);
 });
 test('a bigger creature counts from every space it fills', () => {
-  const big = foe(2, 0, 0, 'large');
+  const big = foe(2, 0, -5, 'large');
   assert.equal(restsBy({ q: 2, r: 0, z: 0 }, big, G), true);
   assert.equal(restsBy({ q: 5, r: 0, z: 0 }, big, G), false);
 });
@@ -54,4 +59,5 @@ test('the pick asks for the creature under the finger where it met only ground, 
   assert.ok(at(/const body = ground \? this\.#bodyAt\(px, py, hit\.hex\) : null/) > 0);
   assert.ok(at(/const body = ground \? this\.#bodyAt/) < at(/if \(ground\) \{ const ghost = this\.#ghostAt/));
   assert.match(src, /restsBy\(at, e, this\.G\)/);
+  assert.match(src, /id === this\.hl\.selected/);
 });

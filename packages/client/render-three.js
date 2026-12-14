@@ -221,8 +221,8 @@ export const aboveCeiling = (map, e, ceiling = Infinity) => {
 export const withGround = (hit, bare) => (hit?.id && bare?.hex ? { ...hit, ground: { q: bare.hex.q, r: bare.hex.r, z: bare.hex.z } } : hit);
 // #1800: a tap on a creature that a nearer bit of the ground is drawn over (the rim of the pit it stands in, the step in front of it) meets that ground first, and the app, finding no creature under the
 // finger, may take the hex for the wall beside it and strike that. Two pure tests say when the creature is the tap instead. `restsBy`: the ground the ray came down on is the creature's own space or the next to it,
-// and no more than 10 ft above its feet (a floor overhead is the silhouette's business, #1792). `bodyUnder`: the tap is on the creature's drawn body, the segment from foot to head (screen points), within `r` pixels.
-export const restsBy = (hex, e, G) => !!hex && !!e?.pos && (hex.z ?? 0) - e.pos.z <= 10 && footprint(e, e.pos, G).some((f) => G.dist(f, hex) <= 1);
+// higher than its feet (only ground above them can hide them: level ground beside a creature is the tap's own) but no more than 10 ft (a floor overhead is the silhouette's business, #1792). `bodyUnder`: the tap is on the creature's drawn body, the segment from foot to head (screen points), within `r` pixels.
+export const restsBy = (hex, e, G) => !!hex && !!e?.pos && (hex.z ?? 0) - e.pos.z > 0 && (hex.z ?? 0) - e.pos.z <= 10 && footprint(e, e.pos, G).some((f) => G.dist(f, hex) <= 1);
 export function bodyUnder(tap, foot, head, r) {
   const dx = head.x - foot.x, dy = head.y - foot.y, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, ((tap[0] - foot.x) * dx + (tap[1] - foot.y) * dy) / len)) : 0;
   return Math.hypot(tap[0] - (foot.x + t * dx), tap[1] - (foot.y + t * dy)) <= r;
@@ -1054,7 +1054,7 @@ export class ThreeRenderer {
     let best = null;
     for (const [id, a] of this.actors) {
       const e = this.state.entities[id];
-      if (!e || e.dead || e.melded || a.above || a.unseen || a.fade < 1 || !restsBy(at, e, this.G)) continue;
+      if (!e || id === this.hl.selected || e.dead || e.melded || a.above || a.unseen || a.fade < 1 || !restsBy(at, e, this.G)) continue;       // never the creature acting: a tap beside it is the ground's
       const y0 = a.y + (a.lift ?? 0), k = a.k ?? 1, far = Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) || 1;
       const foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + 1.7 * k, a.z);
       if (foot && head && bodyUnder([px, py], foot, head, Math.max(0.5 * k * pxUnit / far, this.phone ? 22 : 0)) && (!best || far < best.far)) best = { id, far };
