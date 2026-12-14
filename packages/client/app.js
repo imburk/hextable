@@ -576,6 +576,7 @@ function words(ev) {
     // A character set aside under `standIn` (E20): its turn starts as any does and the DM's screen plays it with the AI (ai-casting.md, AC2). The other
     // ways to set a turn aside are the engine's alone, and say nothing here.
     case 'awayTurn': return ev.how === 'standIn' ? [`${n(ev.id)} is played by the stand-in.`] : awayTurnWords(ev, n);      // a turn the engine passes over by itself is said too (#1756)
+    case 'skipped': return [`The DM skipped ${n(ev.id)}'s turn.`];      // the DM's Skip turn on a player's creature (#1770)
     case 'joined': return [`${n(ev.id)} joins the fight${ev.init === undefined ? '' : ` (initiative ${ev.init})`}.`];
     case 'attack': {
       const how = `${ev.actor === null ? `The ${ev.name.toLowerCase()}` : n(ev.actor)} ${ev.opportunity ? 'makes an Opportunity Attack on' : 'attacks'} ${ev.wall ? wallTarget(ev) : n(ev.target)}${behind(ev.cover)}${ev.actor === null ? '' : ` with ${ev.name}`}`;
