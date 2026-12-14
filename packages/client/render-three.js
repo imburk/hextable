@@ -12,6 +12,7 @@ import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay } from './tilepick.js';
+import { levelOfPos } from './floors.js';
 import { createGovernor, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, fit, makeBase, modelFor, modelsMode } from './models.js';
@@ -44,6 +45,12 @@ void main() {
 const FS = `
 varying vec4 vCol; varying float vFog; uniform vec3 uSky;
 void main() { gl_FragColor = vec4(mix(vCol.rgb, uSky, vFog * 0.8), vCol.a); }`;
+// The see-through pass (#1792): a creature of the party is drawn a second time where something nearer (a wall block, the floor of the level above) hides it, as a screen-door of its own
+// colours, so it is never lost behind wall geometry or under a floor. It is opaque (every other pixel is dropped, not blended) so it sorts with the pawns, and it is drawn before them:
+// a pawn standing in front of another's silhouette covers it.
+const FS_X = `
+varying vec4 vCol; varying float vFog; uniform vec3 uSky;
+void main() { if (mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard; gl_FragColor = vec4(mix(vCol.rgb, uSky, vFog * 0.8), 1.0); }`;
 // Real shadows (R15). The floors read a depth map drawn from the sun: `uSMap` the depths, `uSVP` the sun's matrix, `uSP` = (the size of
 // a texel in drawing units, how dark a shadow is, the depth bias, the width of the soft edge in texels). The point is nudged along the
 // surface's normal by a texel and a half so a floor does not shadow itself; nine taps, turned a different way at each pixel, make the edge soft.
@@ -149,12 +156,13 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // One drawable: a Mesh over a geometry built from a Builder, with its own material (its tint is its own).
 // order: draw order among the blended things (the default renderer's order); blend: drawn with alpha and without writing depth.
 class Piece {
-  constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false } = {}) {
-    this.R = R; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
+  constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false, x = false } = {}) {
+    this.R = R; this.x = x; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}) },
-      vertexShader: recv ? VS_R : VS, fragmentShader: recv ? FS_R : FS, transparent: blend, depthWrite: !blend, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: recv ? VS_R : VS, fragmentShader: x ? FS_X : recv ? FS_R : FS, transparent: blend, depthWrite: !blend && !x, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
+    if (x) this.mat.depthFunc = THREE.GreaterDepth;       // drawn only where the depth already there (the nearer thing) is in front of it
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
     this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.matrixWorldAutoUpdate = false; this.mesh.renderOrder = order; this.mesh.visible = false;
     if (cast) this.mesh.layers.enable(1);                    // layer 1 is what the sun's camera sees: the things that cast shadows
@@ -180,7 +188,7 @@ class Piece {
   tint(r, g, b, a) {
     const t = this.t;
     if (!t || t[0] !== r || t[1] !== g || t[2] !== b || t[3] !== a) { this.R.dirty = true; this.t = [r, g, b, a]; }
-    this.mat.uniforms.uTint.value.set(r, g, b, a); this.mat.transparent = this.blend || a < 1; this.mat.depthWrite = !this.blend;
+    this.mat.uniforms.uTint.value.set(r, g, b, a); this.mat.transparent = this.blend || (a < 1 && !this.x); this.mat.depthWrite = !this.blend && !this.x;
   }
   place(m) {
     const o = this.m;
@@ -300,7 +308,7 @@ export class ThreeRenderer {
     for (const [id, a] of this.actors) if (!state.entities[id]) {
       if (!snap && removed.has(id) && !a.unseen) { this.#ghost(a, { t0: now, dur: SECS.vanish, el: a.el, label: true }); a.piece.show(false); }      // a removed creature fades out
       else { a.el.remove(); a.piece.free(); }
-      a.blob.free(); a.dying?.piece.free(); a.pup?.dispose();
+      a.blob.free(); a.xray.free(); a.dying?.piece.free(); a.pup?.dispose();
       this.actors.delete(id);
     }
     for (const e of Object.values(state.entities)) {
@@ -308,24 +316,24 @@ export class ThreeRenderer {
       const w = e.melded ? this.#sunk(e, state.map) : spot(state.map, e, e.pos), calm = snap || !!e.hidden;
       if (!a) {
         const el = document.createElement('div');
-        el.className = 'label'; el.innerHTML = '<span></span><button type="button" class="alt" hidden></button><div class="bar"><i></i></div><div class="breath" hidden role="img"><i></i></div><em class="marks"></em>';
+        el.className = 'label'; el.innerHTML = '<span></span><small class="lvl" hidden></small><button type="button" class="alt" hidden></button><div class="bar"><i></i></div><div class="breath" hidden role="img"><i></i></div><em class="marks"></em>';
         // The height tag of a creature off the ground (fly-swim-control.md): a tap on it asks the app for the column of heights. The renderer only says which tag (a page event, as the arena flash is).
         el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id } })); });
         this.labels.append(el);
-        a = { piece: new Piece(this, { order: 5, cast: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
+        a = { piece: new Piece(this, { order: 5, cast: true }), xray: new Piece(this, { order: 4, x: true, offset: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
         const walk = calm ? null : firstSeenStep(events, e.id);
         if (walk) { Object.assign(a, spot(state.map, e, walk)); a.fade = 0; a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }       // it walks in from the first step sent, fading in there, not held (T262)
         else if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
         this.actors.set(e.id, a);
       }
-      a.unseen = !!e.hidden; a.melded = !!e.melded;
+      a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead ? levelOfPos(state.map, e.pos) : null;       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       a.above = aboveCeiling(state.map, e, this.ceiling);       // on a floor the ceiling lifts away: not drawn, not named, not picked
       if (snap) a.lift = undefined;
       if (a.hold && (calm || appeared.has(e.id))) { a.hold = false; if (calm) a.fade = 1; else a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }
       const mid = this.#modelOf(e);
       if (mid !== (a.pup?.id ?? null)) {
         a.pup?.dispose(); a.pup = null;
-        if (mid) { a.pup = this.models.spawn(mid); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }
+        if (mid) { a.pup = this.models.spawn(mid); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.root.traverse((o) => { o.renderOrder = 6; }); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }       // order 6: after the see-through silhouettes (4), so a model is never painted over by one
         a.key = '';
       }
       if (a.pup && snap) { const want = this.#base(a, e, a.pup); if (want !== a.pup.base) a.pup.setBase(want, true); }       // at pace instant (and on a new map) a fall or a getting up is not played, as a pawn's tilt is not
@@ -334,7 +342,7 @@ export class ThreeRenderer {
       if (key !== a.key) {
         const dies = !calm && a.key !== '' && e.dead && a.wasDead === false;
         if (dies) { const gp = new Piece(this, { order: 5, cast: true }).set(makePawn({ ...e, dead: false }, this.theme, this.G)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
-        a.key = key; a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : makePawn(e, this.theme, this.G));
+        a.key = key; a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : makePawn(e, this.theme, this.G)); a.xray.set(makePawn(e, this.theme, this.G));
       }
       a.wasDead = !!e.dead;
       a.el.dataset.side = e.side; a.el.classList.toggle('dead', e.dead); a.el.classList.toggle('down', !e.dead && e.hp <= 0 && !(state.barRule?.foeHealth === 'hidden' && !state.barRule.dm && e.side !== 'party')); a.el.classList.toggle('unseen', !!e.hidden); a.el.classList.toggle('melded', !!e.melded);      // the "(down)" word is health: not for a player under Hidden
@@ -573,7 +581,7 @@ export class ThreeRenderer {
   dispose() {
     if (this.dead) return;
     this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
-    for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
+    for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     this.models = null;
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
@@ -916,8 +924,11 @@ export class ThreeRenderer {
       p.show(true);
       a.piece.place(model(a.x, a.y + (a.lift ?? 0), a.z, a.yaw, 0)); a.piece.tint(1, 1, 1, alpha); a.piece.show(true);       // the token it stands on
     };
-    for (const a of this.actors.values()) {
-      if (a.above) { a.pup?.show(false); a.piece.show(false); a.blob.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
+    for (const [id, a] of this.actors) {
+      if (a.above) { a.pup?.show(false); a.piece.show(false); a.xray.show(false); a.blob.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
+      const seen = (a.party || id === this.hl.selected) && !a.unseen && !a.melded && a.fade >= 1;       // #1792: shown through a wall block or a floor that hides it, where it truly is
+      a.xray.show(seen);
+      if (seen) { a.xray.place(model(a.x, a.y + (a.lift ?? 0) + 0.15 * Math.min(1, (a.tiltNow ?? 0) / 0.5) + (a.hop ?? 0), a.z, a.yaw, a.tiltNow ?? 0)); a.xray.tint(1.1, 1.15, 1.35, 1); }
       const fading = a.fade < 1, ghostly = a.melded ? MELD_ALPHA * a.fade : fading ? a.fade : 1;       // merged with stone: a faint marker on the wall point
       if (a.pup) { puppet(a, ghostly); a.dying?.piece.show(false); }
       else { a.piece.show(!(a.dying && fading)); pawn(a, a.piece, ghostly); }
@@ -954,7 +965,16 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.place(ident);
   }
   #labels(C, dt) {
-    for (const a of this.actors.values()) {
+    // #1792: the level in view is the selected creature's (else where most of the party is). A creature on another level names it; the selected one always does (a map of several levels).
+    let here = null;
+    if (this.state?.map.levels.length > 1) {
+      const sel = this.actors.get(this.hl.selected);
+      if (sel?.lvl) here = sel.lvl.id;
+      else { const n = {}; let best = 0; for (const a of this.actors.values()) if (a.party && a.lvl) { n[a.lvl.id] = (n[a.lvl.id] ?? 0) + 1; if (n[a.lvl.id] > best) { best = n[a.lvl.id]; here = a.lvl.id; } } }
+    }
+    for (const [id, a] of this.actors) {
+      { const tag = a.el.querySelector('.lvl'), words = a.lvl && (a.lvl.id !== here || id === this.hl.selected) ? a.lvl.words : '';
+        if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; } }
       // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
       const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
       a.el.style.display = p && !a.above ? '' : 'none';
@@ -1010,6 +1030,30 @@ export class ThreeRenderer {
   // The hex-column march, as the old renderer had it (Decision 8); only the ray comes from Three.
   // A creature the ray meets as it is wins; only where it meets none, a finger's width is allowed (a widened cylinder in front must not steal a tap that is on another creature).
   #pick(px, py) {
+    const hit = this.#pickDrawn(px, py);
+    // #1792: a tap on the silhouette of a party creature the floor above hides is a tap on it, not on the floor that hides it.
+    if (hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined) { const id = this.#ghostAt(px, py); if (id) return { id, hex: this.state.entities[id].pos, along: [id] }; }       // no `ground`: the tap is on the token itself, so it selects (a `ground` hex away from it would send the selected hero there, #1724)
+    return hit;
+  }
+  // The party creature whose see-through silhouette (a floor over it hides the pawn itself) is under a pixel: the ray goes on through the floors, as the pawn is drawn.
+  #ghostAt(px, py) {
+    const C = this.C; if (!C || !this.state) return null;
+    const acts = [...this.actors].filter(([id, a]) => a.party && !a.above && !a.unseen && !a.melded && !this.state.entities[id]?.dead);
+    if (!acts.length) return null;
+    const d = this.#dir(C, px, py), pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    for (let t = 1; t < 140; t += 0.08) {
+      const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t;
+      let top = null;
+      for (const [id, a] of acts) {
+        const y0 = a.y + (a.lift ?? 0), minR = this.phone ? 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : 0;
+        if (y > y0 && y < y0 + 1.7 * (a.k ?? 1) && Math.hypot(x - a.x, z - a.z) < Math.max(0.5 * (a.k ?? 1), minR) && (!top || y0 > top.y0)) top = { id, y0 };
+      }
+      if (top) return top.id;
+      if (y < -60) break;
+    }
+    return null;
+  }
+  #pickDrawn(px, py) {
     const fly = this.#pickFly(px, py);
     if (fly) return fly.block !== undefined ? { block: fly.block, hex: { ...this.hl.column.at, z: fly.block }, id: null } : fly;
     const exact = this.#march(px, py, false);

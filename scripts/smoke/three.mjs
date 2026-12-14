@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { squareRoom } from '../../packages/rules/test/fixtures/square-room.js';
 import { sleep, scenario, viewStill, wait, open, playSolo, closePanels, tapAt } from './lib.mjs';
+import leveltokens from './leveltokens.mjs';
 
 // ---------- vendored Three.js (R10) ----------
 // A normal page load fetches nothing under vendor/. Then, in the page, the vendored module is imported (gzipped by the
@@ -256,4 +257,5 @@ export default async function (browser, url) {
   const D = { viewport: { width: 1280, height: 800 } }, P = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   await arenaEdge(browser, url, 'arena edge: hexes, 1280x800', { ...D, grid: 'hex' });
   await arenaEdge(browser, url, 'arena edge: hexes, 390x844 with touch', { ...P, grid: 'hex' });
+  await leveltokens(browser, url);       // #1792: a party creature behind a block or under a floor is drawn through it, with its level
 }
