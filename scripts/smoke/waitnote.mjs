@@ -85,20 +85,24 @@ async function question(browser, url, label, opts) {
         await calm(page);
         await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }));
         const tap = () => page.evaluate(() => { const h = window.hextable, m = h.state.entities.m1; h.R.onTap({ hex: m.pos, id: 'm1', along: ['m1'], at: null, pointer: 'touch' }); });
-        let asked = false;
-        for (let i = 0; i < 400 && !asked; i++) {
+        let asked = false, strikes = 0;
+        for (let t0 = Date.now(); Date.now() - t0 < 150000 && !asked;) {
           const s = await page.evaluate((id) => { const h = window.hextable, e = h.state.encounter; return { cur: e?.order[e.turn].id, busy: h.timeline.busy(), w: h.waiting, q: !!h.state.pending, dead: !h.state.entities.m1 || h.state.entities.m1.dead }; }, hero);
           if (s.q) asked = true;
           else if (s.dead) throw new Error('the goblin died before a hit asked');
           else if (s.cur === hero && !s.busy && !s.w) {
-            await tap();                                        // the strike
+            // The goblin may have walked off on its own turn: it is put back beside the paladin (the DM's place), then the strike.
+            await page.evaluate((id) => { const h = window.hextable, S = h.state, a = S.entities[id].pos, m = S.entities.m1.pos; if (Math.abs(a.q - m.q) + Math.abs(a.r - m.r) > 1) h.act({ type: 'place', actor: 'm1', to: { q: a.q + 1, r: a.r, z: a.z } }); }, hero);
+            await sleep(300); await calm(page);
+            await tap(); strikes++;                             // the strike
             await sleep(900); await calm(page);
             if (await page.evaluate(() => !!window.hextable.state.pending)) asked = true;
             else await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), hero);
           } else if (s.cur && s.cur !== hero && ['fighter', 'rogue', 'cleric', 'wizard'].includes(s.cur) && !s.busy && !s.w) await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), s.cur);
+          else if (s.busy && !s.w) { await page.evaluate(() => window.hextable.timeline.skip()); await sleep(100); }       // the other turns' beats are not what this checks
           else await sleep(150);
         }
-        if (!asked) throw new Error('no hit ever asked about Divine Smite');
+        if (!asked) throw new Error(`no hit asked about Divine Smite in ${strikes} strikes: ${await page.evaluate(() => { const h = window.hextable, e = h.state.encounter; return JSON.stringify({ cur: e?.order[e.turn].id, round: e?.round, m1: h.state.entities.m1?.pos, hp: h.state.entities.m1?.hp }); })}`);
         await page.evaluate(() => { document.getElementById('toast').hidden = true; });
         await tap();                                            // a tap on the foe while the question waits
         await wait(page, () => !document.getElementById('toast').hidden && document.getElementById('toast').textContent.length > 0, null, 4000);
