@@ -4,13 +4,15 @@
 
 // The part of the page the map shows. `covers` are the page's own boxes over the map ({ top, bottom, left, right } in page pixels, `edge` to say which edge it hangs from when
 // its shape does not): a box across most of the width is a band at the top or the bottom (by which half it is in), a box down most of the height is a side panel; a small one
-// (a camera button) leaves the map as it is.
+// (a camera button) leaves the map as it is, unless the box says `solid` (#1799): then a creature drawn under it cannot be tapped, and the box is a hole in the map, exactly its own size (the hint bar and the
+// action row on a desk are narrower than the screen, so neither is a band, yet each hides what is under it).
 export function visibleRect({ vw, vh, covers = [], margin = 6 }) {
   const r = { left: margin, top: margin, right: vw - margin, bottom: vh - margin };
   for (const c of covers) {
     if (!c || !(c.right > c.left) || !(c.bottom > c.top)) continue;
     const w = c.right - c.left, h = c.bottom - c.top;
     const edge = c.edge ?? (w >= vw * 0.6 ? ((c.top + c.bottom) / 2 < vh / 2 ? 'top' : 'bottom') : h >= vh * 0.6 ? ((c.left + c.right) / 2 < vw / 2 ? 'left' : 'right') : null);
+    if (!edge && c.solid) { (r.holes ??= []).push({ left: c.left, top: c.top, right: c.right, bottom: c.bottom }); continue; }
     if (edge === 'top') r.top = Math.max(r.top, c.bottom + margin);
     else if (edge === 'bottom') r.bottom = Math.min(r.bottom, c.top - margin);
     else if (edge === 'left') r.left = Math.max(r.left, c.right + margin);
@@ -18,7 +20,8 @@ export function visibleRect({ vw, vh, covers = [], margin = 6 }) {
   }
   return r;
 }
-export const inView = (p, rect) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom;
+export const inView = (p, rect) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom
+  && !(rect.holes ?? []).some((h) => p.x >= h.left && p.x <= h.right && p.y >= h.top && p.y <= h.bottom);
 
 // Which of the lit creatures cannot be tapped now. `points` maps an id to where it is drawn ({ x, y }, or null: no figure, behind the eye). Order is the order of `ids`.
 export const outOfView = (ids, points, rect) => ids.filter((id) => !inView(points[id], rect));
