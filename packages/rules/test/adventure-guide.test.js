@@ -9,11 +9,11 @@ import { PREGEN_SHEETS } from "../src/content/index.js";
 const FIXTURE = readFileSync(new URL("./fixtures/adventure-flooded-mill.json", import.meta.url), "utf8");
 const HASH = "sha256:" + "4".repeat(64);
 const GUIDE = () => ({
-  scripted: 2, skip: true,
+  scripted: 2, skip: true, opening: [{ type: "startEncounter", center: { q: 0, r: 0 }, radius: 20 }],
   turns: [
     { id: "r1-bran", round: 1, actor: "bran", sees: "Rats pour out of the cellar.", do: "Attack the nearest rat with your longsword.", why: "It is next to you.", rule: "An attack roll is a d20 plus your bonus against the target's Armour Class.",
       control: { action: "attack", pick: "longsword" }, expect: [{ type: "attack", attack: "longsword" }], video: "vid-r1-bran" },
-    { id: "r1-rats", round: 1, dm: true, encounter: "cellar-rats", cue: "The rats swarm the nearest hero.", expect: [{ type: "endTurn" }] },
+    { id: "r1-rats", round: 1, dm: true, encounter: "cellar-rats", cue: "The rats swarm the nearest hero.", expect: [{ type: "dodge", creature: 1 }] },
     { id: "r2-isolt", round: 2, actor: "isolt", do: "Cast a cantrip at a rat." },
   ],
   hints: [{ from: 3, text: "The rats flee when half of them are down." }],
@@ -45,6 +45,10 @@ test("a guide's references must resolve: heroes, encounters, videos, actions, pi
   refused((g) => { g.turns[0].control.action = "teleportEverywhere"; }, /control\/action: "teleportEverywhere" is not an action of this game/);
   refused((g) => { g.turns[0].expect[0].type = "win"; }, /expect\/0\/type: "win" is not an action of this game/);
   refused((g) => { g.turns[0].expect[0].actor = "pc1"; }, /expect\/0\/actor: is left out/);
+  refused((g) => { g.turns[1].expect[0].actor = "m1"; }, /r1-rats\/expect\/0\/actor: is left out: a cue to the DM names its creature by "creature"/);
+  refused((g) => { g.turns[1].expect[0].creature = 0; }, /r1-rats\/expect\/0\/creature: must be the creature's place in the encounter/);
+  refused((g) => { g.turns[0].expect[0].creature = 1; }, /r1-bran\/expect\/0\/creature: is for a cue to the DM/);
+  refused((g) => { g.opening[0].type = "nope"; }, /guide\/opening\/0: "nope" is not an action of this game/);
   refused((g) => { g.videos[0].picture = "a-none"; }, /guide\/videos\/vid-r1-bran\/picture: no picture "a-none"/);
   refused((g) => { g.videos[1].sheet = "nobody"; }, /guide\/videos\/vid-sheet-bran\/sheet: the hero "nobody"/);
 });

@@ -86,7 +86,7 @@ const KEYS = {
   handout: ['id', 'title', 'text', 'asset'],
   note: ['id', 'at', 'title', 'readAloud', 'dm'],
   pregen: ['id', 'sheet'],
-  guide: ['scripted', 'skip', 'turns', 'hints', 'videos'],
+  guide: ['scripted', 'skip', 'opening', 'turns', 'hints', 'videos'],
   guideTurn: ['id', 'round', 'actor', 'dm', 'encounter', 'sees', 'do', 'why', 'rule', 'cue', 'control', 'expect', 'video'],
   guideControl: ['action', 'pick'],
   guideHint: ['from', 'text'],
@@ -734,6 +734,11 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
         if (v.link !== undefined && v.link !== null && !(str(`${path}/link`, v.link, L.link, { label: 'an address' }) && /^https:\/\/[^\s/]+\.[^\s]+$/.test(v.link))) say(`${path}/link`, 'must be an https:// address, or null while the video is not made.');
         if (v.sheet !== undefined && (typeof v.sheet !== 'string' || !heroIds.has(v.sheet))) say(`${path}/sheet`, `the hero ${quote(v.sheet)} is not one of this module's pregens.`);
       });
+      // What the DM sends before round 1 (starting the fight): actions of this game, checked like `expect`.
+      if (g.opening !== undefined) {
+        const l = list('guide/opening', g.opening, L.guideExpect, 'actions');
+        if (l) l.forEach((a, j) => { if (!isRec(a) || typeof a.type !== 'string' || !ACTION_TYPES.includes(a.type)) say(`guide/opening/${j}`, `${quote(a?.type)} is not an action of this game.`); });
+      }
       const turns = list('guide/turns', g.turns, L.guideTurns, 'turns') ?? [];
       taken('guide/turns', turns);
       const whose = new Set();
@@ -776,6 +781,10 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
             if (!isRec(a)) say(`${path}/expect/${j}`, 'must be an action: { type, … }.');
             else if (typeof a.type !== 'string' || !ACTION_TYPES.includes(a.type)) say(`${path}/expect/${j}/type`, `${quote(a.type)} is not an action of this game.`);
             else if (!dm && a.actor !== undefined) say(`${path}/expect/${j}/actor`, 'is left out: the table fills in the hero who has the turn.');
+            // A DM cue names one of its encounter's creatures by its place in the encounter (1 is the first placed), never by an id the table gives.
+            else if (dm && a.actor !== undefined) say(`${path}/expect/${j}/actor`, 'is left out: a cue to the DM names its creature by "creature", its place in the encounter (1, 2, ...).');
+            else if (dm && a.creature !== undefined && !whole(a.creature, 1, L.creatures)) say(`${path}/expect/${j}/creature`, `must be the creature's place in the encounter, 1 to ${L.creatures}.`);
+            else if (!dm && a.creature !== undefined) say(`${path}/expect/${j}/creature`, 'is for a cue to the DM.');
           });
         }
       });

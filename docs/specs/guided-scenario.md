@@ -28,6 +28,7 @@ A new module section, `guide`, closed like every other section:
 guide: {
   scripted: 3,                    // rounds on rails (1 to 10); after them only hints
   skip: true,                     // players may turn the guide off for themselves
+  opening: [ { type: 'startEncounter', center: { q: 5, r: 6 }, radius: 20 } ],   // what the DM sends before round 1
   turns: [
     { id: 'r1-orla', round: 1, actor: 'orla',          // a pregen id: the cue goes to whoever plays that hero
       sees: '…', do: 'Move next to the sluice gate, then make a Religion check on the rune.', why: '…', rule: '…',
@@ -35,7 +36,8 @@ guide: {
       expect: [ { type: 'move', to: { q: 9, r: 10 } }, { type: 'check', skill: 'religion' } ],
       video: 'vid-r1-orla' },                         // an id in `videos`
     { id: 'r1-swarms', round: 1, dm: true, encounter: 'makemores',
-      cue: 'Move both swarms four squares south.', expect: [ … ] },   // a cue to the DM about one encounter
+      cue: 'Move both swarms four squares south.',
+      expect: [ { type: 'move', creature: 2, to: { q: 4, r: 5 } } ] },   // a cue to the DM about one encounter; `creature` is the place in it (1 is the first placed)
   ],
   hints: [ { from: 4, text: '…' } ],
   videos: [ { id: 'vid-r1-orla', title: '…', seconds: 31, picture: 'a-ford', link: null },
@@ -45,7 +47,8 @@ guide: {
 
 - A player's turn names a pregen in `actor` and must say what to do (`do`); `sees`, `why` and `rule` are optional. A DM cue has `dm: true`, an `encounter` of the module and a `cue`, and none of the player fields. One turn per hero (or per encounter) a round.
 - `expect` is what the script means to be sent, in the action format. A player's actions leave out `actor` (the table fills in the hero whose turn it is). It is advice for the highlight and for G6, never a rule: the engine accepts any legal action.
-- `control.action` and every `expect` type must be an action of this game (`ACTION_TYPES`).
+- A DM cue's actions name their creature by `creature`, its place in the encounter (the table keeps which creature an encounter placed, `enc`), never by the id the table gives it. `opening` is what the DM sends before round 1, usually `startEncounter`.
+- `control.action`, every `expect` type and every `opening` type must be an action of this game (`ACTION_TYPES`).
 - A video's `link` is an `https://` address or `null` (not made yet); its `picture` is a picture of the module, rewritten to the table's like any other; `sheet` names the hero whose sheet lists it.
 - Caps: 10 scripted rounds, 120 turns, 40 hints, 100 videos, 8 expected actions a turn, 2,000 letters a text, 500 a link.
 - The guide is not game state: `startAdventure` makes the same state with or without one, and nothing in it reaches a player until G3.
