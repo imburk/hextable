@@ -2759,12 +2759,20 @@ export function footingOf(s, e) {
   return Object.assign(test, { reach });
 }
 
-export function unfollow(s, e, ev, why = null) {
+export function unfollow(s, e, ev, why = null, extra = null) {
   const leader = e.follow;
   delete e.follow;
   const sl = s.entities[leader]?.formation?.slots;                     // its place in a held or custom formation goes with it (#303)
   if (sl) delete sl[e.id];
-  ev.push({ type: 'follow', id: e.id, leader: null, was: leader, ...(why ? { why } : {}) });
+  ev.push({ type: 'follow', id: e.id, leader: null, was: leader, ...(why ? { why } : {}), ...(extra ?? {}) });
+}
+// Why a follower is left behind on a walk or as a fight starts (#1766): each cause its own `why`, in the one `follow` event players are sent as it stands (view-events.js AS_IS), so
+// nothing here may name what the party does not know. `perilous` is what `perilOf` said of the places it could have stopped at (null if none was barred): a hazard is named (`hazard`)
+// only when players are told of it, else the way is only "dangerous". The cause is judged in this order: it could not move (down, or no way open to it: asleep, held, Speed 0), the way was barred, else it was too far.
+export function keepUpWhy(f, ways, perilous) {
+  if (!up(f) || ways.size === 0) return { why: 'not able to move' };
+  if (perilous) return perilous.hazard ? { why: 'the way is perilous', extra: { hazard: perilous.hazard } } : { why: 'the way is dangerous' };
+  return { why: 'too far to keep up' };
 }
 
 // The line a column walks along: the leader's path from where it stands back to where it set
@@ -2895,7 +2903,9 @@ export function slotsFor(leader, followers) {
 // coming near (as moveOptions keeps every way off a spotted trap), nor where a lasting zone the party
 // knows of (its maker is not hidden from them) would take it in: Web, Spirit Guardians, Moonbeam. A
 // trap or zone the party does not know of plays no part: it springs on a walk as on any walk.
-export function peril(s, f, h) {
+export const peril = (s, f, h) => !!perilOf(s, f, h);
+// `peril`, saying of what: { hazard } (the name players are told of the object, or a lasting effect), `hazard` null when players are not told of it (a trap in a place they have not seen); null for none (#1766).
+export function perilOf(s, f, h) {
   const G = gridOf(s.map), far = measure(s, G), parts = footprint(f, h, G);
   for (const o of s.map.objects) {
     const def = objectDef(o);
@@ -2903,13 +2913,27 @@ export function peril(s, f, h) {
     const near = Math.min(...parts.map((x) => far(x, o.at)));
     // A glyph's own distance and way of going off are the instance's (the cast's), not the definition's.
     const g = o.glyph;
-    if (g) { if (g.on !== 'use' && def.triggers.some((t) => t.effects && t.from.includes(o.state)) && (g.on === 'enter' ? near === 0 : near * FT <= g.feet)) return true; continue; }
-    if (def.triggers.some((t) => springs(s, o, t, f) && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return true;
+    if (g) { if (g.on !== 'use' && def.triggers.some((t) => t.effects && t.from.includes(o.state)) && (g.on === 'enter' ? near === 0 : near * FT <= g.feet)) return { hazard: hazardName(s, o) }; continue; }
+    if (def.triggers.some((t) => springs(s, o, t, f) && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return { hazard: hazardName(s, o) };
   }
   const there = { ...f, pos: h };
   const known = (o) => !!o && (o.side === 'party' || (!concealed(s.map, o, (c) => aloft(s, c)) && (sightRule(s) === 'rooms' || !unknown(s, o))));       // as view.js classifies it (its flight read from the state: #1513, DEBT T210)
-  return zonesOf(s).some((fx) => known(s.entities[fx.source]) && (fx.zone.on ?? []).length > 0 && holds(s, fx, there) && !holds(s, fx, f));
+  return zonesOf(s).some((fx) => known(s.entities[fx.source]) && (fx.zone.on ?? []).length > 0 && holds(s, fx, there) && !holds(s, fx, f)) ? { hazard: 'a lasting effect' } : null;
 }
+// A known hazard on the leader's trail between a follower and the one in front (a trap plate the leader went over, a zone it crossed): the way back to the column runs through it, and `moveOptions` runs no way across one,
+// so a follower that cannot get through is told the way is perilous rather than that it was too far (#1766). Only a hazard the follower can walk up to counts: the trail cell on its own side of the hazard (or the hazard's
+// cell) must be among the places it could reach (`reach`, its `moveOptions`), so a wall or a drop between them reads as too far, not as the hazard. { hazard } as `perilOf`, or null.
+export function perilAlong(s, f, trail, frontI, G, reach) {
+  const mine = along(trail, f.pos, G).i, lo = Math.min(mine, frontI), hi = Math.max(mine, frontI), toward = mine < frontI ? -1 : 1;
+  const at = (i) => ({ ...trail[i], z: trail[i].z ?? f.pos.z });       // a trail cell has no height of its own: the follower's (`reach` is keyed by place, height and all)
+  for (let i = lo + 1; i < hi; i++) {
+    if (!(reach.has(key(at(i))) || i + toward === mine || reach.has(key(at(i + toward))))) continue;
+    const pr = perilOf(s, f, at(i));
+    if (pr) return pr;
+  }
+  return null;
+}
+const hazardName = (s, o) => ((sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o)) ? toldName(s, o) : null);
 // E-P4: where `f` would stand in its leader's formation when a fight starts: the place nearest its slot's point (in the frame
 // of the way the leader last faced), if it is one `catchUp` could use anyway (standable, in the arena, within CATCH_UP feet of
 // the leader's walking), not ahead of the leader by more than half a cell, and free. It asks `moveOptions`, which knows every
@@ -2949,21 +2973,23 @@ function placeBehind(s, f, leader, arena, walked, foes, G, afoot = false, cap = 
   const mine = moveOptions(s, f);
   let theirs;
   if (afoot && s.encounter) { const enc = s.encounter; s.encounter = null; try { theirs = moveOptions(s, leader); } finally { s.encounter = enc; } } else theirs = moveOptions(s, leader);
-  let best = null, bestKey = null;
+  let best = null, bestKey = null, perilous = null;
   let slot = formationPlace(s, f, leader, mine, theirs, arena);       // E-P4: its place in the party's shape, when that is free
   if (slot && afoot && slot.v.cost > CATCH_UP) slot = null;
   if (slot && slot.v.cost > cap) slot = null;
   if (slot) { best = slot; bestKey = null; }
   else for (const [k, v] of mine) {
-    if (!v.canStop || !arena[col(v.h)] || peril(s, f, v.h)) continue;      // no known trap or lasting zone (Web, Moonbeam), as the formation's places
+    if (!v.canStop || !arena[col(v.h)]) continue;
     if (afoot && v.cost > CATCH_UP) continue;                               // a hero joining a fight in progress walks at most CATCH_UP feet itself
     if (v.cost > cap) continue;                                             // one closing up before a fight walks no further than its Speed (catchUp)
     const lc = theirs.get(k)?.cost;
     if (lc === undefined || lc > CATCH_UP) continue;
+    const pr = perilOf(s, f, v.h);                                          // no known trap or lasting zone (Web, Moonbeam), as the formation's places; asked last (it reads every object), and the first one barred is what #1766 tells of
+    if (pr) { perilous ??= pr; continue; }
     const at = along(trail, v.h, G), rank = [at.d, at.i, lc, v.cost];
     if (!best || less(rank, bestKey)) { best = { k, v }; bestKey = rank; }
   }
-  return { best, mine };
+  return { best, mine, perilous };
 }
 
 // A fight is starting in `arena`. Everyone who was following a party member in it, and is not in
@@ -3000,8 +3026,8 @@ export function catchUp(s, arena, walked, ev) {
     if (!f) return;
     pending.splice(pending.indexOf(f), 1);
     const leader = s.entities[f.follow];
-    const { best, mine } = placeBehind(s, f, leader, arena, walked, foes, G);
-    if (!best || !up(f)) { unfollow(s, f, ev, "couldn't keep up"); continue; }
+    const { best, mine, perilous } = placeBehind(s, f, leader, arena, walked, foes, G);
+    if (!best || !up(f)) { const k = keepUpWhy(f, mine, perilous); unfollow(s, f, ev, k.why, k.extra); continue; }
     f.pos = best.v.h;
     ev.push({ type: 'moved', id: f.id, path: route(mine, best.k).map((x) => x.h), caughtUp: true });
     const r = carry(s, f);                               // a mount brought up brings its rider

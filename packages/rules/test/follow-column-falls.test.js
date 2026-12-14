@@ -41,7 +41,7 @@ test("a follower behind one who fell is not put on the level below with no fall;
   assert.equal(E.pos.z, 0, "E was not moved down to the cellar beside D");
   assert.equal(E.follow, undefined, "it could not keep up");
   assert.equal(E.hp, E.maxHp, "and no fall happened to it");
-  assert.ok(r.events.some((x) => x.type === "follow" && x.id === E.id && x.why === "couldn't keep up"));
+  assert.ok(r.events.some((x) => x.type === "follow" && x.id === E.id && x.why === "the way is perilous" && x.hazard === "Spiked Pit"), "told the way was perilous: the pit D fell into lies on it (#1766)");
   assert.equal(C.pos.z, 0);
 });
 
