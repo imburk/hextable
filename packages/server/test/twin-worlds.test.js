@@ -7887,3 +7887,31 @@ test("initiative with every foe unshown (twin): the foe on ground not shown is i
     assert.ok(!r.hidden.raw[n].some((m) => (m.state ?? m.patch)?.entities?.[foeOf(r.hidden.w).id]), `${n} is sent no record of it`);
   }
 });
+
+// ---- following: why a follower is left behind (#1766) ----
+// A wall keeps the rogue back, so it is told it was too far to keep up. A trap nobody has found, on the way between the rogue and the one in front, must change nothing of that: not the
+// words, and not a `hazard` naming it ("the way is perilous" is for a hazard the party knows of). `peril` (world.js) leaves a hidden trap out, and `hazardName` names a known one only to
+// players who are told of its object.
+const keepUpRow = (w, trap) => {
+  const tiles = {};
+  for (let q = -12; q <= 12; q++) tiles[`${q},0`] = { t: "stone" };
+  w.must({ type: "loadMap", map: newMap({ id: "row", name: "Row", starts: [{ q: -12, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }],
+    walls: [{ id: "w", level: "ground", a: [1.25, -100], b: [1.25, 100], kind: "wall" }], objects: trap ? [trap] : [] }) });
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (id !== "fighter" && id !== "rogue") delete s.entities[id];
+  Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", pos: { q: 2, r: 0, z: 0 } });
+  s.entities.rogue.pos = { q: -1, r: 0, z: 0 };
+  w.must({ type: "follow", actor: "rogue", leader: "fighter" });
+};
+for (const state of ["hidden"]) test(`following: a follower left behind is sent the same words with and without a ${state} trap on the way back to its leader`, () => {
+  const { plain, hidden } = twin({
+    players: ["Pat"],
+    setup: (w) => keepUpRow(w, null),
+    steps: [{ by: "Pat", act: { type: "move", actor: "fighter", to: { q: 5, r: 0 } } }],
+  }, { hide: (w) => { w.state.map.objects.push({ id: "ghostplate", def: "pit-trap", level: "ground", at: { q: 0, r: 0 }, state }); }, plain: () => {} });
+  for (const world of [plain, hidden]) assert.equal(world.w.state.entities.rogue.follow, undefined, "it was left behind");
+  assert.equal(hidden.w.state.map.objects[0].state, state, "nobody found the trap, so the two worlds must look the same");
+  assert.ok(JSON.stringify(hidden.raw.Pat).includes("too far to keep up"), "and the words are the too-far ones");
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes("hazard"), "no hazard is named");
+});

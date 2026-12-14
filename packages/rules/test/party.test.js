@@ -78,7 +78,7 @@ test("a follower a wall keeps back stays where it is and stops following", () =>
   const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, PAT));
   assert.deepEqual(at(s, "rogue"), was);
   assert.equal(s.entities.rogue.follow, undefined);
-  assert.deepEqual(r.events.find((e) => e.type === "follow"), { type: "follow", id: "rogue", leader: null, was: "fighter", why: "couldn't keep up" });
+  assert.deepEqual(r.events.find((e) => e.type === "follow"), { type: "follow", id: "rogue", leader: null, was: "fighter", why: "too far to keep up" });
   assert.deepEqual(viewEvents(r.events, s, PAT).find((e) => e.type === "follow")?.id, "rogue");
 });
 
