@@ -1,6 +1,6 @@
 # Spec: guided scenarios
 
-Status: draft by an agent, to be reviewed by the design owner. Written 14 December 2026 for Tessel's first scenario ("First Watch at Tillow Ford", in the private world repo `imburk/SecondWorldHextable`). Nothing built here except G1 (the module's own seed); see the build notes.
+Status: draft by an agent, to be reviewed by the design owner. Written 14 December 2026 for Tessel's first scenario ("First Watch at Tillow Ford", in the private world repo `imburk/SecondWorldHextable`). Built so far: G1 (the module's own seed) and G2 (the `guide` section and its linter); see the build notes.
 
 The owner asked for **a first game that teaches itself, the way Wingspan's scripted first game does**: a fixed setup, fixed dice, every early turn telling each player exactly what to do and why, then the rails come off. This spec says what the adventure module format and the table need for that. It builds on [adventure modules](adventure-module.md) (`pregens`, `startAdventure`), [prompts](prompts.md) and [hidden information](hidden-information.md).
 
@@ -20,31 +20,35 @@ The seed is the whole of "fixed dice": the engine never takes a die from the gui
 
 Players are never sent the seed (#10 already strips `rng` from views); a seed in the module is known to the DM, who has the module anyway.
 
-## Decision 2: a `guide` section (G2)
+## Decision 2: a `guide` section (G2, built)
 
 A new module section, `guide`, closed like every other section:
 
 ```
 guide: {
-  scripted: 3,                    // rounds on rails; after them only hints
+  scripted: 3,                    // rounds on rails (1 to 10); after them only hints
   skip: true,                     // players may turn the guide off for themselves
-  turns: [ {
-    round: 1, actor: 'orla',      // a pregen id, or an encounter creature's id for a DM cue
-    sees: '@text/r1-orla-sees.txt',
-    do: 'Move next to the sluice gate, then make a Religion check on the rune.',
-    why: '…', rule: '…',
-    control: { action: 'check', skill: 'religion' },   // what the table lights up: an action's type and the fields that pick it
-    expect: [ { type: 'move', to: { q: 9, r: 10 } }, { type: 'check', skill: 'religion' } ],
-    video: 'vid-r1-orla'          // an id in `videos`, or none
-  } ],
+  turns: [
+    { id: 'r1-orla', round: 1, actor: 'orla',          // a pregen id: the cue goes to whoever plays that hero
+      sees: '…', do: 'Move next to the sluice gate, then make a Religion check on the rune.', why: '…', rule: '…',
+      control: { action: 'check', pick: 'religion' },  // the button the table lights: an action type, and the id it picks (a spell, a skill, an attack)
+      expect: [ { type: 'move', to: { q: 9, r: 10 } }, { type: 'check', skill: 'religion' } ],
+      video: 'vid-r1-orla' },                         // an id in `videos`
+    { id: 'r1-swarms', round: 1, dm: true, encounter: 'makemores',
+      cue: 'Move both swarms four squares south.', expect: [ … ] },   // a cue to the DM about one encounter
+  ],
   hints: [ { from: 4, text: '…' } ],
-  videos: [ { id: 'vid-r1-orla', title: '…', seconds: 31, picture: 'asset-id-or-none', link: null } ]
+  videos: [ { id: 'vid-r1-orla', title: '…', seconds: 31, picture: 'a-ford', link: null },
+            { id: 'vid-sheet-orla', title: 'Meet Orla', sheet: 'orla', link: 'https://…' } ]
 }
 ```
 
-- `actor` names a pregen, so the cue goes to whoever claims that hero; a DM cue (`by: 'dm'`) names an encounter creature and goes to the DM only.
-- `expect` is what the script means the player to send, in the action format minus `actor` (the table fills it). It is advice for the highlight and for G6, never a rule: the engine accepts any legal action.
-- The linter checks every reference (pregen ids, creatures, text, videos), the caps (at most 10 scripted rounds, 120 turns, 2,000 characters a field), and that `expect` actions have known types.
+- A player's turn names a pregen in `actor` and must say what to do (`do`); `sees`, `why` and `rule` are optional. A DM cue has `dm: true`, an `encounter` of the module and a `cue`, and none of the player fields. One turn per hero (or per encounter) a round.
+- `expect` is what the script means to be sent, in the action format. A player's actions leave out `actor` (the table fills in the hero whose turn it is). It is advice for the highlight and for G6, never a rule: the engine accepts any legal action.
+- `control.action` and every `expect` type must be an action of this game (`ACTION_TYPES`).
+- A video's `link` is an `https://` address or `null` (not made yet); its `picture` is a picture of the module, rewritten to the table's like any other; `sheet` names the hero whose sheet lists it.
+- Caps: 10 scripted rounds, 120 turns, 40 hints, 100 videos, 8 expected actions a turn, 2,000 letters a text, 500 a link.
+- The guide is not game state: `startAdventure` makes the same state with or without one, and nothing in it reaches a player until G3.
 
 ## Decision 3: cues are private and sent at the start of the turn (G3)
 
@@ -85,7 +89,7 @@ From round `scripted + 1` the cue is the round's hints only, and still private.
 | Stage | What | Files |
 |---|---|---|
 | G1 (#1773) | `start.seed` in the module and `startAdventure`; `freeDice` | `adventure.js`, its test (built) |
-| G2 (#1774) | the `guide` section and its linter | `adventure.js`, `docs/specs/adventure-module.md`, a test |
+| G2 (#1774) | the `guide` section and its linter | `adventure.js`, `docs/specs/adventure-module.md`, a test (built) |
 | G3 (#1775) | the private cue, `guide { off }`, the twin test | `engine.js`, `view.js`, `packages/server/src/tables.js`, `packages/server/test/twin-worlds.test.js` |
 | G4 (#1776) | the guide card, highlight, skip, phone layout | client table UI files |
 | G5 (#1777) | video rows on the sheet and the card | client sheet and prompt files |
@@ -94,3 +98,4 @@ From round `scripted + 1` the cue is the round's hints only, and still private.
 ## Build notes
 
 - **G1 (14 December 2026).** `start.seed` is a whole number from 0 to 2147483647; the linter refuses anything else with a sentence that says so. `startAdventure` uses it unless `opts.freeDice` is true. Tested in `packages/rules/test/adventure-seed.test.js`: the same module started with two different caller seeds rolls the same initiative; with `freeDice` it does not; a module without `start.seed` keeps the caller's seed.
+- **G2 (14 December 2026).** The section is as Decision 2 shows it. A DM cue names an `encounter`, because encounter creatures have no ids of their own. `control` is `{ action, pick }`. Tested in `packages/rules/test/adventure-guide.test.js`: a module with a guide lints clean and starts to the same state as one without, every reference is checked, the shape rules hold, a link must be `https://` or null, and a guide video's picture is rewritten like any other.

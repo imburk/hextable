@@ -345,6 +345,7 @@ one map (or a world whose root leads to one).
   handouts:   [ { id: 'deed', title: 'The mill deed', text: '…', asset: 'a-deed' } ],
   notes:      [ { id: 'n-cellar', at: { map: 'mill', region: 'cellar' }, title: 'The cellar', readAloud: '…', dm: '…' } ],
   pregens:    [ { id: 'tamsin', sheet: { … } } ],    // ready-made heroes the DM offers (Decision 3)
+  guide:      { scripted, skip, turns, hints, videos },   // a guided first game's words, turn by turn (guided-scenario.md, G2; amended 14 December 2026)
 }
 ```
 
