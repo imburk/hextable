@@ -1031,8 +1031,9 @@ export class ThreeRenderer {
   // A creature the ray meets as it is wins; only where it meets none, a finger's width is allowed (a widened cylinder in front must not steal a tap that is on another creature).
   #pick(px, py) {
     const hit = this.#pickDrawn(px, py);
-    // #1792: a tap on the silhouette of a party creature the floor above hides is a tap on it, not on the floor that hides it.
-    if (hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined) { const id = this.#ghostAt(px, py); if (id) return { id, hex: this.state.entities[id].pos, along: [id] }; }       // no `ground`: the tap is on the token itself, so it selects (a `ground` hex away from it would send the selected hero there, #1724)
+    // #1792: a tap on the silhouette of a party creature the floor above hides is also a tap on it. The hit stays the floor hex under the finger (every mode that aims at a hex, a place or an area, uses that);
+    // `ghost` names the creature, and the app takes it for a pick only where a tap selects (mode move).
+    if (hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined) { const ghost = this.#ghostAt(px, py); if (ghost) return { ...hit, ghost }; }
     return hit;
   }
   // The party creature whose see-through silhouette (a floor over it hides the pawn itself) is under a pixel: the ray goes on through the floors, as the pawn is drawn.

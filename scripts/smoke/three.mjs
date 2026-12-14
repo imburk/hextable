@@ -345,6 +345,17 @@ async function levelTokens(browser, url, name, opts) {
           .catch(async (err) => { throw new Error(`${String(err.message).split(';')[0].slice(0, 60)}; tapped ${JSON.stringify(pt)}, the toast says "${await page.textContent('#toast')}", taps ${await page.evaluate(() => JSON.stringify(window.__taps))}, the ray: ${JSON.stringify(await page.evaluate(([x, y]) => { const r = window.hextable.R; return { hit: r.tapAt ? 'tapAt' : null, ground: r.planeHex(x, y) }; }, [pt.x, pt.y]))}`); });
         await shot('3-picked');
       });
+      await run.do('in place mode a tap on the silhouette is a tap on the floor hex under it: the hero is placed on the ground, not in the cellar', async () => {
+        await page.evaluate((i) => window.hextable.select(i), ids[1]);
+        await page.evaluate(() => document.getElementById('dm-place').click());
+        await wait(page, () => window.hextable.mode.kind === 'place', null, 4000);
+        const pt = await page.evaluate((i) => window.hextable.R.screenOf(window.hextable.state.entities[i].pos, 0.8), ids[2]);
+        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the silhouette is not on the canvas: ${JSON.stringify(pt)}`);
+        await tapAt(page, touch, pt.x, pt.y);
+        await wait(page, (i) => window.hextable.state.entities[i].pos.q !== -4 || window.hextable.state.entities[i].pos.r !== 3, ids[1], 4000);
+        const at = await page.evaluate((i) => window.hextable.state.entities[i].pos, ids[1]);
+        if (at.z !== 0 || (at.q === -3 && at.r === 2)) throw new Error(`placed at ${JSON.stringify(at)}: the silhouette's own hex was used`);
+      });
     } finally { await ctx.close(); }
   });
 }

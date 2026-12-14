@@ -82,7 +82,7 @@ body.editing #cam-party, body.in-scene #cam-party { display: none; }
 .label .alt { pointer-events: auto; position: relative; min-height: 0; padding: 1px 7px; border-radius: 9px; border: 1px solid #0007; background: #1d2622d9; color: #fff; font: 700 11px/1.3 var(--body); text-shadow: none; cursor: pointer; }
 .label .alt::after { content: ''; position: absolute; inset: -12px -10px; }
 .label .alt[hidden] { display: none; }
-.label .lvl { padding: 0 6px; border-radius: 8px; border: 1px solid #0007; background: #3b4a7ad9; color: #fff; font: 700 10px/1.4 var(--body); text-shadow: none; } .label .lvl[hidden] { display: none; }       /* #1792: the level a creature stands on, when it is not the one in view */
+.label .lvl { padding: 0 6px; border-radius: 8px; border: 1px solid #0007; background: #3b4a7ad9; color: #fff; font: 700 11px/1.4 var(--body); text-shadow: none; } .label .lvl[hidden] { display: none; }       /* #1792: the level a creature stands on, when it is not the one in view */
 .label.col-label { font-size: 11px; font-weight: 700; opacity: .85; padding: 1px 5px; border-radius: 8px; background: #0006; text-shadow: none; }
 .label.col-label.picked { opacity: 1; font-size: 13px; background: var(--accent); color: var(--accent-ink); }
 
