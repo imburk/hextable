@@ -130,6 +130,48 @@ async function pass(browser, url, label, opts) {
         await waitShown(page, '#join', false, PLAYED);
         if (await inFight(page, 'rogue')) throw new Error('the rogue joined anyway');
       });
+
+      // #1802: the camera never follows a turn by itself on the DM's screen; "Go to active" in the turn line frames the creature whose turn it is.
+      await run.do('Go to active frames the creature whose turn it is after the view was panned away', async () => {
+        await calm(page, PLAYED);
+        if (!(await shown(page, '#turn-go'))) throw new Error('Go to active is not shown in a fight');
+        const b = await box(page, '#turn-go'); if (opts.hasTouch && (b.height < 44 || b.width < 44)) throw new Error(`the touch target is ${b.width}x${b.height}`);
+        // How far the active creature's place is from the middle of the map's picture, as a share of the picture's short side (null: it has no place on screen).
+        const away = () => page.evaluate(() => {
+          const h = window.hextable, S = h.state, e = S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect();
+          return p ? Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) : null;
+        });
+        await page.evaluate(() => { const c = window.hextable.R.cam; c.x += 90; c.z += 90; c.goal = null; });
+        await new Promise((r) => setTimeout(r, 500));
+        const far = await away(); if (far === null || far < 0.3) throw new Error(`the view did not pan away: ${far}`);
+        await shot(page, 'panned');
+        await page.locator('#turn-go')[opts.hasTouch ? 'tap' : 'click']({ timeout: 8000 });
+        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); return !!p && Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
+          .catch(async () => { throw new Error(`the active creature is not framed: ${await away()}`); });
+        await shot(page, 'framed');
+      });
+
+      // #1802: on a turn change the DM's camera follows (Settings, default on); with the setting off it stays where the DM left it.
+      await run.do('a turn change frames the new creature; with the setting off the camera stays', async () => {
+        await calm(page, PLAYED);
+        const cur = () => page.evaluate(() => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id ?? null; });
+        const frameOf = () => page.evaluate(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); return p ? Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) : null; });
+        // Pass the turn to the next creature (whoever has it; the DM may end any turn) and wait until the turn is someone else's and the beats are played.
+        const pass = async () => { const was = await cur(); await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), was); await wait(page, (w) => { const S = window.hextable.state; return !S.encounter || S.encounter.order[S.encounter.turn]?.id !== w; }, was, PLAYED); await calm(page, PLAYED); };
+        const panOut = () => page.evaluate(() => { const c = window.hextable.R.cam; c.x += 90; c.z += 90; c.goal = null; });
+        await panOut();
+        await pass();
+        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); return !!p && Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
+          .catch(async () => { throw new Error(`the camera did not follow the turn: ${await frameOf()}`); });
+        await page.evaluate(() => { const el = document.getElementById('set-follow'); el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true })); });
+        await panOut();
+        const before = await page.evaluate(() => { const c = window.hextable.R.cam; return [c.x, c.z]; });
+        await pass();
+        await new Promise((r) => setTimeout(r, 800));
+        const after = await page.evaluate(() => { const c = window.hextable.R.cam; return [c.x, c.z]; });
+        if (Math.hypot(after[0] - before[0], after[1] - before[1]) > 0.01) throw new Error(`the camera moved with the setting off: ${before} -> ${after}`);
+        await page.evaluate(() => { const el = document.getElementById('set-follow'); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); });
+      });
     } finally { for (const c of ctxs) await c.close(); }
   });
 }

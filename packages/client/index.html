@@ -56,7 +56,7 @@
 </div>
 
 <!-- The turn line (Decision 1/7): one line above the token in a fight. A tap opens Turns. -->
-<div id="turnline" role="status" aria-live="polite" hidden><div id="turn-quick" role="group" aria-label="Quick actions" hidden></div><button type="button" id="turn-text"></button><button type="button" id="btn-end" hidden>End turn</button></div>
+<div id="turnline" role="status" aria-live="polite" hidden><div id="turn-quick" role="group" aria-label="Quick actions" hidden></div><button type="button" id="turn-text"></button><button type="button" id="turn-go" title="Look at the creature whose turn it is (G)" hidden>Go to active</button><button type="button" id="btn-end" hidden>End turn</button></div>
 <!-- M6 (Decision 7): the banner at the start of my turn (it lets taps through), the health label for 3 s after it changes, the offline bar. -->
 <span id="token-says" class="sr-only"></span>
 <div id="turn-banner" aria-hidden="true" hidden></div>
@@ -341,6 +341,7 @@
         <label class="assign">Labels under the symbols <select id="set-labels"><option value="3s">After 3 seconds</option><option value="always">Always</option></select></label>
         <label class="assign">Menus <select id="set-motion"><option value="slide">Slide in and out</option><option value="appear">Just appear</option></select></label>
         <label class="assign">On a wide screen the menu opens from the <select id="set-side"><option value="left">Left</option><option value="right">Right</option></select></label>
+        <label class="check" id="set-follow-row"><input type="checkbox" id="set-follow" checked> Camera follows whose turn it is (DM)</label>
         <label class="check"><input type="checkbox" id="set-quick" checked> Quick actions on the turn line on my turn</label>
         <label class="assign">When a character's page opens, its actions open on <select id="set-paneltab"><option value="auto">The likely group</option><option value="remember">The group I used last</option></select></label>
       </section>

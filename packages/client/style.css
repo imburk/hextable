@@ -497,3 +497,4 @@ aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), a
 
 /* a finder's results with the keyboard up (#1735, spawnfind.js keepAboveKeyboard): the room from the list's top to the bottom of what is seen; it scrolls by itself */
 .kb-room.kb-room { max-height: var(--kb-room); overflow-y: auto; overscroll-behavior: contain; }
+#turn-go { min-height: 44px; padding: 0 10px; font-size: 12px; white-space: nowrap; }       /* #1802: the DM's Go to active, in the turn line */
