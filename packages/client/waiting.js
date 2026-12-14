@@ -38,6 +38,16 @@ export function turnLineWords(S, tl) {
   return { ...tl, text: `${tl.text.replace(/…$/, '')} · ${who.name}'s turn` };
 }
 
+// A question waits for an answer (#1784): the words a tap or a button is met with when it cannot go through, or "" when none waits. A tap that only skipped the beats
+// said nothing, and the engine's own refusal ("The table is waiting for a reaction to be answered.") does not say that the question is the player's to answer.
+// `S.prompt` is what a player is sent (`{ waiting: true }` when it is another's to answer), `S.pending` what the DM is sent; `dm` says which this viewer is.
+export const QUESTION_ENGINE = 'The table is waiting for a reaction to be answered.';
+export function questionWords(S, dm) {
+  if (dm) return S?.pending ? 'A question is waiting: answer it first.' : '';
+  const q = S?.prompt;
+  return !q ? '' : q.waiting ? 'The table is waiting for another player to answer a question.' : 'A question is waiting: answer it first.';
+}
+
 // The note over the die while beats play and the player's controls skip instead of acting (`pace: wait`). `who` is the turn the last beat started.
 export function playingWords(S, who) {
   const turn = who?.unseen ? (S?.settings?.unseenTurns === 'quiet' ? '' : 'Something moves unseen') : who?.name ? (who.acts ? `${who.name} acts` : `${who.name}'s turn`) : '';
