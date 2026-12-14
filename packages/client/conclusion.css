@@ -61,3 +61,6 @@ body.editing #cc, body.editing #cc-chip, body.editing #cc-wait { display: none; 
 .lc-row .lu-go { flex: 0 0 auto; min-height: 44px; padding: 0 16px; }
 .lc-row .lu-why { flex: 1 1 100%; font-size: 12.5px; }
 body.drawer-open .level-card, body.drawer-modal .level-card, body.rp-open .level-card, body.cc-open .level-card, body.editing .level-card, body:has(#host-card:not([hidden])) .level-card, body:has(#qb:not([hidden])) .level-card { display: none; }
+/* The ways out of dying fold under a summary, so the block is short and the XP and loot above it stay in view (#1796). */
+.cc-how summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+.cc-how .note { margin: 0 0 6px; }

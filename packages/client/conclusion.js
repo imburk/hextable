@@ -107,10 +107,10 @@ export function tapAsk(S, e, to, ways) {
 }
 // Whether a player sees the wait line: the rewards are pending, and no fight runs (while one does, the turn line is the news; the line comes back when it ends).
 export const waitShown = (st, dm) => !!st?.conclusion?.pending && !dm && !st.encounter;
-// The block on a card: a line for each hero and the ways out.
+// The block on a card: a line for each hero and the ways out. It comes after the XP and the loot, and the ways out fold, so a phone sees what was got first (#1796).
 const dyingBlock = (st) => {
   const list = dyingHeroes(st);
-  return !list.length ? '' : `<div class="cc-dying" role="status"><h3>Dying</h3><p class="cc-dline">${esc(dyingLine(list))}</p><ul class="cc-list">${list.map((e) => `<li class="cc-line"><span>${esc(e.name)}</span><span>${esc(tally(e))}</span></li>`).join('')}</ul><p class="note">${esc(dyingHow)}</p></div>`;
+  return !list.length ? '' : `<div class="cc-dying" role="status"><h3>Dying</h3><p class="cc-dline">${esc(dyingLine(list))}</p><ul class="cc-list">${list.map((e) => `<li class="cc-line"><span>${esc(e.name)}</span><span>${esc(tally(e))}</span></li>`).join('')}</ul><details class="cc-how"><summary>What can be done</summary><p class="note">${esc(dyingHow)}</p></details></div>`;
 };
 
 const SHARE_NOTE = { split: 'Shared equally among the characters who took part and are alive.', full: 'Each character gets the whole amount.' };
@@ -125,7 +125,7 @@ export function initConclusion(ctx) {
   const names = CONTENT.weapons ? Object.values(CONTENT.weapons).map((w) => w.name) : [];
   const gear = [...names, ...Object.values(CONTENT.armour ?? {}).map((a) => a.name)];
 
-  let offered = null, later = null, doneSolo = null, error = '', key = '', draft = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } }, adding = null, last = '', focusNext = false, shownFight = null;
+  let offered = null, later = null, doneSolo = null, error = '', key = '', draft = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } }, adding = null, last = '', focusNext = false, shownFight = null, shownForm = null;
   const S = () => ctx.state();
   const nameOf = (id) => S()?.entities[id]?.name ?? 'Someone';
   const seenKeys = () => ctx.prefs.get(SEEN) ?? [];
@@ -178,11 +178,11 @@ export function initConclusion(ctx) {
     return `<div class="cc-card" role="dialog" aria-modal="false" aria-labelledby="cc-title">
       <div class="cc-head"><h2 id="cc-title" tabindex="-1">${resultLine(c)}</h2><span class="cc-rounds">${c.rounds} round${c.rounds === 1 ? '' : 's'}</span></div>
       ${beaten ? `<p class="cc-sub">${esc(beaten)}</p>` : ''}
-      ${dyingBlock(st)}
       <h3>Experience${xpHead ? `<span class="cc-each">${xpHead}</span>` : ''}</h3>
       ${rows ? `<ul class="cc-list">${rows}</ul>` : ''}${bonus ? `<ul class="cc-list cc-bonuses">${bonus}</ul>` : ''}
       ${progress ? `<ul class="cc-list">${progress}</ul>` : ''}
       ${loot ? `<h3>Found</h3><ul class="cc-list">${loot}</ul>` : ''}
+      ${dyingBlock(st)}
       <div class="cc-actions"><button type="button" class="cc-go" data-cc="continue">Continue</button></div></div>`;
   }
 
@@ -213,7 +213,8 @@ export function initConclusion(ctx) {
     const scroll = wrap.querySelector('.cc-card')?.scrollTop ?? 0;
     wrap.innerHTML = pendingDM ? form(c) : result(c);
     const card = wrap.querySelector('.cc-card');
-    if (shownFight === c.fight && !focusNext) card.scrollTop = scroll;
+    if (shownFight === c.fight && !focusNext && shownForm === pendingDM) card.scrollTop = scroll;          // the form's scroll is not the card's: the card opens at its top
+    shownForm = pendingDM;
     if (shownFight !== c.fight || focusNext) { shownFight = c.fight; focusNext = false; if (!document.body.classList.contains('drawer-open')) $('cc-title').focus({ preventScroll: true }); }
     else if (keep) wrap.querySelector(keep)?.focus({ preventScroll: true });
   }
