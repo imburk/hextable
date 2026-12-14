@@ -983,5 +983,18 @@
     ],
     "smoke": [],
     "why": "#1792: smoke-matrix.test.js fails a pass file that no registry entry runs; a new file under scripts/smoke/ must be folded into a registered pass"
+  },
+  {
+    "when": [
+      "packages/client/nexttarget.js",
+      "scripts/smoke/nexttarget.mjs"
+    ],
+    "tests": [
+      "packages/client/test/nexttarget.test.js"
+    ],
+    "smoke": [
+      "aimrange"
+    ],
+    "why": "#1799: nexttarget.mjs is no registry entry of its own; aimrange.mjs runs it, so a change to Next target (the control or its smoke steps) is played there"
   }
 ]
