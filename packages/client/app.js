@@ -1152,6 +1152,15 @@ function showTurnLine() {
   box.classList.toggle('mine', tl.mine); box.classList.toggle('down', !!tl.down);
   const now = S.entities[current(S)];
   $('btn-end').hidden = !(now && mine(now) && !T.readOnly && !S.encounter.between);
+  $('turn-go').hidden = !(isDM() && now);      // #1802: the DM's one-tap way to the creature whose turn it is (the camera never follows by itself)
+}
+// Go to active (#1802): select the creature up and frame it as a tap on it in Turns does (its level is the one shown, as the selected creature's always is). Nothing if it is gone.
+function goToActive() {
+  if (!isDM() || !S?.encounter) return false;
+  const e = S.entities[current(S)]; if (!e) return false;
+  if (e.id !== selId) select(e.id);
+  refresh(); R.focus(e.id, reducedMotion());
+  return true;
 }
 // ---------- M6: the states of Decision 7 (docs/specs/one-token-menu.md) ----------
 // Offline: the link to the table is lost (linkquality.js). A bar across the top, the token greyed and crossed, the rows greyed with the sentence, and nothing is sent.
@@ -2612,6 +2621,7 @@ $('waiting-list').addEventListener('click', (ev) => {
 $('turn-quick').addEventListener('click', (ev) => { const b = ev.target.closest('[data-quick]'); if (b) AP.runQuick(b.dataset.quick); });
 $('set-quick').checked = prefs.get('hextable.quickRows') !== false;
 $('set-quick').onchange = (ev) => { prefs.set('hextable.quickRows', ev.target.checked); refresh(); };
+$('turn-go').onclick = () => { goToActive(); };
 $('turn-text').onclick = () => D.open('turns');       // the turn line opens Turns
 $('lobby-about').onclick = (ev) => D.open('about', ev.currentTarget);
 $('splash-about').onclick = (ev) => D.open('about', ev.currentTarget);
@@ -2811,6 +2821,7 @@ const PRESS = {
   rotateLeft: () => R.rotate(-Math.PI / 12), rotateRight: () => R.rotate(Math.PI / 12),
   zoomIn: () => R.zoom(0.9), zoomOut: () => R.zoom(1.1),
   sheet: () => D.open('sheet'),
+  goActive: () => { goToActive(); },
   // A flyer's height: the first press opens the column, each press after moves the pick one block; Home the ground, End the top.
   heightUp: () => flyKey(1), heightDown: () => flyKey(-1), heightGround: () => flyKey('ground'), heightTop: () => flyKey('top'),
   recentre() { if (!S?.entities[selId]) return; const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },

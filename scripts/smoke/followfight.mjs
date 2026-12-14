@@ -130,6 +130,26 @@ async function pass(browser, url, label, opts) {
         await waitShown(page, '#join', false, PLAYED);
         if (await inFight(page, 'rogue')) throw new Error('the rogue joined anyway');
       });
+
+      // #1802: the camera never follows a turn by itself on the DM's screen; "Go to active" in the turn line frames the creature whose turn it is.
+      await run.do('Go to active frames the creature whose turn it is after the view was panned away', async () => {
+        await calm(page, PLAYED);
+        if (!(await shown(page, '#turn-go'))) throw new Error('Go to active is not shown in a fight');
+        const b = await box(page, '#turn-go'); if (opts.hasTouch && (b.height < 44 || b.width < 44)) throw new Error(`the touch target is ${b.width}x${b.height}`);
+        // How far the active creature's place is from the middle of the map's picture, as a share of the picture's short side (null: it has no place on screen).
+        const away = () => page.evaluate(() => {
+          const h = window.hextable, S = h.state, e = S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect();
+          return p ? Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) : null;
+        });
+        await page.evaluate(() => { const c = window.hextable.R.cam; c.x += 90; c.z += 90; c.goal = null; });
+        await new Promise((r) => setTimeout(r, 500));
+        const far = await away(); if (far === null || far < 0.3) throw new Error(`the view did not pan away: ${far}`);
+        await shot(page, 'panned');
+        await page.locator('#turn-go')[opts.hasTouch ? 'tap' : 'click']({ timeout: 8000 });
+        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); return !!p && Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
+          .catch(async () => { throw new Error(`the active creature is not framed: ${await away()}`); });
+        await shot(page, 'framed');
+      });
     } finally { for (const c of ctxs) await c.close(); }
   });
 }
