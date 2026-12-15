@@ -12,7 +12,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 await imp('shared/engine.js');
-const { cardModel, placeClear, spellAttrs, decorateLine, rangeWords, durationWords, componentWords, HOVER_MS } = await imp('spellcard.js');
+const { cardModel, clarificationsOf, CLARIFY_LABELS, placeClear, spellAttrs, decorateLine, rangeWords, durationWords, componentWords, HOVER_MS } = await imp('spellcard.js');
 const { CONTENT } = await imp('shared/content/index.js');
 
 test('a levelled spell: header, facts, text, the reading and higher levels', () => {
@@ -80,4 +80,24 @@ test('the log keeps the spell of a cast, so its name can open the card', async (
 test('the action panel row of a spell carries its id', async () => {
   const src = (await import('node:fs')).readFileSync(join(tmp, 'actionpanel.js'), 'utf8');
   assert.match(src, /spellAttrs\(r\.spell\)/);
+});
+
+test('clarifications: official first, then common, then open, each with its label; none for a spell without', () => {
+  assert.deepEqual(CLARIFY_LABELS, { official: 'Official ruling', common: 'Common reading, not a rule', open: 'Tables differ, the DM decides' });
+  const g = cardModel('guardian-of-faith').clarifications;
+  assert.deepEqual(g.map((c) => c.by), ['official', 'open']);
+  assert.deepEqual(g.map((c) => c.label), ['Official ruling', 'Tables differ, the DM decides']);
+  const f = cardModel('flame-blade').clarifications;
+  assert.ok(f.length && f.every((c) => c.by === 'common' && c.label === 'Common reading, not a rule'));
+  for (const id of ['confusion', 'arcane-eye', 'silence', 'command']) { const order = cardModel(id).clarifications.map((c) => ['official', 'common', 'open'].indexOf(c.by)); assert.deepEqual(order, [...order].sort(), id); }
+  assert.deepEqual(cardModel('fireball').clarifications, []);
+  assert.deepEqual(cardModel('hb-x-nothing').clarifications, []);
+  assert.deepEqual(clarificationsOf('guardian-of-faith', { id: 'guardian-of-faith', name: 'a homebrew one' }), [], 'a def that is not the SRD pack\'s has none');
+});
+test('only an official line is called a ruling; a spell with no lines has none (the page puts no block for it)', () => {
+  for (const id of Object.keys(CONTENT.spells)) {
+    for (const c of cardModel(id).clarifications) assert.equal(/^Official/.test(c.label), c.by === 'official', id);
+  }
+  assert.equal(cardModel('guardian-of-faith').clarifications.length > 0, true);
+  assert.equal(cardModel('fireball').clarifications.length, 0);
 });

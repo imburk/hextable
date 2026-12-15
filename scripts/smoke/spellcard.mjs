@@ -36,7 +36,7 @@ async function run1(browser, url, label, opts) {
         await open(page, url); await playSolo(page);
         await page.evaluate(async () => {
           const D = await import('./shared/derive.js'), h = window.hextable;
-          h.act({ type: 'addCharacter', record: D.derive({ name: 'Wiz', class: 'wizard', level: 5, abilities: { str: 10, dex: 12, con: 14, int: 16, wis: 10, cha: 10 }, skills: [], spells: ['fireball', 'magic-missile', 'prestidigitation'] }).record, at: { q: -4, r: 3, z: 0 } });
+          h.act({ type: 'addCharacter', record: D.derive({ name: 'Wiz', class: 'wizard', level: 5, abilities: { str: 10, dex: 12, con: 14, int: 16, wis: 10, cha: 10 }, skills: [], spells: ['fireball', 'magic-missile', 'prestidigitation', 'see-invisibility'] }).record, at: { q: -4, r: 3, z: 0 } });
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Wiz'));
         await closePanels(page);
@@ -74,6 +74,24 @@ async function run1(browser, url, label, opts) {
 
       await run.do('a tap elsewhere closes it', async () => {
         await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' })));
+        await wait(page, () => !document.getElementById('spellcard'));
+      });
+
+      await run.do('a spell with clarifications shows the block last, with its label, and the card still fits', async () => {
+        await hold(row('see-invisibility'));
+        await wait(page, () => !!document.getElementById('spellcard'));
+        const v = await cardView();
+        const heads = await page.evaluate(() => [...document.querySelectorAll('#spellcard h4')].map((h) => h.textContent));
+        if (heads.join('|') !== 'What the game does|Clarifications') throw new Error(`the card's blocks: ${heads}`);
+        if (!/Clarifications\s*Tables differ, the DM decides: /.test(v.text)) throw new Error(`the clarification has no label: ${v.text}`);
+        if (v.r.l < 0 || v.r.t < 0 || v.r.r > v.vw || v.r.b > v.vh || v.overlapsDie) throw new Error(`the card: ${JSON.stringify(v)}`);
+        await shot('3-clarifications');
+        await page.keyboard.press('Escape');
+        await wait(page, () => !document.getElementById('spellcard'));
+        await hold(row('prestidigitation'));
+        await wait(page, () => !!document.getElementById('spellcard'));
+        if ((await page.evaluate(() => document.querySelector('#spellcard').innerText)).includes('Clarifications')) throw new Error('a spell with none shows the block');
+        await page.keyboard.press('Escape');
         await wait(page, () => !document.getElementById('spellcard'));
       });
 

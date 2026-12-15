@@ -1048,5 +1048,21 @@
       "log"
     ],
     "why": "the pick list that holds still, the one-tap chat bar (T) and who is speaking (#1816) are pinned by the seating pass; Log and chat opens on Talk and `openMenu('log')` lands on the log itself, which the log pass reads"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/clarifications.js",
+      "packages/rules/src/content/schema.js",
+      "packages/client/spellcard.js",
+      "packages/client/spellcard.css"
+    ],
+    "tests": [
+      "packages/rules/test/clarifications.test.js",
+      "packages/client/test/spellcard.test.js"
+    ],
+    "smoke": [
+      "spellcard"
+    ],
+    "why": "#1813: the spell card's Clarifications block reads content/clarifications.js (not SRD text, not rules); lintClarifications in schema.js checks the file and the card orders and labels its lines"
   }
 ]

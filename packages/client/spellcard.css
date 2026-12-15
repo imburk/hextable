@@ -14,6 +14,9 @@
 .sc-sec h4 { margin: 0 0 4px; font: 600 13px var(--display); color: var(--muted); letter-spacing: .04em; }
 .sc-tier { margin: 0 0 4px; font-weight: 600; }
 .sc-lines { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.sc-clarify { list-style: none; padding-left: 0; }
+.sc-cl { margin: 0 0 4px; } .sc-cl:last-child { margin-bottom: 0; }
+.sc-by { color: var(--ink); font-weight: 600; } .sc-cl-official .sc-by { color: var(--accent); }
 .sc-name { text-decoration: underline dotted; cursor: help; }
 [data-spellcard] { -webkit-touch-callout: none; }
 @media (pointer: coarse) { [data-spellcard] { -webkit-user-select: none; user-select: none; } }

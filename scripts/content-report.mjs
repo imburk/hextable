@@ -1,11 +1,17 @@
 // Prints how much rules content is entered, at which tier, and how much is unchecked.
 // Usage: npm run content
 import { PACKS } from "../packages/rules/src/content/index.js";
-import { coverage, featureCoverage, lintPack } from "../packages/rules/src/content/schema.js";
+import { coverage, featureCoverage, lintPack, lintClarifications } from "../packages/rules/src/content/schema.js";
+import { CLARIFICATIONS } from "../packages/rules/src/content/clarifications.js";
 
 let failed = false;
 for (const p of PACKS) {
   const problems = lintPack(p);
+  // The clarifications for the spell card (not SRD text, not rules) belong to the SRD pack: its spell ids are the ones they may name.
+  if (p.pack.id === PACKS[0].pack.id) {
+    problems.push(...lintClarifications(CLARIFICATIONS, p.spells.map((x) => x.id)));
+    console.log(`Spell card clarifications: ${Object.values(CLARIFICATIONS).flat().length} lines for ${Object.keys(CLARIFICATIONS).length} spells.`);
+  }
   console.log(`\n${p.pack.name} (${p.pack.id})`);
   console.table(coverage({ spells: p.spells, monsters: p.monsters, conditions: p.conditions, objects: p.objects, ...(p.feats ? { feats: p.feats } : {}), ...(p.items ? { items: p.items } : {}), ...(p.species ? { species: p.species } : {}) }));
   // Legendary blocks (docs/specs/legendary.md): how many monsters carry one, and of what.
