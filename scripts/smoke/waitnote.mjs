@@ -11,7 +11,9 @@ const inside = (page, sel) => page.evaluate((q) => { const r = document.querySel
 async function solo(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const tag = opts.hasTouch ? 'phone' : 'wide', ctx = await browser.newContext(opts, { pace: 'wait' });
-    await ctx.addInitScript(() => { const real = Date.now.bind(Date); window.__skew = 0; Date.now = () => real() + window.__skew; });
+    await ctx.addInitScript(() => { const real = Date.now.bind(Date); window.__skew = 0; window.__hold = null; Date.now = () => (window.__hold ?? real()) + window.__skew;
+      // The timeline reads performance.now: held, it stands still.
+      const pn = performance.now.bind(performance); let at = null, lost = 0; performance.now = () => { const t = pn(); if (window.__hold === null) { if (at !== null) { lost += t - at; at = null; } return t - lost; } if (at === null) at = t; return at - lost; }; });
     try {
       const page = await ctx.newPage(); run.watch(page);
       await run.do('a monster\'s turn plays: the note names it and says how to skip, the chip says it too, and the note is on screen', async () => {
@@ -19,7 +21,10 @@ async function solo(browser, url, label, opts) {
         await page.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
         let got = null;
         for (let i = 0; i < 80 && !got; i++) {
-          const s = await page.evaluate(() => { const n = document.getElementById('wait-note'), h = window.hextable, e = h.state.encounter; return { text: n.hidden ? null : n.textContent, chip: document.getElementById('pace-wait').getAttribute('aria-label'), cur: e?.order[e.turn].id, busy: h.timeline.busy() }; });
+          const s = await page.evaluate(() => { const n = document.getElementById('wait-note'), h = window.hextable, e = h.state.encounter;
+            // Freeze the page's clock in the same breath as the read, so the monster's turn cannot end before the check, the shot and the tap (#1804).
+            if (!n.hidden && /'s turn · tap to skip$/.test(n.textContent)) window.__hold = Date.now() - window.__skew;
+            return { text: n.hidden ? null : n.textContent, chip: document.getElementById('pace-wait').getAttribute('aria-label'), cur: e?.order[e.turn].id, busy: h.timeline.busy() }; });
           if (s.text && /'s turn · tap to skip$/.test(s.text)) got = s;
           else if (s.cur && PARTY.includes(s.cur) && !s.busy) await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), s.cur);
           else await sleep(120);
@@ -28,7 +33,9 @@ async function solo(browser, url, label, opts) {
         if (!/^Playing: .+'s turn\. Tap to skip$/.test(got.chip)) throw new Error(`the chip says: ${got.chip}`);
         if (!(await inside(page, '#wait-note'))) throw new Error('the note is off the screen');
         await shot(page, `waitnote-${tag}-playing`);
+        if (!(await page.evaluate(() => !document.getElementById('wait-note').hidden))) throw new Error('the note went while the clock was held');
         await page.click('#wait-note');
+        await page.evaluate(() => { window.__hold = null; });
         await wait(page, () => !window.hextable.timeline.busy());
         // The next automatic turn can start playing again at once: the note may only stand while something plays (read together, in one go).
         const left = await page.evaluate(() => ({ busy: window.hextable.timeline.busy(), note: document.getElementById('wait-note').hidden ? null : document.getElementById('wait-note').textContent }));
