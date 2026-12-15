@@ -15,3 +15,13 @@ export function tileAlongRay({ eye, dir, level, G, topOf, planeAt, step = 0.08, 
   }
   return fallback;
 }
+
+// #1820 (playtest ben6, 14 Dec items 9 and 19): which a tap means when the picture under the finger is a friend's but the floor under the finger is another hex. The ray meets the friend's drawn body first
+// (on a phone a body is never narrower than a finger), and `ground` is the hex the same ray comes down on with no creature in the way. With a creature selected and nothing armed the tap is the floor's when
+// that hex is empty (no living creature's space includes it) and in reach of a move (`canStop`); otherwise it is the friend's, and selects. A tap on the
+// hex the friend stands on has `ground` in its own cells (`own`), and its lower body comes down there too: those select. Returns the hex to move to, or null for "it is the friend".
+// `own(h)`: h is one of the picture owner's cells. `filled(h)`: a living creature's space includes h. `canStop(h)`: the mover can end a move on h. All three are asked of the ground hex alone.
+export function floorOfFriend(ground, { own, filled, canStop }) {
+  if (!ground || own(ground) || filled(ground) || !canStop(ground)) return null;
+  return ground;
+}
