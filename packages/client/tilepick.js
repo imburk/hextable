@@ -25,3 +25,12 @@ export function floorOfFriend(ground, { own, filled, canStop }) {
   if (!ground || own(ground) || filled(ground) || !canStop(ground)) return null;
   return ground;
 }
+
+// #1823 (finding 3 of the Warden replay): with an attack, a harmful spell or an action that wants a foe armed, which creature a tap means when the ray met a friend first. `picked` is the creature the walk along the ray chose (a foe the ray
+// passes through, else the one met first: pickui.js `sideFirst`); `under` is every creature whose drawn body (foot to head, a finger wide) is under the finger, nearest the eye first (the renderer's `hit.under`): a foe's picture can be under the
+// finger where the ray, which is as thin as a cylinder, goes by it. Where `picked` is not a foe the action may take and a foe it may take is under the finger, that foe is meant: the friend drawn in front of it is not. Where none is, `picked` stays,
+// so a tap on the friend alone still asks (#1659). `valid(id)`: the action may take it; `want(id)`: it is a foe of the one acting. Only for an aim that prefers foes: a spell that heals takes the friend as it did.
+export function foeUnderFinger(picked, { under = [], valid = () => true, want = () => false } = {}) {
+  if (!picked || (valid(picked) && want(picked))) return picked;
+  return (under ?? []).find((id) => id !== picked && valid(id) && want(id)) ?? picked;
+}

@@ -20,8 +20,25 @@ export function visibleRect({ vw, vh, covers = [], margin = 6 }) {
   }
   return r;
 }
-export const inView = (p, rect) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom
+const pointIn = (p, rect) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom
   && !(rect.holes ?? []).some((h) => p.x >= h.left && p.x <= h.right && p.y >= h.top && p.y <= h.bottom);
+
+// #1823: a creature is drawn as a body, not a point: `{ x, y, head: { x, y }, r }` is where its foot is, where its head is and how wide a finger must be to take it (the renderer's `bodyOf`).
+// Its box is the segment from foot to head, `r` wide each side (the body is as tall as it is drawn: the foot and the head are its ends).
+export function bodyBox(b) {
+  const h = b.head ?? b, r = b.r ?? 0;
+  return { left: Math.min(b.x, h.x) - r, right: Math.max(b.x, h.x) + r, top: Math.min(b.y, h.y), bottom: Math.max(b.y, h.y) };
+}
+// A body that a finger can tap now: its box is whole inside the map (a token cut by the edge, the hint bar or the strip is off the map, even where part of it shows), and a point of it,
+// foot to head, is free of the boxes laid over the map (a body wholly under one cannot take a tap). A body larger than the map in a direction cannot be whole in it: only its points count there.
+export function bodyInView(b, rect) {
+  if (!b || ![b.x, b.y, b.head?.x ?? b.x, b.head?.y ?? b.y].every(Number.isFinite)) return false;
+  const box = bodyBox(b), wide = box.right - box.left > rect.right - rect.left, tall = box.bottom - box.top > rect.bottom - rect.top, h = b.head ?? b;
+  if ((!wide && (box.left < rect.left || box.right > rect.right)) || (!tall && (box.top < rect.top || box.bottom > rect.bottom))) return false;
+  return [0, 0.25, 0.5, 0.75, 1].some((t) => pointIn({ x: b.x + (h.x - b.x) * t, y: b.y + (h.y - b.y) * t }, rect));
+}
+// A point (a creature with no drawn body to measure: a renderer that gives none) is in view where it is on the map and free of the boxes over it; a body, where it can be tapped.
+export const inView = (p, rect) => (p?.head ? bodyInView(p, rect) : pointIn(p, rect));
 
 // Which of the lit creatures cannot be tapped now. `points` maps an id to where it is drawn ({ x, y }, or null: no figure, behind the eye). Order is the order of `ids`.
 export const outOfView = (ids, points, rect) => ids.filter((id) => !inView(points[id], rect));
@@ -38,8 +55,8 @@ export function nextOffscreen(ids, off, last) {
 // What the button says: how many are out of view.
 export const nextWords = (n) => `Next target (${n} off the map)`;
 
-// The control. `lit()` gives the ids that wait for a tap now (or [] when the mode awaits no creature); `screenOf(id)` where one is drawn; `covers()` the page's boxes;
-// `focus(id)` brings it to the middle. `sync()` is called when what is lit changes and on a timer while something is lit (the camera moves without a refresh).
+// The control. `lit()` gives the ids that wait for a tap now (or [] when the mode awaits no creature); `screenOf(id)` where one is drawn (a point, or a body: `bodyInView`); `covers()` the page's boxes;
+// `focus(id, rect)` brings it to the middle of the visible part of the map (`rect`, from `visibleRect`). `sync()` is called when what is lit changes and on a timer while something is lit (the camera moves without a refresh).
 export function initNextTarget({ button, lit, screenOf, covers, size, focus, setTimer = setInterval, clearTimer = clearInterval, every = 400 }) {
   let last = null, timer = null, shown = [];
   const measure = () => {
@@ -61,7 +78,58 @@ export function initNextTarget({ button, lit, screenOf, covers, size, focus, set
   button.onclick = () => {
     const { ids, off } = measure(), id = nextOffscreen(ids, off, last);
     if (!id) { sync(); return; }
-    last = id; focus(id); setTimeout(sync, 0);
+    const { vw, vh } = size();
+    last = id; focus(id, visibleRect({ vw, vh, covers: covers() })); setTimeout(sync, 0);      // #1823: it is brought to the middle of the part of the map that shows, clear of the bars
   };
   return { sync, off: () => shown.slice() };
+}
+
+// ---------- #1823: framing the hero with the foes nearest it ----------
+// How near and how far the camera may stand from what it looks at: the renderer's zoom stops, the most a player may pull back being the most this pulls back.
+export const ZOOM = { min: 7, max: 48 };
+
+// The camera that shows a hero and the foes near it, all of them whole in the clear part of the map (`rect`, from `visibleRect`), or null where today's look (the camera on the hero, as it is) already does or nothing can.
+// Pure: the page lends `project(cam, x, y, z)` (where a point of the board is drawn by a camera `{ x, y, z, dist }`, null behind the eye), `cam` (the look-at point and distance to begin from: the hero's place, and how far back the
+// camera is) and `bodies`, the hero first and then the foes nearest to it first: `{ x, y, z, up, pad }`, the foot in drawing units, `up` the height of the head over it and `pad` how wide a finger is to it (pixels).
+// The middle slides towards the group, then the camera pulls back (never in: a player who has zoomed out stays out) until all are whole in `rect`, as far as `ZOOM.max`; where they do not fit even there, the farthest foe is let go and
+// it is tried again, the hero always kept. `centre` (Next target) is for one body that has to be brought to the middle of `rect` with the zoom left as it is: `zoom: false`, and it is moved even if it is in view.
+// Returns `{ cam, kept }`: the camera to go to, and how many bodies (hero included) it shows.
+export function fitCamera({ project, cam, bodies, rect, zoom = true, centre = false, maxDist = ZOOM.max, minKept = centre ? 1 : 2 }) {
+  const screen = (c, b) => { const f = project(c, b.x, b.y, b.z), h = project(c, b.x, b.y + b.up, b.z); return f && h ? { x: f.x, y: f.y, head: h, r: b.pad } : null; };
+  const boxOf = (c, bs) => {
+    let o = null;
+    for (const b of bs) { const sb = screen(c, b); if (!sb) return null; const x = bodyBox(sb); o = o ? { left: Math.min(o.left, x.left), right: Math.max(o.right, x.right), top: Math.min(o.top, x.top), bottom: Math.max(o.bottom, x.bottom) } : x; }
+    return o;
+  };
+  const whole = (c, bs) => bs.every((b) => { const sb = screen(c, b); return !!sb && bodyInView(sb, rect); });
+  const want = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+  const mid = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
+  // The camera slid on the board so that the middle of what it shows comes to the middle of `rect`: a few Newton steps on the screen's own answer (the picture is not flat: the lens bends it).
+  const slide = (c, bs) => {
+    for (let i = 0; i < 4; i++) {
+      const b0 = boxOf(c, bs); if (!b0) return null;
+      const at = mid(b0), ex = want.x - at.x, ey = want.y - at.y;
+      if (Math.hypot(ex, ey) < 0.75) break;
+      const bx = boxOf({ ...c, x: c.x + 1 }, bs), bz = boxOf({ ...c, z: c.z + 1 }, bs); if (!bx || !bz) return null;
+      const a = mid(bx), z = mid(bz), j11 = a.x - at.x, j21 = a.y - at.y, j12 = z.x - at.x, j22 = z.y - at.y, det = j11 * j22 - j12 * j21;
+      if (Math.abs(det) < 1e-6) return c;
+      const dx = (ex * j22 - j12 * ey) / det, dz = (j11 * ey - j21 * ex) / det, k = Math.min(1, 30 / (Math.hypot(dx, dz) || 1));
+      c = { ...c, x: c.x + dx * k, z: c.z + dz * k };
+    }
+    return c;
+  };
+  if (!bodies.length || !rect) return null;
+  if (!centre && whole(cam, bodies)) return null;
+  for (let n = bodies.length; n >= minKept; n--) {
+    const bs = bodies.slice(0, n);
+    let c = slide({ ...cam }, bs);
+    for (let i = 0; c && i < 8; i++) {
+      if (whole(c, bs)) return { cam: c, kept: n };
+      const b = boxOf(c, bs);
+      if (!zoom || !b || c.dist >= maxDist) break;
+      const f = Math.max((b.right - b.left) / (rect.right - rect.left), (b.bottom - b.top) / (rect.bottom - rect.top), 1) * 1.04;
+      c = slide({ ...c, dist: Math.min(maxDist, c.dist * f) }, bs);
+    }
+  }
+  return null;
 }

@@ -1070,6 +1070,24 @@
       "packages/client/app.js",
       "packages/client/render-three.js",
       "packages/client/renderer.js",
+      "packages/client/nexttarget.js",
+      "packages/client/tilepick.js"
+    ],
+    "tests": [
+      "packages/client/test/foe-under-finger.test.js",
+      "packages/client/test/nexttarget.test.js",
+      "packages/client/test/render-three.test.js"
+    ],
+    "smoke": [
+      "aimrange"
+    ],
+    "why": "#1823: foe-under-finger.test.js reads app.js and render-three.js as text (the foe under the finger, `under` on a hit), render-three.test.js copies nexttarget.js beside the renderer that imports it, and the aimrange pass (which runs nexttarget.mjs) plays the turn framing on a phone, the edge count of Next target and the tap on a foe over a friend, at 390x844 with touch and 1280x800"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/render-three.js",
+      "packages/client/renderer.js",
       "packages/client/hints.js",
       "packages/client/tilepick.js",
       "packages/client/floors.js"
