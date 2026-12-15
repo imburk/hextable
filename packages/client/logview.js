@@ -27,6 +27,15 @@ const TALK = new Set(['say', 'note', 'privateNote', 'checkAsked']);
 // but a thing that happened ("reached level 2"), which reads as "Brenna reached level 2."
 export const stdLine = (name, action) => (/^reached level \d+$/.test(String(action)) ? `${name} ${action}.` : action === 'Shake awake' ? `${name} shakes a creature awake.` : `${name} uses ${action}.`);
 
+// Who is speaking (#1816). `opts` are the speakers the Say box offers, as [value, label] (a character's id, or '' for out of character, or for the DM as the DM);
+// `saved` is what this device was last told to use (null: never chosen). A choice that is still on offer is kept; with none, a player speaks as their hero once they
+// have one (and out of character before that), and the DM as the DM.
+export function sayAs(opts, saved, dm = false) {
+  if (typeof saved === 'string' && opts.some(([v]) => v === saved)) return saved;
+  if (dm) return opts.some(([v]) => v === '') ? '' : opts[0]?.[0] ?? '';
+  return opts.find(([v]) => v !== '')?.[0] ?? '';
+}
+
 // The line for a rest (#1582): a Short Rest that stays open for Hit Point Dice (`rest` with `open`) begins, and is finished when the DM closes it (`restClosed`); one that
 // is over at once is finished as it is told. A Long Rest is finished as it is told. Null for an event that is not a rest.
 export function restLine(ev) {

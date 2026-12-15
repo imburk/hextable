@@ -5274,3 +5274,35 @@ function lintEntryCore(kind, entry, ctx) {
   if (strict || ctx.keys) lintRules(kind, entry, say, o);
   return problems;
 }
+
+// ---------- clarifications (docs/specs/spells-on-the-sheet.md, "Clarifications on the spell card") ----------
+// content/clarifications.js is { [spell id]: [{ by, text }] }: what people look up about a spell, kept apart from the SRD entries. It is not SRD text and not rules,
+// and no engine code reads it; the spell card shows it, each line under its label. This is its checker: `npm run content` and clarifications.test.js run it.
+export const CLARIFICATION_BY = ['official', 'common', 'open'];
+export const CLARIFICATION_MAX_TEXT = 240;
+export const CLARIFICATION_MAX_PER_SPELL = 6;
+export function lintClarifications(table, spellIds) {
+  const problems = [], known = spellIds instanceof Set ? spellIds : new Set(spellIds);
+  if (!table || typeof table !== 'object' || Array.isArray(table)) return ['clarifications: not a table of spell ids'];
+  for (const [id, list] of Object.entries(table)) {
+    const at = `clarifications/${id}`;
+    if (!known.has(id)) problems.push(`${at}: not a spell in the pack`);
+    if (!Array.isArray(list) || !list.length) { problems.push(`${at}: needs a list of lines`); continue; }
+    if (list.length > CLARIFICATION_MAX_PER_SPELL) problems.push(`${at}: ${list.length} lines, at most ${CLARIFICATION_MAX_PER_SPELL}`);
+    const seen = new Set();
+    list.forEach((c, i) => {
+      const n = `${at}[${i}]`;
+      if (!c || typeof c !== 'object' || Array.isArray(c)) { problems.push(`${n}: not an object`); return; }
+      for (const k of Object.keys(c)) if (k !== 'by' && k !== 'text') problems.push(`${n}: unknown field "${k}"`);
+      if (!CLARIFICATION_BY.includes(c.by)) problems.push(`${n}: "by" must be one of ${CLARIFICATION_BY.join(', ')}`);
+      if (typeof c.text !== 'string' || !c.text.trim()) { problems.push(`${n}: needs a text`); return; }
+      if (c.text.length > CLARIFICATION_MAX_TEXT) problems.push(`${n}: text is ${c.text.length} letters, at most ${CLARIFICATION_MAX_TEXT}`);
+      if (c.text !== c.text.trim() || /\s{2,}|[\r\n]/.test(c.text)) problems.push(`${n}: text has stray spaces or line breaks`);
+      if (/https?:|www\./i.test(c.text)) problems.push(`${n}: text carries a link`);
+      if (/\bD\s*&\s*D\b|(?:&|\band)\s+Dragons\b/.test(c.text)) problems.push(`${n}: text names another game's trademark (say "fifth edition")`);
+      if (seen.has(c.text)) problems.push(`${n}: same text twice`);
+      seen.add(c.text);
+    });
+  }
+  return problems;
+}

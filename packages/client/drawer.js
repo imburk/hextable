@@ -206,8 +206,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
 
   // The arc: the places as round buttons on rings round the die (menuarc.js works out where). The words are in each button from the start, for a screen
   // reader; on the screen they come up after 3 s. With more places than slots the last slot is More.
+  let pickTop = null;       // the arc's top while the pick is up (#1816)
   function paintArc(list, on) {
-    if (!on) { if (arcUp) { arcUp = false; labelsUp = false; dwell.reset(); arcEl.classList.remove('out', 'labels'); } arcEl.hidden = true; if (arc.dataset.sig) { arc.dataset.sig = ''; arc.textContent = ''; } return; }      // a closed arc holds no words (#1737): its buttons were for the places as they were
+    if (!on) { pickTop = null; if (arcUp) { arcUp = false; labelsUp = false; dwell.reset(); arcEl.classList.remove('out', 'labels'); } arcEl.hidden = true; if (arc.dataset.sig) { arc.dataset.sig = ''; arc.textContent = ''; } return; }      // a closed arc holds no words (#1737): its buttons were for the places as they were
     const t = token.getBoundingClientRect(), cx = t.left + t.width / 2, cy = t.top + t.height / 2;
     const shape = arcShape({ w: innerWidth, h: innerHeight, x: cx });
     const lay = arcLayout(list.length, shape, innerWidth / 2 - 30);
@@ -219,7 +220,11 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       if (at) arc.querySelector(`[data-place="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
     }
     arcEl.style.setProperty('--tx', `${cx}px`); arcEl.style.setProperty('--ty', `${cy}px`);
-    arcEl.style.setProperty('--arc-top', `${Math.round(cy + Math.min(-40, ...lay.slots.map((x) => x.y)) - 26)}px`);
+    // #1816: "Pick who you play" stands above the arc, and the arc has a symbol for each hero in the party, so a hero another player took used to move the whole box under
+    // a tap. While the pick is up the box keeps its place: the arc may get shorter without moving it, and grows into it only by taking the room it needs.
+    let top = Math.round(cy + Math.min(-40, ...lay.slots.map((x) => x.y)) - 26);
+    if (!$('menu-pick').hidden) { pickTop = pickTop === null ? top : Math.min(pickTop, top); top = pickTop; } else pickTop = null;
+    arcEl.style.setProperty('--arc-top', `${top}px`);
     arcEl.dataset.shape = shape;
     // The note about the health ring, the first time the arc opens on this device (Decision 1): one line and Got it.
     const tk = tokenOf(), e = selected(), note = $('ring-note');

@@ -360,3 +360,85 @@ test('the prompt: not while a fight is on, not for what the DM was told at once,
   st.ids.forEach((id) => { s.entities[id].dead = true; });
   assert.deepEqual(P.entering(s, mods), [], 'none of them left');
 });
+
+// ---------- #1814: the parts of a module's page, and the foes a fight began without ----------
+
+test('the parts: the one open is the DM\'s pick if the module has it, else Here on the module\'s map, else Encounters; a tap on the open one never folds it', () => {
+  const all = ['here', 'encounters', 'scenes', 'handouts', 'npcs'];
+  assert.equal(P.partOpen(all, undefined, true), 'here');
+  assert.equal(P.partOpen(all, undefined, false), 'encounters', 'the party is not on its map: Here has nothing to say');
+  assert.equal(P.partOpen(all, 'scenes', true), 'scenes');
+  assert.equal(P.partOpen(all, 'maps', true), 'here', 'a part the module has not (Maps was picked of another module) falls back');
+  assert.equal(P.partOpen(['npcs'], undefined, true), 'npcs');
+  assert.equal(P.partOpen([], 'here', true), null);
+  assert.deepEqual(P.tapPart('here', 'encounters'), { part: 'encounters', redraw: true, scroll: true });
+  assert.deepEqual(P.tapPart('here', 'here'), { part: 'here', redraw: false, scroll: true }, 'the open part is scrolled to, and stays open');
+  for (const k of P.PART_ORDER) assert.ok(P.tapPart(k, k).part === k, `${k} stays open when tapped`);
+});
+
+// The goblins are staged hidden in the loft, a room not shown; the party is in the cellar with the rats; the fight is called for the rats and reaches the loft.
+function fightWithout() {
+  let s = game();
+  s = send(s, fillStage(s, { 'flooded-mill': mod }, { type: 'stage', encounter: 'flooded-mill/loft-goblins' }));
+  const rec = s.campaign.modules['flooded-mill'], mods = [{ alias: 'flooded-mill', mod, rec }];
+  withParty(s, 'cellar');
+  s.map.regions.find((r) => r.id === 'cellar').revealed = true;      // the party is in it
+  const rats = P.encounterState(s, 'flooded-mill', 'cellar-rats').ids, gobs = P.encounterState(s, 'flooded-mill', 'loft-goblins').ids;
+  const loft = s.map.regions.find((r) => r.id === 'loft');
+  assert.ok(!loft.revealed && gobs.every((id) => s.entities[id].hidden), 'the goblins are hidden in a room not shown');
+  return { s, mods, rats, gobs, loft };
+}
+
+test('a fight begun with foes in a room not shown: they wait, and the line says how many and where', () => {
+  const { s, mods, rats, gobs, loft } = fightWithout();
+  assert.deepEqual(P.waitingOut(s, mods), [], 'no fight, nobody waits');
+  const plan = P.fightPlan(s, [...rats, ...gobs]);
+  assert.ok(plan);
+  const r = apply(s, P.fightStep(plan), DM);
+  assert.ok(r.ok, r.error);
+  const f = r.state ?? s;
+  assert.ok(rats.every((id) => f.encounter.order.some((o) => o.id === id)), 'the rats are in');
+  assert.ok(gobs.every((id) => !f.encounter.order.some((o) => o.id === id)), 'the goblins were left out, and the engine says nothing of them');
+  const w = P.waitingOut(f, mods);
+  assert.equal(w.length, 1);
+  assert.deepEqual([w[0].key, w[0].region, w[0].place, [...w[0].ids].sort(), [...w[0].hidden].sort()], ['flooded-mill/loft-goblins', 'loft', loft.name || 'loft', [...gobs].sort(), [...gobs].sort()]);
+  assert.equal(P.waitLine(w), `4 wait unseen in ${w[0].place}. They join when you show that room`);
+  assert.ok(P.waitLine(w).length < 120, 'one line');
+});
+
+test('Show it: the hidden foes are shown, then the room, and the engine brings every one into the fight', () => {
+  const { s, mods, rats, gobs } = fightWithout();
+  let f = send(s, P.fightStep(P.fightPlan(s, [...rats, ...gobs])));
+  const [g] = P.waitingOut(f, mods);
+  const steps = P.showSteps(g);
+  assert.equal(steps.length, gobs.length + 1);
+  assert.deepEqual(steps.at(-1), { type: 'revealRegion', region: 'loft', revealed: true });
+  // the room alone is not enough: a creature the DM hid stays out of the fight when its room is shown (`revealRegion` leaves it where it is)
+  const only = send(structuredClone(f), steps.at(-1));
+  assert.ok(gobs.every((id) => !only.encounter.order.some((o) => o.id === id)), 'revealing the room alone brings none of them in');
+  for (const a of steps) f = send(f, a);
+  assert.ok(gobs.every((id) => f.encounter.order.some((o) => o.id === id)), 'with the steps of Show it every goblin rolls initiative');
+  assert.ok(gobs.every((id) => !f.entities[id].hidden));
+  assert.deepEqual(P.waitingOut(f, mods), [], 'nobody waits any more');
+});
+
+test('waiting: not the dead, not those outside the arena, not those in a room shown or the fight\'s own; one line for several rooms; nothing without foes', () => {
+  const { s, mods, rats, gobs } = fightWithout();
+  const f = send(s, P.fightStep(P.fightPlan(s, [...rats, ...gobs])));
+  const dead = structuredClone(f);
+  dead.entities[gobs[0]].dead = true;
+  assert.equal(P.waitingOut(dead, mods)[0].ids.length, 3, 'a dead goblin does not wait');
+  gobs.forEach((id) => { dead.entities[id].dead = true; });
+  assert.deepEqual(P.waitingOut(dead, mods), []);
+  const far = structuredClone(f);
+  far.encounter.arena = {};
+  assert.deepEqual(P.waitingOut(far, mods), [], 'outside the arena they are not in this fight whatever is shown');
+  const shown = structuredClone(f);
+  shown.map.regions.find((r) => r.id === 'loft').revealed = true;
+  assert.deepEqual(P.waitingOut(shown, mods), [], 'a room that is shown is not an unseen place (the engine\'s own note and `revealRegion` are for those)');
+  assert.equal(P.waitLine([]), '');
+  const one = { key: 'm/e', region: 'a', place: '2. Barracks', ids: ['x'], hidden: [] }, two = { key: 'm/e', region: 'b', place: '3. Cellar', ids: ['y', 'z'], hidden: [] };
+  assert.equal(P.waitLine([one]), '1 waits unseen in 2. Barracks. It joins when you show that room');
+  assert.equal(P.waitLine([one, two]), '3 wait unseen in 2. Barracks, 2 in 3. Cellar. They join when you show those rooms');
+  assert.deepEqual(P.showSteps(one), [{ type: 'revealRegion', region: 'a', revealed: true }], 'a creature not hidden needs only the room');
+});

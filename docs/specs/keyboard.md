@@ -38,6 +38,7 @@ letters. `actionOf(event, preset)` is the only way the app reads a key; `keyList
 | Turn the map | Q (⟲), E (⟳) | the same |
 | Look around (hold) | Shift | |
 | Return the view to the direction of travel | Space | |
+| Say something to the table (#1816) | T | |
 
 ### Fixed keys, the same in every preset
 
@@ -143,6 +144,8 @@ feedback). It also does nothing while any modal dialog (`aria-modal="true"`) is 
 - `keys.js` imports nothing; its tests (`packages/client/test/keys.test.js`) run in Node with the rules' `HEX` and
   `SQUARE`. The walker (`createWalker`) is a small state machine given its clock and its effects, tested the same way.
 - The renderer interface gains `face(yaw, snap)` and `tilt(d)`; `cameraAngles()` gains `turns`.
+- #1816: T opens the one-line chat bar (`chat`, a `press` action bound in every preset, so a rebind in a preset is data). The bar's own keys are the input's: Enter
+  sends and closes it, Escape closes it; the handler does nothing while the focus is in it (`leaveAlone`, "typing"), so T is typed there as a letter.
 - Smoke pass `keys` (`scripts/smoke/keys.mjs`).
 - Not verified here: real keyboard latency and repeat, a real GPU, a phone (a phone has no keyboard; the pass checks the
   phone layout did not change).

@@ -108,7 +108,7 @@ by the engine. Must work on PC, phone and tablet.
   that enforces it; `index.js` loads packs. `registry.js` holds a table's own
   homebrew pack: `loadPack` checks one, `overlayOf` joins a table's packs,
   `using` lends them to the content lookups for one synchronous call
-  (`docs/specs/homebrew.md`); `packs.js` is what a game says about the packs it needs and `reader.js` reads an entry back in plain words; `dryrun.js` casts a homebrew spell in a throw-away game. `npm run content` prints what is
+  (`docs/specs/homebrew.md`); `packs.js` is what a game says about the packs it needs and `reader.js` reads an entry back in plain words; `clarifications.js` is the spell card's own data file of what people look up (not SRD text, not rules, no engine code reads it; `lintClarifications` in `schema.js` checks it); `dryrun.js` casts a homebrew spell in a throw-away game. `npm run content` prints what is
   entered and at which tier.
 - `packages/client` — the browser app: WebGL renderer, table UI, themes, and
   the transport that talks to either an in-tab engine (solo) or a server.

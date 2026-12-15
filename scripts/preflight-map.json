@@ -614,6 +614,15 @@
   },
   {
     "when": [
+      "packages/client/drawer.css"
+    ],
+    "smoke": [
+      "adventure"
+    ],
+    "why": "DM tools gives the whole panel to the Adventure box while its section is open (#1814): a :has() rule in drawer.css hides the other sections' bars and the table's seats, and only the adventure smoke pass measures the height the open part has"
+  },
+  {
+    "when": [
       "examples/adventures/**",
       "docs/adventures.md",
       "scripts/adventure.mjs",
@@ -1022,5 +1031,38 @@
       "aimrange"
     ],
     "why": "#1799: nexttarget.mjs is no registry entry of its own; aimrange.mjs runs it, so a change to Next target (the control or its smoke steps) is played there"
+  },
+  {
+    "when": [
+      "packages/client/keys.js",
+      "packages/client/logview.js",
+      "packages/client/drawer.js"
+    ],
+    "tests": [
+      "packages/client/test/keys.test.js",
+      "packages/client/test/logview.test.js",
+      "packages/client/test/accordion.test.js"
+    ],
+    "smoke": [
+      "seating",
+      "log"
+    ],
+    "why": "the pick list that holds still, the one-tap chat bar (T) and who is speaking (#1816) are pinned by the seating pass; Log and chat opens on Talk and `openMenu('log')` lands on the log itself, which the log pass reads"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/clarifications.js",
+      "packages/rules/src/content/schema.js",
+      "packages/client/spellcard.js",
+      "packages/client/spellcard.css"
+    ],
+    "tests": [
+      "packages/rules/test/clarifications.test.js",
+      "packages/client/test/spellcard.test.js"
+    ],
+    "smoke": [
+      "spellcard"
+    ],
+    "why": "#1813: the spell card's Clarifications block reads content/clarifications.js (not SRD text, not rules); lintClarifications in schema.js checks the file and the card orders and labels its lines"
   }
 ]

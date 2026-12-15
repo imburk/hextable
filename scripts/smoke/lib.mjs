@@ -205,6 +205,7 @@ export const menuPath = (p = []) => {
   const segs = (Array.isArray(p) ? p : String(p).split('/')).filter(Boolean).map((k) => ({ character: 'sheet', party: 'turns', root: '' })[k] ?? k).filter(Boolean);
   if (segs[0] === 'table') return segs.length > 1 ? segs.slice(1) : ['settings'];
   if (segs[0] === 'handouts') return ['log', 'handouts'];
+  if (segs.length === 1 && segs[0] === 'log') return ['log', 'log'];       // #1816: Log and chat opens on Talk; a pass that asks for 'log' alone wants the log itself
   return segs;
 };
 // M5: DM tools is a list of seven screens ('dm/creatures', 'dm/rules', ...) and a last row, "All tools on one page". A pass that asks for 'dm' alone

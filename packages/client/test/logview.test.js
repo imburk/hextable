@@ -149,3 +149,16 @@ test('the std line says what happened: a level reached is not a thing used', () 
   assert.equal(L.stdLine('Brenna', 'Dash'), 'Brenna uses Dash.');
   assert.equal(L.stdLine('Brenna', 'Shake awake'), 'Brenna shakes a creature awake.');
 });
+
+test('#1816: a player speaks as their hero once they have one, and the choice they make is kept', () => {
+  const { sayAs } = L;
+  const none = [['', 'Out of character']], hero = [['a', 'Say as Aria'], ['', 'Out of character']], dm = [['', 'As the DM'], ['a', 'Say as Aria']];
+  assert.equal(sayAs(none, null), '');
+  assert.equal(sayAs(hero, null), 'a', 'with a hero and no choice made, the hero speaks');
+  assert.equal(sayAs(hero, '', false), '', 'out of character, chosen on purpose, stays');
+  assert.equal(sayAs(hero, 'a'), 'a');
+  assert.equal(sayAs(hero, 'gone'), 'a', 'a remembered speaker that is not on offer is not used');
+  assert.equal(sayAs(dm, null, true), '', 'the DM speaks as the DM unless they chose another');
+  assert.equal(sayAs(dm, 'a', true), 'a');
+  assert.equal(sayAs([], null, true), '');
+});
