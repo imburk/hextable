@@ -155,8 +155,8 @@ export default async function seating(browser, url) {
         ids = await b.evaluate(() => [...document.querySelectorAll('#pick-list button[data-pick]')].map((x) => x.dataset.pick));
         if (ids.length < 3) throw new Error(`need three free heroes: ${ids}`);
         [theirId, mineId, third] = ids;
-        // An asking stands for a few seconds only, and a loaded machine can be slower than that: Bo asks (again when it ran out), Ann taps once (that asks, or takes), and so
-        // on until Ann has hers. What is looked at is the moment before and after her claim, with Bo's asking a moment old.
+        // An asking stands for six seconds, and a tap through the software renderer can take a good part of that: Bo asks (again when it ran out) and Ann's two taps are
+        // sent at once from her page (the page's own clicks), so the claim comes while Bo's asking is a moment old.
         const sure = (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure');
         // The moment the row turns to "taken" is written down in Bo's page as it happens (rows and what is asked about), so a slow machine cannot blur it.
         await b.evaluate((i) => {
@@ -167,12 +167,10 @@ export default async function seating(browser, url) {
           }).observe(ul, { childList: true, subtree: true, attributes: true });
         }, theirId);
         let toastSaid = false;
-        for (let n = 0; n < 5 && !(await state(b, (S, i) => !!S.entities[i].owner, theirId)); n++) {
-          if (JSON.stringify(await armedOf(b)) !== JSON.stringify([mineId])) { await tapPick(b, mineId); await wait(b, sure, mineId); toastSaid ||= /Tap again to play as/.test(await b.textContent('#toast')); }
-          before = await rowsOf(b);
-          if (await a.locator(`#pick-list button[data-pick="${theirId}"]`).count()) await tapPick(a, theirId);
-          await wait(b, (i) => !!window.hextable.state.entities[i].owner, theirId, 2500).catch(() => {});
-        }
+        for (let n = 0; n < 4 && JSON.stringify(await armedOf(b)) !== JSON.stringify([mineId]); n++) { await tapPick(b, mineId); await wait(b, sure, mineId).catch(() => {}); }
+        toastSaid = /Tap again to play as/.test(await b.textContent('#toast'));
+        before = await rowsOf(b);
+        await a.evaluate((i) => { const btn = () => document.querySelector(`#pick-list button[data-pick="${i}"]`); btn().click(); btn().click(); }, theirId);
         if (!toastSaid) throw new Error('no "Tap again to play as" toast after the first tap');
         await wait(b, (i) => !!window.hextable.state.entities[i].owner, theirId);
         await wait(b, (i) => document.querySelector(`#pick-list li[data-row="${i}"]`)?.classList.contains('taken'), theirId);
