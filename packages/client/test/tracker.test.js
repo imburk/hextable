@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { trackerRows, rowHTML, turnLine, screenTurnLine, turnsAway, deathMarks } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { trackerRows, rowHTML, turnLine, screenTurnLine, turnsAway, deathMarks, yourTurnId, turnTitle, YOUR_TURN_TITLE } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
@@ -260,4 +260,23 @@ test('foes\' health: Rough draws the Bloodied word and a notch; Hidden keeps the
   assert.match(hidden, /tr-name/); assert.ok(!/tr-hp|class="bar|Bloodied|Healthy|Down|out/.test(hidden.replace(/tr-nobox/, '')), hidden);
   const dm = rowFor(s, { dm: true });
   assert.match(dm, /tr-hp/); assert.doesNotMatch(dm, /notch/);
+});
+
+// #1806: the "your turn" alert fires only on a turn the viewer must act on.
+test('yourTurnId: only the viewer\'s own turn, never between turns or on an unseen or fallen creature', () => {
+  const S = { encounter: { order: [{ id: 'a' }, { id: 'g' }, { someone: true }], turn: 0, round: 1 }, entities: { a: { id: 'a', hp: 5, maxHp: 9 }, g: { id: 'g', hp: 5, maxHp: 9 } } };
+  const mineA = (e) => e.id === 'a';
+  assert.equal(yourTurnId(S, mineA), 'a');
+  assert.equal(yourTurnId({ ...S, encounter: { ...S.encounter, turn: 1 } }, mineA), null, 'a goblin\'s turn is not mine');
+  assert.equal(yourTurnId({ ...S, encounter: { ...S.encounter, turn: 2 } }, () => true), null, 'an unseen turn names nobody');
+  assert.equal(yourTurnId({ ...S, encounter: { ...S.encounter, between: true } }, () => true), null);
+  assert.equal(yourTurnId({ ...S, entities: { ...S.entities, a: { id: 'a', hp: 0, maxHp: 9, dead: true } } }, mineA), null);
+  assert.equal(yourTurnId({ entities: S.entities }, mineA), null, 'no fight, no turn');
+  assert.equal(yourTurnId(S), null, 'nobody waits on this viewer by default');
+});
+
+test('turnTitle: the marker leads the page name only when marked', () => {
+  assert.equal(turnTitle('Hextable', true), `${YOUR_TURN_TITLE}Hextable`);
+  assert.equal(YOUR_TURN_TITLE, '\u25cf Your turn \u00b7 ');
+  assert.equal(turnTitle('Hextable', false), 'Hextable');
 });

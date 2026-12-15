@@ -97,14 +97,14 @@ async function tabs(browser, url, label, opts) {
         await waitShown(page, '#turn-quick');
         const look = () => page.evaluate(() => { const tk = document.getElementById('btn-menu').getBoundingClientRect(), tl = document.getElementById('turnline').getBoundingClientRect();
           return { rows: [...document.querySelectorAll('#turn-quick .tq')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.quick, name: b.getAttribute('aria-label'), on: b.getAttribute('aria-pressed'), h: r.height, l: r.left, r: r.right }; }), vw: innerWidth, overToken: tl.bottom > tk.top + 1, end: !document.getElementById('btn-end').hidden }; });
-        const q = await look();
+        const q = await look(); q.rows = q.rows.filter((r) => r.id !== 'quick-more');      // #1807: the "+N more" button is not one of the three
         if (q.rows.length < 1 || q.rows.length > 3 || q.rows[0].id !== 'atk:longsword' || !/^Longsword, /.test(q.rows[0].name)) throw new Error(`the quick actions: ${JSON.stringify(q.rows)}`);
         if (q.rows.some((r) => r.h < 44 || r.l < 0 || r.r > q.vw) || q.overToken || !q.end) throw new Error(`they do not fit, cover the token, or End turn is gone: ${JSON.stringify(q)}`);
         await tap('#turn-quick [data-quick="atk:longsword"]');
         await wait(page, () => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === 'longsword');
         if (await shown(page, '#drawer')) throw new Error('the menu opened');
         if (!/Longsword: /.test(await text(page, '#hint-text'))) throw new Error('no hint for the armed attack');
-        const armed = await look();
+        const armed = await look(); armed.rows = armed.rows.filter((r) => r.id !== 'quick-more');
         if (armed.rows[0].id !== 'atk:longsword' || armed.rows[0].on !== 'true' || armed.rows.map((r) => r.id).join() !== q.rows.map((r) => r.id).join()) throw new Error(`armed, the row moved or is not marked: ${JSON.stringify(armed.rows)}`);
         await tap('#turn-quick [data-quick="atk:longsword"]');
         await wait(page, () => window.hextable.mode.kind === 'move');
@@ -230,6 +230,24 @@ async function tabs(browser, url, label, opts) {
         if (await shown(page, '#drawer')) throw new Error('the menu reopened by itself');
         await visit(page, 'spells'); await waitShown(page, '#ap-spells [data-row="spell:sacred-flame"]');
         await page.screenshot({ path: `/tmp/t4b/spells-${touch ? 'phone' : 'desktop'}.png` });
+      });
+
+      // #1807: the quick bar says when more exist ("+N more" opens the Cast list), and once the action is spent it leads with what is still usable (a bonus action), not with spells it cannot cast.
+      await run.do('quick bar: a caster with more than three rows gets "+N more" that opens Cast; with the action spent it leads with a bonus spell', async () => {
+        await closePanels(page); await waitShown(page, '#turn-quick');
+        const bar = () => page.$$eval('#turn-quick .tq', (l) => l.map((b) => ({ id: b.dataset.quick, name: b.getAttribute('aria-label'), h: b.getBoundingClientRect().height, r: b.getBoundingClientRect().right })).concat([{ vw: innerWidth }]));
+        const b0 = await bar(), vw = b0.pop().vw, more = b0.find((r) => r.id === 'quick-more');
+        if (!more || !/^\+\d+ more/.test(more.name) || b0.length !== 4) throw new Error(`no "+N more" after three rows: ${JSON.stringify(b0)}`);
+        if (b0.some((r) => r.h < 44 || r.r > vw)) throw new Error(`the bar does not fit: ${JSON.stringify(b0)}`);
+        await tap('#turn-quick [data-quick="quick-more"]');
+        await waitShown(page, '#ap-spells'); await sec(page, 'spells');
+        await closePanels(page);
+        await page.evaluate(() => window.hextable.act({ type: 'dodge', actor: 'cleric' }));
+        await wait(page, () => window.hextable.state.encounter.budget.action === 0); await idle(page);
+        await wait(page, () => document.querySelector('#turn-quick .tq')?.dataset.quick?.startsWith('spell:'));
+        const b1 = await bar(); b1.pop();
+        if (!/^spell:(healing-word|shield-of-faith)$/.test(b1[0].id) || b1.some((r) => /sacred-flame|cure-wounds|atk:/.test(r.id))) throw new Error(`with the action spent the bar is: ${JSON.stringify(b1)}`);
+        await page.screenshot({ path: `/tmp/t4b/quick-spent-${touch ? 'phone' : 'desktop'}.png` });
       });
 
       await run.do('on another\'s turn nothing that needs your turn is shown: no Features, Attack or Move, and Reactions comes first', async () => {

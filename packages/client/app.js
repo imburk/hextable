@@ -44,7 +44,7 @@ import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, j
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle } from './tracker.js';
 import { initWaiting, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -246,6 +246,8 @@ const R = createRenderer(rendererKind(location.search, prefs.get('hextable.rende
 // the player's controls skip instead of acting until the beats are done. The pace is this device's own preference
 // (`hextable.pace`: 'wait', 'flow' or 'instant'; unset follows the table, then reduced motion), read only through pace().
 // The table setting `pace` (state.settings.pace) is read too once the engine has it; a player may only make it quicker.
+const turnAlertOn = () => prefs.get('hextable.turnAlert') !== false;       // #1806: the page title marks, and a phone buzzes, when the turn is this viewer's (Settings, default on)
+const turnSoundOn = () => prefs.get('hextable.turnSound') === true;        // and a short tone (Settings, default off)
 const followTurn = () => prefs.get('hextable.followTurn') !== false;      // #1802: the DM's camera follows whose turn it is (Settings, default on)
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const pace = () => paceFor({ table: S?.settings?.pace, mine: prefs.get('hextable.pace'), reduced: reducedMotion() });
@@ -827,7 +829,42 @@ function onUpdate(state, events, fresh) {
   KB.update((id) => events.some((ev) => ev.id === id || ev.actor === id), urgent);      // the keys' step waits for this (keyboard.md)
   snapping = false;
   syncPlaying();
+  turnAlert(true);
 }
+// ---------- "your turn" alert (#1806) ----------
+// Whose turn this screen must act on: a player's own hero; the DM's: a foe that the screen's auto-play does not take, and in solo a hero too (the DM is the player there).
+const baseTitle = document.title;
+let turnNow = null, turnSeen = false;
+const pageAway = () => { try { return document.hidden || !document.hasFocus(); } catch { return false; } };
+const waitsOnMe = (e) => {
+  if (!T) return false;
+  if (!isDM()) return playsIt(S, e, T.you.userId);
+  const auto = autoPlays(S, e.id, { offline: offlineOf });
+  return e.side === 'party' ? !!T.solo && !auto : !($('dm-auto').checked && auto);
+};
+function tone() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    turnTone ??= new AC(); const c = turnTone, o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+    o.type = 'sine'; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.4);
+  } catch { /* no audio here: the title and the buzz are enough */ }
+}
+let turnTone = null;
+// `starting`: the turn has just become this viewer's (buzz, tone). The title follows state and focus alone, so it clears when the page is focused or the turn ends.
+function turnAlert(starting = false) {
+  const id = S ? yourTurnId(S, waitsOnMe) : null;
+  const began = !!id && id !== turnNow && turnSeen && starting;
+  turnNow = id; turnSeen = true;
+  const marked = turnAlertOn() && !!id && pageAway();
+  if (document.title !== turnTitle(baseTitle, marked)) document.title = turnTitle(baseTitle, marked);
+  if (!began) return;
+  if (turnAlertOn() && !reducedMotion()) { try { navigator.vibrate?.([120, 60, 120]); } catch { /* not supported */ } }
+  if (turnSoundOn()) tone();
+}
+for (const ev of ['focus', 'blur']) window.addEventListener(ev, () => turnAlert());
+document.addEventListener('visibilitychange', () => turnAlert());
+
 const offlineOf = (uid) => !!T && !T.solo && (T.lobby?.members ?? []).some((m) => m.id === uid && m.online === false);
 // The party creatures the DM's auto-play is waiting for now (allowance.js): none unless this screen would play the current turn.
 function autoWaits() {
@@ -2625,6 +2662,11 @@ $('waiting-list').addEventListener('click', (ev) => {
 $('turn-quick').addEventListener('click', (ev) => { const b = ev.target.closest('[data-quick]'); if (b) AP.runQuick(b.dataset.quick); });
 $('set-quick').checked = prefs.get('hextable.quickRows') !== false;
 $('set-follow').checked = followTurn();
+$('set-turnalert').checked = turnAlertOn();
+$('set-turnsound').checked = turnSoundOn();
+$('set-turnalert').onchange = (ev) => { prefs.set('hextable.turnAlert', ev.target.checked); turnAlert(); };
+$('set-turnsound').onchange = (ev) => { prefs.set('hextable.turnSound', ev.target.checked); if (ev.target.checked) tone(); };       // the tone plays once as a test, which also lets the browser start its audio
+$('dm-auto').addEventListener('change', () => turnAlert());
 $('set-follow').onchange = (ev) => prefs.set('hextable.followTurn', ev.target.checked);
 $('set-quick').onchange = (ev) => { prefs.set('hextable.quickRows', ev.target.checked); refresh(); };
 $('turn-go').onclick = () => { goToActive(); };
