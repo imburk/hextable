@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hextable pad check</title>
+<link rel="stylesheet" href="./padtest.css">
+</head>
+<body>
+<header id="top" class="bar">
+  <h1>Hextable pad check</h1>
+  <span id="clock" class="dim">starting</span>
+  <button id="b-summary" class="ui" type="button">Summary</button>
+</header>
+<noscript><p class="warn">The script did not run: nothing arrived.</p></noscript>
+<p class="dim intro">Nothing here is sent anywhere. Use the controller, keys, mouse or touch. Press Summary, photograph the TV and send the photo.</p>
+
+<main id="grid">
+<section class="card" id="c-guide">
+  <h2>1. Guided list</h2>
+  <p id="g-now" class="big">Press Start. Each step skips itself after 8 seconds.</p>
+  <p id="g-left" class="dim"></p>
+  <div class="row">
+    <button id="g-start" class="ui" type="button">Start</button>
+    <button id="g-skip" class="ui" type="button">Skip</button>
+    <button id="g-stop" class="ui" type="button">Stop</button>
+  </div>
+  <div id="box" tabindex="0">Box: hold the cursor button here and drag across it. Wheel, right-click and long press count here too.</div>
+  <ol id="g-list" class="mini"></ol>
+</section>
+
+<section class="card" id="c-pads">
+  <h2>2. Gamepads</h2>
+  <p id="p-state" class="big"></p>
+  <div id="p-list"></div>
+</section>
+
+<section class="card" id="c-keys">
+  <h2>3. Keys</h2>
+  <p id="k-state"></p>
+  <ol id="k-list" class="mini"></ol>
+</section>
+
+<section class="card" id="c-ptr">
+  <h2>4. Pointer</h2>
+  <p id="m-state"></p>
+</section>
+
+<section class="card" id="c-emu">
+  <h2>5. gamepadInputEmulation</h2>
+  <p id="e-state"></p>
+  <div class="row">
+    <button id="e-gp" class="ui" type="button">Set to gamepad</button>
+    <button id="e-back" class="ui" type="button">Set back</button>
+  </div>
+  <p id="e-log"></p>
+</section>
+
+<section class="card" id="c-env">
+  <h2>6. This browser</h2>
+  <p id="v-state"></p>
+  <div class="row">
+    <button id="v-full" class="ui" type="button">Try full screen</button>
+    <button id="v-file" class="ui" type="button">Open file chooser</button>
+  </div>
+  <input id="v-input" type="file" class="hidden">
+</section>
+</main>
+
+<section id="summary" hidden>
+  <div class="sumbar">
+    <h2>Summary</h2>
+    <span id="s-when" class="dim"></span>
+    <button id="s-close" class="ui" type="button">Close</button>
+    <button id="s-copy" class="ui" type="button">Copy text</button>
+  </div>
+  <div class="sumgrid">
+    <table id="s-main"><tbody></tbody></table>
+    <div class="sumside">
+      <table id="s-guide"><tbody></tbody></table>
+      <textarea id="s-text" readonly rows="12" aria-label="Summary as text"></textarea>
+    </div>
+  </div>
+</section>
+<script src="./padtest.js" defer></script>
+</body>
+</html>
