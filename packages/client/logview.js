@@ -27,6 +27,12 @@ const TALK = new Set(['say', 'note', 'privateNote', 'checkAsked']);
 // but a thing that happened ("reached level 2"), which reads as "Brenna reached level 2."
 export const stdLine = (name, action) => (/^reached level \d+$/.test(String(action)) ? `${name} ${action}.` : action === 'Shake awake' ? `${name} shakes a creature awake.` : `${name} uses ${action}.`);
 
+// A line said at the table, as the log draws it: [text, class]. #1830: narration (Read aloud) is the words alone; a line of the DM's with no speaker and no `narration` field
+// (a ruling, an answer, and every line saved before the field existed) is "DM: ..."; a player out of character is marked as that; a character or NPC speaks in quotes.
+export const sayWords = (ev) => (ev.narration === true ? [ev.text, 'narr']
+  : ev.as === null ? (ev.from === 'dm' ? [`${ev.name ?? 'DM'}: ${ev.text}`] : [`(${ev.name}, out of character) ${ev.text}`])
+    : [`${ev.name}: “${ev.text}”`]);
+
 // Who is speaking (#1816). `opts` are the speakers the Say box offers, as [value, label] (a character's id, or '' for out of character, or for the DM as the DM);
 // `saved` is what this device was last told to use (null: never chosen). A choice that is still on offer is kept; with none, a player speaks as their hero once they
 // have one (and out of character before that), and the DM as the DM.

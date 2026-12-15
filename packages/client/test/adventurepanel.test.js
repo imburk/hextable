@@ -49,7 +49,7 @@ test('read aloud: sentences are kept whole in lines of at most 500 letters', () 
   assert.equal(lines.join(' '), long);
   const one = P.aloudLines('word '.repeat(300));
   assert.ok(one.every((l) => l.length <= 500) && one.length === 3);
-  assert.deepEqual(P.sayActions('Hello there.'), [{ type: 'say', as: null, text: 'Hello there.' }]);
+  assert.deepEqual(P.sayActions('Hello there.'), [{ type: 'say', as: null, narration: true, text: 'Hello there.' }]);
 });
 
 test('the level note says what the import dialog says, and never blocks', () => {
