@@ -172,6 +172,44 @@ async function pass(browser, url, label, opts) {
         if (Math.hypot(after[0] - before[0], after[1] - before[1]) > 0.01) throw new Error(`the camera moved with the setting off: ${before} -> ${after}`);
         await page.evaluate(() => { const el = document.getElementById('set-follow'); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); });
       });
+
+      // #1806: the page is blurred (another tab) and the turn comes to a hero: the title says so, until the page is focused or the turn ends. Never on a foe's turn.
+      await run.do('a hero\'s turn with the page blurred marks the title; focus or the turn ending clears it', async () => {
+        await calm(page, PLAYED);
+        const focus = (on) => page.evaluate((f) => { document.hasFocus = () => f; window.dispatchEvent(new Event(f ? 'focus' : 'blur')); }, on);
+        const title = () => page.title();
+        const cur = () => page.evaluate(() => { const S = window.hextable.state, id = S.encounter?.order[S.encounter.turn]?.id; return id ? [id, S.entities[id].side] : null; });
+        // End the turn of whoever has it, until a hero holds it (monsters play by themselves, so this is a few steps).
+        const toHero = async () => {
+          for (let i = 0; i < 12; i++) {
+            const c = await cur(); if (c && c[1] === 'party' && i > 0) return c[0];
+            await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), c[0]);
+            await wait(page, (w) => { const S = window.hextable.state; return !S.encounter || S.encounter.order[S.encounter.turn]?.id !== w; }, c[0], PLAYED); await calm(page, PLAYED);
+            await new Promise((r) => setTimeout(r, 300));
+          }
+          throw new Error('the turn never came to a hero');
+        };
+        await focus(false);
+        const hero = await toHero();
+        await page.waitForFunction(() => document.title.startsWith('\u25cf Your turn'), null, { timeout: 8000 }).catch(async () => { throw new Error(`no marker on a hero's turn: ${await title()}`); });
+        await shot(page, 'yourturn');
+        await focus(true);
+        if ((await title()).includes('Your turn')) throw new Error(`the marker stays when the page is focused: ${await title()}`);
+        await focus(false);
+        await page.waitForFunction(() => document.title.startsWith('\u25cf Your turn'), null, { timeout: 8000 });
+        await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), hero);
+        await page.waitForFunction(() => !document.title.includes('Your turn') || (() => { const S = window.hextable.state, e = S.entities[S.encounter?.order[S.encounter.turn]?.id]; return e?.side === 'party'; })(), null, { timeout: 15000 });
+        const c = await cur();
+        if (c[1] !== 'party' && (await title()).includes('Your turn')) throw new Error(`the marker stays on a foe's turn: ${await title()}`);
+        await focus(true);
+        // The setting off: a hero's turn does not mark the page.
+        await page.evaluate(() => { const el = document.getElementById('set-turnalert'); el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true })); });
+        await focus(false); await toHero();
+        await new Promise((r) => setTimeout(r, 400));
+        if ((await title()).includes('Your turn')) throw new Error('the marker shows with the setting off');
+        await page.evaluate(() => { const el = document.getElementById('set-turnalert'); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); });
+        await focus(true);
+      });
     } finally { for (const c of ctxs) await c.close(); }
   });
 }
