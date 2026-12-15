@@ -15,7 +15,7 @@ export const IDS = CHOICES.map((c) => c.id);
 // Which panel holds an element, by id. An id not named here (and not matching a prefix below) is outside the panels: the bar, a remembered table, the message.
 const HOME = {
   'lobby-solo': 'play', 'lobby-new': 'play', 'lobby-party': 'play', 'lobby-party-sum': 'play', 'lobby-code': 'play', 'lobby-join': 'play', 'lobby-seat': 'play',
-  'lobby-host': 'host', 'lobby-map': 'host', 'lobby-map-grid': 'host', 'lobby-grid': 'host', 'lobby-desk': 'host', 'lobby-pair': 'host', 'lobby-rescue': 'host',
+  'lobby-host': 'host', 'lobby-open': 'host', 'lobby-open-note': 'host', 'lobby-map': 'host', 'lobby-map-grid': 'host', 'lobby-grid': 'host', 'lobby-desk': 'host', 'lobby-pair': 'host', 'lobby-rescue': 'host',
   'lobby-mychars': 'prep', 'lobby-module': 'prep',
 };
 // By prefix: the solo party's slots and notes and the seat code are Play's; My tables' tools, a pairing code and the rescue list are Host's.

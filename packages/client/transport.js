@@ -60,6 +60,38 @@ export function downloadTable(table) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// A saved table (the file Export table made) opened as a NEW table (docs/specs/dm-desks.md, "Opening a saved table"; POST ./table-import, the table server's
+// table-import.js). The file goes up as it is, as a Blob: the browser streams it from disk, and `onProgress({ sent, total })` says how far it is. The desk key, if this
+// browser holds one, rides in a header (never in the URL); the server answers { code, token, ... } and this window is then seated with `{ t: 'resume', code, token }`.
+// Resolves { status, body } as the server answered (a network failure is status 0). On 201 the new table is remembered for this window and a desk key the server made is kept.
+export function openSavedTable(file, { name = '', onProgress = () => {}, make = () => new XMLHttpRequest() } = {}) {
+  return new Promise((resolve) => {
+    const x = make();
+    const fail = (error) => resolve({ status: 0, body: { error } });
+    x.open('POST', './table-import');
+    x.setRequestHeader('content-type', 'application/json');
+    if (desk.has()) x.setRequestHeader('x-hextable-desk', desk.get());
+    if (name) x.setRequestHeader('x-hextable-name', encodeURIComponent(name));
+    if (file.name) x.setRequestHeader('x-hextable-file', encodeURIComponent(file.name));
+    if (x.upload) {
+      x.upload.onprogress = (e) => onProgress({ sent: e.loaded, total: e.lengthComputable ? e.total : file.size });
+      x.upload.onload = () => onProgress({ sent: file.size, total: file.size, done: true });
+    }
+    x.onerror = x.ontimeout = x.onabort = () => fail('The server could not be reached, so nothing was opened. Check the connection and try again.');
+    x.onload = () => {
+      let body = null; try { body = JSON.parse(x.responseText); } catch { /* not JSON */ }
+      if (!body || typeof body !== 'object') body = { error: `The server answered ${x.status} and nothing was opened.` };
+      if (x.status === 201 && typeof body.code === 'string' && typeof body.token === 'string') {
+        keeper.remember({ code: body.code, token: body.token, name: String(body.name ?? name) });
+        if (typeof body.deskKey === 'string') desk.set(body.deskKey);
+        delete body.deskKey;                                   // kept, never shown or passed on
+      }
+      resolve({ status: x.status, body });
+    };
+    x.send(file);
+  });
+}
+
 // ---------- solo: the homebrew packs this browser keeps (docs/specs/homebrew.md, "pack vetting moves into the rules package"; DEBT T51) ----------
 // The packs are the browser's, kept beside the saved game under `hextable.solo.packs` as a list of `{ id, version, hash, data }`. What storage holds is NEVER
 // trusted: it is size-checked before it is parsed, and every record goes through `cleanPacks` (the registry's budget and strict lint, the hash, the

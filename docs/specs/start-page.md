@@ -562,3 +562,8 @@ Each has a default; the build follows the default unless the owner says otherwis
 7. **On the Pages build, link to a server where friends can play?** *Default: only if
    the build is given a table server address (the feedback job #353 may add one);
    otherwise the sentence alone.*
+
+## Build notes, #1818 (Open a saved table)
+
+The Host panel has **Open a saved table…** under Host a table (`#lobby-open`, with a one-line note), and the DM tools' Table file section has the same button (`#dm-open`) under Export table, with a line for its progress and refusals (`#dm-open-msg`). Both open the one file chooser (`#open-file`, `.json`). The file goes to the server (`docs/specs/dm-desks.md`, "Opening a saved table"); the window is then seated as the new table's DM, the host card shows the new code, and the notice says where it came from. A DM who opens a file from a running table leaves it as it is (it stays on the desk's My tables). Checked at 1280x800 and 390x844 with touch (`scripts/smoke/open-saved.mjs`).
+
