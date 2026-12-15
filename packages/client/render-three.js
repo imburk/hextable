@@ -1185,7 +1185,7 @@ export class ThreeRenderer {
     el.addEventListener('contextmenu', (e) => e.preventDefault(), on);
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId); pts.set(e.pointerId, xy(e));
-      if (pts.size === 1) { moved = 0; downAt = performance.now(); stroke = !!this.onDrag?.down(...xy(e), e); }
+      if (pts.size === 1) { moved = 0; downAt = e.timeStamp; stroke = !!this.onDrag?.down(...xy(e), e); }
       else if (stroke) { stroke = false; moved = 99; this.onDrag.cancel(); }
       pinch = null;
     }, on);
@@ -1209,10 +1209,11 @@ export class ThreeRenderer {
         pinch = { dist, ang };
       }
     }, on);
+    // A tap is a press of under 600 ms by the events' own times (when the finger moved), not by when the page got round to them: on a busy phone a quick tap was handled late and lost.
     const up = (e) => {
       const p = pts.get(e.pointerId); pts.delete(e.pointerId); pinch = null;
       if (stroke) { stroke = false; if (e.type === 'pointerup') this.onDrag.end(); else this.onDrag.cancel(); return; }
-      if (p && e.type === 'pointerup' && !pts.size && moved < 8 && performance.now() - downAt < 600 && e.button !== 2) {
+      if (p && e.type === 'pointerup' && !pts.size && moved < 8 && e.timeStamp - downAt < 600 && e.button !== 2) {
         if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
         const hit = this.#pick(...p); this.onTap(hit ? { ...hit, pointer: e.pointerType, at: p } : { none: true, hex: null, id: null, along: [], pointer: e.pointerType, at: p });       // #1820: a tap that met nothing is reported as that, so the app can say so
       }
