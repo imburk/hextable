@@ -204,10 +204,104 @@ async function pitFoe(browser, url, label, opts) {
   });
 }
 
+// ---------- the space of a foe that fell, beside a wall (#1812, T14 Dec item 6) ----------
+// A goblin and the fighter stand side by side on flat ground, a wall running down both of their spaces. The fighter's "Attack a wall" aim is armed. The goblin falls (the DM sets its Hit Points to 0) and a tap on the
+// space where it lies is none of a foe, a wall or the open floor of a neighbouring space: it used to swing at the wall ("attacks a wall... The DM judges it") and spend the attack. Now it says what can be tapped and
+// spends nothing; a tap on the wall's own line (the space beside the fighter, with nobody on it) still attacks the wall.
+async function deadFoe(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      let foe = null;
+      const attacks = (n) => state(page, (S, k) => S.timeline.slice(k).filter((e) => e.type === 'attack').length, n);
+      // A tap that the picker makes on a space with nobody on it: a view is turned until the tap lands on `hex` and on no creature (a pawn in front takes the tap: it is swallowed, not sent).
+      const tapSpace = async (hex) => {
+        await page.evaluate(() => { const R = window.hextable.R; window.__tap = R.onTap; window.__seen = []; R.onTap = (h) => { window.__seen.push({ id: h.id ?? null, q: h.hex?.q, r: h.hex?.r }); if (!h.id && h.hex?.q === window.__want.q && h.hex?.r === window.__want.r) { window.__got = true; window.__tap(h); } }; window.__got = false; });
+        await page.evaluate((h) => { window.__want = h; }, hex);
+        try {
+          for (const yaw of [0, 0.7, 5.6, 1.4, 4.9, 2.1, 4.2, 2.8, 3.5]) {
+            await page.evaluate(async ([h, y]) => { const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(h); R.cam.x = w.x; R.cam.z = w.z; R.cam.dist = 22; R.cam.yaw = y; R.cam.goal = null; }, [hex, yaw]);
+            await sleep(450);
+            const pt = await page.evaluate((h) => window.hextable.R.screenOf({ q: h.q, r: h.r, z: 0 }), hex);
+            if (!pt || !(await onCanvas(page, pt.x, pt.y))) continue;
+            await tapAt(page, touch, pt.x, pt.y); await sleep(500);
+            if (await page.evaluate(() => window.__got)) return;
+          }
+          throw new Error(`no view puts a tap on the empty space ${JSON.stringify(hex)}: ${JSON.stringify(await page.evaluate(() => window.__seen))}`);
+        } finally { await page.evaluate(() => { window.hextable.R.onTap = window.__tap; }); }
+      };
+      await run.do('a goblin beside the fighter on flat ground, a wall down both their spaces', async () => {
+        await open(page, url); await playSolo(page); await closePanels(page);
+        await page.evaluate(async () => {
+          const ring = (n) => { const o = {}; for (let q = -n; q <= n; q++) for (let r = Math.max(-n, -q - n); r <= Math.min(n, -q + n); r++) o[`${q},${r}`] = { t: 'stone' }; return o; };
+          const { newMap } = await import('./shared/map.js');
+          await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'deadfoe', name: 'Dead foe', starts: [{ q: -3, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ring(5) }] }) });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'deadfoe');
+        foe = await page.evaluate(async () => {
+          const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), before = Object.keys(h.state.entities);
+          h.act({ type: 'spawn', monster: 'goblin-warrior', at: { q: 2, r: 0, z: 0 } });
+          await new Promise((r) => { const t = setInterval(() => { if (Object.keys(h.state.entities).length > before.length) { clearInterval(t); r(); } }, 50); });
+          const id = Object.keys(h.state.entities).find((k) => !before.includes(k));
+          h.act({ type: 'place', actor: 'fighter', to: { q: 1, r: 0, z: 0 } });
+          await new Promise((r) => { const t = setInterval(() => { if (h.state.entities.fighter.pos.q === 1) { clearInterval(t); r(); } }, 50); });
+          const cf = G.center(h.state.entities[id].pos), ch = G.center(h.state.entities.fighter.pos), len = Math.hypot(cf[0] - ch[0], cf[1] - ch[1]), ux = (cf[0] - ch[0]) / len, uy = (cf[1] - ch[1]) / len;
+          const mx = (cf[0] + ch[0]) / 2 - uy * 2, my = (cf[1] + ch[1]) / 2 + ux * 2;       // 2 ft beside the line between them: both spaces lie along it
+          h.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { id: 'dead-wall', kind: 'wall', level: 'ground', a: [mx - ux * 9, my - uy * 9], b: [mx + ux * 9, my + uy * 9] } }] });
+          await new Promise((r) => { const t = setInterval(() => { if (h.state.map.walls.some((w) => w.id === 'dead-wall')) { clearInterval(t); r(); } }, 50); });
+          return id;
+        });
+        await chip(page, 'Brenna');
+      });
+      await run.do('the goblin falls; the Explore row arms the aim at the wall', async () => {
+        await page.evaluate((f) => window.hextable.act({ type: 'setHp', actor: f, hp: 0 }), foe);       // (any update puts an aim down: the goblin falls first)
+        await wait(page, (f) => window.hextable.state.entities[f].dead === true, foe, 8000);
+        await panelTab(page, 'explore');
+        const row = '#ap-explore [data-row^="hitwall:"]';
+        await wait(page, (q) => !!document.querySelector(q), row, 8000);
+        await page.click(row);
+        await wait(page, () => window.hextable.mode.kind === 'attack');
+        await closePanels(page);
+        const on = await page.evaluate(async (f) => {      // the goblin's space is one the wall runs along: the tap below is the one that used to strike it
+          const h = window.hextable, H = await import('./hitwall.js'), S = h.state, e = S.entities.fighter, atk = e.attacks.find((a) => a.id === h.mode.id);
+          const offers = H.wallsToHit(S, e, atk), at = `${S.entities[f].pos.q},${S.entities[f].pos.r}`;
+          return { ok: offers.some((o) => o.hexes.includes(at)), at, fighter: e.pos, offers: offers.map((o) => ({ id: o.id, feet: o.feet, hexes: o.hexes })), walls: S.map.walls.map((w) => ({ id: w.id, a: w.a, b: w.b })), mode: h.mode };
+        }, foe);
+        if (!on.ok) throw new Error(`the dead goblin's space is not beside the offered wall: the step would test nothing ${JSON.stringify(on)}`);
+      });
+      await run.do('a tap on the space of the goblin that fell says what can be tapped, strikes nothing and keeps the aim', async () => {
+        const n = await state(page, (S) => S.timeline.length), pos = await state(page, (S, f) => S.entities[f].pos, foe);
+        await tapSpace(pos);
+        await sleep(400);
+        if ((await attacks(n)) !== 0) throw new Error(`the tap on the fallen goblin's space struck: ${JSON.stringify(await state(page, (S, k) => S.timeline.slice(k), n))}`);
+        const said = await page.evaluate(() => ({ toast: document.getElementById('toast')?.textContent ?? '', shown: !document.getElementById('toast')?.hidden, mode: window.hextable.mode.kind }));
+        if (!said.shown || !/tap a foe in reach/.test(said.toast) || said.mode !== 'attack') throw new Error(`the tap said ${JSON.stringify(said)}`);
+      });
+      await run.do('a tap on the open space beside the wall, with nobody on it, still attacks the wall', async () => {
+        const n = await state(page, (S) => S.timeline.length);
+        await page.evaluate(() => window.hextable.act({ type: 'place', actor: 'fighter', to: { q: 0, r: 0, z: 0 } }));
+        await wait(page, () => window.hextable.state.entities.fighter.pos.q === 0, null, 8000);
+        if ((await state(page, () => window.hextable.mode.kind)) !== 'attack') {       // the aim is armed again if the move put it down
+          await panelTab(page, 'explore');
+          await page.click('#ap-explore [data-row^="hitwall:"]');
+          await wait(page, () => window.hextable.mode.kind === 'attack');
+          await closePanels(page);
+        }
+        await tapSpace({ q: 1, r: 0 });
+        await wait(page, (k) => window.hextable.state.timeline.slice(k).some((e) => e.type === 'attack' && e.wall), n, 15000).catch(async (err) => { throw new Error(`${err.message}; toast ${JSON.stringify(await page.evaluate(() => [document.getElementById('toast')?.textContent, window.hextable.mode.kind]))}`); });
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=wallpick.
 export default async function (browser, url) {
   await aim(browser, url, 'aiming Stone Shape at a wall at 1280x800', { viewport: { width: 1280, height: 800 } });
   await aim(browser, url, 'aiming Stone Shape at a wall at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await pitFoe(browser, url, 'a foe under the rim of its pit beside a wall at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pitFoe(browser, url, 'a foe under the rim of its pit beside a wall at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await deadFoe(browser, url, 'the space of a foe that fell beside a wall at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await deadFoe(browser, url, 'the space of a foe that fell beside a wall at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }

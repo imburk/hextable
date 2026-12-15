@@ -280,3 +280,22 @@ test('turnTitle: the marker leads the page name only when marked', () => {
   assert.equal(YOUR_TURN_TITLE, '\u25cf Your turn \u00b7 ');
   assert.equal(turnTitle('Hextable', false), 'Hextable');
 });
+
+// #1809: the DM's turn line at a hosted table names the player whose hero is up ("Ventus's turn (Cal)"), and says "Your turn" for no hero a player plays.
+test("#1809: the DM's turn line names the player whose hero it is, and says Your turn only for a hero nobody else plays", () => {
+  const { s } = fight();
+  const dmPlays = (e) => e.side === 'party' && e.owner !== 'pat';
+  const named = (e) => (e.owner === 'pat' ? 'Pat' : null);
+  // the fighter is Pat's: whoever is up, the line names Pat only when it is the fighter's turn
+  s.encounter.turn = s.encounter.order.findIndex((o) => o.id === 'fighter');
+  const line = screenTurnLine(s, dmPlays, { dm: true, player: named });
+  assert.match(line.text, /^Round \d+ · .+'s turn \(Pat\)/);
+  assert.equal(line.mine, false);
+  assert.ok(!/Your turn/.test(line.text));
+  assert.doesNotMatch(screenTurnLine(s, dmPlays, { dm: true }).text, /\(Pat\)/, 'no name given: the line is as it was');
+  assert.doesNotMatch(screenTurnLine(s, dmPlays, { dm: false, player: named }).text, /\(Pat\)/, 'a player is not told');
+  assert.doesNotMatch(screenTurnLine(s, dmPlays, { dm: true, player: () => ' ' }).text, /\(\s*\)/, 'a blank name adds no brackets');
+  // a hero nobody plays keeps Your turn
+  const other = Object.values(s.entities).find((e) => e.side === 'party' && e.kind === 'pc' && e.id !== 'fighter' && s.encounter.order.some((o) => o.id === e.id));
+  if (other) { s.encounter.turn = s.encounter.order.findIndex((o) => o.id === other.id); assert.equal(screenTurnLine(s, dmPlays, { dm: true, player: named }).text.endsWith('Your turn'), true); }
+});

@@ -12,6 +12,9 @@
 // The helpers above `initAdventurePanel` are pure (adventurepanel.test.js).
 import { itemOf } from './shared/adventure.js';
 import { untouchedStarters } from './shared/engine/dm.js';
+import { ARENA_RADIUS } from './shared/engine/shared.js';
+import { gridOf } from './shared/grid.js';
+import { under, regionAt } from './shared/space.js';
 import { esc } from './esc.js';
 
 export const SAY_MAX = 500;
@@ -171,6 +174,55 @@ export function clockAdvice(s, mod) {
 }
 export const clockText = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
+// ---------- starting a staged fight (#1810) ----------
+// The party members (alive, on the map) within so many cells of a staged creature are taken into the fight the Adventure box starts.
+export const NEAR = 10;
+const partyOf = (s) => Object.values(s?.entities ?? {}).filter((e) => e?.side === 'party' && !e.dead && !e.melded && e.pos);
+// The centre and radius of `startEncounter` for an encounter staged at the table: the middle of the box that holds its living creatures and the party members near them (`include`: ids that are
+// taken whatever their distance), the radius the farthest of them from it, at least the arena's own. -> { center, radius, party, foes } or null when there is nothing to fight, no party member
+// near, the table is on a map nobody fights on, a fight is on, or the radius the engine takes (1 to 100) is passed.
+export function fightPlan(s, ids, include = []) {
+  if (!s?.map || s.map.holding || s.encounter) return null;
+  const G = gridOf(s.map), foes = list(ids).map((id) => s.entities?.[id]).filter((e) => e && !e.dead && e.pos);
+  if (!foes.length) return null;
+  const party = partyOf(s).filter((e) => include.includes(e.id) || foes.some((f) => G.dist(e.pos, f.pos) <= NEAR));
+  if (!party.length) return null;
+  const all = [...foes, ...party], w = all.map((e) => G.toWorld(e.pos));
+  const mid = (k) => (Math.min(...w.map((p) => p[k])) + Math.max(...w.map((p) => p[k]))) / 2;
+  const c = G.fromWorld(mid('x'), mid('z')), center = { q: c.q, r: c.r };
+  const radius = Math.max(ARENA_RADIUS, ...all.map((e) => G.dist(center, e.pos)));
+  if (!Number.isInteger(radius) || radius > 100) return null;
+  return { center, radius, party: party.map((e) => e.id), foes: foes.map((e) => e.id) };
+}
+export const fightStep = (plan) => (plan ? { type: 'startEncounter', center: plan.center, radius: plan.radius } : null);
+
+// The staged encounters of the map in play that a party member stands in the region of (the encounter's `region`, or one its creatures stand in).
+// `mods`: [{ alias, mod, rec }] (the module's own copy and the table's record). -> [{ key, alias, id, name, place, ids, who }], `place` the name of the region stood in.
+export function entering(s, mods) {
+  const out = [], map = s?.map;
+  if (!map || !Array.isArray(map.regions)) return out;
+  const pcs = partyOf(s).map((e) => { const sf = under(map, e.pos); return { id: e.id, region: sf ? regionAt(map, sf.level.id, e.pos) : null }; }).filter((x) => x.region);
+  for (const { alias, mod, rec } of mods) {
+    for (const e of itemsOf(mod, rec, 'encounters')) {
+      if (map.from !== `${alias}/${e.map}`) continue;
+      const st = encounterState(s, alias, e.id);
+      if (st.status !== 'staged') continue;
+      const regions = new Set([e.region, ...list(e.creatures).map((c) => c?.at?.region)].filter((x) => typeof x === 'string'));
+      const here = pcs.filter((x) => regions.has(x.region.id));
+      if (here.length) out.push({ key: `${alias}/${e.id}`, alias, id: e.id, name: String(e.name ?? e.id), place: String(here[0].region.name || here[0].region.id), ids: st.ids, who: here.map((x) => x.id) });
+    }
+  }
+  return out;
+}
+// What a step of the watch does. `asked`: the keys already put to the DM for the entry they are in (a key whose party left is forgotten, so the next entry asks again). `silent`: take
+// the entries as asked without showing them (a fight is on; the page has just been opened with the party already there). -> { asked, show }.
+export function askStep(asked, here, { silent = false, fight = false } = {}) {
+  const now = new Set(here.map((x) => x.key)), next = new Set([...asked].filter((k) => now.has(k)));
+  const show = here.filter((x) => !next.has(x.key));
+  for (const x of show) next.add(x.key);
+  return { asked: next, show: silent || fight ? [] : show };
+}
+
 // ---------- the panel ----------
 // The editor and section state is kept per module: two modules may share an item id.
 export const stateKey = (alias, k) => `${alias}/${k}`;
@@ -180,6 +232,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   const ui = { picked: null, editing: new Set(), closed: new Set() };
   const loading = new Set();
   let last = '', queue = [], pump = null, S = null, dirty = false, pendingShow = null;
+  const watch = { asked: new Set(), asks: [], based: null };       // the entry prompt (#1810): what was asked, what waits on the DM, whether the page's first look is taken
   const T = () => transport();
 
   // ---- the module copies ----
@@ -209,7 +262,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       loading.add(k);
       readStore(rec.hash).then((r) => {
         loading.delete(k);
-        if (r && state()?.campaign?.modules?.[alias]?.hash === rec.hash) { copies.set(alias, { hash: rec.hash, manifest: r.manifest, data: r.data }); render(true); }
+        if (r && state()?.campaign?.modules?.[alias]?.hash === rec.hash) { copies.set(alias, { hash: rec.hash, manifest: r.manifest, data: r.data }); render(true); look(); }
       });
     }
   }
@@ -221,6 +274,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     } else if (msg?.t === 'module' && typeof msg.alias === 'string' && isRec(msg.module?.data)) copies.set(msg.alias, { hash: msg.module.hash, manifest: msg.module.manifest, data: msg.module.data });
     else return;
     render(true);
+    look();
   }
   // ---- sending: one action at a time, each after the beats of the one before have played ----
   function go(actions) {
@@ -276,7 +330,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     out.push(open(alias, 'encounters', 'Encounters', `<ol class="ap-list">${encs.map((e) => {
       const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters());
       return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''} · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}</p>${dmNote(e.tactics)}`,
-        buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive ? btn('Go to', `data-do="goto" data-id="${esc(st.ids[0])}"`, 'quiet') : ''}` });
+        buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive ? btn('Go to', `data-do="goto" data-id="${esc(st.ids[0])}"`, 'quiet') : ''}${st.alive && fightPlan(S, st.ids) ? btn('Start the fight', 'data-do="fight"', 'quiet') : ''}` });
     }).join('') || none}</ol>`, encs.length));
     out.push(open(alias, 'scenes', 'Scenes', `<ol class="ap-list">${scenes.map((sc) => {
       const here = S.scene?.from === `${alias}/${sc.id}`, on = here && S.scene.open;
@@ -313,7 +367,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     mount.hidden = !rows.length;
     if (!rows.length) { if (mount.innerHTML) mount.innerHTML = ''; last = ''; return; }
     const shown = shownAlias(S, ui.picked);
-    const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.closed], shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos]), rows.map((x) => x.offer)]);
+    const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.closed], shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos]), rows.map((x) => x.offer), !!S.encounter, !!S.map?.holding]);
     if (!force && sig === last) return;
     if (mount.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { dirty = true; return; }     // never take the text from under a typing hand
     last = sig; dirty = false;
@@ -325,6 +379,40 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     mount.innerHTML = `<h3>Adventure</h3><p class="note">What the modules of this game prepared. Players are sent none of it until you show it.</p>
       <ol class="ap-mods" id="ap-mods">${mods}</ol><div class="row">${btn('Add a module…', 'data-do="add"', 'quiet')}</div>
       <div id="ap-shown" data-alias="${esc(shown ?? '')}"><h4>${esc(rec(shown)?.title ?? '')}</h4>${body(shown)}</div>`;
+  }
+
+  // ---- the prompt when the party walks into a staged encounter's room (#1810): a card for the DM alone, kept out of the panel and clear of the middle of the map ----
+  const card = document.createElement('div');
+  card.id = 'ap-ask'; card.className = 'ap-ask'; card.hidden = true; card.setAttribute('role', 'group'); card.setAttribute('aria-label', 'A staged fight');
+  (mount.ownerDocument?.body ?? document.body).appendChild(card);
+  function drawAsk() {
+    const a = isDM() ? watch.asks[0] : null;
+    if (!a) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; } return; }
+    const html = `<p>The party is in ${esc(a.place)}. ${esc(a.name)} is staged here.</p><div class="row">${btn('Start the fight', 'data-do="ask-fight"')}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`;
+    if (card.dataset.key !== a.key || card.hidden) { card.innerHTML = html; card.dataset.key = a.key; }
+    card.hidden = false;
+  }
+  card.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-do]'), a = watch.asks[0];
+    if (!b || !a || !isDM() || !S) return;
+    if (b.dataset.do === 'ask-no') { watch.asks.shift(); return drawAsk(); }
+    const plan = fightPlan(S, encounterState(S, a.alias, a.id).ids, a.who);
+    if (!plan) return void toast('The fight is too spread out to start from here. Use Call for initiative.', true);
+    go([fightStep(plan)]);                    // the card goes when the fight is on (`look`), so a tap that was refused leaves it standing
+  });
+  // The modules as `entering` reads them. Until the copies of every module of a table that was already running are in, nothing is asked: the party standing in a room when the page opens is not walking in.
+  function look() {
+    if (!S || !isDM()) return drawAsk();
+    const mods = [], rows = Object.entries(S.campaign?.modules ?? {}).filter(([, r]) => isRec(r) && !r.missing);
+    for (const [alias, rec] of rows) { const m = copies.get(alias); if (m) mods.push({ alias, mod: m, rec }); }
+    if (watch.based === null) watch.based = rows.length ? false : true;
+    const loaded = mods.length === rows.length;
+    if (!watch.based && !loaded) return drawAsk();
+    const here = entering(S, mods), step = askStep(watch.asked, here, { silent: !watch.based, fight: !!S.encounter });
+    watch.asked = step.asked; watch.based = true;
+    const keep = watch.asks.filter((a) => !S.encounter && here.some((x) => x.key === a.key));
+    watch.asks = [...keep, ...step.show.filter((x) => !keep.some((a) => a.key === x.key))];
+    drawAsk();
   }
 
   // ---- doing ----
@@ -348,6 +436,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       case 'clock': return go([{ type: 'time', minutes: Number(b.dataset.minutes) }]);
       case 'stage': return go([{ type: 'stage', encounter: `${alias}/${id}`, ...(b.dataset.again === '1' ? { again: true } : {}) }]);
       case 'goto': return focus(b.dataset.id);
+      case 'fight': return go([fightStep(fightPlan(S, encounterState(S, alias, id).ids))]);
       case 'aloud': return go(sayActions(it?.readAloud));
       case 'notehandout': return go([{ type: 'handout', handout: { title: String(it?.title ?? 'A note').slice(0, 80), text: String(it?.readAloud ?? '').slice(0, 2000) } }]);
       case 'sceneopen': return go(sceneSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene));
@@ -384,13 +473,14 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
 
   function sync(s) {
     S = s;
-    if (!s || !isDM()) return;
+    if (!s || !isDM()) return void drawAsk();
     if (pendingShow) {
       const h = list(s.handouts).find((x) => x?.from === pendingShow.from);
       if (h) { const a = { ...pendingShow.show, handout: h.id }; pendingShow = null; setTimeout(() => go([a]), 0); }
     }
     load(s);
     render();
+    look();
   }
   // The log's lines for what a module did (only the DM is ever sent these).
   function describe(ev) {

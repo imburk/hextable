@@ -18,6 +18,7 @@ const Z = await import(pathToFileURL(join(tmp, 'modulezip.js')));
 const { canonical, fillStage, startAdventure, rewriteAssets, moduleRecord } = await import(pathToFileURL(join(tmp, 'shared/adventure.js')));
 const { apply } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { PREP_FIELDS } = await import(pathToFileURL(join(tmp, 'shared/engine/dm.js')));
+const { gridOf } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
 const { MONSTERS: _m, CONTENT } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
 const { run: assemble } = await import(pathToFileURL(join(here, '../../../scripts/adventure.mjs')));
 
@@ -243,4 +244,119 @@ test('a table that has begun no longer offers the heroes', () => {
   const m = withHeroes();
   const s = fresh(m), t = send(structuredClone(s), fillStage(s, { 'flooded-mill': m }, P.beginStep('flooded-mill', true)));
   assert.equal(P.heroesOffer(t, m), null);
+});
+
+// ---------- starting a staged fight (#1810) ----------
+// The cells of a region as a creature stands on them (q, r and the height of the level's ground there).
+const regionCells = (s, id) => { const rg = s.map.regions.find((r) => r.id === id), lv = s.map.levels.find((l) => l.id === rg.level); return rg.hexes.map((k) => { const [q, r] = k.split(',').map(Number); return { q, r, z: lv.z + (lv.tiles[k]?.h ?? 0) }; }); };
+const withParty = (s, region) => { const cells = regionCells(s, region), pcs = Object.values(s.entities).filter((e) => e.kind === 'pc' && e.side === 'party'); pcs.forEach((p, i) => { p.pos = { ...cells[i % cells.length] }; }); return pcs; };
+const placed = (s, ids, at) => ids.forEach((id, i) => { s.entities[id].pos = { ...at[i % at.length] }; });
+
+test('the fight\'s centre and radius take in the living creatures and the party near them; the engine takes the step', () => {
+  let s = game();
+  s = send(s, fillStage(s, { 'flooded-mill': mod }, { type: 'stage', encounter: 'flooded-mill/loft-goblins' }));
+  const rats = P.encounterState(s, 'flooded-mill', 'cellar-rats').ids, gobs = P.encounterState(s, 'flooded-mill', 'loft-goblins').ids;
+  const plan = P.fightPlan(s, gobs);
+  assert.ok(plan, 'a party near the goblins and the goblins give a plan');
+  assert.ok(Number.isInteger(plan.radius) && plan.radius >= 6 && plan.radius <= 100);
+  const G = gridOf(s.map);
+  for (const id of [...plan.foes, ...plan.party]) assert.ok(G.dist(plan.center, s.entities[id].pos) <= plan.radius, `${s.entities[id].name} is inside the arena`);
+  assert.deepEqual([...plan.foes].sort(), [...gobs].sort());
+  s.map.regions.find((r) => r.id === 'loft').revealed = true;      // the engine leaves out a creature in a room the party has not been shown (hidden ones silently), as it always has
+  const r = apply(s, P.fightStep(plan), DM);
+  assert.ok(r.ok, r.error);
+  const after = r.state ?? s;
+  assert.ok(after.encounter);
+  assert.ok(gobs.every((id) => after.encounter.order.some((o) => o.id === id)), 'every goblin rolls initiative');
+  assert.ok(rats.length, 'the rats were staged too');
+});
+
+test('creatures spread over two regions: the centre is between them, both ends are inside, the radius no wider than it must be', () => {
+  const s = game();
+  const rats = P.encounterState(s, 'flooded-mill', 'cellar-rats').ids;
+  const a = regionCells(s, 'cellar'), b = regionCells(s, 'loft');
+  placed(s, rats, [a[0], b[0]]);                 // half the rats in the cellar, half up in the loft
+  withParty(s, 'cellar');
+  const plan = P.fightPlan(s, rats);
+  assert.ok(plan);
+  const G = gridOf(s.map), span = G.dist(a[0], b[0]);
+  for (const id of rats) assert.ok(G.dist(plan.center, s.entities[id].pos) <= plan.radius, 'every rat is inside');
+  assert.ok(plan.radius >= Math.ceil(span / 2), 'the radius reaches both ends from the middle');
+  assert.ok(plan.radius <= Math.max(P.NEAR, 6) + span, 'and not much more');
+  const r = apply(s, P.fightStep(plan), DM);
+  assert.ok(r.ok, r.error);
+});
+
+test('the party far away is left out; with none near there is nothing to offer; a fight going on or too wide a reach offers none', () => {
+  const s = game();
+  const rats = P.encounterState(s, 'flooded-mill', 'cellar-rats').ids;
+  const pcs = Object.values(s.entities).filter((e) => e.kind === 'pc' && e.side === 'party');
+  assert.ok(pcs.length >= 2);
+  const cell = regionCells(s, 'cellar')[0];
+  placed(s, rats, [cell]);
+  pcs.forEach((p, i) => { p.pos = { ...cell, q: cell.q + (i === 0 ? 2 : 60) }; });
+  const plan = P.fightPlan(s, rats);
+  assert.deepEqual(plan.party, [pcs[0].id], 'only the one near the rats');
+  assert.ok(plan.radius < 20, 'the arena is not stretched to the one far off');
+  assert.deepEqual(P.fightPlan(s, rats, [pcs[1].id]).party.sort(), [pcs[0].id, pcs[1].id].sort(), 'one far off comes only when asked for');
+  pcs.forEach((p) => { p.pos = { ...cell, q: cell.q + 250 }; });
+  assert.equal(P.fightPlan(s, rats), null, 'nobody near');
+  assert.equal(P.fightPlan(s, rats, pcs.map((p) => p.id)), null, 'a reach of over 100 is more than the engine takes');
+  pcs.forEach((p) => { p.pos = { ...cell, q: cell.q + 1 }; });
+  assert.ok(P.fightPlan(s, rats));
+  assert.equal(P.fightPlan(s, []), null, 'no creatures');
+  rats.forEach((id) => { s.entities[id].dead = true; });
+  assert.equal(P.fightPlan(s, rats), null, 'none living');
+  const s2 = game();
+  s2.encounter = {};
+  assert.equal(P.fightPlan(s2, P.encounterState(s2, 'flooded-mill', 'cellar-rats').ids), null, 'a fight is on');
+  const s3 = game();
+  s3.map.holding = true;
+  assert.equal(P.fightPlan(s3, P.encounterState(s3, 'flooded-mill', 'cellar-rats').ids), null, 'a map nobody fights on');
+});
+
+test('the prompt: staged, the party in the region of the encounter, no fight; once for an entry, again for the next', () => {
+  const s = game();
+  const rec = s.campaign.modules['flooded-mill'], mods = [{ alias: 'flooded-mill', mod, rec }];
+  const pcs = withParty(s, 'cellar');
+  let here = P.entering(s, mods);
+  assert.deepEqual(here.map((x) => [x.key, x.id]), [['flooded-mill/cellar-rats', 'cellar-rats']], 'the rats are staged and the party is in the cellar');
+  assert.equal(here[0].place, s.map.regions.find((r) => r.id === 'cellar').name || 'cellar');
+  assert.deepEqual(here[0].who.sort(), pcs.map((p) => p.id).sort());
+  let step = P.askStep(new Set(), here);
+  assert.equal(step.show.length, 1, 'asked');
+  step = P.askStep(step.asked, here);
+  assert.equal(step.show.length, 0, 'not asked again while the party stays');
+  // out of the room, then in again: asked again
+  const loftCell = regionCells(s, 'loft')[0];
+  pcs.forEach((p) => { p.pos = { ...loftCell }; });
+  here = P.entering(s, mods);
+  assert.deepEqual(here.map((x) => x.id), [], 'the goblins are not staged yet, the rats are in the other room');
+  step = P.askStep(step.asked, here);
+  assert.equal(step.asked.size, 0, 'the entry is over');
+  withParty(s, 'cellar');
+  step = P.askStep(step.asked, P.entering(s, mods));
+  assert.equal(step.show.length, 1, 'the next entry asks again');
+  // a second encounter: the goblins staged, the party in the loft
+  const s2 = send(s, fillStage(s, { 'flooded-mill': mod }, { type: 'stage', encounter: 'flooded-mill/loft-goblins' }));
+  const loft = regionCells(s2, 'loft')[0];
+  Object.values(s2.entities).filter((e) => e.kind === 'pc' && e.side === 'party').forEach((p) => { p.pos = { ...loft }; });
+  assert.deepEqual(P.entering(s2, mods).map((x) => x.id), ['loft-goblins']);
+});
+
+test('the prompt: not while a fight is on, not for what the DM was told at once, not for a party only in a creature\'s room by another map', () => {
+  const s = game();
+  const rec = s.campaign.modules['flooded-mill'], mods = [{ alias: 'flooded-mill', mod, rec }];
+  withParty(s, 'cellar');
+  const here = P.entering(s, mods);
+  assert.equal(P.askStep(new Set(), here, { fight: true }).show.length, 0, 'a fight is on');
+  const quiet = P.askStep(new Set(), here, { silent: true });
+  assert.equal(quiet.show.length, 0, 'the party was there when the page opened');
+  assert.equal(P.askStep(quiet.asked, here).show.length, 0, 'and it is not asked afterwards either');
+  s.map.from = 'flooded-mill/other';
+  assert.deepEqual(P.entering(s, mods), [], 'an encounter of another map');
+  s.map.from = 'flooded-mill/mill';
+  const st = P.encounterState(s, 'flooded-mill', 'cellar-rats');
+  st.ids.forEach((id) => { s.entities[id].dead = true; });
+  assert.deepEqual(P.entering(s, mods), [], 'none of them left');
 });

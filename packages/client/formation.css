@@ -26,3 +26,10 @@
   .fm-tok { font-size: 20px; }
 }
 #dm-march .fm-march { min-height: 36px; margin-left: 6px; }
+/* "X wants to lead. Follow with Y?" (formation.js, #1811): a small card near the top, over the map, one row for each hero asked. Tokens only. */
+#lead-asks { position: fixed; z-index: 30; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 64px); transform: translateX(-50%); width: min(420px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 6px; }
+#lead-asks[hidden] { display: none; }
+#lead-asks .la-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; background: var(--panel-2, #31403a); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; box-shadow: 0 4px 14px #0006; }
+#lead-asks .la-text { flex: 1 1 200px; font-weight: 600; }
+#lead-asks button { min-height: 44px; min-width: 88px; }
+#lead-asks .la-yes { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }

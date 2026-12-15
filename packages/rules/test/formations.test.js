@@ -176,6 +176,8 @@ test("a player leads with their own character and sets the formation while leadi
   assert.equal(apply(s, { type: "partyFollow", leader: hid }, PAT).error, noSuch);
   assert.equal(JSON.stringify(s), before);
 
+  // Pat plays all four heroes here: a player leads only those who agreed (#1811; the asking itself is in party-lead-asks.test.js).
+  for (const id of ["rogue", "cleric", "wizard"]) s.entities[id].owner = "pat";
   const r = ok(apply(s, { type: "partyFollow", leader: "fighter", shape: "pairs" }, PAT));
   assert.deepEqual(r.events.filter((e) => e.type === "follow").map((e) => e.id).sort(), ["cleric", "rogue", "wizard"]);
   const mid = JSON.stringify(s);
@@ -187,7 +189,7 @@ test("a player leads with their own character and sets the formation while leadi
     no(apply(s, { type: "formation", leader: "fighter", slots: { rogue: bad } }, PAT), /A place is/);
   no(apply(s, { type: "formation", leader: "fighter", shape: "pairs", slots: { rogue: { back: 1, side: 0 } } }, PAT), /not both/);
   no(apply(s, { type: "formation", leader: "fighter", slots: {} }, PAT));
-  no(apply(s, { type: "formation", leader: "rogue", shape: "line" }, PAT), /isn't yours/);
+  no(apply(s, { type: "formation", leader: "fighter", shape: "line" }, { role: "player", userId: "sam" }), /isn't yours/);      // another player's character (Pat plays all four here, #1811)
   assert.equal(JSON.stringify(s), mid);
   // From the preset, one moved by hand: the others keep their preset places.
   const c = ok(apply(s, { type: "formation", leader: "fighter", slots: { wizard: { back: 2, side: -1 } } }, PAT));
@@ -235,6 +237,7 @@ test("undo and redo are exact, and a replay walks the same", () => {
   const run = () => {
     const s = game(pinch(), [["fighter", -6, 0], ["rogue", -7, 0], ["cleric", -7, 1], ["wizard", -8, 1]]), h = createHistory();
     const act = (a, ctx = DM) => { const before = mark(s); const res = ok(apply(s, a, ctx)); h.record(before, s, describeStep(a, res.events, before, s)); return res; };
+    for (const id of ["rogue", "cleric", "wizard"]) s.entities[id].owner = "pat";      // Pat plays all four: a player leads only those who agreed (#1811)
     const start = JSON.stringify(s);
     act({ type: "partyFollow", leader: "fighter" }, PAT);
     act({ type: "formation", leader: "fighter", shape: "line" }, PAT);

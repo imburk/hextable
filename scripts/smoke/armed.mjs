@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, shown, open, playSolo, settle, tapAt, onCanvas, closePanels, panelTab, placeBeside, chip, tapDie } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, open, playSolo, settle, tapAt, onCanvas, closePanels, panelTab, placeBeside, chip, tapDie, spawnNear, tapGuarded } from './lib.mjs';
 
 // ---------- armed class features ----------
 // Stunning Strike, a row of the Features tab (packages/client/actionpanel.js, features.js): arm it, then tap a creature. A monk
@@ -390,6 +390,63 @@ async function flurry(browser, url, label, opts) {
   });
 }
 
+// A stray tap must not fire a weapon (#1812, T14 Dec item 7). On a fighter's turn with NOTHING armed, a tap on a foe attacks with the first weapon that reaches: on a touch screen (where a stray tap is common) the first tap
+// only says which attack at whom ("... tap again to attack") and sends nothing; the same foe tapped again sends it. A mouse sends at once. The tap goes where the renderer picked the foe (lib.mjs tapGuarded).
+async function tapAgain(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      let foe = null;
+      const attacks = (n) => state(page, (S, k) => S.timeline.slice(k).filter((e) => e.type === 'attack' && e.actor === 'fighter').length, n);
+      const toastNow = () => page.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : ''; });
+      await run.do('a goblin beside the fighter, a fight, the fighter\'s turn, nothing armed', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        foe = await spawnNear(page, 'goblin-warrior', { near: await state(page, (S) => S.entities.fighter.pos), min: 1, radius: 1 });
+        await placeBeside(page, 'fighter', foe);
+        await page.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), foe);
+        await wait(page, () => window.hextable.waiting === 0, null, 20000);
+        for (let i = 0; i < 30; i++) {
+          const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
+          if (cur === 'fighter') break;
+          await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur);
+          await wait(page, () => window.hextable.waiting === 0, null, 20000);
+        }
+        await wait(page, () => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id === 'fighter' && !window.hextable.timeline.busy(); }, null, 20000);
+        await closePanels(page);
+        await chip(page, 'Brenna');
+        await closePanels(page);
+        await sleep(700);       // the menu has just closed: no guessed attack goes within half a second of it
+        if ((await state(page, () => window.hextable.mode.kind)) !== 'move') throw new Error('something is armed');
+      });
+      if (touch) {
+        await run.do('a touch tap on the foe says "tap again to attack" and sends nothing', async () => {
+          const n = await state(page, (S) => S.timeline.length);
+          await tapGuarded(page, touch, foe);
+          await sleep(700);
+          const say = await toastNow();
+          if (!/^.+ at .+: tap again to attack$/.test(say)) throw new Error(`the toast says "${say}"`);
+          if ((await attacks(n)) !== 0) throw new Error('the first tap attacked');
+        });
+        await run.do('the same foe tapped again attacks', async () => {
+          const n = await state(page, (S) => S.timeline.length);
+          await tapGuarded(page, touch, foe);
+          await wait(page, ([k]) => window.hextable.state.timeline.slice(k).some((e) => e.type === 'attack' && e.actor === 'fighter'), [n], 15000).catch(async (err) => { throw new Error(`${err.message}; toast "${await toastNow()}"`); });
+        });
+      } else {
+        await run.do('a mouse click on the foe attacks at once', async () => {
+          const n = await state(page, (S) => S.timeline.length);
+          await tapGuarded(page, touch, foe);
+          await wait(page, ([k]) => window.hextable.state.timeline.slice(k).some((e) => e.type === 'attack' && e.actor === 'fighter'), [n], 15000).catch(async (err) => { throw new Error(`${err.message}; toast "${await toastNow()}"`); });
+          if (/tap again/.test(await toastNow())) throw new Error('a click was asked to confirm');
+        });
+      }
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=armed.
 export default async function (browser, url) {
   await armed(browser, url, 'armed features at 1280x800', { viewport: { width: 1280, height: 800 } });
@@ -398,4 +455,6 @@ export default async function (browser, url) {
   await aimLock(browser, url, 'aim lock at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await flurry(browser, url, 'Flurry of Blows at 1280x800', { viewport: { width: 1280, height: 800 } });
   await flurry(browser, url, 'Flurry of Blows at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await tapAgain(browser, url, 'a tap on a foe with nothing armed at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await tapAgain(browser, url, 'a tap on a foe with nothing armed at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }

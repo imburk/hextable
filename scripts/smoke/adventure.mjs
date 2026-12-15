@@ -420,6 +420,67 @@ async function panelPass(browser, url, label, opts) {
         if ((await quin.evaluate(() => (window.hextable.state.handouts ?? []).length)) !== 0) throw new Error('Quin has a handout');
         await shot('5-ledger');
       });
+      // #1810: the party walks into the room of a staged encounter. The DM alone is asked (a card clear of the middle of the map); Not yet asks no more for that entry; the next entry asks again;
+      // Start the fight begins it with the rats in it; the players are shown no card.
+      const party = () => dm.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'party' && e.kind === 'pc').map((e) => e.id));
+      // The DM places each party member on a free hex of the region (the rats stand on some of its hexes: a taken one is refused, so the next is tried).
+      const walkTo = async (region) => {
+        for (const id of await party()) {
+          let placed = false;
+          for (let k = 0; k < 12 && !placed; k++) {
+            await calmed();
+            await dm.evaluate(([who, rid, k]) => {
+              const S = window.hextable.state, rg = S.map.regions.find((r) => r.id === rid), lv = S.map.levels.find((l) => l.id === rg.level);
+              const [q, r] = rg.hexes[(rg.hexes.length - 1 - k + rg.hexes.length) % rg.hexes.length].split(',').map(Number);
+              window.hextable.act({ type: 'place', actor: who, to: { q, r, z: lv.z } });
+            }, [id, region, k]);
+            placed = await wait(dm, ([who, rid]) => { const S = window.hextable.state, e = S.entities[who], rg = S.map.regions.find((r) => r.id === rid); return rg.hexes.includes(`${e.pos.q},${e.pos.r}`) && e.pos.z === S.map.levels.find((l) => l.id === rg.level).z; }, [id, region], 1500).then(() => true, () => false);
+          }
+          if (!placed) throw new Error(`${id} could not be placed in ${region}`);
+        }
+        await calmed();
+      };
+      const asked = () => dm.evaluate(() => { const c = document.getElementById('ap-ask'); return c && !c.hidden && c.getClientRects().length ? c.textContent.replace(/\s+/g, ' ').trim() : null; });
+      await run.do('the party walks into the cellar where the rats are staged: the DM is asked, out of the way of the map\'s middle; Not yet asks no more; the next entry asks again', async () => {
+        await panel();
+        if (!(await dm.$('#ap-shown [data-k="encounters/cellar-rats"] [data-do="fight"]'))) throw new Error('no Start the fight beside Go to for the staged rats');
+        if (!(await dm.$('#ap-shown [data-k="encounters/loft-goblins"] [data-do="fight"]'))) throw new Error('no Start the fight for the staged goblins');
+        if (await dm.$('#ap-shown [data-k="scenes/gate"] [data-do="fight"]')) throw new Error('a Start the fight on something that is not an encounter');
+        await thumbs('with Start the fight');
+        await closeMenu(dm);
+        if (await asked()) throw new Error(`asked with the party in the yard: ${await asked()}`);
+        await walkTo('cellar');
+        await wait(dm, () => { const c = document.getElementById('ap-ask'); return c && !c.hidden && c.getClientRects().length > 0; }, null, 10000);
+        const t = await asked();
+        if (!/The party is in Cellar\. Rats in the cellar is staged here\./.test(t) || !/Start the fight/.test(t) || !/Not yet/.test(t)) throw new Error(t);
+        const r = await dm.evaluate(() => { const b = document.getElementById('ap-ask').getBoundingClientRect(), W = innerWidth, H = innerHeight; return { cx: W / 2 > b.left && W / 2 < b.right && H / 2 > b.top && H / 2 < b.bottom, top: b.top, h: H, left: b.left, right: b.right, w: W, small: [...document.querySelectorAll('#ap-ask button')].filter((x) => x.getBoundingClientRect().height < 43.5).length }; });
+        if (r.cx || r.top < r.h / 2 || r.left < 0 || r.right > r.w + 1) throw new Error(`the card is in the way: ${JSON.stringify(r)}`);
+        if (r.small) throw new Error('a button of the card is not a thumb high');
+        if (await shown(pia, '#ap-ask') || await shown(quin, '#ap-ask')) throw new Error('a player is shown the DM\'s card');
+        await shot('7-asked');
+        await tap(dm, '#ap-ask [data-do="ask-no"]');
+        await wait(dm, () => document.getElementById('ap-ask').hidden, null, 5000);
+        await sleep(400);
+        if (await asked()) throw new Error('asked again for the same entry');
+        await walkTo('yard');
+        await walkTo('cellar');
+        await wait(dm, () => { const c = document.getElementById('ap-ask'); return c && !c.hidden && c.getClientRects().length > 0; }, null, 10000);
+      });
+      await run.do('Start the fight on the card begins the fight with the rats and the party in it, and the card goes', async () => {
+        await tap(dm, '#ap-ask [data-do="ask-fight"]');
+        await wait(dm, () => window.hextable.state.encounter, null, 15000);
+        const r = await D((st) => { const rats = Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/cellar-rats'); return { n: rats.length, in: rats.filter((e) => st.encounter.order.some((o) => o.id === e.id)).length, party: Object.values(st.entities).filter((e) => e.side === 'party' && e.kind === 'pc' && st.encounter.order.some((o) => o.id === e.id)).length }; });
+        if (r.n !== 6 || r.in !== 6 || r.party < 1) throw new Error(JSON.stringify(r));
+        await wait(dm, () => document.getElementById('ap-ask').hidden, null, 5000);
+        if (await shown(pia, '#ap-ask')) throw new Error('a player is shown the DM\'s card');
+        await calmed(); await shot('8-fight');
+        for (let k = 0; k < 10 && await dm.evaluate(() => !!window.hextable.state.encounter); k++) {       // a tap while beats play is dropped (`act` waits for them): ask again until it takes
+          await dm.evaluate(() => { if (window.hextable.state.encounter) window.hextable.act({ type: 'endEncounter' }); });
+          await wait(dm, () => !window.hextable.state.encounter, null, 2500).catch(() => {});
+        }
+        if (await dm.evaluate(() => !!window.hextable.state.encounter)) throw new Error('the fight could not be ended');
+        await calmed();
+      });
       await run.do('the DM goes on to a second module by the first one\'s link; the other player\'s screen never shows the ledger nor any of what the modules prepared', async () => {
         await closeMenu(dm);
         await openTab(dm, 'dm');

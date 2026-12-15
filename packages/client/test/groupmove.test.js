@@ -81,3 +81,38 @@ test('plan: a player may lead with their own hero (partyFollow is the leader\'s 
   assert.deepEqual(no.actions, []);
   assert.ok(no.why);
 });
+
+// #1811: a player's lead takes only their own heroes and asks the rest, so a hero who was asked and did not agree is no reason to send partyFollow at every walk.
+test('needsFollow: a player\'s walk asks once; the DM\'s takes everyone', () => {
+  const s = newGame(7), pat = { role: 'player', userId: 'pat' };
+  s.entities.fighter.owner = 'pat';
+  const asked = new Map();
+  assert.equal(G.needsFollow(s, s.entities.fighter, pat, asked), true, 'nobody asked yet');
+  const r = apply(s, { type: 'partyFollow', leader: 'fighter' }, pat); ok(r);
+  const ev = r.events.find((e) => e.type === 'followAsked');
+  assert.ok(ev, 'the engine asked');
+  G.noteAsked(asked, ev);
+  assert.equal(G.needsFollow(s, s.entities.fighter, pat, asked), false, 'asked, not agreed: do not ask again at every walk');
+  const p = G.plan(s, s.entities.fighter, far(s), pat, asked);
+  assert.deepEqual(p.actions.map((a) => a.type), ['move']);
+  assert.equal(G.needsFollow(s, s.entities.fighter, pat, new Map()), true, 'a page that was not told of the ask asks');
+  assert.equal(G.needsFollow(s, s.entities.fighter, DM, asked), true, 'the DM takes everyone: unchanged');
+  assert.equal(G.needsFollow(s, s.entities.fighter), true, 'no viewer given: as the DM');
+  // A new hero of theirs who does not follow yet, or a leader who follows another, is a reason.
+  s.entities.rogue.owner = 'pat';
+  assert.equal(G.needsFollow(s, s.entities.fighter, pat, asked), true, 'their own hero does not follow');
+  s.entities.rogue.follow = 'fighter';
+  assert.equal(G.needsFollow(s, s.entities.fighter, pat, asked), false);
+  s.entities.fighter.follow = 'rogue'; s.entities.rogue.follow = undefined;
+  assert.equal(G.needsFollow(s, s.entities.fighter, pat, asked), true, 'the leader follows another');
+});
+
+test('noteAsked: remembers who was named for each leader, and nothing else', () => {
+  const m = new Map();
+  G.noteAsked(m, { type: 'followAsked', leader: 'a', ids: ['b', 'c'] });
+  G.noteAsked(m, { type: 'followAsked', leader: 'a', ids: ['d', 7] });
+  G.noteAsked(m, { type: 'follow', id: 'x', leader: 'a' });
+  G.noteAsked(m, { type: 'followAsked', leader: 'z' });
+  assert.deepEqual([...m.get('a')].sort(), ['b', 'c', 'd']);
+  assert.equal(m.size, 1);
+});

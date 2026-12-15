@@ -64,6 +64,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   let order = normalOrder(prefs.get('hextable.menuOrder')), hiddenPl = normalHidden(prefs.get('hextable.menuHidden'));      // Arrange (M9)
   let path = [], isOpen = false, held = false, opener = null, hideTimer = null;
   let folded = null;                // the place the menu was at when a prompt or a card folded it away (Decision 2): one tap on the token puts it back there; nothing else does
+  let changedAt = -Infinity;          // #1812: when the menu last opened or closed, or its sheet went up or down (performance.now()); app.js sends no guessed attack just after
   let drawerUp = false;               // the sheet (or the column) is up: a screen is open, not only the arc
   let arcUp = false, labelsUp = false; // the arc is fanned out; its words have come up (3 s with no choice)
   let shownLeaf = null;               // the screen whose panel is drawn: it stays drawn while the sheet slides it away
@@ -339,6 +340,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     document.body.classList.toggle('drawer-pretable', !S);
     el.dataset.path = path.join('/'); el.dataset.depth = String(sub ? 2 : path.length ? 1 : 0); el.dataset.leaf = leaf ?? '';
     // The sheet (or the column) is up while a screen is open; the arc alone leaves it down.
+    if (up !== drawerUp) changedAt = performance.now();
     if (up && !drawerUp) { drawerUp = true; show(); } else if (!up && drawerUp) { drawerUp = false; hide(); }
 
     // The strip's buttons: which can be reached. A page with sections has one open (its bars pinned above and below it), none (every bar with its tip), or all.
@@ -441,7 +443,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     path = want;
     if (!wasOpen) {
       opener = from ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : token);
-      isOpen = true;
+      isOpen = true; changedAt = performance.now();
       document.body.classList.toggle('drawer-over', !$('lobby').hidden || !$('splash').hidden || !state());     // above the lobby and the splash, which are the only things that can be under it
     }
     paint();
@@ -450,7 +452,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   }
   function close(returnFocus = true) {
     if (!isOpen) return;
-    isOpen = false;
+    isOpen = false; changedAt = performance.now();
     paint();
     const to = opener && document.contains(opener) && !opener.hidden ? opener : token;
     opener = null;
@@ -658,6 +660,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     open, close, toggle, back, sync, reset, paint, fold,
     get folded() { return folded ? [...folded] : null; },
     get isOpen() { return isOpen && !held; },
+    get changedAt() { return changedAt; },
     get tab() { return leafOf(path) ?? 'turns'; },
     get section() { return subOf(path); },
     get path() { return [...path]; },
