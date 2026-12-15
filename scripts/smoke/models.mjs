@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { writeModelZip } from '../../packages/client/modulezip.js';
 import { scenario, wait, sleep, open, playSolo, calm, placeBeside, spawnNear, tapAt, closePanels } from './lib.mjs';
 
 // ---------- creature models (docs/specs/renderer.md, Decision 4 and R12) ----------
@@ -190,9 +193,83 @@ async function off(browser, url, label, opts) {
   });
 }
 
+// The DM's own pack in a solo game (docs/specs/model-packs.md, Decision 2 and 5; stage M2a): a small pack made here from the shipped CC0 files is loaded through the
+// store (`window.hextable.models`), the wolf (no model in the theme's pack) is drawn with it, trimmed, turned and floated; a model it refuses is left out and named,
+// so the goblins keep the theme's; a stored file that is no longer a model is a pawn, with no page error; Remove puts everything back.
+const shipped = (p) => new Uint8Array(readFileSync(fileURLToPath(new URL(`../../assets/models/${p}`, import.meta.url))));
+const CLIPS = { idle: 'Idle_A', walk: 'Walking_A', run: 'Running_A', hit: 'Hit_A', die: 'Death_A', attack: 'Throw', cast: 'Use_Item' };
+const PACK = {
+  format: 'hextable-models', v: 1, id: 'smoke-pack', name: 'Smoke pack', version: 1, defaults: { clips: CLIPS }, rigs: { medium: 'rig-medium.glb' },
+  models: { wolf: { file: 'wolf.glb', rig: 'medium', scale: 0.8, turn: 90, height: 2 }, skel: { file: 'skel.glb', rig: 'medium' }, bad: { file: 'bad.glb' } },
+  byId: { wolf: 'wolf', 'goblin-warrior': 'bad' }, byType: { undead: 'skel' },
+};
+const packZip = async () => Buffer.from(await writeModelZip({ manifest: PACK, files: { 'wolf.glb': shipped('kaykit-adventurers/Knight.glb'), 'skel.glb': shipped('kaykit-adventurers/Mage.glb'), 'bad.glb': shipped('quaternius-monsters/Big_Orc.glb'), 'rig-medium.glb': shipped('kaykit-rig-medium/Rig_Medium.glb') } })).toString('base64');
+
+async function pack(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, zip = await packZip();
+    const ctx = await browser.newContext(opts, { pace: 'flow' });
+    await ctx.addInitScript(HELP);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const urls = asked(page);
+      await run.do('a solo game with no pack draws the theme\'s models and the wolf as a pawn, and opens no model database', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); });
+        await wait(page, () => { const R1 = window.__R(); return R1.actors.get('m1')?.pup?.id === 'goblin' && R1.actors.get('m5')?.pup?.id === 'skeleton'; }, null, 30000);
+        const got = await page.evaluate(async () => ({ wolf: !!window.__R().actors.get('m4').pup, dbs: (await indexedDB.databases?.())?.map((d) => d.name) ?? [] }));
+        if (got.wolf) throw new Error('the wolf has a model with no pack');
+        if (got.dbs.includes('hextable-models')) throw new Error('the model database was opened with no pack');
+      });
+      await run.do('the pack loads: kept, one left out and named, files by hash in the store', async () => {
+        const rep = await page.evaluate(async (b64) => window.hextable.models.load(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))), zip);
+        if (!rep.ok) throw new Error(`not loaded: ${JSON.stringify(rep)}`);
+        if (rep.kept.sort().join() !== 'skel,wolf') throw new Error(`kept ${rep.kept}`);
+        if (rep.leftOut.length !== 1 || rep.leftOut[0].id !== 'bad' || !/separate file/.test(rep.leftOut[0].why.join(' '))) throw new Error(`left out ${JSON.stringify(rep.leftOut)}`);
+      });
+      await run.do('the wolf is drawn with the pack\'s model, trimmed to 80 %, turned 90 degrees and 2 ft off the ground; the goblins keep the theme\'s', async () => {
+        await wait(page, () => window.__R().actors.get('m4')?.pup?.id?.startsWith('table:') && window.__R().actors.get('m1')?.pup?.id === 'goblin', null, 30000);
+        await calm(page); await sleep(500);
+        const w = await page.evaluate(() => {
+          const R1 = window.__R(), U = Math.sqrt(3) / 5, a = R1.actors.get('m4'), p = a.pup, m = p.root.matrix.elements;
+          return { ft: p.scale * p.entry.dim.h / U, turn: Math.atan2(m[8], m[0]) - Math.atan2(Math.sin(a.yaw), Math.cos(a.yaw)), dy: (m[13] - a.y) / U, skel: R1.actors.get('m5').pup?.id, def: p.def.scale };
+        });
+        if (Math.abs(w.ft - 4) > 0.06) throw new Error(`the wolf is ${w.ft.toFixed(2)} ft tall, not 4: ${JSON.stringify(w)}`);
+        if (Math.abs(Math.abs(Math.sin(w.turn)) - 1) > 0.05) throw new Error(`the wolf is not turned a quarter: ${JSON.stringify(w)}`);
+        if (Math.abs(w.dy - 2) > 0.1) throw new Error(`the wolf is ${w.dy.toFixed(2)} ft up, not 2: ${JSON.stringify(w)}`);
+        if (!w.skel?.startsWith('table:')) throw new Error(`the skeleton is ${w.skel}`);
+        if (urls.some((u) => /Knight\.glb|Mage\.glb/.test(u) && !/kaykit-adventurers/.test(u))) throw new Error(`a table file was fetched by address: ${urls.join(', ')}`);
+        await page.evaluate(() => { const R1 = window.__R(); R1.focus('m4', true); R1.zoom(0.6); });
+        await calm(page); await sleep(800);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-pack-${touch ? 'phone' : 'desktop'}.png` });
+      });
+      await run.do('a stored file that is no longer a model is refused by lintGlb: its creature is a pawn, the rest still draw', async () => {
+        await page.evaluate(async () => {
+          const m = await window.hextable.models.manifest(), sha = m.manifest.models.skel.sha256;
+          await new Promise((ok, no) => { const rq = indexedDB.open('hextable-models', 1); rq.onsuccess = () => { const tx = rq.result.transaction('files', 'readwrite'); tx.objectStore('files').put({ id: `glb:${sha}`, bytes: new Uint8Array(64).fill(7).buffer }); tx.oncomplete = ok; tx.onerror = () => no(tx.error); }; rq.onerror = () => no(rq.error); });
+          await window.hextable.models.use();
+        });
+        await wait(page, () => { const R1 = window.__R(); return R1.tbl?.models?.state(R1.tbl.manifest.models.skel.sha256) === 'failed' && R1.actors.get('m4')?.pup?.id?.startsWith('table:'); }, null, 30000);
+        await sleep(500);
+        const got = await page.evaluate(() => { const R1 = window.__R(); return { skel: !!R1.actors.get('m5').pup, wolf: R1.actors.get('m4').pup?.id?.startsWith('table:') }; });
+        if (got.skel || !got.wolf) throw new Error(`a refused file: ${JSON.stringify(got)}`);
+      });
+      await run.do('Remove empties the store and puts the theme\'s models back; the wolf is a pawn again', async () => {
+        await page.evaluate(() => window.hextable.models.remove());
+        await wait(page, () => { const R1 = window.__R(); return !R1.actors.get('m4').pup && R1.actors.get('m5').pup?.id === 'skeleton' && !R1.tbl; }, null, 30000);
+        const left = await page.evaluate(() => window.hextable.models.manifest());
+        if (left) throw new Error('the manifest is still stored');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=models.
 export default async function (browser, url) {
   await models(browser, url, 'creature models at 1280x800', { viewport: { width: 1280, height: 800 } });
   await models(browser, url, 'creature models at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await pack(browser, url, 'a DM\'s model pack at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await pack(browser, url, 'a DM\'s model pack at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await off(browser, url, 'models off at 1280x800', { viewport: { width: 1280, height: 800 } });
 }

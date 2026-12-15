@@ -3119,6 +3119,8 @@ const MODELS = (() => {
     async remove() { const ok = await (await get()).remove(); prefs.del('hextable.modelpack'); await R.setModelPack(null, null); return ok; },
     resume() { if (prefs.get('hextable.modelpack')) use().catch(() => {}); },
     report: async () => (await get()).report(),
+    manifest: async () => (await get()).manifest(),
+    use,
   };
 })();
 
