@@ -16,10 +16,11 @@ import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { levelOfPos } from './floors.js';
 import { createGovernor, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
-import { Models, fit, makeBase, modelFor, modelsMode } from './models.js';
+import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
 import { BLOCK, THUMB, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, girth, lightAt, makeBlob, makePawn, makeVeil, model, outlineSig, pawnHeight, sightSig, spot, stand, surfY, swingDoor, tileSig, zoneHexes, zoneLabel } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following' };
+const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
 const FLASH = 0.45, SHAKE = 0.5, RETRY_MS = 8000, HOLD_MAX = 4, SLAB = 0.35;
 const MELD_SINK = 0.55, MELD_ALPHA = 0.38;       // how plain the marker of a creature merged with stone is drawn
 const SECS = { door: 0.5, portcullis: 0.8, region: 0.6, rise: 1.2, sink: 0.6, fall: 0.6, prone: 0.3, stand: 0.4, appear: 0.4, vanish: 0.3, placed: 0.3, drop: 0.6 };
@@ -257,7 +258,7 @@ export class ThreeRenderer {
     this.edge = new Piece(this, o(14)); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
-    this.actors = new Map(); this.models = null; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
+    this.actors = new Map(); this.models = null; this.tbl = null; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
@@ -348,7 +349,7 @@ export class ThreeRenderer {
       const mid = this.#modelOf(e);
       if (mid !== (a.pup?.id ?? null)) {
         a.pup?.dispose(); a.pup = null;
-        if (mid) { a.pup = this.models.spawn(mid); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.root.traverse((o) => { o.renderOrder = 6; }); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }       // order 6: after the see-through silhouettes (4), so a model is never painted over by one
+        if (mid) { a.pup = (mid.startsWith(TABLE) ? this.tbl.models : this.models).spawn(mid.slice(mid.startsWith(TABLE) ? TABLE.length : 0)); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.root.traverse((o) => { o.renderOrder = 6; }); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }       // order 6: after the see-through silhouettes (4), so a model is never painted over by one
         a.key = '';
       }
       if (a.pup && snap) { const want = this.#base(a, e, a.pup); if (want !== a.pup.base) a.pup.setBase(want, true); }       // at pace instant (and on a new map) a fall or a getting up is not played, as a pawn's tilt is not
@@ -414,12 +415,32 @@ export class ThreeRenderer {
   // The model a creature is drawn with now: the first time one is wanted the loader is made and the load started. The id when it is ready,
   // null while it loads (the pawn is drawn) and when the creature has none.
   #modelOf(e) {
-    const pack = this.modelMode === 'off' ? null : this.theme.models;
+    if (this.modelMode === 'off') return null;
+    // The table's own pack decides first, as a whole (model-packs.md, Decision 5): the creature's model from the sheet, or the pawn while it loads or when it failed; no sheet line, the theme's pack.
+    const t = this.tbl;
+    if (t) {
+      if (t.state !== this.state) { t.state = this.state; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type); addSheet(t.pack, t.sheet); }
+      const ref = sheetModel(t.pack, t.sheet, e.id);
+      if (ref) {
+        t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone) });
+        return t.models.want(ref) ? TABLE + ref : null;
+      }
+    }
+    const pack = this.theme.models;
     if (!pack) return null;
     const id = modelFor(pack, e, (tpl) => CONTENT.monsters[tpl]?.type);
     if (!id) return null;
     if (this.models?.pack !== pack) { this.#dropModels(); this.models = new Models(THREE, pack, this.u, { onReady: () => this.#modelsReady() }); }
     return this.models.want(id) ? id : null;
+  }
+  // The DM's pack for this table (modelstore.js): `manifest` with each model's hash, `source(sha) -> ArrayBuffer`. null takes it away; the theme's models and the pawns are drawn as before.
+  async setModelPack(manifest, source) {
+    if (manifest && !this.sheetOf) this.sheetOf = (await import('./shared/modelpack.js')).sheetOf;       // the checks and the sheet are fetched only by a table that has a pack
+    if (this.dead) return;
+    for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.tbl = manifest ? { manifest, source, pack: emptyPack(), models: null, state: null, sheet: null } : null;
+    this.dirty = true;
+    if (this.state && !this.dead) this.setState(this.state, [], { instant: true });
   }
   // A model has loaded (or failed, and the pawn stays): the creatures that wait for it are drawn again.
   #modelsReady() {
@@ -627,7 +648,7 @@ export class ThreeRenderer {
     if (this.dead) return;
     this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
-    this.models = null;
+    this.models = null; this.tbl = null;
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
@@ -963,8 +984,10 @@ export class ThreeRenderer {
       let lx = 0, lz = 0;
       if (a.lunge) { const k = (this.now - a.lunge.t0) / a.lunge.dur; if (k >= 1) a.lunge = null; else { lx = a.lunge.x * 0.4 * Math.sin(Math.PI * k); lz = a.lunge.z * 0.4 * Math.sin(Math.PI * k); } }
       const y = a.y + (a.lift ?? 0) + 0.15 * Math.min(1, tl / 0.5);
-      p.scale = fit(p.entry.dim, a.size, this.G.kind);
-      p.place(model(a.x + lx + sh * Math.cos(this.cam.yaw), y, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw, tl, p.scale));
+      // A table's pack may trim the fit (`scale`, inside it), turn a model that faces the wrong way (`turn`, degrees) and float it (`height`, feet). Footprint, picking and reach do not change.
+      const d = p.def, trim = d.scale ?? 1;
+      p.scale = fit(p.entry.dim, a.size, this.G.kind) * trim;
+      p.place(model(a.x + lx + sh * Math.cos(this.cam.yaw), y + (d.height ?? 0) * UNIT, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw + (d.turn ?? 0) * Math.PI / 180, tl, p.scale));
       if (f) p.tint(1 + f * 1.4, 1 - f * 0.55, 1 - f * 0.55, alpha); else p.tint(1, 1, 1, alpha);
       p.show(true);
       a.piece.place(model(a.x, a.y + (a.lift ?? 0), a.z, a.yaw, 0)); a.piece.tint(1, 1, 1, alpha); a.piece.show(true);       // the token it stands on
