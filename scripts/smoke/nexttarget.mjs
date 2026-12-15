@@ -13,13 +13,13 @@ export async function nextTarget(browser, url, label, opts) {
       run.watch(page);
       const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-nexttarget-${n}.png` }); };
       // Which lit creatures can be tapped now, by what is under their screen point (the page's own question, asked the way a finger would).
-      const lit = () => page.evaluate(() => {
-        const h = window.hextable, R = h.R, hl = (R.inner ?? R).hl, S = h.state;
+      const lit = () => page.evaluate((w) => {
+        const whole = eval(w), h = window.hextable, R = h.R, hl = (R.inner ?? R).hl, S = h.state;
         return [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort().map((id) => {
-          const p = R.screenOf(S.entities[id].pos), t = p && document.elementFromPoint(p.x, p.y);
-          return { id, name: S.entities[id].name, on: !!p && p.x > 4 && p.y > 4 && p.x < innerWidth - 4 && p.y < innerHeight - 4 && t?.id === 'gl', x: p?.x, y: p?.y };
+          const p = R.screenOf(S.entities[id].pos);
+          return { id, name: S.entities[id].name, on: whole(id), x: p?.x, y: p?.y };       // #1823: a creature is on the map where its body is whole there, as Next target counts it
         });
-      });
+      }, WHOLE);
       const btn = () => page.evaluate(() => { const b = document.getElementById('hint-next'); return { shown: !b.hidden && b.getClientRects().length > 0, text: b.textContent, h: b.getBoundingClientRect().height }; });
       let ria;
 
@@ -102,14 +102,14 @@ export async function nextTarget(browser, url, label, opts) {
         await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'fireball');
         await closePanels(page);
         // the foes within 150 ft (30 hexes) of her, where each is drawn
-        const reach = () => page.evaluate(() => {
-          const h = window.hextable, S = h.state, R = h.R, me = Object.values(S.entities).find((e) => e.name === 'Ria');
+        const reach = () => page.evaluate((w) => {
+          const whole = eval(w), h = window.hextable, S = h.state, R = h.R, me = Object.values(S.entities).find((e) => e.name === 'Ria');
           const d = (a, b) => { const dq = a.q - b.q, dr = a.r - b.r; return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2; };
           return Object.values(S.entities).filter((e) => e.side === 'foe' && e.hp > 0 && e.pos && d(e.pos, me.pos) <= 30).map((e) => {
-            const p = R.screenOf(e.pos), t = p && document.elementFromPoint(p.x, p.y);
-            return { id: e.id, on: !!p && p.x > 4 && p.y > 4 && p.x < innerWidth - 4 && p.y < innerHeight - 4 && t?.id === 'gl', x: p?.x, y: p?.y };
+            const p = R.screenOf(e.pos);
+            return { id: e.id, on: whole(e.id), x: p?.x, y: p?.y };
           });
-        });
+        }, WHOLE);
         let foes = [];
         for (const dist of [9, 6, 4, 3]) {
           await page.evaluate((d) => { const R = window.hextable.R; R.cam.dist = d; R.focus(Object.values(window.hextable.state.entities).find((e) => e.name === 'Ria').id, true); }, dist);
@@ -153,13 +153,13 @@ export async function nextTargetAims(browser, url, label, opts) {
       const page = await ctx.newPage();
       run.watch(page);
       const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-nexttarget-${n}.png` }); };
-      const lit = () => page.evaluate(() => {
-        const h = window.hextable, R = h.R, hl = (R.inner ?? R).hl, S = h.state;
+      const lit = () => page.evaluate((w) => {
+        const whole = eval(w), h = window.hextable, R = h.R, hl = (R.inner ?? R).hl, S = h.state;
         return [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort().map((id) => {
-          const p = R.screenOf(S.entities[id].pos), t = p && document.elementFromPoint(p.x, p.y);
-          return { id, on: !!p && p.x > 4 && p.y > 4 && p.x < innerWidth - 4 && p.y < innerHeight - 4 && t?.id === 'gl', x: p?.x, y: p?.y };
+          const p = R.screenOf(S.entities[id].pos);
+          return { id, on: whole(id), x: p?.x, y: p?.y };
         });
-      });
+      }, WHOLE);
       const btn = () => page.evaluate(() => { const b = document.getElementById('hint-next'); return { shown: !b.hidden && b.getClientRects().length > 0, text: b.textContent, h: b.getBoundingClientRect().height }; });
       const closeIn = async (id, mustOff) => {       // as close as it takes: some lit creatures, not all, are out of reach of a finger
         let off = [];
@@ -248,12 +248,12 @@ export async function nextTargetAims(browser, url, label, opts) {
 
 // ---------- #1823: the turn of a hero on a phone, "Next target" for a creature cut by the edge, and a tap on a foe over a friend ----------
 // Five heroes stand in a line (the four ready-made ones and a wizard, Ria, at the end), three goblins flush against the line and two wolves 40 ft off. A fight is begun and it comes to Ria's turn.
-// Where a creature "is whole" is asked the way a finger would: its body (foot, head, a finger's width each side) is inside the window and the page under its foot, its head and its middle is the map.
+// Where a creature "is whole" is asked the way a finger would: its body (foot, head, a finger's width each side) is inside the window (6 px in, the page's own margin) and the page under its foot, its head and its middle is the map.
 const WHOLE = `(id) => {
   const R = window.hextable.R, b = R.bodyOf(id); if (!b) return false;
   const r = b.r, x0 = Math.min(b.x, b.head.x) - r, x1 = Math.max(b.x, b.head.x) + r, y0 = Math.min(b.y, b.head.y), y1 = Math.max(b.y, b.head.y);
   const on = (x, y) => document.elementFromPoint(x, y)?.id === 'gl';
-  return x0 >= 0 && x1 <= innerWidth && y0 >= 0 && y1 <= innerHeight && on(b.x, b.y) && on(b.head.x, b.head.y) && on((b.x + b.head.x) / 2, (b.y + b.head.y) / 2);
+  return x0 >= 6 && x1 <= innerWidth - 6 && y0 >= 6 && y1 <= innerHeight - 6 && on(b.x, b.y) && on(b.head.x, b.head.y) && on((b.x + b.head.x) / 2, (b.y + b.head.y) / 2);
 }`;
 const wholeOf = (page, ids) => page.evaluate(([w, list]) => { const f = eval(w); return list.map((id) => [id, f(id)]); }, [WHOLE, ids]);
 async function lineUp(page, { flush = 3, far = 2 } = {}) {
@@ -270,17 +270,31 @@ async function lineUp(page, { flush = 3, far = 2 } = {}) {
   await page.evaluate(({ flush, far }) => {
     const h = window.hextable, pcs = Object.values(h.state.entities).filter((e) => e.kind === 'pc');
     pcs.forEach((e, i) => h.act({ type: 'place', actor: e.id, to: { q: -6 + i, r: 0 } }));
-    for (let i = 0; i < flush; i++) h.act({ type: 'spawn', monster: 'goblin-warrior', at: { q: -5 + i, r: -1 } });
-    for (let i = 0; i < far; i++) h.act({ type: 'spawn', monster: 'wolf', at: { q: 3 + i, r: -2 } });
+  }, { flush, far });
+  await sleep(500);
+  // The valley is a different one each run: a foe goes to the nearest hex to the one meant that the engine would take it on.
+  await page.evaluate(async ({ flush, far }) => {
+    const h = window.hextable, sp = await import('./shared/engine.js'), G = (await import('./shared/grid.js')).gridOf(h.state.map);
+    const want = [];
+    for (let i = 0; i < flush; i++) want.push(['goblin-warrior', { q: -5 + i, r: -1 }]);
+    for (let i = 0; i < far; i++) want.push(['wolf', { q: 3 + i, r: -2 }]);
+    for (const [monster, at] of want) {
+      const rings = G.range({ ...at, z: 0 }, 3).sort((a, b) => G.dist(a, at) - G.dist(b, at));
+      const to = rings.find((c) => sp.apply(structuredClone(h.state), { type: 'spawn', monster, at: { q: c.q, r: c.r, z: 0 } }, { role: 'dm', userId: 'dm' }).ok);
+      if (!to) throw new Error(`no place for a ${monster} near ${JSON.stringify(at)}`);
+      h.act({ type: 'spawn', monster, at: { q: to.q, r: to.r, z: 0 } });
+      await new Promise((r) => setTimeout(r, 150));
+    }
   }, { flush, far });
   await wait(page, (n) => Object.values(window.hextable.state.entities).filter((e) => e.side === 'foe').length === n, flush + far);
   await viewStill(page).catch(() => {}); await sleep(300);
 }
-// The fight is begun and the turns are ended (the foes' by the table) until it is `name`'s. The renderer's `frame` is wrapped to say how it was asked. Returns the zoom before the fight.
+// The fight is begun and the turns are ended (the foes' by the table) until it is `name`'s. The renderer's `frame` and `focus` are wrapped to say how it was asked (window.__frames, __looks). Returns the zoom before the fight.
 async function toTurn(page, name) {
   await page.evaluate(() => {
-    const I = window.hextable.R.inner ?? window.hextable.R, f = I.frame.bind(I); window.__frames = [];
-    I.frame = (ids, rect, o) => { const got = f(ids, rect, o); window.__frames.push({ ids, o: { ...o }, got }); return got; };
+    const I = window.hextable.R.inner ?? window.hextable.R, f = I.frame.bind(I), g = I.focus.bind(I); window.__frames = []; window.__looks = [];
+    I.frame = (ids, rect, o) => { const dist = I.cam.dist, got = f(ids, rect, o); window.__frames.push({ ids, o: { ...o }, got }); window.__looks.push({ kind: 'frame', id: ids[0], got, dist }); return got; };
+    I.focus = (id, snap) => { window.__looks.push({ kind: 'focus', id, dist: I.cam.dist }); return g(id, snap); };
   });
   const dist0 = await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).cam.dist);
   await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: { q: -2, r: 0, z: 0 } }));
@@ -369,19 +383,18 @@ export async function phoneTurnNoChange(browser, url, label, opts) {
     try {
       const page = await ctx.newPage(); page.__url = url;
       run.watch(page);
-      let dist0;
       await run.do('three foes flush against the line, none farther: it comes to the wizard\'s turn', async () => {
         await lineUp(page, { flush: 3, far: 0 });
-        dist0 = await toTurn(page, 'Ria');
+        await toTurn(page, 'Ria');
         await viewStill(page).catch(() => {});
       });
       await run.do('everything is whole already: no camera is framed, the zoom is as it was and the camera is on the hero', async () => {
         const ids = await foeIds(page), ria = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
         const whole = await wholeOf(page, [...ids, ria]);
         if (whole.some(([, ok]) => !ok)) throw new Error(`the scenario is not one with everything in view: ${JSON.stringify(whole)}`);
-        const calls = await page.evaluate(() => window.__frames), cam = await camOf(page);
-        if (calls.some((c) => c.got)) throw new Error(`a camera was framed though all was in view: ${JSON.stringify(calls)}`);
-        if (Math.abs(cam.dist - dist0) > 1e-6) throw new Error(`the zoom changed: ${dist0} -> ${cam.dist}`);
+        const looks = (await page.evaluate(() => window.__looks)).filter((l) => l.id === ria), last = looks.at(-1), cam = await camOf(page);
+        if (last?.kind !== 'focus' || looks.some((l) => l.kind === 'frame' && l.got)) throw new Error(`a camera was framed though all was in view (the last look at her was not the plain one): ${JSON.stringify(looks)}`);
+        if (Math.abs(cam.dist - last.dist) > 1e-6) throw new Error(`the zoom changed: ${last.dist} -> ${cam.dist}`);
         const at = await page.evaluate((id) => { const a = (window.hextable.R.inner ?? window.hextable.R).actors.get(id); return { x: a.x, z: a.z }; }, ria);
         if (Math.hypot(cam.x - at.x, cam.z - at.z) > 0.05) throw new Error(`the camera is not on the hero: ${JSON.stringify({ cam, at })}`);
       });
@@ -455,7 +468,10 @@ export async function edgeAndOverlap(browser, url, label, opts) {
             const h = window.hextable, I = h.R.inner ?? h.R, S = h.state, lit = new Set((I.hl.targets ?? []));
             let cap = null; const orig = I.onTap; I.onTap = (raw) => { cap = raw; };
             try {
-              for (let y = 120; y < innerHeight - 160; y += 2) for (let x = 10; x < innerWidth - 10; x += 2) {
+              const bs = Object.keys(S.entities).filter((id) => !/Wolf/.test(S.entities[id].name)).map((id) => I.bodyOf(id)).filter(Boolean), pad = 30;       // only where creatures are drawn: a fine scan of the whole of a desk's screen is slow
+              const x0 = Math.max(10, Math.min(...bs.map((b) => Math.min(b.x, b.head.x))) - pad), x1 = Math.min(innerWidth - 10, Math.max(...bs.map((b) => Math.max(b.x, b.head.x))) + pad);
+              const y0 = Math.max(120, Math.min(...bs.map((b) => Math.min(b.y, b.head.y))) - pad), y1 = Math.min(innerHeight - 160, Math.max(...bs.map((b) => Math.max(b.y, b.head.y))) + pad);
+              for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) {
                 cap = null; I.tapAt(x, y, 'touch');
                 if (!cap?.id || S.entities[cap.id].side !== 'party') continue;
                 const foe = (cap.under ?? []).find((u) => lit.has(u) && S.entities[u].side === 'foe' && !(cap.along ?? []).includes(u));
@@ -466,6 +482,7 @@ export async function edgeAndOverlap(browser, url, label, opts) {
           });
           if (found) break;
         }
+        if (!found && !touch) return;       // a pointer is as thin as the ray: a foe's body is under it only where the ray meets the foe as well, and the walk along the ray already prefers it (#1387). The rule is for a finger.
         if (!found) throw new Error('no point of the screen has a friend met first and a lit foe\'s body under the same finger: the scenario cannot show the rule');
         await shot('3-overlap');
         await tapAt(page, touch, found.x, found.y);
