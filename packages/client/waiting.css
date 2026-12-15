@@ -5,10 +5,15 @@
 #wait-note[hidden] { display: none; }
 #wait-note.skip { min-height: 44px; color: inherit; cursor: pointer; }
 #wait-note:disabled { opacity: 1; cursor: default; }
-#wait-note.nudge { border-color: var(--accent); color: inherit; animation: wait-nudge 1.6s ease-in-out infinite; }
-body.turn-nudge #btn-end { outline: 2px solid var(--accent); outline-offset: 2px; }
-@keyframes wait-nudge { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); } }
-@media (prefers-reduced-motion: reduce) { #wait-note.nudge { animation: none; } }
+/* The timer is quiet (#1819): a long turn changes its words, not its colour; nothing pulses or glows, and End turn is pointed at with a thin neutral line. */
+#wait-note.nudge { color: inherit; }
+body.turn-nudge #btn-end { outline: 1px solid var(--muted); outline-offset: 2px; }
+#wait-why { position: fixed; z-index: 4; left: calc(50% + (var(--inset-l, 0px) - var(--inset-r, 0px)) / 2); transform: translateX(-50%); margin: 0;
+  bottom: calc(var(--dock-h, 0px) + var(--turn-h, 0px) + 50px); width: max-content; max-width: min(24em, calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px)));
+  padding: 4px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font: 400 12px/1.3 var(--body); text-align: center; }
+#wait-why[hidden] { display: none; }
+body:is(.drawer-open, .menu-arc, .in-scene, .drawer-pretable) #wait-why { visibility: hidden; }
+body[data-token] #wait-why { left: calc(50% + 30px); }
 body:is(.drawer-open, .menu-arc, .in-scene, .drawer-pretable) #wait-note { visibility: hidden; }
 body[data-token] #wait-note { left: calc(50% + 30px); }
 /* A foe's health word shares the health note: it may be long, so it wraps beside the die instead of running off the screen. */

@@ -299,7 +299,7 @@ function tapSkips() {
 const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !on; document.body.classList.toggle('playing', on); WAIT.playing(on); };
 $('pace-wait').onclick = () => TL.skip();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => TL.skip(), note: $('hp-note') });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => TL.skip(), note: $('hp-note'), prefs });
 
 const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).

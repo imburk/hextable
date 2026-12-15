@@ -19,7 +19,7 @@ import { LIGHTS } from '../content/lights.js';
 import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
-import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction } from '../hitchoices.js';
+import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, previewable, strikeAlone } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
@@ -656,7 +656,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   endRest(s, ev);                                        // a fight ends an open Short Rest (#1238), and the log says so (#1587)
   s.encounter = {
     id: nextFight(s), center, radius, arena, round: 1, turn: -1, budget: null, flags: {},
-    order: null, where: fightPlace(s, center), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
+    order: null, where: fightPlace(s, center, who), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
   };
   // Each rolls, in the order the creatures are kept, but a companion whose turn is its master's and whose master
   // is in the fight: it takes the master's count, straight after it (Decision 3). One whose master is not here rolls.
@@ -1742,7 +1742,7 @@ export function castOnHit(s, e, t, sp, way, ev) {
 // player where one says `ask`. Returns what was cast: [{ sp, steps, ... }]. A player's `ask` stops the action (shared.js, ask), and so does that of a party
 // character nobody has claimed, whose question is the DM's (#1527); for any other creature no player controls the DM is told and nothing waits; while a
 // stand-in plays a character, `ask` is read as `never` (Decision 10) and the DM is told in a `manual` (DEBT T367 (1)).
-function hitStage(s, e, t, atk, crit, ev, named) {
+function hitStage(s, e, t, atk, crit, ev, named, preview = null) {
   const out = [];
   if (!s.encounter || e.object || e.actions || current(s) !== e.id) return out;
   const cast = (sp, c) => {
@@ -1784,6 +1784,10 @@ function hitStage(s, e, t, atk, crit, ev, named) {
     const dm = !ownerOf(s, e);
     const told = () => { for (const x of asks) ev.push({ type: 'manual', actor: e.id, name: x.sp.name, partial: true, text: `${e.name} hit ${t.name}. Its instruction for ${x.sp.name} is to ask the DM: if it casts it now, the DM applies it and marks its Bonus Action and slot used.` }); };
     if (dm && !heroOfNobody(s, e)) { told(); break; }
+    // What the hit alone does, on a foe the party knows of (hitchoices.js `previewable`): where it puts the foe down a smite changes nothing and nothing is asked; otherwise the question says what the hit
+    // has dealt so far. A creature the party does not know of is asked as before, with no word of the damage. Only the first round of questions (a second one follows a smite that is already in the damage).
+    const pv = !out.length && previewable(s, t) ? preview?.() ?? null : null;
+    if (pv?.down) break;
     const concentrating = effectsOf(s).find((fx) => fx.source === e.id && fx.conc);
     const options = [];
     for (const x of asks) {
@@ -1794,7 +1798,7 @@ function hitStage(s, e, t, atk, crit, ev, named) {
     // The DM's question at a hit on a creature the party does not know of is the DM's alone (`hush`: view-events.js `viewPrompt` then tells no player that the table waits). The DM is the only one
     // asked, so a table that waits would tell every player that the hero hit something they are sent nothing of (#1527, its review). A claimed hero's question is left as it was.
     const hush = dm && t.side !== 'party' && (!!t.hidden || unknown(s, t));
-    const a = ask(s, e, { trigger: 'ownHit', moment: 'hit', target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}), ...(hush ? { hush: true } : {}) }, options, dm);
+    const a = ask(s, e, { trigger: 'ownHit', moment: 'hit', target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}), ...(hush ? { hush: true } : {}), ...(pv && pv.total > 0 ? { total: pv.total, dtype: pv.dtype } : {}) }, options, dm);
     if (dm && a === null) told();
     if (!a?.take) break;
     const [id, via] = a.take.split('@'), x = asks.find((y) => y.sp.id === id);
@@ -1844,18 +1848,11 @@ export function wardCheck(s, e, t, ev, what = 'attack') {
   return false;
 }
 
-export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
-  if (wardCheck(s, e, t, ev, 'attack')) return;
-  endWards(s, ev, e.id, `${e.name} made an attack roll`);
-  // A weapon changed by a spell or a feature (imbue.js): every attack with it reads the record through `armed`; the type that hurts the target most is taken.
-  const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, t, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
-  const keepHidden = !!e.hiding && !!cunning?.some((o) => o.keepHidden);
-  const { hit, crit, mode, real, cut, lurk = null } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
-  endActs(s, ev, e.id, `${e.name} made an attack roll`);      // Invisibility ends after the roll that ends it: the roll had its Advantage (#1206)
-  const boost = spendExtras(s, e, atk0, hit, ev);
-  if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
-  // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
-  const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit);
+// What a hit deals, from the weapon's dice to the one `damage()` that lands it (the part of `resolveAttack` after the hit stage): the weapon, its extras, Brutal Strike, Sneak Attack and every `withHit` part
+// of the casts, all with `{ crit }`. `previewStrike` runs it on a copy of the game to see what the hit alone would do before a question is asked. Returns what the rest of the attack reads: the Cunning
+// Strike options paid for, and the Sneak Attack notes the DM is owed.
+function strikeDamage(s, e, t, atk, h, casts, ev) {
+  const { crit, mode, real, cut, lurk, boost, brutal, cunning, keepHidden } = h;
   const notes = [];
   const rs = [weaponRoll(s, e, atk, crit, notes)];
   const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
@@ -1892,6 +1889,34 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // `unarmed` says so, so a rider the SRD gives to "a weapon or an Unarmed Strike" can still tell it from a spell (`attack.weaponOrUnarmed`).
   const unarmed = isUnarmed(atk);
   damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
+  return { paid, sneakLost, sneakOwed };
+}
+
+// What the hit alone would do to `t`, found by dealing it on a copy of the game (`strikeDamage` with no cast, the dice the real run will roll: nothing is rolled between the question and the
+// damage). Read by `hitStage` before it asks, and never changes the game. null where the copy cannot tell (a reaction it would have to ask, the work ceiling): the question is then asked as
+// it always was.
+function previewStrike(s, e, t, atk, h) {
+  try {
+    const c = structuredClone({ ...s, timeline: null }), ev = [];
+    strikeDamage(c, c.entities[e.id], c.entities[t.id], atk, h, [], ev);
+    return strikeAlone(ev, c.entities[t.id]);
+  } catch { return null; }
+}
+
+export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
+  if (wardCheck(s, e, t, ev, 'attack')) return;
+  endWards(s, ev, e.id, `${e.name} made an attack roll`);
+  // A weapon changed by a spell or a feature (imbue.js): every attack with it reads the record through `armed`; the type that hurts the target most is taken.
+  const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, t, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
+  const keepHidden = !!e.hiding && !!cunning?.some((o) => o.keepHidden);
+  const { hit, crit, mode, real, cut, lurk = null } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
+  endActs(s, ev, e.id, `${e.name} made an attack roll`);      // Invisibility ends after the roll that ends it: the roll had its Advantage (#1206)
+  const boost = spendExtras(s, e, atk0, hit, ev);
+  if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
+  // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
+  const h = { crit, mode, real, cut, lurk, boost, brutal, cunning, keepHidden };
+  const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit, () => previewStrike(s, e, t, atk, h));
+  const { paid, sneakLost, sneakOwed } = strikeDamage(s, e, t, atk, h, casts, ev);
   useUp(s, ev, boost.spent);                                      // the last use of an imbue's extra dice is spent with this hit (imbue.js)
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);

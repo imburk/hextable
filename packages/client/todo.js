@@ -48,6 +48,42 @@ export function textParts(f) {
   return cut ? { line: String(f.more ?? f.happened), rest: '' } : { line: String(f?.happened ?? ''), rest: String(f?.more ?? '') };
 }
 
+// The spell a card is the standing note of: its own words are the card's (rules/src/todo.js, `cardFacts`), or null for any other card.
+export const standingSpell = (c) => (c?.kind === 'manual' && typeof c.name === 'string' && c.text ? Object.values(CONTENT.spells ?? {}).find((sp) => sp.name === c.name && sp.text === String(c.text)) ?? null : null);
+
+// What the spell's data says the game did for it: the parts of its steps the engine rolls or applies (the words of "Nothing to do: the game rolled ...").
+function didOf(sp) {
+  const found = new Set();
+  (function take(x) {
+    if (Array.isArray(x)) return x.forEach(take);
+    if (!x || typeof x !== 'object') return;
+    if (typeof x.save === 'string') found.add('saves');
+    if (typeof x.damage === 'string') found.add('damage');
+    if (typeof x.heal === 'string') found.add('healing');
+    if (typeof x.condition === 'string') found.add('conditions');
+    if (x.modifier) found.add('bonuses');
+    for (const v of Object.values(x)) if (v && typeof v === 'object') take(v);
+  })([sp.effects, sp.zone]);
+  const parts = ['saves', 'damage', 'healing', 'conditions', 'bonuses'].filter((k) => found.has(k));
+  return parts.length ? `the game rolled ${parts.length > 1 ? `the ${parts.slice(0, -1).join(', the ')} and the ${parts.at(-1)}` : `the ${parts[0]}`}` : 'the game applied it';
+}
+const SHAPES = { cylinder: 'column', sphere: 'sphere', cube: 'cube', cone: 'cone', line: 'line', emanation: 'emanation', wall: 'wall' };
+
+// The one line a card starts with: what is left for the DM (#1819). Of an assist spell's standing note, from the spell's own data: nothing, or moving the area when its caster asks. Of a manual spell's, that
+// the game applied none of it. Of any other card, its first sentence (`textParts`); a "You run" card says that nothing is rolled for you. `more` is what the line leaves out, folded under "More" (it is
+// the spell's whole description for a standing note, so the long text of Moonbeam is one line and a fold). -> { line, more }
+export function leftLine(c, f) {
+  if (c?.kind === 'run') return { line: 'Nothing is rolled or applied for you: read each ability under More.', more: '' };
+  const sp = standingSpell(c), words = textParts(f);
+  if (sp?.tier === 'assist') {
+    const did = didOf(sp), shape = SHAPES[sp.target?.area?.shape] ?? 'area';
+    const line = sp.again?.move ? `Move the ${shape} ${Number.isInteger(sp.again.move) ? `up to ${sp.again.move} feet ` : ''}if the caster asks. ${did[0].toUpperCase()}${did.slice(1)}.` : `Nothing to do: ${did}.`;
+    return { line, more: String(c.text) };
+  }
+  if (sp?.tier === 'manual') return { line: `The game applied none of ${sp.name}: you do it.`, more: String(c.text) };
+  return { line: words.line, more: words.rest };
+}
+
 export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
@@ -78,7 +114,6 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
 
   // The cheat-sheet face of a card (docs/specs/table-ui.md, "DM cards"): what happened in a line, what to ask, and the one-tap buttons. Its numbers are the card's own
   // (`cardFacts`, rules/src/todo.js); a card with none shows its words and Dismiss. The old tools under each creature stay, folded under "Tools".
-  const textOf = (f) => { const t = textParts(f); return `<p class="todo-text">${esc(t.line)}</p>${t.rest ? `<p class="todo-text todo-rest">${esc(t.rest)}</p>` : ''}`; };
   const facts = (c) => cardFacts(c, S(), { dcOf: (e, id) => spellStats(e, S(), id).dc });
   const name = (id) => S().entities[id]?.name ?? 'someone';
   const chips = (f) => (f.targets.length > 1
@@ -107,9 +142,12 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       ? `<b>You run: ${c.runs.map((r) => esc(r.name)).join(', ')}</b><span class="todo-who">${esc(c.name)}${c.why === 'turn' ? ' · its turn' : ' · added'}</span>`
       : `<b>${esc(c.name || 'A note for you')}</b>${c.actor && s.entities[c.actor] ? `<span class="todo-who">${esc(s.entities[c.actor].name)}</span>` : ''}${c.count > 1 ? `<span class="todo-count">×${c.count}</span>` : ''}`;
     const fold = (k, label, inner) => `<details class="todo-fold" data-fold="${c.n}:${k}"${opened.has(`${c.n}:${k}`) ? ' open' : ''}><summary>${label}</summary>${inner}</details>`;
-    const body = c.kind === 'run'
-      ? c.runs.map((r) => `<details><summary>${esc(r.name)}</summary><p class="note">${esc(r.text)}</p></details>`).join('') + '<p class="note">The engine does not run these. Nothing is rolled or applied for you.</p>'
-      : `${textOf(f)}${f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}`;
+    // The line first (`leftLine`), what to ask under it where the card has any, and the rest folded under "More".
+    const left = leftLine(c, f), line = `<p class="todo-text todo-left">${esc(left.line)}</p>`;
+    const more = c.kind === 'run'
+      ? fold('text', 'More', c.runs.map((r) => `<details><summary>${esc(r.name)}</summary><p class="note">${esc(r.text)}</p></details>`).join('') + '<p class="note">The engine does not run these. Nothing is rolled or applied for you.</p>')
+      : left.more ? fold('text', 'More', `<p class="todo-text todo-rest">${esc(left.more)}</p>`) : '';
+    const body = `${line}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
     const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;

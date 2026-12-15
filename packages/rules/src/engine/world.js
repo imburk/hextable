@@ -1669,10 +1669,15 @@ export function ownCount(s, e, order, ev) {
   ev.push(e.side === 'party' ? { type: 'note', id: e.id, text } : { type: 'manual', actor: e.id, name: e.name, partial: true, text });
 }
 
-// Where a fight is, in words everyone may read: the revealed region holding its centre, else the map's name.
-export function fightPlace(s, center) {
-  const sf = under(s.map, center), r = sf && regionAt(s.map, sf.level.id, center);
-  return (r?.revealed && r.name) || s.map.name || null;
+// Where a fight is, in words everyone may read: the revealed region in which most of the fight's party members stand (#1819: a fight in the yard was filed under the barracks beside it, where
+// its centre fell), the region holding its centre only on a tie or when no party member stands in one, else the map's name. `members` are the creatures of the fight; only the party's are
+// counted, and where a party member stands is known to every player, so the name tells nothing that is hidden. A region not revealed, or with no name, is not counted.
+export function fightPlace(s, center, members = []) {
+  const named = (pos) => { const sf = pos && under(s.map, pos), r = sf && regionAt(s.map, sf.level.id, pos); return r?.revealed && r.name ? r.name : null; };
+  const count = new Map();
+  for (const m of members) if (m.side === 'party' && !m.dead) { const n = named(m.pos); if (n) count.set(n, (count.get(n) ?? 0) + 1); }
+  const top = Math.max(0, ...count.values()), most = [...count].filter(([, n]) => n === top).map(([name]) => name);
+  return (most.length === 1 && most[0]) || named(center) || s.map.name || null;
 }
 
 // ---------- finding hidden things ----------

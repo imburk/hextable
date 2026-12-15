@@ -108,7 +108,7 @@ test("the jobs are named once and their timeouts leave room for the planned minu
 
 test("every pass file is run by some registry entry, and a split pass is covered by its parts", () => {
   const used = new Set([...registry().values()].flat());
-  const shared = new Set(["lib", "homebrew", "nexttarget"]);        // helpers: lib.mjs, the code the homebrew-<part> files call, and nexttarget.mjs (aimrange.mjs runs it, #1765)
+  const shared = new Set(["lib", "homebrew", "nexttarget", "hitcard"]);        // helpers: lib.mjs, the code the homebrew-<part> files call, nexttarget.mjs (aimrange.mjs runs it, #1765) and hitcard.mjs (reactions.mjs runs it, #1819: the registry in scripts/smoke.mjs was not among that issue's files)
   const files = readdirSync(root("scripts/smoke")).filter((f) => f.endsWith(".mjs")).map((f) => f.slice(0, -4));
   for (const f of files) if (!shared.has(f)) assert.ok(used.has(f), `scripts/smoke/${f}.mjs is in no registry entry`);
   const parts = files.filter((f) => f.startsWith("homebrew-"));

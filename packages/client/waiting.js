@@ -54,6 +54,10 @@ export function playingWords(S, who) {
   return { text: `${turn || 'Playing'} · tap to skip`, label: `Playing${turn ? `: ${turn}` : ''}. Tap to skip` };
 }
 
+// What the turn timer is, said the first time it shows on a device (#1819).
+export const TIMER_WHY = 'Counts up so the table can see who is thinking. Nothing happens when it gets long.';
+export const TIMER_PREF = 'hextable.turnTimer', TIMER_TOLD = 'hextable.turnTimerTold';
+
 // A turn that has gone long. `ms` is how long this device has seen it go on; `mine` says whether the viewer plays the creature. Returns { text, nudge } or null.
 // Nothing before SLOW_MS; the viewer's own turn also says what to do, and from NUDGE_MS on it is a nudge.
 export function slowTurnWords(S, ms, mine = () => false) {
@@ -128,18 +132,28 @@ export function initWaiting(ctx) {
   const el = document.createElement('button');
   el.type = 'button'; el.id = 'wait-note'; el.hidden = true;
   el.addEventListener('click', () => ctx.skip());
-  document.body.append(el);
+  const whyEl = document.createElement('p');
+  whyEl.id = 'wait-why'; whyEl.hidden = true; whyEl.textContent = TIMER_WHY; whyEl.setAttribute('role', 'note');
+  document.body.append(el, whyEl);
   const chip = document.getElementById('pace-wait');
+  const timerOn = () => { try { return ctx.prefs?.get(TIMER_PREF) !== false; } catch { return true; } };      // Settings: this device only
+  let explained = false, explaining = false;
+  try { explained = ctx.prefs?.get(TIMER_TOLD) === true; } catch { /* no storage */ }
 
   function render() {
     const S = ctx.state();
-    if (!S) { el.hidden = true; return; }
-    let text = '', cls = '', label = '', go = false;
+    if (!S) { el.hidden = true; whyEl.hidden = true; return; }
+    let text = '', cls = '', label = '', go = false, why = '';
     if (!S.encounter) turn = null;
     if (on) { const p = playingWords(S, who ?? turn); text = p.text; label = p.label; go = true; }
     else {
-      const slow = slowTurnWords(S, clock.see(S), ctx.plays);
-      if (slow) { text = slow.text; cls = slow.nudge ? 'nudge' : ''; label = slow.text; }
+      const ms = clock.see(S), slow = timerOn() ? slowTurnWords(S, ms, ctx.plays) : null;
+      if (slow) {
+        text = slow.text; cls = slow.nudge ? 'nudge' : ''; label = slow.text;
+        // The first time it shows on this device it says what it is, for as long as it stays up; it is not said again.
+        if (!explained) { explaining = true; explained = true; try { ctx.prefs?.set(TIMER_TOLD, true); } catch { /* no storage: said once this visit */ } }
+        if (explaining) { why = TIMER_WHY; label = `${slow.text}. ${TIMER_WHY}`; }
+      } else explaining = false;
     }
     if (chip) chip.setAttribute('aria-label', on ? label : 'Playing: tap to skip');
     el.hidden = !text;
@@ -148,6 +162,7 @@ export function initWaiting(ctx) {
     el.disabled = !go;                    // only the playing note acts (a tap skips); the timer is words
     if (text && el.textContent !== text) el.textContent = text;
     if (text) el.setAttribute('aria-label', label || text);
+    whyEl.hidden = !(text && why);                    // what the timer is, in a line of its own above it: the first time it shows on this device
     document.body.classList.toggle('turn-nudge', cls === 'nudge');
   }
 
@@ -179,7 +194,7 @@ export function initWaiting(ctx) {
     },
     refresh() { render(); bands(); },
     line: (tl) => turnLineWords(ctx.state(), tl),
-    fresh() { on = false; who = null; turn = null; clock.reset(); seen.clear(); first = true; el.hidden = true; document.body.classList.remove('turn-nudge'); },
+    fresh() { on = false; who = null; turn = null; explaining = false; clock.reset(); seen.clear(); first = true; el.hidden = true; whyEl.hidden = true; document.body.classList.remove('turn-nudge'); },
     current: () => { const S = ctx.state(); return S?.encounter ? current(S) : null; },
   };
 }

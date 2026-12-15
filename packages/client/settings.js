@@ -91,6 +91,10 @@ export function initSettings(ctx) {
   document.body.dataset.cam = camOn ? 'on' : 'off'; $('set-cam').checked = camOn;
   $('set-cam').onchange = (ev) => { prefs.set('hextable.camButtons', ev.target.checked); document.body.dataset.cam = ev.target.checked ? 'on' : 'off'; };
 
+  // The turn timer (waiting.js, #1819): on by default; off hides it on this device only. Nothing is sent to the table.
+  $('set-turntimer').checked = prefs.get('hextable.turnTimer') !== false;
+  $('set-turntimer').onchange = (ev) => prefs.set('hextable.turnTimer', ev.target.checked);
+
   // The keys (docs/specs/keyboard.md): a preset for this device, and the list of what each key does. Nothing is sent to the table.
   const kd = document.createElement('div');
   kd.innerHTML = `<label class="assign">Keys <select id="set-keys">${Object.entries(PRESETS).map(([id, p]) => `<option value="${esc(id)}">${esc(p.name)}</option>`).join('')}</select></label>`
