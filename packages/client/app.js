@@ -16,9 +16,9 @@ import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } 
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
-import { initNextTarget } from './nexttarget.js';       // #1765
+import { initNextTarget, visibleRect } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords } from './hints.js';       // #1750, #1820
-import { floorOfFriend } from './tilepick.js';       // #1820
+import { floorOfFriend, foeUnderFinger } from './tilepick.js';       // #1820, #1823
 import { provokers } from './provokes.js';
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
@@ -408,15 +408,19 @@ const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'fou
 let flick = null, closeTray = null, armed = null;
 // #1765: the creatures that wait for a tap (what an attack, an action or a spell lit), and "Next target", which brings one that is off the visible map to its middle.
 let tapLitIds = [];
+// The boxes over the map (#1799: on a desk the hint bar and the action row are not bands: each is a hole), and the part of the map that shows between them (#1823).
+function mapCovers() {
+  const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
+  return [box('#hint', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+}
+const clearMap = () => visibleRect({ vw: innerWidth, vh: innerHeight, covers: mapCovers() });
 const NT = initNextTarget({
   button: $('hint-next'), lit: () => tapLitIds,
-  screenOf: (id) => { const e = S?.entities[id]; return e?.pos ? R.screenOf(e.pos) : null; },
+  // #1823: where a creature is drawn is its body, not the point at its feet: a token cut by the edge is off the map, and so is one under a bar that no finger could take.
+  screenOf: (id) => { const e = S?.entities[id]; return e?.pos ? (R.bodyOf(id) ?? R.screenOf(e.pos)) : null; },
   size: () => ({ vw: innerWidth, vh: innerHeight }),
-  covers: () => {
-    const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
-    return [box('#hint', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);       // #1799: on a desk the hint bar and the action row are not bands: each is a hole
-  },
-  focus: (id) => R.focus(id),
+  covers: mapCovers,
+  focus: (id, rect) => { if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); },       // to the middle of the part of the map that shows, clear of the hint bar
 });
 let friendAsk = null, friendUi = false;       // #1659 (T323 (2)): a tap that would attack a creature that is no foe waits here for its confirm ({ id, send }); friendUi: the hint bar shows it
 let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
@@ -763,6 +767,18 @@ function lookWhenDrawn(id, tries = 40) {
   if (tries > 0) setTimeout(() => lookWhenDrawn(id, tries - 1), 50);
 }
 const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?.entities ?? {}).find((e) => e.side === 'party' && e.pos)?.id);
+// #1823: on a narrow screen the start of a turn the viewer plays shows the hero with the foes nearest it, not the hero alone with the foes half off the edge: the middle slides towards them and the camera
+// pulls back, never past the zoom a player may use, the hero and every foe shown whole in the clear part of the map (nexttarget.js `fitCamera`, the renderer's `frame`). Only creatures of the viewer's own state are
+// looked at, never a hidden one. Where all of them show already, or none can be fitted, this does nothing and the caller looks at the hero as before. The view then belongs to the player: a pan or a zoom of theirs drops the move.
+const NARROW_PX = 600, FRAME_FOES = 6, FRAME_REACH = 14;       // a phone's width (style.css); the foes nearest the hero it tries to fit; and how far off (hexes: 70 ft) a foe is one that belongs to the turn
+function turnFrame(id) {
+  const e = S?.entities[id];
+  if (innerWidth > NARROW_PX || !e?.pos || (isDM() ? !(e.side === 'party' && e.kind === 'pc') : !mine(e))) return false;
+  const G = gridOf(S.map), near = Object.values(S.entities).filter((x) => x.id !== id && x.pos && !x.dead && !x.hidden && !x.melded && hostile(x, e) && G.dist(e.pos, x.pos) <= FRAME_REACH);
+  if (!near.length) return false;
+  near.sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos));
+  return R.frame([id, ...near.slice(0, FRAME_FOES).map((x) => x.id)], clearMap(), { snap: reducedMotion() });
+}
 function beat(ev, ctx) {
   if (!S) return;
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
@@ -780,7 +796,7 @@ function beat(ev, ctx) {
   if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
-  else if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); if (!isDM()) R.focus(ev.id); else if (followTurn()) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
+  else if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id); } else if (followTurn() && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
@@ -2294,10 +2310,11 @@ function featureReading(e) {
 function foeUnderTap(e, hit) {
   const feature = mode.kind === 'feature' && !mode.area && e ? featureReading(e) : null;
   const side = tapSide({ kind: mode.kind, spell: mode.kind === 'spell' ? SPELLS[mode.id] : null, feature });
-  if (!side || !e || !hit.id || (hit.along?.length ?? 0) < 2) return hit.id;
+  if (!side || !e || !hit.id || ((hit.along?.length ?? 0) < 2 && !hit.under?.length)) return hit.id;
   let ids; try { ids = mode.kind === 'spell' ? spellTargets(e, aimOf()) : targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : mode.kind === 'feature' ? { feature: mode.id, mode: mode.extra?.mode } : { action: mode.id }); } catch { return hit.id; }      // a feature's too (T352): who the engine's `feature` action would not refuse (reach or range, cover, a shell, the dead)
   const valid = (x) => ids.includes(x) && !!S.entities[x] && !S.entities[x].melded;
-  return sideFirst(hit.along, hit.id, { valid, want: (x) => hostile(S.entities[x], e) === (side === 'foe') });
+  const want = (x) => hostile(S.entities[x], e) === (side === 'foe'), first = sideFirst(hit.along, hit.id, { valid, want });
+  return side === 'foe' ? foeUnderFinger(first, { under: hit.under, valid, want }) : first;       // #1823: a foe's body under the finger, where the ray went by it and met a friend, is meant
 }
 // #1659 (T323 (2)): a tap that would attack a creature that is no foe of the attacker asks first (a line and two buttons in the hint bar, as the Opportunity Attack offer does); a foe is sent at once.
 // A second tap on the same creature confirms; Esc, Cancel or a tap elsewhere takes it back.

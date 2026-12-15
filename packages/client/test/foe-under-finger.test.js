@@ -1,0 +1,44 @@
+// #1823 (finding 3 of the Warden replay, 15 Dec): with an attack armed, a tap where a foe's picture and a friend's overlap is the foe's. The rule is pure (tilepick.js `foeUnderFinger`);
+// the app's wiring is read as text, and the browser pass (scripts/smoke/nexttarget.mjs) taps it on a screen of 390x844 with touch and one of 1280x800.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { foeUnderFinger } from '../tilepick.js';
+import { sideFirst } from '../pickui.js';
+
+const foes = new Set(['gob', 'wolf']), lit = new Set(['gob', 'wolf', 'pip']);       // the action may take Pip too (a friend in reach), and the foes
+const rule = { valid: (id) => lit.has(id), want: (id) => foes.has(id) };
+
+test('the ray met a friend, a lit foe\'s body is under the same finger: the foe is meant', () => {
+  assert.equal(foeUnderFinger('pip', { ...rule, under: ['pip', 'gob'] }), 'gob');
+});
+test('the nearest foe under the finger is the one, and a friend further back is passed over', () => {
+  assert.equal(foeUnderFinger('pip', { ...rule, under: ['pip', 'wolf', 'ven', 'gob'] }), 'wolf');
+});
+test('a tap on the friend alone stays the friend, so it still asks (#1659)', () => {
+  assert.equal(foeUnderFinger('pip', { ...rule, under: ['pip'] }), 'pip');
+  assert.equal(foeUnderFinger('pip', { ...rule, under: [] }), 'pip');
+  assert.equal(foeUnderFinger('pip', { ...rule }), 'pip');
+  assert.equal(foeUnderFinger('pip', { ...rule, under: null }), 'pip');
+});
+test('a foe the action may not take (out of range, not lit) under the finger is not meant', () => {
+  assert.equal(foeUnderFinger('pip', { valid: (id) => id === 'pip', want: (id) => foes.has(id), under: ['pip', 'gob'] }), 'pip');
+});
+test('a foe already picked stays picked, whatever is under the finger', () => {
+  assert.equal(foeUnderFinger('wolf', { ...rule, under: ['gob', 'wolf'] }), 'wolf');
+  assert.equal(foeUnderFinger(null, { ...rule, under: ['gob'] }), null, 'no creature met at all: this rule has no say');
+});
+test('the walk along the ray still comes first: a foe the ray passes through is chosen before the bodies are asked', () => {
+  const first = sideFirst(['pip', 'wolf'], 'pip', rule);
+  assert.equal(first, 'wolf');
+  assert.equal(foeUnderFinger(first, { ...rule, under: ['pip', 'gob'] }), 'wolf');
+});
+
+test('the app applies it only to an aim that prefers foes, and lets one finger on a friend through when no foe is under it', () => {
+  const a = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(a, /import \{ floorOfFriend, foeUnderFinger \} from '\.\/tilepick\.js'/);
+  assert.match(a, /return side === 'foe' \? foeUnderFinger\(first, \{ under: hit\.under, valid, want \}\) : first;/, 'a spell that heals (side friend) takes the friend as it did');
+  assert.match(a, /\(hit\.along\?\.length \?\? 0\) < 2 && !hit\.under\?\.length/, 'a lone friend with no foe body under the finger is returned as before');
+  const r = readFileSync(new URL('../render-three.js', import.meta.url), 'utf8');
+  assert.match(r, /if \(hit\?\.id && !hit\.hidden\) \{ const under = this\.#bodiesUnder\(px, py\); if \(under\.length\) hit\.under = under; \}/);
+});

@@ -12,6 +12,7 @@ import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay } from './tilepick.js';
+import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { levelOfPos } from './floors.js';
 import { createGovernor, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
@@ -121,17 +122,23 @@ export const isPhone = ({ coarse, w, h }) => !!coarse && Math.min(w, h) < 600;
 // The follow camera's ease toward its goal (pure: tested in Node). The goal is a point the camera looks at: x and z along the board and `y`, its height in drawing units,
 // from the focused creature's place (#1715: a hero on a level at z60 is at y 21, and a camera that looked at 0.6 lost them above the picture). A goal with no `y` (a smoke script's) leaves the height alone.
 // Returns true while it still moves; the goal is dropped once it is reached.
+// #1823: a `distGoal` is how far back it is to stand once the move is done (a turn's framing pulls back to show the foes); it eases as the look-at point does, and a player's own pan or zoom drops it.
 export function stepCamera(c, dt) {
-  const g = c.goal; if (!g) return false;
-  const k = Math.min(1, dt * 5);
+  const g = c.goal, k = Math.min(1, dt * 5);
+  let moving = false;
+  if (c.distGoal != null) {
+    c.dist += (c.distGoal - c.dist) * k;
+    if (Math.abs(c.distGoal - c.dist) < 0.02) { c.dist = c.distGoal; c.distGoal = null; } else moving = true;
+  }
+  if (!g) return moving;
   c.x += (g.x - c.x) * k; c.z += (g.z - c.z) * k;
   if (g.y !== undefined) c.y += (g.y - c.y) * k;
-  if (Math.hypot(g.x - c.x, g.z - c.z) < 0.02 && (g.y === undefined || Math.abs(g.y - c.y) < 0.02)) { c.goal = null; return false; }
+  if (Math.hypot(g.x - c.x, g.z - c.z) < 0.02 && (g.y === undefined || Math.abs(g.y - c.y) < 0.02)) { c.goal = null; return moving; }
   return true;
 }
 // A drag across the board (pixels dx, dy) slides the point the camera looks at, by the same distance on screen whatever its height: the step is the camera's distance from the point, which a look-at that follows the floor keeps true at every level.
 export function panBy(c, dx, dy) {
-  const k = c.dist * 0.0021; c.goal = null;
+  const k = c.dist * 0.0021; c.goal = null; c.distGoal = null;
   c.x -= (Math.cos(c.yaw) * dx + Math.sin(c.yaw) * dy) * k; c.z -= (-Math.sin(c.yaw) * dx + Math.cos(c.yaw) * dy) * k;
 }
 // The sun's box over the board (pure: tested in Node). `bounds` is the board's extent in drawing units, `focus` where the camera looks,
@@ -522,6 +529,36 @@ export class ThreeRenderer {
     if (snap) { this.cam.x = end.x; this.cam.y = end.y; this.cam.z = end.z; this.cam.goal = null; } else this.cam.goal = { x: end.x, y: end.y, z: end.z };
     return true;
   }
+  // Where a creature's drawn body is on the screen (#1823): its foot, its head and how wide a finger must be to take it (the width of its cylinder, and on a phone never under 22 pixels: the same body `#march` and `#bodyAt` tap).
+  // null where it has no figure (or none the viewer is shown). `at` is the camera's matrices (the current ones by default).
+  bodyOf(id, C = this.C) {
+    const a = this.actors.get(id); if (!a || !C || a.unseen) return null;
+    const end = a.way.length ? a.way[a.way.length - 1] : a, y0 = end.y + (a.lift ?? 0), k = a.k ?? 1;
+    const foot = this.#project(C, end.x, y0, end.z), head = this.#project(C, end.x, y0 + 1.7 * k, end.z); if (!foot || !head) return null;
+    return { x: foot.x, y: foot.y, head, r: this.#fingerR(C, end.x, y0, end.z, k) };
+  }
+  #fingerR(C, x, y, z, k) {
+    const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), far = Math.hypot(x - C.eye[0], y - C.eye[1], z - C.eye[2]) || 1;
+    return Math.max(0.5 * k * pxUnit / far, this.phone ? 22 : 0);
+  }
+  // The camera that shows the creatures `ids` (the first, the hero, always) whole in `rect` (page pixels: the part of the map that shows, `visibleRect`), or false where it is not needed or cannot be done: the caller then looks at the first as before.
+  // It slides the middle towards the group and pulls back as far as the zoom may go (#1823); `centre`: bring just the first to the middle of `rect`, the zoom as it is (Next target); `snap` at once.
+  // The view is a goal the camera eases to: the player's own pan or zoom drops it. Creatures with no figure, hidden ones, ones the ceiling lifts away and ones still appearing are not shown by it: they are left out.
+  frame(ids, rect, { snap = false, centre = false, zoom = true } = {}) {
+    const hero = this.actors.get(ids[0]); if (!hero || !this.C || !rect) return false;
+    const at = (a) => (a.way.length ? a.way[a.way.length - 1] : a), he = at(hero), c0 = this.cam;
+    const keep = ids.filter((id, i) => { const a = this.actors.get(id); return i === 0 || (a && !a.unseen && !a.above && !a.melded && a.fade >= 1 && !this.state?.entities[id]?.dead); });
+    const start = { x: centre ? c0.x : he.x, y: he.y, z: centre ? c0.z : he.z, dist: c0.dist, yaw: c0.yaw, pitch: c0.pitch };
+    const bodies = keep.map((id) => { const a = this.actors.get(id), e = at(a), y0 = e.y + (a.lift ?? 0), k = a.k ?? 1; return { x: e.x, y: y0, z: e.z, up: 1.7 * k, pad: this.#fingerR(this.C, e.x, y0, e.z, k) }; });
+    let got = null;
+    try { got = fitCamera({ project: (c, x, y, z) => this.#project(this.#camera(c), x, y, z), cam: start, bodies, rect, centre, zoom }); }
+    finally { this.#camera(); }       // the picking reads the lens as the camera left it: put it back
+    if (!got) return false;
+    const g = got.cam;
+    if (snap) { c0.x = g.x; c0.y = g.y; c0.z = g.z; c0.dist = g.dist; c0.goal = null; c0.distGoal = null; }
+    else { c0.goal = { x: g.x, y: g.y, z: g.z }; c0.distGoal = g.dist === c0.dist ? null : g.dist; }
+    return true;
+  }
   // A tap the menu's dimmed map took on the canvas's behalf (#793): x and y are the page's (client) coordinates; it goes where a tap on the canvas would.
   tapAt(cx, cy, pointer = 'touch') {
     const r = this.canvas.getBoundingClientRect(), p = [cx - r.left, cy - r.top];
@@ -581,7 +618,7 @@ export class ThreeRenderer {
   }
   tilt(d) { this.cam.pitch = Math.max(0.45, Math.min(1.45, this.cam.pitch + d)); this.#turned(); }
   #turned() { this.cam.yawGoal = null; this.turns++; }
-  zoom(f) { this.cam.dist = Math.max(7, Math.min(48, this.cam.dist * f)); }
+  zoom(f) { this.cam.distGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(ZOOM.max, this.cam.dist * f)); }
   stats() {
     const f = this.frameTimes, s = [...f].sort((a, b) => a - b);
     return { frameMs: s.length ? s[s.length >> 1] : 0, quality: this.gov.step, pixelRatio: this.gov.ratio, drawCalls: this.drawCalls, shadows: this.sh.on, shadowMode: this.shMode, shadowCalls: this.sh.calls, shadowPasses: this.sh.passes, renders: this.renders, shadowSize: this.sh.on ? this.sh.size : 0 };
@@ -815,8 +852,8 @@ export class ThreeRenderer {
   }
   set C(v) { this.Cs = v; this.Ckey = v ? this.#camKey() : ''; }
   // The camera: the eye on a sphere round the focus, a 0.75 rad lens, and the picture slid up by the inset.
-  #camera() {
-    const c = this.cam, cp = Math.cos(c.pitch), cam = this.camera;
+  #camera(c = this.cam) {
+    const cp = Math.cos(c.pitch), cam = this.camera;
     cam.position.set(c.x + c.dist * cp * Math.sin(c.yaw), c.y + c.dist * Math.sin(c.pitch), c.z + c.dist * cp * Math.cos(c.yaw));
     cam.up.set(0, 1, 0); cam.lookAt(c.x, c.y, c.z);
     cam.aspect = this.canvas.width / this.canvas.height; cam.updateProjectionMatrix();
@@ -1037,7 +1074,25 @@ export class ThreeRenderer {
   // ---------- picking and input ----------
   // The hex-column march, as the old renderer had it (Decision 8); only the ray comes from Three.
   // A creature the ray meets as it is wins; only where it meets none, a finger's width is allowed (a widened cylinder in front must not steal a tap that is on another creature).
+  // #1823: the creatures whose drawn bodies (foot to head, a finger wide on a phone) are under a pixel, nearest the eye first, however the ray met them. A friend drawn over a foe is met first by the ray;
+  // `under` tells the app the foe's body is under the same finger, so that an attack aimed at a foe is not given to the friend (tilepick.js `foeUnderFinger`).
+  #bodiesUnder(px, py) {
+    const C = this.C; if (!C || !this.state) return [];
+    const near = [];
+    for (const [id, a] of this.actors) {
+      const e = this.state.entities[id];
+      if (!e || e.dead || e.melded || a.above || a.unseen || a.fade < 1) continue;
+      const y0 = a.y + (a.lift ?? 0), k = a.k ?? 1, foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + 1.7 * k, a.z);
+      if (foot && head && bodyUnder([px, py], foot, head, this.#fingerR(C, a.x, y0, a.z, k))) near.push({ id, far: Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) });
+    }
+    return near.sort((p, q) => p.far - q.far).map((n) => n.id);
+  }
   #pick(px, py) {
+    const hit = this.#pickAt(px, py);
+    if (hit?.id && !hit.hidden) { const under = this.#bodiesUnder(px, py); if (under.length) hit.under = under; }
+    return hit;
+  }
+  #pickAt(px, py) {
     const hit = this.#pickDrawn(px, py), ground = hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined;
     // #1800: a creature drawn under the finger wins over the ground drawn in front of it (see `restsBy`): the tap is on it, not on the wall beside it.
     const body = ground ? this.#bodyAt(px, py, hit.hex) : null;
