@@ -65,7 +65,8 @@ async function drawerPass(browser, url, label, opts) {
           return null; }, ID);
         if (!pick || !(await onCanvas(page, pick.x, pick.y))) throw new Error(`no free hex beside the hero could be pressed: ${JSON.stringify(pick)}`);
         const cdp = await page.context().newCDPSession(page), still = { x: Math.round(pick.x), y: Math.round(pick.y) };
-        const pointer = (type, touchPoints) => (touch ? cdp.send('Input.dispatchTouchEvent', { type, touchPoints }) : cdp.send('Input.dispatchMouseEvent', { type, x: still.x, y: still.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'mouse' }));
+        const t0 = Date.now() / 1000;       // the press lasts 150 ms by its own times, however long a slow machine takes to send and handle it (over 600 ms is no tap)
+        const pointer = (type, touchPoints) => (touch ? cdp.send('Input.dispatchTouchEvent', { type, touchPoints, timestamp: t0 + (type === 'touchEnd' ? 0.15 : 0) }) : cdp.send('Input.dispatchMouseEvent', { type, timestamp: t0 + (type === 'mouseReleased' ? 0.15 : 0), x: still.x, y: still.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'mouse' }));
         await pointer(touch ? 'touchStart' : 'mousePressed', [still]);
         await page.evaluate(() => { const c = (window.hextable.R.inner ?? window.hextable.R).cam; c.x += 3.6; c.z += 1.2; });       // the follow camera moves the view by two hexes or so
         await sleep(120);

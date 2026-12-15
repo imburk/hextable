@@ -146,7 +146,10 @@ async function pass(browser, url, label, opts) {
         const far = await away(); if (far === null || far < 0.3) throw new Error(`the view did not pan away: ${far}`);
         await shot(page, 'panned');
         await page.locator('#turn-go')[opts.hasTouch ? 'tap' : 'click']({ timeout: 8000 });
-        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); return !!p && Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
+        // A monster's turn can end just after the tap, and on a phone the hero whose turn comes then is framed with its foes (#1823): in view, not always in the middle.
+        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); if (!p) return false;
+          if (innerWidth <= 600 && e.side === 'party' && e.kind === 'pc') return p.x > 0 && p.x < v.width && p.y > 0 && p.y < v.height;
+          return Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
           .catch(async () => { throw new Error(`the active creature is not framed: ${await away()}`); });
         await shot(page, 'framed');
       });
@@ -161,7 +164,10 @@ async function pass(browser, url, label, opts) {
         const panOut = () => page.evaluate(() => { const c = window.hextable.R.cam; c.x += 90; c.z += 90; c.goal = null; });
         await panOut();
         await pass();
-        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); return !!p && Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
+        // #1823: on a phone a hero's turn is framed with the foes near it, so the hero is in view and not always in the middle (the view was panned 90 away, so being in view is the camera having followed). A wide screen, and a foe's turn, keep the middle.
+        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); if (!p) return false;
+          if (innerWidth <= 600 && e.side === 'party' && e.kind === 'pc') return p.x > 0 && p.x < v.width && p.y > 0 && p.y < v.height;
+          return Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
           .catch(async () => { throw new Error(`the camera did not follow the turn: ${await frameOf()}`); });
         await page.evaluate(() => { const el = document.getElementById('set-follow'); el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true })); });
         await panOut();

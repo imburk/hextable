@@ -18,6 +18,7 @@
 .cc-amt { flex: 0 0 72px; } .cc-reason { flex: 1 1 140px; } .cc-qty { flex: 0 0 56px; }
 .cc-loot .cc-lname { flex: 1 1 120px; } .cc-loot [data-nl-name] { flex: 1 1 140px; } .cc-loot select { flex: 1 1 130px; max-width: 100%; }
 .cc-bonus button, .cc-loot button { min-height: 44px; min-width: 44px; }
+.cc-died { color: var(--muted); font-weight: 400; }
 .cc-who { display: flex; flex-direction: column; flex: 1; } .cc-who small { color: var(--muted); }
 .cc-share input { flex: 0 0 84px; text-align: right; } .cc-unit { color: var(--muted); }
 .cc-reset { min-height: 44px; font-size: 13px; }

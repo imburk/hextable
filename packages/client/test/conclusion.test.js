@@ -45,6 +45,16 @@ test('before publishing a player has a marker and nothing to draw from; after it
   assert.equal(resultLine({ result: 'ended' }), 'The fight has ended.');
 });
 
+test('a hero who died is marked on its row; one who is only down is not (#1824)', () => {
+  const c = { party: ['a', 'b', 'c'], xp: { per: { a: 100, b: 100, c: 0 } } }, name = (id) => id.toUpperCase();
+  const sh = shares(c, name, (id) => id === 'c');
+  assert.equal(sh.each, null, 'a share of 0 beside 100 is listed one by one');
+  assert.deepEqual(sh.rows.map((r) => !!r.died), [false, false, true]);
+  assert.equal(sh.rows[2].n, 0);
+  assert.ok(!shares(c, name).rows.some((r) => r.died), 'without the question nobody is marked');
+  assert.ok(!shares({ party: ['a', 'b'], xp: { per: { a: 100, b: 100 } } }, name, () => false).rows.some((r) => r.died));
+});
+
 test('the same foes are counted together, and XP against the next level reads from the character', () => {
   assert.equal(foeLine([{ name: 'Goblin warrior 1', counts: true }, { name: 'Goblin warrior 2', counts: true }, { name: 'Wolf', counts: true }, { name: 'Ogre', counts: false }]), 'Goblin warrior x2, Wolf');
   const e = { kind: 'pc', level: 3, xp: 1150 };

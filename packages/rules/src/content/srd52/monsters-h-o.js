@@ -740,7 +740,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A bad-tempered river giant."
   },
@@ -2376,7 +2376,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A huge, intelligent ocean hunter."
   },
@@ -2421,7 +2421,7 @@ export const monsters = [
         name: "Parry",
         modifiers: [],
         reaction: { on: "hit", ac: 2, attack: "melee" },
-        text: "Reaction: when hit by a melee attack while holding a weapon, it adds 2 to its AC against that attack. Taken by standing instruction, by default only when it turns the hit into a miss; the engine assumes it is holding a weapon (set it to never if it is not)."
+        text: "Reaction: when hit by a melee attack while holding a weapon, it adds 2 to its AC against that attack. Taken by standing instruction, by default only when it turns the hit into a miss; the engine cannot tell whether it is holding a weapon, so the DM sets the instruction to never while it is not."
       }
     ],
     actions: [
@@ -3253,7 +3253,7 @@ export const monsters = [
         id: "running-leap",
         name: "Running Leap",
         modifiers: [],
-        text: "With a 10 foot running start it can Long Jump up to 25 feet."
+        text: "With a 10 foot running start it can Long Jump up to 25 feet. The engine works a leap from Strength in feet (15 for a Strength of 17), so the DM allows the 25 feet by hand."
       },
     ],
     actions: [
@@ -3312,7 +3312,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "A roar at one creature within 15 feet that Frightens it until the start of the lion's next turn."
+        text: "A roar at one creature within 15 feet that Frightens it until the start of the lion's next turn. The engine only records Frightened: the DM gives the target Disadvantage on ability checks and attack rolls while it can see the lion, and keeps it from moving closer."
       }
     ],
     tier: "assist",
@@ -3353,7 +3353,7 @@ export const monsters = [
         id: "spider-climb",
         name: "Spider Climb",
         modifiers: [],
-        text: "Can climb difficult surfaces, including ceilings, without a check."
+        text: "Can climb difficult surfaces, including ceilings, without a check. The engine climbs it by its Climb Speed but keeps no ceilings, so the DM lets it cross or hang from one."
       }
     ],
     actions: [
@@ -4347,7 +4347,7 @@ export const monsters = [
         text: "The same spear thrown. It returns to the merfolk's hand at once; the engine does not keep track of held weapons."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A sea-dwelling spear fighter."
   },
@@ -4474,7 +4474,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "A harpoon thrust that pulls a Large or smaller target 15 feet closer (a bigger one is not; the engine pulls the full distance)."
+        text: "A harpoon thrust that pulls a Large or smaller target 15 feet closer (a bigger one is not). The SRD pulls up to 15 feet; the engine always pulls the full 15, so the DM moves the target back by hand for a shorter pull."
       },
       {
         id: "harpoon-thrown",
@@ -4505,7 +4505,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "The same harpoon thrown: it pulls a Large or smaller target 15 feet closer (a bigger one is not; the engine pulls the full distance)."
+        text: "The same harpoon thrown: it pulls a Large or smaller target 15 feet closer (a bigger one is not). The SRD pulls up to 15 feet; the engine always pulls the full 15, so the DM moves the target back by hand for a shorter pull."
       }
     ],
     tier: "assist",
@@ -4859,7 +4859,7 @@ export const monsters = [
         id: "beast-of-burden",
         name: "Beast of Burden",
         modifiers: [],
-        text: "Counts as one size larger for carrying capacity."
+        text: "Counts as one size larger for carrying capacity. The engine counts no carrying capacity, so the DM applies this when working out what the mule can carry."
       }
     ],
     actions: [
@@ -5610,7 +5610,7 @@ export const monsters = [
         name: "Parry",
         modifiers: [],
         reaction: { on: "hit", ac: 2, attack: "melee" },
-        text: "Reaction: when hit by a melee attack while holding a weapon, it adds 2 to its AC against that attack. Taken by standing instruction, by default only when it turns the hit into a miss; the engine assumes it is holding a weapon (set it to never if it is not)."
+        text: "Reaction: when hit by a melee attack while holding a weapon, it adds 2 to its AC against that attack. Taken by standing instruction, by default only when it turns the hit into a miss; the engine cannot tell whether it is holding a weapon, so the DM sets the instruction to never while it is not."
       }
     ],
     actions: [

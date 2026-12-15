@@ -92,7 +92,8 @@ async function prompt(browser, url) {
         await waitShown(phone, '#rp .rp-card');
         const txt = await phone.$eval('#rp', (e) => e.innerText);
         if (!/Shield/.test(txt) || !/spell slot/i.test(txt) || !/Reaction/.test(txt)) throw new Error(`the prompt does not say what it is or costs: ${txt}`);
-        const box = await phone.$eval('#rp .rp-card', (e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom, innerWidth, innerHeight]; });
+        const box = await phone.$eval('#rp .rp-card', async (e) => { await Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {})));      // #1824: the card sits at the foot of the screen and slides up 14 px into place: measure it once it is there
+          const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom, innerWidth, innerHeight]; });
         if (box[0] < 0 || box[1] > box[4] || box[2] < 0 || box[3] > box[5]) throw new Error(`the prompt does not fit the phone: ${JSON.stringify(box)}`);
         const btn = await phone.$$eval('#rp button', (bs) => bs.map((b) => b.getBoundingClientRect().height));
         if (btn.some((h) => h < 44)) throw new Error(`a button is too small to touch: ${btn}`);

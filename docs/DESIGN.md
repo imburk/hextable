@@ -153,6 +153,6 @@ Content entered today (SRD 5.2.1, from the packs):
 | Persistent world | Event log plus snapshots per world, not per session |
 | Timeline an AI can tap | The event log, tagged with in-world time and significance |
 | AI DM and AI characters | They send the same intents as humans through the same server API |
-| Importing 3D models | glTF as the internal format; converters feed into it |
+| Importing 3D models | glTF as the internal format; converters feed into it. A DM's own models come as a private zip per table, never in the repo ([model packs](specs/model-packs.md)) |
 | Full skinning | Theme bundles on the client; no rules impact |
 | Terrain mapping | Per-hex height and terrain type fields exist from day one, flat by default |

@@ -2759,7 +2759,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "A melee attack that pushes a Medium or smaller target 10 feet away (a bigger one is not pushed; the engine pushes the full distance)."
+        text: "A melee attack that pushes a Medium or smaller target 10 feet away (a bigger one is not pushed). The SRD pushes up to 10 feet; the engine always pushes the full 10, so the DM moves the target back by hand for a shorter push."
       },
       {
         id: "mockery",
@@ -5759,7 +5759,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "A melee attack that pushes a Large or smaller target 10 feet away (a bigger one is not pushed; the engine pushes the full distance)."
+        text: "A melee attack that pushes a Large or smaller target 10 feet away (a bigger one is not pushed). The SRD pushes up to 10 feet; the engine always pushes the full 10, so the DM moves the target back by hand for a shorter push."
       },
       {
         id: "heavy-crossbow",
@@ -6979,7 +6979,7 @@ export const monsters = [
         name: "Parry",
         modifiers: [],
         reaction: { on: "hit", ac: 2, attack: "melee" },
-        text: "Reaction: When a melee attack hits it while it holds a weapon, it adds 2 to its AC against that attack. Taken by standing instruction, by default only when it turns the hit into a miss; the engine assumes it is holding a weapon (set it to never if it is not)."
+        text: "Reaction: When a melee attack hits it while it holds a weapon, it adds 2 to its AC against that attack. Taken by standing instruction, by default only when it turns the hit into a miss; the engine cannot tell whether it is holding a weapon, so the DM sets the instruction to never while it is not."
       }
     ],
     actions: [
@@ -7920,7 +7920,7 @@ export const monsters = [
         id: "ice-walk",
         name: "Ice Walk",
         modifiers: [],
-        text: "Crosses and climbs icy surfaces without ability checks; ice and snow Difficult Terrain costs it no extra movement."
+        text: "Crosses and climbs icy surfaces without ability checks; ice and snow Difficult Terrain costs it no extra movement. The engine's ground has no ice or snow, so the DM decides where this applies and lets it cross such ground at no extra movement."
       },
     ],
     actions: [
@@ -7985,7 +7985,7 @@ export const monsters = [
     ],
     tier: "assist",
     checked: true,
-    text: "A young ice-dwelling dragon with a cold breath."
+    text: "A young ice-dwelling dragon with a cold breath. The engine never moves a creature by its Burrow Speed, so the DM digs it in by hand."
   },
   {
     id: "young-white-dragon",
@@ -8030,7 +8030,7 @@ export const monsters = [
         id: "ice-walk",
         name: "Ice Walk",
         modifiers: [],
-        text: "Crosses and climbs icy surfaces without ability checks; ice and snow Difficult Terrain costs it no extra movement."
+        text: "Crosses and climbs icy surfaces without ability checks; ice and snow Difficult Terrain costs it no extra movement. The engine's ground has no ice or snow, so the DM decides where this applies and lets it cross such ground at no extra movement."
       },
     ],
     actions: [
@@ -8095,7 +8095,7 @@ export const monsters = [
     ],
     tier: "assist",
     checked: true,
-    text: "A young ice-dwelling dragon with a cold breath."
+    text: "A young ice-dwelling dragon with a cold breath. The engine never moves a creature by its Burrow Speed, so the DM digs it in by hand."
   },
   {
     id: "wight",
@@ -8997,7 +8997,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A stealthy big cat that climbs."
   },
@@ -9135,7 +9135,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A long-necked marine reptile."
   },
@@ -9375,7 +9375,7 @@ export const monsters = [
         id: "agile",
         name: "Agile",
         modifiers: [],
-        text: "Does not provoke Opportunity Attacks when it moves out of an enemy's reach."
+        text: "Does not provoke Opportunity Attacks when it moves out of an enemy's reach. The engine does not read this trait: a creature set to make Opportunity Attacks still strikes as it leaves reach, or is asked to, so the DM has that creature decline or sets its instruction to never first."
       }
     ],
     actions: [
@@ -9443,7 +9443,7 @@ export const monsters = [
         id: "mimicry",
         name: "Mimicry",
         modifiers: [],
-        text: "Mimics simple sounds; a listener who succeeds on a DC 10 Wisdom (Insight) check can tell it is an imitation."
+        text: "Mimics simple sounds; a listener who succeeds on a DC 10 Wisdom (Insight) check can tell it is an imitation. The engine plays no sounds, so the DM voices the imitation and, when a listener tries to tell it, calls for that check."
       }
     ],
     actions: [
@@ -9526,7 +9526,7 @@ export const monsters = [
         id: "water-breathing",
         name: "Water Breathing",
         modifiers: [],
-        text: "Can breathe only underwater."
+        text: "Can breathe only underwater. The engine counts no breath for it out of water, so the DM applies suffocation by hand when it is out of water."
       }
     ],
     actions: [
@@ -9714,7 +9714,7 @@ export const monsters = [
         id: "running-leap",
         name: "Running Leap",
         modifiers: [],
-        text: "With a 10-foot running start, it can Long Jump up to 25 feet."
+        text: "With a 10-foot running start, it can Long Jump up to 25 feet. The engine works a leap from Strength in feet (15 for a Strength of 18), so the DM allows the 25 feet by hand."
       },
       {
         id: "nimble-escape",
@@ -9916,13 +9916,13 @@ export const monsters = [
         id: "spider-climb",
         name: "Spider Climb",
         modifiers: [],
-        text: "Climbs difficult surfaces, ceilings included, with no ability check."
+        text: "Climbs difficult surfaces, ceilings included, with no ability check. The engine climbs it by its Climb Speed but keeps no ceilings, so the DM lets it cross or hang from one."
       },
       {
         id: "web-walker",
         name: "Web Walker",
         modifiers: [],
-        text: "Ignores movement limits from webs and knows where any creature touching the same web is."
+        text: "Ignores movement limits from webs and knows where any creature touching the same web is. The engine does nothing with it, so the DM spares it a web's movement limits and plays it as knowing where any creature touching the same web is."
       }
     ],
     actions: [
@@ -10565,7 +10565,7 @@ export const monsters = [
         text: "A melee attack that knocks a Large or smaller target Prone; a bigger one is not, and the table is told."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A large striped hunter that slips away after striking."
   },
