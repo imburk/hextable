@@ -1028,9 +1028,10 @@
       "packages/client/test/nexttarget.test.js"
     ],
     "smoke": [
-      "aimrange"
+      "aimrange",
+      "followfight"
     ],
-    "why": "#1799: nexttarget.mjs is no registry entry of its own; aimrange.mjs runs it, so a change to Next target (the control or its smoke steps) is played there"
+    "why": "#1823: followfight.mjs checks where the camera goes at a turn (the framing is in nexttarget.js). #1799: nexttarget.mjs is no registry entry of its own; aimrange.mjs runs it, so a change to Next target (the control or its smoke steps) is played there"
   },
   {
     "when": [
@@ -1161,6 +1162,8 @@
     ],
     "smoke": [
       "reactions",
+      "prompt",
+      "dmscreens",
       "todo"
     ],
     "why": "#1819: the compact question after a hit, the to-do card's one line and More, and the turn timer's first-time words and Settings switch are drawn in the browser: scripts/smoke/hitcard.mjs (run by reactions) and waitnote.mjs (todo) at 1280x800 and 390x844"
