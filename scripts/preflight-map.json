@@ -614,6 +614,15 @@
   },
   {
     "when": [
+      "packages/client/drawer.css"
+    ],
+    "smoke": [
+      "adventure"
+    ],
+    "why": "DM tools gives the whole panel to the Adventure box while its section is open (#1814): a :has() rule in drawer.css hides the other sections' bars and the table's seats, and only the adventure smoke pass measures the height the open part has"
+  },
+  {
+    "when": [
       "examples/adventures/**",
       "docs/adventures.md",
       "scripts/adventure.mjs",

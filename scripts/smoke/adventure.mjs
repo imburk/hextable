@@ -326,6 +326,15 @@ async function panelPass(browser, url, label, opts) {
       const picked = async (sel, file) => { const [fc] = await Promise.all([dm.waitForEvent('filechooser'), tap(dm, sel)]); await fc.setFiles(file); };
       const calmed = () => calm(dm, 20000);
       const panel = async () => { await openMenu(dm, ['dm', 'scenes']); await waitShown(dm, '#ap-shown'); };
+      // A part of the module's page (#1814): its tab is tapped and the part is open (one at a time).
+      const part = async (name) => { await tap(dm, `#ap-shown .ap-tab[data-part="${name}"]`); await wait(dm, (n) => document.querySelector('#ap-part')?.dataset.k === n && document.querySelector(`#ap-shown .ap-tab[data-part="${n}"]`)?.getAttribute('aria-pressed') === 'true', name, 5000); };
+      // What of the panel the open part has (#1814): the panel's height, the part's visible height, whether the row of tabs is in the scroll box, and how many bars of other sections are still on show.
+      const view = () => dm.evaluate(() => {
+        const dmp = document.getElementById('dm'), sc = document.getElementById('dm-adventure').closest('.acc-body'), p = document.getElementById('ap-part'), row = document.querySelector('#ap-shown .ap-parts');
+        const a = dmp.getBoundingClientRect(), c = sc.getBoundingClientRect(), r = p.getBoundingClientRect(), t = row.getBoundingClientRect();
+        const bars = [...document.querySelectorAll('#dm > .acc-sec:not(.open) .acc-bar, #dm > .acc-all .menu-row')].filter((b) => b.getClientRects().length).length;
+        return { panel: Math.round(a.height), scroller: Math.round(c.height), part: Math.round(Math.max(0, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top))), partTop: Math.round(r.top - c.top), rowIn: t.top >= c.top - 1 && t.bottom <= c.bottom + 1, bars, shown: [...document.querySelectorAll('#ap-shown .ap-part')].length };
+      });
       // Every button of the panel can be pressed with a thumb, and the panel does not scroll sideways.
       const thumbs = async (what) => {
         const bad = await dm.evaluate(() => {
@@ -362,7 +371,7 @@ async function panelPass(browser, url, label, opts) {
         await wait(dm, () => window.hextable.state.campaign.modules['flooded-mill'], null, 10000);
         await tap(dm, '#mi-done'); await waitShown(dm, '#modimport', false);
         await panel();
-        await wait(dm, () => document.querySelectorAll('#ap-mods li').length === 1 && document.querySelector('#ap-shown [data-k="notes/n-cellar"]'), null, 15000);
+        await wait(dm, () => document.querySelectorAll('#ap-mods li').length === 1 && document.querySelector('#ap-shown .ap-tab[data-part="encounters"]'), null, 15000);
         const mod = await text(dm, '#ap-mods li');
         if (!/The Flooded Mill/.test(mod) || !/added/.test(mod)) throw new Error(mod);
         await thumbs('the panel with a module added'); await shot('1-added');
@@ -371,11 +380,13 @@ async function panelPass(browser, url, label, opts) {
         await tap(dm, '#ap-mods [data-do="begin"]');
         await wait(dm, () => window.hextable.state.map.from === 'flooded-mill/mill' && window.hextable.state.scene?.from === 'flooded-mill/gate', null, 15000);
         await calmed(); await panel();
+        await part('encounters');
         await wait(dm, () => /staged/.test(document.querySelector('#ap-shown [data-k="encounters/cellar-rats"]')?.textContent ?? ''), null, 10000);
         if (!/Rain since noon/.test(await text(dm, '#ap-shown'))) throw new Error('the weather words are not shown');
         await thumbs('after Begin'); await shot('2-begun');
       });
       await run.do('the DM reads the cellar note aloud: the table is told its words, as the DM\'s lines', async () => {
+        await panel(); await part('here');
         await tap(dm, '#ap-shown [data-k="notes/n-cellar"] [data-do="aloud"]');
         await calmed();
         await openMenu(dm, ['log']);
@@ -383,6 +394,21 @@ async function panelPass(browser, url, label, opts) {
       });
       await run.do('the DM stages the goblins from the encounter list: four, hidden, marked as the module\'s', async () => {
         await panel();
+        // #1814: the open part fills the panel, no other section's bar squeezes it, the row of tabs stays in view, and a Stage button is two taps away (the tab, the button).
+        let v = await view();
+        if (v.bars) throw new Error(`${v.bars} bars of other sections still on show: ${JSON.stringify(v)}`);
+        await part('encounters');
+        v = await view();
+        if (v.shown !== 1 || v.part < 0.6 * v.panel || !v.rowIn) throw new Error(`the part has too little of the panel: ${JSON.stringify(v)}`);
+        await dm.evaluate(() => document.getElementById('ap-part').scrollIntoView({ block: 'end' }));
+        if (!(await view()).rowIn) throw new Error('the row of tabs is not in view at the foot of the part');
+        // a tap on the part already open scrolls to it and does not fold it away
+        await dm.evaluate(() => { document.getElementById('dm-adventure').closest('.acc-body').scrollTop = 0; });
+        await tap(dm, '#ap-shown .ap-tab[data-part="encounters"]');
+        await sleep(300);
+        v = await view();
+        if (v.shown !== 1 || !(await dm.$('#ap-shown [data-k="encounters/loft-goblins"]')) || v.part < 0.6 * v.panel) throw new Error(`a tap on the open part folded it or did not scroll to it: ${JSON.stringify(v)}`);
+        await thumbs('with a part open'); await shot('3a-part');
         await tap(dm, '#ap-shown [data-k="encounters/loft-goblins"] [data-do="stage"]');
         await wait(dm, () => Object.values(window.hextable.state.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins').length === 4, null, 10000);
         await calmed();
@@ -393,7 +419,7 @@ async function panelPass(browser, url, label, opts) {
       await run.do('the DM opens the gate scene: Oswin is in it with his roleplay note', async () => {
         await dm.evaluate(() => window.hextable.act({ type: 'endScene' }));
         await wait(dm, () => !window.hextable.state.scene, null, 10000);
-        await calmed(); await panel();
+        await calmed(); await panel(); await part('scenes');
         await tap(dm, '#ap-shown [data-k="scenes/gate"] [data-do="sceneopen"]');
         await wait(dm, () => { const sc = window.hextable.state.scene; return sc?.open && sc.from === 'flooded-mill/gate' && sc.present.length === 1; }, null, 10000);
         const r = await D((st) => ({ name: st.scene.present[0].name, notes: st.scene.present[0].notes }));
@@ -401,7 +427,7 @@ async function panelPass(browser, url, label, opts) {
         await calmed();
       });
       await run.do('the DM edits Oswin\'s roleplay note: it is marked edited, Undo my edit is offered, and the table keeps the edit as the module\'s delta', async () => {
-        await panel();
+        await panel(); await part('npcs');
         await tap(dm, '#ap-shown [data-k="npcs/miller"] [data-do="edit"]');
         await waitShown(dm, '#ap-shown [data-k="npcs/miller"] textarea');
         await dm.fill('#ap-shown [data-k="npcs/miller"] textarea', 'Calm, and lying through his teeth.');
@@ -413,6 +439,7 @@ async function panelPass(browser, url, label, opts) {
         if (!(await dm.$('#ap-shown [data-k="npcs/miller"] [data-do="undo"]'))) throw new Error('no Undo my edit');
       });
       await run.do('the DM shows the ledger to Pia alone: she has it, Quin is sent nothing of it', async () => {
+        await part('handouts');
         await dm.selectOption('#ap-shown [data-k="handouts/ledger"] select.ap-to', { label: 'Pia' });
         await wait(pia, () => (window.hextable.state.handouts ?? []).some((h) => /ledger/i.test(h.title)), null, 15000);
         await calmed();
@@ -442,7 +469,7 @@ async function panelPass(browser, url, label, opts) {
       };
       const asked = () => dm.evaluate(() => { const c = document.getElementById('ap-ask'); return c && !c.hidden && c.getClientRects().length ? c.textContent.replace(/\s+/g, ' ').trim() : null; });
       await run.do('the party walks into the cellar where the rats are staged: the DM is asked, out of the way of the map\'s middle; Not yet asks no more; the next entry asks again', async () => {
-        await panel();
+        await panel(); await part('encounters');
         if (!(await dm.$('#ap-shown [data-k="encounters/cellar-rats"] [data-do="fight"]'))) throw new Error('no Start the fight beside Go to for the staged rats');
         if (!(await dm.$('#ap-shown [data-k="encounters/loft-goblins"] [data-do="fight"]'))) throw new Error('no Start the fight for the staged goblins');
         if (await dm.$('#ap-shown [data-k="scenes/gate"] [data-do="fight"]')) throw new Error('a Start the fight on something that is not an encounter');
@@ -471,9 +498,27 @@ async function panelPass(browser, url, label, opts) {
         await wait(dm, () => window.hextable.state.encounter, null, 15000);
         const r = await D((st) => { const rats = Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/cellar-rats'); return { n: rats.length, in: rats.filter((e) => st.encounter.order.some((o) => o.id === e.id)).length, party: Object.values(st.entities).filter((e) => e.side === 'party' && e.kind === 'pc' && st.encounter.order.some((o) => o.id === e.id)).length }; });
         if (r.n !== 6 || r.in !== 6 || r.party < 1) throw new Error(JSON.stringify(r));
-        await wait(dm, () => document.getElementById('ap-ask').hidden, null, 5000);
+        await wait(dm, () => !/is staged here/.test(document.getElementById('ap-ask').textContent), null, 5000);
         if (await shown(pia, '#ap-ask')) throw new Error('a player is shown the DM\'s card');
         await calmed(); await shot('8-fight');
+      });
+      // #1814: the goblins are staged hidden in the loft, a room the party has not been shown: the fight began without them and said nothing. The card says so in one line and Show it brings them in.
+      await run.do('the fight left the goblins out: the card tells the DM alone, Show it shows the loft and they join', async () => {
+        await wait(dm, () => { const c = document.getElementById('ap-ask'); return c && !c.hidden && /wait unseen/.test(c.textContent); }, null, 10000);
+        const t = await asked();
+        const left = Number(/^(\d+) wait unseen in .+\. They join when you show that room/.exec(t)?.[1]);       // the goblins that stand in the loft (the others of the encounter are out of the arena)
+        if (!left || !/Show it/.test(t)) throw new Error(t);
+        const inFight = () => dm.evaluate(() => { const st = window.hextable.state; return Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins' && st.encounter?.order.some((o) => o.id === e.id)).length; });
+        const before = await inFight();
+        if ((await dm.evaluate(() => document.getElementById('ap-ask').querySelector('p').textContent.length)) > 160) throw new Error('more than one line');
+        for (const [pg, who] of [[pia, 'Pia'], [quin, 'Quin']]) if (await shown(pg, '#ap-ask') || (await seen(pg, ['wait unseen', 'loft-goblins'])).length) throw new Error(`${who} is shown the note of the foes left out`);
+        await dm.evaluate(() => window.hextable.state.encounter.order.length).then((n) => { if (n < 7) throw new Error(`the fight has ${n} in its order`); });
+        await shot('8a-waiting');
+        await tap(dm, '#ap-ask [data-do="wait-show"]');
+        await wait(dm, ([n]) => { const st = window.hextable.state; return st.encounter && Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins' && st.encounter.order.some((o) => o.id === e.id)).length === n; }, [before + left], 15000);
+        await calmed();                                                    // the card goes when the beats of their initiative rolls have played
+        await wait(dm, () => document.getElementById('ap-ask').hidden, null, 10000);
+        await calmed();
         for (let k = 0; k < 10 && await dm.evaluate(() => !!window.hextable.state.encounter); k++) {       // a tap while beats play is dropped (`act` waits for them): ask again until it takes
           await dm.evaluate(() => { if (window.hextable.state.encounter) window.hextable.act({ type: 'endEncounter' }); });
           await wait(dm, () => !window.hextable.state.encounter, null, 2500).catch(() => {});
@@ -490,6 +535,7 @@ async function panelPass(browser, url, label, opts) {
         await tap(dm, '#mi-done'); await waitShown(dm, '#modimport', false);
         await panel();
         await wait(dm, () => document.querySelectorAll('#ap-mods li').length === 2, null, 10000);
+        await part('next');
         await wait(dm, () => document.querySelector('#ap-shown [data-do="begin"]'), null, 10000);       // the first module's link to the chapel is now "Go on"
         await tap(dm, '#ap-shown [data-do="begin"][data-alias="drowned-chapel"]');
         await wait(dm, () => window.hextable.state.map.from === 'drowned-chapel/mill', null, 15000);
