@@ -54,7 +54,7 @@ export function aloudLines(text, max = SAY_MAX) {
   push(line);
   return out;
 }
-export const sayActions = (text) => aloudLines(text).map((t) => ({ type: 'say', as: null, text: t }));
+export const sayActions = (text) => aloudLines(text).map((t) => ({ type: 'say', as: null, narration: true, text: t }));
 
 // "The party is level 4; this module expects 1 to 2." or null.
 export function levelNote(levels, expected) {
