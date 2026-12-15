@@ -155,11 +155,12 @@ export default async function seating(browser, url) {
         ids = await b.evaluate(() => [...document.querySelectorAll('#pick-list button[data-pick]')].map((x) => x.dataset.pick));
         if (ids.length < 3) throw new Error(`need three free heroes: ${ids}`);
         [theirId, mineId, third] = ids;
+        // Ann asks first, then Bo, then Ann takes hers at once: a second tap comes within the few seconds an asking stands, on a slow machine too.
+        await tapPick(a, theirId); await wait(a, (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure'), theirId);
         await tapPick(b, mineId);
         await wait(b, (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure'), mineId);
         if (!/Tap again to play as/.test(await b.textContent('#toast'))) throw new Error('no "Tap again to play as" toast after the first tap');
         before = await rowsOf(b);
-        await tapPick(a, theirId); await wait(a, (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure'), theirId);
         await tapPick(a, theirId);
         await wait(b, (i) => !!window.hextable.state.entities[i].owner, theirId);
         await wait(b, (i) => document.querySelector(`#pick-list li[data-row="${i}"]`)?.classList.contains('taken'), theirId);
@@ -234,14 +235,14 @@ export default async function seating(browser, url) {
         await waitShown(dm, '#qchat', false);
         await openTab(dm, 'log');
         await wait(dm, () => /The door creaks open\./.test(document.getElementById('log-list').textContent));
-        const dmLines = await dm.evaluate(() => [...document.querySelectorAll('#log-list li')].filter((l) => /The door creaks open/.test(l.textContent)).map((l) => l.textContent));
+        const dmLines = await dm.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /The door creaks open/.test(l.textContent)).map((l) => l.textContent));
         if (dmLines.some((t) => /out of character|DM\)/.test(t))) throw new Error(`the DM's own log marks the line: ${dmLines}`);
         await closeMenu(dm);
         await openTab(b, 'log');
         await wait(b, () => /The door creaks open\./.test(document.getElementById('log-list').textContent));
-        const lines = await b.evaluate(() => [...document.querySelectorAll('#log-list li')].filter((l) => /The door creaks open/.test(l.textContent)).map((l) => l.textContent));
+        const lines = await b.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /The door creaks open/.test(l.textContent)).map((l) => l.textContent));
         if (lines.some((t) => /out of character/.test(t))) throw new Error(`the DM's line is marked out of character: ${lines}`);
-        const own = await b.evaluate(() => [...document.querySelectorAll('#log-list li')].filter((l) => /stepping away/.test(l.textContent)).map((l) => l.textContent));
+        const own = await b.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /stepping away/.test(l.textContent)).map((l) => l.textContent));
         if (!own.some((t) => /out of character/.test(t))) throw new Error(`a player's out of character line lost its mark: ${own}`);
         await closeMenu(b);
       });

@@ -508,3 +508,4 @@ aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), a
 #qchat input { flex: 1 1 auto; min-width: 0; min-height: 44px; font-size: 16px; }       /* 16px: a phone does not zoom the page when the field is focused */
 #qchat button { min-width: 44px; min-height: 44px; }
 body.in-scene #chat-open, body.in-scene #qchat { display: none; }
+#log-list .lg-line.narr { font-style: italic; }       /* #1816: the DM's narration (Read aloud) is the words alone */
