@@ -61,7 +61,7 @@ export default async function hitcard(browser, url) {
             const rp = document.getElementById('rp'), card = rp.querySelector('.rp-card'), r = card.getBoundingClientRect(), why = document.getElementById('rp-why').textContent;
             const probe = document.elementFromPoint(innerWidth / 2, Math.max(8, r.top / 2));
             const btn = (sel) => { const b = rp.querySelector(sel); const x = b?.getBoundingClientRect(); return b ? { text: b.textContent.trim(), h: Math.round(x.height), w: Math.round(x.width), inside: x.left >= -1 && x.right <= innerWidth + 1 && x.bottom <= innerHeight + 1 } : null; };
-            return { compact: rp.classList.contains('rp-hit'), top: r.top, bottom: r.bottom, h: r.height, vh: innerHeight, why, probe: probe?.id ?? probe?.tagName, bg: getComputedStyle(rp).backgroundColor,
+            return { compact: rp.classList.contains('rp-low'), top: r.top, bottom: r.bottom, h: r.height, vh: innerHeight, why, probe: probe?.id ?? probe?.tagName, bg: getComputedStyle(rp).backgroundColor,
               now: btn('.rp-foot [data-take=""]'), turn: btn('[data-quiet="turn"]'), crit: btn('[data-crit]'), pending: window.hextable.state.pending?.ask };
           });
           if (!c.compact) throw new Error('the question is not the compact card');
