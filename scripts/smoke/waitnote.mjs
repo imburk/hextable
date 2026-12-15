@@ -50,11 +50,27 @@ async function solo(browser, url, label, opts) {
         }
         await page.evaluate(() => { window.__skew = 50000; });
         await wait(page, () => /^Your turn, .+ · \d:\d\d$/.test(document.getElementById('wait-note').textContent) && !document.getElementById('wait-note').hidden, null, 4000);
+        // The first time it shows on this device it says what it is, in a line above it that stays on the screen (#1819).
+        const why = await page.evaluate(() => { const w = document.getElementById('wait-why'), r = w.getBoundingClientRect(); return { hidden: w.hidden, text: w.textContent, inside: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; });
+        if (why.hidden || !why.inside || why.text !== 'Counts up so the table can see who is thinking. Nothing happens when it gets long.') throw new Error(`the first showing does not say what the timer is: ${JSON.stringify(why)}`);
+        await shot(page, `waitnote-${tag}-why`);
         await page.evaluate(() => { window.__skew = 100000; });
         await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && /tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
         if (!(await inside(page, '#wait-note'))) throw new Error('the nudge is off the screen');
         if (!(await page.evaluate(() => document.body.classList.contains('turn-nudge')))) throw new Error('End turn is not pointed at');
         await shot(page, `waitnote-${tag}-nudge`);
+        // Quiet: the long-turn note has no pulse and no glow.
+        const loud = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('wait-note')); return { animation: c.animationName, glow: c.boxShadow }; });
+        if (loud.animation !== 'none' || loud.glow !== 'none') throw new Error(`the timer pulses or glows: ${JSON.stringify(loud)}`);
+      });
+      await run.do('the timer is switched off in Settings for this device, and on again', async () => {
+        const set = (on) => page.evaluate((v) => { const c = document.getElementById('set-turntimer'); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, on);
+        await set(false);
+        await wait(page, () => document.getElementById('wait-note').hidden && document.getElementById('wait-why').hidden, null, 4000);
+        if ((await page.evaluate(() => localStorage.getItem('hextable.turnTimer'))) !== 'false') throw new Error('the choice is not kept on this device');
+        await set(true);
+        await wait(page, () => !document.getElementById('wait-note').hidden, null, 4000);
+        if (!(await page.evaluate(() => document.getElementById('wait-why').hidden))) throw new Error('the timer says again what it is');
       });
       await run.do('a foe hurt to Bloodied is said beside the die', async () => {
         await calm(page);
