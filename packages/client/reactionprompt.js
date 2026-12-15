@@ -133,12 +133,13 @@ export function initReactionPrompt({ act, state, isDM }) {
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${pickers}
         <button type="button" class="rp-take" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
+    const dmLine = dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : '';
     // The question after a hit (#1819): a compact card at the foot of the screen, the map left in view. Not now puts off this hit; Not this turn this creature's hits until its turn ends (on this device);
     // the third is the standing instruction `crit` (hitchoices.js): the smite is taken by itself on a Critical Hit and never asked otherwise.
     if (q.trigger === 'ownHit') return `<div class="rp-card rp-hitcard" role="alertdialog" aria-modal="false" aria-labelledby="rp-title" aria-describedby="rp-why">
       <h2 id="rp-title">${dm ? `${esc(who)} may smite` : 'Add a smite?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
-      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}
+      ${dmLine}
       ${opts}
       <div class="rp-foot"><button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Not now</button><button type="button" class="rp-no" data-quiet="turn"${sent ? ' disabled' : ''}>Not this turn</button></div>
       <button type="button" class="rp-crit" data-crit="1"${sent ? ' disabled' : ''} title="Sets your standing instruction for ${esc(hitIds(q).map((id) => SPELLS[id]?.name ?? id).join(' and '))}: taken by itself on a critical hit, never asked otherwise. You can change it on your sheet.">Only on a critical hit</button>
@@ -146,7 +147,7 @@ export function initReactionPrompt({ act, state, isDM }) {
     return `<div class="rp-card" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
       <h2 id="rp-title">${dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
-      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}
+      ${dmLine}
       ${opts}
       <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>
       <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
