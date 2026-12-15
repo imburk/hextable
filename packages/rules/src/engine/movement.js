@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { effectsOf, endEffect, movedSave } from '../durations.js';
@@ -730,6 +730,22 @@ function besideIt(s, e, o, known, lurkers, G) {
 // What a command has left for a creature with no turn, outside a fight (C10): feet on `bond.commanded.move`, or 0.
 const servantFeet = (e) => { const n = e.bond?.commanded?.move; return Number.isFinite(n) && n > 0 ? n : 0; };
 const steerName = (s, e) => s.entities[e.bond?.to]?.name ?? 'its master';
+// #1820: why a walk outside a fight is refused when no wall or door is the reason (the words follow " Can't get there."), or '' when nothing the asker is sent says. Judged on `asked`, the map the asker is sent (the DM's: the map as it is),
+// in `s` with the creatures the mover does not know of left out, as `barredWay` is: a place that map says is in reach is refused plain (something not shown is in the way), and a place whose ground is not among what a player is
+// sent is no place they can be told of. Three reasons are left: a creature it knows of stands in the place, the place is on another level with no way up or down (nothing within a step of the mover, and no wall or door to blame), or its ground is one nobody can stand on (rock, or a thing that fills the hex). Water is left to the plain words: it can be swum, and a tide's wall of water is the DM's to explain (tides.js).
+function noWayWords(s, e, to, tk, asked, dm) {
+  const view = { ...s, map: asked };
+  if (moveOptions(view, e, { dive: true, through: true }).get(tk)?.canStop) return '';
+  if (!dm && sentLanding(s, to, to.z)?.z !== to.z) return '';
+  // A creature the mover knows of in the place (`s` has the ones it does not know of left out; a friend that is passed through is no refusal at all). Unnamed: a name is no part of the answer.
+  const G = gridOf(asked);
+  if (living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, e, to, G))) return ' A creature is in that space.';
+  const sf = ground(asked, to);
+  if (!sf || sf.z !== to.z || TILES[sf.tile.t]?.swim) return '';
+  if (TILES[sf.tile.t]?.cost === Infinity || barriers(asked).solid(sf.level.id, to)) return ' Nobody can stand there.';
+  const dz = to.z - (e.pos.z ?? 0);
+  return Math.abs(dz) > STEP_MAX ? ` There is no way ${dz > 0 ? 'up' : 'down'} to that level.` : '';
+}
 // `move`, below. `own` is told what it spends when it is the movement an Opportunity Attack's rider gave (`own.bud`), so the caller can keep what is left.
 function moveOn(s, a, ctx, ev, own) {
     const actor = ent(s, a.actor); control(s, actor, ctx);
@@ -842,13 +858,15 @@ function moveOn(s, a, ctx, ev, own) {
       if (inPit(refusing, e) && !climbingGear(e) && moveOptions(refusing, e, { dive: true, through: true, unpitted: true, unbarred: true }).get(tk)?.canStop) fail(`${e.name} is at the bottom of a pit whose smooth walls it cannot walk up: it needs a Climb Speed, climbing gear or magic (Spider Climb, flying) to get out.`);
       // The table's Climbing setting off: no climbing with no means of one's own. A place only a climbed face reaches is refused as that, for a creature with no Climb Speed (a Climber's Kit climbs out of a pit, to its rim, and no other face).
       if (refusing.settings.climbing === 'off' && moveOptions(refusing, e, { dive: true, through: true, unbarred: true }).get(tk)?.canStop) fail(`${e.name} has no Climb Speed, and this table does not allow climbing faces too high to step up.`);
-      if (!fighting) fail("Can't get there.");
       // #1742 (playtest PK1): a place a wall or a door alone puts out of reach is refused as that, with the length of the way round. A player is answered on the map players are sent, the creatures the
       // mover does not know of left out (`knownMap`, `barredWay`): a door not yet found is the wall it passes for, and a wall, a door or ground they are not sent changes no word of it. Where what they
       // are sent says the place is in reach, something they do not know of is in the way, and the refusal is the plain one, as before. The DM is answered on the map as it is.
       // The door is named as its asker may be told it (#1749): to a player, by its own name only once the rooms on both sides of it are shown (`toldName`).
-      const dm = ctx?.role === 'dm', bar = barredWay(dm ? refusing : without(refusing, e, living(s).filter((o) => o.id !== e.id && unseen(o))), e, tk, dm ? refusing.map : knownMap(refusing));
+      // #1820: outside a fight the same words are given (a wall or a door in the way, no way up or down to that level, ground nobody can stand on), on the same map and under the same rule; with none of them the plain "Can't get there." stands.
+      const dm = ctx?.role === 'dm', plain = dm ? refusing : without(refusing, e, living(s).filter((o) => o.id !== e.id && unseen(o))), asked = dm ? refusing.map : knownMap(refusing);
+      const bar = barredWay(plain, e, tk, asked);
       const why = !bar ? '' : ` ${bar.door ? `The ${(dm ? objectName(bar.door) : toldName(s, bar.door)).toLowerCase()}` : { door: 'A door', wall: 'A wall', both: 'A wall and a door' }[bar.what]} ${bar.what === 'both' ? 'are' : 'is'} in the way${bar.feet === null ? '.' : `: the way round ${bar.what === 'both' ? 'them' : 'it'} is ${bar.feet} ft.`}`;
+      if (!fighting) fail(`Can't get there.${why || noWayWords(plain, e, to, tk, asked, dm)}`);
       fail(`Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.${why}`);
     }
     // Water Walk: each step between the surface of the water and the liquid takes a Bonus Action (docs/specs/fly-swim-control.md, "Build notes (Water Walk)"); refused before anything moves. Outside a fight none is counted.

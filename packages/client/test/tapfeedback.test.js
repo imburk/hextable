@@ -134,8 +134,9 @@ test('a bare call, no creature or no hex is safe', () => {
 // ---------- the app: a stray tap moves, a tap that only selects says so, the second tap sends ----------
 test('the app moves the selected hero to the ground hex of a tap on another hex beside a party token, and says when a tap only selects', () => {
   const a = src('app.js');
-  assert.match(a, /const stray = tapped && tapped\.side === 'party' && mode\.kind === 'move' && e && mine\(e\) && hit\.ground && !footprint\(tapped, tapped\.pos, gridOf\(S\.map\)\)\.some\(/);
-  assert.match(a, /\.some\(\(f\) => f\.q === hit\.ground\.q && f\.r === hit\.ground\.r\) && !tapped\.melded && !aloft\(S, tapped\) \? hit\.ground : null/);       // a melded or flying creature is tapped on its own marker: it selects
+  // #1820: the floor is the tap's only where the hex is empty and in reach (tilepick.js `floorOfFriend`, asked through `floorProbe`); the footprint test it replaces now lives in the probe's `own`.
+  assert.match(a, /const stray = tapped && tapped\.side === 'party' && mode\.kind === 'move' && e && mine\(e\) && hit\.ground && !tapped\.melded && !aloft\(S, tapped\) \? floorOfFriend\(hit\.ground, floorProbe\(e, tapped\)\) : null;/);       // a melded or flying creature is tapped on its own marker: it selects
+  assert.match(a, /own: \(h\) => within\(tapped, h\)/);
   assert.match(a, /if \(tapped && !stray\) \{/);
   assert.match(a, /const to = stray \?\? hex;/);
   assert.match(a, /act\(\{ type: 'move', actor: e\.id, to \}\)/);

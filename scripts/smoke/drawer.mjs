@@ -36,15 +36,18 @@ async function drawerPass(browser, url, label, opts) {
         const toastNow = () => page.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; });
         await calm(page); await page.evaluate((i) => window.hextable.R.focus(i, true), ID); await settle(page, ID); await viewStill(page);       // the hero is looked at (a phone starts with it off the screen)
         const at0 = await posOf(), body = await page.evaluate((i) => { const h = window.hextable, p = h.R.screenOf(h.state.entities[i].pos); return p && { x: p.x, y: p.y }; }, ID);
-        let said = false;
+        let said = false, opened = false;
         for (const dy of [0, -14, -28, -42]) {       // the hero's body, from its feet up: a tap there is on the hero, whatever hex the ray meets behind it
           if (!(await onCanvas(page, body.x, body.y + dy))) continue;
           await tapAt(page, touch, body.x, body.y + dy); await sleep(350);
           const t = await toastNow(), at = await posOf();
           if (at.q !== at0.q || at.r !== at0.r || /get there|Moving/.test(t)) throw new Error(`a tap on the selected hero at ${dy} moved it or asked to: ${JSON.stringify(at)} "${t}"`);
           if (/is selected|already there/.test(t)) said = true;
+          // #1820 (ben2): the tap that says "Tap again for the sheet" is followed by a tap that opens it; a sheet that came up is put away before the next tap on the body.
+          if (await wait(page, () => window.hextable.drawer.isOpen, null, 900).then(() => true, () => false)) { opened = true; await closeMenu(page); await sleep(200); }
         }
         if (!said) throw new Error('a tap on the selected hero said nothing');
+        if (!opened) throw new Error('a second tap on the selected hero did not open its sheet');
         // Esc after an arm: the Leap row (the Move group's "More" outside a fight) arms the aim, Esc puts it down and says so.
         await panelTab(page, 'explore');
         await page.evaluate(() => { const d = document.querySelector('#ap-explore details.ap-more'); if (d && !d.open) d.open = true; });

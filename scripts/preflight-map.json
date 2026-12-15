@@ -1064,5 +1064,40 @@
       "spellcard"
     ],
     "why": "#1813: the spell card's Clarifications block reads content/clarifications.js (not SRD text, not rules); lintClarifications in schema.js checks the file and the card orders and labels its lines"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/render-three.js",
+      "packages/client/renderer.js",
+      "packages/client/hints.js",
+      "packages/client/tilepick.js",
+      "packages/client/floors.js"
+    ],
+    "tests": [
+      "packages/client/test/taps1820.test.js"
+    ],
+    "smoke": [
+      "armed",
+      "drawer",
+      "timeline"
+    ],
+    "why": "#1820: taps1820.test.js reads app.js and render-three.js as text (the floor or the friend, the tap that met nothing, the first tap while beats play, the second tap's sheet) and copies the client to a temp folder, so preflight's import scan misses it; the armed, drawer and timeline passes tap a crowd of five heroes, the selected hero's body and the map during beats, at 1280x800 and on a phone"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/movement-reason-free.test.js",
+      "packages/rules/test/movement-reason.test.js",
+      "packages/rules/test/walls.test.js",
+      "packages/rules/test/tide-start.test.js"
+    ],
+    "smoke": [
+      "armed"
+    ],
+    "why": "#1820: a refused walk outside a fight names what bars it (a wall or a door, no way up or down, rock, a creature) on the map the asker is sent, the same words and rule as the fight's #1742; a wall test pins them, the tide's wall of water stays plain, and the armed pass shows the toast on a screen"
   }
 ]
