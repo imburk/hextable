@@ -3,6 +3,8 @@
 // (what a player was sent, or all of them on the DM's) within the attack's reach; `ok(offer)` is the screen's own answer from the engine on a copy of the state (the DM's and a solo screen), and
 // a player's screen has none: the table refuses after Send, in its own words. This module also reads the `attack` event the engine makes of it (`target: null, wall: true`).
 import { wallsWithin, wallAt } from './wallpick.js';
+import { key as cellKey } from './shared/grid.js';
+import { footprint, under } from './shared/space.js';
 
 const MOST = 12;
 // What an attack record reaches, in feet: a melee attack its reach, a ranged one its long range.
@@ -44,8 +46,21 @@ export function wallsToHit(S, e, atk, ok = null) {
   const all = wallsWithin(S, e, reachOf(atk));
   return (ok ? all.filter((o) => ok(o)) : all).slice(0, MOST);
 }
-// What a tap on `hex` means: the offered wall nearest it and the point of it nearest the tapped space, or null.
-export const wallTapped = (S, offers, hex, atk, e, G) => wallAt(S, offers, hex, reachOf(atk), G.center(e.pos));
+// Who stands or lies on `hex` (#1812): any creature of the screen's state on the wall's level whose space it is, the dead too, but never the attacker itself (a wall beside you is tapped on your own space).
+export function occupant(S, hex, level, G, except = null) {
+  if (!S?.map || !hex) return null;
+  const k = cellKey({ q: hex.q, r: hex.r });
+  return Object.values(S.entities ?? {}).find((x) => x.id !== except && x.pos && under(S.map, x.pos)?.level.id === level && footprint(x, x.pos, G).some((f) => cellKey({ q: f.q, r: f.r }) === k)) ?? null;
+}
+// What a tap on `hex` means: the offered wall it is on and the point of it nearest the tapped space, or null (#1812). The tap is on a wall when its space is one of the spaces beside the wall's line (`hexes`)
+// and within a finger's reach of it: not on a space where a creature stands or a dead one lies (a tap there is the creature's), and not on the open floor of a space further off.
+export function wallTapped(S, offers, hex, atk, e, G) {
+  if (!hex || !offers.length) return null;
+  const k = cellKey({ q: hex.q, r: hex.r }), here = offers.filter((o) => o.hexes?.includes(k) && !occupant(S, hex, o.level, G, e?.id));
+  return wallAt(S, here, hex, reachOf(atk), G.center(e.pos));
+}
+// What a tap that is on no foe in reach and no wall says, with a weapon armed (#1812): what can be tapped. Nothing is spent.
+export const strayWords = (name, offers) => `${name}: tap a foe in reach${offers.length ? `, or ${litWall(offers)}` : ''}.`;
 // The wall a mouse over `hex` would attack with a click: the same answer a tap gets (`wallTapped`), as the offer, or null. A creature under the pointer is what a click attacks, so it names no wall.
 export const wallHovered = (S, offers, hex, atk, e, G, over = null) => {
   if (over && over !== e?.id) return null;
