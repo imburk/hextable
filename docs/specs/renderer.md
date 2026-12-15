@@ -269,7 +269,8 @@ How the wait works without the server waiting:
 - Each client queues the updates it receives and plays them. In `wait`, the
   action bar shows a quiet "…" while the queue plays; a tap on a control, or on
   the map, skips instead of acting. Nothing the player taps is lost silently:
-  the skip is the visible answer.
+  the skip is the visible answer. Since #1820 the first tap on the map while beats play
+  says whose turn is playing ("Tap again to skip.") and the next one skips; buttons skip at once, as before.
 - The monster AI runs in the DM's browser. It now starts its next step when
   the DM's queue is empty plus a short pause, instead of after a fixed 800 ms,
   so monsters act at the pace the DM sees. Players' queues are usually a beat

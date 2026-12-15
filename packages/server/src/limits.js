@@ -14,6 +14,7 @@
 //   limits.uploadPace(elapsedMs, bytes)             // null, "slow" or "deadline": cut an upload body off?
 //   limits.allowAssetRead(addr)                     // false when the address reads files too fast
 //   const slot = limits.moduleSlot(code)            // { release } or { refused: "server" | "table" }: an adventure module's upload (adventure-http.js), one per table and a few per server
+//   const slot = limits.importSlot(addr)            // { release } or { refused: "server" | "address" }: a saved table's file being read (table-import.js), a few on the server and one per address
 //   limits.allowFeedback(addr)                      // false when the address has sent too many feedback reports (a minute's and an hour's budget); IPv6 counts by /64
 //   limits.allowForward()                           // false when the server as a whole has filed enough feedback issues on GitHub this hour or day
 
@@ -61,6 +62,13 @@ export const DEFAULT_LIMITS = {
   moduleBodyMs: 15 * 60 * 1000,
   tableModuleBytes: 400 * 1024 * 1024, // the pictures of every module of one table
   tableModuleFiles: 1200,
+  // Opening a saved table (table-import.js): the export's own bounds (24 MiB of pictures as base64, a 4 MiB world, the packs, the game) in 64 MiB; the body is
+  // held in memory and parsed once, so two at once on the server and one per address; a body has a deadline of its own and the rate above.
+  importBytes: 64 * 1024 * 1024,       // one saved table's file
+  importStateBytes: 6 * 1024 * 1024,   // the game inside it, as JSON (500 creatures, two maps of 20,000 tiles and a full timeline come to about 4 MB; see `WEIGHT` in table-import.js)
+  importsAtOnce: 2,                    // files being read or opened at once, on the whole server
+  addressImportsAtOnce: 1,             // and from one address
+  importBodyMs: 10 * 60 * 1000,
   assetReadBurst: 120,                 // file reads per address at once
   assetReadsPerSecond: 10,             // and sustained
   feedbackPerMinute: 5,                // feedback reports (POST /feedback) per address per minute
@@ -93,6 +101,7 @@ export function limitsFromEnv(env = {}) {
     uploadMinBytesPerSec: n("LIMIT_UPLOAD_MIN_RATE", d.uploadMinBytesPerSec),
     moduleBytes: n("LIMIT_MODULE_BYTES", d.moduleBytes), modulesAtOnce: n("LIMIT_MODULES_AT_ONCE", d.modulesAtOnce), tableModulesAtOnce: n("LIMIT_TABLE_MODULES_AT_ONCE", d.tableModulesAtOnce),
     moduleBodyMs: n("LIMIT_MODULE_BODY_MS", d.moduleBodyMs), tableModuleBytes: n("LIMIT_TABLE_MODULE_BYTES", d.tableModuleBytes), tableModuleFiles: n("LIMIT_TABLE_MODULE_FILES", d.tableModuleFiles),
+    importBytes: n("LIMIT_IMPORT_BYTES", d.importBytes), importStateBytes: n("LIMIT_IMPORT_STATE_BYTES", d.importStateBytes), importsAtOnce: n("LIMIT_IMPORTS_AT_ONCE", d.importsAtOnce), addressImportsAtOnce: n("LIMIT_ADDRESS_IMPORTS_AT_ONCE", d.addressImportsAtOnce), importBodyMs: n("LIMIT_IMPORT_BODY_MS", d.importBodyMs),
     assetReadBurst: n("LIMIT_ASSET_READ_BURST", d.assetReadBurst), assetReadsPerSecond: n("LIMIT_ASSET_READ_RATE", d.assetReadsPerSecond),
     feedbackPerMinute: n("LIMIT_FEEDBACK_MINUTE", d.feedbackPerMinute), feedbackPerHour: n("LIMIT_FEEDBACK_HOUR", d.feedbackPerHour),
     forwardPerHour: n("LIMIT_FEEDBACK_FORWARD_HOUR", d.forwardPerHour), forwardPerDay: n("LIMIT_FEEDBACK_FORWARD_DAY", d.forwardPerDay),
@@ -111,6 +120,7 @@ export function createLimits(config = {}, now = Date.now) {
   const packDatas = new Map();     // member id -> timestamps of recent packData requests
   const uploads = new Map();       // address -> timestamps of recent uploads and deletions
   const uploading = { all: 0, byAddr: new Map(), byTable: new Map() };   // upload bodies being read now
+  const importing = { all: 0, byAddr: new Map() };                         // saved tables' files being read or opened now
   const moduling = { all: 0, byTable: new Map() };                        // module uploads being read or unpacked now
   const reads = new Map();         // address -> { tokens, last }: file reads
   const healthReads = new Map();   // address -> timestamps of recent /api/health reads
@@ -196,6 +206,14 @@ export function createLimits(config = {}, now = Date.now) {
       moduling.all++; bump(moduling.byTable, code, 1);
       let done = false;
       return { release() { if (done) return; done = true; moduling.all--; bump(moduling.byTable, code, -1); } };
+    },
+    importSlot(addr) {
+      const a = rateKey(addr);
+      if (importing.all >= c.importsAtOnce) return { refused: "server" };
+      if ((importing.byAddr.get(a) ?? 0) >= c.addressImportsAtOnce) return { refused: "address" };
+      importing.all++; bump(importing.byAddr, a, 1);
+      let done = false;
+      return { release() { if (done) return; done = true; importing.all--; bump(importing.byAddr, a, -1); } };
     },
     // `deadlineMs`: a module's body has its own (moduleBodyMs); a file's is uploadBodyMs.
     uploadPace(elapsedMs, bytes, deadlineMs = c.uploadBodyMs) {

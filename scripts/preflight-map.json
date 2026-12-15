@@ -1146,5 +1146,24 @@
       "todo"
     ],
     "why": "#1819: the compact question after a hit, the to-do card's one line and More, and the turn timer's first-time words and Settings switch are drawn in the browser: scripts/smoke/hitcard.mjs (run by reactions) and waitnote.mjs (todo) at 1280x800 and 390x844"
+  },
+  {
+    "when": [
+      "packages/server/src/table-import.js",
+      "packages/server/src/tables.js",
+      "packages/server/src/limits.js",
+      "packages/server/src/index.js",
+      "packages/client/transport.js",
+      "packages/client/startflow.js",
+      "packages/client/index.html"
+    ],
+    "tests": [
+      "packages/server/test/table-import.test.js",
+      "packages/client/test/open-saved.test.js"
+    ],
+    "smoke": [
+      "seating"
+    ],
+    "why": "#1818: a saved table opened as a new one (POST /table-import) reads the export's parts, the packs, the world, the pictures and the game through tables.js `openSaved`; its hostile-file, refusal, desk and round-trip tests, the page's own words and buttons (open-saved.test.js) and the browser pass (the `open-saved` file, run with `seating`) that exports a table and opens the file in a fresh window."
   }
 ]
