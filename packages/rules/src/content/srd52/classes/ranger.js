@@ -279,7 +279,7 @@ export const ranger = {
       "level": 2,
       "tier": "assist",
       "checked": true,
-      "text": "Expertise in one skill proficiency (applied) and two languages.",
+      "text": "Expertise in one skill proficiency (applied) and two languages. The engine applies the Expertise but keeps no languages for a character, so the DM notes the two the player chooses.",
       "grants": {
         "expertise": 1
       }
