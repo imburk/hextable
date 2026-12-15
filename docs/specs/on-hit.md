@@ -227,7 +227,8 @@ to stop (DEBT T55 gives the cost, about 1.4 ms).
 name, crit?, options }`. Each option: `{ reaction: choice id, name, kind: 'spell' | 'feature' | 'item', slots?,
 counts?, modes?, ends? }`. `slots` are the slot levels that may pay (none for a free cast); `counts` is `1..upTo`;
 `modes` the feature's modes; `ends` the name of the caster's own Concentration spell it would end. Nothing in it is a
-number the attacker is not already sent: no Armor Class, no Hit Points.
+number the attacker is not already sent: no Armor Class, no Hit Points. (One amendment, #1819: `total` and `dtype`, the damage the hit alone
+deals and its main type, are sent where the party knows of the creature hit; see the build notes at the end.)
 
 `react` gains `n` (refused unless the option has `counts`, and it must be one of them) and `mode` (the same against
 `modes`). Both go into the recorded answer, so the re-run reads them. `validPending` needs no change.
@@ -523,3 +524,26 @@ Three things were the DM's; each is now the engine's, and the entry has steps in
 4. **Refusals do not leak.** A creature that is missing, dead, the helper itself, not an id, unknown to the helper's side (hidden, or one the party has not found), held by nothing that welcomes helpers, or out of reach all get one sentence, word for word (`X can't free that creature.`), so a player cannot tell a creature the party does not know of from one that is not there. `packages/server/test/twin-helper-escape.test.js` runs it through the table server and fails without the guard.
 5. **Left as it was.** "Reach" is 5 feet, as a creature's reach is for Ensnaring Strike's helper; a long-reach helper is not given more. A second helper after the spell ended is refused as not held.
 6. **Tests.** `packages/rules/test/ensnaring-strike.test.js` (each of the three, the lint refusals, the refusals), `packages/server/test/twin-helper-escape.test.js`; `spell-escape.test.js` and `reader-when.test.js` moved with the entry and the new tag.
+
+## Build notes: the question after a hit is spared and shortened (#1819, playtest 14 Dec, item 14)
+
+1. **Nothing is asked where the hit alone puts the foe down.** A smite adds damage; where the weapon's damage alone leaves the creature hit at 0 Hit Points (dead, or down) it changes nothing, so
+   `hitStage` (`engine/resolve.js`) asks nothing. What the hit alone does is found by dealing it on a copy of the game (`previewStrike`: the part of `resolveAttack` after the hit stage, moved to
+   `strikeDamage` so both run the same code, with no cast), with the dice the real run will roll: nothing is rolled between the question and the damage, so the answer is the damage the weapon then
+   does. `hitchoices.js` holds the pure parts (`strikeAlone`: total, main type and whether it is down, read from the events of the copy; `previewable`: which creatures the preview is for). A creature
+   kept up by Relentless Rage or the like is not down, and is asked as before. Where the copy cannot tell (a reaction it would have to ask, the work ceiling) the question is asked as it always was.
+   Only the first question of a hit is spared or told the damage; a second one (after a smite that is already in the damage) is asked as before. Choices named ahead and standing instructions
+   `always` and `crit` are taken as before: the player said so.
+2. **What a player may know.** The preview is made only for a foe the party knows of (`previewable`: not on the party's side, not hidden, not `unknown` to the party). For such a foe the damage event
+   that follows the hit tells every player the amount, its type and that the foe is down (view-events.js, `damage`), so a question that is not asked, or that says the damage so far, tells them
+   nothing the log does not. For any other creature (hidden by the DM, hiding, in a place not revealed, not in the party's sight under the table's sight rule) nothing changes: the question is asked
+   whatever its Hit Points, carries no damage, and `hush` still keeps the DM's own question from a table that would otherwise see it wait. `packages/server/test/twin-smite-unclaimed.test.js` runs
+   the hidden creature at 500 Hit Points and at 1, and fails without the guard.
+3. **The question carries the damage so far.** `ask.total` and `ask.dtype` (existing fields of `viewPrompt`, which a player is sent) on a trigger `ownHit`, only where the creature is `previewable`.
+   The card says: "So far it deals 8 slashing damage; a smite adds to that."
+4. **The card.** A compact card at the foot of the screen with the map left in view (`#rp.rp-hit`; no dimming, the map can still be turned and zoomed); one row for each option, with its slot picker
+   under it; Not now and Not this turn beside each other; and "Only on a critical hit", which sets the standing instruction `crit` (it takes the smite by itself on a Critical Hit and never asks
+   otherwise; it is the instruction the sheet calls "Only on a critical hit") and then answers this hit No. "Not this turn" is kept on the device, in memory, for the creature, round and turn
+   (`turnKey`): the next question of that turn for that creature is answered No at once and not shown, tried again a few times if the answer was dropped, and shown after that. It changes nothing in
+   the game, so a reload brings the questions back.
+
