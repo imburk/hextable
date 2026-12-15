@@ -129,7 +129,7 @@ async function run(cmd, input, opts) {
   for (const f of pack.files) {
     total += f.size;
     let r;
-    if (f.size > MODEL_LIMITS.glbBytes) r = { ok: false, problems: [`The file is ${mb(f.size)}; a model may be at most ${mb(MODEL_LIMITS.glbBytes)}.`], heavy: [], stats: { bytes: f.size, triangles: 0, joints: 0, images: 0, textures: [], clipNames: [], gpuBytes: 0 } };
+    if (f.size > MODEL_LIMITS.glbBytes) r = { ok: false, problems: [`The file is ${num(f.size)} bytes; a model may be at most ${num(MODEL_LIMITS.glbBytes)}.`], heavy: [], stats: { bytes: f.size, triangles: 0, joints: 0, images: 0, textures: [], clipNames: [], gpuBytes: 0 } };
     else { const b = f.read(); r = lintGlb(b); if (r.ok) bytesOf.set(f.name, b); }
     reports.set(f.name, r);
     const { bits, verdict } = line(f, r);

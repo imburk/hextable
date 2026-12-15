@@ -257,9 +257,10 @@ test("extensions the loader here cannot run are refused, each with its reason", 
   assert.ok(says(edit((g) => { g.json.extensions = { KHR_lights_punctual: { lights: [{ type: "point" }] } }; }), /carries lights/));
   assert.ok(says(edit((g) => { g.json.nodes[0].extensions = { KHR_lights_punctual: { light: 0 } }; }), /Node 0 uses the extension "KHR_lights_punctual"/));
   assert.ok(says(edit((g) => { g.json.meshes[0].primitives[0].extensions = { KHR_draco_mesh_compression: { bufferView: 0, attributes: {} } }; }), /A part of mesh 0 uses the extension "KHR_draco_mesh_compression"/));
-  assert.ok(says(edit((g) => { g.json.materials[0].extensions = { KHR_materials_clearcoat: {} }; }), /Material 0 uses the extension "KHR_materials_clearcoat", which this game does not read/));
+  assert.ok(says(edit((g) => { g.json.materials[0].extensions = { EXT_materials_bump: {} }; }), /Material 0 uses the extension "EXT_materials_bump"/));
+  assert.ok(says(edit((g) => { g.json.nodes[0].extensions = { EXT_mesh_gpu_instancing: { attributes: {} } }; }), /instancing/));
   assert.ok(says(edit((g) => { g.json.extensionsRequired = ["SOMETHING_new"]; }), /needs the extension "SOMETHING_new"/));
-  assert.ok(says(edit((g) => { g.json.extensions = { __proto__x: 1 }; }), /does not read/));
+  assert.equal(edit((g) => { g.json.extensions = { SOMETHING_new: 1 }; g.json.extensionsUsed = ["SOMETHING_new"]; g.json.nodes[0].extensions = { SOMETHING_new: {} }; }).ok, true, "an extension the loader does not know is ignored unless the file requires it");
   assert.equal(edit((g) => { g.json.extensionsUsed = ["KHR_mesh_quantization", "KHR_texture_transform", "KHR_materials_emissive_strength"]; g.json.extensionsRequired = ["KHR_mesh_quantization"]; }).ok, true);
   assert.ok(says(edit((g) => { g.json.mystery = 1; }), /section "mystery"/));
 });
@@ -298,8 +299,8 @@ test("a hostile description with huge JSON is refused before it is parsed", () =
   const big = glb(g.json, g.bin, { jsonLen: undefined });
   assert.equal(lintGlb(big).ok, true);
   const filler = glb(JSON.stringify({ ...g.json, extras: "x".repeat(MODEL_LIMITS.jsonBytes + 8) }), g.bin);
-  assert.ok(says(lintGlb(filler), /model description is .* MB; it may be at most 1 MB/));
-  assert.ok(says(lintGlb(new Uint8Array(MODEL_LIMITS.glbBytes + 1)), /a model may be at most 4 MB/));
+  assert.ok(says(lintGlb(filler), /model description is [\d,]+ bytes; it may be at most 1,048,576\./));
+  assert.ok(says(lintGlb(new Uint8Array(MODEL_LIMITS.glbBytes + 1)), /The file is 4,194,305 bytes; a model may be at most 4,194,304\./));
 });
 
 test("animations: bad samplers, channels and sample counts are refused", () => {
@@ -644,4 +645,110 @@ test("the command: a folder with its own models.json names its files; a file it 
   assert.equal(cli("check", "x", "-z").code, 2);
   assert.equal(cli("check", "x", "-o", "y").code, 2);
   assert.equal(cli("check", join(tmpdir(), "no-such-folder-xyz")).code, 1);
+});
+
+// ---- the review of #1827: what a loader would allocate, what it would upload, and the extensions an ordinary export carries -----------------
+
+const biggestView = (g) => g.json.bufferViews.map((v, i) => [v.byteLength, i]).sort((a, b) => b[0] - a[0])[0];
+
+test("an accessor with no buffer view is refused (the loader makes it from nothing), however many there are", () => {
+  const t0 = Date.now();
+  const r = lintGlb(remade(EMBEDDED, (g) => { g.json.accessors = Array.from({ length: 4000 }, () => ({ componentType: 5126, count: 200000, type: "MAT4" })); }));
+  assert.equal(r.ok, false);
+  assert.ok(says(r, /Accessor 0 has no data of its own/));
+  assert.ok(Date.now() - t0 < 2000);
+  assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { g.json.accessors[0] = { componentType: 5126, count: 3, type: "VEC3", sparse: { count: 1 } }; })), /sparse/));
+  assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { delete g.json.accessors[0].bufferView; })), /Accessor 0 has no data of its own/));
+});
+
+test("what all the accessors read in all is bounded, though they share one buffer view", () => {
+  const sum = lintGlb(remade(EMBEDDED, (g) => { const [len, v] = biggestView(g); const n = Math.floor(len / 64); g.json.accessors.push(...Array.from({ length: Math.ceil((40 * 1024 * 1024) / (n * 64)) }, () => ({ bufferView: v, componentType: 5126, count: n, type: "MAT4" }))); }));
+  assert.ok(says(sum, /accessors read [\d.]+ MB of data in all .*the most is 32 MB/));
+  assert.equal(lintGlb(EMBEDDED).ok, true, "the real file reads far less");
+  assert.equal(lintGlb(RIG).ok, true);
+});
+
+test("every attribute and morph target has as many values as there are positions, and an animation channel has the values its times need", () => {
+  assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { const p = g.json.meshes[0].primitives[0]; g.json.accessors[p.attributes.NORMAL].count = 3; })), /values of NORMAL for [\d,]+ positions; the counts must be equal/));
+  assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { const p = g.json.meshes[0].primitives[0]; p.targets = [{ POSITION: p.attributes.NORMAL }]; g.json.accessors[p.attributes.NORMAL].count = 5; p.attributes.TEXCOORD_0 = p.attributes.TEXCOORD_0; })), /counts must be equal/));
+  assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { const p = g.json.meshes[0].primitives[0]; const pos = g.json.accessors[p.attributes.POSITION]; p.targets = [{ POSITION: p.attributes.POSITION }, { POSITION: p.attributes.NORMAL }]; g.json.accessors[p.attributes.NORMAL].count = pos.count - 1; })), /counts must be equal/));
+  const edit = (f) => lintGlb(remade(RIG, f));
+  assert.equal(edit(() => {}).ok, true);
+  assert.ok(says(edit((g) => { g.json.animations[0].samplers.forEach((x) => { x.interpolation = "CUBICSPLINE"; }); }), /channel with [\d,]+ values where its [\d,]+ times need/));
+  assert.ok(says(edit((g) => { const a = g.json.animations[0]; const c = a.channels[0]; g.json.accessors[a.samplers[c.sampler].output].count = 1; }), /channel with 1 values where its/));
+  assert.ok(says(edit((g) => { const a = g.json.animations[0]; a.channels[0].target.path = "rotation"; a.channels.forEach((c) => { if (c.target.path === "translation") c.target.path = "rotation"; }); }), /channel whose values are not the right kind/));
+  // weights: one value per morph target for each time
+  const w = (extra) => lintGlb(remade(EMBEDDED, (g) => {
+    const mi = g.json.nodes.find((n) => n.mesh !== undefined), p = g.json.meshes[mi.mesh].primitives[0];
+    const ni = g.json.nodes.indexOf(mi);
+    const pos = p.attributes.POSITION;
+    p.targets = [{ POSITION: pos }, { POSITION: pos }, { POSITION: pos }];
+    const t = g.json.accessors.length;
+    g.json.accessors.push({ bufferView: g.json.accessors[pos].bufferView, componentType: 5126, count: 4, type: "SCALAR" }, { bufferView: g.json.accessors[pos].bufferView, componentType: 5126, count: 4 * extra, type: "SCALAR" });
+    g.json.animations = [{ samplers: [{ input: t, output: t + 1 }], channels: [{ sampler: 0, target: { node: ni, path: "weights" } }] }];
+  }));
+  assert.equal(w(3).ok, true, JSON.stringify(w(3).problems));
+  assert.ok(says(w(1), /weights channel with 4 values where its 4 times need 12/));
+});
+
+test("the memory estimate counts a picture once for each distinct picture-and-sampler pair, as the loader uploads it", () => {
+  const withTextures = (n, same) => lintGlb(remade(EMBEDDED, (g) => {
+    g.json.samplers = Array.from({ length: n }, () => ({}));
+    const t0 = g.json.textures[0];
+    g.json.textures = Array.from({ length: n }, (_, i) => ({ ...t0, sampler: same ? 0 : i }));
+  }));
+  const one = lintGlb(EMBEDDED).stats.gpuBytes, per = 4 * MB_ * 4 / 3;
+  assert.ok(Math.abs(withTextures(3, true).stats.gpuBytes - one) < 1, "the same pair three times is one upload");
+  assert.ok(Math.abs(withTextures(2, false).stats.gpuBytes - (one + per)) < 10, "two samplers: two uploads");
+  const four = withTextures(4, false);
+  assert.ok(Math.abs(four.stats.gpuBytes - (one + 3 * per)) < 10);
+  assert.equal(four.ok, true);
+  const six = withTextures(6, false);
+  assert.equal(six.ok, false);
+  assert.ok(says(six, /would need about [\d.]+ MB of graphics memory; the most this game takes is 24 MB/));
+  // a picture no texture uses is counted once
+  assert.ok(Math.abs(lintGlb(remade(EMBEDDED, (g) => { g.json.textures = []; g.json.materials[0].pbrMetallicRoughness = {}; })).stats.gpuBytes - one) < 1);
+});
+
+test("the optional material extensions an ordinary export carries are read, with every texture they hold checked and counted", () => {
+  const ext = (extensions, used = Object.keys(extensions)) => lintGlb(remade(EMBEDDED, (g) => { g.json.extensionsUsed = used; g.json.materials[0].extensions = extensions; }));
+  const all = { KHR_materials_specular: { specularFactor: 0.5, specularColorFactor: [1, 1, 1] }, KHR_materials_ior: { ior: 1.4 }, KHR_materials_unlit: {}, KHR_materials_clearcoat: { clearcoatFactor: 1 },
+    KHR_materials_sheen: { sheenRoughnessFactor: 0.3 }, KHR_materials_transmission: { transmissionFactor: 0.1 }, KHR_materials_volume: { thicknessFactor: 1 }, KHR_materials_iridescence: { iridescenceFactor: 1 },
+    KHR_materials_anisotropy: { anisotropyStrength: 0.5 }, KHR_materials_emissive_strength: { emissiveStrength: 2 } };
+  const r = ext(all);
+  assert.deepEqual(r.problems, []);
+  assert.equal(ext({ KHR_materials_specular: { specularTexture: { index: 0 } } }).ok, true);
+  assert.ok(says(ext({ KHR_materials_specular: { specularTexture: { index: 7 } } }), /Material 0's KHR_materials_specular names a texture the file does not have/));
+  assert.ok(says(ext({ KHR_materials_clearcoat: { clearcoatNormalTexture: { index: -1 } } }), /Material 0's KHR_materials_clearcoat names a texture/));
+  assert.ok(says(ext({ KHR_materials_sheen: { sheenColorTexture: { index: 0, texCoord: 99 } } }), /texture coordinate set that is not valid/));
+  assert.ok(says(ext({ KHR_materials_volume: [] }), /KHR_materials_volume is not an object/));
+  // a texture only an extension names is still a texture of the model: its picture is counted
+  const viaExt = lintGlb(remade(EMBEDDED, (g) => { g.json.samplers.push({}); g.json.textures.push({ ...g.json.textures[0], sampler: 1 }); g.json.materials[0].extensions = { KHR_materials_clearcoat: { clearcoatTexture: { index: 1 } } }; }));
+  assert.ok(viaExt.stats.gpuBytes > lintGlb(EMBEDDED).stats.gpuBytes + 5 * MB_);
+  // what needs a decoder, lights, and a required unknown are still refused; a used unknown is not
+  assert.ok(says(ext({}, ["KHR_draco_mesh_compression"]), /Draco/));
+  assert.ok(says(ext({}, ["KHR_lights_punctual"]), /lights/));
+  assert.equal(ext({}, ["VENDOR_something"]).ok, true);
+  assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { g.json.extensionsRequired = ["VENDOR_something"]; })), /needs the extension "VENDOR_something"/));
+  assert.equal(lintGlb(remade(EMBEDDED, (g) => { g.json.extensionsRequired = ["KHR_materials_specular"]; })).ok, true);
+});
+
+test("extensions are checked on scenes, animation channels and their targets too", () => {
+  const bad = { KHR_lights_punctual: { light: 0 } };
+  assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { g.json.scenes[0].extensions = bad; })), /Scene 0 uses the extension "KHR_lights_punctual"/));
+  assert.ok(says(lintGlb(remade(RIG, (g) => { g.json.animations[0].channels[0].extensions = bad; })), /A channel of animation 0 uses the extension/));
+  assert.ok(says(lintGlb(remade(RIG, (g) => { g.json.animations[0].channels[0].target.extensions = { KHR_draco_mesh_compression: {} }; })), /A channel target of animation 0 uses the extension "KHR_draco_mesh_compression"/));
+});
+
+test("withHashes keeps only the hashes of files that are held, never one the author wrote", () => {
+  const m = MANIFEST();
+  m.models.wolf.sha256 = H("f");
+  m.models.chest.sha256 = H("f");
+  m.rigHashes = { medium: H("f") };
+  const h = withHashes(m, (f) => (f === "chest.glb" ? H("b") : null));
+  assert.equal(h.models.wolf.sha256, undefined, "not held: no hash, whatever the author wrote");
+  assert.equal(h.models.chest.sha256, H("b"), "held: the real hash");
+  assert.equal(h.rigHashes, undefined);
+  assert.equal(sheetOf(h, view([{ id: "a", tpl: "wolf" }]), typeOf).by.a, undefined);
+  assert.equal(m.models.wolf.sha256, H("f"), "the input is not changed");
 });

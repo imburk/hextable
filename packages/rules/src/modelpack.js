@@ -24,7 +24,7 @@ export const MODEL_LIMITS = Object.freeze({
   images: 8, imageSide: 2048, clips: 64, samples: 100000, gpuBytes: 24 * MB, heavyGpuBytes: 8 * MB, nameChars: 64,
   // What the spec leaves to the code: a bound on every list a GLB may hold, so no loop runs on a number the file states.
   textures: 16, samplers: 16, skins: 8, scenes: 4, accessors: 8192, bufferViews: 8192, primitives: 256, attributes: 16, targets: 8,
-  channels: 2048, nodeDepth: 128, jsonDepth: 24, accessorCount: 200000, vertexBytes: 56,
+  channels: 2048, accessorBytes: 32 * MB, nodeDepth: 128, jsonDepth: 24, accessorCount: 200000, vertexBytes: 56,
   // The manifest (Decision 1).
   manifestBytes: 256 * KB, models: 450, idChars: 80, clipNames: 20, tableEntries: 2000, manifestDepth: 8,
 });
@@ -55,13 +55,26 @@ const CSIZE = new Map([[5120, 1], [5121, 1], [5122, 2], [5123, 2], [5125, 4], [5
 const ACOMP = new Map([['SCALAR', 1], ['VEC2', 2], ['VEC3', 3], ['VEC4', 4], ['MAT2', 2], ['MAT3', 3], ['MAT4', 4]]);   // matrices: columns
 const TOP_KEYS = new Set(['asset', 'extensionsUsed', 'extensionsRequired', 'extensions', 'extras', 'accessors', 'animations', 'buffers', 'bufferViews', 'cameras',
   'images', 'materials', 'meshes', 'nodes', 'samplers', 'scene', 'scenes', 'skins', 'textures']);
-const OK_EXT = new Set(['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_emissive_strength']);
+// Extensions the loader reads that carry only numbers and texture references: allowed, with each texture reference they hold checked and counted
+// like the others. The value is the names of the texture references (a `{ index, texCoord }`) that extension's object may hold.
+const MATERIAL_EXT = new Map([
+  ['KHR_materials_emissive_strength', []], ['KHR_materials_ior', []], ['KHR_materials_unlit', []], ['KHR_materials_dispersion', []],
+  ['KHR_materials_specular', ['specularTexture', 'specularColorTexture']], ['KHR_materials_clearcoat', ['clearcoatTexture', 'clearcoatRoughnessTexture', 'clearcoatNormalTexture']],
+  ['KHR_materials_sheen', ['sheenColorTexture', 'sheenRoughnessTexture']], ['KHR_materials_transmission', ['transmissionTexture']], ['KHR_materials_volume', ['thicknessTexture']],
+  ['KHR_materials_iridescence', ['iridescenceTexture', 'iridescenceThicknessTexture']], ['KHR_materials_anisotropy', ['anisotropyTexture']], ['KHR_materials_diffuse_roughness', ['diffuseRoughnessTexture']],
+]);
+const OK_EXT = new Set(['KHR_mesh_quantization', 'KHR_texture_transform', ...MATERIAL_EXT.keys()]);
 const EXT_WHY = {
   KHR_draco_mesh_compression: 'is compressed with Draco, which this game cannot unpack; export it without compression',
   EXT_meshopt_compression: 'is compressed with meshopt, which this game cannot unpack; export it without compression',
   KHR_texture_basisu: 'has KTX2/Basis textures, which this game cannot read; use PNG or JPEG pictures',
   EXT_texture_webp: 'uses the WebP extension; put the picture in as an ordinary PNG, JPEG or WebP image',
   KHR_lights_punctual: 'carries lights; a model must not light the table',
+  EXT_materials_bump: 'uses a bump extension this game does not take',
+  EXT_texture_avif: 'has AVIF pictures, which this game does not take; use PNG or JPEG pictures',
+  KHR_meshopt_compression: 'is compressed with meshopt, which this game cannot unpack; export it without compression',
+  EXT_mesh_gpu_instancing: 'draws copies of a mesh by instancing, which this game does not take',
+  KHR_binary_glTF: 'is in the old binary glTF 1 form; export it as glTF 2',
 };
 const ATTRIBUTE = /^(POSITION|NORMAL|TANGENT|TEXCOORD_[0-7]|COLOR_[0-7]|JOINTS_[0-7]|WEIGHTS_[0-7])$/;
 const PATHS = new Set(['translation', 'rotation', 'scale', 'weights']);
@@ -95,7 +108,7 @@ function check(bytes, L, out, bad) {
   if (!u8) return bad('No file was given to check.');
   const len = u8.length;
   st.bytes = len;
-  if (len > L.glbBytes) return bad(`The file is ${mb(len)}; a model may be at most ${mb(L.glbBytes)}.`);
+  if (len > L.glbBytes) return bad(`The file is ${num(len)} bytes; a model may be at most ${num(L.glbBytes)}.`);
   if (len < 20) return bad('The file is too short to be a model.');
   const dv = new DataView(u8.buffer, u8.byteOffset, len);
 
@@ -116,7 +129,7 @@ function check(bytes, L, out, bad) {
   const first = chunk('JSON');
   if (!first) return;
   if (first.type !== CHUNK_JSON) return bad('The first part of the file is not the model description (JSON).');
-  if (first.length > L.jsonBytes) return bad(`The model description is ${mb(first.length)}; it may be at most ${mb(L.jsonBytes)}.`);
+  if (first.length > L.jsonBytes) return bad(`The model description is ${num(first.length)} bytes; it may be at most ${num(L.jsonBytes)}.`);
   let bin = null;
   if (at < len) {
     const c = chunk('binary');
@@ -156,12 +169,16 @@ function check(bytes, L, out, bad) {
   const extOf = (o, where) => {
     if (!hasOwn(o, 'extensions')) return;
     if (!isObj(o.extensions)) return bad(`${where} has extensions that are not an object.`);
-    for (const k of Object.keys(o.extensions)) if (!OK_EXT.has(k)) bad(`${where} uses the extension ${shown(k)}, which ${hasOwn(EXT_WHY, k) ? EXT_WHY[k] : 'this game does not read'}.`);
+    for (const k of Object.keys(o.extensions)) if (hasOwn(EXT_WHY, k)) bad(`${where} uses the extension ${shown(k)}, which ${EXT_WHY[k]}.`);
   };
   for (const k of ['extensionsUsed', 'extensionsRequired']) {
     const a = hasOwn(json, k) ? json[k] : [];
     if (!Array.isArray(a) || a.length > 64 || a.some((x) => typeof x !== 'string')) { bad(`The model's ${k} is not a short list of names.`); continue; }
-    for (const x of a) if (!OK_EXT.has(x)) bad(`The model ${hasOwn(EXT_WHY, x) ? EXT_WHY[x] : `needs the extension ${shown(x)}, which this game does not read`}${k === 'extensionsRequired' ? ' (and requires it)' : ''}.`);
+    // What needs a decoder or draws something else is refused when named at all; an extension the game does not know is refused only when the file requires it.
+    for (const x of a) {
+      if (hasOwn(EXT_WHY, x)) bad(`The model ${EXT_WHY[x]}${k === 'extensionsRequired' ? ' (and requires it)' : ''}.`);
+      else if (k === 'extensionsRequired' && !OK_EXT.has(x)) bad(`The model needs the extension ${shown(x)}, which this game does not read.`);
+    }
   }
   extOf(json, 'The model');
   if (hasOwn(json, 'cameras')) bad('The model carries cameras; a model must not.');
@@ -189,18 +206,20 @@ function check(bytes, L, out, bad) {
     return Object.assign(w, { ok: true, off, len: v.byteLength });
   });
   // Accessors: count, type, offsets and the whole run inside their view.
+  let accBytes = 0;      // what every accessor reads in all (count x element size): many may share one buffer view
   const acc = list('accessors', L.accessors, 'accessors').map((a, i) => {
     const info = { ok: false, count: 0, type: '', ctype: 0 };
     extOf(a, `Accessor ${i}`);
     const cs = CSIZE.get(a.componentType), comps = ACOMP.get(a.type);
     if (!cs || !comps || !isInt(a.count, 1, L.accessorCount)) { bad(`Accessor ${i} has a count, type or component type that is not valid (counts over ${num(L.accessorCount)} are refused).`); return info; }
     if (hasOwn(a, 'sparse')) { bad(`Accessor ${i} is sparse; this game does not read sparse data.`); return info; }
+    if (!hasOwn(a, 'bufferView')) { bad(`Accessor ${i} has no data of its own (no buffer view); the loader would make it from nothing, so it is refused.`); return info; }
     if (hasOwn(a, 'normalized') && typeof a.normalized !== 'boolean') { bad(`Accessor ${i} has a "normalized" that is not true or false.`); return info; }
     for (const k of ['min', 'max']) if (hasOwn(a, k) && (!Array.isArray(a[k]) || a[k].length > 16)) { bad(`Accessor ${i} has a "${k}" that is not a short list.`); return info; }
     const mat = a.type.startsWith('MAT');
     const elem = mat ? Math.ceil((comps * cs) / 4) * 4 * comps : comps * cs;      // a matrix column is padded to 4 bytes
     Object.assign(info, { count: a.count, type: a.type, ctype: a.componentType });
-    if (!hasOwn(a, 'bufferView')) return Object.assign(info, { ok: true });      // all zeros: its count is bounded above
+    accBytes += a.count * elem;
     const v = ref(a.bufferView, views.length) ? views[a.bufferView] : null;
     const aoff = hasOwn(a, 'byteOffset') ? a.byteOffset : 0;
     if (!v || !v.ok || !isInt(aoff, 0, MAX32)) { if (avail) bad(`Accessor ${i} points at a buffer view or offset that is not valid.`); return info; }
@@ -211,6 +230,7 @@ function check(bytes, L, out, bad) {
     if (start % cs !== 0) { bad(`Accessor ${i} does not start on a multiple of its component size.`); return info; }
     return Object.assign(info, { ok: true });
   });
+  if (accBytes > L.accessorBytes) bad(`The model's accessors read ${mb(accBytes)} of data in all (several may read the same bytes); the most is ${mb(L.accessorBytes)}.`);
   const A = (i) => (ref(i, acc.length) && acc[i].ok ? acc[i] : null);
 
   // Pictures: inside the file, PNG, JPEG or WebP by their bytes, and no bigger than the limit by their own header.
@@ -259,6 +279,14 @@ function check(bytes, L, out, bad) {
     if (hasOwn(m, 'alphaMode') && !['OPAQUE', 'MASK', 'BLEND'].includes(m.alphaMode)) bad(`${where} has an alpha mode that is not valid.`);
     if (hasOwn(m, 'doubleSided') && typeof m.doubleSided !== 'boolean') bad(`${where} has a "doubleSided" that is not true or false.`);
     for (const k of ['normalTexture', 'occlusionTexture', 'emissiveTexture']) texInfo(m, k, where);
+    if (isObj(m.extensions)) {
+      for (const [name, keys] of MATERIAL_EXT) {
+        if (!hasOwn(m.extensions, name)) continue;
+        const x = m.extensions[name];
+        if (!isObj(x)) { bad(`${where}'s ${name} is not an object.`); continue; }
+        for (const k of keys) texInfo(x, k, `${where}'s ${name}`);
+      }
+    }
     if (hasOwn(m, 'pbrMetallicRoughness')) {
       const p = m.pbrMetallicRoughness;
       if (!isObj(p)) return bad(`${where} has a surface that is not an object.`);
@@ -288,6 +316,7 @@ function check(bytes, L, out, bad) {
       const names = Object.keys(attrs);
       if (names.length > L.attributes) return bad(`A part of mesh ${i} has ${num(names.length)} attributes; at most ${L.attributes} are read.`);
       for (const k of names) if (!ATTRIBUTE.test(k)) bad(`A part of mesh ${i} has an attribute ${shown(k)} this game does not read.`);
+      for (const k of names) if (ATTRIBUTE.test(k) && k !== 'POSITION' && A(attrs[k]) && A(attrs.POSITION) && A(attrs[k]).count !== A(attrs.POSITION).count) bad(`A part of mesh ${i} has ${num(A(attrs[k]).count)} values of ${k} for ${num(A(attrs.POSITION).count)} positions; the counts must be equal.`);
       for (const k of names) if (avail && ATTRIBUTE.test(k) && !A(attrs[k])) bad(`A part of mesh ${i} reads ${shown(k)} from data that is missing or outside the file.`);
       const mode = hasOwn(p, 'mode') ? p.mode : 4;
       if (mode !== 4 && mode !== 5 && mode !== 6) bad(`A part of mesh ${i} draws points or lines; only triangles are read.`);
@@ -306,7 +335,10 @@ function check(bytes, L, out, bad) {
         if (!isObj(t)) { bad(`A morph target of mesh ${i} is not an object.`); continue; }
         const ks = Object.keys(t);
         if (ks.length > 3) bad(`A morph target of mesh ${i} has too many attributes.`);
-        else for (const k of ks) if (!['POSITION', 'NORMAL', 'TANGENT'].includes(k) || !A(t[k])) bad(`A morph target of mesh ${i} reads data that is missing or outside the file.`);
+        else for (const k of ks) {
+          if (!['POSITION', 'NORMAL', 'TANGENT'].includes(k) || !A(t[k])) bad(`A morph target of mesh ${i} reads data that is missing or outside the file.`);
+          else if (pos && A(t[k]).count !== pos.count) bad(`A morph target of mesh ${i} has ${num(A(t[k]).count)} values of ${k} for ${num(pos.count)} positions; the counts must be equal.`);
+        }
       }
     });
     return tris;
@@ -371,23 +403,47 @@ function check(bytes, L, out, bad) {
       const inp = A(s.input), outp = A(s.output);
       if (!inp || !outp || inp.type !== 'SCALAR' || inp.ctype !== 5126) return bad(`Animation ${i} has a sampler whose data is missing, outside the file or not times.`);
       if (hasOwn(s, 'interpolation') && !INTERP.has(s.interpolation)) bad(`Animation ${i} has an interpolation that is not valid.`);
-      if (outp.count < inp.count) bad(`Animation ${i} has a sampler with fewer values than times.`);
       st.samples += inp.count;
     });
     for (const c of ch) {
-      if (!isObj(c) || !ref(c.sampler, sm.length) || !isObj(c.target) || !PATHS.has(c.target.path)) bad(`Animation ${i} has a channel that is not valid.`);
-      else if (hasOwn(c.target, 'node') && !ref(c.target.node, nodes.length)) bad(`Animation ${i} animates a node the file does not have.`);
+      if (!isObj(c) || !ref(c.sampler, sm.length) || !isObj(c.target) || !PATHS.has(c.target.path)) { bad(`Animation ${i} has a channel that is not valid.`); continue; }
+      extOf(c, `A channel of animation ${i}`); extOf(c.target, `A channel target of animation ${i}`);
+      if (hasOwn(c.target, 'node') && !ref(c.target.node, nodes.length)) { bad(`Animation ${i} animates a node the file does not have.`); continue; }
+      // The values a channel needs: its path's kind of value, and as many of them as its times need (three each for CUBICSPLINE, one for each morph target for weights).
+      const sp = sm[c.sampler];
+      const inp = isObj(sp) ? A(sp.input) : null, outp = isObj(sp) ? A(sp.output) : null;
+      if (!inp || !outp) continue;
+      const path = c.target.path;
+      if (outp.type !== (path === 'rotation' ? 'VEC4' : path === 'weights' ? 'SCALAR' : 'VEC3')) { bad(`Animation ${i} has a ${path} channel whose values are not the right kind (${outp.type}).`); continue; }
+      let per = sp.interpolation === 'CUBICSPLINE' ? 3 : 1;
+      if (path === 'weights' && hasOwn(c.target, 'node')) {
+        const mesh = ref(nodes[c.target.node].mesh, meshes.length) ? meshes[nodes[c.target.node].mesh] : null;
+        const t0 = Array.isArray(mesh?.primitives) && isObj(mesh.primitives[0]) && Array.isArray(mesh.primitives[0].targets) ? mesh.primitives[0].targets.length : 0;
+        per *= Math.max(1, t0);
+      }
+      if (outp.count < inp.count * per) bad(`Animation ${i} has a ${path} channel with ${num(outp.count)} values where its ${num(inp.count)} times need ${num(inp.count * per)}.`);
     }
   });
   if (st.samples > L.samples) bad(`The clips hold ${num(st.samples)} animation samples; the most is ${num(L.samples)}.`);
 
   // Scenes.
   const scenes = list('scenes', L.scenes, 'scenes');
-  scenes.forEach((s, i) => { const a = sub(s, 'nodes', L.nodes, `Scene ${i}'s nodes`); if (a?.some((x) => !ref(x, nodes.length))) bad(`Scene ${i} names a node the file does not have.`); });
+  scenes.forEach((s, i) => { extOf(s, `Scene ${i}`); const a = sub(s, 'nodes', L.nodes, `Scene ${i}'s nodes`); if (a?.some((x) => !ref(x, nodes.length))) bad(`Scene ${i} names a node the file does not have.`); });
   if (hasOwn(json, 'scene') && !ref(json.scene, scenes.length)) bad('The model names a starting scene it does not have.');
 
   // The limits that are reports, not parse errors.
-  st.gpuBytes = imageGpu.reduce((a, b) => a + b, 0) + st.vertices * L.vertexBytes;
+  // The loader uploads a picture once for each distinct (picture, sampler) pair of the textures that use it, so that is what is counted
+  // (a picture no texture uses once).
+  const uploaded = new Set(), usedPics = new Set();
+  let texBytes = 0;
+  for (const t of textures) {
+    if (!ref(t.source, images.length)) continue;
+    usedPics.add(t.source);
+    const im = images[t.source], key = `${hasOwn(im, 'bufferView') ? im.bufferView : `i${t.source}`}:${hasOwn(t, 'sampler') ? t.sampler : 'none'}`;
+    if (!uploaded.has(key)) { uploaded.add(key); texBytes += imageGpu[t.source]; }
+  }
+  images.forEach((_, i) => { if (!usedPics.has(i)) texBytes += imageGpu[i]; });
+  st.gpuBytes = texBytes + st.vertices * L.vertexBytes;
   if (st.triangles > L.triangles) bad(`The model draws ${num(st.triangles)} triangles; the most this game takes is ${num(L.triangles)}. Reduce it in your 3D program.`);
   else if (st.triangles > L.heavyTriangles) out.heavy.push(`${num(st.triangles)} triangles is a lot (over ${num(L.heavyTriangles)}); it will draw, but a phone may struggle with many of them.`);
   if (st.gpuBytes > L.gpuBytes) bad(`The model would need about ${mb(st.gpuBytes)} of graphics memory; the most this game takes is ${mb(L.gpuBytes)}. Use smaller pictures.`);
@@ -586,10 +642,13 @@ export function withHashes(manifest, hashOf) {
   const models = {};
   for (const id of Object.keys(manifest.models ?? {})) {
     const h = hashOf(manifest.models[id].file);
-    Object.defineProperty(models, id, { value: { ...manifest.models[id], ...(h ? { sha256: h } : {}) }, enumerable: true, configurable: true, writable: true });
+    const { sha256: _written, ...rest } = manifest.models[id];      // a hash the author wrote is never kept: only one of a file that is held
+    Object.defineProperty(models, id, { value: { ...rest, ...(h ? { sha256: h } : {}) }, enumerable: true, configurable: true, writable: true });
   }
   out.models = models;
-  if (isObj(manifest.rigs)) out.rigHashes = Object.fromEntries(Object.entries(manifest.rigs).map(([r, f]) => [r, hashOf(f)]).filter(([, h]) => h));
+  delete out.rigHashes;
+  const rigHashes = isObj(manifest.rigs) ? Object.fromEntries(Object.entries(manifest.rigs).map(([r, f]) => [r, hashOf(f)]).filter(([, h]) => h)) : {};
+  if (Object.keys(rigHashes).length) out.rigHashes = rigHashes;
   return out;
 }
 
