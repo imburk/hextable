@@ -102,7 +102,7 @@ const REGISTRY = {
   editorbar: ['editorbar'],
   water: ['water'],
   menushift: ['menushift'],
-  seating: ['seating', 'desks'],
+  seating: ['seating', 'desks', 'open-saved'],
   bringchar: ['bringchar'],
   legendary: ['legendary'],
   destaim: ['destaim'],
@@ -121,7 +121,6 @@ const REGISTRY = {
   cubes: ['cubes'],
   dmscreens: ['dmscreens', 'askroll', 'dmhero'],
   adventure: ['adventure'],
-  'open-saved': ['open-saved'],
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
