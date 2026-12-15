@@ -56,7 +56,7 @@ import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike } from './
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
-import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
+import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf, leadAction, lastShape, rememberShape } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
 import { initSettings } from './settings.js';
@@ -1745,7 +1745,6 @@ function refresh() {
   NT.sync();
   ED.sync();
   FM.sync();
-  if (pendingLead && S.entities[pendingLead] && followersOf(S, pendingLead).length) { const id = pendingLead; pendingLead = null; foldMenu(); FM.open(id); }
 
   if (!$('log').hidden) renderLog();
   if (!$('sheet').hidden) { if (S.entities[selId]?.abil) renderSheet(); else $('sheet-body').innerHTML = '<p class="note">Select one of the characters to see its sheet.</p>'; }
@@ -3077,12 +3076,13 @@ const AP = initActionPanel({ comp: CP, dry, canDry: () => isDM() || T.solo, pref
 { const q = document.querySelector('.spawn-find input.sf-q'), f = document.querySelector('input[data-find]'); if (q && !q.id) q.id = 'dm-monster-search'; if (f && !f.id) f.id = 'spell-search'; }
 // #1735: a finder's results stay above a phone's keyboard (the DM's monster search, the spell finder, the Give panel's item search).
 keepAboveKeyboard([['#dm-monster-search', '#dm-spawn'], ['#spell-search', '.ap-spellres'], ['#gv-q', '#gv-results']]);
-// The formation popup (formation.js): Lead sends `partyFollow`, and the popup opens once the table says someone follows (`pendingLead`).
-let pendingLead = null;
-const FM = initFormation({ state: () => S, act, isDM, mine, refresh: () => refresh() });
+// The formation popup (formation.js). #1828: Lead sends `partyFollow` with the shape last used at this table (the engine's own default the first time) and
+// nothing opens; the shape is "Formation..." one tap on. Nothing waits for the table to answer, so a Lead that is dropped or refused leaves nothing behind.
+const leadTable = () => T?.you?.code ?? 'solo';
+const FM = initFormation({ state: () => S, act, isDM, mine, refresh: () => refresh(), remember: (shape) => rememberShape(prefs, leadTable(), shape) });
 // #1811: a player's Lead asks the heroes they do not control; the page of whoever does shows "X wants to lead. Follow with Y?" (formation.js). With nobody fallen in, the formation popup is not waited for.
-const ASKS = initLeadAsks({ state: () => S, act, isDM, mine, toast, skipping, name: (e) => shownName(S, e), asked: (ev) => { if (pendingLead === ev.leader && !followersOf(S, ev.leader).length) pendingLead = null; } });
-const lead = (e) => { pendingLead = e.id; act({ type: 'partyFollow', leader: e.id }); };
+const ASKS = initLeadAsks({ state: () => S, act, isDM, mine, toast, skipping, name: (e) => shownName(S, e)});
+const lead = (e) => act(leadAction(e.id, lastShape(prefs, leadTable())));
 const formationFor = (e) => { foldMenu(); if (!FM.open(e.id)) toast(whyNoFormation(S, e, { dm: isDM(), mine: mine(e) }) || 'Nobody can be placed yet.'); };
 
 // For the browser console, tests and future automation.
@@ -3145,7 +3145,7 @@ function start(transport, map = null) {
     } else if (/^Can't get there\.(?: (?:The .+|A door|A wall|A wall and a door) (?:is|are) in the way\.)?$/.test(msg) && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) toast(blockedWords(S.entities[selId], lastMove.hex));       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
     else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
     else toast(msg);
-    pendingLead = null; lastMove = null; };
+    lastMove = null; };
   T.on.lobby = () => S && refresh();
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } };
   T.on.links = () => { if (S) { tracker.render(); DOT.render(); } };

@@ -19,6 +19,16 @@ export const PRESETS = [
   { shape: 'line', label: 'Four across', short: 'Four across' },
   { shape: 'wedge', label: 'Wedge', short: 'Wedge' },
 ];
+// #1828: the shape last used at this table in this browser. "Lead the party" sends it with `partyFollow`, so the party falls in at once in it and the
+// sheet is one further tap, not a step. Only a name from this list is believed (a stale or mangled stored value is the engine's own default), and
+// 'custom' is remembered too, as "no shape": the leader keeps the places it has. `store` is { get(key), set(key, value) } (the page's own, which never throws).
+export const REMEMBERED = ['held', 'column', 'pairs', 'line', 'wedge', 'custom'];
+export const leadKey = (table) => `hextable.leadShape.${String(table || 'solo')}`;
+export const lastShape = (store, table) => { let v = null; try { v = store?.get?.(leadKey(table)); } catch { v = null; } return REMEMBERED.includes(v) ? v : null; };
+export const rememberShape = (store, table, shape) => { if (!REMEMBERED.includes(shape)) return false; try { return store?.set?.(leadKey(table), shape) !== false; } catch { return false; } };
+// What "Lead the party" sends: the engine's own `partyFollow`, with the remembered preset when there is one (never one for 'custom': the engine keeps those places).
+export const leadAction = (leaderId, last = null) => ({ type: 'partyFollow', leader: leaderId, ...(last && last !== 'custom' && REMEMBERED.includes(last) ? { shape: last } : {}) });
+
 export const shapeLabel = (shape) => PRESETS.find((p) => p.shape === shape)?.short ?? (shape === 'custom' ? 'Your own places' : 'Column');
 
 const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
@@ -107,7 +117,7 @@ export function ghostCells(S, leader, slots) {
 // ---------- the popup ----------
 const initial = (name) => ([...String(name).trim()][0] ?? '?').toUpperCase();
 
-// ctx: { state(), act(action), isDM(), mine(e), refresh() (redraw the map so its ghosts follow) }. Returns { open(leaderId), close(), cancel(),
+// ctx: { state(), act(action), isDM(), mine(e), remember?(shape), refresh() (redraw the map so its ghosts follow) }. Returns { open(leaderId), close(), cancel(),
 // isOpen(), ghosts() }. The popup builds its own element and loads its own stylesheet, so index.html does not change.
 export function initFormation(ctx) {
   if (!document.getElementById('fm-css')) {
@@ -205,6 +215,7 @@ export function initFormation(ctx) {
     const l = leader(); if (!l || !draft) return close();
     const a = sendFor(l, draft);
     const send = a && stillValid() ? a : null;
+    ctx.remember?.(draft.edited ? 'custom' : draft.shape);      // what Lead the party uses next time
     close();
     if (send) ctx.act(send);
   };
