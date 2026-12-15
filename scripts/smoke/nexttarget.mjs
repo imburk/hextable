@@ -247,7 +247,7 @@ export async function nextTargetAims(browser, url, label, opts) {
 }
 
 // ---------- #1823: the turn of a hero on a phone, "Next target" for a creature cut by the edge, and a tap on a foe over a friend ----------
-// Five heroes stand in a line (the four ready-made ones and a wizard, Ria, at the end), three goblins flush against the line and two wolves 40 ft off. A fight is begun and it comes to Ria's turn.
+// Five heroes stand in a line (the four ready-made ones and a wizard, Ria, at the end), three goblins flush against its end by her and two wolves 35 and 40 ft from her. A fight is begun and it comes to Ria's turn.
 // Where a creature "is whole" is asked the way a finger would: its body (foot, head, a finger's width each side) is inside the window (6 px in, the page's own margin) and the page under its foot, its head and its middle is the map.
 const WHOLE = `(id) => {
   const R = window.hextable.R, b = R.bodyOf(id); if (!b) return false;
@@ -277,10 +277,10 @@ async function lineUp(page, { flush = 3, far = 2 } = {}) {
   await page.evaluate(async ({ flush, far }) => {
     const h = window.hextable, sp = await import('./shared/engine.js'), G = (await import('./shared/grid.js')).gridOf(h.state.map);
     const want = [];
-    for (let i = 0; i < flush; i++) want.push(['goblin-warrior', { q: -5 + i, r: -1 }]);
-    for (let i = 0; i < far; i++) want.push(['wolf', { q: 3 + i, r: -2 }]);
+    for (let i = 0; i < flush; i++) want.push(['goblin-warrior', { q: -3 + i, r: -1 }]);
+    for (let i = 0; i < far; i++) want.push(['wolf', { q: 5 + i, r: -1 }]);
     for (const [monster, at] of want) {
-      const rings = G.range({ ...at, z: 0 }, 3).sort((a, b) => G.dist(a, at) - G.dist(b, at));
+      const rings = G.range({ ...at, z: 0 }, 2).sort((a, b) => G.dist(a, at) - G.dist(b, at));
       const to = rings.find((c) => sp.apply(structuredClone(h.state), { type: 'spawn', monster, at: { q: c.q, r: c.r, z: 0 } }, { role: 'dm', userId: 'dm' }).ok);
       if (!to) throw new Error(`no place for a ${monster} near ${JSON.stringify(at)}`);
       h.act({ type: 'spawn', monster, at: { q: to.q, r: to.r, z: 0 } });
