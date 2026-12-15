@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, closePanels, panelTab, openMenu, closeMenu } from './lib.mjs';
+import { sleep, scenario, wait, waitShown, state, open, playSolo, closePanels, panelTab, openMenu, closeMenu } from './lib.mjs';
 
 // ---------- the spell card (#787) ----------
 // A wizard with Fireball, Magic Missile and Prestidigitation. In the Spells group: the mouse rests on a row and the card comes up (computer), or a finger is held on it (phone, 500 ms,
@@ -115,7 +115,7 @@ async function sheet(browser, url, label, opts) {
         await page.evaluate(async () => {
           const D = await import('./shared/derive.js'), h = window.hextable;
           h.act({ type: 'addCharacter', record: D.derive({ name: 'Wiz', class: 'wizard', level: 9, abilities: { str: 10, dex: 12, con: 14, int: 16, wis: 10, cha: 10 }, skills: [],
-            spells: ['fire-bolt', 'prestidigitation', 'detect-magic', 'magic-missile', 'shield', 'hold-person', 'fireball', 'geas', 'hallow'] }).record, at: { q: 1, r: 2, z: 0 } });
+            spells: ['fire-bolt', 'prestidigitation', 'detect-magic', 'mage-armor', 'longstrider', 'magic-missile', 'shield', 'hold-person', 'fireball', 'geas', 'hallow'] }).record, at: { q: 1, r: 2, z: 0 } });
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Wiz'));
         wiz = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Wiz').id);
@@ -137,6 +137,27 @@ async function sheet(browser, url, label, opts) {
         const cut = v.pills.filter((p) => p.r > v.right + 1 || p.l < v.left - 1);
         if (cut.length && !v.more) throw new Error(`a pill is cut by the edge and the row does not say it scrolls: ${JSON.stringify(v)}`);
         await shot('1-slots');
+      });
+
+      // #1815: the pinned status line wraps; every lasting effect of one's own is a pill that can be reached and tapped, and nothing scrolls sideways (390 wide on the phone run).
+      await run.do('four lasting effects on the wizard: the status line wraps, nothing scrolls sideways, and every effect pill is inside the screen once scrolled to', async () => {
+        await page.evaluate((w) => {
+          const h = window.hextable;
+          for (const [spell, slot] of [['detect-magic', 3], ['mage-armor', 1], ['longstrider', 1], ['shield', 1]]) h.act({ type: 'cast', actor: w, spell, slot, target: w });
+        }, wiz);
+        await wait(page, (w) => (window.hextable.state.effects ?? []).filter((x) => x.source === w).length >= 3, wiz, 10000);
+        await wait(page, () => document.querySelectorAll('#c-res [data-how^="fx:"]').length >= 3);
+        const v = await page.evaluate(() => {
+          const row = document.getElementById('c-res'), rr = row.getBoundingClientRect(), pills = [...row.querySelectorAll('[data-how^="fx:"]')];
+          pills.forEach((p) => p.scrollIntoView({ block: 'nearest' }));
+          return { sideways: row.scrollWidth > row.clientWidth + 1, docSideways: document.documentElement.scrollWidth > innerWidth + 1, vw: innerWidth, pills: pills.map((p) => { const r = p.getBoundingClientRect(); return { t: p.textContent.trim(), l: r.left, r: r.right, vis: r.top >= rr.top - 1 && r.bottom <= rr.bottom + 1 && r.left >= rr.left - 1 && r.right <= rr.right + 1 }; }) };
+        });
+        if (v.sideways || v.docSideways) throw new Error(`the status line scrolls sideways: ${JSON.stringify(v)}`);
+        if (v.pills.length < 3 || v.pills.some((p) => !p.vis)) throw new Error(`an effect pill cannot be reached: ${JSON.stringify(v)}`);
+        await page.locator('#c-res [data-how^="fx:"]').last().click();
+        await waitShown(page, '#ap-how');
+        await shot('1b-chips');
+        await page.locator('#c-res [data-how^="fx:"]').last().click();
       });
 
       await run.do('the name typed to find a spell is cleared by a cast: the next list is whole', async () => {

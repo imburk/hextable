@@ -368,7 +368,7 @@ export function attackRows(S, e, { mode = null } = {}) {
     const reach = a.type === 'melee' ? `reach ${a.reach ?? 5} ft` : a.range ? `range ${a.range[0]}/${a.range[1]} ft` : '';
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
     const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, sub: [`${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
-      chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && !mode.extra, arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id } };
+      chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && !mode.extra, arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id }, ranged: a.type === 'ranged' };
     rows.push(row);
     const strike = strikeRow(S, e, a, row, mode);
     if (strike) rows.push(strike);
@@ -912,11 +912,12 @@ export function groupsFor(S, e, ctx, o = {}) {
 }
 
 // The quick actions of the turn line (#717, docs/specs/one-token-menu.md "#717 build notes"): on the creature's own turn, up to `max` rows that need the map next (an attack to
-// aim, a spell), so a fight action is the quick action and then the target. The row used last (`last`, a row id) comes first if it can be used again, then the first usable
-// row of Attack, of Cast, the next of each; no row twice. `G` is `groupsFor`'s answer, so only what the Character screen offers now is here. Pure.
+// aim, a spell), so a fight action is the quick action and then the target. #1815: the order is the creature's own for the whole fight and what was used last does not move it: the first
+// usable row of Attack, of Cast, the next of each; no row twice. A melee weapon comes before its thrown form; the thrown or ranged form goes ahead only when `afar` (no foe in melee reach,
+// read once when the turn starts, so the order never changes within a turn). `G` is `groupsFor`'s answer, so only what the Character screen offers now is here. Pure.
 export const QUICK_MORE = 'quick-more';
 export const QUICK_KINDS = new Set(['arm', 'strike', 'spell']);
-export function quickRows(G, { last = null, max = 3 } = {}) {
+export function quickRows(G, { afar = false, max = 3 } = {}) {
   if (!G || !G.fight || G.situation !== 'turn') return [];
   const of = (id) => (G.groups.find((g) => g.id === id && g.shown)?.offered ?? []).filter((r) => QUICK_KINDS.has(r.kind) && (!r.why || r.armed));
   const a = of('attacks'), c = of('spells'), out = [];
@@ -925,14 +926,19 @@ export function quickRows(G, { last = null, max = 3 } = {}) {
   const mine = (r) => r.time !== 'reaction';
   const order = [];
   const put = (r) => { if (r && !order.some((x) => x.id === r.id)) order.push(r); };
-  put([...a, ...c].find((r) => r.id === last));
-  for (let i = 0; i < Math.max(a.length, c.length); i++) { put(a[i]); put(c[i]); }
+  const atks = afar ? [...a.filter((r) => r.ranged), ...a.filter((r) => !r.ranged)] : a;
+  for (let i = 0; i < Math.max(atks.length, c.length); i++) { put(atks[i]); put(c[i]); }
   for (const r of [...order.filter(mine), ...order.filter((r) => !mine(r))]) add(r);
   return out;
 }
+// Whether no foe stands within melee reach of `e` (a living creature of the other side within 5 ft): the one thing that may put a ranged form ahead of a melee one, read at the start of a turn.
+export function noFoeInReach(S, e) {
+  const G = gridOf(S.map);
+  return !Object.values(S.entities).some((x) => x.id !== e.id && x.side !== e.side && !x.dead && x.hp > 0 && x.pos && G.dist(x.pos, e.pos) <= 1 && Math.abs((x.pos.z ?? 0) - (e.pos.z ?? 0)) <= 1);
+}
 // #1807: the quick rows and how many more the Cast or Actions list holds: { rows, more, group } (`group` is the section that holds the first of them).
-export function quickPlan(G, { last = null, max = 3 } = {}) {
-  const rows = quickRows(G, { last, max }), all = quickRows(G, { last, max: Infinity }), rest = all.filter((r) => !rows.some((x) => x.id === r.id));
+export function quickPlan(G, { afar = false, max = 3 } = {}) {
+  const rows = quickRows(G, { afar, max }), all = quickRows(G, { afar, max: Infinity }), rest = all.filter((r) => !rows.some((x) => x.id === r.id));
   return { rows, more: rest.length, group: rest.length ? (G.groups.some((g) => g.id === 'spells' && g.offered.includes(rest[0])) ? 'spells' : 'attacks') : null };
 }
 
@@ -1029,7 +1035,7 @@ export function initActionPanel(ctx) {
   initSpellCards();                                      // hover, long press or the I key on any node with data-spellcard (#787)
   const { prefs } = ctx;
   const card = $('card'), body = $('ap-body'), how = $('ap-how');
-  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], lastRun = { enc: null, ids: {} }, quickNow = [], quickLast = null, quickMore = null;
+  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], quickNow = [], quickAfar = false, quickMore = null;
   const pref = () => (prefs.get('hextable.panelTab') === 'remember' ? 'remember' : 'auto');
   const last = () => prefs.get('hextable.panelLast') ?? {};
   // One section for each group, then the screen of a turn-bar segment (`cost`) and the note of a creature that is down. Each is a bar (a button) and the pane it opens.
@@ -1111,7 +1117,6 @@ export function initActionPanel(ctx) {
     const S = ctx.state(), e = S.entities[ctx.selected()];
     if (!e || ctx.skipping()) return;
     if (r.why) return ctx.toast(r.why);
-    if (QUICK_KINDS.has(r.kind) && !r.armed && S.encounter) lastRun = { enc: S.encounter.id ?? null, ids: { ...(lastRun.enc === (S.encounter.id ?? null) ? lastRun.ids : {}), [e.id]: r.id } };      // what this creature used last in this fight (#717)
     switch (r.kind) {
       case 'send': case 'use': return ctx.act(r.send);
       case 'lead': return ctx.lead ? ctx.lead(e) : ctx.act(r.send);
@@ -1350,7 +1355,7 @@ export function initActionPanel(ctx) {
     runQuick(id) { if (id === QUICK_MORE) { if (quickMore) { ctx.openSheet(); choose(quickMore.group); } return; } const r = quickNow.find((x) => x.id === id); if (r) run(r); },
     // Opens a group of the Character screen (the Rest chip's tap, #1255).
     openGroup(id) { choose(id); },
-    fresh() { lastRun = { enc: null, ids: {} }; quickNow = []; quickMore = null; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
+    fresh() { quickNow = []; quickMore = null; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
     // Draws the status block and the groups for `e` (or hides them). `mode` is app.js's current mode. Returns the open group.
     render(e, mode, { my, full }) {
       const S = ctx.state(), enc = S.encounter, cur = current(S);
@@ -1393,9 +1398,9 @@ export function initActionPanel(ctx) {
       const G = groupsFor(S, e, ctxNow, { mode, fly, dm, found: found[0] || found[1], comp, inv, meta, react, dry: ctx.dry, wallDry: ctx.canDry?.() ? ctx.dry : null });
       groupsNow = G.shown;
       const key = `${e.id}|${ctxNow.situation}|${enc ? `${enc.round}:${enc.turn}` : ''}|${react.pending ? 'q' : ''}`;
-      // The quick actions (#717). Their order is settled when the turn starts (what was used last comes first) and holds for the turn: a row does not move from under the finger when it arms.
-      if (sel.key !== key) quickLast = enc && lastRun.enc === (enc.id ?? null) ? lastRun.ids[e.id] ?? null : null;
-      { const qp = my && enc && cur === e.id ? quickPlan(G, { last: quickLast }) : null; quickNow = qp ? qp.rows : []; quickMore = qp?.more ? qp : null; }
+      // The quick actions (#717). Their order is the creature's own for the fight (#1815): only whether a foe is in reach is read, once when the turn starts, and it holds for the turn.
+      if (sel.key !== key) quickAfar = !!enc && noFoeInReach(S, e);
+      { const qp = my && enc && cur === e.id ? quickPlan(G, { afar: quickAfar }) : null; quickNow = qp ? qp.rows : []; quickMore = qp?.more ? qp : null; }
       if (sel.key !== key) sel = { key, tab: null };
       // #750 part 2: the choices an armed action waits for. When they first appear the section that holds the armed row opens (the one already open if it holds it); they are drawn at its top.
       const ch = my ? ctx.choices?.() ?? null : null;

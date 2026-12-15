@@ -1358,11 +1358,13 @@ function breathLine(e) {
 }
 // #717: the quick actions of the turn line. On a turn of mine, for the selected creature when the turn is its own: up to three rows that need the map next, so a fight
 // action is the quick action and then the target. They are the action panel's own rows (AP.quick), and a tap is a tap on the row.
+// #1815: a weapon's second form reads apart from the first even when the name is cut short: the suffix is kept whole ("Javelin", "Javelin, thrown").
+const quickName = (label) => { const m = /^(.*?)\s*\((thrown|two-handed)\)$/.exec(label); return m ? `<span>${esc(m[1])}</span><span class="tq-sfx">, ${esc(m[2])}</span>` : `<span>${esc(label)}</span>`; };
 function showQuick() {
   const box = $('turn-quick'), now = S.encounter ? S.entities[current(S)] : null;
   const rows = now && now.id === selId && plays(now) && up(now) && !T.readOnly && prefs.get('hextable.quickRows') !== false && !$('turnline').hidden ? AP.quick() : [];
   box.hidden = !rows.length;
-  const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}"><span>${esc(r.label)}</span></button>`).join('');
+  const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}">${quickName(r.label)}</button>`).join('');
   if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
 }
 function sizeDock() { const t = $('btn-menu').getBoundingClientRect(); R.inset = (t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
