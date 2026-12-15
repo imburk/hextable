@@ -40,3 +40,4 @@
 .todo-who1 { margin: 0; flex-basis: 100%; font-weight: 600; }
 .todo-hp1 { flex-basis: 100%; color: var(--muted); font-size: 13px; }
 .todo-quick select { max-width: 100%; }
+.todo-left { font-weight: 600; }

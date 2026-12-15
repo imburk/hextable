@@ -38,6 +38,9 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 | `LIMIT_MODULES_AT_ONCE` / `LIMIT_TABLE_MODULES_AT_ONCE` | `2` / `1` | Module uploads read and unpacked at the same time: on the whole server, and to one table (each is held whole in memory) |
 | `LIMIT_MODULE_BODY_MS` | `900000` | A module's body must arrive within this (15 minutes) and, after `LIMIT_UPLOAD_GRACE_MS`, average `LIMIT_UPLOAD_MIN_RATE` |
 | `LIMIT_TABLE_MODULE_BYTES` / `LIMIT_TABLE_MODULE_FILES` | `419430400` / `1200` | The pictures of every adventure module of one table (400 MB, 1,200 files), counted apart from its files for play and inside `LIMIT_ASSETS_TOTAL_BYTES` |
+| `LIMIT_IMPORT_BYTES` / `LIMIT_IMPORT_STATE_BYTES` | `67108864` / `6291456` | Largest saved-table file `POST /table-import` takes (64 MB) and the game inside it as JSON (6 MB: 500 creatures, two maps of 20,000 tiles and a full timeline come to about 4 MB) |
+| `LIMIT_IMPORTS_AT_ONCE` / `LIMIT_ADDRESS_IMPORTS_AT_ONCE` | `2` / `1` | Saved-table files read and opened at the same time: on the whole server, and from one address (each is held whole in memory) |
+| `LIMIT_IMPORT_BODY_MS` | `600000` | A saved table's body must arrive within this (10 minutes) and, after `LIMIT_UPLOAD_GRACE_MS`, average `LIMIT_UPLOAD_MIN_RATE` |
 
 ## How a table works
 
@@ -784,8 +787,27 @@ whole server): an export asked for meanwhile is answered with `{t:"error", error
 already being sent. Wait for it to arrive, then ask again." or, over the server's cap, "The server is sending other
 tables' exports just now. Try again in a minute."), without `expired` and without closing the connection.
 In solo play the same button saves the local state without
-contacting a server, with the files kept in the tab. There is no import yet: loading a file back means accepting game state
-from a browser, which needs validation designed first.
+contacting a server, with the files kept in the tab.
+
+### Opening a saved table (#1818)
+
+`POST /table-import` opens an exported file as a NEW table (`table-import.js`; design and the order of checks in `docs/specs/dm-desks.md`, "Opening a saved table").
+Body: the file itself, `Content-Type: application/json`, at most `LIMIT_IMPORT_BYTES` (64 MiB; the game inside it at most `LIMIT_IMPORT_STATE_BYTES`, 6 MiB). No seat is needed. The bytes are scanned before they are parsed (a bomb of empty lists, nesting or fields is refused without a parse: 1.2 million values, 400,000 fields, 48 deep) and the game is counted before it is tried (250 creatures a place, 500 in all, 40,000 tiles, 321 parked places, 1,000 lasting effects a place, 10,000 timeline entries); see the spec.
+Headers: `X-Hextable-Desk` (the sender's desk key, if any: the table joins that desk, else a desk is made for it), `X-Hextable-Name` (the DM's name, URL-encoded), `X-Hextable-File`
+(the file's name, URL-encoded, for the sentence "Opened from ..."). The key is a header, never a URL, and is not logged.
+
+| status | meaning |
+| --- | --- |
+| 201 | `{ code, token, userId, name, deskKey?, from, savedOn, notice, notes: [sentence], left: [{ name, why }] }`. Sit down with `{t:"resume", code, token}`. `deskKey` only when a desk was made. |
+| 400 | not a saved table (empty, not JSON, not the right shape, no dice) |
+| 403 | a foreign `Origin`, or a desk key that is not recognised (counted as a failed `desk` message) |
+| 404, 405, 415 | a path with more after it; not POST; not `application/json` |
+| 408, 413, 429, 503 | the body too slow; too large (from Content-Length, and as the bytes come); the hosting budget (`LIMIT_HOSTS`), a desk's failures, or `LIMIT_IMPORTS_AT_ONCE` / `LIMIT_ADDRESS_IMPORTS_AT_ONCE` files being read; the server full |
+| 422 | the file is refused with its reason in `error` (`reason: "newer"`: a state version or a part this server does not know); a pack, the world or the game failed its checks, or the game is too heavy (over the counts above, or one step of the trial over `IMPORT_STEP_MS`, 750 ms, or all of it over `IMPORT_TRIAL_MS`, 3 s) |
+| 507 | no room for the table's pictures |
+
+A refusal makes nothing. A picture that is too large, over the table's count or room, damaged or not a picture is left out and named in `left`, and the table is made. The new table has one
+member (the sender, the DM), a new code, new tokens and a new dice key; nobody of the old table can use an old token at it.
 
 ## Undo
 

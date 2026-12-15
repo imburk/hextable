@@ -7,6 +7,7 @@
 // It decides nothing: what is offered, what it costs and whether the answer is allowed are the engine's; a refusal is shown as it came.
 import { SPELLS } from './shared/content/index.js';
 import { resistMax, RESISTANCE } from './legendary.js';
+import { hitRows } from './reactionsheet.js';
 import { esc } from './esc.js';
 
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
@@ -15,6 +16,16 @@ const ARM_MS = 600;      // a tap meant for the map, a moment before the questio
 // nobody has claimed, Legendary Resistance) is the DM's own to answer.
 export const dmNote = (q, who) => (q.n < 0 ? `You are asked for ${who}, whom no player controls.` : 'A player is being asked. The table waits until it is answered; you may answer for them.');
 
+// What the hit has dealt so far, as a question after it says it (`total` and `dtype`: the weapon's damage alone, sent only where the party knows of the foe; rules engine/resolve.js `previewStrike`).
+// A smite adds to it. Nothing is said where the question carries no damage (a creature the party does not know of).
+export const dealtText = (q) => (q.total > 0 ? ` So far it deals ${q.total}${q.dtype ? ` ${q.dtype}` : ''} damage; a smite adds to that.` : '');
+
+// The choices after a hit that a question offers, as the ids a standing instruction is kept under (the free cast of a feature is `<spell>@<feature>`).
+export const hitIds = (q) => [...new Set((q?.options ?? []).map((o) => String(o.reaction).split('@')[0]))];
+
+// "Not this turn" (#1819): the creature, round and turn a question after a hit was put off for, on this device only. A question for the same creature in the same turn is then answered No at once.
+export const turnKey = (st, q) => `${q.reactor}:${st?.encounter?.round ?? 0}:${st?.encounter?.order?.[st.encounter.turn]?.id ?? ''}`;
+
 // What set a question off, in words (`q` as the view sends it; `whom` the creature asked, for the DM; `nameOf` an id's name).
 export function triggerText(q, whom, nameOf = () => undefined) {
   const by = q.by !== undefined ? (nameOf(q.by) ?? 'A creature') : 'Something you cannot see';
@@ -22,7 +33,7 @@ export function triggerText(q, whom, nameOf = () => undefined) {
   switch (q.trigger) {
     case 'hit': return `${by} attacks ${you}${q.attack ? ` with ${q.attack}` : ''}${q.total !== undefined ? `: ${q.total}${q.ac !== undefined ? ` against Armor Class ${q.ac}` : ''}` : ''}${q.crit ? ', a critical hit' : ''}.`;
     case 'targeted': return `${by} casts ${q.spell ? SPELLS[q.spell]?.name ?? 'a spell' : 'a spell'} and ${you === 'you' ? 'you are' : `${you} is`} a target.`;
-    case 'ownHit': return `${you === 'you' ? 'You hit' : `${you} hit`}${q.target !== undefined ? ` ${nameOf(q.target) ?? 'a creature'}` : ''}${q.attack ? ` with ${q.attack}` : ''}${q.crit ? ', a critical hit' : ''}.`;
+    case 'ownHit': return `${you === 'you' ? 'You hit' : `${you} hit`}${q.target !== undefined ? ` ${nameOf(q.target) ?? 'a creature'}` : ''}${q.attack ? ` with ${q.attack}` : ''}${q.crit ? ', a critical hit' : ''}.${dealtText(q)}`;
     case 'leave': return `${by} is leaving ${you === 'you' ? 'your' : `${you}'s`} reach.`;
     case 'cast': return `${by} is casting a spell.`;
     case 'damaged': return `${by} has just damaged ${you}.`;
@@ -50,6 +61,8 @@ export function initReactionPrompt({ act, state, isDM }) {
   document.body.append(modal, bar);
 
   let key = '', armedAt = 0, sent = false, slotPick = {}, error = '';
+  const quiet = new Set();      // "Not this turn" (turnKey): kept on this device only, in memory
+  let autoTries = 0, autoKey = '', instr = null;      // a question answered No by itself, tries made; a standing instruction waiting to be sent after the answer
   const S = () => state();
   const nameOf = (id) => S()?.entities[id]?.name;
 
@@ -118,15 +131,49 @@ export function initReactionPrompt({ act, state, isDM }) {
       const slots = o.slots ?? [], pick = slots.includes(slotPick[`${q.n}:${o.reaction}`]) ? slotPick[`${q.n}:${o.reaction}`] : slots[0];
       const pickers = slots.length > 1 ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>` : '';
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${pickers}
-        <button type="button" class="rp-take" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${sent ? ' disabled' : ''}>${dm ? 'Use' : 'Use'} ${esc(o.name)}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
+        <button type="button" class="rp-take" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
-    return `<div class="rp-card" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
-      <h2 id="rp-title">${q.trigger === 'ownHit' ? (dm ? `${esc(who)} may smite` : 'Add a smite?') : dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
+    const dmLine = dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : '';
+    // The question after a hit (#1819): a compact card at the foot of the screen, the map left in view. Not now puts off this hit; Not this turn this creature's hits until its turn ends (on this device);
+    // the third is the standing instruction `crit` (hitchoices.js): the smite is taken by itself on a Critical Hit and never asked otherwise.
+    if (q.trigger === 'ownHit') return `<div class="rp-card rp-hitcard" role="alertdialog" aria-modal="false" aria-labelledby="rp-title" aria-describedby="rp-why">
+      <h2 id="rp-title">${dm ? `${esc(who)} may smite` : 'Add a smite?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
-      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}
+      ${dmLine}
       ${opts}
-      <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Not now' : dm ? 'No reaction' : 'Do not react'}</button>
+      <div class="rp-foot"><button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Not now</button><button type="button" class="rp-no" data-quiet="turn"${sent ? ' disabled' : ''}>Not this turn</button></div>
+      <button type="button" class="rp-crit" data-crit="1"${sent ? ' disabled' : ''} title="Sets your standing instruction for ${esc(hitIds(q).map((id) => SPELLS[id]?.name ?? id).join(' and '))}: taken by itself on a critical hit, never asked otherwise. You can change it on your sheet.">Only on a critical hit</button>
       <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
+    return `<div class="rp-card" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
+      <h2 id="rp-title">${dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
+      <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
+      ${dmLine}
+      ${opts}
+      <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>
+      <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
+  }
+
+  // A question after a hit for a creature and turn put off with "Not this turn" is answered No at once, without showing it. If the answer was dropped (an action sent while the beats play is), it is tried
+  // again a moment later, and after a few tries the card is shown as it would have been.
+  function autoDecline(st, q, dm) {
+    if (q.trigger !== 'ownHit' || !quiet.has(turnKey(st, q))) return false;
+    const k = `${q.n}`;
+    if (autoKey !== k) { autoKey = k; autoTries = 0; }
+    if (autoTries >= 5) return false;
+    autoTries++;
+    act({ type: 'react', prompt: q.n, take: null });
+    setTimeout(() => { if (autoKey === k && modalNow()?.n === q.n) draw(true); }, 700);
+    return true;
+  }
+  const modalNow = () => { const st = S(); return isDM() ? (st?.pending ? { n: st.pending.n } : null) : st?.prompt; };
+
+  // The standing instruction "Only on a critical hit" (`crit`), sent once the question is answered (the table takes no `hitChoices` while it waits). Tried again a few times until the creature's own record shows it.
+  function sendInstr(tries = 0) {
+    if (!instr) return;
+    const st = S(), e = st?.entities[instr.actor];
+    if (!e || instr.ids.every((id) => hitRows(st, e).find((r) => r.id === id)?.now === 'crit') || tries >= 6) { instr = null; return; }
+    if (!modalNow() || modalNow().waiting) act({ type: 'hitChoices', actor: instr.actor, set: Object.fromEntries(instr.ids.map((id) => [id, 'crit'])) });
+    setTimeout(() => sendInstr(tries + 1), 900);
   }
 
   function draw(again) {
@@ -137,11 +184,15 @@ export function initReactionPrompt({ act, state, isDM }) {
     const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target]);
     if (!again && k === key) return;
     if (k !== key) { key = k; sent = false; error = ''; slotPick = {}; armedAt = performance.now() + (q && !waiting ? ARM_MS : 0); }
+    if (q && !waiting && autoDecline(st, q, dm)) { modal.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); return; }
     bar.hidden = !waiting;
     if (waiting) bar.textContent = 'The table is waiting for a reaction to be answered…';       // the others are not told what is asked, so the words stay the same for a light question
     modal.hidden = !q || waiting;
+    const compact = !!q && q.trigger === 'ownHit';
     modal.classList.toggle('rp-dm', dm);
+    modal.classList.toggle('rp-hit', compact);      // the question after a hit leaves the map in view (reactionprompt.css)
     document.body.classList.toggle('rp-open', !modal.hidden && !dm);
+    document.body.classList.toggle('rp-compact', !modal.hidden && !dm && compact);
     if (modal.hidden) { modal.textContent = ''; return; }
     const focused = document.activeElement?.closest?.('#rp') ? document.activeElement.dataset.take ?? document.activeElement.dataset.slot : null;
     modal.innerHTML = card(q, nameOf(q.reactor) ?? 'A creature', dm);
@@ -156,6 +207,14 @@ export function initReactionPrompt({ act, state, isDM }) {
     const st = S(), q = isDM() ? (st?.pending ? { n: st.pending.n } : null) : st?.prompt;
     if (!q || q.waiting) return;
     if (b.dataset.slot) { slotPick[`${q.n}:${b.dataset.for}`] = +b.dataset.slot; draw(true); return; }
+    if (b.dataset.quiet === 'turn' || b.dataset.crit) {
+      const full = isDM() ? { ...st.pending.ask, n: st.pending.n } : st.prompt;
+      if (performance.now() < armedAt) return;
+      if (b.dataset.quiet) quiet.add(turnKey(st, full));
+      else { instr = { actor: full.reactor, ids: hitIds(full) }; setTimeout(sendInstr, 400); }
+      answer(q.n, null);
+      return;
+    }
     if (b.dataset.take === undefined) return;
     answer(q.n, b.dataset.take === '' ? null : b.dataset.take, b.dataset.slotNow !== undefined ? +b.dataset.slotNow : undefined);
   });
@@ -170,6 +229,6 @@ export function initReactionPrompt({ act, state, isDM }) {
       sent = false; error = msg; draw(true);
       modal.querySelector('.rp-err')?.scrollIntoView({ block: 'nearest' });
     },
-    fresh() { key = ''; sent = false; error = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open'); },
+    fresh() { key = ''; sent = false; error = ''; quiet.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
   };
 }

@@ -194,3 +194,28 @@ export function rescueRows(desks) {
 // The line under the device list. A message the page has just given (the answer to "Sign out other devices") is kept when the list is read again;
 // the list's own line only fills a blank. (Reading the list used to overwrite "Signed out 1 other device" at once.)
 export const devicesNote = (count, keep = '') => keep || (count > 1 ? '' : 'This is the only device.');
+
+// ---------- opening a saved table (docs/specs/dm-desks.md; transport.js `openSavedTable`) ----------
+export const SAVED_LIMIT = 64 * 1024 * 1024;           // the server's own limit for the file (limits.js importBytes)
+const mbOf = (n) => `${Math.round(n / 104857.6) / 10} MB`;
+/** What to say before anything is sent: null when the file may go, else the sentence. */
+export function savedFileProblem(file) {
+  if (!file) return 'Choose the file you saved with Export table.';
+  if (!(file.size > 0)) return 'That file is empty.';
+  if (file.size > SAVED_LIMIT) return `That file is ${mbOf(file.size)}, more than a saved table can be (${mbOf(SAVED_LIMIT)}).`;
+  return null;
+}
+/** The line shown while the file goes up and then while the server opens it. */
+export function savedProgress(p) {
+  if (!p || p.done || !(p.total > 0)) return 'Opening the table\u2026';
+  return `Sending the file\u2026 ${Math.min(100, Math.floor((p.sent / p.total) * 100))}% of ${mbOf(p.total)}`;
+}
+/** The sentence for a refusal or a failure, from what the server answered ({ status, body }): the server's own words, else one for the status. */
+export function savedRefusal(res) {
+  const own = typeof res?.body?.error === 'string' ? res.body.error : '';
+  if (own) return own;
+  if (res?.status === 429) return 'Too many requests. Wait a moment and try again.';
+  return 'The saved table could not be opened. Nothing was made.';
+}
+/** The lines to show once the table is open: the sentence, then what was left out. */
+export const savedNotes = (body) => [body?.notice, ...(Array.isArray(body?.notes) ? body.notes : [])].filter((x) => typeof x === 'string' && x);

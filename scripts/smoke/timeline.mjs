@@ -112,7 +112,14 @@ async function pacing(browser, url, label, opts) {
         // A slow machine can stretch a tap past the renderer's limit for one, so a tap that was not taken is made again.
         // A card can come up over the map when the beats end (the party fallen, the rewards): a tap made again would land on its buttons, so
         // a repeat is made only while the point is still bare map.
-        for (let k = 0; k < 4 && (await page.evaluate(() => window.hextable.timeline.busy())) && (k === 0 || await onCanvas(page, canvasPt.x, canvasPt.y)); k++) { await tapAt(page, touch, canvasPt.x, canvasPt.y); await sleep(150); }
+        // #1820 (ana21): the first tap on the map while beats play says what is playing and does not skip them; the next one skips. (A run that ended by itself before the toast was read says nothing: only a tap that was
+        // taken while the beats still played is held to the words.)
+        let said = '', playing = false;
+        for (let k = 0; k < 4 && (await page.evaluate(() => window.hextable.timeline.busy())) && (k === 0 || await onCanvas(page, canvasPt.x, canvasPt.y)); k++) {
+          await tapAt(page, touch, canvasPt.x, canvasPt.y); await sleep(150);
+          if (k === 0) [said, playing] = await page.evaluate(() => { const t = document.getElementById('toast'); return [t && !t.hidden ? t.textContent : '', window.hextable.timeline.busy()]; });
+        }
+        if (playing && !/^Playing .+\. Tap again to skip\.$/.test(said)) throw new Error(`the first tap did not skip the beats and said "${said}"`);
         if (await page.evaluate(() => window.hextable.timeline.busy())) {
           const d = await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return { at: `${e?.tagName}#${e?.id}.${e?.className}`, body: document.body.className, active: document.activeElement?.id, hp: Object.values(window.hextable.state.entities).filter((q) => q.kind === 'pc').map((q) => q.hp).join('/'), enc: !!window.hextable.state.encounter }; }, [canvasPt.x, canvasPt.y]);
           throw new Error(`the tap did not skip (tapped ${Math.round(canvasPt.x)},${Math.round(canvasPt.y)}): ${JSON.stringify(d)}`);

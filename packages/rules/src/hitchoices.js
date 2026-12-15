@@ -21,6 +21,7 @@
 import { SPELLS, CONTENT } from './content/index.js';
 import { isUnarmed } from './weapons.js';
 import { isWeapon } from './imbue.js';
+import { unknown } from './vision.js';
 import { heroOfNobody, ownerOf } from './engine/shared.js';
 export { heroOfNobody };
 
@@ -53,6 +54,19 @@ export function hitSpellsOf(e) {
   }
   return out;
 }
+
+// What the hit alone did, read from the events of a trial run of its damage on a copy of the game (engine/resolve.js `previewStrike`; docs/specs/on-hit.md, Decision 5): the
+// damage that landed on `t` (after Resistance, as the damage event says it) and its main type, and whether it left `t` down (dead, or at 0 Hit Points: a creature kept up by
+// Relentless Rage or the like is not). `t` is the copy's creature, after the damage.
+export function strikeAlone(events, t) {
+  const hits = events.filter((x) => x?.type === 'damage' && x.target === t.id && x.amount > 0);
+  const best = hits.reduce((m, x) => (!m || x.amount > m.amount ? x : m), null);
+  return { total: hits.reduce((n, x) => n + x.amount, 0), dtype: best?.dtype ?? null, down: !!t.dead || !(t.hp > 0) };
+}
+
+// Is this a creature whose hit may be previewed, and the question after it spared when the hit alone puts it down? Only a foe the party knows of: what the players are sent of a damage
+// to it (amount, type, that it is down) is the same, so a missing question or a line of damage in it tells them nothing. Anything the party does not know of is asked as before.
+export const previewable = (s, t) => !!t && !t.object && t.side !== 'party' && !t.dead && t.hp > 0 && !t.hidden && !unknown(s, t);
 
 // What a creature can choose at a hit: [{ id, name, kind, spell, options }] (the same shape as reactions.js, reactionsOf).
 export const hitChoicesOf = (e) => hitSpellsOf(e).map((sp) => ({ id: sp.id, name: sp.name, kind: 'spell', spell: sp.id, options: HIT_OPTIONS }));

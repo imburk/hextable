@@ -517,3 +517,11 @@ export function levelOfPos(map, pos) {
   const name = String(lv.name ?? lv.id), z = lv.z ?? 0;
   return { id: lv.id, z, words: /\bft\b/.test(name) ? name : `${name} (${z > 0 ? '+' : ''}${z} ft)` };
 }
+
+// #1820: what a tap may speak of is what is on the level it was made on. The game as the tap's words are read from it: its map's objects cut to those of the level under the tapped hex (else under the creature's own feet).
+// A cellar door 30 ft below is no answer to a tap on the grass above it. An object with no level, or a map of one level, is left in; the game itself is returned as it was where nothing is cut.
+export function onLevelShown(S, e, hex) {
+  const lv = (hex && levelOfPos(S?.map, hex)?.id) || (e?.pos && levelOfPos(S?.map, e.pos)?.id) || null;
+  if (!lv || !S?.map?.objects || (S.map.levels?.length ?? 0) < 2) return S;
+  return { ...S, map: { ...S.map, objects: S.map.objects.filter((o) => !o.level || o.level === lv) } };
+}

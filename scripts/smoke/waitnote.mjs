@@ -50,11 +50,27 @@ async function solo(browser, url, label, opts) {
         }
         await page.evaluate(() => { window.__skew = 50000; });
         await wait(page, () => /^Your turn, .+ · \d:\d\d$/.test(document.getElementById('wait-note').textContent) && !document.getElementById('wait-note').hidden, null, 4000);
+        // The first time it shows on this device it says what it is, in a line above it that stays on the screen (#1819).
+        const why = await page.evaluate(() => { const w = document.getElementById('wait-why'), r = w.getBoundingClientRect(); return { hidden: w.hidden, text: w.textContent, inside: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; });
+        if (why.hidden || !why.inside || why.text !== 'Counts up so the table can see who is thinking. Nothing happens when it gets long.') throw new Error(`the first showing does not say what the timer is: ${JSON.stringify(why)}`);
+        await shot(page, `waitnote-${tag}-why`);
         await page.evaluate(() => { window.__skew = 100000; });
         await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && /tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
         if (!(await inside(page, '#wait-note'))) throw new Error('the nudge is off the screen');
         if (!(await page.evaluate(() => document.body.classList.contains('turn-nudge')))) throw new Error('End turn is not pointed at');
         await shot(page, `waitnote-${tag}-nudge`);
+        // Quiet: the long-turn note has no pulse and no glow.
+        const loud = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('wait-note')); return { animation: c.animationName, glow: c.boxShadow }; });
+        if (loud.animation !== 'none' || loud.glow !== 'none') throw new Error(`the timer pulses or glows: ${JSON.stringify(loud)}`);
+      });
+      await run.do('the timer is switched off in Settings for this device, and on again', async () => {
+        const set = (on) => page.evaluate((v) => { const c = document.getElementById('set-turntimer'); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, on);
+        await set(false);
+        await wait(page, () => document.getElementById('wait-note').hidden && document.getElementById('wait-why').hidden, null, 4000);
+        if ((await page.evaluate(() => localStorage.getItem('hextable.turnTimer'))) !== 'false') throw new Error('the choice is not kept on this device');
+        await set(true);
+        await wait(page, () => !document.getElementById('wait-note').hidden, null, 4000);
+        if (!(await page.evaluate(() => document.getElementById('wait-why').hidden))) throw new Error('the timer says again what it is');
       });
       await run.do('a foe hurt to Bloodied is said beside the die', async () => {
         await calm(page);
@@ -88,25 +104,33 @@ async function question(browser, url, label, opts) {
         });
         const hero = await wait(page, () => Object.values(window.hextable.state.entities).find((e) => e.name === 'Zaarth')?.id, null).then((j) => j.jsonValue());
         await calm(page);
-        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'place', actor: 'm1', to: { q: 1, r: 0, z: 0 } }); });
+        // #1819: a hit that puts the foe down by itself asks nothing, so the foe is one a single hit cannot drop (a veteran, 65 Hit Points), not the valley's goblin.
+        // An action sent while the hero's arrival still plays only skips it, so the spawn is sent again until it is there.
+        for (let n = 0; n < 8 && !(await page.evaluate(() => Object.values(window.hextable.state.entities).some((e) => e.name === 'Vet'))); n++) {
+          await page.evaluate(() => window.hextable.act({ type: 'spawn', monster: 'warrior-veteran', at: { q: 1, r: 0 }, name: 'Vet' }));
+          await sleep(500); await calm(page);
+        }
+        await wait(page, () => { const v = Object.values(window.hextable.state.entities).find((e) => e.name === 'Vet'); if (v) window.__foe = v.id; return !!v; });
+        await calm(page);
+        await page.evaluate(() => window.hextable.act({ type: 'place', actor: window.__foe, to: { q: 1, r: 0, z: 0 } }));
         await calm(page);
         // Deterministic: the fight is the paladin and one goblin whose Armor Class is 0 (only a natural 1 misses, and the strike is made again), so a hit asks at once and a round is two turns.
-        await page.evaluate((id) => { const h = window.hextable; for (const x of Object.keys(h.state.entities)) if (x !== id && x !== 'm1') h.act({ type: 'remove', actor: x }); h.act({ type: 'setAc', actor: 'm1', ac: 0 }); }, hero);
+        await page.evaluate((id) => { const h = window.hextable; for (const x of Object.keys(h.state.entities)) if (x !== id && x !== window.__foe) h.act({ type: 'remove', actor: x }); h.act({ type: 'setAc', actor: window.__foe, ac: 0 }); }, hero);
         await calm(page);
         const left = await page.evaluate(() => Object.keys(window.hextable.state.entities).join(','));
-        if (!/^(pc\d+,m1|m1,pc\d+)$/.test(left)) throw new Error(`the field was not cleared: ${left}`);
+        if (!/^(pc|m)\d+,(pc|m)\d+$/.test(left)) throw new Error(`the field was not cleared: ${left}`);
         await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }));
-        const tap = () => page.evaluate(() => { const h = window.hextable, m = h.state.entities.m1; h.R.onTap({ hex: m.pos, id: 'm1', along: ['m1'], at: null, pointer: 'touch' }); });
+        const tap = () => page.evaluate(() => { const h = window.hextable, m = h.state.entities[window.__foe]; h.R.onTap({ hex: m.pos, id: window.__foe, along: [window.__foe], at: null, pointer: 'touch' }); });
         let asked = false, strikes = 0;
         for (let t0 = Date.now(); Date.now() - t0 < 150000 && !asked;) {
-          const s = await page.evaluate((id) => { const h = window.hextable, e = h.state.encounter; return { cur: e?.order[e.turn].id, busy: h.timeline.busy(), w: h.waiting, q: !!h.state.pending, dead: !h.state.entities.m1 || h.state.entities.m1.dead }; }, hero);
+          const s = await page.evaluate((id) => { const h = window.hextable, e = h.state.encounter; return { cur: e?.order[e.turn].id, busy: h.timeline.busy(), w: h.waiting, q: !!h.state.pending, dead: !h.state.entities[window.__foe] || h.state.entities[window.__foe].dead }; }, hero);
           if (s.q) asked = true;
           else if (s.dead) throw new Error('the goblin died before a hit asked');
           else if (s.cur === hero && !s.busy && !s.w) {
             // The goblin may have walked off on its own turn: it is put back beside the paladin (the DM's place), then the strike.
-            await page.evaluate((id) => { const h = window.hextable, S = h.state, a = S.entities[id].pos, m = S.entities.m1.pos; if (Math.abs(a.q - m.q) + Math.abs(a.r - m.r) > 1) h.act({ type: 'place', actor: 'm1', to: { q: a.q + 1, r: a.r, z: a.z } }); }, hero);
+            await page.evaluate((id) => { const h = window.hextable, S = h.state, a = S.entities[id].pos, m = S.entities[window.__foe].pos; if (Math.abs(a.q - m.q) + Math.abs(a.r - m.r) > 1) h.act({ type: 'place', actor: window.__foe, to: { q: a.q + 1, r: a.r, z: a.z } }); }, hero);
             await sleep(300); await calm(page);
-            await tap(); strikes++;                             // the strike
+            await tap(); await sleep(150); await tap(); strikes++;                             // the strike
             await sleep(900); await calm(page);
             if (await page.evaluate(() => !!window.hextable.state.pending)) asked = true;
             else await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), hero);
@@ -114,7 +138,7 @@ async function question(browser, url, label, opts) {
           else if (s.busy && !s.w) { await page.evaluate(() => window.hextable.timeline.skip()); await sleep(100); }       // the other turns' beats are not what this checks
           else await sleep(150);
         }
-        if (!asked) throw new Error(`no hit asked about Divine Smite in ${strikes} strikes: ${await page.evaluate(() => { const h = window.hextable, e = h.state.encounter; return JSON.stringify({ cur: e?.order[e.turn].id, round: e?.round, m1: h.state.entities.m1?.pos, hp: h.state.entities.m1?.hp }); })}`);
+        if (!asked) throw new Error(`no hit asked about Divine Smite in ${strikes} strikes: ${await page.evaluate(() => { const h = window.hextable, e = h.state.encounter; return JSON.stringify({ cur: e?.order[e.turn].id, round: e?.round, m1: h.state.entities[window.__foe]?.pos, hp: h.state.entities[window.__foe]?.hp }); })}`);
         await page.evaluate(() => { document.getElementById('toast').hidden = true; });
         await tap();                                            // a tap on the foe while the question waits
         await wait(page, () => !document.getElementById('toast').hidden && document.getElementById('toast').textContent.length > 0, null, 4000);

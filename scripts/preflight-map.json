@@ -1064,5 +1064,106 @@
       "spellcard"
     ],
     "why": "#1813: the spell card's Clarifications block reads content/clarifications.js (not SRD text, not rules); lintClarifications in schema.js checks the file and the card orders and labels its lines"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/render-three.js",
+      "packages/client/renderer.js",
+      "packages/client/hints.js",
+      "packages/client/tilepick.js",
+      "packages/client/floors.js"
+    ],
+    "tests": [
+      "packages/client/test/taps1820.test.js"
+    ],
+    "smoke": [
+      "armed",
+      "drawer",
+      "timeline"
+    ],
+    "why": "#1820: taps1820.test.js reads app.js and render-three.js as text (the floor or the friend, the tap that met nothing, the first tap while beats play, the second tap's sheet) and copies the client to a temp folder, so preflight's import scan misses it; the armed, drawer and timeline passes tap a crowd of five heroes, the selected hero's body and the map during beats, at 1280x800 and on a phone"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/movement-reason-free.test.js",
+      "packages/rules/test/movement-reason.test.js",
+      "packages/rules/test/walls.test.js",
+      "packages/rules/test/tide-start.test.js"
+    ],
+    "smoke": [
+      "armed"
+    ],
+    "why": "#1820: a refused walk outside a fight names what bars it (a wall or a door, no way up or down, rock, a creature) on the map the asker is sent, the same words and rule as the fight's #1742; a wall test pins them, the tide's wall of water stays plain, and the armed pass shows the toast on a screen"
+  },
+  {
+    "when": [
+      "packages/rules/src/hitchoices.js",
+      "packages/rules/src/engine/resolve.js"
+    ],
+    "tests": [
+      "packages/rules/test/hit-ask-preview.test.js",
+      "packages/server/test/twin-smite-unclaimed.test.js"
+    ],
+    "smoke": [
+      "reactions"
+    ],
+    "why": "#1819: the question after a hit is spared where the hit alone puts a foe the party knows of down (`previewStrike`, dealt on a copy of the game), and says the damage so far; a creature the party does not know of is asked as before, which the twin runs at 500 and at 1 Hit Points"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/world.js",
+      "packages/rules/src/engine/resolve.js"
+    ],
+    "tests": [
+      "packages/rules/test/fight-place.test.js",
+      "packages/rules/test/defeat.test.js"
+    ],
+    "smoke": [],
+    "why": "#1819: a fight is filed under the revealed region in which most of its party members stand (`fightPlace`), the centre's region only on a tie; a golden that pins the name is normalised with a comment, never re-recorded"
+  },
+  {
+    "when": [
+      "packages/client/reactionprompt.js",
+      "packages/client/reactionprompt.css",
+      "packages/client/todo.js",
+      "packages/client/todo.css",
+      "packages/client/waiting.js",
+      "packages/client/waiting.css",
+      "packages/client/settings.js",
+      "packages/client/index.html"
+    ],
+    "tests": [
+      "packages/client/test/todoleft.test.js",
+      "packages/client/test/turntimer.test.js"
+    ],
+    "smoke": [
+      "reactions",
+      "todo"
+    ],
+    "why": "#1819: the compact question after a hit, the to-do card's one line and More, and the turn timer's first-time words and Settings switch are drawn in the browser: scripts/smoke/hitcard.mjs (run by reactions) and waitnote.mjs (todo) at 1280x800 and 390x844"
+  },
+  {
+    "when": [
+      "packages/server/src/table-import.js",
+      "packages/server/src/tables.js",
+      "packages/server/src/limits.js",
+      "packages/server/src/index.js",
+      "packages/client/transport.js",
+      "packages/client/startflow.js",
+      "packages/client/index.html"
+    ],
+    "tests": [
+      "packages/server/test/table-import.test.js",
+      "packages/client/test/open-saved.test.js"
+    ],
+    "smoke": [
+      "seating"
+    ],
+    "why": "#1818: a saved table opened as a new one (POST /table-import) reads the export's parts, the packs, the world, the pictures and the game through tables.js `openSaved`; its hostile-file, refusal, desk and round-trip tests, the page's own words and buttons (open-saved.test.js) and the browser pass (the `open-saved` file, run with `seating`) that exports a table and opens the file in a fresh window."
   }
 ]

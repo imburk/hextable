@@ -526,7 +526,7 @@ export class ThreeRenderer {
   tapAt(cx, cy, pointer = 'touch') {
     const r = this.canvas.getBoundingClientRect(), p = [cx - r.left, cy - r.top];
     if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
-    const hit = this.#pick(...p); if (hit) this.onTap({ ...hit, pointer, at: p });
+    const hit = this.#pick(...p); this.onTap(hit ? { ...hit, pointer, at: p } : { none: true, hex: null, id: null, along: [], pointer, at: p });       // #1820
   }
   planeHex(px, py, feet = 0) { const p = this.#plane(px, py, feet); return p && this.G.fromWorld(p[0], p[1]); }
   // The cell of a level's tile that the ray through a pixel meets first, at the tile's drawn top (the map editor's tap, #738); the base plane's cell where it meets none.
@@ -1159,7 +1159,7 @@ export class ThreeRenderer {
       if (stroke) { stroke = false; if (e.type === 'pointerup') this.onDrag.end(); else this.onDrag.cancel(); return; }
       if (p && e.type === 'pointerup' && !pts.size && moved < 8 && performance.now() - downAt < 600 && e.button !== 2) {
         if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
-        const hit = this.#pick(...p); if (hit) this.onTap({ ...hit, pointer: e.pointerType, at: p });
+        const hit = this.#pick(...p); this.onTap(hit ? { ...hit, pointer: e.pointerType, at: p } : { none: true, hex: null, id: null, along: [], pointer: e.pointerType, at: p });       // #1820: a tap that met nothing is reported as that, so the app can say so
       }
     };
     el.addEventListener('pointerup', up, on); el.addEventListener('pointercancel', up, on);

@@ -305,6 +305,10 @@
   <section><h3>Table file</h3>
     <p class="note">Download the whole table as a file to keep your own copy.</p>
     <div class="row"><button type="button" id="dm-export">Export table</button></div>
+    <p class="note">Or open a file you saved as a new table. This table stays as it is.</p>
+    <div class="row"><button type="button" id="dm-open">Open a saved table…</button></div>
+    <p class="note" id="dm-open-msg" role="status"></p>
+    <input type="file" id="open-file" accept=".json,application/json" hidden>
   </section>
   <section id="dm-packs"></section>
   <section id="dm-leave-box" hidden><h3>Table</h3>
@@ -346,6 +350,7 @@
         <label class="check"><input type="checkbox" id="set-quick" checked> Quick actions on the turn line on my turn</label>
         <label class="check"><input type="checkbox" id="set-turnalert" checked> Tell me when it is my turn (page title, and a buzz on a phone)</label>
         <label class="check"><input type="checkbox" id="set-turnsound"> Sound when it is my turn</label>
+        <label class="check"><input type="checkbox" id="set-turntimer" checked> Show the turn timer when a turn goes long</label>
         <label class="assign">When a character's page opens, its actions open on <select id="set-paneltab"><option value="auto">The likely group</option><option value="remember">The group I used last</option></select></label>
       </section>
       <section id="set-sec-chars" data-sec="chars" data-tip="Who plays whom, the table's packs" hidden><h3>Characters and packs</h3>
@@ -447,6 +452,8 @@
             <label><input type="radio" name="lobby-grid" value="hex"><span>Valley on hexes</span></label>
           </div>
           <div class="row"><button type="button" id="lobby-host">Host a table</button></div>
+          <div class="row"><button type="button" id="lobby-open" class="quiet">Open a saved table…</button></div>
+          <p class="note" id="lobby-open-note">Made a file with Export table? Open it here to host that table again, as a new table with a new code.</p>
           <p class="note" id="start-host-module">Hosting an adventure? Host the table, then open the DM tab and choose Add a module.</p>
           <section id="lobby-desk" hidden aria-labelledby="lobby-desk-h">
             <h2 id="lobby-desk-h">My tables</h2>

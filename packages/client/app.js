@@ -17,7 +17,8 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget } from './nexttarget.js';       // #1765
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords } from './hints.js';       // #1750
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords } from './hints.js';       // #1750, #1820
+import { floorOfFriend } from './tilepick.js';       // #1820
 import { provokers } from './provokes.js';
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
@@ -45,7 +46,7 @@ import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle } from './tracker.js';
-import { initWaiting, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE } from './waiting.js';
+import { initWaiting, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
@@ -62,7 +63,7 @@ import { initSettings } from './settings.js';
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
-import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey } from './transport.js';
+import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable } from './transport.js';
 import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
@@ -88,11 +89,11 @@ import { dmLine, tableRule } from './shared/scores.js';
 import { initTableControls, importLine, gridWords, aimedWords } from './tablecontrols.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
 import { levelOf } from './shared/derive.js';
-import { levelOfPos } from './floors.js';
+import { levelOfPos, onLevelShown } from './floors.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
-import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
+import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays, savedFileProblem, savedProgress, savedRefusal, savedNotes } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk } from './conclusion.js';
@@ -284,10 +285,21 @@ const skipping = () => TL.pace === 'wait' && TL.busy() && TL.skip();
 // #1784: a tap or button that only skipped the beats, or that the engine refuses because a question waits, says so: the question is drawn at once (the beats are finished) and the words are told.
 const askedWords = () => (S ? questionWords(S, isDM()) : '');
 const skippedBy = () => { if (!skipping()) return false; const w = askedWords(); if (w) toast(w, true, 3200); return true; };
+// #1820 (playtest ana21): a tap on the map while beats play says what is playing ("Playing Odessa's turn. Tap again to skip.") and the next tap, within MOVE_ASK_MS, skips them; it used to skip with nothing said, and the
+// player saw no outcome. A question that waits is told at once, as before (`skippedBy`). A button or an action sent while beats play still skips on the first tap (renderer.md, Decision 3).
+let playingSaid = 0;
+function tapSkips() {
+  if (!(TL.pace === 'wait' && TL.busy())) { playingSaid = 0; return false; }
+  if (askedWords() || Date.now() - playingSaid < MOVE_ASK_MS) { playingSaid = 0; return skippedBy(); }
+  playingSaid = Date.now();
+  const who = whoseTurn(S);
+  toast(playingTapWords(who && !who.unseen ? who.name : ''), true, 3200);
+  return true;
+}
 const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !on; document.body.classList.toggle('playing', on); WAIT.playing(on); };
 $('pace-wait').onclick = () => TL.skip();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => TL.skip(), note: $('hp-note') });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => TL.skip(), note: $('hp-note'), prefs });
 
 const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).
@@ -515,6 +527,7 @@ const HOLD = createHold({
 
 const ED = new Editor({ R, act, toast, state: () => S, isDM, refresh: () => refresh(), assets: () => T?.assets });     // the DM's map editor
 let dieTold = (() => { try { return prefs.get('hextable.dieTold') === true; } catch { return false; } })();       // #1750: the d20-as-confirm has been explained on this device
+let sheetAsk = null;      // #1820 (playtest ben2): a hero picked by a tap on its token offers its sheet to the next tap on the same token within MOVE_ASK_MS: { id, at }
 let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at, say }; the same tap on the same hex within MOVE_ASK_MS sends it
 // #1741: a question put away (another creature selected, Esc) is no longer on the screen: its toast goes with it, so nobody taps "again" on a question that is gone.
 function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.textContent === moveAsk.say) t.hidden = true; }
@@ -2097,8 +2110,9 @@ $('btn-undo').onclick = undo; $('btn-redo').onclick = redo; $('ed-undo').onclick
 // ---------- taps ----------
 let lastMove = null;
 // #1221: the engine refuses a walk behind a closed way with "Can't get there." alone. What the party's own view shows in the way (a gate, a door) is named, with the verbs it offers.
+// #1820: a tap speaks only of objects on the level it was made on (floors.js `onLevelShown`); a cellar door is no answer to a tap on the yard's grass above it.
 function blockedWords(e, hex) {
-  const b = blockerFor(S, e, hex);
+  const b = blockerFor(onLevelShown(S, e, hex), e, hex);
   return b ? blockerWords(b, usesFor(S, e).some((u) => u.object === b.id)) : '';
 }
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
@@ -2302,8 +2316,20 @@ function oaAsk(e, to) {
     return who.length ? provokeWords(who.map((o) => name(o.id))) : null;
   } catch { return null; }
 }
+// #1820 (ben6): the three questions `floorOfFriend` asks of the hex under a tap that landed on a friend's picture: is it one of the friend's own cells, does a living creature's space include it (the mover's own counts), and can the
+// selected hero end a move there (asked of the engine's reach once, and only when the first two do not already say). In a fight, off the hero's turn, nothing is in reach: the friend is the tap.
+function floorProbe(e, tapped) {
+  const G = gridOf(S.map), within = (o, h) => footprint(o, o.pos, G).some((f) => f.q === h.q && f.r === h.r);
+  let reach = null;
+  return {
+    own: (h) => within(tapped, h),
+    filled: (h) => Object.values(S.entities).some((o) => o.pos && !o.dead && !o.melded && (o.pos.z ?? 0) === (h.z ?? 0) && within(o, h)),
+    canStop: (h) => { try { reach ??= moveOptions(previewState(S, e), e); } catch { reach = new Map(); } return !!reach.get(cellKey(h))?.canStop; },
+  };
+}
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 const MOVE_ASK_MS = 6000;
+const SHEET_AFTER_MS = 350;       // #1820: the sheet a second tap opens comes up after the click a touch screen sends once the finger lifts (the dimmed map shuts the menu on a click)
 const DRAWER_QUIET_MS = 500;       // #1812: no attack the tap guessed at goes out this soon after the menu opened or closed
 // #1741: a tap is the hex that was under the pointer when it went down. The view can move between the press and the lift (the camera follows a creature, a turn begins), and the renderer
 // picks at the lift: where the same pixel now shows another hex, the hex the press began on is the tap's. A still view changes nothing.
@@ -2318,14 +2344,16 @@ function steady(hit) {
   return { hex: d.cell, id: here?.id ?? null, along: here ? [here.id] : [], pointer: hit.pointer, at: hit.at };
 }
 R.onTap = (raw) => {
-  if (!S || !T || skippedBy()) return;
+  if (!S || !T || tapSkips()) return;
+  if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
   const hit = steady(ghosted), { hex } = hit;
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
+  const sheetQ = sheetAsk; sheetAsk = null;       // #1820: likewise the offer of the sheet (a second tap on the selected hero's token)
   if (hit.hidden) {       // #1711 (T407 (1)): the tap fell on a floor the ceiling lifts out of the drawing; a DM placing something is told, any other tap does nothing as before
     if (['spawn', 'place', 'encounter'].includes(mode.kind)) toast(HIDDEN_FLOOR);
-    if (mode.kind === 'party') toast(HIDDEN_FLOOR, true);
+    if (mode.kind === 'party' || mode.kind === 'move') toast(HIDDEN_FLOOR, true);       // #1820: a plain tap on it says so too
     return;
   }
   const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
@@ -2343,7 +2371,7 @@ R.onTap = (raw) => {
   if (mode.kind === 'follow') {
     setMode(MOVE);
     if (tapped && tapped.id !== selId && tapped.side === 'party') return act({ type: 'follow', actor: selId, leader: tapped.id });
-    return tapped ? toast('Only another member of the party can be followed.') : undefined;
+    return toast(tapped ? 'Only another member of the party can be followed.' : TAP_WORDS.follow);       // #1820: a tap on no one says what to tap
   }
   if (mode.kind === 'fly' && e) return flyTap(e, hit);
   if (mode.kind === 'leap' && e) { const m = mode; setMode(MOVE); return hex ? act({ type: 'leap', actor: selId, to: hex, ...(m.spell ? { spell: true } : {}) }) : undefined; }      // #818
@@ -2365,7 +2393,7 @@ R.onTap = (raw) => {
     const why = dry({ type: 'feature', actor: selId, feature: mode.id, target: id, ...(mode.extra ?? {}) });
     return toast(why || `${tapped.name} is out of reach of ${mode.name}.`, false, 4500);
   }
-  if (mode.kind === 'feature') { const f = mode.id, mode0 = mode; setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : undefined; }
+  if (mode.kind === 'feature') { const f = mode.id, mode0 = mode; setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true); }       // #1820: said, not dropped
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);
     if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750
@@ -2391,7 +2419,7 @@ R.onTap = (raw) => {
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
     if (sp.area) return aimTap(hex);
     if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
-    if (!tapped) return setMode(MOVE);
+    if (!tapped) { const was = sp.name; setMode(MOVE); return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, is put away: said
     if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(`${sp.name} can't reach ${tapped.name}.`);
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
@@ -2417,7 +2445,8 @@ R.onTap = (raw) => {
   // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
   // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
   if (tapped?.id === selId) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over
-  const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !footprint(tapped, tapped.pos, gridOf(S.map)).some((f) => f.q === hit.ground.q && f.r === hit.ground.r) && !tapped.melded && !aloft(S, tapped) ? hit.ground : null;
+  // #1820 (playtest ben6): the floor is the tap's only where that hex is empty and in reach of a move (tilepick.js `floorOfFriend`); a friend's picture over a hex that is full, or out of reach, is the friend's, and selects.
+  const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !tapped.melded && !aloft(S, tapped) ? floorOfFriend(hit.ground, floorProbe(e, tapped)) : null;
   if (tapped && !stray) {
     // #1227: at an online table the DM's tap on a creature selects it, when the one up is another player's or nobody's hero: the DM's tools (a condition, damage) read the selection, and the DM attacks with the Attacks tab
     const myTurn = tapsFoes(e);
@@ -2438,7 +2467,7 @@ R.onTap = (raw) => {
       if (a) {
         // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
         // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
-        if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return;
+        if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return toast(TAP_WORDS.menuShut, true, 1200);       // #1820: said, not silent
         const touch = (hit.pointer === 'touch' || hit.pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
         if (touch) {
           if (!(asked && asked.id === e.id && asked.k === k && Date.now() - asked.at < MOVE_ASK_MS)) {
@@ -2452,14 +2481,18 @@ R.onTap = (raw) => {
       { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
       return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
     }
-    const same = tapped.id === selId;
+    const same = tapped.id === selId, sheet = mode.kind === 'move' && (mine(tapped) || isDM());
+    // #1820 (ben2): the tap that picks a hero offers its sheet; the next tap on the same token (nothing sent, nothing moved) opens it. The turn line's name already opens Turns, so it is left as it was.
+    if (same && sheet && sheetQ?.id === tapped.id && Date.now() - sheetQ.at < MOVE_ASK_MS) { $('toast').hidden = true; return void setTimeout(() => { if (selId === tapped.id) D.open('sheet'); }, SHEET_AFTER_MS); }       // after the click a touch screen sends once the finger lifts: it would land on the dimmed map and shut the sheet at once
     select(tapped.id); refresh();
     const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` On ${on.words}.` : '';       // #1792: on a map of several levels, a creature picked says which it is on
-    toast(same ? `${name(tapped.id)} is selected.${where}${mine(tapped) ? ' Tap a hex to move.' : ''}` : `Selected ${name(tapped.id)}.${where}${mine(tapped) ? ' Tap a hex to move.' : ''}`, true);       // #1724: a tap that only selects says so
+    if (sheet) sheetAsk = { id: tapped.id, at: Date.now() };
+    toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) ? ' Tap a hex to move.' : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
     return;
   }
   const to = stray ?? hex;
-  if (e && mine(e) && to) {
+  if (!(e && mine(e) && to)) return mode.kind === 'move' ? toast(!e ? TAP_WORDS.noOne : !mine(e) ? TAP_WORDS.notYours(name(e.id)) : TAP_WORDS.void, true) : undefined;       // #1820: a tap that can move nobody says why
+  {
     // Movement an Opportunity Attack gave is spent only once the Move button was pressed (allowance.js), so that a tap that meant something else does not spend it.
     if (offerOf(S, e) && mode.kind !== 'owed') return toast(`Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.`);
     // A flyer goes to the tapped hex at its chosen height; if it cannot stop there, say so.
@@ -3109,7 +3142,7 @@ function start(transport, map = null) {
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
-    } else if (msg === "Can't get there." && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) toast(blockedWords(S.entities[selId], lastMove.hex));       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
+    } else if (/^Can't get there\.(?: (?:The .+|A door|A wall|A wall and a door) (?:is|are) in the way\.)?$/.test(msg) && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) toast(blockedWords(S.entities[selId], lastMove.hex));       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
     else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
     else toast(msg);
     pendingLead = null; lastMove = null; };
@@ -3350,6 +3383,23 @@ $('readonly-copy').onclick = () => soloBusy(windowSoloKey());
 $('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
 const lobbyName = () => $('lobby-name').value.trim() || 'Adventurer';
 $('lobby-host').onclick = () => { hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
+// Open a saved table (#1818): the file goes to the server, which makes a NEW table of it; this window is then seated as its DM. `savedWhere` says which line shows the progress.
+let savedWhere = 'lobby', savedBusy = false;
+const savedSay = (text) => { if (savedWhere === 'dm') $('dm-open-msg').textContent = text; else $('lobby-msg').textContent = text; };
+$('lobby-open').onclick = () => { savedWhere = 'lobby'; $('open-file').value = ''; $('open-file').click(); };
+$('dm-open').onclick = () => { savedWhere = 'dm'; $('open-file').value = ''; $('open-file').click(); };
+$('open-file').onchange = async () => {
+  const file = $('open-file').files?.[0]; $('open-file').value = '';
+  if (savedBusy) return;
+  const problem = savedFileProblem(file); if (problem) return savedSay(problem);
+  savedBusy = true; $('lobby-open').disabled = $('dm-open').disabled = true; savedSay(savedProgress(null));
+  const res = await openSavedTable(file, { name: lobbyName(), onProgress: (p) => savedSay(savedProgress(p)) });
+  savedBusy = false; $('lobby-open').disabled = $('dm-open').disabled = false;
+  if (res.status !== 201) return savedSay(savedRefusal(res));
+  savedSay(''); hostFresh = true; $('lobby').hidden = true;
+  start(serverTransport({ t: 'resume', code: res.body.code, token: res.body.token }));
+  const was = T.on.welcome; T.on.welcome = (you) => { was?.(you); toast(savedNotes(res.body).join(' '), true, 15000); };
+};
 $('lobby-join').onclick = () => { const code = $('lobby-code').value.trim(); if (code) { lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name: lobbyName() })); } else $('lobby-msg').textContent = 'Enter the table code your DM gave you.'; };
 $('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
 $('lobby-card').onsubmit = (ev) => ev.preventDefault();
