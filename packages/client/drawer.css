@@ -102,6 +102,7 @@ body.offline #turn-quick .tq { opacity: .45; }
 #turn-text { min-height: 44px; padding: 0 10px; background: none; border: 0; font: inherit; font-size: 13px; line-height: 1.2; font-weight: 600; text-align: left; min-width: 0; }
 #btn-end { min-height: 44px; padding: 4px 14px; white-space: nowrap; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 #btn-end[hidden] { display: none; }
+#btn-end.skip { white-space: normal; max-width: 9.5em; line-height: 1.15; }       /* #1809: "Skip Ventus's turn" is longer than End turn: it wraps to two lines, a thumb high */
 /* beside the token: the DM's undo and redo (curved arrows) and the connection dot. Each at least 44 px. */
 #chips { position: fixed; z-index: 6; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 10px); left: calc(50% + 42px); display: flex; align-items: center; gap: 6px; }
 body[data-token="left"] #chips { left: calc(16px + 64px + 8px + env(safe-area-inset-left)); }

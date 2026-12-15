@@ -120,6 +120,7 @@ const REGISTRY = {
   wallshape: ['wallshape'],
   cubes: ['cubes'],
   dmscreens: ['dmscreens', 'askroll'],
+  dmhero: ['dmhero'],
   adventure: ['adventure'],
 };
 

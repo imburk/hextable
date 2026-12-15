@@ -78,7 +78,7 @@ export const turnsAway = (S, mine = () => false) => {
   }
   return 0;
 };
-export function screenTurnLine(S, mine = () => false, { dm = false } = {}) {
+export function screenTurnLine(S, mine = () => false, { dm = false, player = () => null } = {}) {
   const enc = S?.encounter; if (!enc) return null;
   const o = enc.order[enc.turn], round = `Round ${enc.round}`;
   // The table waits between two turns for a legendary creature (legendary.js): a player is told only that, never for whom (Decision 9).
@@ -91,8 +91,8 @@ export function screenTurnLine(S, mine = () => false, { dm = false } = {}) {
   if (o.someone) return { text: S.settings?.unseenTurns === 'quiet' ? round : `${round} \u00b7 Something moves unseen`, mine: false };
   if (!cur) return { text: round, mine: false };
   if (myTurn) return { text: `${round} \u00b7 Your turn`, mine: true };
-  const away = turnsAway(S, mine);
-  return { text: `${round} \u00b7 ${shownName(S, cur)}'s turn${away === 1 ? ' \u00b7 you next' : away ? ` \u00b7 you in ${away}` : ''}`, mine: false };
+  const away = turnsAway(S, mine), by = dm ? player(cur) : null;       // #1809: the DM is told whose hero it is: "Ventus's turn (Cal)" (`player` says the name, or blank when it is not known)
+  return { text: `${round} \u00b7 ${shownName(S, cur)}'s turn${by && by.trim() ? ` (${by.trim()})` : ''}${away === 1 ? ' \u00b7 you next' : away ? ` \u00b7 you in ${away}` : ''}`, mine: false };
 }
 
 // #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
