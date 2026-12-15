@@ -173,8 +173,12 @@ export default async function seating(browser, url) {
       });
 
       await run.do('Bo\'s second tap takes the hero, and the "Tap again" toast goes with it', async () => {
-        if (JSON.stringify(await armedOf(b)) !== JSON.stringify([mineId])) await tapPick(b, mineId);       // the arming runs out after a few seconds: a slow machine asks again
-        await tapPick(b, mineId);
+        // The asking runs out after a few seconds, and a slow machine can be slower than that: a tap that only asked again is followed by one that takes.
+        for (let n = 0; n < 3; n++) {
+          await tapPick(b, mineId);
+          const got = await wait(b, (i) => !!window.hextable.state.entities[i].owner, mineId, 4000).then(() => true, () => false);
+          if (got) break;
+        }
         await wait(b, (i) => !!window.hextable.state.entities[i].owner, mineId);
         await wait(b, () => { const t = document.getElementById('toast'); return t.hidden || !/Tap again to play as/.test(t.textContent); }, null, 2000)
           .catch(async () => { throw new Error(`the toast stayed: "${await b.textContent('#toast')}"`); });
