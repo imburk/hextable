@@ -61,6 +61,7 @@
 <span id="token-says" class="sr-only"></span>
 <div id="turn-banner" aria-hidden="true" hidden></div>
 <div id="hp-note" aria-hidden="true" hidden></div>
+<form id="qchat" role="group" aria-label="Say something to the table" autocomplete="off" hidden><select id="qchat-as" aria-label="Say as"></select><input id="qchat-text" maxlength="500" placeholder="Say something to the table" aria-label="What to say" enterkeyhint="send"><button type="submit">Send</button><button type="button" id="qchat-close" aria-label="Close">&times;</button></form>
 <div id="offline-bar" role="status" hidden><b>Connection lost. Trying again&hellip;</b> <span>Nothing you do is sent until the table is back.</span></div>
 <!-- Beside the token: the DM's undo and redo as symbols (shown for 8 s after an action), and the connection dot at a table. -->
 <div id="chips"><button type="button" id="rest-chip" hidden aria-label="Spend a Hit Die: the Short Rest is open"><span class="rc-long">Spend a Hit Die</span><span class="rc-short" aria-hidden="true">Hit Die</span></button><button type="button" id="pace-wait" hidden aria-label="Playing: tap to skip">…</button><button type="button" id="btn-undo" hidden disabled aria-label="Undo"></button><button type="button" id="btn-redo" hidden disabled aria-label="Redo"></button></div>
@@ -156,7 +157,7 @@
       </div>
       <div id="sheet-body"></div></section>
     <!-- Log and chat is one accordion (Decision 4d; M10): Handouts (a player's, when there are any), the log, and Talk. drawer.js makes the bars from the headings. -->
-    <section id="log" class="tabpanel" role="region" aria-labelledby="drawer-title" data-acc data-acc-first="log" hidden>
+    <section id="log" class="tabpanel" role="region" aria-labelledby="drawer-title" data-acc data-acc-first="talk" hidden>
       <section id="handouts" data-sec="handouts" data-tip="What the DM has shown you" hidden><h3>Handouts</h3><p class="note">What the DM has shown you. Tap one to open it.</p><ol id="handouts-list" class="ho-list"></ol></section>
       <section id="log-sec-log" data-sec="log" data-tip="What happened, by fight"><h3>Log</h3>
       <button type="button" id="log-rewards" hidden>Show the last rewards</button>

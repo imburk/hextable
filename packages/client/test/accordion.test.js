@@ -23,11 +23,11 @@ test('every section of Setup has a bar: a name for the path and a line that says
   for (const s of list) assert.ok(s.tip.length > 10 && s.tip.length < 60, `${s.title}: a tip of one line ("${s.tip}")`);
 });
 
-test('Log and chat is Handouts (hidden until there are any), the log, and Talk; it opens on the log', () => {
+test('Log and chat is Handouts (hidden until there are any), the log, and Talk; it opens on Talk (#1816: one tap fewer to say something)', () => {
   const log = panel('log'), list = secs(log);
   assert.deepEqual(list.map((s) => [s.sec, s.title]), [['handouts', 'Handouts'], ['log', 'Log'], ['talk', 'Talk']]);
   assert.match(log, /<section id="handouts" data-sec="handouts"[^>]* hidden>/);
-  assert.match(log, /data-acc-first="log"/);
+  assert.match(log, /data-acc-first="talk"/);
   const at = (x) => { const i = log.indexOf(x); assert.ok(i >= 0, x); return i; };
   assert.ok(at('data-sec="log"') < at('id="log-list"') && at('id="log-list"') < at('data-sec="talk"') && at('data-sec="talk"') < at('id="say-form"') && at('id="say-form"') < at('id="note-form"'));
   assert.ok(at('id="handouts-list"') < at('data-sec="log"'));

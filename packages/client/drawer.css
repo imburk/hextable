@@ -84,6 +84,11 @@ body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.of
 #pick-list li small { color: var(--muted, inherit); opacity: .8; }
 #pick-list button { min-height: 44px; flex: none; max-width: 60%; }
 #pick-list button.sure { outline: 2px solid currentColor; outline-offset: 2px; }
+/* #1816: a character another player took keeps its row (rows never move under a tap): greyed, and it says who has it. One line each, so a row's height does not change when it is taken. */
+#pick-list li > span > b, #pick-list li > span > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pick-list li.taken b, #pick-list li.taken button { opacity: .55; }
+#pick-list li.taken small { font-weight: 700; opacity: 1; color: var(--ink, inherit); }
+#pick-list li.taken button { cursor: default; }
 #menu-waiting #todo-mount { border: 0; padding: 0; margin: 6px 0 0; }
 
 /* the turn line: one line above the token in a fight */

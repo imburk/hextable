@@ -292,3 +292,10 @@ test('#1802: G is "Go to the active creature" in every preset, and the keys list
   const row = keyList(presetOf('default')).find((r) => /whose turn it is/.test(r.words));
   assert.deepEqual(row?.keys, ['G']);
 });
+
+test('#1816: T opens the chat bar in every preset, once, and the keys list says so', () => {
+  for (const [id, p] of Object.entries(PRESETS)) assert.equal(actionOf({ code: 'KeyT' }, p), 'chat', id);
+  assert.equal(ACTIONS.chat.kind, 'press');
+  const row = keyList(presetOf('default')).find((r) => /Say something/.test(r.words));
+  assert.deepEqual(row?.keys, ['T']);
+});
