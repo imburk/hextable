@@ -54,6 +54,30 @@ async function multiplayer(browser, url) {
         await wait(host, ([i, p]) => { const q = window.hextable.state.entities[i].pos; return q.q === p.q && q.r === p.r && q.z === p.z; }, [id, pos]);
       });
 
+      // #1811: a player leads only those who agreed. The phone's Lead takes nobody else's hero; the DM, who plays the heroes nobody plays, is asked.
+      await run.do("the phone leads: the DM's heroes are asked, not taken; the DM answers Follow for one and Not now for another", async () => {
+        const nobody = await host.evaluate((me) => Object.values(window.hextable.state.entities).filter((x) => x.side === 'party' && x.kind === 'pc' && !x.dead && x.id !== me && !x.owner).map((x) => x.id), id);
+        if (nobody.length < 3) throw new Error(`the table has too few heroes nobody plays: ${nobody.length}`);      // one is answered Follow, one Not now, and one is left up for the fight to put away
+        await phone.evaluate((i) => window.hextable.act({ type: 'partyFollow', leader: i }), id);
+        await wait(phone, () => /^Asked .* to follow\./.test(document.querySelector('#toast')?.textContent ?? ''));
+        await wait(host, (n) => document.querySelectorAll('#lead-asks .la-row').length === n, nobody.length);
+        const left = await host.evaluate((ids) => ids.map((i) => window.hextable.state.entities[i].follow ?? null), nobody);
+        if (left.some((f) => f)) throw new Error(`a hero was taken without being asked: ${left}`);
+        if ((await phone.locator('#lead-asks .la-row').count()) !== 0) throw new Error('the player who asked was asked as well');
+        const text = await host.locator('#lead-asks .la-row .la-text').first().textContent();
+        if (!/wants to lead\. Follow with .+\?$/.test(text)) throw new Error(`the prompt reads: ${text}`);
+        await host.locator('#lead-asks .la-row').first().locator('.la-yes').click();
+        await wait(host, (n) => document.querySelectorAll('#lead-asks .la-row').length === n - 1, nobody.length);
+        await host.locator('#lead-asks .la-row').first().locator('.la-no').click();
+        await wait(host, (n) => document.querySelectorAll('#lead-asks .la-row').length === n - 2, nobody.length);
+        const now = await host.evaluate(([ids, me]) => ids.map((i) => window.hextable.state.entities[i].follow === me), [nobody, id]);
+        if (now.filter(Boolean).length !== 1) throw new Error(`exactly one should follow now: ${now}`);
+        await wait(phone, ([ids, me]) => ids.filter((i) => window.hextable.state.entities[i].follow === me).length === 1, [nobody, id]);
+        // Nobody who was asked is left following when the fight starts: the step below begins it.
+        await host.evaluate(([ids, me]) => { for (const i of ids) if (window.hextable.state.entities[i].follow === me) window.hextable.act({ type: 'follow', actor: i, leader: null }); }, [nobody, id]);
+        await wait(host, ([ids, me]) => ids.every((i) => !window.hextable.state.entities[i].follow), [nobody, id]);
+      });
+
       await run.do("dice: the phone throws its attack and the DM sees the dice; a monster's d20 is not shown to the phone", async () => {
         const { pc, foe } = await diceDuel(host, phone, id);
         const n = await host.evaluate(() => window.hextable.state.encounter.budget.action);
@@ -93,6 +117,10 @@ async function multiplayer(browser, url) {
         const leaked = await phone.evaluate(() => window.hextable.thrown.filter((g) => (g.type === 'initiative' ? g.ids.some((i) => window.hextable.state.entities[i]?.side !== 'party') : g.side !== 'party' && g.dice.some((d) => d.sides === 20))).map((g) => g.label));
         if (leaked.length) throw new Error(`the phone was shown a monster's d20: ${leaked.join(', ')}`);
         if (sent !== 'sent') throw new Error(`the monster could not attack: ${sent}`);
+      });
+
+      await run.do('the asks are put away by themselves once a fight has begun', async () => {
+        if ((await host.locator('#lead-asks .la-row').count()) !== 0) throw new Error('a prompt to follow is still up in a fight');
       });
     } finally { await phoneCtx.close(); await hostCtx.close(); }
   });

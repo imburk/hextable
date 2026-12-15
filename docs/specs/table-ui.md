@@ -71,7 +71,7 @@ check. "No" means a search of `packages/` found nothing.
 | **Loot, items, inventory** | `e.gear`: a list of short strings on every creature (`makeEntity`), checked as names (`derive.js`: at most 60 strings of at most 60 characters). Used by name only: `hasKey`, `hasTool`. Weapons and armour as data (`content/srd52/equipment.js`), lights as data (`content/lights.js`). A map `chest` object with open and closed states (`objects.js`). | Loot record, coins, quantities, weight, magic items as content, containers with contents, piles on the map, anything an item does when used (potion, scroll, wand charges). |
 | **Giving, dropping** | `give { actor, item, take? }`, **DM only** (`engine.js`). Event `gear { id, item, taken? }`. The DM's log shows it (`describe`, "X receives Y."). | `gear` is **not in `AS_IS` in `view.js`**, so players are sent nothing when gear changes, and their log never shows it. No action for a player to hand an item over, drop it, or pick it up. |
 | **Rests** | `rest` (long: Hit Points, slots, features with uses, Hit Dice, one Exhaustion level) and `shortRest` (spend Hit Point Dice, features that return on a short rest), both **DM only** and refused in a fight (`engine.js`). The DM's Short Rest panel is `initShortRest` in `features.js`. A hero with Hit Point Dice of more than one size left gets a field for each size, largest first (`d10 (2 left)`), and `spend` carries counts by size. Event `rest { short? }`. | A way for a player to ask for one. |
-| **Follow, lead** | `follow { actor, leader }` and `follow { actor, leader: null }` by whoever controls `actor`; `marchingOrder` DM only; `partyFollow { leader }` by the DM **or whoever controls the leader** (E21, #303: first built DM only, then opened by the owner's "a player may lead"). The Follow, Stop following and Lead the party buttons are in `refresh()` and the Explore tab (`app.js`, `actionpanel.js`); since E22 (#304) Lead is offered to whoever controls the selected party creature outside a fight. | What 15 November decided (Decision 6): Lead always shown to every player, the last tap leads, the DM takes or gives the lead (T3b). |
+| **Follow, lead** | `follow { actor, leader }` and `follow { actor, leader: null }` by whoever controls `actor`; `marchingOrder` DM only; `partyFollow { leader }` by the DM **or whoever controls the leader** (E21, #303: first built DM only, then opened by the owner's "a player may lead"; since #1811 a player's lead takes only the heroes they control and asks the rest, `followAsked`). The Follow, Stop following and Lead the party buttons are in `refresh()` and the Explore tab (`app.js`, `actionpanel.js`); since E22 (#304) Lead is offered to whoever controls the selected party creature outside a fight. | What 15 November decided (Decision 6): Lead always shown to every player, the last tap leads, the DM takes or gives the lead (T3b). |
 | **Searching** | One action, `search { actor }`: a single Wisdom (Perception) check against everything hidden within 15 ft: secret doors and traps (objects with `find`), and enemies hiding (`hiding.dc`). In a fight it costs the Action. Table setting `passiveFind` (`off`, `traps`, `all`) lets passive Perception find things without it. Events `check { search: true, found }`, `noticed`, `triggered`, `unhidden`. | Two kinds of search. A "trap suspected" flag: nothing in the state says a player suspects something. |
 | **Opening doors** | `use { actor, object, verb }`; `usesFor(S, e)` lists what is in reach with a `why` when it cannot be done now (not your turn, no key, no action). The bar shows each as a button. Event `object`. | Nothing missing. |
 | **Hide, Dash, Disengage, Dodge** | Actions `hide`, `dash`, `disengage`, `dodge`; `hideProblem(S, e)` and `blocked(S, e, time)` give the reason. | Help, Ready, Utilize, Influence: not in the engine. |
@@ -933,10 +933,13 @@ take or give the lead at any time.**
   character is down), and never hidden, so nobody has to ask the DM for it.
 - **The last tap leads.** Lead sends `partyFollow { leader }` for a character the player
   controls, and takes effect at once, with no confirmation and no consent from whoever led
-  before: every other party member who is up, the old leader included, falls in behind the
-  new one. Two players tapping together are two actions and the server applies them in the
-  order they arrive, so the later leads. The owner called this team dynamics and part of
-  the game; nothing arbitrates it. This is what `partyFollow` already does (E21).
+  before: the party members that player controls, and those already following the new leader,
+  fall in behind the new one, the old leader included. Two players tapping together are two
+  actions and the server applies them in the order they arrive, so the later leads. The owner
+  called this team dynamics and part of the game; nothing arbitrates it. **A player leads only
+  those who agreed (#1811, playtest 14 December, item 5):** every other party member who could
+  have followed is left as they are and asked (see "A lead asks", below). The DM's `partyFollow`
+  and a solo table's still take everyone (E21).
 - **A leader who steps away is not a jam.** Anyone can take the lead by tapping, any
   follower can stop following (`follow { actor, leader: null }`, as now), and the DM can give
   the lead to anyone.
@@ -1805,7 +1808,7 @@ following, which stays as it was.
   it has one (else captures); the old leader keeps theirs for when they lead again. `partyFollow { shape }` or
   `formation` picks another.
 - **Actions.** `partyFollow { leader, shape? }`: now the DM **or whoever controls the leader** (the owner's "a player may
-  lead"); it puts every other party member who is up behind the leader, as before. `shape` is one of
+  lead"); it puts every other party member who is up behind the leader, as before (for a player, only the heroes they control and those already following: the rest are asked, #1811). `shape` is one of
   `column, pairs, line, wedge, held`. `formation { leader, shape }` or `formation { leader, slots }`: the DM at any
   time outside a fight; a player only for a leader they control and only while someone follows it ("Pip isn't leading
   anyone."). `slots` places some by hand; the others keep theirs (from a preset, its places are written out first) and
@@ -1813,6 +1816,19 @@ following, which stays as it was.
   there, one not of the party or a hidden one, gets the same answer ("Only those following Pip can be given a place
   behind them."). Refused in a fight ("Nobody falls into line in the middle of a fight."), as following is. Every
   refusal changes nothing. New places are taken on the leader's next walk; setting them moves nobody.
+- **A lead asks (#1811).** `partyFollow` sent by a player (`ctx.role !== 'dm'`): the creatures that fall in are those that
+  player controls (the same test as `control`: its owner, or its master's) and those already following this leader. Every
+  other party member who could have followed keeps their `follow`, `march` and place, and is named in one event
+  `followAsked { leader, ids }`. If nobody falls in and somebody was asked, that is not a refusal ("There is nobody to
+  follow Pip." stays for a party of one). A leader who was following someone stops, as before. No new state and no state
+  version: an ask is only the event. The client shows the page of whoever controls an asked hero (the DM for a hero nobody
+  plays) "Jed wants to lead. Follow with Sanator?" with **Follow** (the existing `follow`) and **Not now**; it goes by itself
+  when the hero follows, when a fight starts, when either is gone or down, or after 45 seconds. The asker gets a short toast
+  naming who was asked. The Party walk button (`groupmove.js`, `needsFollow`) sends `partyFollow` for a player only while one
+  of their own heroes does not follow, the leader follows another, or a hero has not been asked yet by this page; a hero
+  asked and not agreed does not make every walk ask again. Events: `followAsked` is sent to everyone as it is (it names
+  party members only, as `follow` does); the log's step label reads "Pip asked Sanator and Mira to follow" (or "Pip led and
+  asked ..." when some fell in).
 - **Events.** `formation { id: leader, shape, slots? }` (from `partyFollow` and `formation`; a capture by `follow` is
   in the leader's record only). `follow` events as before. Undo's words: "The party fell in behind Pip two abreast",
   "The party walks behind Pip four across", "The places behind Pip were changed".

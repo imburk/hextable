@@ -55,7 +55,7 @@ import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike } from './
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
-import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
+import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
 import { initSettings } from './settings.js';
@@ -793,6 +793,7 @@ function onUpdate(state, events, fresh) {
   }
   if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
   QE.events(events);
+  ASKS.feed(events, fresh); ASKS.sync();
   SC.events(events);
   AP.updated(events);
   // #1255: a Hit Die spent at an open Short Rest says what it rolled, whoever's it was (the creature's player, or the DM in solo).
@@ -2547,7 +2548,7 @@ function partyTap(asked, hex) {
   if (!lead || !hex) return;
   const to = { q: hex.q, r: hex.r, z: hex.z ?? lead.pos.z ?? 0 };
   if (!aloft(S, lead) && (to.z === (lead.pos.z ?? 0)) && to.q === lead.pos.q && to.r === lead.pos.r) return toast(`${shownName(S, lead)} is already there. Tap another hex.`, true);
-  const p = GM.plan(S, lead, to, { role: T.you.role, userId: T.you.userId });
+  const p = GM.plan(S, lead, to, { role: T.you.role, userId: T.you.userId }, ASKS.asked);
   if (p.why) return toast(p.why, true, 4500);       // the engine's own words; nothing was sent, the walk stays armed
   const ask = aloft(S, lead) ? null : tapAsk(S, lead, to, () => moveOptions(previewState(S, lead), lead));
   if (ask) {
@@ -2936,6 +2937,8 @@ keepAboveKeyboard([['#dm-monster-search', '#dm-spawn'], ['#spell-search', '.ap-s
 // The formation popup (formation.js): Lead sends `partyFollow`, and the popup opens once the table says someone follows (`pendingLead`).
 let pendingLead = null;
 const FM = initFormation({ state: () => S, act, isDM, mine, refresh: () => refresh() });
+// #1811: a player's Lead asks the heroes they do not control; the page of whoever does shows "X wants to lead. Follow with Y?" (formation.js). With nobody fallen in, the formation popup is not waited for.
+const ASKS = initLeadAsks({ state: () => S, act, isDM, mine, toast, skipping, name: (e) => shownName(S, e), asked: (ev) => { if (pendingLead === ev.leader && !followersOf(S, ev.leader).length) pendingLead = null; } });
 const lead = (e) => { pendingLead = e.id; act({ type: 'partyFollow', leader: e.id }); };
 const formationFor = (e) => { foldMenu(); if (!FM.open(e.id)) toast(whyNoFormation(S, e, { dm: isDM(), mine: mine(e) }) || 'Nobody can be placed yet.'); };
 

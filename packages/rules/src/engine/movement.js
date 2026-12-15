@@ -11,7 +11,7 @@ import { incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, warded } fr
 import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
-import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
+import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
 import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
@@ -1355,6 +1355,8 @@ export const handlers = {
   // { type: 'partyFollow', leader, shape? }: the DM, or whoever controls the leader. `shape` is a
   // preset (SHAPES) or 'held' (as they stand now); without it the leader keeps the formation it has,
   // and one leading for the first time keeps the shape the party stands in.
+  // A player leads only those who agreed (#1811): the creatures that player controls, and those already following this leader.
+  // The rest are left as they are and named in one `followAsked` event; their own player (or the DM) answers with `follow`.
   partyFollow(s, a, ctx, ev) {
     const l = typeof a.leader === 'string' && Object.hasOwn(s.entities, a.leader) ? s.entities[a.leader] : null;      // an own entry only: `__proto__` is no creature (#1378)
     (l && l.side === 'party' && !l.dead) || fail('Only a member of the party can lead.');
@@ -1363,15 +1365,19 @@ export const handlers = {
     a.shape === undefined || [...SHAPES, 'held'].includes(a.shape) || fail(`No such formation: the choices are ${[...SHAPES, 'held'].join(', ')}.`);
     const rest = living(s).filter((x) => x.side === 'party' && x.id !== l.id && up(x) && !x.riding && partnerOf(s, x) !== l).sort(byMarch);     // a rider goes with its mount, and carries the leader's
     rest.length || fail(`There is nobody to follow ${l.name}.`);
+    const asking = ctx.role !== 'dm';
+    const falls = asking ? rest.filter((x) => x.follow === l.id || (!!ownerOf(s, x) && ownerOf(s, x) === ctx.userId)) : rest;
+    const asked = asking ? rest.filter((x) => !falls.includes(x)) : [];
     if (l.follow) unfollow(s, l, ev);
     let n = nextMarch(s);
-    for (const x of rest) {
+    for (const x of falls) {
       x.march = n++;
       if (x.follow === l.id) continue;
       x.follow = l.id;
       ev.push({ type: 'follow', id: x.id, leader: l.id });
     }
-    setFormation(s, l, a.shape ?? (l.formation ? null : 'held'), rest, ev);
+    if (asked.length) ev.push({ type: 'followAsked', leader: l.id, ids: asked.map((x) => x.id) });
+    if (falls.length) setFormation(s, l, a.shape ?? (l.formation ? null : 'held'), falls, ev);
   },
   // How the party walks behind its leader. { type: 'formation', leader, shape } (a preset or 'held'),
   // or { type: 'formation', leader, slots: { [follower id]: { back, side } } } to place some by hand
