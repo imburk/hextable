@@ -209,7 +209,7 @@ test("accessors, buffer views and skins that point past the end are refused", ()
   assert.ok(says(edit((g) => { g.json.meshes[0].primitives[0].indices = 0; }), /indices that are missing or not whole numbers/));
   assert.ok(says(edit((g) => { g.json.skins[0].joints = [0, 1, 99999]; }), /joint the file does not have/));
   assert.ok(says(edit((g) => { g.json.images[0].bufferView = 99999; }), /does not point at bytes/));
-  assert.ok(says(edit((g) => { g.json.buffers = []; }), /points into a buffer the file does not have/));
+  assert.ok(says(edit((g) => { g.json.buffers = []; }), /buffer views point into data the file does not have/));
 });
 
 test("very large counts are refused before anything loops on them", () => {
@@ -280,6 +280,17 @@ test("a model description with __proto__, endless numbers, deep nesting or bad n
   assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { g.json.nodes[0].name = "bad\u0007name"; })), /Node 0 has a name/));
   assert.ok(says(lintGlb(remade(RIG, (g) => { g.json.animations[0].name = "a\nb"; })), /Animation 0 has a name/));
   assert.ok(says(lintGlb(remade(EMBEDDED, (g) => { g.json.nodes[0].name = 7; })), /Node 0 has a name/));
+});
+
+test("a value that cannot be turned into text does not spoil the sentence, and nothing in a view can make the sheet throw", () => {
+  const r = lintGlb(remade(EMBEDDED, (g) => { g.json.images[0].uri = { toString: "x", valueOf: "y" }; g.json.buffers[0].uri = [1, { a: 1 }]; }));
+  assert.ok(says(r, /Picture 0 is a separate file or address \("\(an object\)"\)/));
+  assert.ok(says(r, /another file or address \("\(a list\)"\)/));
+  assert.ok(!says(r, /could not be read safely/));
+  const evil = { toString: "x", valueOf: "y" };
+  const s = sheetOf(hashed(), { entities: { a: { id: "a", tpl: evil, cls: evil, name: evil, kind: "pc", look: evil, form: evil }, b: { id: "b", tpl: "wolf" } }, map: { objects: [evil, null, 3, { id: evil, def: "chest" }, { id: "o", def: evil }] } }, typeOf);
+  assert.deepEqual(s.by, { b: 0 });
+  assert.deepEqual(s.objects, {});
 });
 
 test("a hostile description with huge JSON is refused before it is parsed", () => {

@@ -41,7 +41,10 @@ const mb = (n) => `${Math.round((n / MB) * 10) / 10} MB`;
 const HEX64 = /^[0-9a-f]{64}$/;
 const BAD_KEYS = new Set(['__proto__']);
 // Text from a hostile file as it may be shown: printable ASCII as it is, anything else a `?`, cut at 40 characters.
-const shown = (s) => `"${String(s).slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}${String(s).length > 40 ? '...' : ''}"`;
+const shown = (v) => {
+  const s = typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : Array.isArray(v) ? '(a list)' : v === null ? 'null' : `(${typeof v === 'object' ? 'an object' : typeof v})`;
+  return `"${s.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}${s.length > 40 ? '...' : ''}"`;
+};
 const hasControl = (s) => /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(s);
 const goodName = (s, max) => typeof s === 'string' && s.length >= 1 && s.length <= max && !hasControl(s);
 
@@ -180,7 +183,7 @@ function check(bytes, L, out, bad) {
     extOf(v, `Buffer view ${i}`);
     const off = hasOwn(v, 'byteOffset') ? v.byteOffset : 0;
     if (v.buffer !== 0 || !isInt(off, 0, MAX32) || !isInt(v.byteLength, 1, MAX32)) { bad(`Buffer view ${i} has a buffer, offset or length that is not valid.`); return w; }
-    if (!avail) { bad(`Buffer view ${i} points into a buffer the file does not have.`); return w; }
+    if (!avail) { bad('The model\'s buffer views point into data the file does not have.'); return w; }
     if (off + v.byteLength > avail) { bad(`Buffer view ${i} runs past the end of the model's data (it ends at ${num(off + v.byteLength)}, the data is ${num(avail)} bytes).`); return w; }
     if (hasOwn(v, 'byteStride')) { if (!isInt(v.byteStride, 4, 252) || v.byteStride % 4 !== 0) { bad(`Buffer view ${i} has a stride that is not valid.`); return w; } w.stride = v.byteStride; }
     return Object.assign(w, { ok: true, off, len: v.byteLength });
@@ -200,7 +203,7 @@ function check(bytes, L, out, bad) {
     if (!hasOwn(a, 'bufferView')) return Object.assign(info, { ok: true });      // all zeros: its count is bounded above
     const v = ref(a.bufferView, views.length) ? views[a.bufferView] : null;
     const aoff = hasOwn(a, 'byteOffset') ? a.byteOffset : 0;
-    if (!v || !v.ok || !isInt(aoff, 0, MAX32)) { bad(`Accessor ${i} points at a buffer view or offset that is not valid.`); return info; }
+    if (!v || !v.ok || !isInt(aoff, 0, MAX32)) { if (avail) bad(`Accessor ${i} points at a buffer view or offset that is not valid.`); return info; }
     const step = v.stride || elem;
     if (step < elem) { bad(`Accessor ${i}'s buffer view has a stride smaller than one element.`); return info; }
     const start = v.off + aoff, end = aoff + step * (a.count - 1) + elem;
@@ -216,7 +219,7 @@ function check(bytes, L, out, bad) {
     extOf(im, `Picture ${i}`);
     if (hasOwn(im, 'uri')) { bad(`Picture ${i} is a separate file or address (${shown(im.uri)}); a pack file must hold its pictures inside it.`); return 0; }
     const v = ref(im.bufferView, views.length) ? views[im.bufferView] : null;
-    if (!v || !v.ok || v.stride) { bad(`Picture ${i} does not point at bytes inside the file.`); return 0; }
+    if (!v || !v.ok || v.stride) { if (avail) bad(`Picture ${i} does not point at bytes inside the file.`); return 0; }
     const kind = pictureOf(bin.subarray(v.off, v.off + v.len));
     if (!kind) { bad(`Picture ${i} is not a PNG, JPEG or WebP picture (judged by its bytes).`); return 0; }
     if (hasOwn(im, 'mimeType') && im.mimeType !== kind.type) { bad(`Picture ${i} says it is ${shown(im.mimeType)} but its bytes are ${kind.type}.`); return 0; }
@@ -285,7 +288,7 @@ function check(bytes, L, out, bad) {
       const names = Object.keys(attrs);
       if (names.length > L.attributes) return bad(`A part of mesh ${i} has ${num(names.length)} attributes; at most ${L.attributes} are read.`);
       for (const k of names) if (!ATTRIBUTE.test(k)) bad(`A part of mesh ${i} has an attribute ${shown(k)} this game does not read.`);
-      for (const k of names) if (ATTRIBUTE.test(k) && !A(attrs[k])) bad(`A part of mesh ${i} reads ${shown(k)} from data that is missing or outside the file.`);
+      for (const k of names) if (avail && ATTRIBUTE.test(k) && !A(attrs[k])) bad(`A part of mesh ${i} reads ${shown(k)} from data that is missing or outside the file.`);
       const mode = hasOwn(p, 'mode') ? p.mode : 4;
       if (mode !== 4 && mode !== 5 && mode !== 6) bad(`A part of mesh ${i} draws points or lines; only triangles are read.`);
       if (hasOwn(p, 'material') && !ref(p.material, materials.length)) bad(`A part of mesh ${i} names a material the file does not have.`);
@@ -646,7 +649,7 @@ export function sheetOf(manifest, view, typeOf = () => null) {
     if (typeof e.tpl === 'string') { const m = lookup('byId', e.tpl) ?? lookup('byType', type(e.tpl)); if (m) return m; }
     const lm = own(e.look, 'model');
     if (typeof lm === 'string' && hasOwn(manifest.models, lm)) return lm;
-    if (e.kind === 'pc') for (const w of String(e.cls ?? '').toLowerCase().match(/[a-z]+/g) ?? []) { const c = lookup('byClass', w); if (c) return c; }
+    if (e.kind === 'pc') for (const w of (typeof e.cls === 'string' ? e.cls : '').toLowerCase().match(/[a-z]+/g) ?? []) { const c = lookup('byClass', w); if (c) return c; }
     return null;
   };
   const by = [], objects = [];
@@ -658,8 +661,7 @@ export function sheetOf(manifest, view, typeOf = () => null) {
     if (at !== null) by.push([id, at]);
   }
   const objs = isObj(view.map) && Array.isArray(view.map.objects) ? view.map.objects : [];
-  for (const o of objs.map((x) => x).sort((a, b) => (String(a?.id) < String(b?.id) ? -1 : String(a?.id) > String(b?.id) ? 1 : 0))) {
-    if (!isObj(o) || typeof o.id !== 'string') continue;
+  for (const o of objs.filter((x) => isObj(x) && typeof x.id === 'string').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     const m = lookup('byObject', o.def), at = m === null ? null : place(m);
     if (at !== null) objects.push([o.id, at]);
   }
