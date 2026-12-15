@@ -158,6 +158,14 @@ export default async function seating(browser, url) {
         // An asking stands for a few seconds only, and a loaded machine can be slower than that: Bo asks (again when it ran out), Ann taps once (that asks, or takes), and so
         // on until Ann has hers. What is looked at is the moment before and after her claim, with Bo's asking a moment old.
         const sure = (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure');
+        // The moment the row turns to "taken" is written down in Bo's page as it happens (rows and what is asked about), so a slow machine cannot blur it.
+        await b.evaluate((i) => {
+          window.__snap = null; const ul = document.getElementById('pick-list');
+          new MutationObserver(() => {
+            if (window.__snap || !ul.querySelector(`li[data-row="${i}"]`)?.classList.contains('taken')) return;
+            window.__snap = { armed: [...ul.querySelectorAll('button.sure')].map((x) => x.dataset.pick), rows: [...ul.querySelectorAll('li')].map((l) => [l.dataset.row, Math.round(l.getBoundingClientRect().top), Math.round(l.getBoundingClientRect().height)]) };
+          }).observe(ul, { childList: true, subtree: true, attributes: true });
+        }, theirId);
         let toastSaid = false;
         for (let n = 0; n < 5 && !(await state(b, (S, i) => !!S.entities[i].owner, theirId)); n++) {
           if (JSON.stringify(await armedOf(b)) !== JSON.stringify([mineId])) { await tapPick(b, mineId); await wait(b, sure, mineId); toastSaid ||= /Tap again to play as/.test(await b.textContent('#toast')); }
@@ -168,11 +176,12 @@ export default async function seating(browser, url) {
         if (!toastSaid) throw new Error('no "Tap again to play as" toast after the first tap');
         await wait(b, (i) => !!window.hextable.state.entities[i].owner, theirId);
         await wait(b, (i) => document.querySelector(`#pick-list li[data-row="${i}"]`)?.classList.contains('taken'), theirId);
-        const after = await rowsOf(b);
-        if (JSON.stringify(after.map((r) => r.slice(0, 3))) !== JSON.stringify(before.map((r) => r.slice(0, 3)))) throw new Error(`the rows moved: ${JSON.stringify(before)} then ${JSON.stringify(after)}`);
+        const snap = await b.evaluate(() => window.__snap);
+        if (!snap) throw new Error('the row was never seen to turn taken');
+        if (JSON.stringify(snap.rows) !== JSON.stringify(before.map((r) => r.slice(0, 3)))) throw new Error(`the rows moved: ${JSON.stringify(before)} then ${JSON.stringify(snap.rows)}`);
+        if (JSON.stringify(snap.armed) !== JSON.stringify([mineId])) throw new Error(`Bo's arming was lost when another row changed: ${snap.armed}`);
         const row = await b.evaluate((i) => { const li = document.querySelector(`#pick-list li[data-row="${i}"]`), bt = li.querySelector('button'); return { text: li.textContent, disabled: bt.disabled, op: getComputedStyle(bt).opacity, pick: bt.dataset.pick ?? null }; }, theirId);
         if (!/Taken by Ann/.test(row.text) || !row.disabled || row.pick || !(+row.op < 1)) throw new Error(`the taken row: ${JSON.stringify(row)}`);
-        if (JSON.stringify(await armedOf(b)) !== JSON.stringify([mineId])) throw new Error(`Bo's arming was lost when another row changed: ${await armedOf(b)}`);
         await shot(b, 'seating-taken-phone');
       });
 
