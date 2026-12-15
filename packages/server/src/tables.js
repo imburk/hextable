@@ -121,7 +121,7 @@ export const EXPORT_SERVER_BUSY = "The server is sending other tables' exports j
 // beside other tables and the file is refused.
 export const IMPORT_TRIAL_MS = 3000;
 // ... and no single step of it (a migration, a view, one action) may take more than this, or every table would feel that step each time it happens: the file is refused.
-export const IMPORT_STEP_MS = 250;
+export const IMPORT_STEP_MS = 750;
 export const MAX_MAP_ACTION_BYTES = 1024 * 1024;
 // Lines of a scene's transcript (`say`) one member may send in a minute. The engine caps a line's
 // length and a scene's number of lines; this keeps one member from filling the record for everyone.
@@ -1417,6 +1417,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     try {
       step(() => engine.migrate(t));
       if (!isRecord(t.state) || t.state.version !== VERSION || !isRecord(t.state.entities) || !isRecord(t.state.map)) return SAVED_NOT_CARRIED;
+      // What every creature has once migrated (sheets.js `makeEntity`) and a rest or a cast reads without asking.
+      for (const place of [t.state, ...Object.values(t.state.parked ?? {})]) for (const e of Object.values(place?.entities ?? {})) if (e.side === "party" && !(isRecord(e.uses) && Array.isArray(e.spells))) return SAVED_NOT_CARRIED;
       // Every map the game holds is read by the rules as a map that passed the linter: the live one and each parked place's.
       const maps = [["the map", t.state.map], ...Object.entries(t.state.parked ?? {}).map(([id, r]) => [`the parked place ${cleanLabel(id, 40, "?")}`, r?.map])];
       for (const [where, map] of maps) {

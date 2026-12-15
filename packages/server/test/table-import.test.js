@@ -733,3 +733,16 @@ test("a picture the game names that the file does not hold is taken out and name
   assert.ok(r.body.left.some((l) => l.id === stray || /did not hold it/.test(l.why)), JSON.stringify(r.body.left));
   assert.ok([...assetRefs(t.state)].every((id) => w.assets.list(r.body.code).some((x) => x.id === id)), "every picture the game names is one the table holds");
 });
+
+test("a hero without the uses or the spells every hero has is refused: a rest or a cast would throw on it", async () => {
+  const w = world();
+  const { file } = played(w);
+  for (const [k, v] of [["uses", undefined], ["spells", null], ["spells", undefined]]) {
+    const bad = structuredClone(file);
+    const hero = Object.values(bad.state.entities).find((e) => e.side === "party");
+    if (v === undefined) delete hero[k]; else hero[k] = v;
+    const r = await w.post(bad);
+    assert.equal(r.status, 422, `${k}: ${JSON.stringify(r.body)}`);
+  }
+  assert.equal(w.tables.size(), 1);
+});

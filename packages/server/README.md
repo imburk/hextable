@@ -803,7 +803,7 @@ Headers: `X-Hextable-Desk` (the sender's desk key, if any: the table joins that 
 | 403 | a foreign `Origin`, or a desk key that is not recognised (counted as a failed `desk` message) |
 | 404, 405, 415 | a path with more after it; not POST; not `application/json` |
 | 408, 413, 429, 503 | the body too slow; too large (from Content-Length, and as the bytes come); the hosting budget (`LIMIT_HOSTS`), a desk's failures, or `LIMIT_IMPORTS_AT_ONCE` / `LIMIT_ADDRESS_IMPORTS_AT_ONCE` files being read; the server full |
-| 422 | the file is refused with its reason in `error` (`reason: "newer"`: a state version or a part this server does not know); a pack, the world or the game failed its checks, or the game is too heavy (over the counts above, or one step of the trial over `IMPORT_STEP_MS`, 250 ms, or all of it over `IMPORT_TRIAL_MS`, 3 s) |
+| 422 | the file is refused with its reason in `error` (`reason: "newer"`: a state version or a part this server does not know); a pack, the world or the game failed its checks, or the game is too heavy (over the counts above, or one step of the trial over `IMPORT_STEP_MS`, 750 ms, or all of it over `IMPORT_TRIAL_MS`, 3 s) |
 | 507 | no room for the table's pictures |
 
 A refusal makes nothing. A picture that is too large, over the table's count or room, damaged or not a picture is left out and named in `left`, and the table is made. The new table has one
