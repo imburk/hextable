@@ -1366,7 +1366,9 @@ export const handlers = {
     const rest = living(s).filter((x) => x.side === 'party' && x.id !== l.id && up(x) && !x.riding && partnerOf(s, x) !== l).sort(byMarch);     // a rider goes with its mount, and carries the leader's
     rest.length || fail(`There is nobody to follow ${l.name}.`);
     const asking = ctx.role !== 'dm';
-    const falls = asking ? rest.filter((x) => x.follow === l.id || (!!ownerOf(s, x) && ownerOf(s, x) === ctx.userId)) : rest;
+    // A mount of the player's own that carries somebody else's hero stays: its rider would be taken along unasked.
+    const carries = (x) => { const r = riderOf(s, x); return !!r && ownerOf(s, r) !== ctx.userId; };
+    const falls = asking ? rest.filter((x) => x.follow === l.id || (!!ownerOf(s, x) && ownerOf(s, x) === ctx.userId && !carries(x))) : rest;
     const asked = asking ? rest.filter((x) => !falls.includes(x)) : [];
     if (l.follow) unfollow(s, l, ev);
     let n = nextMarch(s);

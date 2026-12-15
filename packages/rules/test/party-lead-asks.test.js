@@ -128,3 +128,13 @@ test("an asked hero's own player answers with follow, and the lead then holds", 
   ok(apply(s, { type: "follow", actor: "wizard", leader: "fighter" }, DM));       // the DM answers for a hero nobody plays
   assert.deepEqual(follows(s), { fighter: null, rogue: null, cleric: "fighter", wizard: "fighter" });
 });
+
+test("a mount of the leader's player that carries another player's hero stays with its rider", () => {
+  const s = game();
+  const pony = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 } }, DM)).events[0].id;
+  ok(apply(s, { type: "bond", actor: pony, to: "fighter", kind: "pet" }, DM));
+  const rides = (id) => { s.entities[id].riding = { on: pony, controlled: true, size: "small" }; s.entities[pony].rider = id; };
+  rides("cleric");                                                      // Sam's hero rides Pat's pony
+  ok(apply(s, { type: "partyFollow", leader: "fighter" }, PAT));
+  assert.equal(s.entities[pony].follow ?? null, null, "Sam was not asked, so the pony stays");
+});
