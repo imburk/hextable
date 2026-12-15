@@ -17,7 +17,7 @@
 body.rp-open #gl { touch-action: none; }
 /* The question after a hit (#1819): a compact card at the foot of the screen, the map left in view, with Not now and Not this turn side by side. */
 #rp.rp-hit, #rp.rp-hit.rp-dm { background: transparent; pointer-events: none; place-items: end center; overflow: visible; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
-#rp.rp-hit .rp-card { pointer-events: auto; padding: 10px 12px; border-width: 1px; max-height: min(52vh, 400px); box-shadow: 0 4px 22px #0009; }
+#rp.rp-hit .rp-card { pointer-events: auto; padding: 10px 12px; border-width: 1px; max-height: min(54vh, 460px); box-shadow: 0 4px 22px #0009; }
 #rp.rp-hit h2 { margin: 0 0 2px; font-size: 17px; }
 #rp.rp-hit .rp-why { margin: 0 0 8px; font-size: 14px; font-weight: 500; }
 #rp.rp-hit .rp-dm { margin: 0 0 6px; font-size: 12px; }
@@ -27,4 +27,7 @@ body.rp-open #gl { touch-action: none; }
 #rp.rp-hit .rp-card .rp-take { grid-area: take; width: auto; min-width: 7.5em; min-height: 44px; font-size: 15px; }
 #rp.rp-hit .rp-foot { display: flex; gap: 8px; } #rp.rp-hit .rp-foot .rp-no { flex: 1 1 0; min-height: 44px; font-size: 15px; }
 #rp.rp-hit .rp-crit { width: 100%; min-height: 40px; margin-top: 6px; font-size: 13px; background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+/* The answers stay in view when the choices are many and the card scrolls: the foot and the last row stick to its bottom edge. */
+#rp.rp-hit .rp-foot, #rp.rp-hit .rp-crit { position: sticky; z-index: 1; background: var(--panel-2); }
+#rp.rp-hit .rp-foot { bottom: 46px; padding-top: 4px; } #rp.rp-hit .rp-crit { bottom: 0; }
 body.rp-open.rp-compact #gl { touch-action: auto; }

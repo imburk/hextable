@@ -105,7 +105,11 @@ async function question(browser, url, label, opts) {
         const hero = await wait(page, () => Object.values(window.hextable.state.entities).find((e) => e.name === 'Zaarth')?.id, null).then((j) => j.jsonValue());
         await calm(page);
         // #1819: a hit that puts the foe down by itself asks nothing, so the foe is one a single hit cannot drop (a veteran, 65 Hit Points), not the valley's goblin.
-        await page.evaluate(() => window.hextable.act({ type: 'spawn', monster: 'warrior-veteran', at: { q: 1, r: 0 }, name: 'Vet' }));
+        // An action sent while the hero's arrival still plays only skips it, so the spawn is sent again until it is there.
+        for (let n = 0; n < 8 && !(await page.evaluate(() => Object.values(window.hextable.state.entities).some((e) => e.name === 'Vet'))); n++) {
+          await page.evaluate(() => window.hextable.act({ type: 'spawn', monster: 'warrior-veteran', at: { q: 1, r: 0 }, name: 'Vet' }));
+          await sleep(500); await calm(page);
+        }
         await wait(page, () => { const v = Object.values(window.hextable.state.entities).find((e) => e.name === 'Vet'); if (v) window.__foe = v.id; return !!v; });
         await calm(page);
         await page.evaluate(() => window.hextable.act({ type: 'place', actor: window.__foe, to: { q: 1, r: 0, z: 0 } }));

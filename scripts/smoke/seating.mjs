@@ -185,9 +185,9 @@ export default async function seating(browser, url) {
 
       await run.do('Bo\'s second tap takes the hero, and the "Tap again" toast goes with it', async () => {
         // The asking runs out after a few seconds, and a slow machine can be slower than that: a tap that only asked again is followed by one that takes.
-        for (let n = 0; n < 3; n++) {
+        for (let n = 0; n < 6; n++) {
           await tapPick(b, mineId);
-          const got = await wait(b, (i) => !!window.hextable.state.entities[i].owner, mineId, 4000).then(() => true, () => false);
+          const got = await wait(b, (i) => !!window.hextable.state.entities[i].owner, mineId, 1500).then(() => true, () => false);       // shorter than the asking lasts (ARM_MS), so the next tap is the second one
           if (got) break;
         }
         await wait(b, (i) => !!window.hextable.state.entities[i].owner, mineId);

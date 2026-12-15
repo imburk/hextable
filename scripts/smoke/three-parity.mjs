@@ -51,7 +51,7 @@ export async function probeView(page, touch) {
     if (!info.canvas[i]) { picks.push('ui'); continue; }
     await page.evaluate(() => { window.__hit = null; });
     await tapAt(page, touch, ...info.pts[i]);
-    picks.push(await page.evaluate(() => window.__hit && { hex: window.__hit.hex, id: window.__hit.id }));
+    picks.push(await page.evaluate(() => (window.__hit && !window.__hit.none ? { hex: window.__hit.hex, id: window.__hit.id } : null)));
   }
   await page.evaluate(() => { window.hextable.R.onTap = window.__tap; });
   return { ...info, picks };
@@ -124,7 +124,7 @@ export async function squareTaps(page, touch, width, ogre) {
     if (!p || p.x < 4 || p.y < 4 || p.x > width - 60 || !(await clearOfUi(page, p.x, p.y))) { hits.push('ui'); continue; }
     await page.evaluate(() => { window.__hit = null; });
     await tapAt(page, touch, p.x, p.y);
-    hits.push(await page.evaluate(() => window.__hit && { hex: window.__hit.hex, id: window.__hit.id }));
+    hits.push(await page.evaluate(() => (window.__hit && !window.__hit.none ? { hex: window.__hit.hex, id: window.__hit.id } : null)));
   }
   await page.evaluate(() => { window.hextable.R.onTap = window.__tap; });
   return { hits, named: hits.map((h) => (h === 'ui' || !h ? h : { hex: h.hex, ogre: h.id === ogre })) };      // the ogre's id is the game's, so it is recorded as "the ogre"
