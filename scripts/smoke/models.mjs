@@ -314,6 +314,11 @@ async function panel(browser, url, label, opts) {
         await page.click('#mp-remove');
         if (!/Tap again/.test(await text('#mp-remove'))) throw new Error('the first tap did not ask');
         if (!(await page.evaluate(() => !!window.__R().tbl))) throw new Error('the first tap removed the pack');
+        // The last of the panel must be reachable: scroll whatever scrolls to its end, and the Remove button must then clear the dock at the foot of the screen.
+        await page.evaluate(() => { for (let n = document.getElementById('mp-remove'); n; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1) n.scrollTop = n.scrollHeight; });
+        await sleep(300);
+        const clear = await page.evaluate(() => { const r = document.getElementById('mp-remove').getBoundingClientRect(), d = document.getElementById('btn-menu').getBoundingClientRect(); return { remove: [r.top, r.bottom], dock: d.top, vh: innerHeight, overlap: r.bottom > d.top && r.top < d.bottom && r.left < d.right && r.right > d.left }; });
+        if (clear.remove[1] > clear.vh || clear.remove[0] < 0 || clear.overlap) throw new Error(`Remove cannot be reached or is under the dock: ${JSON.stringify(clear)}`);
         await shot('3-asking');
         await page.click('#mp-remove');
         await wait(page, () => /No model pack is loaded/.test(document.getElementById('mp-status').textContent) && !window.__R().tbl && !window.__R().actors.get('m4').pup, null, 15000);

@@ -182,6 +182,20 @@ was not already sent:
   was loaded, so a game with no pack opens no database. No button and no setting.
 - Not yet measured on a device: the eviction at 48 MB (tested with stand-in entries), and `turn`'s sign on screen (the smoke pass checks a quarter turn, either way).
 
+## Build notes, M2b (#1833: the panel, the setting and the cap)
+
+- `modelpanel.js`: a section "Models" at the foot of DM tools' Table file screen (`#dm-models`), for the DM; a solo game shows the zip chooser, the progress, the pack's name and its report
+  (how many will load, each left out and why, each heavy, files no model uses; eight lines of a list and then "and N more"), and Remove, which asks once (a second tap within five seconds). A hosted
+  table says packs there come later. It is fetched when that screen's accordion body is first opened, and reads the store then (so the model database is first opened by the panel or by a game that
+  has a pack, never by a game that has none).
+- The Models setting is a select in Setup (`#set-models`, `hextable.models` `on`/`off`), applied at once by the page event `hextable-models` (`setModelsMode`, every puppet dropped and drawn again);
+  `?models=` for a visit still wins and turns the control off, as `?shadows=` does.
+- The cap: `chooseModelled` (governor.js): the creatures that have a model to be drawn with, the nearest to the camera's focus first, 12 on a phone and 40 elsewhere (`modelCap`); a creature
+  that has a model is treated as 15 % nearer, so two at the edge do not trade places with each small turn. `shadowLevels(..., { half: true })` (only the renderer asks) adds a last step under
+  the lowest pixel ratio, `{ half: true }`, where the cap is halved. The set is worked out at every `setState`, every half second, and at each governor step. A slow runner reaches that step:
+  the smoke passes hold the governor at the step before it, and the halving is tested in `modelpanel.test.js`.
+- Going to a hosted table puts the pack away (`setModelPack(null)`; it stays on the device); a solo game that begins brings it back (the preference `hextable.modelpack` says there is one).
+
 ## Options not taken
 
 - **The whole zip to the server** (as a module): 130 MB held in memory per upload and per table for models a table mostly never shows; a list of the
