@@ -78,7 +78,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { initLogView, kindOf, stdLine, objectLogWords, restLine } from './logview.js';
+import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote } from './refresh.js';
@@ -716,7 +716,8 @@ function words(ev) {
     case 'undone': return [`Taken back: ${ev.label}.`, 'head'];
     case 'redone': return [`Done again: ${ev.label}.`, 'head'];
     // The transcript of a scene, one line each, until the scene screen is built.
-    case 'say': return [ev.as === null ? `(${ev.name}, out of character) ${ev.text}` : `${ev.name}: “${ev.text}”`];
+    // #1816: the DM's own voice (Read aloud, or "As the DM" in the Say box) is the table's narration: the words alone. A player out of character is marked as that.
+    case 'say': return ev.as === null && ev.from === 'dm' ? [ev.text, 'narr'] : [ev.as === null ? `(${ev.name}, out of character) ${ev.text}` : `${ev.name}: “${ev.text}”`];
     default: return holdWords(ev, n) ?? turnMovedWords(ev, n) ?? HO.describe(ev) ?? SC.describe(ev) ?? ADV.describe(ev);       // handouts and private notes; scenes
   }
 }
@@ -1295,6 +1296,35 @@ const pickSeen = new Set();
 // character the pick is gone, and a menu still standing on its first level (the arc and its dimmed map, with nothing in it to read) is folded away. A menu the
 // player closed, or went into a screen of, in the meantime is left as they have it.
 let pickMenu = -1;
+// #1816: the list does not re-lay itself under a tap. While the menu stands open, a character another player takes keeps its row, greyed, with who took it; a row
+// that appears later is added at the end, and a row is only ever changed in place (so a row the player has armed stays armed when another one changes). The rows
+// are forgotten when the menu is closed. `pickRows` is the ids shown, in the order they were first shown.
+let pickRows = [];
+const pickRow = (x, free) => {
+  const who = x.ownerName || 'another player', name = shownName(S, x);
+  const small = free ? `Level ${esc(x.level)} ${esc(classTitle(x))}` : `Taken by ${esc(who)}`;
+  return `<span><b>${esc(name)}</b><small>${small}</small></span>${free
+    ? `<button type="button" data-pick="${esc(x.id)}">Play as ${esc(name)}</button>`
+    : `<button type="button" disabled aria-label="${esc(name)}, taken by ${esc(who)}">Play as ${esc(name)}</button>`}`;
+};
+function pickList(free, eligible) {
+  const ul = $('pick-list');
+  pickRows = eligible && D.isOpen ? pickRows.filter((id) => S.entities[id]?.kind === 'pc' && !S.entities[id].dead) : [];
+  for (const x of free) if (!pickRows.includes(x.id)) pickRows.push(x.id);
+  const want = pickRows.map((id) => S.entities[id]);
+  for (const li of [...ul.children]) if (!pickRows.includes(li.dataset.row)) li.remove();
+  want.forEach((x, i) => {
+    const isFree = !x.owner, html = pickRow(x, isFree);
+    let li = [...ul.children].find((c) => c.dataset.row === x.id);
+    if (li && li.dataset.sig === html) { if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] ?? null); return; }
+    const fresh = document.createElement('li');
+    fresh.dataset.row = x.id; fresh.dataset.sig = html; fresh.classList.toggle('taken', !isFree); fresh.innerHTML = html;
+    if (li) li.replaceWith(fresh); else ul.insertBefore(fresh, ul.children[i] ?? null);
+  });
+  return want.length;
+}
+// The toast that asked for a second tap goes as soon as the pick has gone through.
+function pickToastGone() { const t = $('toast'); if (!t.hidden && /^Tap again to play as /.test(t.textContent)) { clearTimeout(toastTimer); t.hidden = true; } }
 function renderPick() {
   const box = $('menu-pick'), me = T?.you?.userId;
   const hasChar = !!S && Object.values(S.entities).some((x) => x.owner === me);
@@ -1302,12 +1332,12 @@ function renderPick() {
   const free = !S || T.solo || isDM() || hasChar ? [] : Object.values(S.entities).filter((x) => x.kind === 'pc' && !x.owner && !x.dead);
   const bring = !!S && !T.solo && !isDM() && !hasChar && (S.settings.characters ?? 'own-trusted') !== 'new';      // #757: a table that takes characters people bring
   if (hasChar || !S) offerForget();
-  box.hidden = !free.length && !bring;
+  const rows = pickList(free, !!S && !T.solo && !isDM() && !hasChar);
+  box.hidden = !rows && !bring;
   // #1737: a section that is not shown says nothing either, so no read of the page (the arc is in it) still says "Pick who you play" to a player who has a hero.
   for (const [id, words] of [['pick-title', 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
   bringHtml(bring);
-  const html = free.map((x) => `<li><span><b>${esc(shownName(S, x))}</b><small>Level ${esc(x.level)} ${esc(classTitle(x))}</small></span><button type="button" data-pick="${esc(x.id)}">Play as ${esc(shownName(S, x))}</button></li>`).join('');
-  if ($('pick-list').dataset.sig !== html) { $('pick-list').dataset.sig = html; $('pick-list').innerHTML = html; }
+  if (hasChar) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
   if (!free.length) { if (hasChar || !S) pickSeen.clear(); return; }
   if (!$('lobby').hidden) return;
   const fresh = free.filter((x) => !pickSeen.has(x.id));
@@ -1708,7 +1738,7 @@ function refresh() {
   TC.sync(S);
   if (isDM()) renderDM();
   TD.sync(); TD.waiting(); LG.sync();
-  HO.refresh();
+  HO.refresh(); syncSay();
   ADV.sync(S);
   renderWaiting(); renderPick();
   SC.refresh();
@@ -2904,6 +2934,7 @@ const PRESS = {
   zoomIn: () => R.zoom(0.9), zoomOut: () => R.zoom(1.1),
   sheet: () => D.open('sheet'),
   goActive: () => { goToActive(); },
+  chat: () => { if (chatOk()) chatOpen(true); },
   // A flyer's height: the first press opens the column, each press after moves the pick one block; Home the ground, End the top.
   heightUp: () => flyKey(1), heightDown: () => flyKey(-1), heightGround: () => flyKey('ground'), heightTop: () => flyKey('top'),
   recentre() { if (!S?.entities[selId]) return; const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
@@ -2925,6 +2956,50 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
 } });
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, toast, waitLine: $('todo-wait'), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
+// One tap to talk (#1816): a button beside the chips (or T on a keyboard) opens a one-line bar; Enter sends the line and closes it. It speaks as the speaker the Say box of
+// Log and chat has (that box builds the choices: here they are copied), and the choice either one makes is kept on this device (`hextable.sayAs`).
+const SAY_KEY = 'hextable.sayAs';
+const chatOk = () => !!S && !!T && $('lobby').hidden && !T.readOnly && !document.body.classList.contains('in-scene');
+function fillSay() {
+  const sel = $('say-as'), q = $('qchat-as'), opts = [...sel.options].map((o) => [o.value, o.textContent]);
+  const saved = prefs.get(SAY_KEY), want = sayAs(opts, typeof saved === 'string' ? saved : null, isDM());
+  if (sel.value !== want) sel.value = want;
+  const sig = JSON.stringify(opts);
+  if (q.dataset.sig !== sig) { q.dataset.sig = sig; q.innerHTML = sel.innerHTML; }
+  if (q.value !== want) q.value = want;
+}
+function syncSay() {
+  fillSay();
+  const ok = chatOk();
+  $('chat-open').hidden = !ok;
+  if ((!ok || D.isOpen) && !$('qchat').hidden) chatOpen(false);       // the menu covers the map: one overlay at a time
+}
+function chatOpen(on) {
+  const f = $('qchat'), b = $('chat-open');
+  if (on && !chatOk()) return;
+  if (on && D.isOpen) D.close(false);
+  f.hidden = !on; b.setAttribute('aria-expanded', String(on));
+  if (on) { fillSay(); $('qchat-text').focus(); } else { $('qchat-text').blur(); }
+}
+function chatSend() {
+  const text = $('qchat-text').value.trim();
+  if (!text) return chatOpen(false);
+  if (skipping() || !chatOk()) return;       // the beats were skipped by this press: the line is kept, and sent by the next
+  act({ type: 'say', as: $('qchat-as').value || null, text, userName: T?.you?.name });
+  $('qchat-text').value = ''; chatOpen(false);
+}
+{
+  const b = document.createElement('button');
+  b.type = 'button'; b.id = 'chat-open'; b.hidden = true; b.setAttribute('aria-label', 'Say something to the table'); b.setAttribute('aria-expanded', 'false'); b.title = 'Say something (T)';
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>';
+  b.onclick = () => chatOpen($('qchat').hidden);
+  $('chips').append(b);
+  $('qchat').onsubmit = (ev) => { ev.preventDefault(); chatSend(); };
+  $('qchat-close').onclick = () => chatOpen(false);
+  $('qchat').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); chatOpen(false); } });
+  $('qchat').addEventListener('focusout', (ev) => { if (!$('qchat').contains(ev.relatedTarget) && !$('qchat-text').value.trim()) setTimeout(() => { if (!$('qchat').contains(document.activeElement)) chatOpen(false); }, 0); });
+  for (const sel of [$('say-as'), $('qchat-as')]) sel.addEventListener('change', () => { prefs.set(SAY_KEY, sel.value); syncSay(); });
+}
 const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, focus: (id) => { if (S?.entities[id]) { select(id); R.focus(id); closeDM?.(); } } });      // the DM's module panel (adventurepanel.js, A6)
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
 const TC = initTableControls({ act, getState: () => S, isDM, toast });

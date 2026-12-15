@@ -1031,5 +1031,22 @@
       "aimrange"
     ],
     "why": "#1799: nexttarget.mjs is no registry entry of its own; aimrange.mjs runs it, so a change to Next target (the control or its smoke steps) is played there"
+  },
+  {
+    "when": [
+      "packages/client/keys.js",
+      "packages/client/logview.js",
+      "packages/client/drawer.js"
+    ],
+    "tests": [
+      "packages/client/test/keys.test.js",
+      "packages/client/test/logview.test.js",
+      "packages/client/test/accordion.test.js"
+    ],
+    "smoke": [
+      "seating",
+      "log"
+    ],
+    "why": "the pick list that holds still, the one-tap chat bar (T) and who is speaking (#1816) are pinned by the seating pass; Log and chat opens on Talk and `openMenu('log')` lands on the log itself, which the log pass reads"
   }
 ]
