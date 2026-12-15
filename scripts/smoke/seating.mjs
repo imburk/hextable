@@ -252,11 +252,13 @@ export default async function seating(browser, url) {
         await wait(dm, () => /The door creaks open\./.test(document.getElementById('log-list').textContent));
         const dmLines = await dm.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /The door creaks open/.test(l.textContent)).map((l) => l.textContent));
         if (dmLines.some((t) => /out of character|DM\)/.test(t))) throw new Error(`the DM's own log marks the line: ${dmLines}`);
+        if (!dmLines.length || dmLines.some((t) => !/DM: The door creaks open/.test(t))) throw new Error(`#1830: a line the DM types reads "DM: ...": ${dmLines}`);
         await closeMenu(dm);
         await openTab(b, 'log');
         await wait(b, () => /The door creaks open\./.test(document.getElementById('log-list').textContent));
         const lines = await b.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /The door creaks open/.test(l.textContent)).map((l) => l.textContent));
         if (lines.some((t) => /out of character/.test(t))) throw new Error(`the DM's line is marked out of character: ${lines}`);
+        if (!lines.length || lines.some((t) => !/DM: The door creaks open/.test(t))) throw new Error(`#1830: a player is told the DM's typed line as "DM: ...": ${lines}`);
         const own = await b.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /stepping away/.test(l.textContent)).map((l) => l.textContent));
         if (!own.some((t) => /out of character/.test(t))) throw new Error(`a player's out of character line lost its mark: ${own}`);
         await closeMenu(b);

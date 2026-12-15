@@ -394,6 +394,7 @@ async function panelPass(browser, url, label, opts) {
         // #1816: it is narration: the words, not "(DM, out of character)".
         const aloud = await dm.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /Knee-deep black water/.test(l.textContent)).map((l) => l.textContent));
         if (!aloud.length || aloud.some((t) => /out of character|DM\)/.test(t))) throw new Error(`the read-aloud line is marked: ${JSON.stringify(aloud)}`);
+        if (aloud.some((t) => /DM:/.test(t))) throw new Error(`#1830: the read-aloud line is narration, the words alone: ${JSON.stringify(aloud)}`);
       });
       await run.do('the DM stages the goblins from the encounter list: four, hidden, marked as the module\'s', async () => {
         await panel();
