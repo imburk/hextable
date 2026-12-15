@@ -71,6 +71,22 @@ export function initSettings(ctx) {
     : 'Real shadows are drawn by the 3D view. Automatic draws them on a computer or tablet and, on a phone, only once the screen shows it has room; it drops them first if the screen falls behind. On keeps them whatever happens.';
   shadows.onchange = (ev) => { prefs.set('hextable.shadows', ev.target.value); window.dispatchEvent(new CustomEvent('hextable-shadows', { detail: ev.target.value })); };
 
+  // Models (docs/specs/model-packs.md, Decision 2): the creatures drawn with 3D models, this device's choice; it takes effect at once, with no reload. The address `?models=` for
+  // one visit still wins (then the control says so and is off). The renderer hears by the page event `hextable-models` and reads the stored preference itself when it starts.
+  const modelsAddr = (() => { try { return new URLSearchParams(location.search).get('models'); } catch { return null; } })();
+  const mw = document.createElement('div');
+  mw.innerHTML = '<label class="assign">Models <select id="set-models"><option value="on">On</option><option value="off">Off</option></select></label>'
+    + '<p class="note" id="set-models-note"></p>';
+  $('set-look-note').before(...mw.children);
+  const models = $('set-models');
+  models.value = prefs.get('hextable.models') === 'off' ? 'off' : 'on';
+  models.disabled = modelsAddr === 'on' || modelsAddr === 'off';
+  if (models.disabled) models.value = modelsAddr;
+  $('set-models-note').textContent = models.disabled
+    ? 'The address of this page sets the models for this visit, so that control is off.'
+    : 'Creatures are drawn with 3D models where the theme or the table\'s own model pack has one, and as pawns otherwise. Off draws every creature as a pawn, which is lighter for a slow phone. At most 12 creatures on a phone and 40 elsewhere are drawn with models, the nearest first.';
+  models.onchange = (ev) => { prefs.set('hextable.models', ev.target.value); window.dispatchEvent(new CustomEvent('hextable-models', { detail: ev.target.value })); };
+
   // The edge of a fight (docs/specs/renderer.md, arena-edge notes): hexes and squares. 'dim' is the lighting change alone.
   const ae = document.createElement('div');
   ae.innerHTML = '<label class="assign">Edge of a fight <select id="set-arena-edge"><option value="dim">Dimmed surroundings only</option><option value="edge">Dimmed, with a glowing edge</option></select></label>'
