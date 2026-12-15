@@ -616,6 +616,8 @@ Where the build settled a detail the design left open, or changed it.
     joining, then live ones. Keep lines with `scene === state.scene.id`, ordered by `line`; on an
     `undone` update, ask for the history again (an undone line is gone from it and its number is
     reused). `as === null` is out of character; `from` is `"dm"` or a player's user id.
+    (#1830) A line of the DM's with `narration: true` (Read aloud; the DM only, `as` null) is narration, drawn as the words
+    alone; one without it, and every line saved before the field, is the DM's own voice, drawn "DM: ...".
   - Speak with `say`; a player's `as` is their own character's id or `null`. Errors come back as
     `{t:"error"}` with text fit to show, including "You are speaking too fast".
   - A player's "ask to check" is `askCheck { actor, skill }`; the DM's screen lists `checkAsked`

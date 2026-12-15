@@ -540,7 +540,7 @@ function viewEventsOf(events, state, viewer) {
         // But a line said in character by a group in a place that is not in play is heard only by the players there (`to`, who they were).
         if (ev.far === true && !(typeof viewer?.userId === 'string' && Array.isArray(ev.to) && ev.to.includes(viewer.userId))) break;
         const at = ev.node !== undefined ? playerNode(state, ev.node) : null;      // where, as the id they were given; a place they were not given is not named
-        out.push({ ...pick(ev, ['type', 'from', 'as', 'name', 'text', 'scene', 'line']), ...(at ? { node: at } : {}) });
+        out.push({ ...pick(ev, ['type', 'from', 'as', 'name', 'text', 'narration', 'scene', 'line']), ...(at ? { node: at } : {}) });
         break;
       }
       case 'checkAsked':                               // a request for a check is between the player who asked and the DM

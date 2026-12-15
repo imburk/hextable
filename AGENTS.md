@@ -37,7 +37,7 @@ by the engine. Must work on PC, phone and tablet.
   notes), `history.js` (undo and redo), `hitchoices.js` (what a creature may choose after its attack hits: Divine Smite and its standing instructions), `hitpoints.js` (rolled hit points: the rolls kept on a sheet and the table's low-roll rule), `homebrew.js` (which creatures carry a
   homebrew monster), `imbue.js` (a weapon a spell or feature changes for a while: Shillelagh, Magic Weapon, Sacred Weapon; `armed` reads every attack record through it), `import-fgxml.js` and `import-uvtt.js` (Fantasy Grounds
   characters, Universal VTT maps), `market.js` (shops: the market document and
-  money), `migrate.js` (brings a saved game up to date), `patch.js` (sending only
+  money), `migrate.js` (brings a saved game up to date), `modelpack.js` (a DM's own 3D models: the pack's manifest and GLB linters, the sheet of models one viewer may be told of, and the pack's hash; pure; `scripts/modelpack.mjs` checks and builds one; `docs/specs/model-packs.md`), `patch.js` (sending only
   what changed), `places.js` (a world's atlas as state: the place in play and
   parked ones), `reactions.js` (standing instructions and prompts), `rewards.js`
   (XP and loot), `rng.js` (seeded dice), `scenario.js` (the starter valley),
