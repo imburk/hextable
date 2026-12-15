@@ -8,13 +8,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { assetRefs } from "../../rules/src/handouts.js";
+import { STOCK_MAPS } from "../../rules/src/content/maps/index.js";
+import { holdingMap } from "../../rules/src/map.js";
 import { VERSION } from "../../rules/src/migrate.js";
 import { isKeyed, keyedRng } from "../../rules/src/rng.js";
 import { JPEG, PNG, riverPack } from "../../rules/test/fixtures/world-pack.js";
 import { createAssets } from "../src/assets.js";
 import { createDesks } from "../src/desks.js";
 import { createLimits } from "../src/limits.js";
-import { cleanLabel, handleImport, importRoute, readPictures, readSaved, rewriteIds, savedOn } from "../src/table-import.js";
+import { cleanLabel, handleImport, IMPORT_KEYS, IMPORT_VALUES, importRoute, readPictures, readSaved, rewriteIds, savedOn, scanRaw } from "../src/table-import.js";
 import { createTables, worldAssets } from "../src/tables.js";
 import { startServer, stopAll } from "./helpers.js";
 
@@ -208,12 +210,18 @@ test("a hostile file: prototype keys anywhere, a nesting bomb, a state that thro
   const r3 = await w.post(text.replace(/^\{/, `{"state":${JSON.stringify(file.state).replace(/^\{/, `{"deep":${deep},`)},"x":`).replace(/,"x":.*$/, "}"));
   assert.equal(r3.status, 422);
   assert.match(r3.body.error, /deeper/);
-  // A state the engine cannot carry: a creature that is not a record. It throws in migrate; it is a plain refusal and nothing is made.
+  // A creature that is not a record is refused by the count of the game (`weigh`) and nothing is made.
   const broken = structuredClone(file);
   broken.state.entities[Object.keys(broken.state.entities)[0]] = null;
   const r4 = await w.post(broken);
   assert.equal(r4.status, 422);
-  assert.match(r4.body.error, /could not carry it|could not be opened/);
+  assert.match(r4.body.error, /is not a record/);
+  // A state the engine cannot carry that the count lets by: a lasting effect that is not a record throws in the rules; a plain refusal.
+  const broken3 = structuredClone(file);
+  broken3.state.effects = [null];
+  const r6 = await w.post(broken3);
+  assert.equal(r6.status, 422, JSON.stringify(r6.body));
+  assert.match(r6.body.error, /could not carry it|could not be opened/);
   const broken2 = structuredClone(file);
   broken2.state.map = { levels: "no" };
   assert.equal((await w.post(broken2)).status, 422);
@@ -352,7 +360,8 @@ test("the world comes with it: loaded again through loadWorld, its pictures stor
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const t = w.tables.get(r.body.code), was = file.world;
   assert.equal(t.world.id, "river-country");
-  assert.equal(t.world.hash, was.hash);
+  assert.match(t.world.hash, /^[0-9a-f]{64}$/);
+  assert.equal(t.state.world.hash, t.world.hash, "the game's own note of the world matches the table's record");
   assert.equal(w.assets.list(r.body.code).length, 2);
   const ids = new Set(w.assets.list(r.body.code).map((f) => f.id));
   assert.ok(ids.has(t.world.assets.a1.id) && ids.has(t.world.assets.a2.id));
@@ -497,4 +506,230 @@ test("the helpers: names, dates, picture reads and the id rewrite", () => {
   const root = { a: ["x1", { b: "x1", c: "keep" }], x1: "x1" };
   assert.equal(rewriteIds(root, new Map([["x1", "y2"]])), 3);
   assert.deepEqual(root, { a: ["y2", { b: "y2", c: "keep" }], x1: "y2" });
+});
+
+// ---------- the independent review of #1818: what a hostile or merely huge file does to the server ----------
+// The route runs in this process, so a test can watch what `JSON.parse` is handed.
+async function watchingParse(fn) {
+  const real = JSON.parse, big = [];
+  JSON.parse = function parse(text, ...rest) { if (typeof text === "string" && text.length > 100_000) big.push(text.length); return real.call(this, text, ...rest); };
+  try { return { result: await fn(), big }; } finally { JSON.parse = real; }
+}
+
+test("the raw scan: counts what is outside strings, follows nesting, and is the same at any chunk size (a quote or an escape on the edge of two chunks)", async () => {
+  const text = JSON.stringify({ a: ['[{,:', 'say "hi" \\ [', "é[{"], b: { c: [1, 2, { d: null }], "k,:[": "v\\\"[" }, e: "\\" });
+  const bytes = Buffer.from(text);
+  const whole = await scanRaw(bytes);
+  assert.equal(whole.ok, true);
+  // The same count as the parsed value gives: a `[` or `{` is a value, and so is each field and element after the first of its record or list.
+  let values = 0, fields = 0;
+  const walk = (v) => { if (v && typeof v === "object") { const kids = Array.isArray(v) ? v : Object.values(v); values += 1 + Math.max(0, kids.length - 1); if (!Array.isArray(v)) fields += kids.length; kids.forEach(walk); } };
+  walk(JSON.parse(text));
+  assert.equal(whole.values, values);
+  assert.equal(whole.fields, fields);
+  assert.equal(whole.depth, 4);
+  for (let chunk = 1; chunk <= 9; chunk++) assert.deepEqual(await scanRaw(bytes, { chunk }), whole, `chunk ${chunk}`);
+  let turns = 0;
+  await scanRaw(bytes, { chunk: 10, turn: async () => { turns++; } });
+  assert.equal(turns, Math.ceil(bytes.length / 10) - 1, "the loop gives the event loop a turn between chunks");
+  // A closing bracket that was never opened, nesting past the limit, too many values, too many fields: each a refusal, none parsed.
+  assert.equal((await scanRaw(Buffer.from("]"))).ok, false);
+  assert.match((await scanRaw(Buffer.from("[".repeat(60)))).error, /deeper/);
+  assert.match((await scanRaw(Buffer.from("[[],[],[],[]]"), { values: 5 })).error, /more than a saved table can/);
+  assert.match((await scanRaw(Buffer.from('{"a":1,"b":2,"c":3}'), { keys: 2 })).error, /more fields/);
+  // Brackets inside strings count for nothing, however many.
+  assert.equal((await scanRaw(Buffer.from(JSON.stringify({ s: "[{,".repeat(100_000) })), { values: 10 })).ok, true);
+});
+
+test("a file that is a bomb is refused from its bytes: JSON.parse never sees it", async () => {
+  const w = world();
+  const open = '{"state":[';
+  const bombs = {
+    "empty lists": open + "[],".repeat(700_000) + "[]]}",
+    "empty records": open + "{},".repeat(700_000) + "{}]}",
+    "numbers": open + "1,".repeat(1_300_000) + "1]}",
+    "nesting": "[".repeat(1_000_000),
+    "fields": '{"state":{' + Array.from({ length: IMPORT_KEYS + 10_000 }, (_, i) => `"k${i}":1`).join(",") + "}}",
+  };
+  for (const [name, text] of Object.entries(bombs)) {
+    const { result, big } = await watchingParse(() => w.post(text));
+    assert.ok(result.status === 422 || result.status === 400, `${name}: ${result.status}`);
+    assert.deepEqual(big, [], `${name}: parsed ${big}`);
+  }
+  assert.equal(w.tables.size(), 0);
+});
+
+test("what the scan lets through still parses in a few hundred milliseconds at the limit", async () => {
+  // Each of these is at the edge of IMPORT_VALUES / IMPORT_KEYS: the most the scan lets the parse that follows be handed.
+  const edge = {
+    lists: '{"state":[' + "[],".repeat(Math.floor(IMPORT_VALUES / 2) - 2) + "[]]}",
+    records: '{"state":[' + "{},".repeat(Math.floor(IMPORT_VALUES / 2) - 2) + "{}]}",
+    fields: '{"state":{' + Array.from({ length: IMPORT_KEYS - 2 }, (_, i) => `"k${i}":1`).join(",") + "}}",
+  };
+  for (const [name, text] of Object.entries(edge)) {
+    const bytes = Buffer.from(text);
+    assert.equal((await scanRaw(bytes)).ok, true, name);
+    const at = performance.now();
+    readSaved(bytes, { stateBytes: 1e9 });
+    const ms = performance.now() - at;
+    assert.ok(ms < 1500, `${name}: ${ms.toFixed(0)} ms`);   // about 200 ms here; the bound is loose so a loaded machine does not fail it
+  }
+});
+
+test("more homebrew packs than a table may hold are refused before the packs are read", async () => {
+  const w = world();
+  const { file } = played(w);
+  const many = structuredClone(file);
+  many.packs = Array.from({ length: 5 }, (_, i) => ({ id: `p${i}`, version: 1, hash: "0".repeat(64), data: {} }));
+  const r = await w.post(many);
+  assert.equal(r.status, 422);
+  assert.match(r.body.error, /holds 5 homebrew packs/);
+  assert.equal(w.tables.size(), 1);
+});
+
+test("a game too heavy is counted out before any trial: creatures, tiles, parked places, effects, the timeline", async () => {
+  const w = world();
+  const { file } = played(w);
+  const some = Object.values(file.state.entities)[0];
+  const mutate = (fn) => { const f = structuredClone(file); fn(f.state); return f; };
+  const crowd = (n) => (s) => { for (let i = 0; i < n; i++) s.entities[`x${i}`] = { ...structuredClone(some), id: `x${i}`, pos: { q: i % 90, r: Math.floor(i / 90), z: 0 } }; };
+  const sizes = (n) => (s) => { const tiles = { ...s.map.levels[0].tiles }; for (let i = 0; i < n; i++) tiles[`${i % 400},${Math.floor(i / 400)}`] = { t: "stone" }; s.map.levels[0].tiles = tiles; };
+  const cases = [
+    ["1,000 creatures", crowd(1000), /creatures in the place in play/],
+    ["4,000 creatures", crowd(4000), /more fields than|creatures in the place in play/],
+    ["159,000 tiles", sizes(159_000), /tiles on its maps/],
+    ["parked places", (s) => { s.parked = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`p${i}`, {}])); }, /parked places/],
+    ["effects", (s) => { s.effects = new Array(1001).fill({}); }, /lasting effects/],
+    ["a timeline", (s) => { s.timeline = new Array(10_001).fill({ t: 0, type: "manual", text: "x" }); }, /timeline entries/],
+  ];
+  for (const [name, fn, want] of cases) {
+    const at = performance.now();
+    const r = await w.post(mutate(fn));
+    assert.equal(r.status, 422, `${name}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.error, want, name);
+    assert.ok(performance.now() - at < 5000, `${name} was refused quickly`);
+  }
+  assert.equal(w.tables.size(), 1, "nothing was made");
+  // A long campaign is not too heavy: 150 creatures, 5,000 entries of the timeline and a big map.
+  const long = mutate((s) => { crowd(150)(s); sizes(8000)(s); s.timeline = Array.from({ length: 5000 }, (_, i) => ({ t: i, type: "manual", text: "a long campaign's note" })); });
+  const ok = await w.post(long);
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+});
+
+test("one slow step of the trial refuses the game, whatever the whole took", async () => {
+  const w = world({ tables: { importStepMs: -1, importBudgetMs: 60_000 } });
+  const { file } = played(w);
+  const r = await w.post(file);
+  assert.equal(r.status, 422);
+  assert.match(r.body.error, /too heavy/);
+  assert.equal(w.tables.size(), 1);
+});
+
+test("the map is linted: a map the engine would refuse to load is refused, the live one and every parked one; every stock map and a holding map open again", async () => {
+  const w = world();
+  const { file } = played(w);
+  const bad = structuredClone(file);
+  bad.state.map.levels[0].tiles["0,0"] = { t: "no-such-terrain" };
+  const r = await w.post(bad);
+  assert.equal(r.status, 422, JSON.stringify(r.body));
+  assert.match(r.body.error, /map in this file is not one this game can play/);
+  const parked = structuredClone(file);
+  parked.state.parked = { elsewhere: { map: { ...structuredClone(file.state.map), grid: "triangle" }, entities: {}, effects: [], scene: null, encounter: null, pending: null, since: 0, kept: false, stale: false } };
+  const r2 = await w.post(parked);
+  assert.equal(r2.status, 422, JSON.stringify(r2.body));
+  assert.match(r2.body.error, /parked place elsewhere/);
+  assert.equal(w.tables.size(), 1);
+  // The holding map a travelling table sits on.
+  const held = structuredClone(file);
+  held.state.map = holdingMap(12);
+  held.state.entities = Object.fromEntries(Object.entries(held.state.entities).map(([k, e]) => [k, { ...e, pos: { q: 0, r: 0, z: 0 } }]));
+  assert.equal((await w.post(held)).status, 201);
+  // Every stock map, as the DM loads it, exported and opened again.
+  for (const m of STOCK_MAPS) {
+    const g = played(w);
+    g.dm.say({ t: "act", action: { type: "loadMap", map: structuredClone(m.map) } });
+    assert.equal(g.dm.last("error")?.error, undefined, `${m.id} loads`);
+    g.dm.say({ t: "export" });
+    const out = await w.post(g.dm.last("export").table);
+    assert.equal(out.status, 201, `${m.id}: ${JSON.stringify(out.body)}`);
+  }
+});
+
+test("a creature the engine reads without asking must have what it reads", async () => {
+  const w = world();
+  const { file, hero } = played(w);
+  const cases = {
+    "no place and no way to tell": (e) => { e.pos = { q: "a", r: 0 }; },
+    "no ability scores": (e) => { delete e.abil; },
+    "an ability that is not a number": (e) => { e.abil.str = "strong"; },
+    "hit points that are not a number": (e) => { e.hp = "lots"; },
+    "no maximum": (e) => { delete e.maxHp; },
+    "no speed": (e) => { delete e.speed; },
+    "a size the game does not know": (e) => { e.size = "colossal"; },
+    "an id that is another's": (e) => { e.id = "someone-else"; },
+  };
+  for (const [name, fn] of Object.entries(cases)) {
+    const f = structuredClone(file);
+    fn(f.state.entities[hero]);
+    const r = await w.post(f);
+    assert.equal(r.status, 422, `${name}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.error, /A creature of the place in play/, name);
+  }
+  // One that stands nowhere throws at the first step of the rules (hex maths), so it is no creature of a saved table.
+  const off = structuredClone(file);
+  off.state.entities[hero].pos = null;
+  assert.equal((await w.post(off)).status, 422);
+  const here = await w.post(file);
+  assert.equal(here.status, 201, JSON.stringify(here.body));
+  // The place and the world have their shape.
+  const lost = structuredClone(file);
+  lost.state.place = "nowhere";
+  assert.equal((await w.post(lost)).status, 422);
+  const nodes = structuredClone(file);
+  nodes.state.world = { id: "w", nodes: { a: 5 } };
+  assert.equal((await w.post(nodes)).status, 422);
+});
+
+test("the trial plays a step, a fight and a turn on its copy, as well as time and the chronicle", async () => {
+  const seen = [];
+  const w = world({ tables: { crashTest: (a) => seen.push(a.type) } });
+  const { file } = played(w);
+  seen.length = 0;
+  const r = await w.post(file);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  for (const type of ["advanceTime", "chronicle", "move", "startEncounter"]) assert.ok(seen.includes(type), `${type} was tried (saw ${seen})`);
+});
+
+test("the world's hash is worked out here, not taken from the file", async () => {
+  const w = world();
+  const { file } = played(w, { withWorld: true });
+  const honest = await w.post(file);
+  assert.equal(honest.status, 201, JSON.stringify(honest.body));
+  const lying = structuredClone(file);
+  lying.world.hash = "f".repeat(64);
+  const r = await w.post(lying);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const a = w.tables.get(honest.body.code), b = w.tables.get(r.body.code);
+  assert.equal(b.world.hash, a.world.hash);
+  assert.notEqual(b.world.hash, "f".repeat(64));
+  assert.equal(b.state.world.hash, b.world.hash);
+});
+
+test("a picture the game names that the file does not hold is taken out and named, never left pointing at an id of the file's choosing", async () => {
+  const w = world();
+  const { file } = played(w, { picture: true });
+  const f = structuredClone(file);
+  const stray = "Z".repeat(22);
+  f.state.handouts.push({ id: "h-stray", title: "A stray", text: "words stay", asset: stray, shown: [] });
+  f.state.scene = { image: stray, present: [{ name: "Someone", portrait: stray }] };
+  f.state.map.levels[0].image = { asset: stray, feet: [100, 100], origin: [0, 0] };
+  const r = await w.post(f);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const t = w.tables.get(r.body.code);
+  assert.ok(!JSON.stringify(t.state).includes(stray), "the id is nowhere in the game");
+  const handout = t.state.handouts.find((h) => h.id === "h-stray");
+  assert.equal(handout.text, "words stay");
+  assert.equal(handout.asset, undefined);
+  assert.ok(r.body.left.some((l) => l.id === stray || /did not hold it/.test(l.why)), JSON.stringify(r.body.left));
+  assert.ok([...assetRefs(t.state)].every((id) => w.assets.list(r.body.code).some((x) => x.id === id)), "every picture the game names is one the table holds");
 });

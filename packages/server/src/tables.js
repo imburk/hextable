@@ -24,9 +24,11 @@ import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
 import { budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
-import { diffMap, migrateMap } from "../../rules/src/map.js";
+import { diffMap, lintMap, MAP_LIMITS, migrateMap } from "../../rules/src/map.js";
+import { TRAVEL_LIMITS } from "../../rules/src/places.js";
+import { SIZES } from "../../rules/src/content/sizes.js";
 import { LIMIT_MESSAGE } from "./limits.js";
-import { cleanLabel, readPictures, rewriteIds, sentences, worldPack } from "./table-import.js";
+import { cleanLabel, dropDangling, readPictures, rewriteIds, sentences, weigh, worldPack } from "./table-import.js";
 
 // A table's world as the server writes it beside the state: { id, version, hash, data, assets }, `data` the pack with its
 // pictures' bytes taken out (they are in the asset store) and `assets` the store's ids by the pack's picture keys.
@@ -118,6 +120,8 @@ export const EXPORT_SERVER_BUSY = "The server is sending other tables' exports j
 // Opening a saved table (table-import.js): the try on a copy of its game (views and a few actions) must take less than this, or the game is too heavy to carry
 // beside other tables and the file is refused.
 export const IMPORT_TRIAL_MS = 3000;
+// ... and no single step of it (a migration, a view, one action) may take more than this, or every table would feel that step each time it happens: the file is refused.
+export const IMPORT_STEP_MS = 250;
 export const MAX_MAP_ACTION_BYTES = 1024 * 1024;
 // Lines of a scene's transcript (`say`) one member may send in a minute. The engine caps a line's
 // length and a scene's number of lines; this keeps one member from filling the record for everyone.
@@ -197,7 +201,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -1403,31 +1407,49 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     }
     return null;
   }
-  // The try on a copy: it must migrate, take a DM's view and a player's, and carry a few ordinary actions, and do it within the time. A sentence, or null.
+  // The try on a copy: it must migrate, pass the map linter (the live map and every parked one), take a DM's view and a player's, and carry ordinary actions (time, the
+  // chronicle, a step, a fight started and a turn ended), each STEP within `importStepMs` and all of it within `importBudgetMs`. A sentence, or null.
   const SAVED_NOT_CARRIED = "The game in this file could not be opened here: this server's rules could not carry it. Nothing was made.";
+  const TOO_HEAVY = Symbol("too heavy");
   function carries(t) {
     const started = performance.now();
+    const step = (fn) => { const at = performance.now(); const r = fn(); if (performance.now() - at > importStepMs) throw TOO_HEAVY; return r; };
     try {
-      engine.migrate(t);
-      if (!isRecord(t.state) || t.state.version !== VERSION || !isRecord(t.state.entities)) return SAVED_NOT_CARRIED;
+      step(() => engine.migrate(t));
+      if (!isRecord(t.state) || t.state.version !== VERSION || !isRecord(t.state.entities) || !isRecord(t.state.map)) return SAVED_NOT_CARRIED;
+      // Every map the game holds is read by the rules as a map that passed the linter: the live one and each parked place's.
+      const maps = [["the map", t.state.map], ...Object.entries(t.state.parked ?? {}).map(([id, r]) => [`the parked place ${cleanLabel(id, 40, "?")}`, r?.map])];
+      for (const [where, map] of maps) {
+        const problems = step(() => scoped(t, () => lintMap(map)));
+        if (problems.length) return `The map in this file is not one this game can play (${where}): ${cleanLabel(problems[0], 200)} Nothing was made.`;
+      }
       const sp = engine.apply(t, t.state, { type: "setPacks", packs: t.packs.map(({ id, version, hash }) => ({ id, version, hash })) }, SERVER_CTX);
       if (!sp.ok) return SAVED_NOT_CARRIED;
+      const dm = { role: "dm", userId: "trial-dm" }, player = { role: "player", userId: "trial-player" };
       const views = () => {
-        engine.view(t, t.state, { role: "dm", userId: "trial-dm" });
-        const base = engine.playerView(t, t.state);
-        engine.forViewer(t, base, t.state, { role: "player", userId: "trial-player" });
-        engine.viewOwn(t, t.state, { role: "player", userId: "trial-player" });
+        step(() => engine.view(t, t.state, dm));
+        const base = step(() => engine.playerView(t, t.state));
+        step(() => engine.forViewer(t, base, t.state, player));
+        step(() => engine.viewOwn(t, t.state, player));
       };
       views();
-      for (const action of [{ type: "advanceTime", minutes: 1 }, { type: "chronicle", title: "Trial" }]) {
-        const r = engine.apply(t, t.state, action, { role: "dm", userId: "trial-dm" });     // a refusal is the rules' answer; only a throw is a game that cannot be carried
-        if (r.ok) views();
+      // A refusal is the rules' answer; only a throw is a game that cannot be carried.
+      const run = (action) => { const r = step(() => engine.apply(t, t.state, action, dm)); if (r.ok) views(); return r; };
+      run({ type: "advanceTime", minutes: 1 });
+      run({ type: "chronicle", title: "Trial" });
+      const walker = Object.values(t.state.entities).find((e) => e.side === "party" && e.pos && !e.dead);
+      if (walker) run({ type: "move", actor: walker.id, to: { q: walker.pos.q + 1, r: walker.pos.r, z: walker.pos.z ?? 0 } });
+      const centre = walker?.pos ?? Object.values(t.state.entities).find((e) => e.pos)?.pos;
+      if (centre && !t.state.encounter && run({ type: "startEncounter", center: { q: centre.q, r: centre.r } }).ok) {
+        const turn = t.state.encounter?.order?.[t.state.encounter.turn]?.id;
+        if (turn) run({ type: "endTurn", actor: turn });
       }
-      JSON.stringify(t.state);
-    } catch { return SAVED_NOT_CARRIED; }
-    if (performance.now() - started > importBudgetMs) return "The game in this file is too heavy to open beside other tables on this server. Nothing was made.";
+      step(() => JSON.stringify(t.state));
+    } catch (err) { return err === TOO_HEAVY ? SAVED_TOO_HEAVY : SAVED_NOT_CARRIED; }
+    if (performance.now() - started > importBudgetMs) return SAVED_TOO_HEAVY;
     return null;
   }
+  const SAVED_TOO_HEAVY = "The game in this file is too heavy to open beside other tables on this server. Nothing was made.";
   function openSaved(file, { key: deskKey = null, addr = "unknown", name, from = "the saved file", limits } = {}) {
     const no = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
     const pre = openSavedCheck({ key: deskKey, addr });
@@ -1436,7 +1458,11 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const state = file.state;
     if (state.version > VERSION) return no(422, "This file is from a newer version of the game. Open it on a server that is as new as the one that saved it.", { reason: "newer" });
     if (!Number.isInteger(state.rng) && !isKeyed(state.rng)) return no(400, "This is not a saved table: it has no dice, so it is not the DM's copy of a game.");
+    // What the game holds, counted before any of the rules runs on it (table-import.js `weigh`), with the engine's own limits.
+    const heavy = weigh(state, { levels: MAP_LIMITS.levels, nodes: WORLD_LIMITS.nodes, parked: TRAVEL_LIMITS.parked + TRAVEL_LIMITS.crossed + WORLD_LIMITS.nodes, sizes: Object.keys(SIZES), timeline: Math.max(timelineCap, TIMELINE_CAP) * 2 });
+    if (heavy) return no(422, `${heavy} Nothing was made.`);
     // The packs, through the loader a DM's upload goes through. One that fails refuses the file: a game without its homebrew is not the game that was saved.
+    if (file.packs.length > HOMEBREW_LIMITS.packs) return no(422, `This file holds ${file.packs.length} homebrew packs; a table holds at most ${HOMEBREW_LIMITS.packs}. Nothing was made.`);
     const cleaned = cleanPacks(file.packs);
     if (cleaned.dropped.length) { const d = cleaned.dropped[0]; return no(422, `The homebrew pack "${cleanLabel(d.id, 60, "?")}" in this file was refused (${cleanLabel(d.reason, 200)}). Nothing was made.`); }
     // The pictures: kept, or left out and named. Nothing is stored yet.
@@ -1473,14 +1499,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     }
     const idMap = new Map(Object.entries(stored.assets).map(([old, a]) => [old, a.id]));
     rewriteIds(state, idMap);
+    // A picture the game names that the file did not hold (or this server did not keep) is a name of nothing: taken out and told, never left to point at an id of the file's choosing.
+    for (const id of dropDangling(state, new Set(idMap.values()))) if (!left.some((l) => l.id === id)) left.push({ id, name: "a picture of the game", why: "the file did not hold it" });
     if (loaded) {
       const ids = {}, assets = {};
       for (const [oldId, k] of Object.entries(loaded.wp.keys)) {
         ids[k] = idMap.get(oldId) ?? oldId;
         if (stored.assets[oldId]) assets[k] = { id: stored.assets[oldId].id, hash: stored.assets[oldId].hash };
       }
-      const fileHash = typeof file.world.hash === "string" && /^[0-9a-f]{64}$/.test(file.world.hash) ? file.world.hash : loaded.r.hash;
-      t.world = { id: loaded.r.pack.world.id, version: loaded.r.pack.world.version, hash: fileHash, data: storedWorld(loaded.r.pack, ids), assets };
+      // The hash is worked out here from the pack the loader checked, never read from the file (the game's own note of the world is brought to match it).
+      t.world = { id: loaded.r.pack.world.id, version: loaded.r.pack.world.version, hash: loaded.r.hash, data: storedWorld(loaded.r.pack, ids), assets };
+      if (isRecord(state.world)) state.world.hash = loaded.r.hash;
     }
     if (worldMissing) t.worldDropped = true;
     // The new dice: nobody holding the file can foretell a roll of this table.

@@ -65,7 +65,7 @@ export const DEFAULT_LIMITS = {
   // Opening a saved table (table-import.js): the export's own bounds (24 MiB of pictures as base64, a 4 MiB world, the packs, the game) in 64 MiB; the body is
   // held in memory and parsed once, so two at once on the server and one per address; a body has a deadline of its own and the rate above.
   importBytes: 64 * 1024 * 1024,       // one saved table's file
-  importStateBytes: 16 * 1024 * 1024,  // the game inside it, as JSON
+  importStateBytes: 6 * 1024 * 1024,   // the game inside it, as JSON (500 creatures, two maps of 20,000 tiles and a full timeline come to about 4 MB; see `WEIGHT` in table-import.js)
   importsAtOnce: 2,                    // files being read or opened at once, on the whole server
   addressImportsAtOnce: 1,             // and from one address
   importBodyMs: 10 * 60 * 1000,

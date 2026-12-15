@@ -18,12 +18,13 @@
 //   1  who and how often: a page of this site (Origin), a desk key that is known (the failure budget of the desk messages), room on the server, the hosting
 //      budget (`limits.allowHost`: the same five an hour as `host`), and a few bodies being read at once, one per address;
 //   2  the size, from Content-Length before a byte is read and again as the bytes come (`importBytes`); the pace of the body;
-//   3  parsed ONCE; closed top-level keys; no key anywhere that is `__proto__`, `constructor` or `prototype`; nesting and the number of values bounded;
-//      the game's own size (`importStateBytes`) taken from its JSON (`readSaved`, here);
+//   3  the bytes SCANNED first (`scanRaw`: values, fields and nesting counted outside strings, in turns of the event loop, refused before a parse), then parsed
+//      ONCE; closed top-level keys; no key anywhere that is `__proto__`, `constructor` or `prototype`; the game's own size (`importStateBytes`) taken from its JSON
+//      (`readSaved`, here); the game COUNTED (`weigh`: creatures, tiles, parked places, effects, the timeline, each creature's shape) before the rules see it;
 //   4  the pictures (`readPictures`, here): each is decoded from base64 strictly, its type read from its bytes (`sniff`), its size and SHA-256 checked; one that is
 //      too large, over the table's count or room, damaged or not a picture is LEFT OUT and named, never stored;
 //   5  the rest (tables.js `openSaved`, where the rules are read): the state version, the packs through the loader a DM's upload goes through, the world
-//      through `loadWorld`, the state through `migrate`, and a try on a copy (views, a few actions through apply()) within a time budget, all before the
+//      through `loadWorld`, the state through `migrate` and the map linter, and a try on a copy (views, a step, a fight and a turn through apply()), each step within a time, all before the
 //      pictures are stored, a desk joined or the table exists. Any throw, a version this server does not know or a wrong shape is a plain refusal.
 // Nothing of the file's members, tokens, owner, desk, reseat codes, invitations or undo history is read: an export has none, and a part this code does not
 // name is a refusal. The dice get a new key.
@@ -41,8 +42,9 @@ export const FILE_HEADER = "x-hextable-file";
 export const TOP_KEYS = Object.freeze(["code", "exportedAt", "state", "integrity", "packs", "world", "assets", "assetsSkipped", "assetLimit"]);
 // 24 MiB of pictures as base64 (32 MiB), a 4 MiB world pack, four packs of 256 KB, the game (IMPORT_STATE_BYTES) and the notes: under 64 MiB.
 export const IMPORT_BYTES = 64 * 1024 * 1024;
-export const IMPORT_STATE_BYTES = 16 * 1024 * 1024;
-export const IMPORT_VALUES = 4_000_000;            // JSON values in the file (each element of a list and each field of a record counts as one; a picture's text is one)
+export const IMPORT_STATE_BYTES = 6 * 1024 * 1024;
+export const IMPORT_VALUES = 1_200_000;            // JSON values in the file, counted from the bytes before it is parsed (`scanRaw`: each `[`, `{` and `,` outside a string); a picture's text is none. A table of 500 creatures and 5,000 timeline entries is about 164,000
+export const IMPORT_KEYS = 400_000;               // fields of records (each `:` outside a string): a record of very many distinct fields is slow to parse (400,000 of them 0.3 s with the walk after, 1.5 million 1.5 s); a long campaign has about 230,000 (500 creatures of 150 fields, 40,000 tiles, 5,000 timeline entries, a world)
 export const IMPORT_DEPTH = 48;
 export const MAX_FILE_PICTURES = 1000;             // records read from the file at all; the table keeps at most `tableAssets` of them
 // A name every object has (`toString`, `hasOwnProperty`, `__proto__`, `constructor`, ...) is no key of a saved table: the engine looks creatures and the like up by key (#1401, DEBT T176).
@@ -70,6 +72,39 @@ export function importRoute(rawUrl) {
   const [path, query = ""] = String(rawUrl ?? "").split("?");
   if (path !== IMPORT_PATH && !path.startsWith(`${IMPORT_PATH}/`)) return null;
   return { bad: path !== IMPORT_PATH || query !== "" };
+}
+
+// ---------- step 3a: the file as bytes, before it is parsed ----------
+// `JSON.parse` of a hostile file stalls every table on the server for as long as it takes (a 65 MB file of `[[],[],...]` took 11 s, of `{},{},...` 24 s,
+// of `[[[[...` 3.6 GB), and its count of values can only be read after it. So the bytes are scanned first, in turns of the event loop: a machine that knows
+// where the strings are (a `\"` inside one, a quote or a backslash that falls on the edge between two chunks) and counts the `[`, `{`, `,` and `:` outside them
+// (every value past the first of a list or record is one comma, every list and record one opening bracket, every field one colon), follows the nesting, and refuses past the
+// limits before a byte is parsed. A picture is one long string, so it costs one scan step per byte and no value. Not a validator: a file it lets through is
+// still parsed (and refused there) if it is not JSON.
+export const SCAN_CHUNK = 1024 * 1024;
+export async function scanRaw(bytes, { values = IMPORT_VALUES, keys = IMPORT_KEYS, depth = IMPORT_DEPTH, chunk = SCAN_CHUNK, turn = settle } = {}) {
+  let count = 0, fields = 0, level = 0, deepest = 0, inString = false, escaped = false;
+  const n = bytes.length, step = Math.max(1, chunk | 0);
+  for (let from = 0; from < n; from += step) {
+    const to = Math.min(n, from + step);
+    for (let i = from; i < to; i++) {
+      const c = bytes[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (c === 0x5c) escaped = true;
+        else if (c === 0x22) inString = false;
+        continue;
+      }
+      if (c === 0x22) inString = true;
+      else if (c === 0x2c) count++;
+      else if (c === 0x3a) { if (++fields > keys) return { ok: false, status: 422, error: "This is not a saved table. It has more fields than a saved table can." }; }
+      else if (c === 0x5b || c === 0x7b) { count++; if (++level > deepest) deepest = level; if (level > depth) return { ok: false, status: 422, error: "This is not a saved table. It nests deeper than a saved table does." }; }
+      else if (c === 0x5d || c === 0x7d) { if (--level < 0) return { ok: false, status: 400, error: NOT_A_TABLE }; }
+      if (count > values) return { ok: false, status: 422, error: "This is not a saved table. It holds more than a saved table can." };
+    }
+    if (to < n) await turn();
+  }
+  return { ok: true, values: count, fields, depth: deepest };
 }
 
 // ---------- step 3: the file as parsed ----------
@@ -134,6 +169,105 @@ export function readSaved(bytes, { stateBytes = IMPORT_STATE_BYTES } = {}) {
   const note = top.integrity;
   const edited = isRec(note) && typeof note.state === "string" && /^[0-9a-f]{64}$/.test(note.state) && note.state !== sha256(stateText);
   return { ok: true, file: { state, packs, world, assets, skipped: assetsSkipped.length, exportedAt: typeof top.exportedAt === "string" ? top.exportedAt : null, savedOn: savedOn(top.exportedAt), edited, stateBytes: size } };
+}
+
+// ---------- step 3b: the game's weight, before anything of the rules runs on it ----------
+// A game that is too heavy for the server cannot be found out by trying it: 4,000 creatures held every table for 15 s before the first view was made, and a map of
+// 159,000 tiles was accepted and then slowed every action by up to a second. So what the game holds is COUNTED first, against numbers taken from the engine's own
+// limits (tables.js passes them: the map linter's tiles and levels, the places' parked and node counts, the timeline cap) and from what a long campaign measured here
+// holds with room to spare. Measured on this machine: 250 creatures answer a player's view in 40 ms and a step in 180 ms (1,000: 500 and 600 ms; 2,000: 2.3 s and 3.5 s);
+// a map of 8,000 tiles and 150 creatures a step in 100 ms, a map of 20,000 tiles (the linter's most) and 40 creatures 250 to 300 ms. The numbers are the table's own sizes, not a promise to play: `carries` (tables.js) times each step of a real try.
+export const WEIGHT = Object.freeze({
+  entities: 250,        // creatures in one place (the party, a fight of at most 40 (CAMPAIGN_LIMITS.creatures), summons, a market crowd)
+  allEntities: 500,     // in the place in play and every parked place together
+  effects: 1000,        // lasting effects (spells, zones) in one place
+  allEffects: 2000,
+  tiles: 40000,         // tiles of every level of every map, together: two maps of the linter's most (a stock map has under 1,000)
+  levels: 40,           // MAP_LIMITS.levels, of one map
+  parked: 321,          // TRAVEL_LIMITS.parked + crossed + a world's nodes (WORLD_LIMITS.nodes): a held place keeps a map of its own
+  nodes: 300,           // WORLD_LIMITS.nodes
+  timeline: 10000,      // entries before the table's own cap trims them (the cap is 5,000 and a chronicle entry is exempt from it)
+});
+export const SIZE_NAMES = Object.freeze(["tiny", "small", "medium", "large", "huge", "gargantuan"]);
+const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"];
+const num = (v) => typeof v === "number" && Number.isFinite(v);
+// What the engine reads of a creature without asking whether it is there: a place, six ability scores, hit points, a speed, a size it knows.
+function creatureProblem(key, e, sizes) {
+  if (!isRec(e)) return "is not a record";
+  if (e.id !== key) return "has an id that is not its key";
+  if (typeof e.kind !== "string" || typeof e.side !== "string") return "has no kind or side";
+  // Every creature of `entities` stands somewhere (a familiar put away is in its master's pocket, not here): the engine's first step on a creature with no place throws.
+  if (!(isRec(e.pos) && Number.isInteger(e.pos.q) && Number.isInteger(e.pos.r) && (e.pos.z === undefined || num(e.pos.z)))) return "stands nowhere on the map";
+  if (!num(e.hp) || !num(e.maxHp) || !num(e.speed)) return "has no hit points or speed";
+  if (!isRec(e.abil) || !ABILITIES.every((a) => num(e.abil[a]))) return "lacks one of the six ability scores";
+  if (e.size !== undefined && !sizes.includes(e.size)) return "has a size the game does not know";
+  if (!isRec(e.cond) || !isRec(e.death)) return "has no conditions or death saves";
+  return null;
+}
+// The first thing wrong, as a sentence, or null. `state` is the file's game, not yet migrated: it may be of an older version, so only what every version has is asked.
+export function weigh(state, caps = {}) {
+  const c = { ...WEIGHT, sizes: SIZE_NAMES, ...caps };
+  const heavy = (what, n, most) => `The game in this file holds ${n} ${what}; a saved table holds at most ${most}.`;
+  let creatures = 0, effects = 0, tiles = 0;
+  const place = (where, ent, fx, map) => {
+    if (!isRec(ent)) return `${where} has no creatures record.`;
+    const keys = Object.keys(ent);
+    if (keys.length > c.entities) return heavy(`creatures in ${where}`, keys.length, c.entities);
+    for (const k of keys) { const bad = creatureProblem(k, ent[k], c.sizes); if (bad) return `A creature of ${where} (${cleanLabel(k, 40, "?")}) ${bad}.`; }
+    creatures += keys.length;
+    if (creatures > c.allEntities) return heavy("creatures in all its places", creatures, c.allEntities);
+    if (fx !== undefined) {
+      if (!Array.isArray(fx)) return `${where} has lasting effects that are not a list.`;
+      if (fx.length > c.effects) return heavy(`lasting effects in ${where}`, fx.length, c.effects);
+      effects += fx.length;
+      if (effects > c.allEffects) return heavy("lasting effects in all its places", effects, c.allEffects);
+    }
+    if (!isRec(map) || !Array.isArray(map.levels)) return `${where} has no map.`;
+    if (map.levels.length > c.levels) return heavy(`levels in the map of ${where}`, map.levels.length, c.levels);
+    for (const l of map.levels) {
+      if (!isRec(l) || !isRec(l.tiles)) return `A level of the map of ${where} has no tiles.`;
+      tiles += Object.keys(l.tiles).length;
+      if (tiles > c.tiles) return heavy("tiles on its maps", `more than ${c.tiles}`, c.tiles);
+    }
+    return null;
+  };
+  const here = place("the place in play", state.entities, state.effects, state.map);
+  if (here) return here;
+  if (state.timeline !== undefined) {
+    if (!Array.isArray(state.timeline)) return "The game in this file has a timeline that is not a list.";
+    if (state.timeline.length > c.timeline) return heavy("timeline entries", state.timeline.length, c.timeline);
+  }
+  if (state.world !== undefined && state.world !== null) {
+    if (!isRec(state.world) || !isRec(state.world.nodes)) return "The game in this file has a world that is not shaped as the game saves it.";
+    const n = Object.keys(state.world.nodes).length;
+    if (n > c.nodes) return heavy("places in its world", n, c.nodes);
+    for (const [id, node] of Object.entries(state.world.nodes)) if (!isRec(node) || (node.id !== undefined && node.id !== id)) return `A place of its world (${cleanLabel(id, 40, "?")}) is not shaped as the game saves it.`;
+  }
+  if (state.place !== undefined && state.place !== null && !(typeof state.place === "string" && isRec(state.world?.nodes) && Object.hasOwn(state.world.nodes, state.place))) return "The game in this file is in a place its world does not have.";
+  if (state.parked !== undefined) {
+    if (!isRec(state.parked)) return "The game in this file has parked places that are not a record.";
+    const ids = Object.keys(state.parked);
+    if (ids.length > c.parked) return heavy("parked places", ids.length, c.parked);
+    for (const id of ids) {
+      const r = state.parked[id];
+      if (!isRec(r)) return `A parked place (${cleanLabel(id, 40, "?")}) is not shaped as the game saves it.`;
+      const bad = place(`the parked place ${cleanLabel(id, 40, "?")}`, r.entities, r.effects, r.map);
+      if (bad) return bad;
+    }
+  }
+  return null;
+}
+// The picture ids a game names that are not among `have` (the ones this table stored): taken out where they stand, and returned. A handout loses its `asset`
+// (its words stay), a level its background, a scene its picture, a person in a scene their portrait. Nothing outside the file's own pictures is ever named by a table.
+export function dropDangling(state, have) {
+  const dropped = new Set();
+  const gone = (holder, field) => { const v = holder?.[field]; if (typeof v === "string" && !have.has(v)) { dropped.add(v); delete holder[field]; } };
+  const scene = (sc) => { if (!isRec(sc)) return; gone(sc, "image"); if (Array.isArray(sc.present)) for (const p of sc.present) if (isRec(p)) gone(p, "portrait"); };
+  const map = (m) => { if (isRec(m) && Array.isArray(m.levels)) for (const l of m.levels) if (isRec(l) && isRec(l.image) && typeof l.image.asset === "string" && !have.has(l.image.asset)) { dropped.add(l.image.asset); delete l.image; } };
+  scene(state.scene); map(state.map);
+  if (Array.isArray(state.handouts)) for (const h of state.handouts) if (isRec(h)) gone(h, "asset");
+  if (isRec(state.parked)) for (const r of Object.values(state.parked)) if (isRec(r)) { scene(r.scene); map(r.map); }
+  return [...dropped];
 }
 
 // ---------- step 4: the pictures ----------
@@ -281,6 +415,8 @@ export function handleImport(req, res, route, { tables, limits, addr }) {
     parts.length = 0;
     (async () => {
       // Each stage is its own turn of the event loop, so other tables' messages are answered between them.
+      const scan = await scanRaw(bytes);
+      if (!scan.ok) return send(res, scan.status, { error: scan.error });
       const read = readSaved(bytes, { stateBytes: c.importStateBytes });
       if (!read.ok) return send(res, read.status, { error: read.error, ...(read.reason && { reason: read.reason }) });
       await settle();
