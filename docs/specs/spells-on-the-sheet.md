@@ -784,6 +784,27 @@ tiles), `phone-{wren,brenna}-moment-{new,level,long,other}`, `phone-wren-long-sc
 `phone-wren-card`, and round 2's walk (`phone-wren-L*`, `-levelup5-*`, `-swap-*`, `phone-brenna-*`).
 Round 2's pictures (`/home/claude/shots/568-r2/`) are out of date.
 
+## Clarifications on the spell card
+
+The spell card (#787) also shows what people look up about a spell and the SRD entry does not say, in its own block, **Clarifications**, last on the card. The lines are a data
+file, `packages/rules/src/content/clarifications.js`, `{ [spell id]: [{ by, text }] }`, kept apart from the SRD entries. **It is not SRD text and not rules: the SRD entry and the
+engine decide what a spell does, and no engine code reads the file.** It is data only, as the pack files are.
+
+Each line has a `by`, and the card starts the line with the label of that `by`, in this order (official, then common, then open):
+
+| `by` | Label on the card | What it means |
+|---|---|---|
+| `official` | Official ruling | the publisher's Sage Advice Compendium answers it |
+| `common` | Common reading, not a rule | readers agree on it; nobody has ruled |
+| `open` | Tables differ, the DM decides | readers differ and the text does not settle it |
+
+- **A common reading is never shown as a rule.** Only `official` says "ruling"; a `common` line says it is not a rule; an `open` line says the DM decides.
+- A line is one or two plain sentences in our own words, at most 240 letters; at most 6 lines to a spell. A spell with none shows no block.
+- A line the SRD text contradicts, or that says the game does something it does not, is not entered; neither is one that only repeats the entry.
+- Only a spell of the SRD pack shows them (a homebrew spell with the same id does not).
+- `lintClarifications` (`schema.js`) refuses an unknown spell id or `by`, an empty or over-long text, a seventh line, a link, and the other game's trademark. `npm run content` and
+  `packages/rules/test/clarifications.test.js` run it.
+
 ## Build plan
 
 | Stage | What | Files |

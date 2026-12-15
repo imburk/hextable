@@ -1008,5 +1008,21 @@
       "aimrange"
     ],
     "why": "#1799: nexttarget.mjs is no registry entry of its own; aimrange.mjs runs it, so a change to Next target (the control or its smoke steps) is played there"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/clarifications.js",
+      "packages/rules/src/content/schema.js",
+      "packages/client/spellcard.js",
+      "packages/client/spellcard.css"
+    ],
+    "tests": [
+      "packages/rules/test/clarifications.test.js",
+      "packages/client/test/spellcard.test.js"
+    ],
+    "smoke": [
+      "spellcard"
+    ],
+    "why": "#1813: the spell card's Clarifications block reads content/clarifications.js (not SRD text, not rules); lintClarifications in schema.js checks the file and the card orders and labels its lines"
   }
 ]
