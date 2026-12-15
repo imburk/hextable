@@ -1,0 +1,195 @@
+# Spec: model packs
+
+Status: draft by an agent, for the design owner. Issue #1826. Nothing is built; no code is written by this spec. Stages M1 to M3 below are the
+first version (three small jobs), M4 is optional. Builds on [renderer](renderer.md) (Decision 4, R12), [homebrew](homebrew.md) (where a table's data
+lives), [hidden information](hidden-information.md) and [adventure modules](adventure-module.md) (the zip).
+
+The owner has 341 GLB models of his own (his notes: about 300 KB each, 400 KB at most; one 23-bone rig and seven clips, Idle, Walk, Run, Attack,
+Cast, Hit, Die; four art styles of the same set, so about 85 files make one table's look). They are private: never in this repo, in a build or on
+GitHub Pages. A **model pack** is the DM's own file that gives a table those models. The server and the players' browsers get them from the DM,
+for the creatures on the table only. This spec is the "pack loaded from outside the repo" that `renderer.md` ("Where models come from") left for later.
+
+## What is true today (all from the code)
+
+- A theme carries one pack, `STARTER_MODELS` (`packages/client/themes.js`), eight shipped CC0 files in `assets/models/`, served from `dist/models/`
+  (not `dist/assets/`, which the server keeps for a table's files: `scripts/build.mjs`). Its shape: `{ base, rigs, models, byId, byType, byClass }`.
+  `modelFor(pack, e, typeOf)` in `packages/client/models.js` picks by the creature's `tpl`, then its type, then `look.model`, then class. **There is
+  no `byObject` and no model for a map object**: `three-build.js` draws a door as a slab and any other object as a flat marker.
+- `Models` (`models.js`) loads a file the first time a creature wants it, by URL through `GLTFLoader`, and keeps it until the theme changes. It never
+  frees one. A failed load is quiet and the creature stays a pawn. A texture goes through an image element because the page's CSP is
+  `connect-src 'self'; img-src 'self' data: blob:` (`packages/server/src/index.js`).
+- `view-fields.js` sends `tpl`, `look`, `name`, `size` of every creature a viewer may see, and nothing of a hidden one. So a viewer's own view
+  already says which creatures a model could be drawn for.
+- Files for a table: `assets.js` and `assets-http.js` take PNG, JPEG and WebP only (5 MB a file, 50 MB and 200 files a table, 2 GiB on the server,
+  `limits.js`). A player may fetch what `assetRefs(viewOf(table, member))` names, cached per table `seq` (`mayRead`); every refusal is one 404; the
+  token travels in `X-Hextable-Token`, never in a URL. Modules (`adventure-http.js`) are a zip read whole in memory, 100 MB, with `modulezip.js`;
+  that wrapper has `module.json`, `adventure.json` and `pictures/` hard-coded as the only entries (`roleOf`), 320 entries at most.
+- `governor.js` steps pixel ratio and shadows only. `renderer.md` ("What is cut first", 7) says models beyond the nearest twelve become pawns;
+  nothing in `render-three.js` or `governor.js` does that. R12's notes say frame cost of skinned models on a phone was never measured.
+
+## Measurements (throw-away script over `assets/models/`)
+
+| File | KB | Triangles | Vertices | Joints | Texture |
+|---|---|---|---|---|---|
+| KayKit Barbarian, Knight, Mage, Rogue | 342-409 | 5,800-7,562 | 5,328-6,422 | 23 | one 1024 x 1024 PNG inside, 13-15 KB |
+| KayKit Skeleton Minion | 319 | 5,288 | 4,858 | 23 | one 1024 x 1024 PNG inside |
+| Quaternius Blob Orc, Big Orc | 122, 433 | 2,296, 7,344 | 1,771, 4,412 | 4, 43 | one 1024 x 1024 atlas **outside** the file (`uri`) |
+
+A 1024 x 1024 picture of 14 KB is 4 MiB decoded (5.3 MiB with mipmaps): the texture is about 93 % of a model's GPU cost (a hero's 6,000 vertices at
+56 bytes are 0.34 MB). So **about 5.7 MB a model, and the phone's 64 MB texture budget (`renderer.md`, "Phones") holds about eleven**, which is
+the same number as that table's twelve skinned creatures. The shipped heroes already break the 300 KB / 3,000-triangle starter rule of `renderer.md`
+(340-410 KB, 5,300-7,600 triangles), so the limits below are not that rule.
+
+## Decision 1: the pack file
+
+A zip read by the vendored zip.js through `modulezip.js`, flat, lower-case names `[a-z0-9._-]`:
+
+```
+models.json     the manifest, at most 256 KB
+<name>.glb      one file per model (and per shared rig)
+```
+
+```json
+{ "format": "hextable-models", "v": 1, "id": "bestiary-kaykit", "name": "Bestiary, KayKit style", "version": 1,
+  "defaults": { "clips": { "idle": "Idle", "walk": "Walk", "run": "Run", "attack": "Attack", "cast": "Cast", "hit": "Hit", "die": "Die" } },
+  "rigs": { "medium": "rig-medium.glb" },
+  "models": { "wolf": { "file": "wolf.glb", "scale": 1, "turn": 0, "height": 0 }, "chest": { "file": "chest.glb" } },
+  "byId": { "wolf": "wolf", "dire-wolf": "wolf", "hb-isaac-gloom": "gloom" },
+  "byType": { "beast": "wolf" }, "byName": { "Mira Vale": "mira" }, "byObject": { "chest": "chest" } }
+```
+
+- It is the shape of `STARTER_MODELS` (so `Models` and `clipFor` run it unchanged) plus: `defaults` (clips and speeds written once, not 341 times),
+  `byName` (one character: the creature's name, compared lower-case, `kind: 'pc'` only; no state change, no new id), `byObject` (a map object's
+  `def`, stage M4) and, per model, `scale`, `turn`, `height`. Many ids may name one model (the owner reuses a dragon for several).
+- `byId` takes SRD ids and homebrew ids (`hb-<pack>-<id>`) alike; it is checked as text, never against content (a homebrew id may not be loaded).
+- `scale` (0.5 to 1.5, default 1) trims the fit of `fit()` in `models.js`; it never changes the footprint, picking or reach. This amends Decision 4's
+  "the size wins": the fit still wins, the trim is inside it. `turn` is degrees (-180 to 180) added to the creature's heading, for a model that
+  faces the other way. `height` is feet (0 to 30) it floats above where it stands (the existing `lift` of a rider is another thing).
+- Limits (one table in `modelpack.js`, `MODEL_LIMITS`). **Zip**: 450 entries (341 plus rigs and room), 200 MB, unpacked 200 MB (the owner's own 400 KB
+  budget times 341 is 136 MB, plus half), a name of 100 bytes, as `ZIP_LIMITS`; the module's 320 entries and 100 MB cannot hold it.
+  **One GLB**: 4 MB (ten times the largest shipped; the owner's are under 0.4 MB), 20,000 triangles (refused; above 8,000, more than any shipped
+  model, the report says "heavy"), 128 joints (shipped most 43), 600 nodes, 64 meshes, 16 materials, 8 images of 2048 pixels a side at most, 64
+  clips and 100,000 animation samples, and a GPU estimate (decoded images with mipmaps plus 56 bytes a vertex) of 24 MB, with a "heavy" report
+  above 8 MB. **Manifest**: 450 models, ids of 80 characters, 20 clips. A model that fails is **left out and named**; the pack loads without it.
+
+## Decision 2: where the pack lives
+
+- **Solo**: in the DM's browser. A new IndexedDB `hextable-models` (as `localAssets()` in `assets.js` keeps pictures): a record per file by SHA-256
+  and one for the manifest; `navigator.storage.persist()` asked on the first load, as the module store does. Read with `modulezip.js` (stage M1
+  adds `kind: 'models'`: the same directory pass, ratio and time checks, its own entry roles and limits), one entry inflated at a time and
+  checked, so the peak is one model plus the zip. The zip itself is not kept. The DM's panel shows the pack's name, its report (kept, left out and
+  why, heavy ones) and Remove. The Models setting (`?models=off`, `hextable.models`) gets a control, since the owner's pack is heavier than the starter's.
+- **Hosted**: the zip never goes to the server. The DM's browser holds the pack as above and sends two things over HTTP, from a live DM seat, on a new
+  route family `/modelpack/<code>` (not `/models/`, which the static site owns):
+  `PUT /modelpack/<code>` the manifest with each model's `sha256` added (one JSON, 256 KB), `GET /modelpack/<code>` (DM only) the manifest and which
+  hashes the server holds, `PUT /modelpack/<code>/<sha>` one GLB, `DELETE /modelpack/<code>`, and `GET /modelpack/<code>/<sha>` for members (Decision 4).
+  The server keeps them beside the table, as modules are kept (`createModuleFiles` in `adventure-http.js`): `DATA_DIR/<code>.models/manifest.json` and
+  `<sha>.glb`, so archiving (`store.js` moves every `<code>.*`) and deleting a table take them, and `index.js` clears leftovers at start.
+- **Which files the DM sends.** After each update the DM's browser takes its own sheet (Decision 4), which names every creature in the state,
+  hidden ones too, and `PUT`s the files the server lacks, one or two at a time, from its own store. A creature added by the DM or the monster AI has
+  its model on the server before it is shown, so there is no wait when it is revealed. A table uses about 30 files, 10 MB. Nobody but the DM can
+  put a file; a `PUT` must name a hash that is in the stored manifest, and the body must hash to it.
+- **Limits** (`limits.js`, same pattern and env names): 4 MB a file, 128 MB and 450 files a table, 1 GiB for the server's model files, its own upload
+  rate (300 an hour for an address: the 30 per 10 minutes of `uploads` cannot send a session's models), the two at once per table of
+  `tableUploadsAtOnce`, the body deadline and minimum rate of `uploadBodyMs` and `uploadMinBytesPerSec`. `backup.js` skips `*.models/*.glb` (the DM's pack
+  is the original; the manifest is copied).
+- **Saved table** (`POST /table-import`, `table-import.js`): `TOP_KEYS` gains `modelPack: { id, name, version, hash }`, **no files**. `hash` is SHA-256
+  of the canonical manifest with the file hashes in it (`canonical` of `content/packs.js`). Opened elsewhere, the DM's panel says "saved with
+  <name>; load it to see its models" and, on load, whether the hash is the same or another edition. It is never a refusal and the state is untouched:
+  a model pack changes how a game looks, never its rules, so there is **no state field and no migration**. A solo game and its export do the same.
+- **Adventure module**: carries no model. Optional, stage M4: `needs.models: [{ id, hash? }]` beside `needs.homebrew` (`adventure.js`, `KEYS.needs`), advisory,
+  the report only says which pack the author used.
+
+## Decision 3: safety (a DM's GLB is untrusted input for players' browsers)
+
+One pure function, `lintGlb(bytes, limits)` in a new `packages/rules/src/modelpack.js`, run in three places: by the DM's browser on load (so a bad
+file never leaves the machine), by the server on every `PUT` (authoritative; a refusal stores nothing, 422 with the sentence), and by **every
+browser on the bytes it fetched, before `GLTFLoader.parse`** (the server may be somebody else's, and a file is checked once per load, in milliseconds).
+It refuses, with a sentence:
+
+- the header: `glTF`, version 2, the length field equals the bytes, a JSON chunk first (1 MB at most) then at most one BIN chunk, both 4-aligned, nothing after;
+- JSON that does not parse, or has a field outside its own closed vocabulary where the loader would act on it;
+- **any `uri`** in `buffers` or `images` (the shipped Big Orc has one for its atlas: ours, shipped, not subject; a pack file must embed it), `cameras`, `KHR_lights_punctual`,
+  and in `extensionsRequired` anything but `KHR_mesh_quantization`, `KHR_texture_transform` and `KHR_materials_emissive_strength`; Draco, meshopt and
+  KTX2/Basis (`GLTFLoader` here has no decoder; the file would fail late);
+- accessors, buffer views, skins, animation samplers and images that point outside the BIN chunk, with a count or size that does not fit; counts over the limits above;
+- an image that is not PNG, JPEG or WebP **by its bytes** (the `sniff` of `assets.js`), or whose header says more than 2048 x 2048. The decoded size is what a bomb abuses, and it is read from the header, not decoded;
+- names (nodes, clips) over 64 characters or with control characters.
+
+The server serves a file as `model/gltf-binary` with `x-content-type-options: nosniff`, `cross-origin-resource-policy: same-origin` and the sandbox CSP
+of `assets-http.js`. Index values out of range are not checked: WebGL refuses such a draw itself. **Falling back**: a file refused when the pack
+loads is not in the manifest, so resolution goes on to the theme's pack, then the pawn; a file refused at the server or in a browser, or that fails
+to load, is a pawn for that creature, as a failed load is today (`Models.want`), and is not tried again that session. The zip is read by the
+checks of `modulezip.js` (names, ratios, ZIP64, time); nothing in it is run.
+
+## Decision 4: what players may learn
+
+A pack's list must not tell players what the DM has prepared, and the manifest never leaves the server (only the DM's `GET`). So **the server decides,
+per member, from that member's own view**, and the player's browser never sees the manifest, the pack's name, a file name, a model count or an id it
+was not already sent:
+
+- `sheetOf(manifest, view, typeOf)` (pure, `modelpack.js`) takes the viewer's view (`tables.viewOf`), runs the order of Decision 5 on each creature
+  record **as the viewer has it** (`tpl`, `name`, `kind`, `form.block` as sent) and on each map object, and returns `{ models: [{ ref, scale, turn,
+  height, clips, speeds, rig }], rigs: [ref], by: { entityId: index }, objects: { objectId: index } }`, where `ref` is the file's SHA-256. A hidden
+  creature, one out of sight, or one the view scrubs is not in the view, so it is not in the sheet. What a sheet says of a creature is a function of what
+  the viewer already knows of it (`tpl` already reaches players: DEBT T45 says the same of homebrew ids).
+- The server sends `{ t: "models", ... }` to a connection after an `update`, only when its sheet differs from the last it sent (kept like `sent` in
+  `tables.js`), and **outside the `seq` numbering** of updates, as `packs` and `modules` frames are, so a changed number is no signal. The DM is a member
+  with a view of everything; a DM on a device without the pack is served the same way.
+- `GET /modelpack/<code>/<ref>` answers a member 200 only if `ref` is in that member's current sheet (worked out once per `seq` and view, as `mayRead`
+  does) or the member is the DM; every other case is the one 404 of `assets-http.js`. Pending members get nothing. The file is content-addressed, so
+  `cache-control: private, max-age=31536000, immutable`. A phone fetches a model when its creature first comes into view and draws the pawn
+  meanwhile (about 0.3 MB; no prefetch, because a prefetch is exactly a list).
+- **Test** (`AGENTS.md`, "state players might not see"): `twin()` scenarios with a hidden creature that has a model of its own, and one that shares a
+  model with a visible one; in each of alive, dead and gone. Every player must be sent the same bytes, the same `models` frames and the same 404s in both
+  worlds, and the test fails without the per-view filter (try it). Another asserts a player's `GET` of the hidden creature's `ref` is the 404 of a missing file.
+
+## Decision 5: how it meets `themes.js`, `models.js`, `assets.js` and the governor
+
+- **Whose model wins.** The table's pack, as a whole, then the theme's pack, then the pawn. Within a pack the order is the existing one with `byName`
+  first for a character (name, then `tpl`, then type, then `look.model`, then class); a creature in a form keeps the rule of `modelFor`: its form's
+  monster only, never its own model. A DM who loaded a pack has chosen it; mixing the two packs by specificity would make a goblin a different art
+  style from a wolf. A theme only ever changes colours, so changing theme does not change a model (`setTheme` today drops loaded models; the table's
+  pack is kept in a second `Models` beside the theme's). `byObject` is new to both packs; `themes.js` has none, so an object has a model only from a table pack, else the flat marker.
+- **`models.js`.** `Models` gets a `source(file) -> ArrayBuffer` (solo and a DM with the pack: IndexedDB; otherwise `fetch` with the token header) and
+  parses with `GLTFLoader.parse`, after `lintGlb`; `modelFor` is given the sheet (`by[e.id]`) first. The renderer's `puppet()` in `render-three.js`
+  applies `scale`, `turn` and `height`. `Models` frees a model that no creature uses, least recently used first, when the estimate of what it holds
+  passes 48 MB on a phone and 192 MB on a desktop (three quarters of the `renderer.md` budgets of 64 and 256; the rest is terrain, atlas and shadows).
+- **Governor.** A cap on creatures drawn as models, nearest to the camera's focus: 12 on a phone, 40 on a desktop (the `renderer.md` table; its cut 7 is
+  built here). `shadowLevels` in `governor.js` gets one last step under the lowest pixel ratio that halves it. The beats and health bars are never cut.
+- **Not changed**: `assets.js` (pictures only; model files have a store of their own), `view.js`, `view-fields.js`, the state, `themes.js` data, `apply()`.
+  The pack is in no `state`, no undo patch and no event.
+
+## Stages (three jobs; each file list is the job's `**Files:**`)
+
+| Stage | What | Files | Done when |
+|---|---|---|---|
+| M1 | The format: manifest and GLB linters, `sheetOf`, the hash, the zip kind, and a CLI `scripts/modelpack.mjs check\|build <folder\|zip>` that prints each file's measurements and what it would refuse, so the owner can try his 341 files before any screen exists | `packages/rules/src/modelpack.js`, `packages/rules/test/modelpack.test.js`, `packages/client/modulezip.js`, `packages/server/test/modulezip.test.js`, `scripts/modelpack.mjs`, `scripts/preflight-map.json`, `AGENTS.md` (layout line; `guides.test.js`) | tests over fixtures made from the shipped CC0 files plus hostile ones (external uri, 16k x 16k image, wrong lengths, extra chunk); the CLI reports the eight shipped files with the numbers above |
+| M2 | Solo: the store, the DM's panel and report, the Models setting, `source`, `byName`, `scale`/`turn`/`height`, the cap, the eviction, the governor step | `packages/client/modelstore.js`, `modelpanel.js`, `models.js`, `render-three.js`, `governor.js`, `settings.js`, `app.js`, `scripts/smoke/models.mjs`, client tests | a solo game draws the owner's models; the smoke pass at 1280 x 800 and 390 x 844 with touch; 40 creatures of 30 kinds stay under the budgets; a refused file is a pawn |
+| M3 | Hosted: the routes, the store, the limits, the DM's upload loop, the `models` frame, the fetch, the export key, backup skip, the twin tests | `packages/server/src/modelpack-http.js`, `modelfiles.js`, `limits.js`, `index.js`, `tables.js`, `table-import.js`, `backup.js`, `packages/client/transport.js`, `README.md` (protocol), tests, `twin-worlds.test.js` | two browsers, one DM with the pack and one player: the player is sent only what their view holds, and the twin passes. M3 may be cut in two (store and routes, then the frame) |
+| M4 | Optional: objects (`byObject`, a static mesh at an object's hex, hidden objects as today) and `needs.models` in modules | `three-build.js`, `render-three.js`, `models.js`, `adventure.js` | a chest is a chest |
+
+## Options not taken
+
+- **The whole zip to the server** (as a module): 130 MB held in memory per upload and per table for models a table mostly never shows; a list of the
+  pack on the server is one step from a list to players. **Models in the state** or `state.packs`: a state version, every undo patch and view; the pack changes no rule.
+  **Resolving in the player's browser**: it would need the manifest there, which is the list. **One static `/models` file per pack**: no per-viewer check.
+
+## Questions for the owner, each with a default
+
+1. **One pack per art style (about 85 files) or all 341 in one?** Default: the limits fit all 341; use one pack per style, which is also what a table shows.
+2. **Textures**: what size are they? Default: 2048 pixels a side is refused above, 1024 is expected, "heavy" ones are listed and drawn as they are. A later job could reduce them on phones.
+3. **Clip names**: Idle, Walk, Run, Attack, Cast, Hit and Die (from his notes) as `defaults`; a different name is a line in `models.json`.
+4. **Characters by name**, not by an id or a sheet field. Default yes (five players); a changed name is a one-line edit.
+5. **Creatures first**; map objects (M4) after he has seen the creatures. Default yes.
+6. **Is the table on the shared server or his own?** Default: the shared one, with the limits above (128 MB a table, 1 GiB in all); his own raises them with the `LIMIT_*` settings.
+7. **Does the DM load the pack on a computer?** Default yes: the zip is read there, 200 MB, once, and kept in the browser. A tablet may not hold it.
+8. **Only the DM loads a pack.** Default yes, as for homebrew packs (`homebrew.md`, Decision 3). The operator's way to delete a table's files is the table's deletion; a take-down command like `ops.js packs delete` is not in M3 unless asked.
+9. **A pawn while a model loads** (no prefetch). Default yes.
+
+## Not sure of
+
+The cost of 12 skinned models of up to 20,000 triangles on a real phone (R12's pictures were software GL); the 48 MB share and the 5.7 MB figure were
+measured in files, not on a device; whether the owner's files pass the checks (his might hold an external texture or 4096-pixel pictures: the CLI of M1
+will say, and the limits are numbers in one table); `zip.js` reading 200 MB in memory on his machine; and the size of M3, the largest job, which holds
+the twin test.
