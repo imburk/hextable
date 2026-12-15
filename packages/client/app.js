@@ -2424,11 +2424,11 @@ R.onTap = (raw) => {
     // #1741: a tap on the space the creature already stands in is no move ("Can't get there"): it says so.
     if (!aloft(S, e) && (to.z ?? e.pos.z ?? 0) === (e.pos.z ?? 0) && to.q === e.pos.q && to.r === e.pos.r) return toast(`${shownName(S, e)} is already there. Tap a hex to move.`, true);
     // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
-    const other = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, to);
+    const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, to);
     const theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : '';       // #1809: a hero another person plays is moved on the second tap
-    const ask = theirs ? (other ? `${theirs} ${other}` : `${theirs} Tap again to move them.`) : other;
-    if (ask) {
-      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now(), say: saidOnce(ask) }; return toast(saidOnce(ask), true, 4500); }
+    const say = theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask;
+    if (say) {
+      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now(), say: saidOnce(say) }; return toast(saidOnce(say), true, 4500); }
       $('toast').hidden = true;       // the question is answered
     } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
     lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)

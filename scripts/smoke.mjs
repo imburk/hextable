@@ -119,8 +119,7 @@ const REGISTRY = {
   fissures: ['fissures'],
   wallshape: ['wallshape'],
   cubes: ['cubes'],
-  dmscreens: ['dmscreens', 'askroll'],
-  dmhero: ['dmhero'],
+  dmscreens: ['dmscreens', 'askroll', 'dmhero'],
   adventure: ['adventure'],
 };
 
