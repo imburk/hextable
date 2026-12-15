@@ -231,7 +231,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
     if (!enc) {
       const why = formationWhy(S, e, { dm: true, mine: true });
       if (leads(S, e)) follows.push(formationRow = row({ id: 'formation', kind: 'formation', label: 'Formation…', sub: `Now: ${shapeLabel(currentShape(e))}`, why }));
-      follows.push(row({ id: 'lead', kind: 'lead', label: 'Lead the party', sub: 'Everyone follows; then pick how', why, send: { type: 'partyFollow', leader: e.id } }));
+      follows.push(row({ id: 'lead', kind: 'lead', label: 'Lead the party', sub: 'Everyone follows, in the shape you used last', why, send: { type: 'partyFollow', leader: e.id } }));
     }
   }
   // 3. Hurt: the healing this creature can do now, as shortcuts to its rows in Spells and Features, and the DM's rests.

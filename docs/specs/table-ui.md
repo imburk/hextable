@@ -1881,11 +1881,16 @@ The popup of "For the client job" above, built. Files: `packages/client/formatio
 - **Rows.** `lead` (Lead the party) is offered to whoever controls the selected party creature outside a fight, not only the DM: the panel is only ever
   drawn for a creature the viewer controls, so the "not theirs" reason only appears in the DM's marching-order list (`formationWhy`). `formation`
   (Formation...) appears while someone follows the creature. Greyed with the spec's reasons: a fight, alone, "isn't leading anyone".
-- **Flow.** Lead sends `partyFollow { leader }` and sets `pendingLead`; the popup opens from `refresh()` once the table (solo or server) shows followers.
-  A refusal clears it (`T.on.error`). Preset buttons change the draft only; OK sends `formation { shape }` for a preset picked, or
-  `formation { slots }` (every follower's place) after a hand edit, or nothing when nothing changed ("Done"). Cancel and Escape and a tap outside send
-  nothing; Lead has already captured the party as it stands, so Cancel keeps it. The preset shown as chosen is `formation.shape`; a `custom` shape
-  shows none chosen.
+- **Flow (#1828).** Lead sends `partyFollow { leader }` and nothing opens: the party falls in at once, and the sheet is one tap on, on the Formation row
+  that is then there. The send carries `shape` when one was used before at this table in this browser (`leadAction`, `lastShape`; the browser's `prefs`
+  under `hextable.leadShape.<table code or solo>`, which never throws; only a preset, `held` or `custom` is believed, `custom` sends no shape so the leader
+  keeps its places); the first time it is the engine's own default. OK remembers the shape it sends (`custom` after a hand edit). From a hero selected
+  outside a fight Lead is three taps (the die, the hero, Lead) for the DM, a player and solo, measured at 390x844 with touch (before: the same three and
+  then the sheet, a shape and OK, five). `pendingLead`, which was set before the send and cleared only by an answer, is gone: `act()` drops a send
+  silently while beats play or the link is down, and a flag left behind could open the sheet at some later update, even straight after Done. Preset
+  buttons change the draft only; OK sends `formation { shape }` for a preset picked, or `formation { slots }` (every follower's place) after a hand edit,
+  or nothing when nothing changed ("Done"). Cancel and Escape and a tap outside send nothing. The preset shown as chosen is `formation.shape`; a `custom`
+  shape shows none chosen.
 - **Who is offered.** `followersOf`: party, alive, not hidden, `follow === leader`, in marching order: the engine's own list for a slot. A token appears only
   for those. The leader is a fixed token at the front, and no cell ahead of it or on it can be dropped on. Presets are drawn from `presetSlots`, held and
   custom from `formation.slots` (a follower with none is shown in the first free place at the back), the column single file.
