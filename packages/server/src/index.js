@@ -15,6 +15,7 @@
 //   IDLE_EVICT_MINUTES (30; 0 = never)   a table with nobody connected for this long is saved and dropped from memory; the next join loads it. Tables are read lazily: only an index is kept at start.
 //   ARCHIVE_DAYS (90; 0 = never)   a table untouched this long moves, files and all, to DATA_DIR/archive/<code>/; joining its code brings it back. Nothing is deleted.
 //   BACKUP_DIR (unset = no backups), BACKUP_KEEP (7), BACKUP_HOUR (3, UTC), BACKUP_ARCHIVE (auto | yes | no), BACKUP_ARCHIVE_MAX_MB (500)   a dated copy of DATA_DIR once a night, see the README and scripts/backup.mjs
+//   A saved table's file (the DM's Export table) is opened as a new table by POST /table-import (table-import.js).
 //   Files DMs upload are kept under DATA_DIR/assets/<table code>/; adventure modules (POST /adventure/<code>, adventure-http.js) in DATA_DIR/<table code>.modules/, their pictures with the files.
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -30,6 +31,7 @@ import { assetRefs } from "../../rules/src/handouts.js";
 import { createAssets } from "./assets.js";
 import { assetRoute, handleAssets } from "./assets-http.js";
 import { adventureRoute, createModuleFiles, handleAdventure, moduleAssets } from "./adventure-http.js";
+import { handleImport, importRoute } from "./table-import.js";
 import { acceptWebSocket } from "./ws.js";
 import { createFeedback, feedbackRoute } from "./feedback.js";
 import { createJournal, journalFromEnv } from "./journal.js";
@@ -297,6 +299,11 @@ const server = createServer(async (req, res) => {
   if (adventure) {
     try { return handleAdventure(req, res, adventure, { tables, limits, addr: addressOf(req), online }); }
     catch (err) { console.error(`Adventure request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
+  }
+  const saved = importRoute(/^https?:/i.test(req.url) ? url.pathname + url.search : req.url);
+  if (saved) {
+    try { return handleImport(req, res, saved, { tables, limits, addr: addressOf(req) }); }
+    catch (err) { console.error(`Saved table request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
   const route = assetRoute(/^https?:/i.test(req.url) ? url.pathname : req.url);
   if (route) {

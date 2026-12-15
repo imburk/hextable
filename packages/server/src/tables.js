@@ -14,8 +14,8 @@ import { ACTION_TYPES, apply as rawApply, recall as rawRecall } from "../../rule
 import { diff, snapshot } from "../../rules/src/patch.js";
 import { createHistory, describeStep as rawDescribeStep, mark, undoable } from "../../rules/src/history.js";
 import { capTimeline, TIMELINE_CAP } from "../../rules/src/timeline.js";
-import { migrate as rawMigrate } from "../../rules/src/migrate.js";
-import { keyedRng } from "../../rules/src/rng.js";
+import { migrate as rawMigrate, VERSION } from "../../rules/src/migrate.js";
+import { isKeyed, keyedRng } from "../../rules/src/rng.js";
 import { newGame } from "../../rules/src/scenario.js";
 import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
 import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetCarried, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
@@ -26,6 +26,7 @@ import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, sto
 import { budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
 import { diffMap, migrateMap } from "../../rules/src/map.js";
 import { LIMIT_MESSAGE } from "./limits.js";
+import { cleanLabel, readPictures, rewriteIds, sentences, worldPack } from "./table-import.js";
 
 // A table's world as the server writes it beside the state: { id, version, hash, data, assets }, `data` the pack with its
 // pictures' bytes taken out (they are in the asset store) and `assets` the store's ids by the pack's picture keys.
@@ -114,6 +115,9 @@ export const MAX_EXPORTS_WAITING = 4;
 export const EXPORT_DRAIN_MS = 120 * 1000;
 export const EXPORT_TABLE_BUSY = "An export of this table is already being sent. Wait for it to arrive, then ask again.";
 export const EXPORT_SERVER_BUSY = "The server is sending other tables' exports just now. Try again in a minute.";
+// Opening a saved table (table-import.js): the try on a copy of its game (views and a few actions) must take less than this, or the game is too heavy to carry
+// beside other tables and the file is refused.
+export const IMPORT_TRIAL_MS = 3000;
 export const MAX_MAP_ACTION_BYTES = 1024 * 1024;
 // Lines of a scene's transcript (`say`) one member may send in a minute. The engine caps a line's
 // length and a scene's number of lines; this keeps one member from filling the record for everyone.
@@ -193,7 +197,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -773,16 +777,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         t.members.push(m);
         if (desks) {
           // The desk is written before the table exists, so a desk that cannot be saved leaves no table behind.
-          const made = !deskId;           // a desk made for this host alone is taken back if the table cannot join it
-          let added = false;
-          try {
-            if (made) ({ id: deskId, key: deskKey } = desks.create());
-            added = desks.addTable(deskId, code);
-          } catch { added = false; }
-          if (!added) {
-            if (made && deskId) { try { desks.remove(deskId); } catch { /* the store is failing; nothing more to undo */ } }
-            return error("The desk could not be saved. Try again.");
-          }
+          const d = enrollDesk(deskId, code);
+          if (!d.ok) return error("The desk could not be saved. Try again.");
+          ({ deskId, deskKey } = d);
           t.owner = deskId; t.gen = desks.generation(deskId);
         }
         tables.set(code, t);
@@ -1376,6 +1373,141 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     return { state, integrity: { modules, state: createHash("sha256").update(JSON.stringify(state)).digest("hex") } };
   }
 
+  // The table joins a desk: the one given, or (none) a desk made for it alone, whose key is returned once. `host` and a saved table's opening both use it.
+  // -> { ok: true, deskId, deskKey? } | { ok: false }. A desk that cannot be written is taken back if this call made it.
+  function enrollDesk(deskId, code) {
+    const made = !deskId;           // a desk made for this host alone is taken back if the table cannot join it
+    let added = false, deskKey;
+    try {
+      if (made) ({ id: deskId, key: deskKey } = desks.create());
+      added = desks.addTable(deskId, code);
+    } catch { added = false; }
+    if (!added) {
+      if (made && deskId) { try { desks.remove(deskId); } catch { /* the store is failing; nothing more to undo */ } }
+      return { ok: false };
+    }
+    return { ok: true, deskId, ...(deskKey && { deskKey }), made };
+  }
+
+  // ---------- a saved table opened as a new one (table-import.js, docs/specs/dm-desks.md) ----------
+  // `openSavedCheck`: who may ask at all, before a byte of the file is taken: room on the server, and a desk key that is known (a wrong one costs the address as
+  // `host`'s does). `openSaved(file, ...)`: the file as table-import.js read it. Everything is checked, and tried on a copy, before anything is kept: the packs, the
+  // pictures (the file's own checks), the world, the game (migrated, viewed, a few actions), and only then the pictures are stored, the desk joined and the table made.
+  // A refusal makes nothing. The new table has one member, the sender, as its DM: nothing of the old table's seats comes with it. -> { status, body }.
+  function openSavedCheck({ key = null, addr = "unknown" } = {}) {
+    if (activeCount() >= MAX_TABLES) return { status: 503, error: "This server is full. Try again later." };
+    if (key !== null && key !== undefined && key !== "") {
+      if (!desks) return { status: 400, error: DESKS_OFF };
+      if (budget.blocked("desk", addr)) return { status: 429, error: LIMIT_MESSAGE };
+      if (typeof key !== "string" || !deskOf(key)) { budget.failed("desk", addr); return { status: 403, error: DESK_REFUSED }; }
+    }
+    return null;
+  }
+  // The try on a copy: it must migrate, take a DM's view and a player's, and carry a few ordinary actions, and do it within the time. A sentence, or null.
+  const SAVED_NOT_CARRIED = "The game in this file could not be opened here: this server's rules could not carry it. Nothing was made.";
+  function carries(t) {
+    const started = performance.now();
+    try {
+      engine.migrate(t);
+      if (!isRecord(t.state) || t.state.version !== VERSION || !isRecord(t.state.entities)) return SAVED_NOT_CARRIED;
+      const sp = engine.apply(t, t.state, { type: "setPacks", packs: t.packs.map(({ id, version, hash }) => ({ id, version, hash })) }, SERVER_CTX);
+      if (!sp.ok) return SAVED_NOT_CARRIED;
+      const views = () => {
+        engine.view(t, t.state, { role: "dm", userId: "trial-dm" });
+        const base = engine.playerView(t, t.state);
+        engine.forViewer(t, base, t.state, { role: "player", userId: "trial-player" });
+        engine.viewOwn(t, t.state, { role: "player", userId: "trial-player" });
+      };
+      views();
+      for (const action of [{ type: "advanceTime", minutes: 1 }, { type: "chronicle", title: "Trial" }]) {
+        const r = engine.apply(t, t.state, action, { role: "dm", userId: "trial-dm" });     // a refusal is the rules' answer; only a throw is a game that cannot be carried
+        if (r.ok) views();
+      }
+      JSON.stringify(t.state);
+    } catch { return SAVED_NOT_CARRIED; }
+    if (performance.now() - started > importBudgetMs) return "The game in this file is too heavy to open beside other tables on this server. Nothing was made.";
+    return null;
+  }
+  function openSaved(file, { key: deskKey = null, addr = "unknown", name, from = "the saved file", limits } = {}) {
+    const no = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
+    const pre = openSavedCheck({ key: deskKey, addr });
+    if (pre) return no(pre.status, pre.error);
+    const deskId = deskKey ? deskOf(deskKey) : null;
+    const state = file.state;
+    if (state.version > VERSION) return no(422, "This file is from a newer version of the game. Open it on a server that is as new as the one that saved it.", { reason: "newer" });
+    if (!Number.isInteger(state.rng) && !isKeyed(state.rng)) return no(400, "This is not a saved table: it has no dice, so it is not the DM's copy of a game.");
+    // The packs, through the loader a DM's upload goes through. One that fails refuses the file: a game without its homebrew is not the game that was saved.
+    const cleaned = cleanPacks(file.packs);
+    if (cleaned.dropped.length) { const d = cleaned.dropped[0]; return no(422, `The homebrew pack "${cleanLabel(d.id, 60, "?")}" in this file was refused (${cleanLabel(d.reason, 200)}). Nothing was made.`); }
+    // The pictures: kept, or left out and named. Nothing is stored yet.
+    const pics = readPictures(file.assets, limits);
+    if (!pics.ok) return no(422, pics.error);
+    let keep = pics.keep;
+    const left = [...pics.left];
+    if (keep.length && !importAssets) { left.push(...keep.map((k) => ({ id: k.id, name: k.name, why: "this server keeps no files" }))); keep = []; }
+    const files = new Map(keep.map((k) => [k.id, k]));
+    let code = makeCode();
+    while (taken(code)) code = makeCode();
+    const t = { code, state, packs: cleaned.packs, members: [], active: now() };
+    // The world, as a pack again and through `loadWorld` with the table's own homebrew lent (a monster of its packs may be named).
+    let loaded = null, worldMissing = false;
+    if (file.world !== null) {
+      if (!worldRecord(file.world)) return no(422, "The world in this file is not as the game saves it. Nothing was made.");
+      const wp = worldPack(file.world, files);
+      if (wp.problem) return no(422, `${wp.problem} Nothing was made.`);
+      let r;
+      try { r = scoped(t, () => loadWorld(wp.pack)); } catch { return no(422, "The world in this file could not be checked. Nothing was made."); }
+      if (!r.ok) return no(422, `The world in this file was refused. ${r.problems.slice(0, 3).map((x) => cleanLabel(x, 300)).join(" ")} Nothing was made.`);
+      if (Reflect.has(Object.prototype, r.pack.world?.id)) return no(422, "The world in this file has an id every object has. Nothing was made.");
+      if (r.pack.world.id !== file.world.id || r.pack.world.version !== file.world.version || (isRecord(state.world) && state.world.id !== r.pack.world.id)) return no(422, "The world in this file is not the one the game was played in. Nothing was made.");
+      loaded = { r, wp };
+    } else if (isRecord(state.world)) worldMissing = true;
+    // The game on a copy: nothing of the file is kept if this throws.
+    const bad = carries({ code, state: structuredClone(state), packs: cleaned.packs, members: [] });
+    if (bad) return no(422, bad);
+    // From here the table is made. The pictures first (all or nothing), then the desk, then the table; a failure takes back what came before it.
+    let stored = { ok: true, assets: {}, added: [] };
+    if (keep.length) {
+      stored = importAssets(code, keep.map((k) => ({ key: k.id, data: k.data, name: k.name })), {});
+      if (!stored.ok) return no(507, `The server could not keep this table's pictures. ${cleanLabel(stored.error, 200)} Nothing was made.`);
+    }
+    const idMap = new Map(Object.entries(stored.assets).map(([old, a]) => [old, a.id]));
+    rewriteIds(state, idMap);
+    if (loaded) {
+      const ids = {}, assets = {};
+      for (const [oldId, k] of Object.entries(loaded.wp.keys)) {
+        ids[k] = idMap.get(oldId) ?? oldId;
+        if (stored.assets[oldId]) assets[k] = { id: stored.assets[oldId].id, hash: stored.assets[oldId].hash };
+      }
+      const fileHash = typeof file.world.hash === "string" && /^[0-9a-f]{64}$/.test(file.world.hash) ? file.world.hash : loaded.r.hash;
+      t.world = { id: loaded.r.pack.world.id, version: loaded.r.pack.world.version, hash: fileHash, data: storedWorld(loaded.r.pack, ids), assets };
+    }
+    if (worldMissing) t.worldDropped = true;
+    // The new dice: nobody holding the file can foretell a roll of this table.
+    const k = key();
+    state.rng = k === null ? seed() : keyedRng(k);
+    const m = setToken({ id: makeId(), name: cleanName(name), role: "dm", approved: true }, makeToken());
+    t.members.push(m);
+    let enrolled = null;
+    if (desks) {
+      enrolled = enrollDesk(deskId, code);
+      if (!enrolled.ok) { dropAssets(code, stored.added); return no(500, "The desk could not be saved. Try again. Nothing was made."); }
+      t.owner = enrolled.deskId; t.gen = desks.generation(enrolled.deskId);
+    }
+    try { adopt(t); }
+    catch (err) {
+      console.error(`Table ${code}: a saved table could not be opened (${String(err?.message ?? err).slice(0, 120)})`);
+      tables.delete(code); dropAssets(code, stored.added);
+      if (enrolled) { try { desks.removeTable(enrolled.deskId, code); if (enrolled.made) desks.remove(enrolled.deskId); } catch { /* the store is failing; nothing more to undo */ } }
+      return no(422, SAVED_NOT_CARRIED);
+    }
+    save(t);
+    const c = campaignOf(t);
+    const modules = c ? c.order.filter((a) => c.modules[a]?.missing).map((a) => cleanLabel(c.modules[a]?.title, 60, a)) : [];
+    const words = sentences({ from, savedOn: file.savedOn, code, left, skipped: file.skipped, modules, worldMissing, edited: file.edited });
+    return { status: 201, body: { code, token: m.token, userId: m.id, name: m.name, ...(enrolled?.deskKey && { deskKey: enrolled.deskKey }), from, savedOn: file.savedOn, ...words, left: left.slice(0, 20).map(({ name: n, why }) => ({ name: n, why })) } };
+  }
+
   // A module sent by the DM (adventure-http.js, after passes 1 to 4), added to the table in play: pass 5 against its campaign, the pictures kept,
   // the module file written, then `campaign` through apply() with the table's own ctx (`server`). Synchronous from here on, so the game cannot
   // change under it. A refusal keeps nothing (the pictures this call stored are removed, the module file put back as it was) and is told only to
@@ -1484,5 +1616,5 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       settings: isRecord(data.settings) ? data.settings : null, kept: kept.added.length, reused: kept.reused,
     } };
   }
-  return { connect, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
+  return { connect, openSaved, openSavedCheck, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
 }
