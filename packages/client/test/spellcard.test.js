@@ -20,7 +20,7 @@ test('a levelled spell: header, facts, text, the reading and higher levels', () 
   assert.equal(m.name, 'Fireball'); assert.equal(m.meta, 'Level 3 Evocation');
   assert.deepEqual(m.facts, [['Casting time', '1 action'], ['Range', '150 feet'], ['Components', 'V, S, M'], ['Duration', 'Instantaneous']]);
   assert.equal(m.text, CONTENT.spells.fireball.text);
-  assert.match(m.tierText, /^The game applies most; the DM applies: /);
+  assert.match(m.tierText, /^The game applies most; the DM applies /);
   assert.ok(m.lines.some((l) => /Dexterity saving throw/.test(l.text)));
   assert.ok(m.lines.every((l) => !/^"|^Components:|^Tier:/.test(l.text)));
   assert.ok(m.higher.length && /higher slot/.test(m.higher[0]));
@@ -36,6 +36,16 @@ test('the tier in words', () => {
   assert.deepEqual(cardModel('prestidigitation').lines, []);
   const auto = Object.keys(CONTENT.spells).find((id) => CONTENT.spells[id].tier === 'auto');
   assert.equal(cardModel(auto).tierText, 'The game applies all of it.');
+});
+test('what the DM does is on the card in full, for a spell the DM runs and for one the game runs in part (#1813)', () => {
+  const s = cardModel('scrying');
+  assert.equal(s.dm.length, 1); assert.match(s.dm[0], /Wisdom save modified by how well/); assert.match(s.dm[0], /The DM runs the save and the sensor\.$/, 'not cut short');
+  for (const id of Object.keys(CONTENT.spells)) {
+    const m = cardModel(id);
+    for (const t of m.dm) { assert.doesNotMatch(t, /^Step |\u2026$/, id); assert.ok(!t.startsWith(`${m.name}:`), id); }
+    if (m.tier === 'manual') assert.ok(m.dm.length, `${id}: a spell the DM runs says what to do`);
+    assert.ok(m.lines.every((l) => !/^The engine does not do this/.test(l.text)), id);
+  }
 });
 test('a ritual says so; every pack spell makes a card without throwing', () => {
   const rit = Object.keys(CONTENT.spells).find((id) => CONTENT.spells[id].ritual);

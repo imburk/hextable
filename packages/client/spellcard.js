@@ -57,7 +57,16 @@ export function clarificationsOf(id, def = defOf(id)) {
 }
 const cap = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
-// What the card says. `lines` are {text, depth}; `dm` is what the DM applies by hand (assist), each a short sentence.
+// A hand-over in plain words: without the reader's "Step effects.0:" and without the spell's own name at its head.
+const plainStep = (t, name) => { const s = String(t).replace(/^Step [\w.[\]]+:\s*/, '').replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), ''); return s.charAt(0).toUpperCase() + s.slice(1); };
+// Every text the entry's steps hand to the DM (`manual`), whole, each once.
+function handOvers(def) {
+  const out = [], walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (k === 'manual' && typeof x === 'string') { const s = plainStep(x, def.name); if (!out.includes(s)) out.push(s); } else walk(x); } };
+  walk(def.effects); walk(def.again); walk(def.higher);
+  return out;
+}
+
+// What the card says. `lines` are {text, depth}; `dm` is what the DM applies by hand (assist and manual), each in full.
 const cache = new WeakMap();
 export function cardModel(id) {
   const def = defOf(id);
@@ -69,9 +78,10 @@ export function cardModel(id) {
   const tier = readable ? r.tier : def.tier ?? null;
   const all = (readable ? r.lines : []).map((l) => ({ text: l.trimStart(), depth: Math.floor((l.length - l.trimStart().length) / 2) }));
   const higher = all.filter((l) => HIGHER.test(l.text)).map((l) => l.text);
-  const lines = tier === 'manual' ? [] : all.filter((l) => !HEADER.some((h) => h.test(l.text)) && !HIGHER.test(l.text)).map((l) => ({ text: cap(l.text, 400), depth: l.depth }));
-  const dm = tier === 'manual' || !readable ? [] : (r.doesNot ?? []).map((t) => (t === GENERIC ? 'whatever the description says beyond these steps' : cap(t, 300)));
-  const tierText = tier === 'assist' ? `${TIER_WORDS.assist}; the DM applies: ${dm.length ? dm.join('; ') : 'whatever the description says beyond these steps'}.` : (TIER_WORDS[tier] ?? 'The game does not read this spell; the DM applies it.');
+  const lines = tier === 'manual' ? [] : all.filter((l) => !HEADER.some((h) => h.test(l.text)) && !HIGHER.test(l.text) && !/^The engine does not do this; the DM does this:/.test(l.text)).map((l) => ({ text: cap(l.text, 400), depth: l.depth }));
+  // What the DM does (#1813): every hand-over of the entry in full, as the DM needs it to act, and then what else the reader says the engine leaves (a hand-over it quotes is not said twice).
+  const steps = handOvers(def), dm = [...steps, ...(readable ? r.doesNot ?? [] : []).filter((t) => t !== GENERIC).map((t) => plainStep(t, def.name)).filter((t) => !steps.some((s) => t.toLowerCase().includes(s.slice(0, 40).toLowerCase())))];
+  const tierText = tier === 'assist' ? `${TIER_WORDS.assist}; the DM applies ${dm.length ? 'what is under "What the DM does"' : 'whatever the description says beyond these steps'}.` : (TIER_WORDS[tier] ?? 'The game does not read this spell; the DM applies it.');
   const m = {
     id, name: def.name, known: true,
     meta: def.level ? `Level ${def.level} ${SCHOOL(def.school)}` : `${SCHOOL(def.school)} cantrip`,
@@ -132,6 +142,7 @@ export function buildCard(m) {
   const does = sec('What the game does');
   does.append(mk('p', `sc-tier t-${m.tier ?? 'none'}`, m.tierText));
   if (m.lines.length) { const ul = mk('ul', 'sc-lines'); for (const l of m.lines) { const li = mk('li', '', l.text); if (l.depth) li.style.marginLeft = `${l.depth * 12}px`; ul.append(li); } does.append(ul); }
+  if (m.dm.length) { const d = sec('What the DM does'); const ul = mk('ul', 'sc-lines sc-dm'); for (const t of m.dm) ul.append(mk('li', '', t)); d.append(ul); }
   if (m.higher.length) { const h = sec('At higher levels'); const ul = mk('ul', 'sc-lines'); for (const t of m.higher) ul.append(mk('li', '', t)); h.append(ul); }
   if (m.clarifications?.length) {
     const cl = sec('Clarifications'); cl.classList.add('sc-clar');
