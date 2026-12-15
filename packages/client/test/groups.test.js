@@ -136,7 +136,7 @@ test('a creature that is down or not yours has no groups', () => {
 });
 
 // #717 (docs/specs/one-token-menu.md, "#717 build notes"): the quick actions of the turn line.
-test('quick actions: on its own turn a creature gets up to three rows that need the map next, the last one used first, and none at any other time', () => {
+test('quick actions: on its own turn a creature gets up to three rows that need the map next, in a fixed order, and none at any other time', () => {
   const { quickRows, QUICK_KINDS } = AP;
   for (const id of ['fighter', 'rogue', 'cleric', 'wizard']) {
     // Out of a fight, and on another's turn: none.
@@ -152,10 +152,8 @@ test('quick actions: on its own turn a creature gets up to three rows that need 
       assert.ok(offeredNow.includes(r), `${r.label} is a row the Character screen offers now`);
     }
     assert.equal(q[0], mine.groups.find((g) => g.id === 'attacks').offered.find((r) => QUICK_KINDS.has(r.kind)), `${id}: the first is Attack's first row`);
-    // The one used last comes first, when it is still offered; an id that is not offered changes nothing.
-    const other = offeredNow.filter((r) => QUICK_KINDS.has(r.kind) && !r.why).at(-1);
-    assert.equal(quickRows(mine, { last: other.id })[0], other);
-    assert.deepEqual(quickRows(mine, { last: 'no-such-row' }), q);
+    // #1815: the order is the creature's own: `last` is gone, an old option changes nothing.
+    assert.deepEqual(quickRows(mine, { last: offeredNow.at(-1)?.id }), q);
     assert.equal(quickRows(mine, { max: 1 }).length, 1);
     // Someone else's turn in the same fight.
     const someoneElse = ['fighter', 'rogue', 'cleric', 'wizard'].find((x) => x !== id);
@@ -174,6 +172,34 @@ test('quick actions: on its own turn a creature gets up to three rows that need 
   const spent = AP.quickPlan(G(cl, 'cleric').G);
   assert.ok(spent.rows.length >= 1 && spent.rows.every((r) => r.time === 'bonus' && !r.why), `spent: ${spent.rows.map((r) => r.label)}`);
   assert.equal(spent.more, 0);
+  // #1815: the order holds over turns (an attack, a spell, the next round) and a ranged form leads only when no foe is in reach, as read at the turn's start.
+  {
+    const mk = (id, extra = {}) => ({ id, kind: 'arm', time: 'action', ...extra });
+    const jav = mk('atk:javelin'), thr = mk('atk:javelin-thrown', { ranged: true }), sof = { id: 'spell:sof', kind: 'spell', time: 'bonus' }, bolt = { id: 'spell:bolt', kind: 'spell', time: 'action' };
+    const g = (atks, sp) => ({ fight: true, situation: 'turn', groups: [{ id: 'attacks', shown: true, offered: atks }, { id: 'spells', shown: true, offered: sp }] });
+    const ids = (G2, o) => quickRows(G2, o).map((r) => r.id);
+    const r1 = ids(g([jav, thr], [sof]));
+    assert.deepEqual(r1, ['atk:javelin', 'spell:sof', 'atk:javelin-thrown']);
+    // round 2, after the thrown javelin and the spell were used: the same rows in the same order (nothing "last" leads)
+    assert.deepEqual(ids(g([jav, thr], [sof]), { last: 'atk:javelin-thrown' }), r1);
+    // the Bonus Action spent: Shield of Faith is not usable and goes; the usable ones keep their order
+    assert.deepEqual(ids(g([jav, thr], [{ ...sof, why: 'spent' }])), ['atk:javelin', 'atk:javelin-thrown']);
+    // a spell used up in round 3, a cantrip in its place: still the same lead
+    assert.deepEqual(ids(g([jav, thr], [bolt, sof])), ['atk:javelin', 'spell:bolt', 'atk:javelin-thrown']);
+    // no foe in reach: the thrown form leads, and that holds for the turn (it is the caller's `afar`)
+    assert.deepEqual(ids(g([jav, thr], [sof]), { afar: true }), ['atk:javelin-thrown', 'spell:sof', 'atk:javelin']);
+    assert.deepEqual(ids(g([jav, thr], [sof]), { afar: true }), ids(g([jav, thr], [sof]), { afar: true }));
+    // a melee-only creature is unchanged by afar
+    assert.deepEqual(ids(g([jav], [sof]), { afar: true }), ['atk:javelin', 'spell:sof']);
+  }
+  // #1815: a foe within 5 ft (and only a living one of the other side) is "in reach".
+  {
+    const S = newGame(7), me = { id: 'me', side: 'party', hp: 5, pos: { q: 0, r: 0, z: 0 } };
+    const at = (q, r, o = {}) => ({ id: `x${q}${r}`, side: 'foe', hp: 5, pos: { q, r, z: 0 }, ...o });
+    const t = (...others) => AP.noFoeInReach({ map: S.map, entities: Object.fromEntries([me, ...others].map((x) => [x.id, x])) }, me);
+    assert.equal(t(), true); assert.equal(t(at(1, 0)), false); assert.equal(t(at(3, 0)), true);
+    assert.equal(t(at(1, 0, { dead: true })), true); assert.equal(t(at(1, 0, { side: 'party' })), true);
+  }
   // A reaction spell (Shield) comes after what is usable on the turn itself.
   const fake = { fight: true, situation: 'turn', groups: [{ id: 'spells', shown: true, offered: [{ id: 'a', kind: 'spell', time: 'reaction' }, { id: 'b', kind: 'spell', time: 'bonus' }] }] };
   assert.deepEqual(quickRows(fake).map((r) => r.id), ['b', 'a']);

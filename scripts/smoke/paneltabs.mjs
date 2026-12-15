@@ -41,7 +41,7 @@ async function tabs(browser, url, label, opts) {
       const page = await ctx.newPage();
       run.watch(page);
       const tap = (sel) => (touch ? page.locator(sel).tap() : page.click(sel));
-      let fly = null;
+      let fly = null, round1 = null;
 
       await run.do('exploring, a hurt fighter has Second Wind in Heal, live; at full Hit Points it is greyed with the reason', async () => {
         await open(page, url); await playSolo(page);
@@ -98,14 +98,17 @@ async function tabs(browser, url, label, opts) {
         const look = () => page.evaluate(() => { const tk = document.getElementById('btn-menu').getBoundingClientRect(), tl = document.getElementById('turnline').getBoundingClientRect();
           return { rows: [...document.querySelectorAll('#turn-quick .tq')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.quick, name: b.getAttribute('aria-label'), on: b.getAttribute('aria-pressed'), h: r.height, l: r.left, r: r.right }; }), vw: innerWidth, overToken: tl.bottom > tk.top + 1, end: !document.getElementById('btn-end').hidden }; });
         const q = await look(); q.rows = q.rows.filter((r) => r.id !== 'quick-more');      // #1807: the "+N more" button is not one of the three
-        if (q.rows.length < 1 || q.rows.length > 3 || q.rows[0].id !== 'atk:longsword' || !/^Longsword, /.test(q.rows[0].name)) throw new Error(`the quick actions: ${JSON.stringify(q.rows)}`);
+        // #1815: the order is hers for the fight; only a foe out of melee reach (read when the turn started) puts her thrown javelin ahead of the longsword
+        const afar = await page.evaluate(async () => { const A = await import('./actionpanel.js'), S = window.hextable.state; return A.noFoeInReach(S, S.entities.fighter); });
+        const sword = q.rows.find((r) => r.id === 'atk:longsword');
+        if (q.rows.length < 1 || q.rows.length > 3 || !sword || !/^Longsword, /.test(sword.name) || q.rows[0].id !== (afar ? 'atk:javelin-thrown' : 'atk:longsword') || (afar && !/^Javelin \(thrown\), /.test(q.rows[0].name))) throw new Error(`the quick actions: ${JSON.stringify(q.rows)}`);
         if (q.rows.some((r) => r.h < 44 || r.l < 0 || r.r > q.vw) || q.overToken || !q.end) throw new Error(`they do not fit, cover the token, or End turn is gone: ${JSON.stringify(q)}`);
         await tap('#turn-quick [data-quick="atk:longsword"]');
         await wait(page, () => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === 'longsword');
         if (await shown(page, '#drawer')) throw new Error('the menu opened');
         if (!/Longsword: /.test(await text(page, '#hint-text'))) throw new Error('no hint for the armed attack');
         const armed = await look(); armed.rows = armed.rows.filter((r) => r.id !== 'quick-more');
-        if (armed.rows[0].id !== 'atk:longsword' || armed.rows[0].on !== 'true' || armed.rows.map((r) => r.id).join() !== q.rows.map((r) => r.id).join()) throw new Error(`armed, the row moved or is not marked: ${JSON.stringify(armed.rows)}`);
+        if (armed.rows.find((r) => r.id === 'atk:longsword').on !== 'true' || armed.rows.map((r) => r.id).join() !== q.rows.map((r) => r.id).join()) throw new Error(`armed, the row moved or is not marked: ${JSON.stringify(armed.rows)}`);
         await tap('#turn-quick [data-quick="atk:longsword"]');
         await wait(page, () => window.hextable.mode.kind === 'move');
         await openMenu(page, 'settings/menu'); await page.locator('#set-quick').scrollIntoViewIfNeeded(); await page.uncheck('#set-quick'); await closePanels(page);
@@ -237,6 +240,7 @@ async function tabs(browser, url, label, opts) {
         await closePanels(page); await waitShown(page, '#turn-quick');
         const bar = () => page.$$eval('#turn-quick .tq', (l) => l.map((b) => ({ id: b.dataset.quick, name: b.getAttribute('aria-label'), h: b.getBoundingClientRect().height, r: b.getBoundingClientRect().right })).concat([{ vw: innerWidth }]));
         const b0 = await bar(), vw = b0.pop().vw, more = b0.find((r) => r.id === 'quick-more');
+        round1 = b0.filter((r) => r.id !== 'quick-more').map((r) => r.id);      // #1815
         if (!more || !/^\+\d+ more/.test(more.name) || b0.length !== 4) throw new Error(`no "+N more" after three rows: ${JSON.stringify(b0)}`);
         if (b0.some((r) => r.h < 44 || r.r > vw)) throw new Error(`the bar does not fit: ${JSON.stringify(b0)}`);
         await tap('#turn-quick [data-quick="quick-more"]');
@@ -248,6 +252,16 @@ async function tabs(browser, url, label, opts) {
         const b1 = await bar(); b1.pop();
         if (!/^spell:(healing-word|shield-of-faith)$/.test(b1[0].id) || b1.some((r) => /sacred-flame|cure-wounds|atk:/.test(r.id))) throw new Error(`with the action spent the bar is: ${JSON.stringify(b1)}`);
         await page.screenshot({ path: `/tmp/t4b/quick-spent-${touch ? 'phone' : 'desktop'}.png` });
+      });
+
+      // #1815: the bar keeps the creature's own order for the whole fight: in the next round, with the Action back, the same three buttons stand in the same places (what was used last does not jump to the front).
+      await run.do('quick bar: in round 2 the cleric\'s buttons are the same, in the same order, as in round 1', async () => {
+        await page.evaluate(() => window.hextable.act({ type: 'endTurn', actor: 'cleric' })); await idle(page);
+        await turnOf(page, 'cleric');
+        await wait(page, () => window.hextable.state.encounter.round >= 2 && window.hextable.state.encounter.budget.action > 0);
+        await select(page, 'cleric'); await closePanels(page); await waitShown(page, '#turn-quick'); await idle(page);
+        const ids = await page.$$eval('#turn-quick .tq', (l) => l.map((b) => b.dataset.quick).filter((i) => i !== 'quick-more'));
+        if (!round1 || ids.join() !== round1.join()) throw new Error(`round 1 was ${round1}, round 2 is ${ids}`);
       });
 
       await run.do('on another\'s turn nothing that needs your turn is shown: no Features, Attack or Move, and Reactions comes first', async () => {
