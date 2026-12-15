@@ -82,7 +82,7 @@ async function run1(browser, url, label, opts) {
         await wait(page, () => !!document.getElementById('spellcard'));
         const v = await cardView();
         const heads = await page.evaluate(() => [...document.querySelectorAll('#spellcard h4')].map((h) => h.textContent));
-        if (heads.join('|') !== 'What the game does|Clarifications') throw new Error(`the card's blocks: ${heads}`);
+        if (heads[0] !== 'What the game does' || heads.at(-1) !== 'Clarifications') throw new Error(`the card's blocks: ${heads}`);
         if (!/Clarifications\s*Tables differ, the DM decides: /.test(v.text)) throw new Error(`the clarification has no label: ${v.text}`);
         if (v.r.l < 0 || v.r.t < 0 || v.r.r > v.vw || v.r.b > v.vh || v.overlapsDie) throw new Error(`the card: ${JSON.stringify(v)}`);
         await shot('3-clarifications');
@@ -91,6 +91,7 @@ async function run1(browser, url, label, opts) {
         await hold(row('prestidigitation'));
         await wait(page, () => !!document.getElementById('spellcard'));
         if ((await page.evaluate(() => document.querySelector('#spellcard').innerText)).includes('Clarifications')) throw new Error('a spell with none shows the block');
+        if (!await page.evaluate(() => /What the DM does/.test(document.querySelector('#spellcard').textContent) && document.querySelector('#spellcard .sc-dm').textContent.length > 60)) throw new Error('a spell the DM runs does not say what the DM does');
         await page.keyboard.press('Escape');
         await wait(page, () => !document.getElementById('spellcard'));
       });
