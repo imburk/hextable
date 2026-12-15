@@ -18,7 +18,16 @@ export default async function hitcard(browser, url) {
         const page = await ctx.newPage(); run.watch(page);
         const tap = (sel) => (touch ? page.tap(sel) : page.click(sel));
         const asked = () => page.evaluate(() => !!window.hextable.state.pending);
-        const strike = () => page.evaluate(({ hero, foe }) => window.hextable.act({ type: 'attack', actor: hero, target: foe, attack: 'longsword' }), ids);
+        // One attack with the longsword. It misses on a natural 1 even against Armor Class 1, so it says what came of it: { asked } (a question waits) or { missed }.
+        const strike = async () => {
+          const n0 = await state(page, (S) => S.timeline.length);
+          await page.evaluate(({ hero, foe }) => window.hextable.act({ type: 'attack', actor: hero, target: foe, attack: 'longsword' }), ids);
+          await wait(page, (n) => { const h = window.hextable, S = h.state; return !!S.pending || (S.timeline.length > n && h.waiting === 0 && !h.timeline.busy()); }, n0, 15000);
+          return page.evaluate((n) => { const S = window.hextable.state; return { asked: !!S.pending, missed: S.timeline.slice(n).some((e) => e.type === 'attack' && e.hit === false) }; }, n0);
+        };
+        const nextTurn = async () => { await passTo(page, hero, { leave: true }); await calm(page); };
+        // Strikes, a turn at a time, until a hit asks its question (a miss asks none).
+        const strikeAsked = async () => { for (let i = 0; i < 8; i++) { const r = await strike(); if (r.asked) return; await nextTurn(); } throw new Error('eight turns of attacks and no hit asked a question'); };
         const ids = { hero: null, foe: null };
         let hero, foe;
 
@@ -44,8 +53,8 @@ export default async function hitcard(browser, url) {
         });
 
         await run.do('a hit that leaves the foe up asks in a compact card: the map is in view, the hit so far is told, and the three answers are there', async () => {
-          await strike();
-          await wait(page, () => !!window.hextable.state.pending && !document.getElementById('rp').hidden, null, 12000);
+          await strikeAsked();
+          await wait(page, () => !document.getElementById('rp').hidden, null, 12000);
           await page.waitForTimeout(500);                                     // the card's own entrance is over
           await shot(page, `hitcard-${tag}-ask`);
           const c = await page.evaluate(() => {
@@ -67,30 +76,41 @@ export default async function hitcard(browser, url) {
         });
 
         await run.do('Not this turn answers this question and puts the next one of the turn off without showing it', async () => {
-          await page.waitForTimeout(700);                                      // the card is armed a moment after it appears
-          await tap('#rp [data-quiet="turn"]');
-          await wait(page, () => !window.hextable.state.pending, null, 8000);
-          await calm(page);
-          const hp1 = await state(page, (S, f) => S.entities[f].hp, foe);
-          await strike();                                                      // the second attack of the turn
-          let sawCard = false;
-          for (let i = 0; i < 40; i++) {
-            if (await page.evaluate(() => { const rp = document.getElementById('rp'); return !rp.hidden && !!rp.querySelector('.rp-card'); })) sawCard = true;
-            const done = await page.evaluate(() => !window.hextable.state.pending && window.hextable.waiting === 0);
-            if (done && i > 3) break;
-            await sleep(100);
+          // The card is up from the step before. Its answer, then the paladin's other attack of the turn: if that one hits, its question is answered by itself and never shown. (A miss asks nothing:
+          // the turn is passed and it is tried again on the next, where the first hit asks afresh.)
+          for (let turn = 0; turn < 8; turn++) {
+            if (!(await asked())) { const r1 = await strike(); if (!r1.asked) { await nextTurn(); continue; } }
+            await wait(page, () => !document.getElementById('rp').hidden, null, 8000);
+            await page.waitForTimeout(700);                                    // the card is armed a moment after it appears
+            await tap('#rp [data-quiet="turn"]');
+            await wait(page, () => !window.hextable.state.pending, null, 8000);
+            await calm(page);
+            const hp1 = await state(page, (S, f) => S.entities[f].hp, foe);
+            const n0 = await state(page, (S) => S.timeline.length);
+            await page.evaluate(({ hero, foe }) => window.hextable.act({ type: 'attack', actor: hero, target: foe, attack: 'longsword' }), ids);       // the second attack of the turn
+            let sawCard = false;
+            for (let i = 0; i < 60; i++) {
+              if (await page.evaluate(() => { const rp = document.getElementById('rp'); return !rp.hidden && !!rp.querySelector('.rp-card'); })) sawCard = true;
+              const done = await page.evaluate((n) => { const h = window.hextable; return !h.state.pending && h.waiting === 0 && h.state.timeline.length > n; }, n0);
+              if (done) break;
+              await sleep(100);
+            }
+            await calm(page);
+            if (sawCard) throw new Error('the second question of the turn was shown');
+            if (await asked()) throw new Error('the second question of the turn is still waiting');
+            const missed = await page.evaluate((n) => window.hextable.state.timeline.slice(n).some((e) => e.type === 'attack' && e.hit === false), n0);
+            if (missed) { await nextTurn(); continue; }
+            const hp2 = await state(page, (S, f) => S.entities[f].hp, foe);
+            if (!(hp2 < hp1)) throw new Error(`the second attack was not dealt (${hp1} then ${hp2}): it must have gone unanswered`);
+            return;
           }
-          await calm(page);
-          if (sawCard) throw new Error('the second question of the turn was shown');
-          const hp2 = await state(page, (S, f) => S.entities[f].hp, foe);
-          if (!(hp2 < hp1)) throw new Error(`the second attack was not dealt (${hp1} then ${hp2}): it must have gone unanswered`);
+          throw new Error('eight turns and no turn had two hits');
         });
 
         await run.do('the next turn asks again; "Only on a critical hit" answers it and sets the standing instruction', async () => {
-          await passTo(page, hero, { leave: true });
-          await calm(page);
-          await strike();
-          await wait(page, () => !!window.hextable.state.pending && !document.getElementById('rp').hidden, null, 12000);
+          await nextTurn();
+          await strikeAsked();
+          await wait(page, () => !document.getElementById('rp').hidden, null, 12000);
           await page.waitForTimeout(700);
           await tap('#rp [data-crit]');
           await wait(page, () => !window.hextable.state.pending, null, 8000);
@@ -101,12 +121,16 @@ export default async function hitcard(browser, url) {
         await run.do('a hit that alone puts a known foe down asks nothing and the foe is down in the log', async () => {
           await page.evaluate((id) => window.hextable.act({ type: 'hitChoices', actor: id, set: { 'divine-smite': 'ask' } }), hero);
           await wait(page, (id) => { const S = window.hextable.state, e = S.entities[id]; return (e.hitChoices ?? S.reactions?.[id])?.['divine-smite'] === 'ask'; }, hero, 8000);
-          await passTo(page, hero, { leave: true });
-          await calm(page);
+          await nextTurn();
           await page.evaluate((f) => window.hextable.act({ type: 'setHp', actor: f, hp: 1 }), foe);
           await wait(page, (f) => window.hextable.state.entities[f].hp === 1, foe);
-          await strike();
-          await wait(page, (f) => window.hextable.state.entities[f].dead || window.hextable.state.entities[f].hp <= 0, foe, 12000);
+          for (let i = 0; i < 8; i++) {
+            const r = await strike();
+            if (r.asked) throw new Error('a question was asked of a hit that left a foe on 1 Hit Point to be put down');
+            if (!r.missed) break;
+            await nextTurn();
+          }
+          if (!(await state(page, (S, f) => S.entities[f].dead || S.entities[f].hp <= 0, foe))) throw new Error('the foe is still up');
           if (await asked()) throw new Error('a question was asked of a hit that put the foe down');
           if (await shown(page, '#rp .rp-card')) throw new Error('a card is up');
         });
