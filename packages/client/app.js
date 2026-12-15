@@ -339,7 +339,7 @@ const name = (id) => (S.entities[id] ? shownName(S, S.entities[id]) : known.get(
 const answersAsk = () => !isDM() || !!T?.solo;       // #1824: the viewer a reaction question waits for: a player, or the one at a solo table (the DM at a shared table may answer, but is not waited for)
 let rpInset = 0;       // #1824: the height of the reaction card, so the map's middle is the clear part above it (sizeDock)
 function toast(msg, info = false, ms = info ? 1600 : 3200) {
-  if (answersAsk() && $('rp') && !$('rp').hidden) return;       // #1824: a question waits for this player: its card is the one thing said (a refusal of the answer shows in the card)
+  if (answersAsk() && $('rp') && !$('rp').hidden && msg !== askedWords()) return;       // #1824: a question waits for this player: its card is the one thing said (a refusal of the answer shows in the card); the one line that says a question waits (#1784) is the exception
   const el = $('toast');
   el.textContent = msg; el.classList.toggle('info', info); el.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), ms);
@@ -3043,7 +3043,7 @@ const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, st
 const TC = initTableControls({ act, getState: () => S, isDM, toast });
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM,
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
-  hush: () => { if (answersAsk()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question
+  hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question
 const LG = initLegendary({ mount: document.body.appendChild(document.createElement('div')), skip: () => skipping(), auto: () => $('dm-auto').checked, state: () => S, isDM, act: (a) => act(a), toast: (m) => toast(m), dry, mode: () => mode, setMode: (m) => setMode(m), move: MOVE, render: () => refresh() });      // the DM's legendary window (legendary.js)
 // The cards that come after a fight: the party has fallen (defeat.js). Drawn from the state once the beats that led to it have played.
 const DF = initDefeat({ state: () => S, isDM, solo: () => !!T?.solo, info: () => T?.undoInfo ?? {}, rewind: (to) => T.rewind?.(to) });
