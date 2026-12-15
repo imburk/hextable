@@ -2407,7 +2407,7 @@ R.onTap = (raw) => {
         // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
         // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
         if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return;
-        const touch = hit.pointer === 'touch' || hit.pointer === 'pen', k = `foe:${tapped.id}`;
+        const touch = (hit.pointer === 'touch' || hit.pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
         if (touch) {
           if (!(asked && asked.id === e.id && asked.k === k && Date.now() - asked.at < MOVE_ASK_MS)) {
             const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}: tap again to attack`;
