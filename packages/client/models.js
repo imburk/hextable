@@ -77,18 +77,39 @@ export const sheetModel = (pack, sheet, id) => { const m = sheet?.models?.[sheet
 
 // How much a model may hold in memory before one nobody uses is freed (Decision 5): three quarters of renderer.md's 64 and 256 MB.
 export const modelBudget = (phone) => (phone ? 48 : 192) * 1024 * 1024;
-// What a loaded model costs the GPU, as lintGlb estimates it: 56 bytes a vertex and each picture decoded, with mipmaps.
+// Every texture a material holds (any property that is a texture: map, normal, emissive, roughness, occlusion, and what the KHR_materials_* extensions add), once each.
+export function texturesOf(material, into = new Set()) {
+  for (const m of Array.isArray(material) ? material : [material]) {
+    if (!m) continue;
+    for (const v of Object.values(m)) if (v && v.isTexture) into.add(v);
+  }
+  return into;
+}
+// What a loaded model costs the GPU when no `lintGlb` has said (a theme's file): 56 bytes a vertex and each distinct picture of every texture of every material, decoded, with mipmaps.
+// A file from a source has its own estimate from `lintGlb` (`stats.gpuBytes`), which `Models` keeps instead.
 export function memoryOf(scene) {
   let n = 0; const seen = new Set();
   scene.traverse((o) => {
     if (!o.isMesh) return;
     n += (o.geometry?.attributes?.position?.count ?? 0) * 56;
-    for (const t of [o.material?.map, o.material?.normalMap, o.material?.emissiveMap]) {
-      const im = t?.image;
+    for (const t of texturesOf(o.material)) {
+      const im = t.image;
       if (im && !seen.has(im)) { seen.add(im); n += Math.round((im.width || 0) * (im.height || 0) * 4 * (4 / 3)); }
     }
   });
   return n;
+}
+// Frees what a loaded scene holds on the GPU: each geometry, each material and each texture of it, once.
+export function freeScene(scene) {
+  const geoms = new Set(), mats = new Set(), texs = new Set();
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.geometry) geoms.add(o.geometry);
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) { mats.add(m); texturesOf(m, texs); }
+  });
+  for (const t of texs) t.dispose();
+  for (const m of mats) m.dispose?.();
+  for (const g of geoms) g.dispose();
 }
 
 // How wide a creature's footprint is, in feet, by size: 5, 9, 15 and 19 across for 1, 3, 7 and 12 hexes (Decision 4); on squares a
@@ -315,7 +336,7 @@ export class Models {
     const buf = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const lint = lintGlb(new Uint8Array(buf), MODEL_LIMITS);
     if (!lint.ok) throw new Error(lint.problems[0] ?? 'The model file was refused.');
-    return new Promise((resolve, reject) => loader.parse(buf, '', resolve, reject));
+    return new Promise((resolve, reject) => loader.parse(buf, '', (g) => { g.gpuBytes = lint.stats.gpuBytes; resolve(g); }, reject));
   }
   #file(file) { return this.source ? file : urlOf(this.pack, file, this.page); }
   async #rig(name) {
@@ -336,7 +357,7 @@ export class Models {
     holder.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(probe, true), size = box.getSize(new THREE.Vector3());
     e.scene = g.scene; e.clips = clips; e.foot = box.min.y; e.dim = { w: Math.max(size.x, size.z), h: size.y };
-    e.bytes = memoryOf(g.scene); e.users = e.users ?? 0; e.used = ++this.tick;
+    e.bytes = g.gpuBytes ?? memoryOf(g.scene); e.users = e.users ?? 0; e.used = ++this.tick;
     e.state = 'ready';
     this.trim(id);
     this.onReady(id, true);
@@ -350,7 +371,7 @@ export class Models {
     for (const [k, e] of idle) {
       if (total <= this.budget) break;
       total -= e.bytes;
-      e.scene.traverse((o) => { if (o.isMesh) { o.geometry?.dispose(); o.material?.map?.dispose(); } });
+      freeScene(e.scene);
       this.entries.delete(k);
     }
   }

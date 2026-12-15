@@ -171,10 +171,14 @@ test('the sheet decides first: models are named by their file hash, rigs by thei
 test('the memory share is 48 MB on a phone and 192 MB elsewhere, and a model\'s weight is its vertices and pictures', () => {
   assert.equal(M.modelBudget(true), 48 * 1024 * 1024);
   assert.equal(M.modelBudget(false), 192 * 1024 * 1024);
-  const img = { width: 1024, height: 1024 };
-  const mesh = (n, map) => ({ isMesh: true, geometry: { attributes: { position: { count: n } } }, material: { map } });
-  const scene = { traverse: (f) => [mesh(1000, { image: img }), mesh(10, { image: img })].forEach(f) };
+  const img = { width: 1024, height: 1024 }, tex = (image) => ({ isTexture: true, image, dispose() { this.freed = (this.freed ?? 0) + 1; } });
+  const mesh = (n, material) => ({ isMesh: true, geometry: { attributes: { position: { count: n } }, dispose() { this.freed = (this.freed ?? 0) + 1; } }, material });
+  const scene = { traverse: (f) => [mesh(1000, { map: tex(img) }), mesh(10, { map: tex(img) })].forEach(f) };
   assert.equal(M.memoryOf(scene), 1010 * 56 + Math.round(1024 * 1024 * 4 * 4 / 3), 'a picture shared by two parts counts once');
+  // Every texture a material holds counts, not only three kinds: a pack cannot pass the budget unseen by putting its pictures in other slots.
+  const other = { width: 512, height: 512 }, more = { width: 256, height: 256 };
+  const rich = { traverse: (f) => f(mesh(0, { map: tex(img), normalMap: tex(other), roughnessMap: tex(other), aoMap: tex(more), clearcoatMap: tex(more), sheenColorMap: tex(new (class { width = 128; height = 128; })()) })) };
+  assert.equal(M.memoryOf(rich), [1024 ** 2, 512 ** 2, 256 ** 2, 128 ** 2].reduce((n, px) => n + Math.round(px * 4 * 4 / 3), 0), 'five kinds beyond map, each distinct picture once');
 });
 
 test('models nobody uses are freed least recently used first, only over the budget, and never one in use or the one just loaded', () => {
@@ -206,4 +210,43 @@ test('a file from the store that lintGlb refuses never reaches the loader: the m
   assert.deepEqual(asked, [hex('d')], 'the file was asked for by its hash');
   assert.equal(m.want(hex('d')), false, 'and is not tried again');
   assert.equal(asked.length, 1);
+});
+
+test('freeing a model disposes its geometry, its materials and every texture they hold, once each', () => {
+  const t = () => ({ isTexture: true, dispose() { this.n = (this.n ?? 0) + 1; } });
+  const shared = t(), maps = { map: shared, normalMap: t(), emissiveMap: t(), roughnessMap: t(), aoMap: t(), transmissionMap: t(), clearcoatNormalMap: t() };
+  const mat = (extra) => ({ ...extra, color: { r: 1 }, dispose() { this.n = (this.n ?? 0) + 1; } });
+  const m1 = mat(maps), m2 = mat({ map: shared, specularIntensityMap: t() });
+  const geom = { dispose() { this.n = (this.n ?? 0) + 1; } };
+  const parts = [{ isMesh: true, geometry: geom, material: m1 }, { isMesh: true, geometry: geom, material: [m1, m2] }, { isMesh: false }];
+  const m = new M.Models({}, M.emptyPack(), {}, { budget: 1 });
+  m.entries.set('a', { state: 'ready', bytes: 40, used: 1, users: 0, scene: { traverse: (f) => parts.forEach(f) } });
+  m.entries.set('b', { state: 'ready', bytes: 40, used: 2, users: 0, scene: { traverse() {} } });
+  m.trim('b');
+  assert.equal(m.entries.has('a'), false);
+  for (const x of [...Object.values(maps), m2.specularIntensityMap, m1, m2, geom]) assert.equal(x.n, 1, 'each disposed exactly once');
+});
+
+test('a file from a source is weighed by lintGlb\'s own estimate, not by a guess from the loaded scene', async () => {
+  const THREE = await import(pathToFileURL(join(tmp, 'vendor/three/three.module.js')).href);
+  const { lintGlb } = await import(pathToFileURL(join(tmp, 'shared/modelpack.js')).href);
+  const pad = (u8, by) => { const n = (4 - (u8.length % 4)) % 4; const o = new Uint8Array(u8.length + n).fill(by); o.set(u8); return o; };
+  const bin = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+  const json = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }], bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36 }] };
+  const j = pad(new TextEncoder().encode(JSON.stringify(json)), 0x20), b = pad(bin, 0), out = Buffer.alloc(12 + 8 + j.length + 8 + b.length);
+  out.writeUInt32LE(0x46546c67, 0); out.writeUInt32LE(2, 4); out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(j.length, 12); out.writeUInt32LE(0x4e4f534a, 16); out.set(j, 20);
+  out.writeUInt32LE(b.length, 20 + j.length); out.writeUInt32LE(0x004e4942, 24 + j.length); out.set(b, 28 + j.length);
+  const glb = new Uint8Array(out), lint = lintGlb(glb);
+  assert.equal(lint.ok, true, JSON.stringify(lint.problems));
+  assert.ok(lint.stats.gpuBytes > 0);
+  const pack = M.addSheet(M.emptyPack(), { models: [{ ref: hex('e'), clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null }], rigs: [], by: {} });
+  const done = [];
+  const m = new M.Models(THREE, pack, {}, { source: async () => glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), onReady: (id, ok) => done.push(ok) });
+  m.want(hex('e'));
+  for (let i = 0; i < 100 && !done.length; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(done, [true]);
+  assert.equal(m.entries.get(hex('e')).bytes, lint.stats.gpuBytes);
+  assert.equal(m.held(), lint.stats.gpuBytes);
 });
