@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url)), client = join(here, '..'), root = join(here, '../../..'), tmp = mkdtempSync(join(tmpdir(), 'models-'));
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 for (const f of ['models.js', 'three-build.js', 'floors.js', 'themes.js']) cpSync(join(client, f), join(tmp, f));
+cpSync(join(client, 'vendor/three'), join(tmp, 'vendor/three'), { recursive: true });
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const M = await import(pathToFileURL(join(tmp, 'models.js')).href);
@@ -127,4 +128,82 @@ test('the parts of a model that share a skeleton and a material are one draw; an
   const joined = left.find((m) => m.material === skin);
   assert.equal(joined.geometry.attributes.position.count, (2 + 3 + 4) * 3, 'every vertex of the parts is kept');
   assert.equal(joined.skeleton, skeleton);
+});
+
+// ---------- a table's pack (docs/specs/model-packs.md, Decision 5; stage M2a) ----------
+const hex = (c) => c.repeat(64);
+const manifest = {
+  format: 'hextable-models', v: 1, id: 'p', name: 'P', version: 1, rigs: { medium: 'rig.glb' }, rigHashes: { medium: hex('9') },
+  models: { wolf: { file: 'wolf.glb', sha256: hex('a'), scale: 1.2, turn: 90, height: 3, rig: 'medium' }, mira: { file: 'mira.glb', sha256: hex('b') } },
+  byId: { wolf: 'wolf' }, byName: { 'Mira Vale': 'mira' }, byType: { beast: 'wolf' }, defaults: { clips: { idle: 'Idle', walk: 'Walk' } },
+};
+
+test('a character is drawn by name first (any case), a creature that is not a character never is, and a form keeps its own rule', () => {
+  const p = { models: { a: {}, b: {} }, byName: { 'mira vale': 'a' }, byClass: { fighter: 'b' } };
+  assert.equal(M.modelFor(p, { kind: 'pc', name: 'Mira VALE', cls: 'Fighter' }), 'a', 'the name wins over the class');
+  assert.equal(M.modelFor(p, { kind: 'pc', name: 'Someone', cls: 'Fighter' }), 'b');
+  assert.equal(M.modelFor(p, { kind: 'npc', name: 'Mira Vale' }), null, 'a name is for characters');
+  assert.equal(M.modelFor(p, { kind: 'pc', name: 'Mira Vale', form: { block: 'wolf' } }), null, 'in a form: the form\'s monster only');
+  assert.equal(M.modelFor(p, { kind: 'pc', name: 'toString' }), null);
+});
+
+test('the sheet decides first: models are named by their file hash, rigs by theirs, and the same model is added once', () => {
+  const R = new URL(pathToFileURL(join(tmp, 'shared/modelpack.js')).href);
+  return import(R.href).then(({ sheetOf }) => {
+    const view = { entities: { w1: { tpl: 'wolf', name: 'Wolf' }, w2: { tpl: 'wolf' }, m: { kind: 'pc', name: 'mira vale' }, g: { tpl: 'goblin' } } };
+    const sheet = sheetOf(manifest, view, () => null);
+    const pack = M.emptyPack();
+    M.addSheet(pack, sheet); M.addSheet(pack, sheet);
+    assert.deepEqual(Object.keys(pack.models).sort(), [hex('a'), hex('b')]);
+    assert.equal(pack.models[hex('a')].rig, hex('9'));
+    assert.equal(pack.rigs[hex('9')], hex('9'));
+    assert.equal(pack.models[hex('a')].scale, 1.2); assert.equal(pack.models[hex('a')].turn, 90); assert.equal(pack.models[hex('a')].height, 3);
+    assert.equal(pack.models[hex('a')].clips.idle, 'Idle', 'the pack\'s defaults are in');
+    assert.equal(M.sheetModel(pack, sheet, 'w1'), hex('a'));
+    assert.equal(M.sheetModel(pack, sheet, 'w2'), hex('a'));
+    assert.equal(M.sheetModel(pack, sheet, 'm'), hex('b'));
+    assert.equal(M.sheetModel(pack, sheet, 'g'), null, 'no model in the pack: the theme\'s pack, then the pawn');
+    assert.equal(M.sheetModel(pack, null, 'w1'), null, 'no pack loaded: nothing');
+    assert.equal(M.sheetModel(pack, { models: [{ ref: hex('c') }], by: { x: 0 } }, 'x'), null, 'a ref the pack never took is not answered');
+  });
+});
+
+test('the memory share is 48 MB on a phone and 192 MB elsewhere, and a model\'s weight is its vertices and pictures', () => {
+  assert.equal(M.modelBudget(true), 48 * 1024 * 1024);
+  assert.equal(M.modelBudget(false), 192 * 1024 * 1024);
+  const img = { width: 1024, height: 1024 };
+  const mesh = (n, map) => ({ isMesh: true, geometry: { attributes: { position: { count: n } } }, material: { map } });
+  const scene = { traverse: (f) => [mesh(1000, { image: img }), mesh(10, { image: img })].forEach(f) };
+  assert.equal(M.memoryOf(scene), 1010 * 56 + Math.round(1024 * 1024 * 4 * 4 / 3), 'a picture shared by two parts counts once');
+});
+
+test('models nobody uses are freed least recently used first, only over the budget, and never one in use or the one just loaded', () => {
+  const m = new M.Models({}, M.emptyPack(), {}, { budget: 100 });
+  const put = (id, used, users = 0) => m.entries.set(id, { state: 'ready', bytes: 40, used, users, scene: { traverse() {} } });
+  put('a', 1); put('b', 2, 1); put('c', 3); put('d', 4);
+  assert.equal(m.held(), 160);
+  m.trim('d');
+  assert.deepEqual([...m.entries.keys()], ['b', 'd'], 'a then c, the oldest unused, go until it fits; b is in use and d was just loaded');
+  assert.equal(m.held(), 80);
+  m.trim('d');
+  assert.equal(m.entries.size, 2, 'nothing more to free');
+  m.entries.get('d').bytes = 90; m.trim('d');
+  assert.deepEqual([...m.entries.keys()], ['b', 'd'], 'over the budget with only models in use or just loaded: none is freed');
+  const roomy = new M.Models({}, M.emptyPack(), {}, { budget: 1000 }); roomy.entries.set('x', { state: 'ready', bytes: 40, used: 1, users: 0, scene: { traverse() {} } });
+  roomy.trim('y'); assert.equal(roomy.entries.size, 1, 'under the budget nothing is freed');
+});
+
+test('a file from the store that lintGlb refuses never reaches the loader: the model fails and the creature stays a pawn', async () => {
+  const THREE = await import(pathToFileURL(join(tmp, 'vendor/three/three.module.js')).href);
+  const bad = new Uint8Array(64).fill(7), asked = [];
+  const pack = M.addSheet(M.emptyPack(), { models: [{ ref: hex('d'), clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null }], rigs: [], by: {} });
+  const done = [];
+  const m = new M.Models(THREE, pack, {}, { source: async (f) => { asked.push(f); return bad.buffer; }, onReady: (id, ok) => done.push([id, ok]) });
+  assert.equal(m.want(hex('d')), false);
+  for (let i = 0; i < 100 && !done.length; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(done, [[hex('d'), false]]);
+  assert.equal(m.state(hex('d')), 'failed');
+  assert.deepEqual(asked, [hex('d')], 'the file was asked for by its hash');
+  assert.equal(m.want(hex('d')), false, 'and is not tried again');
+  assert.equal(asked.length, 1);
 });
