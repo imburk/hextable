@@ -95,6 +95,16 @@ export function screenTurnLine(S, mine = () => false, { dm = false } = {}) {
   return { text: `${round} \u00b7 ${shownName(S, cur)}'s turn${away === 1 ? ' \u00b7 you next' : away ? ` \u00b7 you in ${away}` : ''}`, mine: false };
 }
 
+// #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
+// waits on for e (a player's own hero; for the DM a monster the engine does not play by itself). Never a turn between turns, an unseen creature, or one that cannot act.
+export function yourTurnId(S, waits = () => false) {
+  const enc = S?.encounter; if (!enc || enc.between) return null;
+  const o = enc.order?.[enc.turn], e = o && !o.someone ? S.entities?.[o.id] : null;
+  return e && !e.dead && up(e) && waits(e) ? e.id : null;
+}
+export const YOUR_TURN_TITLE = '\u25cf Your turn \u00b7 ';
+export const turnTitle = (base, marked) => (marked ? YOUR_TURN_TITLE : '') + base;
+
 // One row. `opts`: { dm, mine(e), ticked: Set } . The same function draws every viewer's row; what differs is what the state holds.
 export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null } = {}) {
   if (item.unseen) return `<li class="tr-ghost${item.now ? ' now' : ''}" data-side="unseen"${item.now ? ' aria-current="step"' : ''}><span class="tr-init"></span><span class="tr-main"><span class="tr-name">Something moves unseen</span></span></li>`;
