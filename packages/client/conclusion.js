@@ -32,8 +32,9 @@ export function foeLine(foes) {
 }
 export const lootText = (l) => (l.qty > 1 ? `${l.name} x${l.qty}` : l.name);
 // The shares: one figure for all, or one per character. `nameOf(id)` gives a character's name.
-export function shares(c, nameOf) {
-  const rows = (c.party ?? []).map((id) => ({ id, name: nameOf(id), n: c.xp?.per?.[id] ?? 0 }));
+// `diedOf(id)` (optional): whether a hero died, so its row can say why it got nothing (#1824). A hero who is only down gets a share, as the standing one is made (rewards.js `share`).
+export function shares(c, nameOf, diedOf = () => false) {
+  const rows = (c.party ?? []).map((id) => ({ id, name: nameOf(id), n: c.xp?.per?.[id] ?? 0, ...(diedOf(id) ? { died: true } : {}) }));
   const same = rows.length > 0 && rows.every((r) => r.n === rows[0].n);
   return { each: same ? rows[0].n : null, rows };
 }
@@ -169,10 +170,10 @@ export function initConclusion(ctx) {
 
   // ---- the published card: what the players see, and the DM too ----
   function result(c) {
-    const st = S(), s = shares(c, nameOf), beaten = foeLine(c.foes.filter((f) => f.seen !== false));
+    const st = S(), s = shares(c, nameOf, (id) => !!st.entities[id]?.dead), beaten = foeLine(c.foes.filter((f) => f.seen !== false));
     const bonus = c.xp.bonus.map((b) => `<li><b>+${num(b.amount)}</b> ${esc(b.reason)}</li>`).join('');
     const xpHead = !s.rows.length ? '' : s.each !== null ? `+${num(s.each)} each` : '';
-    const rows = s.each === null ? s.rows.map((r) => `<li class="cc-line"><span>${esc(r.name)}</span><b>+${num(r.n)}</b></li>`).join('') : '';
+    const rows = s.each === null ? s.rows.map((r) => `<li class="cc-line"><span>${esc(r.name)}${r.died ? ' <small class="cc-died">died</small>' : ''}</span><b>+${num(r.n)}</b></li>`).join('') : '';
     const progress = c.party.map((id) => st.entities[id]).filter(Boolean).map((e) => `<li class="cc-line"><span>${esc(e.name)}${e.inspired ? ' <span class="cc-insp" title="Heroic Inspiration">\u2605 Inspired</span>' : ''}</span><span>${esc(xpToLevel(e))}</span></li>${readyToLevel(e) ? `<li class="cc-ready">${levelUpHtml(st, e, { dm: ctx.isDM(), tag: 'cc' })}</li>` : ''}`).join('');
     const loot = c.loot.map((l) => `<li class="cc-line"><span>${esc(lootText(l))}</span><span>${l.to ? esc(nameOf(l.to)) : 'the party'}</span></li>`).join('');
     return `<div class="cc-card" role="dialog" aria-modal="false" aria-labelledby="cc-title">
