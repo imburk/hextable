@@ -158,7 +158,7 @@ test('a body larger than the map in a direction is judged by its points there, a
   assert.equal(inView(body(50, 380, 500, 30), r), true, 'taller than the map: cut at the top by nature, its foot can be tapped');
   assert.equal(inView(body(50, 800, 500, 30), r), true, 'a point of it is on the map');
   assert.equal(inView(body(50, 900, 100, 30), r), false);
-  assert.deepEqual(bodyBox(body(50, 100, 40, 10)), { left: 40, right: 60, top: 50, bottom: 110 });
+  assert.deepEqual(bodyBox(body(50, 100, 40, 10)), { left: 40, right: 60, top: 60, bottom: 100 }, 'a finger wide each side, as tall as it is drawn');
 });
 test('Next target counts three foes cut by the edge, which the point at their feet did not, and a tap brings one to where it is whole', () => {
   const where = { a: body(200, 400), b: body(378, 300), c: body(380, 340), d: body(383, 380) };

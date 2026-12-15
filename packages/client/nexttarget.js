@@ -24,10 +24,10 @@ const pointIn = (p, rect) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y)
   && !(rect.holes ?? []).some((h) => p.x >= h.left && p.x <= h.right && p.y >= h.top && p.y <= h.bottom);
 
 // #1823: a creature is drawn as a body, not a point: `{ x, y, head: { x, y }, r }` is where its foot is, where its head is and how wide a finger must be to take it (the renderer's `bodyOf`).
-// Its box is the segment from foot to head, `r` wide on every side.
+// Its box is the segment from foot to head, `r` wide each side (the body is as tall as it is drawn: the foot and the head are its ends).
 export function bodyBox(b) {
   const h = b.head ?? b, r = b.r ?? 0;
-  return { left: Math.min(b.x, h.x) - r, right: Math.max(b.x, h.x) + r, top: Math.min(b.y, h.y) - r, bottom: Math.max(b.y, h.y) + r };
+  return { left: Math.min(b.x, h.x) - r, right: Math.max(b.x, h.x) + r, top: Math.min(b.y, h.y), bottom: Math.max(b.y, h.y) };
 }
 // A body that a finger can tap now: its box is whole inside the map (a token cut by the edge, the hint bar or the strip is off the map, even where part of it shows), and a point of it,
 // foot to head, is free of the boxes laid over the map (a body wholly under one cannot take a tap). A body larger than the map in a direction cannot be whole in it: only its points count there.

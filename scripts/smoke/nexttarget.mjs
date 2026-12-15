@@ -253,7 +253,8 @@ const WHOLE = `(id) => {
   const R = window.hextable.R, b = R.bodyOf(id); if (!b) return false;
   const r = b.r, x0 = Math.min(b.x, b.head.x) - r, x1 = Math.max(b.x, b.head.x) + r, y0 = Math.min(b.y, b.head.y), y1 = Math.max(b.y, b.head.y);
   const on = (x, y) => document.elementFromPoint(x, y)?.id === 'gl';
-  return x0 >= 6 && x1 <= innerWidth - 6 && y0 >= 6 && y1 <= innerHeight - 6 && on(b.x, b.y) && on(b.head.x, b.head.y) && on((b.x + b.head.x) / 2, (b.y + b.head.y) / 2);
+  const die = document.getElementById('btn-menu'), floor = die && !die.hidden && die.getClientRects().length ? die.getBoundingClientRect().top - 6 : innerHeight - 6;       // the page counts the die's row as the strip along the bottom
+  return x0 >= 6 && x1 <= innerWidth - 6 && y0 >= 6 && y1 <= Math.min(innerHeight - 6, floor) && on(b.x, b.y + 6) && on(b.head.x, b.head.y - 6) && on((b.x + b.head.x) / 2, (b.y + b.head.y) / 2);       // 6 px past the foot and the head, the page's own margin round the bars
 }`;
 const wholeOf = (page, ids) => page.evaluate(([w, list]) => { const f = eval(w); return list.map((id) => [id, f(id)]); }, [WHOLE, ids]);
 async function lineUp(page, { flush = 3, far = 2 } = {}) {
