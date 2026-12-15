@@ -172,3 +172,6 @@ body:is(.drawer-open, .menu-arc, .df-open, .cc-open) #rest-chip { display: none;
 #fissure-bar { display: inline-flex; gap: 8px; } #fissure-bar[hidden] { display: none; }
 #fissure-bar button:disabled { opacity: .4; }
 @media (pointer: coarse) { #hint #fissure-bar button { min-height: 44px; } }
+
+/* #1807: the quick bar's last button, "+N more", opens the whole list; it reads as a door to it, not as another action. */
+#turn-quick .tq[data-quick="quick-more"] { flex: 0 1 auto; border-style: dashed; background: transparent; font-weight: 600; }

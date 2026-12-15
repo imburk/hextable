@@ -166,4 +166,15 @@ test('quick actions: on its own turn a creature gets up to three rows that need 
   assert.ok(w.some((r) => r.kind === 'spell') && w.some((r) => r.kind !== 'spell'), `the wizard's: ${w.map((r) => `${r.kind} ${r.label}`)}`);
   // Spent: with the Action used, what is left to offer is what the engine still allows.
   assert.deepEqual(quickRows(null), []);
+  // #1807: with the Action spent the cleric's bar leads with a usable bonus spell, and nothing unusable is on it; with it free, a fourth row is counted for "+N more".
+  const cl = turnOf('cleric');
+  const plan0 = AP.quickPlan(G(cl, 'cleric').G);
+  assert.equal(plan0.rows.length, 3); assert.ok(plan0.more >= 1, 'the rows beyond three are counted'); assert.equal(plan0.group, 'spells');
+  ok(apply(cl, { type: 'dodge', actor: 'cleric' }, DM));
+  const spent = AP.quickPlan(G(cl, 'cleric').G);
+  assert.ok(spent.rows.length >= 1 && spent.rows.every((r) => r.time === 'bonus' && !r.why), `spent: ${spent.rows.map((r) => r.label)}`);
+  assert.equal(spent.more, 0);
+  // A reaction spell (Shield) comes after what is usable on the turn itself.
+  const fake = { fight: true, situation: 'turn', groups: [{ id: 'spells', shown: true, offered: [{ id: 'a', kind: 'spell', time: 'reaction' }, { id: 'b', kind: 'spell', time: 'bonus' }] }] };
+  assert.deepEqual(quickRows(fake).map((r) => r.id), ['b', 'a']);
 });
