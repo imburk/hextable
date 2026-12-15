@@ -25,7 +25,7 @@ const sentence = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
 export function detailsOf(r) {
   if (!r) return { leftOut: [], heavy: [], unnamed: [] };
   return {
-    leftOut: capped((r.leftOut ?? []).map((x) => `${x.id} (${x.file}) was left out: ${sentence(x.why?.[0] ?? 'it was refused')}${(x.why?.length ?? 0) > 1 ? ` and ${x.why.length - 1} more` : ''}`)),
+    leftOut: capped((r.leftOut ?? []).map((x) => `${x.id} (${x.file}) was left out: ${sentence(x.why?.[0] ?? 'it was refused')}${(x.why?.length ?? 0) > 1 ? ` (${x.why.length - 1} more ${x.why.length === 2 ? 'reason' : 'reasons'})` : ''}`)),
     heavy: capped((r.heavy ?? []).map((x) => `${x.id} (${x.file}) is heavy but loads: ${sentence(x.why?.[0] ?? 'it is large')}`)),
     unnamed: capped((r.unnamed ?? []).map((f) => `${f} is in the zip but no model uses it.`)),
   };

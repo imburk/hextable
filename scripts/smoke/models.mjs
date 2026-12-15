@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writeModelZip } from '../../packages/client/modulezip.js';
-import { scenario, wait, sleep, open, playSolo, calm, placeBeside, spawnNear, tapAt, closePanels } from './lib.mjs';
+import { scenario, wait, sleep, open, playSolo, calm, placeBeside, spawnNear, tapAt, closePanels, openMenu, openFold } from './lib.mjs';
 
 // ---------- creature models (docs/specs/renderer.md, Decision 4 and R12) ----------
 // The starter pack (packages/client/themes.js) draws the four heroes, goblins, skeletons and an ogre with glTF models from /models/, and the wolf as a
@@ -13,6 +13,10 @@ const EXPECT = { fighter: 'barbarian', rogue: 'rogue', cleric: 'knight', wizard:
 // The page's renderer (`R.inner` while the stand-in holds it). The page's policy forbids eval, so the helper is put there before the page's own scripts run.
 const HELP = () => { window.__R = () => window.hextable.R.inner ?? window.hextable.R; };
 const asked = (page) => { const urls = []; page.on('request', (r) => { const m = /\/(models\/[^?#]+|vendor\/three\/GLTFLoader\.js)$/.exec(r.url()); if (m) urls.push(m[1]); }); return urls; };
+
+// A slow software renderer walks the governor down its ladder, and its last step halves the cap on drawn models (governor.js): a pass about what is drawn holds the governor at
+// the lowest pixel ratio of the ladder before that step, so what it counts does not depend on how fast the runner is. (`modelCap` at the last step is tested in modelpanel.test.js.)
+const pin = (page) => page.evaluate(() => { const R1 = window.__R(), lv = R1.gov.levels.filter((l) => !l.half).at(-1); R1.gov = { levels: R1.gov.levels, step: R1.gov.levels.indexOf(lv), ratio: lv.ratio, level: lv, median: 0, reset() {}, sample() { return null; } }; });
 
 async function models(browser, url, label, opts) {
   await scenario(label, async (run) => {
@@ -32,7 +36,7 @@ async function models(browser, url, label, opts) {
         if (urls.some((u) => u.startsWith('models/') || u.includes('GLTFLoader'))) throw new Error(`fetched before a creature was drawn: ${urls.join(', ')}`);
       });
       await run.do('the valley: pawns at first, then each creature is the model its theme names; the wolf stays a pawn', async () => {
-        await playSolo(page);
+        await playSolo(page); await pin(page);
         await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); h.act({ type: 'setting', key: 'diceThrow', value: 'auto' }); });
         await wait(page, (want) => { const R1 = window.__R(); return Object.entries(want).every(([id, m]) => R1.actors.get(id)?.pup?.id === m); }, EXPECT, 30000);
         const got = await page.evaluate(() => { const R1 = window.__R(); return { wolf: !!R1.actors.get("m4")?.pup, n: R1.actors.size }; });
@@ -182,7 +186,7 @@ async function off(browser, url, label, opts) {
       run.watch(page);
       const urls = asked(page);
       await run.do('with ?models=off every creature is a pawn and nothing of the models is fetched', async () => {
-        await open(page, `${url}?models=off`); await playSolo(page);
+        await open(page, `${url}?models=off`); await playSolo(page); await pin(page);
         await wait(page, () => window.__R().actors.size >= 10);
         await sleep(1500);
         const models = await page.evaluate(() => [...window.__R().actors.values()].filter((a) => a.pup).length);
@@ -215,7 +219,7 @@ async function pack(browser, url, label, opts) {
       run.watch(page);
       const urls = asked(page);
       await run.do('a solo game with no pack draws the theme\'s models and the wolf as a pawn, and opens no model database', async () => {
-        await open(page, url); await playSolo(page);
+        await open(page, url); await playSolo(page); await pin(page);
         await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); });
         await wait(page, () => { const R1 = window.__R(); return R1.actors.get('m1')?.pup?.id === 'goblin' && R1.actors.get('m5')?.pup?.id === 'skeleton'; }, null, 30000);
         const got = await page.evaluate(async () => ({ wolf: !!window.__R().actors.get('m4').pup, dbs: (await indexedDB.databases?.())?.map((d) => d.name) ?? [] }));
@@ -265,11 +269,98 @@ async function pack(browser, url, label, opts) {
   });
 }
 
+// The DM's panel, the Models setting and the cap on drawn models (stage M2b), in a real page: the panel is under DM tools, "Table file"; a zip is chosen through its file
+// input; the report is read; Remove asks once; the setting turns every model off and on with no reload; and more creatures than the cap are pawns beyond it.
+async function panel(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, zip = await packZip();
+    const ctx = await browser.newContext(opts, { pace: 'flow' });
+    await ctx.addInitScript(HELP);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-panel-${touch ? 'phone' : 'desktop'}-${n}.png` }); };
+      const text = (sel) => page.evaluate((q) => document.querySelector(q)?.textContent ?? '', sel);
+      const lines = (sel) => page.evaluate((q) => [...document.querySelectorAll(`${q} li`)].map((l) => l.textContent), sel);
+      const box = (sel) => page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { w: r.width, h: r.height, right: r.right, left: r.left }; }, sel);
+      await run.do('the panel is not loaded until DM tools\' Table file screen is opened', async () => {
+        await open(page, url); await playSolo(page); await pin(page);
+        await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); });
+        await wait(page, () => window.__R().actors.get('m1')?.pup?.id === 'goblin', null, 30000);
+        const early = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /modelpanel\.js/.test(r.name)));
+        if (early) throw new Error('modelpanel.js was fetched before the screen was opened');
+        await openMenu(page, 'dm/file');
+        await wait(page, () => !document.getElementById('dm-models').hidden && document.getElementById('mp-status')?.textContent, null, 10000);
+        if (!/No model pack is loaded/.test(await text('#mp-status'))) throw new Error(`the status says "${await text('#mp-status')}"`);
+        if ((await page.locator('#mp-remove:visible').count()) !== 0) throw new Error('Remove is shown with no pack');
+        await shot('1-empty');
+      });
+      await run.do('a zip is chosen: the report says how many load and which were left out and why; targets are 44 px; nothing runs off the screen', async () => {
+        await page.setInputFiles('#mp-file', { name: 'smoke-pack.zip', mimeType: 'application/zip', buffer: Buffer.from(zip, 'base64') });
+        await wait(page, () => /will load/.test(document.getElementById('mp-status').textContent), null, 30000);
+        const st = await text('#mp-status');
+        if (st !== 'Smoke pack (version 1): 2 models will load, 1 left out.') throw new Error(`status "${st}"`);
+        const left = await lines('#mp-left');
+        if (left.length !== 1 || !/^bad \(bad\.glb\) was left out: .*separate file/.test(left[0])) throw new Error(`left out: ${JSON.stringify(left)}`);
+        for (const sel of ['#mp-choose', '#mp-remove']) { const b = await box(sel); if (b.h < 43.5 || b.w < 43.5) throw new Error(`${sel} is ${b.w}x${b.h}`); }
+        const vw = page.viewportSize().width;
+        for (const sel of ['#mp-status', '#mp-left', '#mp-choose', '#mp-remove']) { const b = await box(sel); if (b.right > vw + 0.5 || b.left < -0.5) throw new Error(`${sel} runs off the screen: ${JSON.stringify(b)}`); }
+        await shot('2-loaded');
+        await wait(page, () => window.__R().actors.get('m4')?.pup?.id?.startsWith('table:'), null, 30000).catch(async (e) => { throw new Error(`${e.message} ${await page.evaluate(() => { const R1 = window.__R(), t = R1.tbl; return JSON.stringify({ mode: R1.modelMode, tbl: !!t, cap: [...R1.capSet], states: t?.models ? [...t.models.entries].map(([k, v]) => [k.slice(0, 6), v.state, v.error]) : null, sheet: t?.sheet?.by }); })}`); });
+        await page.evaluate(() => document.getElementById('dm-models').scrollIntoView({ block: 'start' }));
+        await shot('2b-scrolled');
+      });
+      await run.do('Remove asks once: the first tap changes the button and keeps the pack, the second removes it', async () => {
+        await page.click('#mp-remove');
+        if (!/Tap again/.test(await text('#mp-remove'))) throw new Error('the first tap did not ask');
+        if (!(await page.evaluate(() => !!window.__R().tbl))) throw new Error('the first tap removed the pack');
+        await shot('3-asking');
+        await page.click('#mp-remove');
+        await wait(page, () => /No model pack is loaded/.test(document.getElementById('mp-status').textContent) && !window.__R().tbl && !window.__R().actors.get('m4').pup, null, 15000);
+        if (await page.evaluate(() => window.hextable.models.manifest())) throw new Error('the manifest is still stored');
+        await page.setInputFiles('#mp-file', { name: 'junk.zip', mimeType: 'application/zip', buffer: Buffer.from('this is not a zip') });
+        await wait(page, () => document.querySelectorAll('#mp-fail li').length > 0, null, 10000);
+        await shot('4-refused');
+      });
+      await run.do('the Models setting turns every model off and on again, with no reload', async () => {
+        await closeMenuSafe(page);
+        await openMenu(page, 'table');
+        await openFold(page, 'display').catch(() => {});
+        await page.evaluate(() => { const s = document.getElementById('set-models'); s.value = 'off'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+        await wait(page, () => [...window.__R().actors.values()].every((a) => !a.pup) && window.__R().modelMode === 'off', null, 15000);
+        await page.evaluate(() => { const s = document.getElementById('set-models'); s.value = 'on'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+        await wait(page, () => window.__R().actors.get('m1')?.pup?.id === 'goblin' && window.__R().actors.get('m5')?.pup?.id === 'skeleton', null, 30000);
+        const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('hextable.models')));
+        if (kept !== 'on') throw new Error(`the device keeps "${kept}"`);
+      });
+      await run.do('more creatures than the cap: only the cap are models (12 on a phone, 40 on a desktop), the nearest to the camera\'s focus', async () => {
+        await closeMenuSafe(page);
+        for (let i = 0; i < 8; i++) await spawnNear(page, 'goblin-warrior', { near: 'fighter', radius: 7, min: 1 }).catch(() => {});
+        const cap = touch ? 12 : 40;
+        await calm(page, 30000);
+        await wait(page, (c) => { const R1 = window.__R(); const n = [...R1.actors.values()].filter((a) => a.pup).length; return n === Math.min(c, R1.capSet.size) && R1.capSet.size > 0; }, cap, 30000);
+        const got = await page.evaluate(() => {
+          const R1 = window.__R(), all = [...R1.actors].map(([id, a]) => ({ id, pup: !!a.pup, d: Math.hypot(a.x - R1.cam.x, a.z - R1.cam.z) }));
+          const withModel = all.filter((x) => x.pup), without = all.filter((x) => !x.pup);
+          return { models: withModel.length, total: all.length, farthestModel: Math.max(0, ...withModel.map((x) => x.d)), nearestPawn: Math.min(Infinity, ...without.filter((x) => R1.capSet.size && !R1.capSet.has(x.id) && x.id !== 'm4' ).map((x) => x.d)) };
+        });
+        if (got.models > cap) throw new Error(`${got.models} models, the cap is ${cap}`);
+        if (touch && got.total > 12 && got.models !== 12) throw new Error(`a phone with ${got.total} creatures drew ${got.models} models`);
+        if (got.nearestPawn < got.farthestModel * 0.85 - 0.01) throw new Error(`a pawn is nearer than a model: ${JSON.stringify(got)}`);
+        await shot('5-cap');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+const closeMenuSafe = async (page) => { try { await closePanels(page); } catch { /* it was shut */ } };
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=models.
 export default async function (browser, url) {
   await models(browser, url, 'creature models at 1280x800', { viewport: { width: 1280, height: 800 } });
   await models(browser, url, 'creature models at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await pack(browser, url, 'a DM\'s model pack at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pack(browser, url, 'a DM\'s model pack at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await panel(browser, url, 'the DM\'s model panel, setting and cap at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await panel(browser, url, 'the DM\'s model panel, setting and cap at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await off(browser, url, 'models off at 1280x800', { viewport: { width: 1280, height: 800 } });
 }

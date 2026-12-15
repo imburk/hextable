@@ -3127,7 +3127,9 @@ const MODELS = (() => {
 
 // The DM's model panel (modelpanel.js, stage M2b): among the DM tools' Table file screen, fetched when that screen is first opened.
 let MP = null;
-{ const sec = $('dm-sec-file'); new MutationObserver(async () => { if (MP || sec.hidden) return; MP = (await import('./modelpanel.js')).initModelPanel({ mount: $('dm-models'), models: MODELS, solo: () => !!T?.solo, isDM }); }).observe(sec, { attributes: true, attributeFilter: ['hidden'] }); }
+{ const sec = $('dm-sec-file'), host = sec.closest('.acc-body') ?? sec;       // DM tools' screens are the bodies of an accordion (accordion.js): opened when the body is no longer hidden
+  const open = async () => { if (MP || host.hidden || sec.hidden) return; MP = (await import('./modelpanel.js')).initModelPanel({ mount: $('dm-models'), models: MODELS, solo: () => !!T?.solo, isDM }); };
+  new MutationObserver(open).observe(host, { attributes: true, attributeFilter: ['hidden'] }); open(); }
 
 // For the browser console, tests and future automation.
 window.hextable = { models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
