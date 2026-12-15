@@ -1165,5 +1165,18 @@
       "seating"
     ],
     "why": "#1818: a saved table opened as a new one (POST /table-import) reads the export's parts, the packs, the world, the pictures and the game through tables.js `openSaved`; its hostile-file, refusal, desk and round-trip tests, the page's own words and buttons (open-saved.test.js) and the browser pass (the `open-saved` file, run with `seating`) that exports a table and opens the file in a fresh window."
+  },
+  {
+    "when": [
+      "packages/rules/src/modelpack.js",
+      "packages/client/modulezip.js",
+      "scripts/modelpack.mjs"
+    ],
+    "tests": [
+      "packages/rules/test/modelpack.test.js",
+      "packages/server/test/modulezip.test.js"
+    ],
+    "smoke": [],
+    "why": "#1827 (model packs, M1): the GLB and manifest linters, the sheet and the 'models' kind of the zip are pinned by these two files, which also build fixtures from the shipped assets/models files and run scripts/modelpack.mjs; modulezip.js is the module zip reader too, so an adventure module must read exactly as before"
   }
 ]

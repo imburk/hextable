@@ -66,12 +66,12 @@ const INTERP = new Set(['LINEAR', 'STEP', 'CUBICSPLINE']);
 const FILTER = new Set([9728, 9729, 9984, 9985, 9986, 9987]), WRAP = new Set([33071, 33648, 10497]);
 const MAX32 = 0xffffffff;
 
-const emptyStats = () => ({ bytes: 0, triangles: 0, vertices: 0, joints: 0, nodes: 0, meshes: 0, materials: 0, images: 0, textures: [], clips: 0, samples: 0, imageBytes: 0, gpuBytes: 0 });
+const emptyStats = () => ({ bytes: 0, triangles: 0, vertices: 0, joints: 0, nodes: 0, meshes: 0, materials: 0, images: 0, textures: [], clips: 0, clipNames: [], samples: 0, imageBytes: 0, gpuBytes: 0 });
 
 /**
  * Checks the bytes of one GLB file against `limits` (MODEL_LIMITS by default). Returns
  *   { ok, problems: [sentence...], heavy: [sentence...], stats: { bytes, triangles, vertices, joints, nodes, meshes, materials, images,
- *     textures: [{ type, width, height }], clips, samples, imageBytes, gpuBytes } }.
+ *     textures: [{ type, width, height }], clips, clipNames: [name...], samples, imageBytes, gpuBytes } }.
  * Never throws, for any input. A sentence says what is wrong in words a DM can act on, with no file name (the caller knows it).
  * The decoded size of a picture is read from its header, never decoded; `gpuBytes` is the estimate of Decision 3 (decoded pictures with
  * mipmaps, plus 56 bytes a vertex).
@@ -360,6 +360,7 @@ function check(bytes, L, out, bad) {
   anims.forEach((a, i) => {
     extOf(a, `Animation ${i}`);
     if (hasOwn(a, 'name') && !goodName(a.name, L.nameChars)) bad(`Animation ${i} has a name that is empty, over ${L.nameChars} characters or holds control characters.`);
+    else if (hasOwn(a, 'name')) st.clipNames.push(a.name);
     const sm = sub(a, 'samplers', L.channels, `Animation ${i}'s samplers`), ch = sub(a, 'channels', L.channels, `Animation ${i}'s channels`);
     if (!sm || !ch) return;
     sm.forEach((s) => {

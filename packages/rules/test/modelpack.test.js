@@ -3,8 +3,12 @@
 // made by changing those files' bytes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readModuleZip } from "../../client/modulezip.js";
 import { CLIP_BEATS, MODEL_LIMITS, lintGlb, lintManifest, packHash, packReport, sheetOf, withHashes } from "../src/modelpack.js";
 
 const shipped = (p) => new Uint8Array(readFileSync(fileURLToPath(new URL(`../../../assets/models/${p}`, import.meta.url))));
@@ -550,4 +554,83 @@ test("the sheet is the same bytes for the same view, whatever order the view's k
   const a = sheetOf(hashed(), view(es), typeOf), b = sheetOf(hashed(), view([...es].reverse()), typeOf);
   assert.equal(JSON.stringify(a.models), JSON.stringify(b.models));
   assert.deepEqual(Object.keys(a.by), ["a", "m", "z"]);
+});
+
+// ---- the command: scripts/modelpack.mjs ----------------------------------------------------------------------------------------
+
+const SCRIPT = fileURLToPath(new URL("../../../scripts/modelpack.mjs", import.meta.url));
+const cli = (...args) => { const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" }); return { code: r.status, out: r.stdout, err: r.stderr }; };
+
+test("the command reports the shipped files with the spec's numbers, names what is refused and why, and ends with a total", () => {
+  const r = cli("check", fileURLToPath(new URL("../../../assets/models", import.meta.url)));
+  assert.equal(r.code, 1, "two of the eight are refused");
+  assert.match(r.out, /Barbarian\.glb +378 KB +7,123 triangles +23 joints +1024 x 1024 +about 5\.7 MB of memory +ok/);
+  assert.match(r.out, /Rogue\.glb .*7,562 triangles/);
+  assert.match(r.out, /Skeleton_Minion\.glb .*5,288 triangles/);
+  assert.match(r.out, /Blob_Orc\.glb +120 KB +2,296 triangles +4 joints +1 picture not inside .*REFUSED/);
+  assert.match(r.out, /Big_Orc\.glb .*7,344 triangles +43 joints/);
+  assert.match(r.out, /Big_Orc\.glb: Picture 0 is a separate file or address \("Atlas_Monsters\.png"\); a pack file must hold its pictures inside it\./);
+  assert.match(r.out, /Total: 8 files, 2\.4 MB\.\n  6 would load\.\n  2 would be refused and left out/);
+  assert.match(r.out, /a phone has room for about \d+ on screen/);
+  assert.equal(r.err, "");
+});
+
+test("the command builds a zip the loader takes, from a folder with no models.json (a draft is made and can be saved), leaving out what is refused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "modelpack-"));
+  try {
+    const folder = join(dir, "My Bestiary");
+    mkdirSync(join(folder, "Wolves & Co"), { recursive: true });
+    writeFileSync(join(folder, "Dire Wolf.glb"), EMBEDDED);
+    writeFileSync(join(folder, "Wolves & Co", "dire wolf.glb"), embedded(BIG));
+    writeFileSync(join(folder, "bad.glb"), Buffer.from("glTF not really"));
+    writeFileSync(join(folder, "notes.txt"), "x");
+    const out = join(dir, "pack.zip"), draft = join(dir, "draft.json");
+    const r = cli("build", folder, "-o", out, "--draft", draft);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, /bad\.glb: .*(too short|not a \.glb)/);
+    assert.match(r.out, /left out: bad \(bad\.glb\)/);
+    assert.match(r.out, /Wrote .*pack\.zip: 2 models, 1 left out/);
+    assert.match(r.out, /reads it back without a problem/);
+    const manifest = JSON.parse(readFileSync(draft, "utf8"));
+    assert.deepEqual(Object.keys(manifest.models).sort(), ["bad", "dire-wolf", "dire-wolf-2"], "ids from the file names, a clash numbered");
+    assert.equal(manifest.id, "my-bestiary");
+    assert.deepEqual(lintManifest(manifest).problems, []);
+    const files = new Map();
+    const read = await readModuleZip(new Uint8Array(readFileSync(out)), { kind: "models", checkManifest: (m) => lintManifest(m).problems, onFile: (n, b) => { files.set(n, lintGlb(b).ok); } });
+    assert.equal(read.ok, true, JSON.stringify(read.problems));
+    assert.deepEqual(Object.keys(read.manifest.models).sort(), ["dire-wolf", "dire-wolf-2"], "the refused model is not in the pack");
+    assert.deepEqual([...files].sort(), [["dire-wolf-2.glb", true], ["dire-wolf.glb", true]]);
+    // The zip checks clean, and building it again from the zip gives the same pack.
+    const again = cli("check", out);
+    assert.equal(again.code, 0, again.out);
+    assert.match(again.out, /Total: 2 files/);
+    // It will not overwrite a zip it was not told to, and a folder with a models.json is read by it.
+    writeFileSync(join(folder, "models.json"), JSON.stringify({ ...manifest, models: { wolf: { file: "Dire Wolf.glb" } } }));
+    const named = cli("check", folder);
+    assert.equal(named.code, 1);
+    assert.match(named.out, /models\.json has problems/);
+    assert.match(named.out, /must name a \.glb file/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the command: a folder with its own models.json names its files; a file it names that is missing is left out; usage errors exit 2", () => {
+  const dir = mkdtempSync(join(tmpdir(), "modelpack-"));
+  try {
+    writeFileSync(join(dir, "wolf.glb"), EMBEDDED);
+    writeFileSync(join(dir, "models.json"), JSON.stringify({ ...MANIFEST(), rigs: {}, models: { wolf: { file: "wolf.glb" }, chest: { file: "chest.glb" } }, byId: { wolf: "wolf" }, byName: {}, byType: {}, byObject: { chest: "chest" }, byClass: {} }));
+    const r = cli("check", dir);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /models\.json: ok\./);
+    assert.match(r.out, /left out: chest \(chest\.glb\): The file is not in the pack\./);
+    assert.match(r.out, /1 would load\./);
+    const out = join(dir, "o.zip");
+    assert.equal(cli("build", dir, "-o", out).code, 0);
+    assert.ok(existsSync(out));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(cli().code, 2);
+  assert.equal(cli("check").code, 2);
+  assert.equal(cli("frobnicate", "x").code, 2);
+  assert.equal(cli("check", "x", "-z").code, 2);
+  assert.equal(cli("check", "x", "-o", "y").code, 2);
+  assert.equal(cli("check", join(tmpdir(), "no-such-folder-xyz")).code, 1);
 });
