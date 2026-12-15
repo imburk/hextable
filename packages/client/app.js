@@ -15,7 +15,7 @@ import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from '.
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
-import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk } from './hitwall.js';
+import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget } from './nexttarget.js';       // #1765
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords } from './hints.js';       // #1750
 import { provokers } from './provokes.js';
@@ -2262,6 +2262,7 @@ function oaAsk(e, to) {
 }
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 const MOVE_ASK_MS = 6000;
+const DRAWER_QUIET_MS = 500;       // #1812: no attack the tap guessed at goes out this soon after the menu opened or closed
 // #1741: a tap is the hex that was under the pointer when it went down. The view can move between the press and the lift (the camera follows a creature, a turn begins), and the renderer
 // picks at the lift: where the same pixel now shows another hex, the hex the press began on is the tap's. A still view changes nothing.
 let pressedTap = null;       // the press that may become a tap: { at: [x, y], cell, t }
@@ -2315,7 +2316,7 @@ R.onTap = (raw) => {
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'attack', actor: selId, target: id, attack: m.id, ...(m.extra ?? {}) })); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #981: a tap beside a lit wall attacks it
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
-    return setMode(MOVE);
+    return toast(strayWords(mode.name ?? strikeOf(e, mode.id)?.name ?? 'Attack', walls), true, 3200);       // #1812: a tap on no foe and no wall (the space of one that fell, open floor) spends nothing; it says what can be tapped, and the aim stays
   }
   if (mode.kind === 'feature' && mode.area) return aimTap(hex);       // T121 (1): an area aimed at a hex; the second tap on it (or the die) sends
   if (mode.kind === 'feature' && tapped && e && tapped.id !== selId && !targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }).includes(tapped.id)) {       // #1750: a creature the feature cannot reach: the engine's words, and the aim stays (Divine Spark dropped out of it)
@@ -2329,7 +2330,7 @@ R.onTap = (raw) => {
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'act', actor: selId, action: m.id, target: id })); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #986: a tap beside a lit wall attacks it with this action
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
-    return setMode(MOVE);
+    return toast(strayWords(mode.name ?? strikeOf(e, mode.id)?.name ?? 'Attack', walls), true, 3200);       // #1812: as above
   }
   if (mode.kind === 'spell') {
     const sp = aimOf();
@@ -2392,7 +2393,20 @@ R.onTap = (raw) => {
           return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
         } }
       const a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
-      if (a) return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
+      if (a) {
+        // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
+        // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
+        if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return;
+        const touch = hit.pointer === 'touch' || hit.pointer === 'pen', k = `foe:${tapped.id}`;
+        if (touch) {
+          if (!(asked && asked.id === e.id && asked.k === k && Date.now() - asked.at < MOVE_ASK_MS)) {
+            const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}: tap again to attack`;
+            moveAsk = { id: e.id, k, at: Date.now(), say }; return toast(say, true, 4500);
+          }
+          liftAsk();
+        }
+        return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
+      }
       { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
       return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
     }

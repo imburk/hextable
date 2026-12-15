@@ -708,6 +708,20 @@
   },
   {
     "when": [
+      "packages/client/hitwall.js",
+      "packages/client/drawer.js"
+    ],
+    "tests": [
+      "packages/client/test/hitwall.test.js"
+    ],
+    "smoke": [
+      "wallpick",
+      "armed"
+    ],
+    "why": "a tap swings at a wall only on the wall's own line and never on the space of a creature or a dead one (#1812), and no guessed attack goes within half a second of the menu opening or closing (drawer.js changedAt): the wallpick and armed passes tap both at 1280x800 and on a phone"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/world.js"
     ],
     "tests": [
