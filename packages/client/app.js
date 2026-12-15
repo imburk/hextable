@@ -293,6 +293,9 @@ const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).
 // A foe the party's caster holds by a Dominate spell is theirs on the turn commanded (#1703): actionpanel.js `playsIt` reads the mark the view gives it.
 const mine = (e) => !!e && (isDM() || playsIt(S, e, T.you.userId));
+// #1809: at a hosted table a hero (or a companion) another person plays is not the DM's own, though the DM may act for it by choosing it on purpose. Solo has no other player.
+const playedByOther = (e) => { const o = isDM() && !T?.solo && e ? ownerOf(S, e) : null; return !!o && o !== T.you.userId; };
+const playerName = (e) => { const o = e ? ownerOf(S, e) : null; return (o && (T?.lobby?.members ?? []).find((m) => m.id === o)?.name) || e?.ownerName || S?.entities[e?.bond?.to]?.ownerName || ''; };
 // A creature's name in the log. One that has left the state (a companion that vanished) is still called what it was, by the name seen last.
 const known = new Map();
 // The state as the screen draws it: a companion's name reads as its master's ("Brenna's wolf", tracker.js shownName). The renderer's pawn
@@ -804,7 +807,7 @@ function onUpdate(state, events, fresh) {
   }
   for (const ev of events) if (ev.type === 'chronicle') chron.push({ t: S.clock, ...ev });
   if (!S.entities[selId]) {
-    const own = Object.values(S.entities).find((e) => e.kind === 'pc' && (isDM() ? true : e.owner === T.you.userId));
+    const own = Object.values(S.entities).find((e) => e.kind === 'pc' && (isDM() ? !playedByOther(e) : e.owner === T.you.userId));       // #1809: the DM's first pick is a hero nobody plays, else nobody
     selId = own?.id ?? null;
   }
   if (confirming) { confirming = 0; mode = MOVE; }       // #750: the table took the confirm
@@ -1183,14 +1186,21 @@ function hintWords(offer, waits) {
   else if (owedUi === 'wait') go.hidden = false;
 }
 // The turn line (tracker.js `screenTurnLine`): one line above the token in a fight, with End turn on the viewer's own turn.
+let skipAsk = null;       // #1809: the DM's first tap on "Skip <hero>'s turn" (another player's): { id, at }; the second tap within SKIP_ASK_MS sends it
+const SKIP_ASK_MS = 6000;
 function showTurnLine() {
-  const tl = WAIT.line(screenTurnLine(S, plays, { dm: isDM() })), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
+  const tl = WAIT.line(screenTurnLine(S, plays, { dm: isDM(), player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) })), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
   box.hidden = !tl;
   if (!tl) return;
   if ($('turn-text').textContent !== tl.text) $('turn-text').textContent = tl.text;
   box.classList.toggle('mine', tl.mine); box.classList.toggle('down', !!tl.down);
   const now = S.entities[current(S)];
+  const theirTurn = !!now && playedByOther(now);       // #1809: another player's turn, seen by the DM: Skip (asks once more) in place of End turn
   $('btn-end').hidden = !(now && mine(now) && !T.readOnly && !S.encounter.between);
+  const askedSkip = skipAsk && skipAsk.id === now?.id && Date.now() - skipAsk.at < SKIP_ASK_MS;
+  const endWords = theirTurn ? (askedSkip ? `Skip ${shownName(S, now)}'s turn? Tap again` : `Skip ${shownName(S, now)}'s turn`) : 'End turn';
+  if ($('btn-end').textContent !== endWords) $('btn-end').textContent = endWords;
+  $('btn-end').classList.toggle('skip', theirTurn);
   $('turn-go').hidden = !(isDM() && now);      // #1802: the DM's one-tap way to the creature whose turn it is (the camera never follows by itself)
 }
 // Go to active (#1802): select the creature up and frame it as a tap on it in Turns does (its level is the one shown, as the selected creature's always is). Nothing if it is gone.
@@ -1214,7 +1224,7 @@ function showOffline() {
   wasOffline = off;
 }
 // The creatures this person plays for the words "your turn": their own; for the DM (and in solo) the party, not the foes.
-const plays = (e) => mine(e) && (!isDM() || e.side === 'party');
+const plays = (e) => mine(e) && (!isDM() || (e.side === 'party' && !playedByOther(e)));       // #1809: not a hero another person plays
 // The banner: "Your turn, Wren" for 1.6 s when a turn of mine starts, once a turn. It takes no tap. Joining a table in the middle of my turn shows nothing: it is not news.
 let bannerKey, bannerTimer = null;
 function turnStarts() {
@@ -2430,8 +2440,10 @@ R.onTap = (raw) => {
     if (!aloft(S, e) && (to.z ?? e.pos.z ?? 0) === (e.pos.z ?? 0) && to.q === e.pos.q && to.r === e.pos.r) return toast(`${shownName(S, e)} is already there. Tap a hex to move.`, true);
     // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
     const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, to);
-    if (ask) {
-      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now(), say: saidOnce(ask) }; return toast(saidOnce(ask), true, 4500); }
+    const theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : '';       // #1809: a hero another person plays is moved on the second tap
+    const say = theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask;
+    if (say) {
+      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now(), say: saidOnce(say) }; return toast(saidOnce(say), true, 4500); }
       $('toast').hidden = true;       // the question is answered
     } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
     lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
@@ -2469,7 +2481,14 @@ R.onHover = (hex, hit) => {
 
 // ---------- controls ----------
 const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return; act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
-$('btn-end').onclick = () => endTurn(current(S));          // the turn line's End turn is for whoever's turn it is, when it is the viewer's
+$('btn-end').onclick = () => {          // the turn line's End turn is for whoever's turn it is, when it is the viewer's
+  const id = current(S), e = S.entities[id];
+  if (!playedByOther(e)) return endTurn(id);
+  if (skippedBy()) return;       // the beats are playing: the tap only skips them, and the question is kept as it was
+  // #1809: another player's turn: the DM skips it, after one more tap (the same pattern as a move that asks first)
+  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; showTurnLine(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) showTurnLine(); } }, SKIP_ASK_MS + 50); return; }
+  skipAsk = null; act({ type: 'endTurn', actor: id, skip: true });
+};
 $('c-end').onclick = () => endTurn(selId);       // Self-Restoration with a choice asks first
 // The join question sits above the turn line, whatever its height (one row, or two with the quick actions on a phone): the line's measured height is `--turn-h`.
 let turnMax = 106;      // the join question stands above the tallest the line has been (#698), not above its height of the moment: the question does not move as the line wraps and unwraps
