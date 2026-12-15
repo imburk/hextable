@@ -179,3 +179,11 @@ test('#1830: the log draws the DM\'s narration as the words alone and a typed DM
   assert.equal(viewEvents([aloud], s, DM)[0].narration, true);
   assert.equal('narration' in viewEvents([typed], s, PLAYER)[0], false);
 });
+
+test('#1830: the scene transcript draws the same three ways as the log', () => {
+  const row = (ev) => L.sceneSayRow({ type: 'say', line: 1, ...ev });
+  assert.equal(row({ from: 'dm', as: null, name: 'DM', narration: true, text: 'Rain.' }), '<li data-line="1" class="narr"><span>Rain.</span></li>');
+  assert.equal(row({ from: 'dm', as: null, name: 'DM', text: 'Ruling.' }), '<li data-line="1" class=""><b>DM</b><span>Ruling.</span></li>');
+  assert.match(row({ from: 'pat', as: null, name: 'Pat', text: 'brb' }), /class="ooc"><b>Pat<\/b><small>out of character<\/small>/);
+  assert.match(row({ from: 'pat', as: 'fighter', name: 'Brenna', text: '<i>' }), /&lt;i&gt;/);
+});

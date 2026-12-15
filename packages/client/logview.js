@@ -33,6 +33,15 @@ export const sayWords = (ev) => (ev.narration === true ? [ev.text, 'narr']
   : ev.as === null ? (ev.from === 'dm' ? [`${ev.name ?? 'DM'}: ${ev.text}`] : [`(${ev.name}, out of character) ${ev.text}`])
     : [`${ev.name}: “${ev.text}”`]);
 
+// The scene transcript's row for a line (#1830), the same three drawings as the log: narration is the words alone, a DM line is the DM's, a player without a character is out of character.
+// A small local escaper keeps this pure.
+const escHtml = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export function sceneSayRow(ev, { mine = false, picked = false } = {}) {
+  const narr = ev.narration === true, ooc = ev.as === null && ev.from !== 'dm';
+  const cls = [narr ? 'narr' : ooc ? 'ooc' : '', mine ? 'mine' : '', picked ? 'picked' : ''].filter(Boolean).join(' ');
+  return `<li data-line="${ev.line}" class="${cls}">${narr ? '' : `<b>${escHtml(ev.name)}</b>${ooc ? '<small>out of character</small>' : ''}`}<span>${escHtml(ev.text)}</span></li>`;
+}
+
 // Who is speaking (#1816). `opts` are the speakers the Say box offers, as [value, label] (a character's id, or '' for out of character, or for the DM as the DM);
 // `saved` is what this device was last told to use (null: never chosen). A choice that is still on offer is kept; with none, a player speaks as their hero once they
 // have one (and out of character before that), and the DM as the DM.
