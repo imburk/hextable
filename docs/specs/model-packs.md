@@ -185,7 +185,7 @@ was not already sent:
 ## Build notes, M2b (#1833: the panel, the setting and the cap)
 
 - `modelpanel.js`: a section "Models" at the foot of DM tools' Table file screen (`#dm-models`), for the DM; a solo game shows the zip chooser, the progress, the pack's name and its report
-  (how many will load, each left out and why, each heavy, files no model uses; eight lines of a list and then "and N more"), and Remove, which asks once (a second tap within five seconds). A hosted
+  (how many will load, each left out and why, each heavy, files no model uses; eight lines of a list and then "and N more"), and Remove, which asks once (a second tap on it; a tap anywhere else withdraws the question; it is not on a clock). A hosted
   table says packs there come later. It is fetched when that screen's accordion body is first opened, and reads the store then (so the model database is first opened by the panel or by a game that
   has a pack, never by a game that has none).
 - The Models setting is a select in Setup (`#set-models`, `hextable.models` `on`/`off`), applied at once by the page event `hextable-models` (`setModelsMode`, every puppet dropped and drawn again);

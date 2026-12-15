@@ -46,7 +46,7 @@ export function initModelPanel({ mount, models, solo = () => true, isDM = () => 
     + '<button type="button" id="mp-remove" hidden>Remove</button></div>'
     + '<ul id="mp-left" class="mp-list"></ul><ul id="mp-heavy" class="mp-list"></ul><ul id="mp-unnamed" class="mp-list"></ul></div>';
   const q = (id) => mount.querySelector(`#${id}`);
-  let report = null, busy = false, confirming = false, timer = null, said = null;
+  let report = null, busy = false, confirming = false, said = null;
   const fill = (id, lines) => { const ul = q(id); ul.replaceChildren(...lines.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; })); ul.hidden = !lines.length; };
   const paint = () => {
     const dm = isDM(), s = solo();
@@ -77,10 +77,12 @@ export function initModelPanel({ mount, models, solo = () => true, isDM = () => 
     paint();
   };
   q('mp-remove').onclick = async () => {
-    if (!confirming) { confirming = true; clearTimeout(timer); timer = setTimeout(() => { confirming = false; paint(); }, 5000); paint(); return; }
-    clearTimeout(timer); confirming = false;
+    if (!confirming) { confirming = true; paint(); return; }
+    confirming = false;
     await models.remove(); report = null; said = null; paint();
   };
+  // The question is not on a clock (a slow device could lapse it between two taps): it is dropped by a tap anywhere else, or by choosing a file.
+  document.addEventListener('pointerdown', (ev) => { if (confirming && !ev.target.closest?.('#mp-remove')) { confirming = false; paint(); } });
   // The stored report, read when the panel is first opened and after a game starts (the pack is the device's, not the game's).
   const read = async () => { try { report = await models.report(); } catch { report = null; } paint(); };
   read();

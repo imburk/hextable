@@ -14,9 +14,10 @@ const EXPECT = { fighter: 'barbarian', rogue: 'rogue', cleric: 'knight', wizard:
 const HELP = () => { window.__R = () => window.hextable.R.inner ?? window.hextable.R; };
 const asked = (page) => { const urls = []; page.on('request', (r) => { const m = /\/(models\/[^?#]+|vendor\/three\/GLTFLoader\.js)$/.exec(r.url()); if (m) urls.push(m[1]); }); return urls; };
 
-// A slow software renderer walks the governor down its ladder, and its last step halves the cap on drawn models (governor.js): a pass about what is drawn holds the governor at
-// the lowest pixel ratio of the ladder before that step, so what it counts does not depend on how fast the runner is. (`modelCap` at the last step is tested in modelpanel.test.js.)
-const pin = (page) => page.evaluate(() => { const R1 = window.__R(), lv = R1.gov.levels.filter((l) => !l.half).at(-1); R1.gov = { levels: R1.gov.levels, step: R1.gov.levels.indexOf(lv), ratio: lv.ratio, level: lv, median: 0, reset() {}, sample() { return null; } }; });
+// A slow software renderer walks the governor down its ladder, and its last step halves the cap on drawn models (governor.js): a pass about what is drawn takes that step out of
+// this page's ladder, so what it counts does not depend on how fast the runner is. The rest of the ladder is left to work as it does on main: a slow runner still drops its shadows
+// and its pixel ratio (a pass that froze the governor kept the shadows on a slow runner, and its frames, and so its clips, stayed slow). `modelCap` at the last step is tested in modelpanel.test.js.
+const pin = (page) => page.evaluate(() => { const lv = window.__R().gov.levels; if (lv.at(-1)?.half && window.__R().gov.step < lv.length - 1) lv.pop(); });
 
 async function models(browser, url, label, opts) {
   await scenario(label, async (run) => {
@@ -217,6 +218,7 @@ async function pack(browser, url, label, opts) {
     try {
       const page = await ctx.newPage();
       run.watch(page);
+      if (process.env.SMOKE_THROTTLE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SMOKE_THROTTLE });
       const urls = asked(page);
       await run.do('a solo game with no pack draws the theme\'s models and the wolf as a pawn, and opens no model database', async () => {
         await open(page, url); await playSolo(page); await pin(page);
@@ -279,6 +281,7 @@ async function panel(browser, url, label, opts) {
     try {
       const page = await ctx.newPage();
       run.watch(page);
+      if (process.env.SMOKE_THROTTLE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SMOKE_THROTTLE });
       const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-panel-${touch ? 'phone' : 'desktop'}-${n}.png` }); };
       const text = (sel) => page.evaluate((q) => document.querySelector(q)?.textContent ?? '', sel);
       const lines = (sel) => page.evaluate((q) => [...document.querySelectorAll(`${q} li`)].map((l) => l.textContent), sel);
@@ -314,6 +317,13 @@ async function panel(browser, url, label, opts) {
         await page.click('#mp-remove');
         if (!/Tap again/.test(await text('#mp-remove'))) throw new Error('the first tap did not ask');
         if (!(await page.evaluate(() => !!window.__R().tbl))) throw new Error('the first tap removed the pack');
+        // The question is not on a clock (a slow device must not lose it between two taps), and a tap anywhere else withdraws it.
+        await sleep(5600);
+        if (!/Tap again/.test(await text('#mp-remove'))) throw new Error('the question lapsed by itself');
+        await page.evaluate(() => document.getElementById('mp-status').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+        if (await text('#mp-remove') !== 'Remove') throw new Error('a tap elsewhere did not withdraw the question');
+        await page.click('#mp-remove');
+        if (!/Tap again/.test(await text('#mp-remove'))) throw new Error('the next tap did not ask again');
         // The last of the panel must be reachable: scroll whatever scrolls to its end, and the Remove button must then clear the dock at the foot of the screen.
         await page.evaluate(() => { for (let n = document.getElementById('mp-remove'); n; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1) n.scrollTop = n.scrollHeight; });
         await sleep(300);
@@ -340,6 +350,7 @@ async function panel(browser, url, label, opts) {
       });
       await run.do('more creatures than the cap: only the cap are models (12 on a phone, 40 on a desktop), the nearest to the camera\'s focus', async () => {
         await closeMenuSafe(page);
+        await page.evaluate(() => { window.__same = { pup: window.__R().actors.get('fighter').pup, clips: [] }; });
         for (let i = 0; i < 8; i++) await spawnNear(page, 'goblin-warrior', { near: 'fighter', radius: 7, min: 1 }).catch(() => {});
         const cap = touch ? 12 : 40;
         await calm(page, 30000);
@@ -350,6 +361,14 @@ async function panel(browser, url, label, opts) {
           return { models: withModel.length, total: all.length, farthestModel: Math.max(0, ...withModel.map((x) => x.d)), nearestPawn: Math.min(Infinity, ...without.filter((x) => R1.capSet.size && !R1.capSet.has(x.id) && x.id !== 'm4' ).map((x) => x.d)) };
         });
         if (got.models > cap) throw new Error(`${got.models} models, the cap is ${cap}`);
+        // Working out the cap again (every half second, and at each governor step) never remakes the puppet of a creature that keeps its model, so a clip it plays is not dropped.
+        const kept = await page.evaluate(async () => {
+          const R1 = window.__R(), a = R1.actors.get('fighter'), p0 = window.__same.pup;
+          const rebuilt = []; const was = R1.capSet.has('fighter');
+          for (let i = 0; i < 4; i++) { R1.capAt = 1; await new Promise((x) => setTimeout(x, 600)); rebuilt.push(R1.actors.get('fighter').pup === p0); }
+          return { was, rebuilt, same: R1.actors.get('fighter') === a };
+        });
+        if (!kept.was || kept.rebuilt.some((x) => !x) || !kept.same) throw new Error(`the hero's puppet was remade by the cap: ${JSON.stringify(kept)}`);
         if (touch && got.total > 12 && got.models !== 12) throw new Error(`a phone with ${got.total} creatures drew ${got.models} models`);
         if (got.nearestPawn < got.farthestModel * 0.85 - 0.01) throw new Error(`a pawn is nearer than a model: ${JSON.stringify(got)}`);
         await shot('5-cap');
