@@ -163,16 +163,16 @@ export async function playSolo(page) {
   await page.click('#lobby-solo');
   await wait(page, () => window.hextable?.state?.entities);
 }
-// The view is still: the camera has no goal left to ease to (follow, turn), and for 8 frames in a row (waited for in the page, on the renderer's own frames, so a slow machine
+// The view is still: the camera has no goal left to ease to (follow, turn, the pull back of a turn's framing: `distGoal`), and for 8 frames in a row (waited for in the page, on the renderer's own frames, so a slow machine
 // counts frames, not milliseconds) the dock's height, the canvas and where the map's origin is on the screen have not changed. The dock's height moves the picture (the renderer's `inset`
 // follows it, app.js sizeDock) and a layout in progress or a camera still easing is what makes a tap land on another cell than the one that was looked up.
 export const viewStill = (page, ms = 20000) => page.evaluate((limit) => new Promise((resolve, reject) => {
   const h = window.hextable, R = h.R, c = (R.inner ?? R).cam ?? {}, t0 = performance.now();
-  const sig = () => { const p = R.screenOf({ q: 0, r: 0, z: 0 }); return JSON.stringify([c.goal ? 1 : 0, c.yawGoal != null ? 1 : 0, document.getElementById('dock')?.offsetHeight, innerWidth, innerHeight, p && [Math.round(p.x * 10), Math.round(p.y * 10)]]); };
+  const sig = () => { const p = R.screenOf({ q: 0, r: 0, z: 0 }); return JSON.stringify([c.goal ? 1 : 0, c.yawGoal != null ? 1 : 0, c.distGoal != null ? 1 : 0, document.getElementById('dock')?.offsetHeight, innerWidth, innerHeight, p && [Math.round(p.x * 10), Math.round(p.y * 10)]]); };
   let last = '', same = 0;
   const frame = () => {
     const now = sig();
-    same = now === last && !c.goal && c.yawGoal == null ? same + 1 : 0; last = now;
+    same = now === last && !c.goal && c.yawGoal == null && c.distGoal == null ? same + 1 : 0; last = now;
     if (same >= 8) return resolve(true);
     if (performance.now() - t0 > limit) return reject(new Error(`viewStill: the view never stilled in ${limit} ms: ${now}`));
     requestAnimationFrame(frame);

@@ -570,6 +570,23 @@ Antialiasing is chosen when the canvas is created and cannot change later; it
 is off on phones whose screens have a pixel ratio of 2 or more, where it buys
 little.
 
+**The camera at the start of a turn (#1823).** On a screen up to 600 CSS pixels wide, the start of a turn the viewer plays no longer
+looks at the hero alone, with the foes 20 to 60 ft off cut by the edge. The renderer's `frame(ids, rect, { snap, centre, zoom })` takes the hero
+and the foes nearest it (at most six, within 70 ft, only those of the viewer's own state: never a hidden one, and the renderer leaves out any it
+does not draw) and the part of the map that shows (`visibleRect` in `nexttarget.js`: the page less the bars). The pure `fitCamera` slides the
+middle towards the group and pulls the camera back, never in, as far as the zoom stops (`ZOOM`: 7 to 48), until the hero and every foe are
+whole in the clear part. Where they cannot all fit, the farthest foe is let go and it is tried again, the hero kept; where all are in view
+already, or none can be fitted, nothing is done and the camera goes to the hero as it always did. The move is a goal the camera eases to
+(`goal` for the middle, `distGoal` for the distance); reduced motion snaps it; a pan, a pinch or the wheel of the player's drops both, so a
+player's own view is never fought. A wide screen is unchanged.
+
+**A creature is a body, not a point (#1823).** `bodyOf(id)` is where a creature is drawn: its foot, its head and how wide a finger must be to
+take it (never under 22 pixels on a phone). "Next target" counts a creature off the map when its body is cut by the edge or a bar, or when
+no point of it is free of the boxes over the map; it brings one to the middle of the clear part (`frame` with `centre`), clear of the hint
+bar. A tap reports `under`, the creatures whose drawn bodies are under the finger, nearest first: with an attack, a harmful spell or an
+action that wants a foe armed, where the ray meets a friend first and a lit foe's body is under the same finger, the foe is meant
+(`foeUnderFinger` in `tilepick.js`); a tap on the friend alone still asks (#1659), and an aim that may take friends is unchanged.
+
 ## Known costs and risks
 
 - **Fill to walls draws floor outside the hex grid.** A player sees floor in a
