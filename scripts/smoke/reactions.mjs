@@ -69,6 +69,7 @@ async function reactions(browser, url, label, opts) {
           const before = await state(page, (S) => S.timeline.length);
           await page.evaluate(([f, w]) => {
             const S = window.hextable.state, def = S.entities[f].actions.find((a) => a.effects?.[0]?.attack === 'melee');
+            const t = document.getElementById('toast'); t.textContent = 'Tap Animated Flying Sword 1: a hint left over from an aim'; t.className = 'info'; t.hidden = false;      // #1824: a stale toast must not stand over the question
             window.hextable.act({ type: 'act', actor: f, action: def.id, target: w });
           }, [foe, wren]);
           await idle();
@@ -108,6 +109,22 @@ async function reactions(browser, url, label, opts) {
         }
         if (!asked) throw new Error('the goblin never hit her, so no question was asked');
         await waitShown(page, '#rp .rp-card');
+        await page.waitForTimeout(400);                                           // the card's own entrance is over
+        // #1824: the question is the compact card at the foot of the screen (the map in view above it, the refusal in reach), no toast over it, and on a phone the creature it speaks of is in the clear part of the map.
+        const card = await page.evaluate(({ f }) => {
+          const rp = document.getElementById('rp'), c = rp.querySelector('.rp-card'), r = c.getBoundingClientRect(), no = rp.querySelector('.rp-foot .rp-no')?.getBoundingClientRect();
+          const probe = document.elementFromPoint(innerWidth / 2, Math.max(8, r.top / 2)), t = document.getElementById('toast');
+          const at = window.hextable.R.screenOf(window.hextable.state.entities[f].pos);
+          return { low: rp.classList.contains('rp-low'), top: r.top, h: r.height, vh: innerHeight, probe: probe?.id ?? probe?.tagName, bg: getComputedStyle(rp).backgroundColor, toast: !t.hidden && t.getClientRects().length > 0 ? t.textContent : '',
+            no: no ? { top: no.top, bottom: no.bottom, h: no.height } : null, at: at ? { x: at.x, y: at.y } : null, vw: innerWidth };
+        }, { f: foe });
+        if (!card.low) throw new Error('the question is not the compact card');
+        if (card.h > card.vh * 0.55) throw new Error(`the card covers ${Math.round(100 * card.h / card.vh)}% of the screen`);
+        if (card.probe !== 'gl') throw new Error(`the map is not in view above the card: ${card.probe}`);
+        if (!/^rgba\(0, 0, 0, 0\)|transparent/.test(card.bg)) throw new Error(`the screen is dimmed behind the card: ${card.bg}`);
+        if (card.toast) throw new Error(`a toast stands over the question: ${card.toast}`);
+        if (!card.no || card.no.bottom > card.vh + 1 || card.no.h < 44) throw new Error(`the refusal is not whole on the screen: ${JSON.stringify(card.no)}`);
+        if (touch && !(card.at && card.at.y < card.top - 4 && card.at.y > 0 && card.at.x > 0 && card.at.x < card.vw)) throw new Error(`the creature the question speaks of is not in the clear part of the map: ${JSON.stringify(card.at)} against a card from ${card.top}`);
         const seen = () => page.evaluate(() => { const d = document.getElementById('drawer'); return { open: window.hextable.drawer.isOpen, cls: document.body.classList.contains('drawer-open'), drawer: !d.hidden && d.getClientRects().length > 0, scrim: !document.getElementById('drawer-scrim').hidden, rp: !document.getElementById('rp').hidden }; });
         const up = await seen();
         if (!up.rp || up.open || up.cls || up.drawer || up.scrim) throw new Error(`the menu did not fold under the question: ${JSON.stringify(up)}`);

@@ -192,6 +192,19 @@ test("a dead character's share starts at 0, and the living divide it", () => {
   for (const id of alive) assert.equal(s.conclusion.xp.per[id], Math.floor(sum(foes) / alive.length));
 });
 
+test("a hero who is only down gets a share, as the rest do (#1824)", () => {
+  const s = newGame(5);
+  ok(apply(s, { type: "startEncounter", center: s.entities.m1.pos, radius: 30 }, DM));
+  ok(apply(s, { type: "setHp", actor: "rogue", hp: 0 }, DM));
+  assert.ok(!s.entities.rogue.dead);
+  const foes = foesIn(s);
+  for (const f of foes) if (s.encounter) ok(apply(s, { type: "harm", actor: f.id, amount: f.hp }, DM));
+  assert.ok(s.conclusion, "the fight is won");
+  assert.ok(!s.entities.rogue.dead && s.entities.rogue.hp === 0);
+  assert.equal(s.conclusion.xp.per.rogue, Math.floor(sum(foes) / s.conclusion.party.filter((id) => !s.entities[id].dead).length));
+  assert.ok(s.conclusion.xp.per.rogue > 0);
+});
+
 test("every conclusion action is undoable exactly", () => {
   const s = newGame(5), h = createHistory();
   win(s);

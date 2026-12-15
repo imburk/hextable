@@ -53,14 +53,19 @@ export function lightText(q, whom, nameOf = () => undefined) {
 // A critical hit always hits (#1390): an option that only adds to Armor Class cannot turn it, though what it adds still lasts (Shield: to the start of the next turn; Parry and the like: this attack only, so the note does not promise more). `q` as the view sends it.
 export const critNote = (o, q) => (o.ac !== undefined && q?.trigger === 'hit' && q.crit ? 'will not turn this hit, which is a critical hit (what it adds still lasts as long as it says)' : '');
 
-export function initReactionPrompt({ act, state, isDM }) {
+// The creature a question speaks of, for the phone to bring into the clear part of the map: the one that acted (`by`) or is acted on (`target`). Only an id the viewer's own state has, with a place;
+// a creature the viewer does not know of is never named, so nothing is brought (the question carries no `by` or `target` then).
+export const askedAbout = (q, st) => [q?.by, q?.target].find((id) => id !== undefined && st?.entities?.[id]?.pos);
+
+// `bring(id, px)` (phone, the player's own question): show the creature in the map above a card `px` high; `bring(null)` lets the map go back. `hush(dm)`: a card is up, so the page's toast goes if the viewer is the one to answer (a player, or the one at a solo table).
+export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = () => {}, phone = () => !!globalThis.matchMedia?.('(pointer: coarse), (max-width: 700px)').matches }) {
   const modal = document.createElement('div');
   modal.id = 'rp'; modal.hidden = true;
   const bar = document.createElement('div');
   bar.id = 'rp-wait'; bar.hidden = true; bar.setAttribute('role', 'status');
   document.body.append(modal, bar);
 
-  let key = '', armedAt = 0, sent = false, slotPick = {}, error = '';
+  let key = '', broughtFor = '', armedAt = 0, sent = false, slotPick = {}, error = '';
   const quiet = new Set();      // "Not this turn" (turnKey): kept on this device only, in memory
   let autoTries = 0, autoKey = '', instr = null;      // a question answered No by itself, tries made; a standing instruction waiting to be sent after the answer
   const S = () => state();
@@ -78,20 +83,24 @@ export function initReactionPrompt({ act, state, isDM }) {
     act({ type: 'react', prompt: n, take, ...(slot !== undefined ? { slot } : {}) });
   }
 
+  // Every question is one compact card at the foot of the screen (#1824; the question after a hit began it, #1819): the map stays in view, the choices (`body`) scroll inside the card when they are
+  // many, and the refusal, whatever else is in `foot`, and the engine's refusal of an answer never scroll away. `cls` names the kind of card.
+  const sheet = (cls, head, body, foot) => `<div class="rp-card ${cls}" role="alertdialog" aria-modal="false" aria-labelledby="rp-title" aria-describedby="rp-why">
+      <div class="rp-body">${head}${body}</div>
+      <div class="rp-foot">${foot}<p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div></div>`;
+
   // The Legendary Resistance question (docs/specs/legendary.md, Decision 6; `trigger: 'save'`): the save as the question gives it, what the answers do, how many uses are left.
   // Only what the question carries is said: the roll and the DC when they are sent, and that a failed save takes its effect. Never a guess at what the effect is.
   function lrCard(q, who, dm) {
     const e = S()?.entities[q.reactor], max = e ? resistMax(e) : 0, left = typeof q.left === 'number' ? q.left : null;
     const rolled = q.total !== undefined ? `${who} rolled ${q.total}${q.dc !== undefined ? ` against DC ${q.dc}` : ''} and failed the saving throw.` : `${who} failed a saving throw${q.dc !== undefined ? ` against DC ${q.dc}` : ''}.`;
     const uses = left === null ? '' : `Legendary Resistance: ${left}${max >= left && max > 0 ? ` of ${max}` : ''} left.`;
-    return `<div class="rp-card rp-lr" role="alertdialog" aria-modal="false" aria-labelledby="rp-title" aria-describedby="rp-why">
-      <h2 id="rp-title">${esc(who)}: use Legendary Resistance?</h2>
+    return sheet('rp-lr', `<h2 id="rp-title">${esc(who)}: use Legendary Resistance?</h2>
       <p id="rp-why" class="rp-why">${esc(rolled)}</p>
       <p class="note">If it fails, the effect applies. If it uses Legendary Resistance, it succeeds instead.</p>
-      ${uses ? `<p class="rp-uses">${esc(uses)}</p>` : ''}
-      <button type="button" class="rp-take" data-take="${RESISTANCE}"${sent || left === 0 ? ' disabled' : ''}>Use it</button>
-      <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Let it fail</button>
-      <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
+      ${uses ? `<p class="rp-uses">${esc(uses)}</p>` : ''}`,
+      `<button type="button" class="rp-take" data-take="${RESISTANCE}"${sent || left === 0 ? ' disabled' : ''}>Use it</button>`,
+      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Let it fail</button>`);
   }
 
   // The Heroic Inspiration question (#1312; `trigger: 'reroll'`): the roll as the question gives it, and one button for each die that may be rolled again (the new roll stands).
@@ -99,27 +108,21 @@ export function initReactionPrompt({ act, state, isDM }) {
     const what = q.roll === 'attack' ? 'to hit' : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : q.roll === 'initiative' ? 'for Initiative' : 'on the roll', you = dm ? who : 'You';
     const words = `${you} rolled ${q.rolled} ${what}${q.total !== undefined ? `, a total of ${q.total}` : ''}. Reroll with Heroic Inspiration?`;
     const opts = q.options.map((o) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
-    return `<div class="rp-card rp-reroll" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
-      <h2 id="rp-title">${dm ? `${esc(who)}: reroll?` : 'Reroll?'}</h2>
+    return sheet('rp-reroll', `<h2 id="rp-title">${dm ? `${esc(who)}: reroll?` : 'Reroll?'}</h2>
       <p id="rp-why" class="rp-why">${esc(words)}</p>
-      <p class="note">The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.</p>
-      ${opts}
-      <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Keep the roll</button>
-      <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
+      <p class="note">The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.</p>`, opts,
+      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Keep the roll</button>`);
   }
 
   // The light question (#1395; `trigger: 'light'`): a choice of the caster's, not a reaction. One button for each light the question offers and one for neither; it costs nothing, and the card says so
   // in place of a cost line. The creature is named only as far as the question and the asker's own view name it (`lightText`).
   function lightCard(q, who, dm) {
-    const opts = q.options.map((o) => `<button type="button" class="rp-take" style="margin-bottom:8px" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
-    return `<div class="rp-card rp-light" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
-      <h2 id="rp-title">${dm ? `${esc(who)}: which light?` : 'Which light?'}</h2>
+    const opts = q.options.map((o) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
+    return sheet('rp-light', `<h2 id="rp-title">${dm ? `${esc(who)}: which light?` : 'Which light?'}</h2>
       <p id="rp-why" class="rp-why">${esc(lightText(q, dm ? who : null, nameOf))}</p>
       <p class="note">Choosing costs no action and no Reaction. A creature can be affected only once a turn; Neither leaves it alone for now.</p>
-      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}
-      ${opts}
-      <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Neither</button>
-      <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
+      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}`, opts,
+      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Neither</button>`);
   }
 
   // The sheet that asks. `q` has n, trigger, options; `dm` is whether it is the DM answering for a player.
@@ -136,21 +139,15 @@ export function initReactionPrompt({ act, state, isDM }) {
     const dmLine = dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : '';
     // The question after a hit (#1819): a compact card at the foot of the screen, the map left in view. Not now puts off this hit; Not this turn this creature's hits until its turn ends (on this device);
     // the third is the standing instruction `crit` (hitchoices.js): the smite is taken by itself on a Critical Hit and never asked otherwise.
-    if (q.trigger === 'ownHit') return `<div class="rp-card rp-hitcard" role="alertdialog" aria-modal="false" aria-labelledby="rp-title" aria-describedby="rp-why">
-      <h2 id="rp-title">${dm ? `${esc(who)} may smite` : 'Add a smite?'}</h2>
+    if (q.trigger === 'ownHit') return sheet('rp-hitcard', `<h2 id="rp-title">${dm ? `${esc(who)} may smite` : 'Add a smite?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
-      ${dmLine}
-      ${opts}
-      <div class="rp-foot"><button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Not now</button><button type="button" class="rp-no" data-quiet="turn"${sent ? ' disabled' : ''}>Not this turn</button></div>
-      <button type="button" class="rp-crit" data-crit="1"${sent ? ' disabled' : ''} title="Sets your standing instruction for ${esc(hitIds(q).map((id) => SPELLS[id]?.name ?? id).join(' and '))}: taken by itself on a critical hit, never asked otherwise. You can change it on your sheet.">Only on a critical hit</button>
-      <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
-    return `<div class="rp-card" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
-      <h2 id="rp-title">${dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
+      ${dmLine}`, opts,
+      `<div class="rp-row"><button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Not now</button><button type="button" class="rp-no" data-quiet="turn"${sent ? ' disabled' : ''}>Not this turn</button></div>
+      <button type="button" class="rp-crit" data-crit="1"${sent ? ' disabled' : ''} title="Sets your standing instruction for ${esc(hitIds(q).map((id) => SPELLS[id]?.name ?? id).join(' and '))}: taken by itself on a critical hit, never asked otherwise. You can change it on your sheet.">Only on a critical hit</button>`);
+    return sheet('', `<h2 id="rp-title">${dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
-      ${dmLine}
-      ${opts}
-      <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>
-      <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
+      ${dmLine}`, opts,
+      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>`);
   }
 
   // A question after a hit for a creature and turn put off with "Not this turn" is answered No at once, without showing it. If the answer was dropped (an action sent while the beats play is), it is tried
@@ -178,7 +175,7 @@ export function initReactionPrompt({ act, state, isDM }) {
 
   function draw(again) {
     const st = S();
-    if (!st) { modal.hidden = bar.hidden = true; key = ''; return; }
+    if (!st) { modal.hidden = bar.hidden = true; key = ''; if (broughtFor) { broughtFor = ''; bring(null); } return; }
     const dm = isDM(), pend = dm ? st.pending : null, q = dm ? (pend ? { n: pend.n, ...pend.ask } : null) : st.prompt;
     const waiting = !dm && q?.waiting;
     const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target]);
@@ -188,14 +185,16 @@ export function initReactionPrompt({ act, state, isDM }) {
     bar.hidden = !waiting;
     if (waiting) bar.textContent = 'The table is waiting for a reaction to be answered…';       // the others are not told what is asked, so the words stay the same for a light question
     modal.hidden = !q || waiting;
-    const compact = !!q && q.trigger === 'ownHit';
+    const compact = !!q;      // every question is the compact card at the foot of the screen, the map left in view (reactionprompt.css)
     modal.classList.toggle('rp-dm', dm);
-    modal.classList.toggle('rp-hit', compact);      // the question after a hit leaves the map in view (reactionprompt.css)
+    modal.classList.toggle('rp-low', compact);
     document.body.classList.toggle('rp-open', !modal.hidden && !dm);
     document.body.classList.toggle('rp-compact', !modal.hidden && !dm && compact);
-    if (modal.hidden) { modal.textContent = ''; return; }
+    if (modal.hidden) { modal.textContent = ''; if (broughtFor) { broughtFor = ''; bring(null); } return; }
     const focused = document.activeElement?.closest?.('#rp') ? document.activeElement.dataset.take ?? document.activeElement.dataset.slot : null;
     modal.innerHTML = card(q, nameOf(q.reactor) ?? 'A creature', dm);
+    hush(dm);      // a hint toast left over from the aim would stand over the card (#1824); a refusal of the answer is the card's own
+    if (k !== broughtFor) { broughtFor = k; const id = askedAbout(q, st); if (id && phone()) bring(id, (modal.querySelector('.rp-card')?.offsetHeight ?? 0) + 16); }
     if (!again) { if (!dm) modal.querySelector('.rp-take, .rp-no')?.focus({ preventScroll: true }); }
     else if (focused !== null && focused !== undefined) modal.querySelector(`[data-take="${CSS.escape(focused)}"],[data-slot="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
@@ -229,6 +228,6 @@ export function initReactionPrompt({ act, state, isDM }) {
       sent = false; error = msg; draw(true);
       modal.querySelector('.rp-err')?.scrollIntoView({ block: 'nearest' });
     },
-    fresh() { key = ''; sent = false; error = ''; quiet.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
+    fresh() { key = ''; if (broughtFor) { broughtFor = ''; bring(null); } sent = false; error = ''; quiet.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
   };
 }
