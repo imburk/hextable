@@ -58,3 +58,16 @@ export function keepNames(items, { margin = MARGIN, stick = STICK } = {}) {
   }
   return { names, pills, follows, z };
 }
+
+// A name whole on the screen (#1858). A label is centred on its creature, so one near the edge hangs over it ("ed Flying Sword 3"). `shiftIn` is how far to move
+// the label (its box `w` wide, centred on `x`) sideways to lie inside [lo, hi], the clear part of the screen less the TV margin: inward by as much as it overhangs.
+// A label wider than the room is put against the left side (the name starts there). A creature that is off the screen (x outside [0, vw]) is not moved, and the move
+// fades out over `ramp` pixels beyond the edge, so that a creature walking off the screen does not make its label jump (no flicker while the camera turns).
+// Pure: the renderer calls it once a label a frame with sizes it measured earlier, and `keepNames` then judges the moved place.
+export function shiftIn(x, w, lo, hi, vw = hi, ramp = w) {
+  const out = x < 0 ? -x : x > vw ? x - vw : 0, f = out >= ramp ? 0 : 1 - out / (ramp || 1);
+  if (f <= 0 || !(w > 0)) return 0;
+  const l = x - w / 2, r = x + w / 2;
+  const d = w > hi - lo ? lo - l : l < lo ? lo - l : r > hi ? hi - r : 0;
+  return d * f;
+}

@@ -570,6 +570,8 @@ Antialiasing is chosen when the canvas is created and cannot change later; it
 is off on phones whose screens have a pixel ratio of 2 or more, where it buys
 little.
 
+**A name whole on the screen (#1858).** A label is centred on its creature, so one near the side of the screen hung over it. `shiftIn` (labels.js, pure) is how far the renderer moves a label sideways, from the label's cached width and the room the page leaves (`edgeNow`: the TV margin counts as cut; read when the page's size or margin changes, never every frame): inward by as much as it overhangs, while the creature is on the screen. A creature off the screen leaves its label alone, and the move fades out over a label's width beyond the edge, so nothing jumps as the camera turns. A label wider than the room starts at the left side. `keepNames` judges the moved place; only the label's transform changes, so which creature a tap picks is as before. `SMOKE_ONLY=labelheap` checks it at 390x844 at Large.
+
 **The camera at the start of a turn (#1823).** On a screen up to 600 CSS pixels wide, the start of a turn the viewer plays no longer
 looks at the hero alone, with the foes 20 to 60 ft off cut by the edge. The renderer's `frame(ids, rect, { snap, centre, zoom })` takes the hero
 and the foes nearest it (every one within 70 ft, nearest first, up to twelve: #1837, the 7th and 8th of a fight stood cut by the edge when only six were offered, only those of the viewer's own state: never a hidden one, and the renderer leaves out any it

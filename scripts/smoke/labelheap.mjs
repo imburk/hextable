@@ -94,4 +94,62 @@ export default async function labelheap(browser, url) {
       } finally { await ctx.close(); }
     });
   }
+
+  // #1858: at Large on a phone, a name is whole on the screen, and Settings' first row is whole under the header of its open section.
+  await scenario('names at the edge and Settings at Large, 390x844 with touch', async (run) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await ctx.addInitScript(() => { try { localStorage.setItem('hextable.seen.ring', 'true'); localStorage.setItem('hextable.uiSize', JSON.stringify('large')); } catch { /* storage unavailable */ } });
+    const page = await ctx.newPage();
+    run.watch(page);
+    const shot = (n) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/labelheap-${n}.png` }).catch(() => {}) : null);
+    try {
+      await run.do('foes at both edges: every name whose creature is on the screen is whole, inside the margin', async () => {
+        await open(page, url); await playSolo(page); await closePanels(page);
+        const hero = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.side === 'party').id);
+        for (let i = 0; i < 6; i++) await spawnNear(page, i % 2 ? 'imp' : 'goblin-warrior', { near: hero, min: 3, radius: 6, name: `Armoured Flying Sword ${i + 1}` });
+        await page.evaluate((id) => { window.hextable.select(id); window.hextable.R.focus?.(id, true); window.hextable.R.zoom?.(1.8); window.hextable.act({ type: 'advanceTime', minutes: 0.1 }); }, hero);
+        await sleep(1500);
+        await shot('edge-large');
+        const r = await page.evaluate(() => {
+          const vw = document.documentElement.clientWidth, e = window.hextable.ui.edge, R = window.hextable.R.inner ?? window.hextable.R, out = { vw, e, moved: 0, bad: [] };
+          for (const a of R.actors.values()) {
+            if (!a.at || a.el.style.display === 'none') continue;
+            const q = a.el.firstChild.getBoundingClientRect(), x = a.at.x;
+            if (a.dx) out.moved++;
+            if (x >= 0 && x <= vw && (q.left < e.l - 1 || q.right > vw - e.r + 1)) out.bad.push([a.el.firstChild.textContent, Math.round(q.left), Math.round(q.right), Math.round(x)]);
+          }
+          return out;
+        });
+        if (r.bad.length) throw new Error(`names cut by the edge of the screen: ${JSON.stringify(r)}`);
+        console.log(`labelheap-edge: ${r.moved} labels moved inward`);
+        if (!r.moved) throw new Error('no label needed to move: the foes were not at the edges');
+      });
+      await run.do('Settings: a section opened again starts at its first row, whole below its header', async () => {
+        await page.evaluate(async () => { await window.hextable.drawer.open('settings'); });
+        await sleep(600);
+        const first = () => page.evaluate(() => {
+          const sec = document.querySelector('#settings > .acc-sec.open'), body = sec?.querySelector(':scope > .acc-body');
+          if (!body) return null;
+          const f = [...body.children].find((c) => c.getClientRects().length > 0), r = f.getBoundingClientRect();
+          return { sec: sec.dataset.sec, rowTop: Math.round(r.top), bodyTop: Math.round(body.getBoundingClientRect().top), scrollTop: body.scrollTop, scrollable: body.scrollHeight > body.clientHeight + 4 };
+        });
+        for (const sec of ['display', 'dice', 'menu']) {
+          await page.tap(`#settings .acc-bar[data-sec="${sec}"]`); await sleep(400);
+          let r = await first();
+          if (!r || r.rowTop < r.bodyTop - 1) throw new Error(`first open: the first row is under the header: ${JSON.stringify(r)}`);
+          if (r.scrollable) {
+            await page.evaluate(() => { document.querySelector('#settings > .acc-sec.open > .acc-body').scrollTop = 60; }); await sleep(200);
+            await page.tap('#settings > .acc-sec.open > .acc-h > .acc-bar'); await sleep(400);       // shut it
+            await page.tap(`#settings .acc-bar[data-sec="${sec}"]`); await sleep(400);               // open it again
+            r = await first();
+            if (!r || r.scrollTop !== 0 || r.rowTop < r.bodyTop - 1) { await shot(`settings-${sec}`); throw new Error(`opened again: the first row is under the header: ${JSON.stringify(r)}`); }
+          }
+          console.log(`labelheap-settings ${sec}: ${JSON.stringify(r)}`);
+          await page.tap('#settings > .acc-sec.open > .acc-h > .acc-bar'); await sleep(300);
+        }
+        await page.tap('#settings .acc-bar[data-sec="display"]'); await sleep(400);
+        await shot('settings-large');
+      });
+    } finally { await ctx.close(); }
+  });
 }
