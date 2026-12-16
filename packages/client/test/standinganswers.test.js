@@ -25,7 +25,7 @@ test('Shield: the instruction the engine has for it, `miss`, and `never`, in tha
   assert.deepEqual(a.map((x) => x.key), ['miss', 'never']);
   assert.deepEqual(a[0].set, { shield: 'miss' });
   assert.deepEqual(a[1].set, { shield: 'never' });
-  assert.equal(a[0].label, 'Use it by itself when it turns a hit (level 1)', 'the lowest slot, which is the one the engine spends');
+  assert.equal(a[0].label, 'Use it by itself when it turns a hit (lowest slot)', 'the lowest slot, which is the one the engine spends');
   assert.equal(a[1].label, 'Never use Shield');
 });
 

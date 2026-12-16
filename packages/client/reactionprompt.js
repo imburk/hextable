@@ -37,7 +37,7 @@ export function standingAnswers(q, e) {
   if (row.options.includes('miss') && typeof o.ac === 'number' && o.ac > 0) {
     const turns = !q.crit && typeof q.total === 'number' && typeof q.ac === 'number' && q.total < q.ac + o.ac, first = o.slots?.[0];
     out.push({ key: 'miss', set: { [row.id]: 'miss' }, take: turns ? row.id : null, ...(turns && first !== undefined ? { slot: first } : {}),
-      label: `Use it by itself when it turns a hit${first === undefined ? '' : first === 0 ? ' (free use)' : ` (level ${first})`}` });
+      label: `Use it by itself when it turns a hit${first === undefined ? '' : first === 0 ? ' (free use)' : ` (lowest slot)`}` });
   }
   if (row.options.includes('never')) out.push({ key: 'never', set: { [row.id]: 'never' }, take: null, label: `Never use ${o.name}` });
   return out;

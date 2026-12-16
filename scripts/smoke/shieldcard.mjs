@@ -65,7 +65,7 @@ export default async function shieldcard(browser, url) {
           if (c.scroll) throw new Error('the page scrolls sideways');
           if (!/Spends a spell slot \(level 1 to 3\)/.test(c.text) || !/Adds 5 to Armor Class/.test(c.text) || c.levels.join() !== 'Level 1,Level 2,Level 3') throw new Error(`the card no longer says what Shield costs and which slots she has: ${c.text}`);
           if (c.stand.map((b) => b.key).join() !== 'miss,never') throw new Error(`standing answers: ${JSON.stringify(c.stand)}`);
-          if (c.stand[0].text !== 'Use it by itself when it turns a hit (level 1)' || c.stand[1].text !== 'Never use Shield') throw new Error(`the words: ${JSON.stringify(c.stand.map((b) => b.text))}`);
+          if (c.stand[0].text !== 'Use it by itself when it turns a hit (lowest slot)' || c.stand[1].text !== 'Never use Shield') throw new Error(`the words: ${JSON.stringify(c.stand.map((b) => b.text))}`);
           if (!/Change it on (your|the character's) sheet, under Reactions\./.test(c.text)) throw new Error(`the card does not say where to change it: ${c.text}`);
           for (const b of [...c.stand, c.no]) if (!b.inside || b.h < 44) throw new Error(`a button is off the screen or under 44 px: ${JSON.stringify(b)}`);
           if (touch && !(c.at && c.at.y < c.top - 4 && c.at.y > 0 && c.at.x > 0 && c.at.x < c.vw)) throw new Error(`the goblin is not in the clear part of the map: ${JSON.stringify(c.at)} against a card from ${c.top}`);
