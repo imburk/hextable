@@ -302,7 +302,8 @@ function tapSkips() {
   toast(playingTapWords(who && !who.unseen ? who.name : ''), true, 3200);
   return true;
 }
-const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !(on || (TL.pace === 'flow' && TL.busy() && foeTurn(S)));      // #1860: at `flow` the "…" skip is offered while a foe's turn plays document.body.classList.toggle('playing', on); WAIT.playing(on); };
+// #1860: at `flow` the "…" skip is offered while a foe's turn plays.
+const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !(on || (TL.pace === 'flow' && TL.busy() && foeTurn(S))); document.body.classList.toggle('playing', on); WAIT.playing(on); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
 const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
