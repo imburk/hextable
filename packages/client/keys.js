@@ -22,6 +22,11 @@ export const ACTIONS = {
   sheet: { words: 'Open the character sheet', kind: 'press' },
   goActive: { words: 'Go to the creature whose turn it is (the DM)', kind: 'press' },
   chat: { words: 'Say something to the table', kind: 'press' },
+  // #1839 (docs/specs/keyboard.md, "A turn by keys"): end the turn, and choose a target among the creatures an armed attack, action or spell lit.
+  endTurn: { words: 'End the turn (as the End turn button)', kind: 'press' },
+  targetNext: { words: 'Armed: mark the next target (nearest first)', kind: 'press' },
+  targetPrev: { words: 'Armed: mark the previous target', kind: 'press' },
+  confirmTarget: { words: 'Armed: take the marked target (as a tap on it)', kind: 'press' },
   // A flyer's height (docs/specs/fly-swim-control.md): the first press opens the column, each one after moves the pick one block.
   heightUp: { words: 'Fly: pick a height, one block higher', kind: 'press' },
   heightDown: { words: 'Fly: one block lower', kind: 'press' },
@@ -48,13 +53,15 @@ const WASD = { forward: ['KeyW'], back: ['KeyS'], left: ['KeyA'], right: ['KeyD'
 const ARROWS = { forward: ['ArrowUp'], back: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] };
 // Page Up and Page Down, and R and F for a keyboard with neither (a laptop). Q and E turn the map and W A S D walk, so they are left alone.
 const HEIGHT = { heightUp: ['PageUp', 'KeyR'], heightDown: ['PageDown', 'KeyF'], heightGround: ['Home'], heightTop: ['End'] };
-const BASE = { rotateLeft: ['KeyQ'], rotateRight: ['KeyE'], recentre: ['Space'], goActive: ['KeyG'], chat: ['KeyT'], ...HEIGHT };
+// A turn by keys (#1839): X ends the turn, V and C go through the targets an aim lit, Enter takes the marked one. None is a movement key, so every preset has them.
+const TURN = { endTurn: ['KeyX'], targetNext: ['KeyV'], targetPrev: ['KeyC'], confirmTarget: ['Enter'] };
+const BASE = { rotateLeft: ['KeyQ'], rotateRight: ['KeyE'], recentre: ['Space'], goActive: ['KeyG'], chat: ['KeyT'], ...TURN, ...HEIGHT };
 const ARROW_LOOK = { lookLeft: ['ArrowLeft'], lookRight: ['ArrowRight'], tiltUp: ['ArrowUp'], tiltDown: ['ArrowDown'] };
 // The presets, by their layout. The default is first. `like` is for the spec and the tests, never shown.
 export const PRESETS = {
   default: { name: 'WASD and arrows', like: 'the usual default', keys: { forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], ...BASE } },
   arrows: { name: 'Arrows only', like: 'keyboard-only play', keys: { ...ARROWS, ...BASE } },
-  block: { name: 'Block-builder style', like: 'block-building survival games', keys: { ...WASD, ...ARROW_LOOK, rotateLeft: ['KeyQ'], recentre: ['Space'], sheet: ['KeyE'], goActive: ['KeyG'], chat: ['KeyT'], ...HEIGHT } },
+  block: { name: 'Block-builder style', like: 'block-building survival games', keys: { ...WASD, ...ARROW_LOOK, rotateLeft: ['KeyQ'], recentre: ['Space'], sheet: ['KeyE'], goActive: ['KeyG'], chat: ['KeyT'], ...TURN, ...HEIGHT } },
   world: { name: 'World-builder style', like: 'world-building platforms', keys: { forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA'], right: ['KeyD'], lookLeft: ['ArrowLeft'], lookRight: ['ArrowRight'], zoomIn: ['KeyI'], zoomOut: ['KeyO'], ...BASE } },
   fps: { name: 'First-person style', like: 'first-person shooters', keys: { ...WASD, ...ARROW_LOOK, ...BASE } },
 };

@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, calm, closePanels, waitShown, onCanvas, openTab, openMenu } from './lib.mjs';
+import { sleep, scenario, wait, state, open, playSolo, calm, closePanels, waitShown, onCanvas, openTab, openMenu, panelTab, spawnNear, placeBeside } from './lib.mjs';
 import { squareRoom } from '../../packages/rules/test/fixtures/square-room.js';
 
 // ---------- keyboard movement, the follow camera and key maps (docs/specs/keyboard.md, #357) ----------
@@ -290,6 +290,92 @@ async function desktop(browser, url) {
   });
 }
 
+// ---------- a turn by keys (#1839) ----------
+// An attack armed in a fight: V marks the foe it lit (a ring and a word on its label, named in the hint bar), a held Enter sends one attack and not two, Enter takes it as a tap
+// does, and X ends the turn as the End turn button does. With nothing armed V and C do nothing and the browser keeps them.
+async function turnByKeys(browser, url) {
+  await scenario('a turn by keys: attack and end the turn without the mouse (desktop 1280x800)', async (run) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const id = 'fighter';
+      const budget = () => state(page, (S) => JSON.stringify(S.encounter?.budget ?? null));
+      const attacks = () => state(page, (S) => S.timeline?.length ?? 0);
+      let foe = null;
+      await run.do('a fight on the fighter\'s turn with a goblin beside him', async () => {
+        await open(page, url); await playSolo(page);
+        await wait(page, () => window.hextable.state.entities.fighter);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        await page.evaluate(() => window.hextable.act({ type: 'setting', key: 'autoEngage', value: false }));
+        foe = await spawnNear(page, 'goblin-minion', { near: id, min: 2, radius: 8 });
+        await placeBeside(page, foe, id);
+        await page.evaluate((i) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[i].pos, radius: 8 }), id);
+        await wait(page, () => window.hextable.state.encounter, null, 8000);
+        for (let i = 0; i < 30; i++) {
+          const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
+          if (cur === id) break;
+          await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), cur);
+          await wait(page, (c) => { const E = window.hextable.state.encounter; return !E || E.order[E.turn].id !== c; }, cur, 8000);
+        }
+        await wait(page, (i) => { const E = window.hextable.state.encounter; return E?.order[E.turn]?.id === i; }, id, 20000);
+        await calm(page);
+        await closePanels(page);
+        await page.evaluate((i) => window.hextable.select(i), id); await calm(page); await blur(page);
+        await page.evaluate(() => { window.__prevented = []; addEventListener('keydown', (e) => window.__prevented.push([e.code, e.defaultPrevented])); });
+      });
+
+      await run.do('with nothing armed V and C do nothing, and the browser keeps them', async () => {
+        for (const k of ['v', 'c']) await page.keyboard.press(k);
+        await sleep(200);
+        const r = await page.evaluate(() => ({ marked: document.querySelectorAll('.label.keymark').length, prevented: window.__prevented.filter(([c]) => c === 'KeyV' || c === 'KeyC').map(([, p]) => p) }));
+        if (r.marked || r.prevented.some(Boolean)) throw new Error(`nothing is armed and ${JSON.stringify(r)}`);
+      });
+
+      await run.do('an armed attack: V marks the foe (a ring and the word on its label), the hint bar names it, and a repeat of a held Enter sends nothing', async () => {
+        await panelTab(page, 'attacks');
+        await page.click('#ap-attacks [data-row^="atk:"]');
+        await wait(page, () => window.hextable.mode.kind === 'attack');
+        await closePanels(page); await blur(page);
+        await page.keyboard.press('v');
+        await wait(page, () => document.querySelectorAll('.label.keymark').length === 1, null, 4000);
+        const r = await page.evaluate(() => ({ hint: document.getElementById('hint-text').textContent, label: document.querySelector('.label.keymark')?.textContent ?? '', live: document.getElementById('hint').getAttribute('role'), pseudo: getComputedStyle(document.querySelector('.label.keymark > span'), '::before').content }));
+        const name = await state(page, (S, i) => S.entities[i].name, foe);
+        if (!r.hint.includes(`Marked: ${name}`) || !/Enter/.test(r.hint)) throw new Error(`the hint bar reads "${r.hint}"`);
+        if (!r.label.includes(name)) throw new Error(`the marked label reads "${r.label}"`);
+        if (r.live !== 'status') throw new Error('the hint bar is not a live region');
+        if (!/Target/.test(r.pseudo)) throw new Error(`the mark carries no word: ${r.pseudo}`);
+        const before = await budget();
+        await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', repeat: true, bubbles: true })));
+        await sleep(400); await calm(page);
+        if ((await budget()) !== before) throw new Error('a repeat of Enter sent an attack');
+      });
+
+      await run.do('Enter takes the marked foe as a tap does: one attack is made', async () => {
+        const before = await budget();
+        await page.keyboard.press('Enter');
+        await wait(page, (b) => JSON.stringify(window.hextable.state.encounter?.budget ?? null) !== b, before, 8000);
+        await calm(page);
+      });
+
+      await run.do('X ends the turn as the End turn button does, and a held X ends only one', async () => {
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        await page.keyboard.press('Escape');
+        const turn = await state(page, (S) => `${S.encounter.round}:${S.encounter.turn}`);
+        await page.keyboard.press('x');
+        await wait(page, (t) => { const E = window.hextable.state.encounter; return !E || `${E.round}:${E.turn}` !== t; }, turn, 8000);
+        await calm(page);
+        const after = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id ?? null);
+        if (after === id) throw new Error('the turn did not move on');
+        await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX', key: 'x', repeat: true, bubbles: true })));
+        await sleep(300);
+        const again = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id ?? null);
+        if (again !== after) throw new Error('a repeat of X ended another turn');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 async function phone(browser, url) {
   await scenario('keyboard movement leaves the phone as it was (390x844, touch)', async (run) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -305,11 +391,17 @@ async function phone(browser, url) {
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/keys-4-phone.png` }).catch(() => {});
         await closePanels(page);
       });
+      await run.do('the turn keys change nothing on the phone: V, C and X with nothing armed mark nothing and the page is no wider', async () => {
+        await page.keyboard.press('v'); await page.keyboard.press('c'); await page.keyboard.press('x'); await sleep(200);
+        const r = await page.evaluate(() => ({ marked: document.querySelectorAll('.label.keymark').length, w: document.documentElement.scrollWidth, hint: !document.getElementById('hint').hidden }));
+        if (r.marked || r.w > 391 || r.hint) throw new Error(`the phone shows ${JSON.stringify(r)}`);
+      });
     } finally { await ctx.close(); }
   });
 }
 
 export default async function (browser, url) {
   await desktop(browser, url);
+  await turnByKeys(browser, url);
   await phone(browser, url);
 }

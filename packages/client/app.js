@@ -16,7 +16,7 @@ import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } 
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
-import { initNextTarget, visibleRect } from './nexttarget.js';       // #1765, #1823
+import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords } from './hints.js';       // #1750, #1820
 import { floorOfFriend, foeUnderFinger } from './tilepick.js';       // #1820, #1823
 import { provokers } from './provokes.js';
@@ -100,6 +100,7 @@ import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk } from 
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
+import { orderTargets, stepMark, keepMark, markWords, aimKey } from './targetkeys.js';       // #1839: a turn by keys
 import { initFeedback } from './feedback.js';
 import { mountNewVersion } from './newversion.js';
 import { wire as wireUndo, nameOf } from './undobar.js';
@@ -412,6 +413,18 @@ const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'fou
 let flick = null, closeTray = null, armed = null;
 // #1765: the creatures that wait for a tap (what an attack, an action or a spell lit), and "Next target", which brings one that is off the visible map to its middle.
 let tapLitIds = [];
+// #1839: the creature V and C marked among the lit ones ({ id, aim, turn, sel }, kept by targetkeys.js `keepMark`), and what the hint bar says of it, with what a tap on it would say.
+let keyMark = null;
+const turnKeyNow = () => (S?.encounter ? `${S.encounter.id ?? 0}:${S.encounter.round}:${S.encounter.turn}` : 'none');
+function markInfo(e, id) {
+  const t = S.entities[id];
+  if (!t?.pos) return { name: name(id) };
+  const probe = mode.kind === 'attack' ? { type: 'attack', actor: e.id, target: id, attack: mode.id, ...(mode.extra ?? {}) }
+    : mode.kind === 'action' ? { type: 'act', actor: e.id, action: mode.id, target: id }
+    : mode.kind === 'feature' && !mode.area ? { type: 'feature', actor: e.id, feature: mode.id, target: id, ...(mode.extra ?? {}) }
+    : mode.kind === 'spell' && !mode.deliver ? castAct({ target: id }) : null;
+  return { name: name(id), feet: Math.round(gap(S, e.pos, t.pos) * FT), cover: coverOnly(e, [id]).get(id) ?? '', why: probe ? dry(probe) : '', friend: (mode.kind === 'attack' || mode.kind === 'action') && !hostile(t, e) };
+}
 // The boxes over the map (#1799: on a desk the hint bar and the action row are not bands: each is a hole), and the part of the map that shows between them (#1823).
 function mapCovers() {
   const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
@@ -424,8 +437,9 @@ const NT = initNextTarget({
   screenOf: (id) => { const e = S?.entities[id]; return e?.pos ? (R.bodyOf(id) ?? R.screenOf(e.pos)) : null; },
   size: () => ({ vw: innerWidth, vh: innerHeight }),
   covers: mapCovers,
-  focus: (id, rect) => { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); },       // to the middle of the part of the map that shows, clear of the hint bar
+  focus: (id, rect) => bringIn(id, rect),       // to the middle of the part of the map that shows, clear of the hint bar
 });
+function bringIn(id, rect = clearMap()) { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); }
 let friendAsk = null, friendUi = false;       // #1659 (T323 (2)): a tap that would attack a creature that is no foe waits here for its confirm ({ id, send }); friendUi: the hint bar shows it
 let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
 let fissureUi = false;       // #1408: Earthquake's centre is marked and its fissures are being named (fissureaim.js; hintWords: Done, with Undo last and Skip beside it)
@@ -1754,6 +1768,9 @@ function refresh() {
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
   if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action'))) friendAsk = null;
   if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
+  tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [...new Set([...spotLit, ...featLit, ...auxLit])].sort();       // #1839: before the hint, which names the marked one
+  keyMark = keepMark(keyMark, { lit: tapLitIds, aim: aimKey(mode), turn: turnKeyNow(), sel: selId });
+  if (keyMark && hint && e && !friendUi) hint = `${hint}. ${markWords(markInfo(e, keyMark.id))}`;
   $('hint').hidden = !hint || questionUp(); $('hint-text').textContent = hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = mode.kind === 'spell' && mode.strike && S.entities[mode.strike.foe] ? mode.strike : null;       // #1388: the strike beside an armed cantrip
     t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
@@ -1770,7 +1787,7 @@ function refresh() {
   if (FM.isOpen()) hl.move = [...(hl.move ?? []), ...FM.ghosts()];     // the places being chosen, as faint cells on the map
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
-  tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [...new Set([...spotLit, ...featLit, ...auxLit])].sort();
+  hl.marked = keyMark?.id ?? null;       // #1839: the creature the keys marked
   R.setHighlights(ED.on ? ED.marks() : hl);
   sizeDock();
   NT.sync();
@@ -2960,6 +2977,14 @@ addEventListener('keydown', (ev) => {
   if (mode.kind === 'fly' && (ev.key === 'Enter' || ev.code === 'Space') && !leaveAlone(ev, document)) { ev.preventDefault(); flyGo(); return; }
   const a = actionOf(ev, keyMap());
   if (!a || leaveAlone(ev, document) || (a === 'recentre' && closeTray)) return;
+  const K = KEYED[a];
+  if (K) {       // #1839: a turn by keys. A key with nothing to do is the browser's (Enter on a button, V and C in a page); a held one does its job once.
+    if (a === 'confirmTarget' && ev.target.closest?.('button, a[href], summary, [role="button"], [role="tab"], select, label')) return;
+    if (!K.can()) return;
+    ev.preventDefault();
+    if (!ev.repeat) K.run();
+    return;
+  }
   if (HEIGHT_ACTIONS.includes(a) && !flyKeys()) return;      // the dice tray keeps Space
   ev.preventDefault();
   KB.shift(ev.shiftKey);
@@ -2983,7 +3008,7 @@ const KB = createWalker({
   fight: () => !!S?.encounter,
   yaw: () => R.cameraAngles().yaw,
   turns: () => R.cameraAngles().turns ?? 0,
-  turnKey: () => (S?.encounter ? `${S.encounter.id ?? 0}:${S.encounter.round}:${S.encounter.turn}` : 'none'),
+  turnKey: turnKeyNow,
   grid: () => gridOf(S.map),
   busy: () => (TL.pace === 'wait' && TL.busy()) || waiting > 0 || !!armed,
   send(id, d) { const e = S.entities[id], n = acted; R.onTap({ hex: { q: e.pos.q + d.dq, r: e.pos.r + d.dr }, id: null }); return acted > n; },
@@ -2998,6 +3023,28 @@ const KB = createWalker({
 function flyKey(how) { const e = S.entities[selId]; if (mode.kind !== 'fly') return flyOpen(e); flyStep(e, how); }
 // The height keys are a flyer's; for anyone else they stay the browser's (Page Up scrolls).
 const flyKeys = () => { const e = S?.entities[selId]; return !!e && mine(e) && (mode.kind === 'fly' || (mode.kind === 'move' && flyState(S, e).has)) && !S.prompt && !S.pending; };
+// #1839 (docs/specs/keyboard.md, "A turn by keys"): each key's `can` says whether it has a job now, `run` does it by the paths a tap and a button use; nothing else is written to attack or end a turn.
+const litNow = () => !!S && !ED.on && tapLitIds.length > 0 && !!S.entities[selId]?.pos;
+function pickMark(dir) {
+  const e = S.entities[selId], G = gridOf(S.map);
+  const id = stepMark(orderTargets(G, e.pos, tapLitIds, (x) => S.entities[x]?.pos ?? null), keyMark?.id, dir);
+  if (!id) return;
+  keyMark = { id, aim: aimKey(mode), turn: turnKeyNow(), sel: selId };
+  const rect = clearMap();
+  if (!inView(R.bodyOf(id) ?? R.screenOf(S.entities[id].pos), rect)) bringIn(id, rect);       // off the map or under a bar: brought to the clear part, as Next target does
+  refresh();
+}
+function takeMark() {       // exactly a tap on the marked creature: the same function, so a friend asks first and every refusal is the engine's
+  const t = S.entities[keyMark.id];
+  R.onTap({ hex: { ...t.pos }, id: t.id, along: [t.id], pointer: 'keyboard' });
+}
+const turnButton = () => { const b = $('btn-end'); return b && !b.hidden && !$('turnline').hidden ? b : null; };
+const KEYED = {
+  endTurn: { can: () => !!S && !!turnButton(), run: () => turnButton()?.click() },       // the End turn button's own onclick: its questions (Self-Restoration, skipping another's turn) and refusals
+  targetNext: { can: litNow, run: () => pickMark(1) },
+  targetPrev: { can: litNow, run: () => pickMark(-1) },
+  confirmTarget: { can: () => litNow() && !!keyMark && tapLitIds.includes(keyMark.id) && !!S.entities[keyMark.id]?.pos, run: takeMark },
+};
 const PRESS = {
   rotateLeft: () => R.rotate(-Math.PI / 12), rotateRight: () => R.rotate(Math.PI / 12),
   zoomIn: () => R.zoom(0.9), zoomOut: () => R.zoom(1.1),

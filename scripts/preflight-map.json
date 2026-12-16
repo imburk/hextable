@@ -1036,11 +1036,13 @@
   {
     "when": [
       "packages/client/keys.js",
+      "packages/client/targetkeys.js",
       "packages/client/logview.js",
       "packages/client/drawer.js"
     ],
     "tests": [
       "packages/client/test/keys.test.js",
+      "packages/client/test/targetkeys.test.js",
       "packages/client/test/logview.test.js",
       "packages/client/test/accordion.test.js"
     ],
