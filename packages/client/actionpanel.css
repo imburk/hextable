@@ -170,3 +170,16 @@ body:is(.drawer-open, .menu-arc, .df-open, .cc-open) #rest-chip { display: none;
 
 /* #1807: the quick bar's last button, "+N more", opens the whole list; it reads as a door to it, not as another action. */
 #turn-quick .tq[data-quick="quick-more"] { flex: 0 1 auto; border-style: dashed; background: transparent; font-weight: 600; }
+
+/* #1863: the class features' chips. On the Character screen a strip of up to two buttons and "+N more" over the groups, one row of 44 px; in the turn line a second row under the attack and spell rows
+   (the break is a zero-height item of the whole width). Colour comes from the tokens; the uses left are a small second line (strip) or a suffix (turn line). */
+#ap-feats { display: flex; gap: 6px; margin: 0 0 6px; min-width: 0; flex: none; }
+#ap-feats[hidden] { display: none; }
+#ap-feats .ap-fc { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 2px 8px; display: grid; align-content: center; justify-items: center; gap: 0; background: var(--panel-2); font-weight: 700; font-size: 14px; line-height: 1.15; }
+#ap-feats .ap-fc .ap-fc-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ap-feats .ap-fc small { font-size: 11px; font-weight: 600; color: var(--muted); }
+#ap-feats .ap-fc.armed { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); } #ap-feats .ap-fc.armed small { color: inherit; }
+#ap-feats .ap-fc-more { flex: 0 1 auto; border-style: dashed; background: transparent; font-weight: 600; }
+#turn-quick:has(.tq-feat) { flex-wrap: wrap; }
+#turn-quick .tq-br { flex: 0 0 100%; height: 0; padding: 0; margin: -4px 0 0; }
+#turn-quick .tq-feat .tq-sfx { color: var(--muted); font-weight: 600; margin-left: 5px; }

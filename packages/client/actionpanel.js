@@ -947,6 +947,34 @@ export function quickPlan(G, { afar = false, max = 3 } = {}) {
   return { rows, more: rest.length, group: rest.length ? (G.groups.some((g) => g.id === 'spells' && g.offered.includes(rest[0])) ? 'spells' : 'attacks') : null };
 }
 
+// #1863: a class's main limited features, two taps from the turn line or the first screen of the Character screen. Chosen from the data, not from a list for each class:
+// the rows of the Features and Heal groups that have a count of uses (`pips`: its own uses or the pool it spends) and a button (send, arm or chooser, not "works by itself"), that can be
+// used now (a greyed one stays in its group and says why). A chip is a feature that costs a Bonus Action, an Action or nothing but its use (`time`): one with no cost of its own (Favored Enemy, Font of Magic,
+// Wild Resurgence) is done inside another action and is only counted under "+N more". One chip for each pool (Divine Spark and Preserve Life both spend Channel Divinity: the first of them stands for it; Flurry of
+// Blows, Patient Defense and Step of the Wind spend Focus Points). The order is the order the creature was given them (`e.feats` is level order, so the feature a class is known for, Rage, Wild Shape,
+// Channel Divinity, Second Wind, Bardic Inspiration, Lay On Hands, comes before its subclass's). The first `max` are chips; every other usable one is counted for "+N more", which opens the group that
+// holds the first of them. `G` is `groupsFor`'s answer. Pure.
+export const FEAT_MORE = 'feat-more';
+export const FEAT_KINDS = new Set(['send', 'arm', 'chooser']);
+export function featurePlan(e, G, { max = 2 } = {}) {
+  if (!G || !G.groups?.length) return { rows: [], more: 0, group: null };
+  const feats = e.feats ?? [], order = (r) => { const i = feats.findIndex((f) => `feat:${f.id}` === r.id); return i < 0 ? feats.length : i; };
+  const pool = (r) => { const f = feats.find((x) => `feat:${x.id}` === r.id); return f?.action?.cost?.resource ?? f?.id ?? r.id; };
+  const seen = new Set(), all = [];
+  for (const g of G.groups.filter((x) => x.id === 'features' || x.id === 'heal')) for (const r of g.rows) {
+    if (!/^feat:/.test(r.id) || seen.has(r.id)) continue;
+    seen.add(r.id);
+    if (r.pips && FEAT_KINDS.has(r.kind) && !r.why) all.push({ r, g: g.id });
+  }
+  all.sort((a, b) => order(a.r) - order(b.r));
+  const pools = new Set(), one = [];
+  for (const x of all.filter((y) => y.r.time)) { const p = pool(x.r); if (!pools.has(p)) { pools.add(p); one.push(x); } }
+  const also = all.filter((x) => !one.slice(0, max).includes(x));      // "+N more" counts every usable feature the chips do not show, even one that shares a pool
+  return { rows: one.slice(0, max).map((x) => x.r), more: also.length, group: also.length ? (also[0].g) : null };
+}
+// What a chip says of the uses left: "2/2", "25/25 HP".
+export const usesChip = (r) => (r.pips ? `${r.pips.left}/${r.pips.max}${r.pips.unit ? ` ${r.pips.unit}` : ''}` : '');
+
 // Everything that costs `cost` ('action', 'bonus', 'reaction'), from every group, once each (Decision 4: the turn bar filters). `G` is `groupsFor`'s answer.
 export function costRows(S, e, cost, G, { mode = null, fly = null } = {}) {
   if (cost === 'bonus') return bonusRows(S, e, { mode, fly }).rows;
@@ -1040,12 +1068,20 @@ export function initActionPanel(ctx) {
   initSpellCards();                                      // hover, long press or the I key on any node with data-spellcard (#787)
   const { prefs } = ctx;
   const card = $('card'), body = $('ap-body'), how = $('ap-how');
-  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], quickNow = [], quickAfar = false, quickMore = null;
+  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], quickNow = [], quickAfar = false, quickMore = null, featNow = [], featMore = null, featTurn = false;
   const pref = () => (prefs.get('hextable.panelTab') === 'remember' ? 'remember' : 'auto');
   const last = () => prefs.get('hextable.panelLast') ?? {};
   // One section for each group, then the screen of a turn-bar segment (`cost`) and the note of a creature that is down. Each is a bar (a button) and the pane it opens.
   const secs = {}, panes = {}, bars = {};
   const mk = (tag, props = {}, ...kids) => { const x = document.createElement(tag); for (const [k, v] of Object.entries(props)) x.setAttribute(k, v); x.append(...kids); return x; };
+  // #1863: the class features strip, at the top of the Character screen's action part: the chips of `featurePlan` and "+N more". The same chips stand in the turn line on the creature's own turn.
+  const featEl = mk('div', { id: 'ap-feats', class: 'ap-feats', role: 'group', 'aria-label': 'Class features' }); featEl.hidden = true;
+  card.insertBefore(featEl, body);
+  featEl.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-fc]'); if (!b || ctx.skipping()) return;
+    if (b.dataset.fc === FEAT_MORE) { if (featMore) choose(featMore.group); return; }
+    const r = featNow.find((x) => x.id === b.dataset.fc); if (r) run(r);
+  });
   const noteEl = mk('p', { id: 'ap-empty', class: 'ap-why-line', role: 'status' }); noteEl.hidden = true;
   panes.down = mk('div', { id: 'ap-down', class: 'ap-down', role: 'status' }); panes.down.hidden = true;
   body.append(noteEl, panes.down);
@@ -1372,14 +1408,20 @@ export function initActionPanel(ctx) {
       found = [events.some((ev) => ev.type === 'noticed' || ev.type === 'triggered'), found[0]]; },
     // The quick actions of the turn line (#717): the rows for the selected creature as last drawn, and a tap on one.
     quick: () => [...quickNow.map((r) => ({ id: r.id, label: r.label, sub: r.sub ?? '', armed: !!r.armed })), ...(quickMore ? [{ id: QUICK_MORE, label: `+${quickMore.more} more`, sub: 'Open the full list', armed: false }] : [])],
-    runQuick(id) { if (id === QUICK_MORE) { if (quickMore) { ctx.openSheet(); choose(quickMore.group); } return; } const r = quickNow.find((x) => x.id === id); if (r) run(r); },
+    // #1863: the class feature chips of the turn line (the creature's own turn in a fight): the same chips as the strip of the Character screen.
+    feats: () => (featTurn ? [...featNow.map((r) => ({ id: r.id, label: r.label, uses: usesChip(r), armed: !!r.armed })), ...(featMore ? [{ id: FEAT_MORE, label: `+${featMore.more} more`, uses: '', armed: false }] : [])] : []),
+    runQuick(id) {
+      if (id === QUICK_MORE) { if (quickMore) { ctx.openSheet(); choose(quickMore.group); } return; }
+      if (id === FEAT_MORE) { if (featMore) { ctx.openSheet(); choose(featMore.group); } return; }
+      const r = quickNow.find((x) => x.id === id) ?? featNow.find((x) => x.id === id); if (r) run(r);
+    },
     // Opens a group of the Character screen (the Rest chip's tap, #1255).
     openGroup(id) { choose(id); },
-    fresh() { quickNow = []; quickMore = null; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
+    fresh() { quickNow = []; quickMore = null; featNow = []; featMore = null; featTurn = false; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
     // Draws the status block and the groups for `e` (or hides them). `mode` is app.js's current mode. Returns the open group.
     render(e, mode, { my, full }) {
       const S = ctx.state(), enc = S.encounter, cur = current(S);
-      card.hidden = !e; $('status-block').hidden = !e; quickNow = []; quickMore = null;
+      card.hidden = !e; $('status-block').hidden = !e; quickNow = []; quickMore = null; featNow = []; featMore = null; featTurn = false;
       // The sheet is the page's last section while a creature is selected; with none, its words ("Select one of the characters") stand alone on the page.
       const page = $('sheet'), sheetBody = $('sheet-body');
       if (!e) { if (sheetBody.parentElement !== page) page.append(sheetBody); page.classList.remove('pin'); return null; }
@@ -1421,6 +1463,9 @@ export function initActionPanel(ctx) {
       // The quick actions (#717). Their order is the creature's own for the fight (#1815): only whether a foe is in reach is read, once when the turn starts, and it holds for the turn.
       if (sel.key !== key) quickAfar = !!enc && noFoeInReach(S, e);
       { const qp = my && enc && cur === e.id ? quickPlan(G, { afar: quickAfar }) : null; quickNow = qp ? qp.rows : []; quickMore = qp?.more ? qp : null; }
+      { const fp = my && ctxNow.situation !== 'wait' ? featurePlan(e, G) : null; featNow = fp ? fp.rows : []; featMore = fp?.more ? fp : null; featTurn = !!fp && !!enc && cur === e.id; }
+      { const html = featNow.map((r) => `<button type="button" class="ap-fc${r.armed ? ' armed' : ''}" data-fc="${esc(r.id)}" aria-pressed="${!!r.armed}" aria-label="${esc(r.label)}, ${esc(usesChip(r))} left"><span class="ap-fc-n">${esc(r.label)}</span><small>${esc(usesChip(r))}</small></button>`).join('') + (featMore ? `<button type="button" class="ap-fc ap-fc-more" data-fc="${FEAT_MORE}"><span class="ap-fc-n">+${featMore.more} more</span></button>` : '');
+        featEl.hidden = !html; setHtml(featEl, html); }
       if (sel.key !== key) sel = { key, tab: null };
       // #750 part 2: the choices an armed action waits for. When they first appear the section that holds the armed row opens (the one already open if it holds it); they are drawn at its top.
       const ch = my ? ctx.choices?.() ?? null : null;

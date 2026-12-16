@@ -1572,9 +1572,11 @@ function breathLine(e) {
 const quickName = (label) => { const m = /^(.*?)\s*\((thrown|two-handed)\)$/.exec(label); return m ? `<span>${esc(m[1])}</span><span class="tq-sfx">, ${esc(m[2])}</span>` : `<span>${esc(label)}</span>`; };
 function showQuick() {
   const box = $('turn-quick'), now = S.encounter ? S.entities[current(S)] : null;
-  const rows = now && now.id === selId && plays(now) && up(now) && !T.readOnly && prefs.get('hextable.quickRows') !== false && !$('turnline').hidden ? AP.quick() : [];
-  box.hidden = !rows.length;
-  const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}">${quickName(r.label)}</button>`).join('');
+  const on = now && now.id === selId && plays(now) && up(now) && !T.readOnly && prefs.get('hextable.quickRows') !== false && !$('turnline').hidden;
+  const rows = on ? AP.quick() : [], feats = on ? AP.feats() : [];      // #1863: the class features' chips are a second row under the attack and spell rows
+  box.hidden = !rows.length && !feats.length;
+  const featHtml = feats.length ? `<i class="tq-br" aria-hidden="true"></i>${feats.map((r) => `<button type="button" class="tq tq-feat${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.uses ? `, ${esc(r.uses)} left` : ''}"><span>${esc(r.label)}</span>${r.uses ? `<span class="tq-sfx"> ${esc(r.uses)}</span>` : ''}</button>`).join('')}` : '';
+  const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}">${quickName(r.label)}</button>`).join('') + featHtml;
   if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
 }
 function sizeDock() { const t = pageRect($('btn-menu')); R.inset = Math.max((t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0), rpInset) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
