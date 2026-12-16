@@ -263,7 +263,7 @@ export class ThreeRenderer {
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
     this.ceiling = Infinity;
-    this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837)
+    this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
     this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
     this.G = HEX;                             // the grid the map is drawn on (gridOf(map) once there is one)
     this.state = null; this.terrainKey = ''; this.floaters = []; this.inset = 0;
@@ -578,7 +578,7 @@ export class ThreeRenderer {
   setHighlights(hl) { this.dirty = true; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], marked: null, selected: null, turn: null, column: null, plane: null, ...hl }; if (this.state) this.#buildOverlay(); }
   focus(id, snap = false) {
     const a = this.actors.get(id); if (!a) return false;      // false: it has no figure yet (app.js's first look tries again, #1737)
-    const end = a.way.length ? a.way[a.way.length - 1] : a; this.handAt = this.hand;
+    const end = a.way.length ? a.way[a.way.length - 1] : a; this.handAt = this.hand; this.look = { x: end.x, z: end.z };
     // The view goes to the creature's place at its height too (#1715), so a level above or below the ground is looked at, not past.
     if (snap) { this.cam.x = end.x; this.cam.y = end.y; this.cam.z = end.z; this.cam.goal = null; } else this.cam.goal = { x: end.x, y: end.y, z: end.z };
     return true;
@@ -602,6 +602,7 @@ export class ThreeRenderer {
   frame(ids, rect, { snap = false, centre = false, zoom = true, refit = false } = {}) {
     const hero = this.actors.get(ids[0]); if (!hero || !this.C || !rect) return false;
     if (refit && this.hand !== this.handAt) return false;
+    if (refit) { const to = this.cam.goal ?? this.cam; if (!this.look || Math.hypot(to.x - this.look.x, to.z - this.look.z) > 0.3) return false; }       // the view stands somewhere else than that look left it (set there by anything but a look): it is kept
     if (!refit) this.handAt = this.hand;
     const at = (a) => (a.way.length ? a.way[a.way.length - 1] : a), he = at(hero), c0 = this.cam;
     const keep = ids.filter((id, i) => { const a = this.actors.get(id); return i === 0 || (a && !a.unseen && !a.above && !a.melded && a.fade >= 1 && !this.state?.entities[id]?.dead); });
@@ -612,7 +613,7 @@ export class ThreeRenderer {
     try { got = fitCamera({ project: (c, x, y, z) => this.#project(this.#camera(c), x, y, z), cam: start, bodies, rect, centre, zoom }); }
     finally { this.#camera(); }       // the picking reads the lens as the camera left it: put it back
     if (!got) return false;
-    const g = got.cam;
+    const g = got.cam; this.look = { x: g.x, z: g.z };
     if (snap) { c0.x = g.x; c0.y = g.y; c0.z = g.z; c0.dist = g.dist; c0.goal = null; c0.distGoal = null; }
     else { c0.goal = { x: g.x, y: g.y, z: g.z }; c0.distGoal = g.dist === c0.dist ? null : g.dist; }
     return true;
