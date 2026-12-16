@@ -1311,7 +1311,7 @@ function friendHint(e, sp, caught, hl) {
   const G = gridOf(S.map), live = Object.values(S.entities).filter((x) => !x.dead && x.pos), fromSelf = !atSpot(sp.area, sp.range);
   const key = `${stamp}|${S.map.id}|${e.id}|${sp.id ?? sp.name}`, reach = aimReach(sp.area, sp.range);       // one state of the table, one caster, one spell: an update asks again
   const r = clearAim(friendMemo, key, {
-    G, e, hostile, now: mode.aim, foes: live.filter((x) => !x.melded && hostile(x, e)),
+    G, e, hostile, now: mode.aim, foes: live.filter((x) => !x.melded && !x.hidden && hostile(x, e)),
     radius: (f) => reach + (reach > 2 ? Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))) : 0),       // a Large foe is caught by an area that reaches its far side
     ok: (h) => hasColumn(S.map, h) && inReach(S, e, h, sp.range),
     caught: (h) => areaCaught(aimArea, S, e, sp, h),
@@ -1319,7 +1319,7 @@ function friendHint(e, sp, caught, hl) {
   friendMemo = r.memo;
   const alt = r.alt;
   if (alt) { hl.range = [...(hl.range ?? []), cellKey(alt.hex)]; clearNow = { hex: { q: alt.hex.q, r: alt.hex.r }, foes: alt.foes.length, stamp, mode, sel: selId }; }
-  const wk = !alt && !r.cut && fromSelf ? aimWalkFor(e, sp, G, live.filter((x) => !x.melded && hostile(x, e)), reach, hl) : null;       // #1869
+  const wk = !alt && !r.cut && fromSelf ? aimWalkFor(e, sp, G, live.filter((x) => !x.melded && !x.hidden && hostile(x, e)), reach, hl) : null;       // #1869
   return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, cut: r.cut, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) }, walk: wk?.walk ?? null, noWalk: !!wk?.none });
 }
 // #1869: no hex from here spares the friends, the spell is aimed from the caster (a Cone, a Line, a Cube from Self) and the caster has movement left: the nearest place to stand from which one exists (castaims.js `chooseAimWalk`,
@@ -1345,12 +1345,12 @@ function aimWalkFor(e, sp, G, foes, reach, hl) {
   if (!plan.ok) return plan.gaveUp ? null : { none: [...m.opts.values()].some((v) => v.canStop && v.cost > 0) };       // a search that ran out says nothing; a place to stand is not offered with no movement left
   const shown = walkShow?.aim && walkShow.key === plan.key ? walkShow : null, walk = { cost: plan.cost, foes: plan.foes, ...(shown ? { shown: true, ask: shown.ask } : {}) };
   if (shown) hl.range = [...(hl.range ?? []), ...shown.path, shown.key];
-  walkUi = true; walkNow = { aim: true, cost: plan.cost, plan };
+  walkUi = true; walkNow = { aim: true, cost: plan.cost, plan, stamp, mode, sel: selId };
   return { walk };
 }
 // The Walk button's first press lights the path and the place, the next (or a tap on nothing else in between) goes. `n` is the plan the hint was drawn from.
 function aimWalkTap(e, n, was) {
-  if (!n || !walkOk(e) || mode.kind !== 'spell') return refresh();
+  if (!n || !walkOk(e) || mode.kind !== 'spell' || walkNow?.stamp !== stamp || walkNow.mode !== mode || walkNow.sel !== selId) return refresh();       // a press that finds the bar drawn for an older state (the page is drawn again only when the beats are done) only draws it again, as aimClearGo does
   if (was?.aim && was.key === n.key) return walkGo(e, was);
   const ask = tapAsk(S, e, n.hex, () => walkMemo.opts) || walkAsk(n.provokers);
   walkShow = { foe: null, aim: n.aim, key: n.key, hex: n.hex, cost: n.cost, path: pathTo(walkMemo.opts, n.key).map(cellKey), ask, mode, sel: selId, stamp };
@@ -2410,6 +2410,7 @@ function glyphTapAt(hex) {
   refresh();
 }
 function aimTap(hex) {
+  if (walkRearm?.aim) walkRearm = null;       // #1869: the player has aimed it themselves while the walk was on its way: the walk's own aim is not put over theirs
   if (mode.kind === 'spell' && isStone(aimOf()) && mode.laying === 'chain') {       // #947: tap an end, then each next end; the last end again takes it off
     const r = chainTap(mode.chain ?? [], hex, panelFeet(mode), gridOf(S.map), stoneMost(aimOf()));
     mode.pinned = true;

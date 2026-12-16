@@ -167,6 +167,8 @@ test('an aimed spell\'s walk is armed again by the same step: waits for the echo
   assert.equal([...src.matchAll(/walkShow = \{/g)].length, 2, 'the walk shown is one slot: the foe\'s and the aim\'s');
   const tap = src.slice(src.indexOf('function aimWalkTap('), src.indexOf('// Highlights and the hint for an action being aimed.'));
   assert.match(tap, /walkGo\(e, was\)/, 'the second press goes by the walk\'s own send');
+  assert.ok(tap.indexOf('walkNow?.stamp !== stamp') > 0 && tap.indexOf('walkNow?.stamp !== stamp') < tap.indexOf('walkGo(e, was)'), 'a press on a bar drawn for an older state never walks (review of #1869)');
+  assert.match(src, /function aimTap\(hex\) \{\n  if \(walkRearm\?\.aim\) walkRearm = null;/, 'the player\'s own aim, made while the walk is on its way, stands');
   assert.doesNotMatch(tap.slice(0, tap.indexOf('walkShow = {')), /type: 'cast'|confirmDie|mode\.aim =/, 'pressing never casts nor aims before the walk is done');
   const arm = src.slice(src.indexOf('function rearmWalk()'), src.indexOf('// #1837: an armed spell with no creature lit'));
   assert.ok(arm.indexOf('rearmStep(w') < arm.indexOf('w.mode.aim = '), 'the aim is set only after the step says arm');
