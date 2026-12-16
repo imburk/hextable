@@ -1156,6 +1156,21 @@
   },
   {
     "when": [
+      "packages/client/pace.js",
+      "packages/client/waiting.js"
+    ],
+    "tests": [
+      "packages/client/test/pace.test.js",
+      "packages/client/test/turntimer.test.js"
+    ],
+    "smoke": [
+      "timeline",
+      "legendary"
+    ],
+    "why": "#1873: whether the \"…\" skip is offered (`skipOffered`) and what the screen that plays the monsters sends next (`autoSends`) are one answer for the button, Escape, the waiting note and app.js's `idled`; the timeline pass presses it between two steps of a run of foe turns, and the legendary pass plays a window that plays itself inside a run"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/movement.js",
       "packages/rules/src/engine/world.js"
     ],
