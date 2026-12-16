@@ -30,13 +30,14 @@ export function keepMark(mark, now) {
 }
 
 // What the hint bar says of the marked creature, with what a tap on it would say: `{ name, feet, cover, why, friend }` (`why` the engine's own refusal, `friend`: it is no foe and a tap asks first, `taken`: it was chosen and the die waits).
-export function markWords({ name, feet, cover, why, friend, taken }) {
+// `touch` (#1874): the last thing used was a finger, which has no Enter: it taps the creature (or the die).
+export function markWords({ name, feet, cover, why, friend, taken, touch = false }) {
   const far = Number.isFinite(feet) ? `, ${feet} ft` : '';
-  const head = `Marked: ${name}${far}${cover ? `, ${cover}` : ''}`;
-  if (taken) return `${head}. Enter casts, V or C mark another.`;
-  if (why) return `${head}. Enter would say: ${String(why).replace(/\.$/, '')}.`;
-  if (friend) return `${head}. Not an enemy: Enter asks first.`;
-  return `${head}. Enter takes it.`;
+  const head = `Marked: ${name}${far}${cover ? `, ${cover}` : ''}`, says = String(why ?? '').replace(/\.$/, '');
+  if (taken) return touch ? `${head}. Tap the die to cast it.` : `${head}. Enter casts, V or C mark another.`;
+  if (why) return touch ? `${head}. A tap would say: ${says}.` : `${head}. Enter would say: ${says}.`;
+  if (friend) return touch ? `${head}. Not an enemy: a tap asks first.` : `${head}. Not an enemy: Enter asks first.`;
+  return touch ? `${head}. Tap it to take it.` : `${head}. Enter takes it.`;
 }
 
 // The key a mark is tied to: the aim that is armed. Another aim (or none) puts the mark away.

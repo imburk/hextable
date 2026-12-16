@@ -20,7 +20,7 @@ import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // 
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords } from './hints.js';       // #1750, #1820
 import { floorOfFriend, foeUnderFinger } from './tilepick.js';       // #1820, #1823
 import { provokers } from './provokes.js';
-import { whyNot, chooseWalk, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk } from './walkup.js';       // #1856
+import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
@@ -623,20 +623,23 @@ function refuseReach(e, tapped, atk, probe) {
 }
 // ---------- #1856: a melee attack is armed and a foe cannot be struck from here: the game offers the walk (walkup.js chooses the hex and says the words; this part lends the engine's answers) ----------
 let walkShow = null, walkRearm = null, walkUi = false, walkNow = null;       // walkShow: the walk path and hex lit, the next tap (or Walk) goes; walkRearm: the attack is armed again once the walk is done
-const walkMemo = { sig: '', opts: null, plans: new Map(), keys: null, until: 0, retries: 0 };
-const walkBudget = (ms) => { walkMemo.until = performance.now() + ms; };       // one budget for the whole search of a refresh, a key press or a tap: what is not planned in time keeps the old words and is planned at the next step
+const walkMemo = newWalkMemo();
+const walkBudget = (ms) => { walkMemo.until = performance.now() + walkBudgetMs(ms, walkMemo.retries); };       // #1874: a try the clock cut short is taken up again with twice the time
+let lastInput = null;       // #1874: what was used last ('touch', 'pen', 'mouse', 'keyboard'): the words say Enter for keys and a tap for a finger
+for (const [ev, kind] of [['pointerdown', null], ['keydown', 'keyboard']]) window.addEventListener(ev, (x) => { lastInput = kind ?? x.pointerType ?? null; }, true);
+const fingerNow = () => byFinger(lastInput, typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);       // one budget for the whole search of a refresh, a key press or a tap: what is not planned in time keeps the old words and is planned at the next step
 const foeIds = (e) => inTheFight(S, Object.values(S.entities).filter((f) => tapsAt(e, f) && !f.hidden && f.pos).map((f) => f.id));
 const walkOk = (e) => !!e?.pos && !ED.on && mine(e) && up(e) && !T.readOnly && !S.pending && !S.prompt && !offerOf(S, e) && !aloft(S, e);       // #1869: what every walk offer asks first (the walk to a foe, the walk to a clear aim)
 function walkAtk() {       // the melee attack armed for a walk offer, or null
   const e = S?.entities[selId];
-  if (!walkOk(e) || mode.kind !== 'attack' || mode.flurry || !tapsFoes(e)) return null;
+  if (!walkOk(e) || mode.kind !== 'attack' || mode.flurry || !S.encounter || current(S) !== e.id) return null;       // #1874: the DM who armed the attack of a hero a player holds is offered the walk as the player is (an armed attack is the DM's own aim; #1227 only decides what a bare tap does)
   const a = strikeOf(e, mode.id);
   return a?.type === 'melee' ? a : null;
 }
 // The walk to a foe, asked once for each state of the table: the engine's own move options (the preview's) and its answer to the strike from each hex near the foe, cheapest first, on one copy.
 function walkSync(e) {       // the memo is for one state of the table, one hero and one attack
   const m = walkMemo, sig = `${stamp}|${e.id}|${mode.id}|${JSON.stringify(mode.extra ?? null)}`;
-  if (m.sig !== sig) { m.sig = sig; m.opts = null; m.plans = new Map(); m.keys = null; m.retries = 0; }
+  if (m.sig !== sig) { m.sig = sig; m.opts = null; m.plans = new Map(); m.keys = null; m.retries = 0; m.asked = new Map(); }
   return m;
 }
 function walkPlan(e, foeId) {
@@ -653,10 +656,10 @@ function walkPlan(e, foeId) {
       work.entities[e.id].pos = { ...h };
       try { const r = apply(work, { type: 'attack', actor: e.id, target: foeId, attack: mode.id, ...(mode.extra ?? {}) }, ctx); if (r.ok) work = null; return r.ok ? '' : r.error; } catch { work = null; return ''; }       // a refusal changes nothing; a copy that took the attack is dropped; a view that cannot run it is no answer, as `dry` has it
     };
-    plan = chooseWalk({ options: m.opts, near, probe, provokes: (h) => provokers(S, e, [e.pos, ...pathTo(m.opts, cellKey(h))]).map((o) => name(o.id)), now: () => performance.now(), until: m.until });
+    plan = planWalk({ memo: m, foe: foeId, options: m.opts, near, probe, provokes: (h) => provokers(S, e, [e.pos, ...pathTo(m.opts, cellKey(h))]).map((o) => name(o.id)), now: () => performance.now() });
   } catch { /* no plan: the old words stand */ }
   if (!plan.timedOut) m.plans.set(foeId, plan);
-  else if (m.retries++ < 3) setTimeout(() => { if (S && walkMemo === m && m.sig === sig) refresh(); }, 60);       // what the clock cut off is planned at the next step
+  else { const wait = walkTakeUp(m); if (wait !== null) setTimeout(() => { if (S && walkMemo === m && m.sig === sig) refresh(); }, wait); }       // #1874: what the clock cut off is taken up again by itself, from where it stopped, with more time each try
   return plan;
 }
 // How far apart two creatures are, body to body (footprint to footprint, as `near` measures a hex), in feet: a Large foe that touches the hero is 5 ft away.
@@ -687,7 +690,7 @@ function walkKeys(e, G, lit) {       // V and C: the foes that can be struck fir
 function walkMarkLine(e, id) {       // the hint's words for a marked foe that is not lit: what Enter does
   if (!walkAtk() || tapLitIds.includes(id) || !S.entities[id]?.pos) return null;
   const r = walkRow(e, id);
-  return markWalkWords({ name: name(id), feet: Math.round(r.feet), plan: r.plan, kind: r.kind, why: r.why });
+  return markWalkWords({ name: name(id), feet: Math.round(r.feet), plan: r.plan, kind: r.kind, why: r.why, touch: fingerNow() });
 }
 // A tap on a foe that cannot be struck from here (or the Walk button, or Enter on the marked one): the first shows the path and the hex, the next walks. false: not ours (the old refusal stands).
 function walkTap(e, tapped, was) {
@@ -695,7 +698,8 @@ function walkTap(e, tapped, was) {
   if (!a || !e || !hostile(tapped, e)) return false;
   walkBudget(300);
   const r = walkRow(e, tapped.id);
-  if (r.kind === 'other' || r.plan?.timedOut) return false;
+  if (r.kind === 'other') return false;
+  if (r.plan?.timedOut) return toast(`${lookingWords(tapped.name)}. Tap again in a moment.`, true, 2500), true;       // #1874: not "out of reach": the search is going on (it takes itself up again) and the offer comes by itself
   if (!r.plan.ok) { toast(`${outOfReach(r.why, tapped.name, Math.round(r.feet), a.name, a.reach ?? 5)} ${noWalkWords(tapped.name, r.kind)}.`, false, 4500); return true; }
   const plan = r.plan;
   if (was && was.foe === tapped.id && was.key === plan.key) return walkGo(e, was), true;
@@ -1748,7 +1752,7 @@ function refresh() {
         const marked = keyMark && !hl.targets.includes(keyMark.id) && S.entities[keyMark.id]?.pos ? keyMark.id : null;       // with a foe marked by V the line, the button and Enter are about that one
         const wk = hl.targets.length || bad.length || walkShow ? null : walkAtk() ? walkOffer(e, [], marked) : null, r0 = marked && wk ? wk.rows[0] : null;
         const nearF = r0 ? { name: name(r0.id), feet: Math.round(r0.feet), ...(r0.feet <= reach && r0.why ? { why: r0.why } : {}) } : near, nobodyRow = nearF && wk ? wk.rows.find((r) => name(r.id) === nearF.name) : null;
-        const noWalk = nobodyRow && !nobodyRow.plan?.ok && !nobodyRow.plan?.gaveUp && nobodyRow.kind !== 'other' ? noWalkWords(nearF.name, nobodyRow.kind) : null;
+        const noWalk = nobodyRow && !nobodyRow.plan?.ok && !nobodyRow.plan?.gaveUp && nobodyRow.kind !== 'other' ? noWalkWords(nearF.name, nobodyRow.kind) : nobodyRow?.plan?.timedOut && nobodyRow.kind !== 'other' ? lookingWords(nearF.name) : null;       // #1874: a search the clock cut short says it is going on, never that there is no way
         const tail = walls.length ? `. Tap ${litWall(walls)} to attack it` : '';
         hint = hl.targets.length ? foeWords(what, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), `${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}`)
           : bad.length ? `${a.name} with ${mode.label}: ${bad[0].why}` : wk?.pick ? `${walkOfferWords({ foe: name(wk.pick.id), kind: wk.pick.kind, feet: Math.round(wk.pick.feet), cost: wk.pick.plan.cost, more: !keyMark && foeIds(e).length > 1 })}${tail}`
@@ -1976,7 +1980,7 @@ function refresh() {
   if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
   tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [...new Set([...spotLit, ...featLit, ...auxLit])].sort();       // #1839: before the hint, which names the marked one
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
-  if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken })}`;
+  if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
   $('hint').hidden = !hint || questionUp(); $('hint-text').textContent = hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = mode.kind === 'spell' && mode.strike && S.entities[mode.strike.foe] ? mode.strike : null;       // #1388: the strike beside an armed cantrip
     t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }

@@ -211,6 +211,29 @@ async function hosted(browser, url, label) {
         await calm(phone); await closePanels(phone);
         await phone.evaluate((i) => window.hextable.select(i), hero);
       });
+      // #1874: the DM's desk, driving the hero the phone holds (the table's rule: a bare tap of the DM's does not attack for a player's hero, an armed attack is the DM's own). The page is slowed to a sixth of its speed, as
+      // a big map's whole view on a slow machine is: the first search runs out of its time, and the offer must come by itself a moment later, with words that never say there is no way.
+      await run.do('the DM arms the longsword for the hero the phone holds, on a slow page: offered the walk by itself, then one tap shows it, and nothing is sent', async () => {
+        const cdp = await hostCtx.newCDPSession(host);
+        try {
+          await host.evaluate((i) => window.hextable.select(i), hero);
+          await closePanels(host);
+          await host.evaluate(() => { window.__said = new Set(); const h = document.getElementById('hint-text'); new MutationObserver(() => window.__said.add(h.textContent)).observe(document.getElementById('hint'), { subtree: true, childList: true, characterData: true }); });       // every line the bar shows
+          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+          await armLongsword(host, false);
+          const said = new Set();
+          await wait(host, () => /Walk \d+ ft to reach it/.test(document.getElementById('hint-text').textContent), null, 30000).catch(async () => { throw new Error(`the DM's bar says: ${await host.textContent('#hint-text')}`); });
+          for (const t of await host.evaluate(() => [...window.__said])) said.add(t);
+          if ([...said].some((t) => /cannot be reached this turn|no way/i.test(t))) throw new Error(`the bar said there is no way while it searched: ${JSON.stringify([...said])}`);
+          const b = await host.evaluate(() => { const g = document.getElementById('hint-go'); return { hidden: g.hidden, text: g.textContent }; });
+          if (b.hidden || !/^Walk \d+ ft$/.test(b.text)) throw new Error(`the DM's Walk button: ${JSON.stringify(b)}`);
+          const from = await state(host, (S, i) => S.entities[i].pos, hero), seq = await state(host, (S) => S.seq);       // the table's own count of what was done
+          await tapEntity(host, false, goblin);
+          await wait(host, () => /to the lit hex/.test(document.getElementById('hint-text').textContent), null, 30000).catch(async () => { throw new Error(`after the tap on the foe the DM's bar says: ${await host.textContent('#hint-text')}`); });
+          const now = await state(host, (S, i) => S.entities[i].pos, hero);
+          if (now.q !== from.q || now.r !== from.r || (await state(host, (S) => S.seq)) !== seq) throw new Error('showing the walk moved or sent something');
+        } finally { await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {}); await cdp.detach().catch(() => {}); }
+      });
       await run.do('the phone arms the longsword and is offered the walk; one tap shows it', async () => {
         await armLongsword(phone, true);
         await wait(phone, () => /Walk \d+ ft to reach it/.test(document.getElementById('hint-text').textContent), null, 10000).catch(async () => { throw new Error(`the bar says: ${await phone.textContent('#hint-text')}`); });
