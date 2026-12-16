@@ -227,11 +227,11 @@ async function hosted(browser, url, label) {
           if ([...said].some((t) => /cannot be reached this turn|no way/i.test(t))) throw new Error(`the bar said there is no way while it searched: ${JSON.stringify([...said])}`);
           const b = await host.evaluate(() => { const g = document.getElementById('hint-go'); return { hidden: g.hidden, text: g.textContent }; });
           if (b.hidden || !/^Walk \d+ ft$/.test(b.text)) throw new Error(`the DM's Walk button: ${JSON.stringify(b)}`);
-          const from = await state(host, (S, i) => S.entities[i].pos, hero), tl = await state(host, (S) => S.timeline.length);
+          const from = await state(host, (S, i) => S.entities[i].pos, hero), seq = await state(host, (S) => S.seq);       // the table's own count of what was done
           await tapEntity(host, false, goblin);
           await wait(host, () => /to the lit hex/.test(document.getElementById('hint-text').textContent), null, 30000).catch(async () => { throw new Error(`after the tap on the foe the DM's bar says: ${await host.textContent('#hint-text')}`); });
           const now = await state(host, (S, i) => S.entities[i].pos, hero);
-          if (now.q !== from.q || now.r !== from.r || (await state(host, (S) => S.timeline.length)) !== tl) throw new Error('showing the walk moved or sent something');
+          if (now.q !== from.q || now.r !== from.r || (await state(host, (S) => S.seq)) !== seq) throw new Error('showing the walk moved or sent something');
         } finally { await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {}); await cdp.detach().catch(() => {}); }
       });
       await run.do('the phone arms the longsword and is offered the walk; one tap shows it', async () => {
