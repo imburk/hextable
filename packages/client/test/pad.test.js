@@ -39,7 +39,7 @@ test('with no browser features at all the script loads quietly and says "nothing
   assert.equal(P.NONE, 'nothing arrived');
   assert.equal(P.count(0), 'nothing arrived');
   assert.equal(P.count(3), '3');
-  assert.equal(P.toText([['a', 'b']], [['A', 'x']]), 'a: b\nGuided list:\n  A: x');
+  assert.equal(P.toText([['a', 'b']], [['A', 'x', 'y']]), 'a: b\nGuided list (run 1 | run 2):\n  A: x | y');
   assert.ok(P.STEPS.length >= 20);
   for (const s of P.STEPS) assert.ok(P.ACCEPT[s[2]], s[0]);
 });

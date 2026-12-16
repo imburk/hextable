@@ -32,7 +32,14 @@ button:focus { outline: 3px solid var(--fg); }
 .none { color: var(--bad); font-weight: bold; }
 .ok { color: var(--ok); font-weight: bold; }
 
-#summary { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 10; overflow: auto; background: var(--bg); padding: 0.5rem 1.2rem; font-size: 2.2vh; }
+#edge { position: fixed; left: 0; top: 0; right: 0; bottom: 0; border: 6px solid #f0f; pointer-events: none; z-index: 20; }
+#v-canvas { width: 160px; height: 90px; display: block; border: 1px solid var(--line); }
+input { font: inherit; min-height: 2.4rem; width: 9rem; padding: 0.2rem 0.5rem; color: var(--fg); background: var(--bg); border: 2px solid var(--acc); border-radius: 8px; }
+.szlist { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.sz { min-height: 0; min-width: 0; padding: 2px 8px; font-weight: normal; }
+.s12 { font-size: 12px; } .s14 { font-size: 14px; } .s16 { font-size: 16px; } .s18 { font-size: 18px; } .s20 { font-size: 20px; } .s24 { font-size: 24px; } .s28 { font-size: 28px; } .s32 { font-size: 32px; }
+.intro { font-size: 1.25rem; font-weight: bold; margin-bottom: 0.6rem; color: var(--acc); }
+#summary { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 10; overflow: auto; background: var(--bg); padding: 0.5rem 1.2rem; font-size: 2vh; }
 #summary[hidden] { display: none; }
 .sumbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8em; }
 .sumbar h2 { font-size: 1.3em; margin: 0; }
@@ -42,7 +49,7 @@ button:focus { outline: 3px solid var(--fg); }
 #summary table { width: 100%; border-collapse: collapse; }
 #summary td { border: 1px solid var(--line); padding: 0.08em 0.4em; vertical-align: top; overflow-wrap: anywhere; line-height: 1.2; }
 #summary td:first-child { color: var(--dim); width: 36%; white-space: nowrap; }
-#s-guide td:first-child { width: 28%; }
-#s-guide td { font-size: 0.9em; }
+#s-guide td:first-child { width: 20%; }
+#s-guide td { font-size: 0.85em; }
 #s-text { width: 100%; margin-top: 0.5em; background: var(--card); color: var(--fg); border: 2px solid var(--line); font: 0.5em Consolas, "Courier New", monospace; }
 @media (max-width: 800px) { .sumgrid { grid-template-columns: 1fr; } #summary { font-size: 3.6vw; } #summary td:first-child { white-space: normal; } }
