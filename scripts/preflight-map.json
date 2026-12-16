@@ -1214,9 +1214,24 @@
     ],
     "tests": [
       "packages/server/test/modelpack-http.test.js",
-      "packages/server/test/twin-modelpack.test.js"
+      "packages/server/test/twin-modelpack.test.js",
+      "packages/server/test/packs.test.js"
     ],
     "smoke": [],
-    "why": "#1841 (model packs, M3a): the store beside a table, the /modelpack routes, their limits, the backup skip and the archive move are pinned by these two files; twin-modelpack.test.js asks two worlds over HTTP and fails without the per-view filter in mayRead, so a change to the sheet, the view or the routes must still pass it"
+    "why": "#1841 (model packs, M3a): the store beside a table, the /modelpack routes, their limits, the backup skip and the archive move are pinned by these two files; twin-modelpack.test.js asks two worlds over HTTP and fails without the per-view filter in mayRead, so a change to the sheet, the view or the routes must still pass it; packs.test.js lists what each of them may import from the rules (branch CI caught it, not preflight)"
+  },
+  {
+    "when": [
+      "packages/client/labels.js",
+      "packages/client/render-three.js",
+      "scripts/smoke/labelheap.mjs"
+    ],
+    "tests": [
+      "packages/client/test/labels.test.js"
+    ],
+    "smoke": [
+      "labelheap"
+    ],
+    "why": "#1845: which name labels keep their name in a heap is the pure labels.js (labels.test.js) and what render-three.js's label loop draws from it (the `nameless` and `pillless` classes, the sizes measured when a label's words change); the labelheap pass plays eight creatures in a heap at 390x844 with touch and 1280x800 and checks that no two drawn names meet, that a name that gave way keeps its words, and that its height tag is still tapped"
   }
 ]

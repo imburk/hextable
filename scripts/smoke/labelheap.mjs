@@ -1,0 +1,72 @@
+import { sleep, scenario, wait, open, playSolo, closePanels, spawnNear } from './lib.mjs';
+
+// ---------- names in a heap of creatures (#1845, packages/client/labels.js) ----------
+// Solo: the party and six foes put round one creature, so that the name labels would lie over each other. No two drawn names may meet (a name that gives way is
+// drawn in no colour: `.label.nameless`, and its words stay in the page); the selected creature keeps its name; a place pill gives way to a name; the height tag of a
+// creature whose name gave way is still on screen and still sends its tap. At 390x844 with touch and at 1280x800. SMOKE_SHOTS=<dir> saves a screenshot of each.
+const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
+
+// The drawn labels, read from the page: for each, its name's box (null when it gave way, or the label is not shown), whether it gave way, its tag and its words.
+const drawn = (page) => page.evaluate(() => [...document.querySelectorAll('#labels .label:not(.col-label)')].filter((l) => getComputedStyle(l).display !== 'none').map((l) => {
+  const s = l.firstChild, r = s.getBoundingClientRect(), pill = l.querySelector('.lvl'), alt = l.querySelector('.alt');
+  return { words: s.textContent, gave: l.classList.contains('nameless'), box: [r.left, r.top, r.right, r.bottom], pillShown: !pill.hidden && getComputedStyle(pill).opacity !== '0', alt: alt && !alt.hidden ? (({ left, top, width, height }) => ({ left, top, width, height }))(alt.getBoundingClientRect()) : null };
+}));
+const meets = (a, b) => a[0] < b[2] - 0.5 && b[0] < a[2] - 0.5 && a[1] < b[3] - 0.5 && b[1] < a[3] - 0.5;
+
+export default async function labelheap(browser, url) {
+  for (const [name, opts] of SIZES) {
+    await scenario(`names in a heap at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      await ctx.addInitScript(() => { try { if (localStorage.getItem('hextable.seen.ring') === null) localStorage.setItem('hextable.seen.ring', 'true'); } catch { /* storage unavailable */ } });
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = (n) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/labelheap-${n}-${touch ? 'phone' : 'desktop'}.png` }).catch(() => {}) : null);
+      let hero = null;
+      try {
+        await run.do('eight creatures in one heap, the camera on them', async () => {
+          await open(page, url); await playSolo(page); await closePanels(page);
+          hero = await page.evaluate(() => { const S = window.hextable.state; return Object.values(S.entities).find((e) => e.side === 'party').id; });
+          for (let i = 0; i < 7; i++) await spawnNear(page, i % 2 ? 'imp' : i % 4 ? 'rat' : 'goblin-warrior', { near: hero, min: 1, radius: 2, name: `${i % 2 ? 'Imp' : 'Heap'} ${i + 1} of the long names` });
+          await page.evaluate((id) => { window.hextable.select(id); window.hextable.R.focus?.(id, true); window.hextable.R.zoom?.(1.6); }, hero);
+          await sleep(1200);
+          const n = (await drawn(page)).length;
+          if (n < 8) throw new Error(`only ${n} labels are drawn`);
+        });
+        await run.do('where names would meet, some give way, and no two drawn names meet', async () => {
+          await shot('after');
+          const L = await drawn(page), named = L.filter((l) => !l.gave);
+          if (!L.some((l) => l.gave)) throw new Error(`nothing gave way in this heap (is it a heap?): ${JSON.stringify(L.map((l) => [l.words, ...l.box.map(Math.round)]))}`);
+          for (let i = 0; i < named.length; i++) for (let j = i + 1; j < named.length; j++) if (meets(named[i].box, named[j].box)) throw new Error(`the names "${named[i].words}" and "${named[j].words}" are drawn over each other: ${JSON.stringify([named[i].box, named[j].box])}`);
+          const sel = await page.evaluate((id) => { const nm = window.hextable.state.entities[id].name; const l = [...document.querySelectorAll('#labels .label')].find((x) => x.firstChild.textContent === nm); return !!l && !l.classList.contains('nameless'); }, hero);
+          if (!sel) throw new Error('the selected creature lost its name');
+        });
+        await run.do('still: the same names the next frames (no flicker)', async () => {
+          const key = async () => (await drawn(page)).map((l) => `${l.words}:${l.gave ? 0 : 1}`).sort().join('|');
+          const a = await key(); await sleep(500); const b = await key();
+          if (a !== b) throw new Error(`the names changed with nothing moving: ${a} / ${b}`);
+        });
+        await run.do('the words of a name that gave way stay in the page (a screen reader still has them)', async () => {
+          const r = await page.evaluate(() => { const l = document.querySelector('#labels .label.nameless'); return l && { text: l.firstChild.textContent, color: getComputedStyle(l.firstChild).color, hidden: getComputedStyle(l.firstChild).visibility, display: getComputedStyle(l.firstChild).display }; });
+          if (!r || !r.text || r.hidden !== 'visible' || r.display === 'none') throw new Error(`a name that gave way has no words left for a reader: ${JSON.stringify(r)}`);
+        });
+        await run.do('a height tag stays tappable when its creature\'s name gave way', async () => {
+          // Flyers (imps) are lifted 5 ft; the one whose name gave way is the one asked.
+          await page.evaluate(() => { const S = window.hextable.state; for (const e of Object.values(S.entities)) if (e.name.startsWith('Imp')) e.pos = { ...e.pos, z: e.pos.z + 5 }; window.hextable.act({ type: 'advanceTime', minutes: 0.1 }); });
+          await sleep(900);
+          const id = await page.evaluate(() => {
+            const S = window.hextable.state; let pick = null;
+            for (const l of document.querySelectorAll('#labels .label.nameless')) { const nm = l.firstChild.textContent; pick = Object.values(S.entities).find((e) => e.name === nm && e.name.startsWith('Imp') && e.pos.z > 0) ?? null; if (pick) break; }
+            return pick?.id ?? null;
+          });
+          if (!id) throw new Error(`no flyer whose name gave way: ${JSON.stringify(await drawn(page).then((L) => L.filter((l) => /^Imp/.test(l.words)).map((l) => [l.words, l.gave, !!l.alt])))}`);
+          const at = await page.evaluate((i) => { const nm = window.hextable.state.entities[i].name, l = [...document.querySelectorAll('#labels .label')].find((x) => x.firstChild.textContent === nm), a = l?.querySelector('.alt'); if (!a || a.hidden) return null; const r = a.getBoundingClientRect(); window.__tag = null; window.addEventListener('hextable-height-tag', (ev) => { window.__tag = ev.detail.id; }, { once: true }); return { x: r.left + r.width / 2, y: r.top + r.height / 2, gave: l.classList.contains('nameless'), on: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === a }; }, id);
+          if (!at) throw new Error(`the height tag is not drawn: ${await page.evaluate((i) => JSON.stringify({ pos: window.hextable.state.entities[i].pos, el: [...document.querySelectorAll('#labels .label')].map((x) => [x.firstChild.textContent, x.querySelector('.alt').hidden, x.querySelector('.alt').textContent]) }), id)}`);
+          await shot('tag');
+          if (!at.on) throw new Error(`something else is over the height tag: ${JSON.stringify(at)}`);
+          if (touch) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
+          await wait(page, (i) => window.__tag === i, id, 3000).catch(() => { throw new Error(`a tap on the height tag sent nothing (name gave way: ${at.gave})`); });
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+}

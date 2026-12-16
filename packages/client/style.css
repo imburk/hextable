@@ -522,3 +522,5 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 .mp #mp-status { margin: 6px 0; overflow-wrap: anywhere; }
 .mp .mp-list { margin: 6px 0 6px 18px; padding: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .mp .mp-list[hidden] { display: none; }
+/* #1845: a name that gives way to a nearer or more important one (labels.js) is drawn in no colour: its place and its words stay, so nothing moves and a screen reader still has it; the bar and the marks stay. A place pill that gives way is clear the same way, and so is "Following", which would lie over the names that are kept. The height tag is a button and stays. */
+.label.nameless > span { color: transparent; text-shadow: none; } .label.pillless .lvl, .label.nameless .marks b.following { opacity: 0; }

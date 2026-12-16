@@ -122,6 +122,7 @@ const REGISTRY = {
   dmscreens: ['dmscreens', 'askroll', 'dmhero'],
   adventure: ['adventure'],
   pad: ['pad'],
+  labelheap: ['labelheap'],
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
