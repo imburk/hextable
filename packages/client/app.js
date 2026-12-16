@@ -368,7 +368,10 @@ function tapHint(e) {
   if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, spell: best.plan.cantrip.id, words: cantripWords(best.plan.cantrip) };
   return tapWords(best.plan, name(best.f.id));
 }
-function setMode(m) { friendAsk = null; mode = m; if (m !== MOVE && !choicesFor()) foldMenu(); refresh(); }      // #750 part 2: an action that waits to be told something keeps the menu open: its choices are on the sheet
+// #1846: a spell armed from the sheet folds it (nothing to choose) or keeps it; either way a Cancel gives the sheet back as it was, open at the group the spell came from. `sheetBeforeAim` is told when an aim begins and forgotten when it ends.
+let sheetBeforeAim = false;
+function cancelAim() { const back = sheetBeforeAim; setMode(MOVE); if (back && S && !D.isOpen) D.open('sheet'); }
+function setMode(m) { friendAsk = null; if (m === MOVE) sheetBeforeAim = false; else if (mode === MOVE) sheetBeforeAim = D.isOpen && D.tab === 'sheet'; mode = m; if (m !== MOVE && !choicesFor()) foldMenu(); refresh(); }      // #750 part 2: an action that waits to be told something keeps the menu open: its choices are on the sheet
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
 const DICE = createDice($('dice'), prefs, () => R.cameraAngles());
@@ -2609,7 +2612,7 @@ let turnMax = 106;      // the join question stands above the tallest the line h
 new ResizeObserver(() => { const h = $('turnline').offsetHeight; document.documentElement.style.setProperty('--turn-h', `${h}px`); if (h > turnMax) { turnMax = h; document.documentElement.style.setProperty('--turn-max', `${h}px`); } }).observe($('turnline'));
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
-$('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : setMode(MOVE));
+$('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : cancelAim());
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
   const t = tapNow, e = S?.entities[selId];
   if (mode.kind === 'spell' && mode.strike && e) {       // #1388: the Unarmed Strike instead of the armed cantrip
@@ -2970,7 +2973,7 @@ addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && skipping()) return;
   if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
     const put = mode !== MOVE || (moveAsk && Date.now() - moveAsk.at < MOVE_ASK_MS) || friendAsk, who = S?.entities[selId];
-    liftAsk(); moveAsk = null; setMode(MOVE);
+    liftAsk(); moveAsk = null; cancelAim();
     if (put) toast(`Cancelled.${who ? ` ${shownName(S, who)} is still selected.` : ''}`, true);
   }
   if (!S || !$('lobby').hidden) return;
