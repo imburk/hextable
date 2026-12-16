@@ -10,6 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
+import { keepNames, tierOf } from './labels.js';
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay } from './tilepick.js';
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
@@ -255,6 +256,7 @@ export class ThreeRenderer {
     this.grid = new Piece(this, o(10, { offset: true })); this.shadows = new Piece(this, o(11, { offset: true })); this.overlay = new Piece(this, o(13));
     this.overlayX = new Piece(this, o(13)); this.overlayX.mat.depthTest = false;       // the faint outlines of a flyer's plane and column, drawn through walls and floors (three-build.js, `through`)
     this.colEls = [];
+    try { document.fonts?.ready.then(() => { for (const a of this.actors.values()) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
     this.edge = new Piece(this, o(14)); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
@@ -376,6 +378,7 @@ export class ThreeRenderer {
       const marks = e.dead ? [] : [e.hp <= 0 && !e.cond.stable && 'dying', e.cond.prone && e.hp > 0 && 'prone', e.cond.dodging && 'dodging', e.follow && !state.encounter && 'following'].filter(Boolean);
       const mk = marks.join();
       if (mk !== a.marks) { a.marks = mk; a.el.lastChild.replaceChildren(...marks.map((m) => Object.assign(document.createElement('b'), { className: m, textContent: MARKS[m] }))); }
+      { const sig = `${a.el.textContent}|${a.el.className}|${a.el.querySelector('.bar').hidden}${a.el.querySelector('.breath').hidden}`; if (sig !== a.sig) { a.sig = sig; a.box = null; } }       // #1845: the label's words or parts changed: it is measured again (labels.js), once, not every frame
       const tilt = e.dead ? 1.45 : e.hp <= 0 ? 1.2 : e.cond.prone ? 0.9 : 0;
       if (a.tilt === undefined || calm) { a.tilt = tilt; a.tiltNow = tilt; a.tiltTw = null; }
       else if (tilt !== a.tilt) {
@@ -1083,12 +1086,32 @@ export class ThreeRenderer {
     }
     for (const [id, a] of this.actors) {
       { const tag = a.el.querySelector('.lvl'), words = a.lvl && (a.lvl.id !== here || id === this.hl.selected) ? a.lvl.words : '';
-        if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; } }
+        if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; a.box = null; } }
       // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
       const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
+      a.at = p && !a.above ? p : null;
       a.el.style.display = p && !a.above ? '' : 'none';
-      { const on = id === this.hl.marked; if (on !== a.keymark) { a.keymark = on; a.el.classList.toggle('keymark', on); } }       // #1839: the creature the keys marked: a ring and a word on its label (style.css), not a colour alone
-      if (p) a.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
+      { const on = id === this.hl.marked; if (on !== a.keymark) { a.keymark = on; a.el.classList.toggle('keymark', on); a.box = null; } }       // #1839: the creature the keys marked: a ring and a word on its label (style.css), not a colour alone
+    }
+    // #1845: where two names would be drawn over each other, the more important keeps its name (labels.js). The sizes are measured only for a label whose words changed
+    // (all reads together, one layout), and nothing else here reads the page.
+    const items = [], eye = C.eye;
+    for (const [id, a] of this.actors) {
+      if (!a.at) continue;
+      if (!a.box) {
+        const el = a.el, nm = el.firstChild, pl = el.querySelector('.lvl');
+        a.box = { w: el.offsetWidth, h: el.offsetHeight, n: [nm.offsetLeft, nm.offsetTop, nm.offsetWidth, nm.offsetHeight], p: pl.hidden ? null : [pl.offsetLeft, pl.offsetTop, pl.offsetWidth, pl.offsetHeight] };
+      }
+      const b = a.box, x0 = a.at.x - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
+      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), named: !a.nameless, pilled: !a.pillless });
+    }
+    const keep = keepNames(items);
+    for (const [id, a] of this.actors) {
+      if (!a.at) continue;
+      const nameless = !keep.names.has(id), pillless = !keep.pills.has(id);
+      if (nameless !== !!a.nameless) { a.nameless = nameless; a.el.classList.toggle('nameless', nameless); }
+      if (pillless !== !!a.pillless) { a.pillless = pillless; a.el.classList.toggle('pillless', pillless); }
+      a.el.style.transform = `translate(${a.at.x}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
     }
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
     this.floaters = this.floaters.filter((f) => {
