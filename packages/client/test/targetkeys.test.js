@@ -65,8 +65,8 @@ test('the hint bar names the marked one and what Enter would say', () => {
   assert.equal(markWords({ name: 'Ghoul' }), 'Marked: Ghoul. Enter takes it.');
 });
 
-test('every preset binds X, V, C and Enter to the turn keys, and nothing else takes them', () => {
-  const want = { endTurn: 'KeyX', targetNext: 'KeyV', targetPrev: 'KeyC', confirmTarget: 'Enter' };
+test('every preset binds N, V, C and Enter to the turn keys, and nothing else takes them', () => {
+  const want = { endTurn: 'KeyN', targetNext: 'KeyV', targetPrev: 'KeyC', confirmTarget: 'Enter' };
   for (const [id, p] of Object.entries(PRESETS)) {
     for (const [a, code] of Object.entries(want)) {
       assert.deepEqual(p.keys[a], [code], `${id} binds ${a}`);

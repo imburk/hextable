@@ -41,7 +41,7 @@ letters. `actionOf(event, preset)` is the only way the app reads a key; `keyList
 | Say something to the table (#1816) | T | |
 | Pan the view (hold; #1840) | I J K L where the preset leaves them free; the number pad's 8 4 6 2 in every preset | |
 | Zoom (#1840) | = and - where the preset has no zoom keys of its own; the number pad's + and - in every preset | |
-| End the turn (#1839) | X | |
+| End the turn (#1839) | N | |
 | Armed: mark the next, the previous target (#1839) | V, C | |
 | Armed: take the marked target (#1839) | Enter | |
 
@@ -72,11 +72,11 @@ Named in the UI by their layout. Each resembles a well-known kind of game; the n
 
 ## A turn by keys (#1839)
 
-First stage of the controller work (#1835): a turn in a fight played with the keyboard alone. The keys are `endTurn` (X), `targetNext` (V), `targetPrev` (C) and `confirmTarget` (Enter),
+First stage of the controller work (#1835): a turn in a fight played with the keyboard alone. The keys are `endTurn` (N), `targetNext` (V), `targetPrev` (C) and `confirmTarget` (Enter),
 in every preset (none of them is a movement key), in `keys.js`'s one table. The pure parts (the order, the mark, the words) are `packages/client/targetkeys.js`.
 
-- **X** presses the turn line's End turn button (`#btn-end`), so its own questions and refusals are the key's: Self-Restoration's choice, the DM's "Skip this player's turn? Tap again", the engine's
-  refusal. It does nothing (and the browser keeps the key) where the button is not shown, that is for anyone who may not end that turn. A key's repeat does nothing, so a held X ends one turn.
+- **N** presses (not X, which lies under the hand that walks on W A S D: a slip would end a turn that a player cannot take back) the turn line's End turn button (`#btn-end`), so its own questions and refusals are the key's: Self-Restoration's choice, the DM's "Skip this player's turn? Tap again", the engine's
+  refusal. It does nothing (and the browser keeps the key) where the button is not shown, that is for anyone who may not end that turn. A key's repeat does nothing, so a held N ends one turn.
 - **V and C** act only while an attack, an action, a feature or a spell is armed and has lit creatures (`tapLitIds`, the ones a tap would take; Next target counts the same). They go through them
   nearest first (the grid's own distance from the selected creature), those as near as each other round clockwise from north, then by id: the order depends on nothing but where they stand.
   V goes on, C goes back, round and back to the start; with no mark V takes the first and C the last. With nothing armed they do nothing and the browser keeps them.
@@ -87,7 +87,7 @@ in every preset (none of them is a movement key), in `keys.js`'s one table. The 
   cannot be reached is told as a tap tells it. Enter keeps its older jobs first: the waiting die (`confirmDie`), a flyer's column, and a focused button (Enter presses it). So with a spell that
   has several targets and one chosen (the die waiting) Enter casts; the next target of a multi-target spell is chosen by tap, or by V and Enter before the first is chosen. A key's repeat does nothing.
 - **The mark goes** when the aim is put away or another armed, the turn changes, another creature is selected, or the creature is no longer lit (`keepMark`, checked each time the page is drawn).
-- Nothing changes for touch: a phone has no keyboard, and the smoke pass checks that V, C and X change nothing there.
+- Nothing changes for touch: a phone has no keyboard, and the smoke pass checks that V, C and N change nothing there.
 
 ## Pan, zoom and the panel's digits (#1840)
 

@@ -57,8 +57,8 @@ const WASD = { forward: ['KeyW'], back: ['KeyS'], left: ['KeyA'], right: ['KeyD'
 const ARROWS = { forward: ['ArrowUp'], back: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] };
 // Page Up and Page Down, and R and F for a keyboard with neither (a laptop). Q and E turn the map and W A S D walk, so they are left alone.
 const HEIGHT = { heightUp: ['PageUp', 'KeyR'], heightDown: ['PageDown', 'KeyF'], heightGround: ['Home'], heightTop: ['End'] };
-// A turn by keys (#1839): X ends the turn, V and C go through the targets an aim lit, Enter takes the marked one. None is a movement key, so every preset has them.
-const TURN = { endTurn: ['KeyX'], targetNext: ['KeyV'], targetPrev: ['KeyC'], confirmTarget: ['Enter'] };
+// A turn by keys (#1839): N ends the turn (not X: that lies under the hand that walks on W A S D, and a slip would end a turn that cannot be taken back), V and C go through the targets an aim lit, Enter takes the marked one. None is a movement key, so every preset has them.
+const TURN = { endTurn: ['KeyN'], targetNext: ['KeyV'], targetPrev: ['KeyC'], confirmTarget: ['Enter'] };
 // Pan and zoom (#1840): I J K L pan where a preset leaves them free, the number pad's 8 4 6 2 pan in every preset; = and - zoom where a preset has no zoom keys of its own, the number pad's + and - in every preset.
 const PAD_PAN = { panUp: ['Numpad8'], panLeft: ['Numpad4'], panRight: ['Numpad6'], panDown: ['Numpad2'] };
 const IJKL = { panUp: ['KeyI', 'Numpad8'], panLeft: ['KeyJ', 'Numpad4'], panDown: ['KeyK', 'Numpad2'], panRight: ['KeyL', 'Numpad6'] };
@@ -128,7 +128,8 @@ export function stepFor(G, yaw, f, r) {
 export function yawFacing(G, dq, dr) { const [x, z] = vec(G, [dq, dr]); return Math.atan2(-x, -z); }
 
 // ---------- when the keys do nothing ----------
-const visible = (el) => !el.hidden && !el.closest?.('[hidden]') && el.getClientRects().length > 0;
+// An inert dialog (the menu while it slides shut) is not on screen to the keys: with an aim armed by keys, V and Enter work at once (#1839).
+const visible = (el) => !el.hidden && !el.inert && !el.closest?.('[hidden]') && el.getClientRects().length > 0;
 // Why a key must be left alone, or null. `ev` the key event, `doc` the document. A control the keyboard focused (:focus-visible)
 // keeps Space; a tab list keeps its arrows, and everything when the keyboard focused it.
 export function leaveAlone(ev, doc) {

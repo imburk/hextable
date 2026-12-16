@@ -2737,8 +2737,11 @@ function pickChar(id) {
 }
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar,
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
-  change: (why) => { if (why === 'close') menuCloses++; refresh(); if (!$('about').hidden) renderAbout(); } });
+  change: (why) => { if (why === 'close') { menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
 const openPanel = (id) => D.open(id);
+// #1839: the menu was shut by keys (Escape, M) with an aim armed: the focus came back to the token button, where Enter would press the button and V, C and Enter would not be the map's.
+// A person using the keyboard (the focus is visible) has it put on the page; a mouse or a finger keeps what it has.
+function keyboardToMap() { const a = document.activeElement; if (mode.kind === 'move' || a?.id !== 'btn-menu') return; try { if (a.matches(':focus-visible')) a.blur(); } catch { /* no :focus-visible: the focus stays */ } }
 foldMenu = () => { if (D.isOpen) D.close(false); };
 showSheet = () => { if (choicesNow && !(D.isOpen && D.tab === 'sheet')) D.open('sheet'); };
 // #1731: the sheet stays up at its choices when an aim is armed (#750, #793), but a person who drags the dimmed map is asking for the map: the sheet (a phone's bottom sheet) folds down to its handle,
