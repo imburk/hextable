@@ -13,9 +13,9 @@ export function whyNot({ why, feet, reach }) {
 // The hexes the hero may stop on this turn (`options`: the engine's `moveOptions`, a Map or a list of [key, { cost, canStop, h }]), cheapest first, from which the strike would go through.
 // `near(h)` is the cheap question (could the weapon reach the foe from there at all: no engine, no copy); `probe(h)` is the dear one (the engine's refusal on a copy with the hero at `h`, '' if it would go through);
 // `provokes(h)` says who may take an Opportunity Attack on the way there (a list). The search stops at the first cost that has a hex, once its equals have been seen, and gives up after `maxProbes` asks or when
-// `now()` passes `until`: a phone must not stall. Returns `{ ok: true, hex, key, cost, provokers, probes }` or `{ ok: false, gaveUp, probes }`.
+// `now()` passes `until`, or when `spent()` (the engine calls made so far, for a search whose probes cost many) reaches `budget` (#1869): a phone must not stall. Returns `{ ok: true, hex, key, cost, provokers, probes }` or `{ ok: false, gaveUp, probes }`.
 // The cheapest hex; of those that cost the same, one that leaves no foe's reach, else the fewest Opportunity Attacks, else the first by key (the same whoever asks).
-export function chooseWalk({ options, near, probe, provokes = () => [], maxProbes = 24, now = () => 0, until = Infinity }) {
+export function chooseWalk({ options, near, probe, provokes = () => [], maxProbes = 24, now = () => 0, until = Infinity, spent = () => 0, budget = Infinity }) {
   const cands = [];
   for (const [key, v] of options instanceof Map ? options : new Map(options)) if (v?.canStop && v.cost > 0 && v.h && near(v.h)) cands.push({ key, hex: v.h, cost: v.cost });
   cands.sort((a, b) => a.cost - b.cost || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -23,7 +23,7 @@ export function chooseWalk({ options, near, probe, provokes = () => [], maxProbe
   let probes = 0, best = Infinity, gaveUp = false, timedOut = false;
   for (const c of cands) {
     if (c.cost > best) break;
-    if (probes >= maxProbes || now() > until) { gaveUp = !found.length; timedOut = !found.length && now() > until; break; }
+    if (probes >= maxProbes || now() > until || spent() >= budget) { gaveUp = !found.length; timedOut = !found.length && now() > until; break; }
     probes++;
     if (!probe(c.hex)) { found.push(c); best = c.cost; }
   }

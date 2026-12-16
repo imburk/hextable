@@ -40,7 +40,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
-import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords } from './castaims.js';
+import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, chooseAimWalk, spanOf } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -618,9 +618,10 @@ let walkShow = null, walkRearm = null, walkUi = false, walkNow = null;       // 
 const walkMemo = { sig: '', opts: null, plans: new Map(), keys: null, until: 0, retries: 0 };
 const walkBudget = (ms) => { walkMemo.until = performance.now() + ms; };       // one budget for the whole search of a refresh, a key press or a tap: what is not planned in time keeps the old words and is planned at the next step
 const foeIds = (e) => inTheFight(S, Object.values(S.entities).filter((f) => tapsAt(e, f) && !f.hidden && f.pos).map((f) => f.id));
+const walkOk = (e) => !!e?.pos && !ED.on && mine(e) && up(e) && !T.readOnly && !S.pending && !S.prompt && !offerOf(S, e) && !aloft(S, e);       // #1869: what every walk offer asks first (the walk to a foe, the walk to a clear aim)
 function walkAtk() {       // the melee attack armed for a walk offer, or null
   const e = S?.entities[selId];
-  if (!e?.pos || ED.on || mode.kind !== 'attack' || mode.flurry || !mine(e) || !up(e) || !tapsFoes(e) || T.readOnly || S.pending || S.prompt || offerOf(S, e) || aloft(S, e)) return null;
+  if (!walkOk(e) || mode.kind !== 'attack' || mode.flurry || !tapsFoes(e)) return null;
   const a = strikeOf(e, mode.id);
   return a?.type === 'melee' ? a : null;
 }
@@ -698,7 +699,7 @@ function walkTap(e, tapped, was) {
 }
 function walkGo(e, w) {       // the move goes by the tap's own send; the attack is armed again, the foe marked, when it is done (onUpdate, rearmWalk). The walk never strikes by itself.
   const n = acted;
-  walkRearm = { actor: e.id, mode: w.mode, foe: w.foe, sel: selId, turn: turnKeyNow(), at: Date.now(), from: { ...e.pos }, hex: { ...w.hex }, modeSeq };
+  walkRearm = { actor: e.id, mode: w.mode, foe: w.foe, aim: w.aim ?? null, sel: selId, turn: turnKeyNow(), at: Date.now(), from: { ...e.pos }, hex: { ...w.hex }, modeSeq };
   walkShow = null; $('toast').hidden = true;
   lastMove = { hex: w.hex, at: Date.now() };
   act({ type: 'move', actor: e.id, to: w.hex });
@@ -709,11 +710,12 @@ function rearmWalk() {       // on each update after the walk was sent: wait for
   const w = walkRearm;
   if (!w) return null;
   const e = S.entities[w.actor];
-  let canStrike = false; try { canStrike = !!e && targetsFor(S, e, { attack: w.mode.id }).includes(w.foe); } catch { canStrike = false; }
-  const step = rearmStep(w, { now: Date.now(), hero: e?.pos && up(e) && mine(e) && S.entities[w.foe] && e.attacks?.some((x) => x.id === w.mode.id) ? e : null, sel: selId, turn: turnKeyNow(), modeSeq, pending: !!(S.prompt || S.pending), canStrike });
+  let canStrike = false; if (!w.aim) try { canStrike = !!e && targetsFor(S, e, { attack: w.mode.id }).includes(w.foe); } catch { canStrike = false; }
+  const step = rearmStep(w, { now: Date.now(), hero: e?.pos && up(e) && mine(e) && (w.aim || (S.entities[w.foe] && e.attacks?.some((x) => x.id === w.mode.id))) ? e : null, sel: selId, turn: turnKeyNow(), modeSeq, pending: !!(S.prompt || S.pending), canStrike });
   if (step === 'wait') return null;
   walkRearm = null;
   if (step !== 'arm') return null;
+  if (w.aim) { aimRefusal = null; pinnedAt = Date.now(); w.mode.aim = { ...w.aim }; w.mode.pinned = true; return w.mode; }       // #1869: the spell is aimed at the hex found, as a tap on it would; the walk's own result comes first, and nothing is cast
   keyMark = { id: w.foe, aim: aimKey(w.mode), turn: w.turn, sel: w.sel, taken: false };
   return w.mode;
 }
@@ -995,7 +997,7 @@ function onUpdate(state, events, fresh) {
   // A player is shown the movement an Opportunity Attack gave as soon as it comes: their creature is selected and looked at (the DM keeps their own choice; solo is both).
   if (!isDM() || T.solo) { const o = offers(S).find((x) => !hadOffer.has(x.id) && mine(S.entities[x.id])); if (o) { select(o.id); R.focus(o.id); } }
   if (mode.kind === 'attack' || mode.kind === 'famAttack' || (mode.kind === 'feature' && !mode.area) || (mode.kind === 'action' && !mode.area) || (mode.kind === 'spell' && !mode.keep)) mode = MOVE;
-  { const back = rearmWalk(); if (back && mode === MOVE) mode = back; }       // #1856: the attack the walk was for is armed again
+  { const back = rearmWalk(); if (back && (mode === MOVE || mode === back)) mode = back; }       // #1856: the attack the walk was for is armed again
   // Attacks a feature granted (Flurry of Blows) are armed for the player at once, and again after each strike, so a tap on a foe makes them (flurry.js).
   { const me = S.entities[selId], fl = me && mine(me) && up(me) ? rearm(S, me, events) : null; if (fl && mode === MOVE) mode = fl; }
   clearTimeout(aiTimer);
@@ -1311,7 +1313,42 @@ function friendHint(e, sp, caught, hl) {
   friendMemo = r.memo;
   const alt = r.alt;
   if (alt) { hl.range = [...(hl.range ?? []), cellKey(alt.hex)]; clearNow = { hex: { q: alt.hex.q, r: alt.hex.r }, foes: alt.foes.length, stamp, mode, sel: selId }; }
-  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, cut: r.cut, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) } });
+  const wk = !alt && !r.cut && fromSelf ? aimWalkFor(e, sp, G, live.filter((x) => !x.melded && hostile(x, e)), reach, hl) : null;       // #1869
+  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, cut: r.cut, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) }, walk: wk?.walk ?? null, noWalk: !!wk?.none });
+}
+// #1869: no hex from here spares the friends, the spell is aimed from the caster (a Cone, a Line, a Cube from Self) and the caster has movement left: the nearest place to stand from which one exists (castaims.js `chooseAimWalk`,
+// asked once for a state of the table, in `walkMemo` beside the walk to a foe). The first press of the bar's Walk lights the path and the place (`walkShow`, the one walk shown at a time), the next goes (`walkGo`); the aim is set when the walk's own result comes (`rearmWalk`). Never casts.
+function aimWalkFor(e, sp, G, foes, reach, hl) {
+  if (!walkOk(e) || mode.kind !== 'spell') return null;
+  const m = walkSync(e), id = `aim|${sp.id ?? sp.name}`;
+  let plan = m.plans.get(id);
+  if (!plan) {
+    try {
+      m.opts ??= moveOptions(previewState(S, e), e);
+      const view = (from) => { const who = { ...e, pos: from }; return [{ ...S, entities: { ...S.entities, [e.id]: who } }, who]; };       // the caster stands there; nothing else of the state is copied
+      plan = chooseAimWalk({
+        options: m.opts, G, e, foes, hostile, span: (f) => spanOf(sp.area) + 1 + Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))),
+        radius: (f) => reach + (reach > 2 ? Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))) : 0),
+        ok: (from, h) => hasColumn(S.map, h) && inReach(S, { ...e, pos: from }, h, sp.range),
+        caughtFrom: (from, h) => { const [W, who] = view(from); return areaCaught(aimArea, W, who, sp, h); },
+        provokes: (h) => provokers(S, e, [e.pos, ...pathTo(m.opts, cellKey(h))]).map((o) => name(o.id)),
+      });
+    } catch { plan = { ok: false, gaveUp: true, calls: 0 }; }
+    m.plans.set(id, plan);
+  }
+  if (!plan.ok) return plan.gaveUp ? null : { none: [...m.opts.values()].some((v) => v.canStop && v.cost > 0) };       // a search that ran out says nothing; a place to stand is not offered with no movement left
+  const shown = walkShow?.aim && walkShow.key === plan.key ? walkShow : null, walk = { cost: plan.cost, foes: plan.foes, ...(shown ? { shown: true, ask: shown.ask } : {}) };
+  if (shown) hl.range = [...(hl.range ?? []), ...shown.path, shown.key];
+  walkUi = true; walkNow = { aim: true, cost: plan.cost, plan };
+  return { walk };
+}
+// The Walk button's first press lights the path and the place, the next (or a tap on nothing else in between) goes. `n` is the plan the hint was drawn from.
+function aimWalkTap(e, n, was) {
+  if (!n || !walkOk(e) || mode.kind !== 'spell') return refresh();
+  if (was?.aim && was.key === n.key) return walkGo(e, was);
+  const ask = tapAsk(S, e, n.hex, () => walkMemo.opts) || walkAsk(n.provokers);
+  walkShow = { foe: null, aim: n.aim, key: n.key, hex: n.hex, cost: n.cost, path: pathTo(walkMemo.opts, n.key).map(cellKey), ask, mode, sel: selId, stamp };
+  refresh();
 }
 // The go button's press while the clear aim is offered: the aim moves to that hex and is marked, as a tap on it does (aimTap); nothing is cast. An update that came since the button was drawn puts it away and draws it again from the new state.
 function aimClearGo() {
@@ -1657,6 +1694,7 @@ function refresh() {
   let featLit = [];       // #1799: a class feature aimed at a creature (Divine Spark) lights none on the map; the creatures it may reach stand for them
   let spotLit = [];       // #1789: a harmful spell aimed at a spot has no lit creature; the foes within its reach stand for them, so Next target can bring one in
   exceptUi = false; bringUi = false; fissureUi = false; friendUi = false; walkUi = false; walkNow = null; clearNow = null; aimUi = false;
+  if (walkShow?.aim && (walkShow.mode !== mode || walkShow.stamp !== stamp || walkShow.sel !== selId)) walkShow = null;       // #1869: the aim walk shown goes with the state, the spell and the creature it was shown for
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
@@ -2777,6 +2815,7 @@ const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last 
 });
 $('hint-go').onclick = () => {
   if (aimUi && clearNow) return aimClearGo();       // #1864
+  if (walkUi && walkNow?.aim) { const e = S?.entities[selId]; if (!e || skipping()) return; return void aimWalkTap(e, walkNow.plan, walkShow); }       // #1869
   if (walkUi && walkNow) { const e = S?.entities[selId], t = S?.entities[walkNow.foe]; if (!e || !t || skipping()) return; return void (walkTap(e, t, walkShow) || refresh()); }       // #1856: the button does what a tap on the foe does
   if (friendUi && friendAsk) { const f = friendAsk; friendAsk = null; return skipping() ? refresh() : f.send(); }       // #1659
   if (exceptUi || bringUi || fissureUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
