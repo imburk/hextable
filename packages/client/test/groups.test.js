@@ -205,6 +205,37 @@ test('quick actions: on its own turn a creature gets up to three rows that need 
   assert.deepEqual(quickRows(fake).map((r) => r.id), ['b', 'a']);
 });
 
+// #1875: with no foe in reach the first ranged attack leads and the hero's main melee weapon is next among the attacks; with a foe in reach nothing changes.
+test('quick bar with no foe in reach: one ranged attack, then the main melee weapon; Unarmed Strike only when it is the only one; spells keep their place', async () => {
+  const { derive } = await import(pathToFileURL(join(tmp, 'shared/derive.js')));
+  const A = { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 12 };
+  const hero = (cls, sub, skills, attacks) => {
+    const s = newGame(7), r = derive({ name: 'Xan', class: cls, level: 5, subclass: sub, abilities: A, skills, choices: {}, spells: [] });
+    ok(apply(s, { type: 'addCharacter', record: r.record, at: { q: 0, r: 3, z: 0 } }, DM));
+    const id = Object.keys(s.entities).find((k) => s.entities[k].name === 'Xan');
+    ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM));
+    for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+    const e = s.entities[id];
+    if (attacks) e.attacks = attacks.map(([aid, name, type, dmg]) => ({ id: aid, name, type, bonus: 5, damage: dmg, dtype: 'slashing', ...(type === 'ranged' ? { range: [20, 60] } : { reach: 5 }) }));
+    return { s, e };
+  };
+  const bar = (x, afar) => AP.quickPlan(groupsFor(x.s, x.e, panelContext(x.s, x.e, { dm: true }), { dm: true }), { afar }).rows.map((r) => r.label);
+  const pal = hero('paladin', 'devotion', ['athletics', 'insight'], [['dagger-thrown', 'Dagger', 'ranged', '1d4'], ['handaxe-thrown', 'Handaxe', 'ranged', '1d6'], ['greataxe', 'Greataxe', 'melee', '1d12'], ['unarmed-strike', 'Unarmed Strike', 'melee', '1']]);
+  const near = bar(pal, false), far = bar(pal, true);
+  assert.equal(far[0], 'Dagger', `the first ranged attack leads: ${far}`);
+  assert.ok(far.includes('Greataxe') && !far.includes('Handaxe'), `the greataxe is among the three and the second thrown weapon is not: ${far}`);
+  assert.ok(!far.some((l) => /Grapple|Shove|Unarmed/.test(l)), `no Grapple, Shove or Unarmed Strike: ${far}`);
+  assert.deepEqual(near, ['Dagger', 'Divine Smite', 'Handaxe'], `a foe in reach: the order the creature has: ${near}`);
+  assert.deepEqual(far, ['Dagger', 'Divine Smite', 'Greataxe'], `no foe in reach: one thrown weapon, the spell where it was, the axe: ${far}`);
+  const arc = hero('fighter', 'champion', ['athletics', 'perception'], [['shortsword', 'Shortsword', 'melee', '1d6'], ['shortbow', 'Shortbow', 'ranged', '1d6'], ['longbow', 'Longbow', 'ranged', '1d8']]);
+  assert.deepEqual(bar(arc, true).slice(0, 2), ['Shortbow', 'Shortsword']); assert.deepEqual(bar(arc, false).slice(0, 2), ['Shortsword', 'Shortbow']);
+  const wiz = hero('wizard', 'evoker', ['arcana', 'history'], [['quarterstaff', 'Quarterstaff', 'melee', '1d6']]);
+  assert.equal(bar(wiz, true).filter((l) => l === 'Quarterstaff').length, 1); assert.deepEqual(bar(wiz, true), bar(wiz, false).length === bar(wiz, true).length ? bar(wiz, true) : [], 'the staff once');
+  const monk = hero('monk', 'open-hand', ['acrobatics', 'insight'], [['unarmed-strike', 'Unarmed Strike', 'melee', '1d8']]);
+  assert.ok(bar(monk, true).includes('Unarmed Strike'), `a monk's Unarmed Strike is the main melee weapon: ${bar(monk, true)}`);
+  assert.equal(bar(monk, true)[0], 'Unarmed Strike');
+});
+
 // #1863: a class's main limited features, two taps from the turn line or the first screen of the Character screen. `featurePlan` picks them from the data (rows with a count of uses, a
 // button and a cost, usable now, one for each pool, in the order the creature was given them), so nothing here is a list for each class beyond what the test expects of the result.
 test('class features in two taps: the choice and the order, for each class, from the data', async () => {
