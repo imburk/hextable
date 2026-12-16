@@ -1144,7 +1144,7 @@ in this order:
 | **A fight, someone else's turn** | the turn line: "Round 2 · Goblin Warrior 2's turn · you in 3" | the HP arc | the turn bar shows "Not your turn" on Action, Bonus, Move and Reaction live; Reactions comes first among groups |
 | **Unseen turn** | "Round 2 · Something moves unseen" (or nothing, under `unseenTurns: 'quiet'`) | | |
 | **My turn starts** | the banner "Your turn, Wren" for 1.6 s (it lets taps through); the turn line "Round 2 · Your turn" with **End turn** at its right | the ring lights and pulses once | if the menu was open, it moves to Character and the turn bar is lit; if closed, it stays closed (question 3) |
-| **Aiming** | the aim bar at the bottom: "Burning Hands · 15 ft cone · Tap a square to aim" … Cancel, Cast | hidden behind the aim bar | the menu closed itself when the spell was chosen |
+| **Aiming** | the aim bar at the bottom: "Burning Hands · 15 ft cone · Tap a square to aim" … Cancel, Cast | hidden behind the aim bar | the menu closed itself when the spell was chosen; Cancel or Escape opens it again at the spells (#1846), unless the player had shut it |
 | **An attack waiting to be thrown** (table rule `throw`) | the throw zone (Decision 9) | becomes the die | the menu closed itself |
 | **A reaction asked of me**, menu closed | the question card rises from the bottom, as built (`#rp`): the trigger, the cost, "Use Shield (level 1)", "Do not react" | badge "!" | — |
 | **A reaction asked of me**, menu open | the menu folds away first (Decision 2), then the question rises | | after the answer the screen is clean; the token goes back to where the menu was |

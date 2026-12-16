@@ -728,7 +728,7 @@
       "wallpick",
       "armed"
     ],
-    "why": "a tap swings at a wall only on the wall's own line and never on the space of a creature or a dead one (#1812), and no guessed attack goes within half a second of the menu opening or closing (drawer.js changedAt): the wallpick and armed passes tap both at 1280x800 and on a phone"
+    "why": "a tap swings at a wall only on the wall's own line and never on the space of a creature or a dead one (#1812), and no guessed attack goes within half a second of the menu opening or closing (drawer.js changedAt): the wallpick and armed passes tap both at 1280x800 and on a phone; paneltabs and cancelaim pin what Cancel does with the menu (#1846, caught by PR CI)"
   },
   {
     "when": [
@@ -1102,7 +1102,9 @@
     "smoke": [
       "armed",
       "drawer",
-      "timeline"
+      "timeline",
+      "paneltabs",
+      "cancelaim"
     ],
     "why": "#1820: taps1820.test.js reads app.js and render-three.js as text (the floor or the friend, the tap that met nothing, the first tap while beats play, the second tap's sheet) and copies the client to a temp folder, so preflight's import scan misses it; the armed, drawer and timeline passes tap a crowd of five heroes, the selected hero's body and the map during beats, at 1280x800 and on a phone"
   },
