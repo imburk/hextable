@@ -3,10 +3,11 @@
 // Nothing here decides a rule: a hex is offered only where the engine, asked on a copy with the hero standing there, would take the attack.
 import { nameList, provokeWords } from './hints.js';
 
-// Why the strike is refused from here: 'far' (beyond the weapon's reach), 'wall' (the engine says a wall is between), or 'other' (the engine's own reason, which a walk does not mend).
+// Why the strike is refused from here: 'wall' (the engine says a wall is between), 'far' (beyond the weapon's reach; `feet` is measured between the bodies, footprint to footprint), or 'other' (the engine's own reason, which a walk does not mend).
 export function whyNot({ why, feet, reach }) {
+  if (/\bwall\b/i.test(String(why ?? ''))) return 'wall';       // the engine's own words come first: a Large foe whose body touches the hero is not "out of reach"
   if (Number.isFinite(feet) && Number.isFinite(reach) && feet > reach) return 'far';
-  return /\bwall\b/i.test(String(why ?? '')) ? 'wall' : 'other';
+  return 'other';
 }
 
 // The hexes the hero may stop on this turn (`options`: the engine's `moveOptions`, a Map or a list of [key, { cost, canStop, h }]), cheapest first, from which the strike would go through.
@@ -19,14 +20,14 @@ export function chooseWalk({ options, near, probe, provokes = () => [], maxProbe
   for (const [key, v] of options instanceof Map ? options : new Map(options)) if (v?.canStop && v.cost > 0 && v.h && near(v.h)) cands.push({ key, hex: v.h, cost: v.cost });
   cands.sort((a, b) => a.cost - b.cost || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const found = [];
-  let probes = 0, best = Infinity, gaveUp = false;
+  let probes = 0, best = Infinity, gaveUp = false, timedOut = false;
   for (const c of cands) {
     if (c.cost > best) break;
-    if (probes >= maxProbes || now() > until) { gaveUp = !found.length; break; }
+    if (probes >= maxProbes || now() > until) { gaveUp = !found.length; timedOut = !found.length && now() > until; break; }
     probes++;
     if (!probe(c.hex)) { found.push(c); best = c.cost; }
   }
-  if (!found.length) return { ok: false, gaveUp, probes };
+  if (!found.length) return { ok: false, gaveUp, timedOut, probes };
   const ranked = found.map((c) => ({ ...c, provokers: provokes(c.hex) ?? [] }));
   ranked.sort((a, b) => (a.provokers.length > 0) - (b.provokers.length > 0) || a.provokers.length - b.provokers.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const r = ranked[0];
@@ -74,3 +75,16 @@ export const walkAsk = (provokers) => (provokers?.length ? provokeWords(provoker
 
 // The foe's name for a line that must name several: kept here so the page and the tests say it the same way.
 export const foeNames = (names) => nameList(names);
+
+// #1856 review: what to do with the walk that was sent, on each update, until it is known to be done. `w` is `{ at, from, hex, sel, turn, modeSeq }` (when it was sent, where the hero stood, the hex asked for, who was selected,
+// which turn, and the count of the player's choices of aim); `v` is `{ now, hero: { pos } | null, sel, turn, modeSeq, pending, refused, canStrike, ttl }`.
+// 'wait': an update that is not the walk's own (the hero has not moved yet), or a question is on the way. 'arm': the hero stands on the hex, or has stopped elsewhere where the foe can be struck. 'drop': refused, the turn, the
+// selection or the aim was changed by the player, the time is up, or the hero stopped short with the foe out of reach. Nothing else puts it away.
+export function rearmStep(w, v) {
+  if (v.refused || !v.hero?.pos || v.sel !== w.sel || v.turn !== w.turn || v.modeSeq !== w.modeSeq || v.now - w.at > (v.ttl ?? 30000)) return 'drop';
+  const same = (a, b) => a.q === b.q && a.r === b.r && (a.z ?? 0) === (b.z ?? 0), at = v.hero.pos;
+  if (same(at, w.from)) return 'wait';
+  if (same(at, w.hex)) return 'arm';
+  if (v.pending) return 'wait';
+  return v.canStrike ? 'arm' : 'drop';
+}

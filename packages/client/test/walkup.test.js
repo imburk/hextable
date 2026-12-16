@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { whyNot, chooseWalk, orderByWalk, keyOrder, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk } from '../walkup.js';
+import { whyNot, rearmStep, chooseWalk, orderByWalk, keyOrder, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk } from '../walkup.js';
 
 const opt = (q, r, cost, canStop = true) => [`${q},${r},0`, { cost, canStop, h: { q, r, z: 0 } }];
 const never = () => 'There is a wall between Sanator and Animated Flying Sword 2.';
@@ -11,6 +11,37 @@ test('whyNot: out of reach, a wall between, or something a walk does not mend', 
   assert.equal(whyNot({ why: 'Greataxe reaches 5 ft', feet: 20, reach: 5 }), 'far');
   assert.equal(whyNot({ why: 'There is a wall between Sanator and Sword.', feet: 5, reach: 5 }), 'wall');
   assert.equal(whyNot({ why: 'No attacks left.', feet: 5, reach: 5 }), 'other');
+});
+
+test('a Large foe whose body touches the hero, with a wall between, is "a wall is between", not "out of reach"', () => {
+  // Measured middle to middle a Large foe beside the hero is 10 ft away; the engine's own words come first, and the page measures body to body besides.
+  assert.equal(whyNot({ why: 'There is a wall between Sanator and Ogre 1.', feet: 10, reach: 5 }), 'wall');
+  assert.equal(whyNot({ why: 'There is a wall between Sanator and Ogre 1.', feet: 5, reach: 5 }), 'wall');
+  assert.equal(whyNot({ why: 'Ogre 1 is out of reach.', feet: 10, reach: 5 }), 'far');
+  assert.equal(walkOfferWords({ foe: 'Ogre 1', kind: whyNot({ why: 'There is a wall between A and Ogre 1.', feet: 10, reach: 5 }), feet: 10, cost: 10 }), 'Ogre 1: a wall is between. Walk 10 ft to reach it');
+});
+
+test('the walk sent is armed again only when it is done: an unrelated update first, then the echo', () => {
+  const w = { at: 1000, from: { q: 0, r: 0, z: 0 }, hex: { q: 2, r: 0, z: 0 }, sel: 'wen', turn: '1:1:0', modeSeq: 4 };
+  const v = (o = {}) => ({ now: 2000, hero: { pos: { q: 0, r: 0, z: 0 } }, sel: 'wen', turn: '1:1:0', modeSeq: 4, pending: false, refused: false, canStrike: false, ...o });
+  assert.equal(rearmStep(w, v()), 'wait', 'an update that is not the walk\'s own: the hero has not moved, so it waits');
+  assert.equal(rearmStep(w, v({ now: 3000 })), 'wait', 'and again');
+  assert.equal(rearmStep(w, v({ hero: { pos: { q: 2, r: 0, z: 0 } }, canStrike: true })), 'arm', 'the echo: the hero stands on the hex');
+});
+
+test('a refusal, a walk stopped short, a question on the way, the player arming something else', () => {
+  const w = { at: 1000, from: { q: 0, r: 0 }, hex: { q: 2, r: 0 }, sel: 'wen', turn: 't', modeSeq: 4 };
+  const v = (o = {}) => ({ now: 2000, hero: { pos: { q: 0, r: 0 } }, sel: 'wen', turn: 't', modeSeq: 4, pending: false, refused: false, canStrike: false, ...o });
+  assert.equal(rearmStep(w, v({ refused: true })), 'drop', 'a refused move is put away at once');
+  assert.equal(rearmStep(w, v({ hero: { pos: { q: 1, r: 0 } }, canStrike: false })), 'drop', 'stopped short with the foe out of reach: not armed');
+  assert.equal(rearmStep(w, v({ hero: { pos: { q: 1, r: 0 } }, canStrike: true })), 'arm', 'stopped elsewhere where the foe can be struck: armed');
+  assert.equal(rearmStep(w, v({ hero: { pos: { q: 1, r: 0 } }, pending: true })), 'wait', 'a question (an Opportunity Attack) on the way: it waits for the answer');
+  assert.equal(rearmStep(w, v({ pending: true })), 'wait');
+  assert.equal(rearmStep(w, v({ modeSeq: 5 })), 'drop', 'the player armed something else meanwhile');
+  assert.equal(rearmStep(w, v({ sel: 'pip' })), 'drop', 'another hero was selected');
+  assert.equal(rearmStep(w, v({ turn: 'u' })), 'drop', 'the turn moved on');
+  assert.equal(rearmStep(w, v({ hero: null })), 'drop', 'the hero is gone');
+  assert.equal(rearmStep(w, v({ now: 1000 + 31000 })), 'drop', 'the time is up');
 });
 
 test('a wall between: the cheapest hex the engine would strike from, and only those near the foe are asked', () => {
@@ -71,7 +102,7 @@ test('the search stops: after the cap of asks, or the time, with no hex found it
   assert.deepEqual([r.ok, r.gaveUp], [false, true]);
   let t = 0, m = 0;
   const late = chooseWalk({ options, near: () => true, probe: () => { m++; return never(); }, now: () => t++, until: 3 });
-  assert.ok(m <= 4 && late.gaveUp);
+  assert.ok(m <= 4 && late.gaveUp && late.timedOut && !r.timedOut, 'the clock cutting it short is told apart from the cap of asks');
 });
 
 test('the words: the foe and the walk, the path shown, and what V does', () => {
@@ -89,6 +120,16 @@ test('V and C: the foes that can be struck, then those that can be walked to (ch
   assert.deepEqual(keyOrder({ lit: ['a'], foes, plans }), ['a', 'c', 'b', 'd', 'e']);
   assert.deepEqual(keyOrder({ lit: [], foes: foes.slice(1), plans: new Map() }), ['b', 'c', 'd', 'e']);
   assert.deepEqual(orderByWalk([{ id: 'x', plan: { ok: true, cost: 10 }, feet: 20 }, { id: 'y', plan: { ok: true, cost: 10 }, feet: 5 }, { id: 'z', plan: { ok: false }, feet: 1 }]), ['y', 'x']);
+});
+
+test('the search has one budget, V keeps its order, a refused move puts the re-arming away (read in app.js)', () => {
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /until: m\.until/, 'every plan of a refresh is cut by the one deadline');
+  assert.doesNotMatch(app, /until: performance\.now\(\) \+/);
+  assert.match(app, /m\.keys = \{ k, order \}/, 'the key order is worked out once for a state of the table');
+  assert.match(app, /walkRearm = null; lastMove = null; \};/, 'T.on.error puts it away');
+  assert.match(app, /if \(walkShow && walkShow\.foe !== id\) walkShow = null/, 'V moving the mark puts the shown walk away');
+  assert.match(app, /walkOffer\(e, \[\], marked\)/, 'a marked foe is the offer\'s foe');
 });
 
 test('app.js reads the choice from walkup.js, probes on a copy of the state, and has the walk never strike', () => {
