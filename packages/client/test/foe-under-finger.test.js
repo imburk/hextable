@@ -21,8 +21,15 @@ test('a tap on the friend alone stays the friend, so it still asks (#1659)', () 
   assert.equal(foeUnderFinger('pip', { ...rule }), 'pip');
   assert.equal(foeUnderFinger('pip', { ...rule, under: null }), 'pip');
 });
-test('a foe the action may not take (out of range, not lit) under the finger is not meant', () => {
-  assert.equal(foeUnderFinger('pip', { valid: (id) => id === 'pip', want: (id) => foes.has(id), under: ['pip', 'gob'] }), 'pip');
+test('a foe the action may not take (a wall between, out of reach) under the finger is named, so the engine says why: no confirm for the friend in front (#1842, was: the friend)', () => {
+  assert.equal(foeUnderFinger('pip', { valid: (id) => id === 'pip', want: (id) => foes.has(id), under: ['pip', 'gob'] }), 'gob');
+});
+test('#1842: a lit foe under the finger is still preferred to one the action may not take, and a tap on the friend alone still asks', () => {
+  assert.equal(foeUnderFinger('pip', { valid: (id) => id !== 'gob', want: (id) => foes.has(id), under: ['pip', 'gob', 'wolf'] }), 'wolf');
+  assert.equal(foeUnderFinger('pip', { valid: (id) => id === 'pip', want: (id) => foes.has(id), under: ['pip'] }), 'pip');
+});
+test('#1842: a foe picked that the action may not take keeps its own reason, whatever is under the finger', () => {
+  assert.equal(foeUnderFinger('gob', { valid: () => false, want: (id) => foes.has(id), under: ['gob', 'wolf'] }), 'gob');
 });
 test('a foe already picked stays picked, whatever is under the finger', () => {
   assert.equal(foeUnderFinger('wolf', { ...rule, under: ['gob', 'wolf'] }), 'wolf');

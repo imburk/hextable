@@ -34,6 +34,9 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 | `LIMIT_UPLOADS_AT_ONCE` / `LIMIT_ADDRESS_UPLOADS_AT_ONCE` / `LIMIT_TABLE_UPLOADS_AT_ONCE` | `8` / `2` / `2` | Upload bodies read at the same time: on the whole server, from one address, to one table |
 | `LIMIT_UPLOAD_BODY_MS` / `LIMIT_UPLOAD_GRACE_MS` / `LIMIT_UPLOAD_MIN_RATE` | `180000` / `10000` / `32768` | An upload body must arrive within the deadline and, after the grace period, average at least this many bytes a second |
 | `LIMIT_ASSET_READ_BURST` / `LIMIT_ASSET_READ_RATE` | `120` / `10` | `GET` and `HEAD` requests under `/assets` per address: at once, and per second sustained |
+| `LIMIT_MODEL_BYTES` / `LIMIT_TABLE_MODEL_BYTES` / `LIMIT_TABLE_MODELS` | `4194304` / `134217728` / `450` | A DM's model files: the largest one (4 MB), all of one table's (128 MB) and how many a table may have |
+| `LIMIT_MODELS_TOTAL_BYTES` | `1073741824` | All the model files of every table on the server (1 GiB), apart from the pictures' 2 GiB |
+| `LIMIT_MODEL_UPLOADS` / `LIMIT_MODEL_UPLOAD_WINDOW_MS` | `300` / `3600000` | Model files, lists and deletions per address per window (a model upload also takes one of the slots of `LIMIT_UPLOADS_AT_ONCE` and the deadline and pace of `LIMIT_UPLOAD_BODY_MS` and `LIMIT_UPLOAD_MIN_RATE`; reads count against `LIMIT_ASSET_READ_*`) |
 | `LIMIT_MODULE_BYTES` | `104857600` | Largest adventure module zip a DM may send (100 MB; `POST /adventure/<code>`) |
 | `LIMIT_MODULES_AT_ONCE` / `LIMIT_TABLE_MODULES_AT_ONCE` | `2` / `1` | Module uploads read and unpacked at the same time: on the whole server, and to one table (each is held whole in memory) |
 | `LIMIT_MODULE_BODY_MS` | `900000` | A module's body must arrive within this (15 minutes) and, after `LIMIT_UPLOAD_GRACE_MS`, average `LIMIT_UPLOAD_MIN_RATE` |
@@ -83,6 +86,7 @@ Pages), `/api/ping` fails and the game runs solo in the browser instead.
 - `src/ws.js` — a minimal WebSocket implementation on Node's `http` and `crypto`.
 - `src/assets.js` — the store of table files on disk: type sniffing, ids, limits. No network code.
 - `src/assets-http.js` — the `/assets` routes: who may upload, fetch and delete.
+- `src/modelfiles.js` and `src/modelpack-http.js` — a DM's own 3D model files beside a table (`DATA_DIR/<code>.models/`) and the `/modelpack` routes (see "Model packs" below).
 - `src/index.js` — HTTP, static files (html, js, css, json and svg gzipped with Node's `zlib` when the client accepts it, compressed once per file and kept until the file changes; uploads are never compressed; every file carries a strong ETag, a hash of its bytes taken when the file is read (the server stats each file per request, so a changed file has a new tag at once, no restart), and `Cache-Control: no-cache`, and an `If-None-Match` that matches is answered `304` with no body; the gzipped form has its own tag ending `-gzip`; `/build.json` and `/api/*` stay `no-store`; #646), `/api/ping`, `/api/health`, `/assets`, `/ws`, and saving to disk.
 
 ## The action journal (#659)
@@ -768,6 +772,24 @@ Pictures a DM uploads for handouts and level backgrounds. Design: `docs/specs/ma
 8. Another site must not upload or read with a visitor's session: the token is in a header (not a cookie, not a URL), so cross-site requests carry none, and uploads with a foreign `Origin` are refused.
 9. Tokens are compared in constant time and only seated, let-in members count.
 10. Not covered: a malformed image that exploits the browser's own decoder, a player who saves a picture they were shown, and per-address limits when `TRUST_PROXY` is set wrongly for the host (see Address above). Anyone can host a table and so become a DM; uploads are bounded, not prevented. Many addresses together can still take the 8 server-wide upload places, each for at most the deadline.
+
+## Model packs (#1841; `docs/specs/model-packs.md`, stage M3a)
+
+A DM's own 3D models, kept for the creatures on the table only. The zip never comes here: the DM's browser holds the pack and sends a **list** (the pack's `models.json` with each file's SHA-256 in it)
+and the **files** (GLB) it needs. The socket frame that tells a browser which models its view holds, and the client, are M3b; this is the HTTP side.
+
+| Request | Who | Answer |
+|---|---|---|
+| `PUT /modelpack/<code>`, body = the list as JSON (`application/json`, 256 KB at most) | the DM, with the table open (a live seat), from this site | `200 {named, held, missing, dropped}` (`dropped`: files the new list no longer names, removed); `422 {error, problems}` the list is refused by `lintManifest`, in its sentences; `413`, `415`, `429`; `403` anyone else, or no live seat |
+| `PUT /modelpack/<code>/<sha256>`, body = the raw GLB (`model/gltf-binary` or `application/octet-stream`) | the DM, as above | `201 {sha, bytes}` (`200 {held: true}` when the server holds it already: the body is not read); `409` the stored list does not name that hash; `422` the bytes do not hash to the name, or `lintGlb` refuses them (`{error, problems}`); `413` a file, a table or the count is over its limit; `507` the server is full; `408`, `429` |
+| `GET /modelpack/<code>` | the DM, with the table open | `200 {manifest, held, missing, usage, limits}`. Anyone else: the one 404 |
+| `DELETE /modelpack/<code>` | the DM, as above | `204`, the whole pack (the folder); `404` when there is none. A single file is not deleted: a new list drops the files it no longer names |
+| `GET` / `HEAD /modelpack/<code>/<sha256>` | the DM: any file the server holds. A player: only a file in the **sheet** (`sheetOf`, rules `modelpack.js`) of their own view (a model of a creature they are sent, and the rig it shares), worked out on the server once per change of the table and list | `200` the bytes, `model/gltf-binary`, `nosniff`, `cross-origin-resource-policy: same-origin`, the sandbox CSP, `private, max-age=31536000, immutable` |
+
+- **Where.** `DATA_DIR/<code>.models/manifest.json` and `<sha256>.glb`, beside the table's save: archiving moves them with it, a table's deletion or a start with the table gone clears them, and at start anything the list does not name (a `.tmp`, a stray file, a damaged list) is removed. `backup.js` copies the list and leaves the `.glb` files out (the DM's pack is the original).
+- **What is checked on every `PUT`.** The route is matched raw (a code of 6 letters, a hash of 64 lower-case hex digits; nothing is decoded). A file must be named by the stored list, fit the room (declared length first, then as it arrives), hash to its name and pass `lintGlb`; a list must pass `lintManifest`. A refusal stores nothing.
+- **A player learns nothing.** A pending member is no member. Every refusal to read (no token, another table's token, no pack, a hash not held, a hash a player's view does not name, a malformed path) is the same 404, byte for byte, and the permission is worked out before the file is looked up, so a hidden file costs the server what a missing one costs. A player's `PUT`, `DELETE` and list are the same 403 and 404 whatever the table holds. What a sheet says of a creature is a function of what its viewer was sent: a standard monster's type is known to all, a homebrew monster's is the DM's alone (a player is sent no monster blocks), so a player's sheet never names a model by a type their own browser could not work out. `test/twin-modelpack.test.js` runs a hidden creature (alive, dead, gone; its own model, and one shared with a creature the party sees) through two worlds and asks both over HTTP.
+- **For M3b.** `sheetFor(tables, table, member, manifest)` and `typeOfFor(table, member)` in `modelpack-http.js` give the sheet of one member (the DM's, too) for the `models` frame; the stored list is `models.manifest(code)`, a new object whenever it changes, so a sheet cached on it is dropped by an identity check.
 
 ## Exporting a table
 

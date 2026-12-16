@@ -43,6 +43,8 @@ input { background: var(--panel-2); border: 1px solid var(--line); border-radius
 @keyframes pulse { to { opacity: .6; } } @media (prefers-reduced-motion: reduce) { .label .marks b.dying { animation: none; } }
 .label .bar { width: 44px; position: relative; }
 .bar.notch::after { content: ''; position: absolute; left: calc(50% - 1px); top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 0 1px #000a; } .label.dead { opacity: .35; } .label.dead .bar { display: none; }
+/* #1839: the target the keys marked (V, C): an outline, a pointer and the word, so it is told from the other lit ones without colour */
+.label.keymark { z-index: 2; } .label.keymark > span { padding: 1px 7px; border: 2px solid #fff; outline: 2px dashed #000; border-radius: 9px; background: #000c; } .label.keymark > span::before { content: '\25B6 Target: '; font-weight: 400; }
 .label.down span::after { content: ' (down)'; font-weight: 400; }
 .bar { height: 6px; background: #0008; border-radius: 3px; overflow: hidden; border: 1px solid #0006; }
 .label .breath { width: 44px; height: 5px; background: #0008; border-radius: 3px; overflow: hidden; border: 1px solid #0006; } .label .breath[hidden] { display: none; }
@@ -520,3 +522,5 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 .mp #mp-status { margin: 6px 0; overflow-wrap: anywhere; }
 .mp .mp-list { margin: 6px 0 6px 18px; padding: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .mp .mp-list[hidden] { display: none; }
+/* #1845: a name that gives way to a nearer or more important one (labels.js) is drawn in no colour: its place and its words stay, so nothing moves and a screen reader still has it; the bar and the marks stay. A place pill that gives way is clear the same way, and so is "Following", which would lie over the names that are kept. The height tag is a button and stays. */
+.label.nameless > span { color: transparent; text-shadow: none; } .label.pillless .lvl, .label.nameless .marks b.following { opacity: 0; }

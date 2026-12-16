@@ -39,6 +39,11 @@ letters. `actionOf(event, preset)` is the only way the app reads a key; `keyList
 | Look around (hold) | Shift | |
 | Return the view to the direction of travel | Space | |
 | Say something to the table (#1816) | T | |
+| Pan the view (hold; #1840) | I J K L where the preset leaves them free; the number pad's 8 4 6 2 in every preset | |
+| Zoom (#1840) | = and - where the preset has no zoom keys of its own; the number pad's + and - in every preset | |
+| End the turn (#1839) | N | |
+| Armed: mark the next, the previous target (#1839) | V, C | |
+| Armed: take the marked target (#1839) | Enter | |
 
 ### Fixed keys, the same in every preset
 
@@ -46,7 +51,7 @@ letters. `actionOf(event, preset)` is the only way the app reads a key; `keyList
 |---|---|---|
 | Undo, redo (DM) | Ctrl+Z; Ctrl+Shift+Z or Ctrl+Y (Cmd on a Mac) | `app.js` |
 | Cancel the armed action | Escape | `app.js` (the drawer and the dice tray take it first when open) |
-| Choose an action-panel tab | 1 to 9 (as many as there are tabs) | `actionpanel.js` |
+| Choose an action-panel tab | 1 to 9 (as many as there are tabs, in the order drawn; a digit past the last does nothing; focus moves into the tab) | `actionpanel.js` (`digitIndex`, `tabAt`) |
 | Open or close the menu | M | `drawer.js` |
 | Move between tabs of a focused tab list | Left, Right, Home, End | `actionpanel.js`, `drawer.js` |
 | Move the focus | Tab, Shift+Tab | the browser |
@@ -62,8 +67,35 @@ Named in the UI by their layout. Each resembles a well-known kind of game; the n
 | **WASD and arrows** (default) | |
 | **Arrows only** | W A S D do nothing; the arrows walk |
 | **Block-builder style** (like the popular block-building survival game) | W A S D walk; the arrows turn the view (Left, Right) and tilt it (Up, Down) as a mouse would; **E opens the character sheet** (that game's inventory key), so E no longer turns; Q still turns |
-| **World-builder style** (like the popular world-building platform) | Up and Down walk with W and S; **Left and Right turn the view** (as its camera keys do), so they no longer walk sideways; I and O zoom in and out |
+| **World-builder style** (like the popular world-building platform) | Up and Down walk with W and S; **Left and Right turn the view** (as its camera keys do), so they no longer walk sideways; I and O zoom in and out, so I does not pan (the number pad does) |
 | **First-person style** (like first-person shooters) | W A S D walk (A and D sidestep); the arrows turn and tilt the view; Q and E still turn; Space returns the view |
+
+## A turn by keys (#1839)
+
+First stage of the controller work (#1835): a turn in a fight played with the keyboard alone. The keys are `endTurn` (N), `targetNext` (V), `targetPrev` (C) and `confirmTarget` (Enter),
+in every preset (none of them is a movement key), in `keys.js`'s one table. The pure parts (the order, the mark, the words) are `packages/client/targetkeys.js`.
+
+- **N** presses (not X, which lies under the hand that walks on W A S D: a slip would end a turn that a player cannot take back) the turn line's End turn button (`#btn-end`), so its own questions and refusals are the key's: Self-Restoration's choice, the DM's "Skip this player's turn? Tap again", the engine's
+  refusal. It does nothing (and the browser keeps the key) where the button is not shown, that is for anyone who may not end that turn. A key's repeat does nothing, so a held N ends one turn.
+- **V and C** act only while an attack, an action, a feature or a spell is armed and has lit creatures (`tapLitIds`, the ones a tap would take; Next target counts the same). They go through them
+  nearest first (the grid's own distance from the selected creature), those as near as each other round clockwise from north, then by id: the order depends on nothing but where they stand.
+  V goes on, C goes back, round and back to the start; with no mark V takes the first and C the last. With nothing armed they do nothing and the browser keeps them.
+- **The mark**: the label of the marked creature gets a dashed outline and the word "Target" (`.label.keymark`, style.css), so it is told from the other lit ones without colour. If it is off the clear
+  part of the map or under a bar or the drawer it is brought to the middle as Next target does (`bringIn`). The hint bar, which is a live region (`role="status"`), says "Marked: Goblin 1, 10 ft,
+  half cover. Enter takes it." (or the engine's own refusal for a tap on it, or that a friend asks first), so a screen reader hears it each time it moves.
+- **Enter** does what a tap on the marked creature does, through `R.onTap` with that creature's place: a friend asks first (the second Enter confirms), every refusal is the engine's, a creature that
+  cannot be reached is told as a tap tells it. With a spell that takes several targets a marked creature comes before the die: V, Enter, V, Enter choose two,
+  and the next Enter, with nothing newly marked, casts (the hint bar says which). Enter otherwise keeps its older jobs first: the waiting die (`confirmDie`), a flyer's column, and a focused button (Enter presses it). A key's repeat does nothing.
+- **The mark goes** when the aim is put away or another armed, the turn changes, another creature is selected, or the creature is no longer lit (`keepMark`, checked each time the page is drawn).
+- Nothing changes for touch: a phone has no keyboard, and the smoke pass checks that V, C and N change nothing there.
+
+## Pan, zoom and the panel's digits (#1840)
+
+- **Pan** (`panUp`, `panDown`, `panLeft`, `panRight`, kind `look`, held): the view slides as a drag would slide it (`R.pan`, the renderer's `panBy`, 600 px a second), opposite keys cancel. A pan is counted
+  as a manual turn (`cameraAngles().turns`), so following stops until the next walk or Space. The empty renderer accepts `pan` and does nothing.
+- **Zoom** (`zoomIn`, `zoomOut`): `R.zoom` as before; `=` and `-` are the keys of every preset that has none of its own, the number pad's `+` and `-` belong to every preset.
+- **1 to 9** choose the action panel's tabs in the order they are drawn (the Sheet bar is the last), for the creature the panel shows, and only while the panel is on screen. Focus moves to the bar, so Tab and
+  the arrows go on from there. Shift, a key's repeat and a key in an input or under a question is left alone (not `leaveAlone`: the menu is a dialog and the panel lives in it).
 
 ## Which space a key chooses
 
@@ -146,6 +178,6 @@ feedback). It also does nothing while any modal dialog (`aria-modal="true"`) is 
 - The renderer interface gains `face(yaw, snap)` and `tilt(d)`; `cameraAngles()` gains `turns`.
 - #1816: T opens the one-line chat bar (`chat`, a `press` action bound in every preset, so a rebind in a preset is data). The bar's own keys are the input's: Enter
   sends and closes it, Escape closes it; the handler does nothing while the focus is in it (`leaveAlone`, "typing"), so T is typed there as a letter.
-- Smoke pass `keys` (`scripts/smoke/keys.mjs`).
+- Smoke pass `keys` (`scripts/smoke/keys.mjs`); #1839 adds its step that attacks and ends the turn by keys alone.
 - Not verified here: real keyboard latency and repeat, a real GPU, a phone (a phone has no keyboard; the pass checks the
   phone layout did not change).

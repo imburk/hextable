@@ -473,11 +473,16 @@ test("every call that reads content for a table goes through the one scoped wrap
   assert.ok(calls.length >= 15);
   for (const [, fn, args] of calls) assert.match(args, /^\s*(t|table)\b/, `engine.${fn} is called without a table`);
   // Nothing else in the server reads the engine: no other source file imports the engine, the views or the content lookups.
+  // The model pack's two files (#1841) may read its own pure module (linters and the sheet) and, for a creature's type, the SRD's own table (`CONTENT`, never the lookups a
+  // table's packs are lent to) and the pure name of a homebrew id. Each is named here, so a further import still fails.
+  const MODEL = { "modelfiles.js": ["modelpack.js"], "modelpack-http.js": ["modelpack.js", "content/index.js", "homebrew.js"] };
   for (const name of readdirSync(dir)) {
     if (name === "tables.js" || !name.endsWith(".js")) continue;
     const other = strip(readFileSync(new URL(name, dir), "utf8"));
-    for (const m of other.matchAll(/from\s+"([^"]*rules[^"]*)"/g)) assert.ok(/handouts\.js$/.test(m[1]), `${name} imports ${m[1]}: only tables.js may read the engine`);
+    for (const m of other.matchAll(/from\s+"([^"]*rules[^"]*)"/g)) assert.ok(/handouts\.js$/.test(m[1]) || (MODEL[name] ?? []).some((f) => m[1] === `../../rules/src/${f}`), `${name} imports ${m[1]}: only tables.js may read the engine`);
   }
+  const models = strip(readFileSync(new URL("modelpack-http.js", dir), "utf8"));
+  assert.match(models, /import \{ CONTENT \} from "[^"]*content\/index\.js"/, "modelpack-http.js takes CONTENT from the content and nothing else");
   // No server file calls `view(` itself: assets-http.js asks `tables.viewOf`, which is the wrapped one.
   for (const name of readdirSync(dir)) if (name !== "tables.js" && name.endsWith(".js")) assert.doesNotMatch(strip(readFileSync(new URL(name, dir), "utf8")), /(?<![.\w])view\s*\(/, `${name} calls view( outside the wrapper`);
   // The handler dispatch is scoped too, and `pack` is the one that is not (it changes the packs; each of its engine calls is scoped).

@@ -585,6 +585,44 @@ export async function edgeAndOverlap(browser, url, label, opts) {
         const got = await page.evaluate(() => window.hextable.mode.picked[0]);
         if (got !== found.foe) throw new Error(`the tap picked ${got} (the friend is ${found.friend}) and not the foe ${found.foe}: ${JSON.stringify(found)}`);
       });
+      await run.do('#1842: the same tap with a wall between the hero and that foe names the foe and its wall: nothing sent, no question about the friend', async () => {
+        const overlap = (want) => page.evaluate((want) => { const h = window.hextable, I = h.R.inner ?? h.R, S = h.state, lit = new Set(I.hl.targets ?? []); let cap = null; const orig = I.onTap; I.onTap = (raw) => { cap = raw; };
+          try {
+            const bs = Object.keys(S.entities).filter((id) => !/Wolf/.test(S.entities[id].name)).map((id) => I.bodyOf(id)).filter(Boolean), pad = 30;
+            const x0 = Math.max(10, Math.min(...bs.map((b) => Math.min(b.x, b.head.x))) - pad), x1 = Math.min(innerWidth - 10, Math.max(...bs.map((b) => Math.max(b.x, b.head.x))) + pad);
+            const y0 = Math.max(120, Math.min(...bs.map((b) => Math.min(b.y, b.head.y))) - pad), y1 = Math.min(innerHeight - 160, Math.max(...bs.map((b) => Math.max(b.y, b.head.y))) + pad);
+            for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) {
+              cap = null; I.tapAt(x, y, 'touch');
+              if (!cap?.id || S.entities[cap.id].side !== 'party') continue;
+              const foe = (cap.under ?? []).find((u) => (want ? u === want : lit.has(u)) && S.entities[u].side === 'foe' && !(cap.along ?? []).includes(u));
+              if (foe && document.elementFromPoint(x, y)?.id === 'gl') return { x, y, friend: cap.id, foe };
+            }
+          } finally { I.onTap = orig; }
+          return null; }, want);
+        const pt = await overlap(null);
+        if (!pt && !touch) return;       // as above: the rule is for a finger
+        if (!pt) throw new Error('the overlap of the step before is gone');
+        await page.click('#hint-cancel').catch(() => {}); await wait(page, () => window.hextable.mode.kind === 'move');
+        await page.evaluate(async ([foe]) => {       // a wall across the line from Ria to the foe, a hex's width short of the foe
+          const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), ria = Object.values(h.state.entities).find((e) => e.name === 'Ria'), p = G.center(ria.pos), c = G.center(h.state.entities[foe].pos);
+          const len = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1, d = [(c[0] - p[0]) / len, (c[1] - p[1]) / len], m = [c[0] - d[0] * 4, c[1] - d[1] * 4], n = [-d[1], d[0]];
+          h.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { id: 'tap-wall', kind: 'wall', level: h.state.map.levels[0].id, a: [m[0] + n[0] * 40, m[1] + n[1] * 40], b: [m[0] - n[0] * 40, m[1] - n[1] * 40] } }] });
+        }, [pt.foe]);
+        await wait(page, () => window.hextable.state.map.walls.some((w) => w.id === 'tap-wall'));
+        await arm('spell:magic-missile'); await viewStill(page).catch(() => {}); await sleep(300);
+        // The place is looked for again: the hint bar of the armed spell can move the view (#1837), and on a slow machine the old place was then the friend alone.
+        const now = await overlap(pt.foe);
+        if (!now) throw new Error('with the wall there the foe is no more under a friend');
+        pt.friend = now.friend;
+        const n0 = await state(page, (S) => S.timeline.length);
+        await tapAt(page, touch, now.x, now.y);
+        await sleep(900);
+        const out = await page.evaluate(() => { const t = document.getElementById('toast'), h = window.hextable; return { toast: t.hidden ? '' : t.textContent, hint: document.getElementById('hint-text').textContent, picked: h.mode.picked ?? [], tl: h.state.timeline.length }; });
+        const names = await state(page, (S, [f, g]) => [S.entities[f].name, S.entities[g].name], [pt.foe, pt.friend]);
+        if (out.picked.includes(pt.friend) || out.tl !== n0) throw new Error(`the friend was taken or something was sent: ${JSON.stringify({ out, pt })}`);
+        if (/not your enemy|is not a foe/i.test(out.toast + out.hint) || out.toast.includes(names[1])) throw new Error(`the friend was spoken of: ${JSON.stringify({ out, names })}`);
+        if (!out.toast.includes(names[0]) || !/wall/i.test(out.toast)) throw new Error(`the toast does not name the foe and the wall: ${JSON.stringify({ out, names })}`);
+      });
       await run.do('a tap on a friend alone, with an attack armed, still asks first (#1659)', async () => {
         await page.click('#hint-cancel'); await wait(page, () => window.hextable.mode.kind === 'move');
         await arm('atk:dagger');

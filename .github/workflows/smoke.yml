@@ -17,6 +17,8 @@ name: Smoke
 # 5.7, spawnfind 2.5, species 1.7, speciesplay 2.3, spellcard 0.6, square 2.5, standin 5.0, stonewall 5.2, strikefirst 0.6, swapstab 1.6, symbol 0.9,
 # three 2.2, three-parity 2.0, timeline 2.4, todo 2.5, undobar 2.3, upcast 3.6, wallpick 1.0, walls 2.2, wallshape 2.6, water 1.7, waterdepth 0.6,
 # windows 1.2
+# labelheap 0.6 (#1845, one run at both sizes: 25 s; added to g19, the bin with the fewest planned minutes)
+# aimrange 9.7, keys 2.0 (run 49712900454, 16 Dec, job 153137552311: aimrange has grown from 1.2 with its Next target scenes, and g17 was cut off at 23 minutes in its retry): aimrange has a job of its own.
 # The passes of bin g18 and `fissures` were added or drifted after that run, and are measured the same way from the log of run 48679402873 (the pull request of 1624-stable-hours,
 # 11 Dec, job 149626027258 for g18, 149626027750 for g19; every pass ok): adventure 4.9, controls 1.4, destaim 0.9, dmscreens 7.1 (with askroll), editorbar 1.8, fissures 3.5, followfight 1.2,
 # glyph 1.0, interface 0.4, newversion 0.5, overgrowth 0.5, strikefirst 0.5, symbol 0.9, waterdepth 0.4. These replace the 1 Dec figures for those names (the table above has the others).
@@ -157,9 +159,10 @@ jobs:
           - {group: g14, minutes: 12.2, timeout: 24, passes: 'timeline levelup dice scenes undobar'}
           - {group: g15, minutes: 12.4, timeout: 24, passes: 'speciesplay three defeat rewards three-parity menushift'}
           - {group: g16, minutes: 12.5, timeout: 24, passes: 'dieconfirm link bringchar water species swapstab portal'}
-          - {group: g17, minutes: 11.5, timeout: 23, passes: 'rolledhp cubes aimrange placeaim keys windows fly import breath'}
+          - {group: g17, minutes: 11.0, timeout: 23, passes: 'rolledhp cubes placeaim keys windows fly import breath'}
+          - {group: aimrange, minutes: 10.2, timeout: 22, passes: 'aimrange'}
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
-          - {group: g19, minutes: 9.2, timeout: 19, passes: 'fissures adventure pad'}
+          - {group: g19, minutes: 9.8, timeout: 20, passes: 'fissures adventure pad labelheap'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
