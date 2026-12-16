@@ -8,7 +8,7 @@
 //             Chosen by `?renderer=none` in the address or the device preference `hextable.renderer`.
 
 // Methods, then properties, of the interface. Properties are read or set from outside; callbacks are set by the app.
-export const METHODS = ['setState', 'settle', 'setTheme', 'setCeiling', 'setHighlights', 'focus', 'rotate', 'face', 'tilt', 'zoom', 'floater', 'planeHex', 'tapAt', 'tileHex', 'planePoint', 'screenOf', 'bodyOf', 'frame', 'screenPoint', 'screenAxes', 'cameraAngles', 'zonesAt', 'hasPicture', 'setPins', 'setBars', 'setModelPack', 'stats', 'dispose'];
+export const METHODS = ['setState', 'settle', 'setTheme', 'setCeiling', 'setHighlights', 'focus', 'rotate', 'face', 'tilt', 'pan', 'zoom', 'floater', 'planeHex', 'tapAt', 'tileHex', 'planePoint', 'screenOf', 'bodyOf', 'frame', 'screenPoint', 'screenAxes', 'cameraAngles', 'zonesAt', 'hasPicture', 'setPins', 'setBars', 'setModelPack', 'stats', 'dispose'];
 export const PROPS = ['inset', 'onTap', 'onHover', 'onPoint', 'onDrag', 'onPicture', 'assetUrl'];
 // onTap(hit) is called with { hex, id, along?, under?, pointer, at } (`under`, #1823: the creatures whose drawn bodies are under the finger, nearest first). A tap that lands only on a floor the ceiling lifts out of the drawing (#1711) is reported
 // as { hidden: true, hex (the lifted floor's column and level), id: null }: the app says the floor is hidden and does nothing else with it. A tap that meets nothing drawn at all (past the edge of the map)
@@ -42,6 +42,7 @@ export class EmptyRenderer {
   rotate() {}
   face() {}
   tilt() {}
+  pan() {}
   zoom() {}
   floater() {}
   planeHex() { return null; }
@@ -116,6 +117,7 @@ export class LazyThree {
   rotate(...a) { if (this.inner) this.inner.rotate(...a); else this.moves.push(['rotate', a]); }
   face(...a) { if (this.inner) this.inner.face(...a); else this.moves.push(['face', a]); }
   tilt(...a) { if (this.inner) this.inner.tilt(...a); else this.moves.push(['tilt', a]); }
+  pan(...a) { if (this.inner) this.inner.pan(...a); else this.moves.push(['pan', a]); }
   zoom(...a) { if (this.inner) this.inner.zoom(...a); else this.moves.push(['zoom', a]); }
   floater(...a) { this.inner?.floater(...a); }
   planeHex(...a) { return this.inner ? this.inner.planeHex(...a) : null; }

@@ -46,6 +46,11 @@ import { esc } from './esc.js';
 
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
+// #1840 (keyboard.md): the keys 1 to 9 choose the panel's tabs in the order they are drawn. The place of a digit key among them (0 to 8), or -1 for any other key.
+export const digitIndex = (code) => { const m = /^Digit([1-9])$/.exec(code ?? ''); return m ? +m[1] - 1 : -1; };
+// The tab a digit chooses: the one at that place among `ids` (the tabs drawn, in drawn order), or null when there are not that many.
+export const tabAt = (ids, i) => (i >= 0 && i < ids.length ? ids[i] : null);
+
 // ---------- which tabs, when ----------
 export const TAB_LABEL = { explore: 'Explore', attacks: 'Attacks', spells: 'Spells', bonus: 'Bonus', move: 'Move', features: 'Features', items: 'Items', reactions: 'Reactions', down: 'Down' };
 // The tabs that have rows today.
@@ -1344,6 +1349,21 @@ export function initActionPanel(ctx) {
     ctx.comp?.after(panes[id]);
   }
 
+  // #1840: the tabs drawn now, in drawn order (the cost bar of a turn-bar segment is no tab; the Sheet bar is the last), and the digit keys that choose them.
+  const drawn = () => Object.keys(secs).filter((id) => id !== 'cost' && !secs[id].hidden).sort((a, b) => (+secs[a].style.order || 0) - (+secs[b].style.order || 0));
+  addEventListener('keydown', (ev) => {
+    const i = digitIndex(ev.code);
+    // keys.js `leaveAlone` would refuse every key in the menu (the drawer is a dialog), and the panel lives there: so the same rules without the dialog ones.
+    const t = ev.target?.closest ? ev.target : null, shown = (el) => !el.hidden && el.getClientRects().length > 0;
+    if (i < 0 || ev.shiftKey || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || body.hidden || !body.getClientRects().length) return;
+    if (t && (t.isContentEditable || t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
+    if (document.body.classList.contains('rp-open') || [...document.querySelectorAll('[aria-modal="true"]')].some((m) => m.id !== 'drawer' && shown(m))) return;
+    const id = tabAt(drawn(), i);
+    if (!id) return;       // a digit past the last tab does nothing, and the browser keeps the key
+    ev.preventDefault();
+    choose(id);
+    bars[id].focus({ preventScroll: true });       // focus goes into the tab: the arrows and Tab go on from there
+  });
   return {
     // Events of an update: a `noticed` or `triggered` one moves Search up for the next two updates.
     updated(events) {

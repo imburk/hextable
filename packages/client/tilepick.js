@@ -32,5 +32,9 @@ export function floorOfFriend(ground, { own, filled, canStop }) {
 // so a tap on the friend alone still asks (#1659). `valid(id)`: the action may take it; `want(id)`: it is a foe of the one acting. Only for an aim that prefers foes: a spell that heals takes the friend as it did.
 export function foeUnderFinger(picked, { under = [], valid = () => true, want = () => false } = {}) {
   if (!picked || (valid(picked) && want(picked))) return picked;
-  return (under ?? []).find((id) => id !== picked && valid(id) && want(id)) ?? picked;
+  const may = (under ?? []).find((id) => id !== picked && valid(id) && want(id));
+  if (may) return may;
+  // #1842: a foe is under the finger that the action may not take (a wall between, out of reach) and the creature picked is a friend the action is not meant for: the foe is named, so the engine says why it
+  // may not be taken, and no confirm is armed for the friend. A picked creature that is itself a foe (it fails the action) keeps its own reason.
+  return want(picked) ? picked : (under ?? []).find((id) => id !== picked && want(id)) ?? picked;
 }
