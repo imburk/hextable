@@ -19,10 +19,21 @@ async function tapEntity(page, touch, id) {
   if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`${id} is not where a tap can reach it: ${JSON.stringify(pt)}`);
   await tapAt(page, touch, pt.x, pt.y);
 }
+// The valley is random, and its forest costs 10 ft a hex to cross: with a goblin beside the hero and a wall between them, a map with forest all round may leave no hex beside the goblin within 30 ft (7 maps in 100, by the engine's own
+// move options), and the bar then rightly says "cannot be reached this turn" (#1874: it failed the hosted step on CI, with that very map). Every scene that expects a walk to be offered lays plain grass round the hero first.
+async function groundFor(page, hero, radius = 4) {
+  await page.evaluate(async ([H, R]) => {
+    const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), lv = h.state.map.levels[0], ops = [];
+    for (const t of G.range(h.state.entities[H].pos, R)) if (lv.tiles[`${t.q},${t.r}`]) ops.push({ op: 'tile', level: lv.id, at: { q: t.q, r: t.r }, tile: { t: 'grass', lift: 0.6 } });
+    h.act({ type: 'mapEdit', ops });
+  }, [hero, radius]);
+  await wait(page, (H) => { const S = window.hextable.state; return S.map.levels[0].tiles[`${S.entities[H].pos.q},${S.entities[H].pos.r}`]?.t === 'grass'; }, hero);
+}
 // On the page that holds the game (solo, or the DM's): no foes but one goblin `dist` hexes from the hero, a short wall across the line between them if `wall`, a fight started, and the hero's turn.
 async function fight(dm, hero, dist, wall) {
   await dm.evaluate(() => { const h = window.hextable; for (const e of Object.values(h.state.entities)) if (e.side === 'foe') h.act({ type: 'remove', actor: e.id }); });
   await wait(dm, () => !Object.values(window.hextable.state.entities).some((e) => e.side === 'foe'));
+  await groundFor(dm, hero);
   const goblin = await spawnNear(dm, 'goblin-warrior', { near: hero, min: dist, radius: dist });
   if (wall) {
     await dm.evaluate(async ([H, F]) => {       // a wall across the line, short enough to walk round
@@ -83,6 +94,7 @@ async function scene(browser, url, label, opts, keys, dist) {
         hero = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Wen').id);
         await page.evaluate(() => { const h = window.hextable; for (const e of Object.values(h.state.entities)) if (e.side === 'foe') h.act({ type: 'remove', actor: e.id }); });
         await wait(page, () => !Object.values(window.hextable.state.entities).some((e) => e.side === 'foe'));
+        await groundFor(page, hero);
         goblin = await spawnNear(page, 'goblin-warrior', { near: hero, min: dist, radius: dist });
         await page.evaluate(async ([H, F]) => {       // a wall across the line, short enough to walk round
           const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), a = h.state.entities[H].pos, b = h.state.entities[F].pos;
@@ -222,7 +234,7 @@ async function hosted(browser, url, label) {
           await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
           await armLongsword(host, false);
           const said = new Set();
-          await wait(host, () => /Walk \d+ ft to reach it/.test(document.getElementById('hint-text').textContent), null, 30000).catch(async () => { const d = await host.evaluate(async ([H, F]) => { const h = window.hextable, S = h.state, e = h.state.entities[H], f = S.entities[F]; const E = await import('./shared/engine.js'); const o = [...E.moveOptions(S, e)].filter(([k, v]) => v.canStop); const G = (await import('./shared/grid.js')).gridOf(S.map); const nb = o.filter(([k, v]) => G.dist(v.h, f.pos) <= 1).map(([k, v]) => k + ' ' + v.cost); const tiles = G.range(f.pos, 1).map((t) => t.q + ',' + t.r + ':' + JSON.stringify(S.map.levels[0].tiles[t.q + ',' + t.r] ?? null)); return { e: e.pos, f: f.pos, budget: S.encounter.budget, cond: e.cond, n: o.length, nb, tiles, wall: S.map.walls.filter((w) => w.id === 'walk-wall'), others: Object.values(S.entities).filter((x) => x.pos).map((x) => [x.name, x.pos.q, x.pos.r]) }; }, [hero, goblin]); throw new Error(`the DM's bar says: ${await host.textContent('#hint-text')} ${JSON.stringify(d)}`); });
+          await wait(host, () => /Walk \d+ ft to reach it/.test(document.getElementById('hint-text').textContent), null, 30000).catch(async () => { throw new Error(`the DM's bar says: ${await host.textContent('#hint-text')}`); });
           for (const t of await host.evaluate(() => [...window.__said])) said.add(t);
           if ([...said].some((t) => /cannot be reached this turn|no way/i.test(t))) throw new Error(`the bar said there is no way while it searched: ${JSON.stringify([...said])}`);
           const b = await host.evaluate(() => { const g = document.getElementById('hint-go'); return { hidden: g.hidden, text: g.textContent }; });

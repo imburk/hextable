@@ -236,3 +236,32 @@ test('the DM who armed the attack of a hero a player holds is offered the walk (
   assert.match(fn, /walkOk\(e\)/, 'the hero must still be the DM\'s to move');
   assert.match(fn, /current\(S\) !== e\.id/, 'and it is its turn');
 });
+
+// #1874: the hosted smoke step failed on CI with "Goblin Warrior 1 cannot be reached this turn". The words were true: the valley is random, its forest costs 10 ft a hex, and on a map with forest all round the hero a goblin beside her
+// behind a short wall has no hex beside it that 30 ft reach (7 maps in 100). This test asks the engine as app.js's `walkPlan` does, on that map and on the same map with grass laid round the hero (what the smoke step now does).
+test('a goblin behind a wall in a forest no walk reaches is honestly "cannot be reached"; on grass the walk is offered (#1874)', async () => {
+  const { apply, moveOptions } = await import('../../rules/src/engine.js'), { newGame } = await import('../../rules/src/scenario.js'), { derive } = await import('../../rules/src/derive.js'), { gridOf } = await import('../../rules/src/grid.js');
+  const DM = { role: 'dm', userId: 'dm' };
+  const set = (seed, grass) => {
+    const s = newGame(seed), G = gridOf(s.map), lv = s.map.levels[0];
+    const rec = derive({ name: 'Wen', class: 'fighter', level: 5, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 12, cha: 10 }, skills: ['athletics'], weapons: ['longsword'] }).record;
+    assert.ok(apply(s, { type: 'addCharacter', record: rec, at: { q: 0, r: 0, z: 0 } }, DM).ok);
+    for (const e of Object.values(s.entities)) if (e.side === 'foe') apply(s, { type: 'remove', actor: e.id }, DM);
+    if (grass) for (const h of G.range({ q: 0, r: 0 }, 4)) if (lv.tiles[`${h.q},${h.r}`]) lv.tiles[`${h.q},${h.r}`] = { t: 'grass', lift: 0.6 };
+    assert.ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: -1, z: 0 } }, DM).ok);
+    const hero = Object.values(s.entities).find((e) => e.name === 'Wen'), gob = Object.values(s.entities).find((e) => e.tpl === 'goblin-warrior');
+    const p = G.center(hero.pos), c = G.center(gob.pos), side = Math.hypot(G.center({ q: 1, r: 0 })[0] - p[0], G.center({ q: 1, r: 0 })[1] - p[1]), m = [(p[0] + c[0]) / 2, (p[1] + c[1]) / 2];
+    const len = Math.hypot(c[0] - p[0], c[1] - p[1]), n = [-(c[1] - p[1]) / len, (c[0] - p[0]) / len], k = side * 1.1;       // the smoke's wall across the line
+    assert.ok(apply(s, { type: 'mapEdit', ops: [{ op: 'wall', wall: { id: 'walk-wall', kind: 'wall', level: lv.id, a: [m[0] + n[0] * k, m[1] + n[1] * k], b: [m[0] - n[0] * k, m[1] - n[1] * k] } }] }, DM).ok);
+    assert.ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0, z: 0 } }, DM).ok);
+    for (let i = 0; i < 30 && s.encounter.order[s.encounter.turn].id !== hero.id; i++) apply(s, { type: 'endTurn', actor: s.encounter.order[s.encounter.turn].id }, DM);
+    const options = moveOptions(s, s.entities[hero.id]), near = (h) => G.dist(h, gob.pos) <= 1;
+    const probe = (h) => { const w = structuredClone(s); w.entities[hero.id].pos = { ...h }; const r = apply(w, { type: 'attack', actor: hero.id, target: gob.id, attack: 'longsword' }, DM); return r.ok ? '' : r.error; };
+    return chooseWalk({ options, near, probe });
+  };
+  const forest = set(9, false), grass = set(9, true);
+  assert.equal(forest.ok, false, 'forest all round: no hex beside the goblin within 30 ft');
+  assert.equal(forest.gaveUp, false, 'a search that finished, not one that ran out');
+  assert.equal(grass.ok, true, 'the same map with grass: the walk is offered');
+  assert.ok(grass.cost > 0 && grass.cost <= 30);
+});
