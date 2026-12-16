@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimeline } from '../timeline.js';
-import { AI_PAUSE, AI_PAUSE_INSTANT, AI_PAUSE_PREF, AI_HURRY, aiPause, foeTurn, hurryHolds, diceThrown, diceSkips, skipHurries } from '../pace.js';
+import { AI_PAUSE, AI_PAUSE_INSTANT, AI_PAUSE_PREF, AI_HURRY, aiPause, foeTurn, hurryHolds, diceThrown, diceSkips, skipHurries, runTurn, autoSends, skipOffered } from '../pace.js';
 
 const ent = (id, side, q) => ({ id, side, hp: 20, tempHp: 0, dead: false, pos: { q, r: 0, z: 0 }, cond: {} });
 const world = (cur, order) => ({ entities: { h: ent('h', 'party', 0), g1: ent('g1', 'foe', 3), g2: ent('g2', 'foe', 4) }, encounter: { order, turn: order.findIndex((o) => o.id === cur), round: 1 } });
@@ -166,4 +166,65 @@ test('a skip during a foe\'s dice hurries every pace alike, and the next foe att
     assert.equal(aiPause({ pace, hurry }), AI_HURRY, `${pace}: the pause is short`);
   }
   assert.equal(diceThrown(world('h', order), true), true, 'a hero\'s turn ends the hurry: its dice are thrown');
+});
+
+// #1873 (the replay KT21): in a run of foe turns the "…" button showed only while beats or dice played, and a press in between did nothing.
+const dmScreen = { dm: true, readOnly: false, tookBack: false, auto: true, between: false, selfPlays: false, plays: true, waits: false };
+const offered = (S, over = {}) => skipOffered({ S, pace: 'wait', busy: false, dicing: null, hurry: false, sends: autoSends(dmScreen), ...over });
+
+test('what the screen sends by itself: one answer for the pause and for the offer (#1873)', () => {
+  assert.equal(autoSends(dmScreen), 'step');
+  assert.equal(autoSends({ ...dmScreen, between: true, selfPlays: true }), 'window');
+  assert.equal(autoSends({ ...dmScreen, between: true, selfPlays: false }), '', 'a window set to Suggest waits for the DM');
+  assert.equal(autoSends({ ...dmScreen, between: true, selfPlays: true, plays: false }), 'window', 'a window plays itself whoever the turn was');
+  for (const [why, over] of [['not the DM\'s screen', { dm: false }], ['a read-only table', { readOnly: true }], ['an undo or redo was shown', { tookBack: true }], ['the switch is off', { auto: false }],
+    ['a hero the screen does not play', { plays: false }], ['it waits for a party creature (an Opportunity Attack)', { waits: true }]]) assert.equal(autoSends({ ...dmScreen, ...over }), '', why);
+  assert.equal(autoSends(), '');
+});
+
+test('the skip is offered for the whole run of foe turns on the screen that plays them: moving or not, at every pace (#1873)', () => {
+  for (const pace of ['wait', 'flow', 'instant']) {
+    assert.equal(offered(world('g1', order), { pace, busy: false }), true, `${pace}: nothing moves between two steps`);
+    assert.equal(offered(world('g2', order), { pace, busy: true }), true, `${pace}: beats play`);
+    assert.equal(offered(world('h', order), { pace }), false, `${pace}: the hero's turn has nothing to skip`);
+  }
+  assert.equal(offered({ ...world('g1', order), encounter: { order: [{ someone: true }], turn: 0 } }), true, 'a turn nobody is told of reads as a foe\'s');
+});
+
+test('the offer ends where a person has something to do, and once the hurry is on (#1873)', () => {
+  const foe = world('g1', order);
+  assert.equal(offered({ ...foe, pending: { type: 'reaction' } }), false, 'a question waits');
+  assert.equal(offered({ ...foe, prompt: { waiting: true } }), false, 'a question waits for another player');
+  assert.equal(offered({ ...foe, encounter: undefined }), false, 'the fight is over');
+  assert.equal(offered(foe, { hurry: true }), false, 'the hurry is on: the button goes');
+  assert.equal(offered(foe, { hurry: true, busy: true }), false);
+  assert.equal(offered(foe, { sends: '' }), false, 'a screen that does not play the monsters is offered nothing between steps');
+});
+
+test('a screen that does not play the monsters: offered while something plays, as before (#1873)', () => {
+  const foe = world('g1', order), hero = world('h', order), none = { sends: autoSends({ ...dmScreen, dm: false }) };
+  assert.equal(offered(foe, { ...none }), false, 'nothing moves');
+  assert.equal(offered(foe, { ...none, busy: true, pace: 'wait' }), true);
+  assert.equal(offered(hero, { ...none, busy: true, pace: 'wait' }), true, 'at wait any beat is skipped');
+  assert.equal(offered(foe, { ...none, busy: true, pace: 'flow' }), true, 'at flow a foe\'s beats');
+  assert.equal(offered(hero, { ...none, busy: true, pace: 'flow' }), false, 'but not a hero\'s');
+  assert.equal(offered(foe, { ...none, busy: true, pace: 'instant' }), false);
+  assert.equal(offered(foe, { ...none, dicing: foe, pace: 'instant' }), true, 'a foe\'s dice, at every pace');
+  assert.equal(offered(hero, { ...none, dicing: hero, pace: 'instant' }), false, 'a hero\'s own dice');
+  const byHand = autoSends({ ...dmScreen, auto: false });
+  assert.equal(offered(foe, { sends: byHand }), false, 'a DM who plays the monsters by hand');
+});
+
+test('a legendary window after a foe\'s turn is in the run, one after a hero\'s is not (#1873)', () => {
+  const win = (after) => ({ ...world('g1', order), encounter: { ...world('g1', order).encounter, between: { after, offered: ['g2'], done: [] } } });
+  assert.equal(runTurn(win('g1')), true);
+  assert.equal(runTurn(win('h')), false);
+  assert.equal(runTurn(win('gone')), true, 'one the viewer is sent nothing of reads as a foe\'s');
+  assert.equal(foeTurn(win('g1')), false, 'a pause between turns is still no one\'s turn');
+  const sends = autoSends({ ...dmScreen, between: true, selfPlays: true });
+  assert.equal(offered(win('g1'), { sends }), true);
+  assert.equal(offered(win('h'), { sends }), false);
+  assert.equal(hurryHolds(win('g1'), true), true, 'the hurry goes on through a window that plays itself');
+  assert.equal(hurryHolds(win('h'), true), false);
+  assert.equal(skipHurries(win('g1')), true);
 });

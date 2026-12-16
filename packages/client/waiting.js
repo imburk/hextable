@@ -145,7 +145,8 @@ export function initWaiting(ctx) {
     if (!S) { el.hidden = true; whyEl.hidden = true; return; }
     let text = '', cls = '', label = '', go = false, why = '';
     if (!S.encounter) turn = null;
-    if (on) { const p = playingWords(S, who ?? turn); text = p.text; label = p.label; go = true; }
+    // #1873: a run of foe turns offers the skip between its beats too, when no beat has named the turn yet: the turn in play is then named
+    if (on) { const p = playingWords(S, who ?? turn ?? whoseTurn(S)); text = p.text; label = p.label; go = true; }
     else {
       const ms = clock.see(S), slow = timerOn() ? slowTurnWords(S, ms, ctx.plays) : null;
       if (slow) {

@@ -325,6 +325,59 @@ async function skipDice(browser, url) {
   });
 }
 
+// #1873 (the replay KT21): in a run of foe turns something moved for half a second and then nothing for a second or more, and the "…" button showed only while something moved: a press in between did
+// nothing. On the screen that plays the monsters the skip is there for the whole run, the button does not come and go, and a press made when nothing moves (between the first foe's steps) hurries the
+// rest like one made during a step: no dice and no beats after it until the hero's turn. Escape at the desk, a tap on the button on a phone.
+async function skipBetween(browser, url, label, opts, how) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts, { pace: 'wait' });
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      await run.do('play solo with the dice on', async () => { await open(page, url); await playSolo(page); await page.evaluate(() => { window.hextable.dice.show = 'full'; }); });
+      await run.do(`${how}, pressed when nothing moves between the first foe's steps, takes the run to the hero with no dice and no beats`, async () => {
+        let n = 0;
+        for (let i = 0; i < 20 && n < 2; i++) {
+          await foeTurn(page, null);
+          n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
+        }
+        if (n < 2) throw new Error('no run of two foe turns in twenty fights');
+        await setPace(page, 'wait');
+        await page.evaluate((how0) => {
+          const h = window.hextable, tl = h.timeline, btn = document.getElementById('pace-wait'), push = tl.push.bind(tl), play = h.dice.play.bind(h.dice);
+          const s = h.seen = { steps: 0, flips: 0, last: null, samples: 0, pressed: false, atPress: null, beatsAfter: 0, busyAfter: 0, shownAfter: 0, plays: 0, playsAtPress: -1, quiet: 0 };
+          tl.push = (st, ev, meta) => { const r = push(st, ev, meta); /* the update that hands the table to a hero plays as usual: not counted */ if (ev.length) { if (!s.pressed) s.steps++; else if (!meta?.instant && st.encounter && st.entities[st.encounter.order[st.encounter.turn]?.id]?.side === 'foe') s.beatsAfter++; } return r; };
+          h.dice.play = (g) => { s.plays++; return play(g); };
+          s.iv = setInterval(() => {
+            const S = h.state, c = S?.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id];
+            if (c?.side !== 'foe') return;
+            const vis = !btn.hidden;
+            if (s.pressed) { if (vis) s.shownAfter++; if (tl.busy()) s.busyAfter++; return; }
+            if (s.steps) { s.samples++; if (s.last !== null && s.last !== vis) s.flips++; s.last = vis; }
+            if (s.steps && !tl.busy() && !h.dice.busy && !h.waiting) {          // the first foe's first step has been shown, and nothing moves: the pause before the next
+              s.quiet++;
+              s.atPress = { shown: vis, steps: s.steps }; s.pressed = true; s.playsAtPress = s.plays;
+              if (how0 === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); else btn.click();
+            }
+          }, 8);
+          const dm = document.getElementById('dm-auto'); dm.checked = true; dm.dispatchEvent(new Event('change'));
+        }, how);
+        await wait(page, () => { const S = window.hextable.state; return !!window.hextable.seen.pressed && (!S.encounter || S.entities[S.encounter.order[S.encounter.turn].id].side !== 'foe'); }, null, 40000);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; clearInterval(window.hextable.seen.iv); });
+        await calm(page);
+        const r = await page.evaluate(() => window.hextable.seen);
+        if (!r.atPress.shown) throw new Error(`"…" was not offered when nothing moved between the first foe's steps (${JSON.stringify(r.atPress)})`);
+        if (r.flips) throw new Error(`"…" came and went ${r.flips} times in ${r.samples} samples during the run`);
+        if (r.plays !== r.playsAtPress) throw new Error(`${r.plays - r.playsAtPress} dice were thrown after the press`);
+        if (r.beatsAfter) throw new Error(`${r.beatsAfter} updates played as beats after the press`);
+        if (r.busyAfter) throw new Error(`the timeline was busy ${r.busyAfter} times after the press`);
+        if (r.shownAfter) throw new Error(`"…" showed ${r.shownAfter} times after the press, with the hurry on`);
+        if (await shown(page, '#pace-wait')) throw new Error('"…" is still showing at the hero\'s turn');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=timeline.
 export default async function (browser, url) {
   await pacing(browser, url, 'timeline at 1280x800', { viewport: { width: 1280, height: 800 } });
@@ -332,4 +385,6 @@ export default async function (browser, url) {
   await pacingTable(browser, url);
   await skipRun(browser, url);
   await skipDice(browser, url);
+  await skipBetween(browser, url, 'timeline at 1280x800: a skip between two steps of a run', { viewport: { width: 1280, height: 800 } }, 'Escape');
+  await skipBetween(browser, url, 'timeline at 390x844 with touch: a skip between two steps of a run', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, 'the "…" button');
 }

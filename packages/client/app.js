@@ -81,7 +81,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { aiPause, foeTurn, hurryHolds, diceThrown, diceSkips, skipHurries, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, hurryHolds, diceThrown, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -234,7 +234,7 @@ const flyRow = (e) => { if (!aloft(S, e)) return null; const H = flyH(e), live =
 
 const SCORE_EVENTS = ['scoresRolled', 'scoreRerolled'];
 const soloRecall = (types, limit = 200) => [...olderTl.filter((e) => types.includes(e.type)), ...recall(S, { types, limit })].slice(-limit);       // the whole solo timeline, the late-read part first
-let T = null, S = null, selId = null, mode = MOVE, aiTimer = null, toastTimer = null, aiSent = null;
+let T = null, S = null, selId = null, mode = MOVE, aiTimer = null, aiDue = false, toastTimer = null, aiSent = null;      // aiDue: the next step of the monsters is scheduled and not yet sent (#1873)
 // #1848: the size of text and panels and the edge margin are put on the page before anything on it is measured. What is measured here is in page pixels (innerWidth, rectangles through pageRect, clientX).
 const UI = initUiScale(prefs);
 let themeId = THEMES[prefs.get('hextable.theme')] ? prefs.get('hextable.theme') : 'classic';
@@ -290,7 +290,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) TL.s
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
 // #1860: a skip during a foe's turn hurries the foes' turns that follow. #1870: also during the dice of a foe's attack: they end, and the hurry starts. `dicing` is the state of the update whose dice
 // fly, and that is the one that says whose turn it is: `S` is the state BEFORE that update (onUpdate has not run for it yet), so it can still be the previous turn. With no dice in the air `S` is current.
-const skipRun = () => { hurry = skipHurries(S, dicing); DICE.skip(); return TL.skip(); };
+// #1873: a press between two steps hurries too: the step that waits for its pause is sent after the short one.
+const skipRun = () => { const was = hurry; hurry = skipHurries(S, dicing); DICE.skip(); const r = TL.skip(); if (hurry && !was && aiDue) autoStep(); syncPlaying(); return r; };
 const skipping = () => TL.pace === 'wait' && TL.busy() && skipRun();
 // #1784: a tap or button that only skipped the beats, or that the engine refuses because a question waits, says so: the question is drawn at once (the beats are finished) and the words are told.
 const askedWords = () => (S ? questionWords(S, isDM()) : '');
@@ -306,9 +307,10 @@ function tapSkips() {
   toast(playingTapWords(who && !who.unseen ? who.name : ''), true, 3200);
   return true;
 }
-// #1860: at `flow` the "…" skip is offered while a foe's turn plays.
-// #1870: a foe's dice in the air offer it at every pace (the timeline is not busy then, and at `instant` it never is); a hero's own dice do not.
-const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(), dice = diceSkips(dicing); $('pace-wait').hidden = !(on || dice || (TL.pace === 'flow' && TL.busy() && foeTurn(S))); document.body.classList.toggle('playing', on); WAIT.playing(on || dice); };
+// #1860: at `flow` the "…" skip is offered while a foe's turn plays. #1870: a foe's dice in the air offer it at every pace (the timeline is not busy then, and at `instant` it never is); a hero's own dice do not.
+// #1873: on the screen that plays the monsters it is offered for the whole run of foe turns, moving or not (pace.js `skipOffered`: one answer for the button, Escape and the waiting note).
+const skipShown = () => !!S && skipOffered({ S, pace: TL.pace, busy: TL.busy(), dicing, hurry, sends: autoSends(autoNow()) });
+const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
 const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
@@ -1006,7 +1008,7 @@ function onUpdate(state, events, fresh) {
   { const back = rearmWalk(); if (back && (mode === MOVE || mode === back)) mode = back; }       // #1856: the attack the walk was for is armed again
   // Attacks a feature granted (Flurry of Blows) are armed for the player at once, and again after each strike, so a tap on a foe makes them (flurry.js).
   { const me = S.entities[selId], fl = me && mine(me) && up(me) ? rearm(S, me, events) : null; if (fl && mode === MOVE) mode = fl; }
-  clearTimeout(aiTimer);
+  clearTimeout(aiTimer); aiDue = false;
   aiSent = null;
   tookBack = events.some((e) => e.type === 'undone' || e.type === 'redone');     // a monster would only do the same again
   // Undo and redo take the table back, and a question waiting for an answer must not sit behind queued beats: both show at once.
@@ -1067,7 +1069,6 @@ function autoWaits() {
 function idled() {
   if (!S || !T) return;
   played.push({ type: 'idle', t: performance.now() });
-  syncPlaying();
   refresh();
   syncCards();
   const cur = S.entities[current(S)];
@@ -1075,24 +1076,33 @@ function idled() {
   // when the brain plays it (the DM's own, `bond.auto`, never commanded, its master's player offline or stepped away, its master Incapacitated), and a
   // character set aside under the table rule `standIn`; otherwise it waits for its player or the DM. This screen is the DM's alone (`isDM()`), so a
   // stand-in is never played from two screens; what it does is only an action sent to the table, which the engine answers as for anyone.
-  const offline = offlineOf;
-  const plays = cur && autoPlays(S, cur.id, { offline });
+  const plays = cur && autoPlays(S, cur.id, { offline: offlineOf });
   if (isDM() && !(plays && $('dm-auto').checked)) hurry = false;      // #1860: the DM has something to do
   // It also waits while a party creature holds movement from an Opportunity Attack (DEBT T93 4b): ending the mover's turn would lapse it before its player can act.
   // The DM's screen says who it waits for and can give the movement up for them (refresh, below).
   // Legendary actions that play by themselves (legendary.md, Decision 8): between two turns, when every creature still to choose is set to "By themselves", the pick (or the skip)
   // is sent after the usual pause, worked out from the state as it is then. One set to Suggest: nothing is sent, the bar waits for the DM.
-  if (S.encounter?.between && isDM() && !T.readOnly && !tookBack && selfPlay(S, $('dm-auto').checked)) {
-    clearTimeout(aiTimer);
-    aiTimer = setTimeout(() => { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
-    return;
-  }
-  if (plays && isDM() && !T.readOnly && !S.encounter?.between && $('dm-auto').checked && !tookBack && !autoWaits().length) {
-    clearTimeout(aiTimer);
-    // `wait`: the next step comes a short pause after the picture is still, so monsters act at the pace the DM sees; the
-    // server never waits (how long: pace.js). The table's homebrew is installed around the call (standin.js).
-    aiTimer = setTimeout(() => { const a = aiAction(S, cur.id, { offline }, PK.store.installed()); if (a) { aiSent = cur.id; act(a, true); } }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
-  }
+  autoStep();
+  syncPlaying();      // #1873: what the screen sends next is known now, and so is whether the skip is offered
+}
+// What this screen sends next by itself, from the state it shows (pace.js `autoSends` says which of the two it is, or none: the offer of the skip is read from the same).
+function autoNow() {
+  const cur = S?.encounter ? current(S) : null, auto = $('dm-auto').checked;
+  return { dm: !!T && isDM(), readOnly: !!T?.readOnly, tookBack, auto, between: !!S?.encounter?.between, selfPlays: !!(S?.encounter?.between && selfPlay(S, auto)), plays: !!cur && autoPlays(S, cur, { offline: offlineOf }), waits: !!cur && autoWaits().length > 0 };
+}
+// Schedules the next step: a short pause after the picture is still, so monsters act at the pace the DM sees; the server never waits (how long: pace.js). The table's homebrew is
+// installed around the call (standin.js). The step is worked out from the state as it is when the pause is over.
+function autoStep() {
+  clearTimeout(aiTimer); aiDue = false;
+  const how = autoSends(autoNow());
+  if (!how) return;
+  const cur = current(S), offline = offlineOf;
+  aiDue = true;
+  aiTimer = setTimeout(() => {
+    aiDue = false;
+    if (how === 'window') { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } return; }
+    const a = aiAction(S, cur, { offline }, PK.store.installed()); if (a) { aiSent = cur; act(a, true); }
+  }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
 }
 
 // ---------- companions (companions.js): what the engine would answer ----------
@@ -3171,8 +3181,7 @@ addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); return ev.shiftKey ? redo() : undo(); }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); return redo(); }
   if (ev.key === 'Escape' && skipping()) return;
-  if (ev.key === 'Escape' && diceSkips(dicing) && mode === MOVE) { skipRun(); return; }      // #1870: Esc ends a foe's dice and hurries the run, at every pace (nothing armed to cancel); a hero's own dice are left to a tap
-  if (ev.key === 'Escape' && TL.pace === 'flow' && TL.busy() && foeTurn(S) && mode === MOVE) { skipRun(); return; }      // #1860: Esc skips the foes' beats at `flow` too (nothing armed to cancel)
+  if (ev.key === 'Escape' && mode === MOVE && skipShown()) { skipRun(); return; }      // #1860, #1870, #1873: Esc does what the "…" button does whenever it is offered (a foe's dice, the beats at `flow`, a run of foe turns): nothing is armed to cancel. A hero's own dice are left to a tap
   if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
     const put = mode !== MOVE || (moveAsk && Date.now() - moveAsk.at < MOVE_ASK_MS) || friendAsk, who = S?.entities[selId];
     liftAsk(); moveAsk = null; cancelAim();
