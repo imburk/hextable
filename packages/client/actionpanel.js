@@ -918,7 +918,7 @@ export function groupsFor(S, e, ctx, o = {}) {
 
 // The quick actions of the turn line (#717, docs/specs/one-token-menu.md "#717 build notes"): on the creature's own turn, up to `max` rows that need the map next (an attack to
 // aim, a spell), so a fight action is the quick action and then the target. #1815: the order is the creature's own for the whole fight and what was used last does not move it: the first
-// usable row of Attack, of Cast, the next of each; no row twice. A melee weapon comes before its thrown form; the thrown or ranged form goes ahead only when `afar` (no foe in melee reach,
+// usable row of Attack, of Cast, the next of each; no row twice. A melee weapon comes before its thrown form; the first thrown or ranged form goes ahead, and the main melee weapon second among the attacks, only when `afar` (no foe in melee reach,
 // read once when the turn starts, so the order never changes within a turn). `G` is `groupsFor`'s answer, so only what the Character screen offers now is here. Pure.
 export const QUICK_MORE = 'quick-more';
 export const QUICK_KINDS = new Set(['arm', 'strike', 'spell']);
@@ -931,7 +931,10 @@ export function quickRows(G, { afar = false, max = 3 } = {}) {
   const mine = (r) => r.time !== 'reaction';
   const order = [];
   const put = (r) => { if (r && !order.some((x) => x.id === r.id)) order.push(r); };
-  const atks = afar ? [...a.filter((r) => r.ranged), ...a.filter((r) => !r.ranged)] : a;
+  // #1875: with no foe in reach, one ranged attack (the first) leads and the creature's main melee weapon is next among the attacks (the walk to a foe is offered, so the weapon it fights with is again the likeliest);
+  // the rest keep their order. The main melee weapon is the first melee weapon row that is not Unarmed Strike, Grapple or Shove, or Unarmed Strike when there is no other (a monk). Always, not only when a foe can be walked to: no guess at the walk.
+  const unarmed = (r) => /^atk:unarmed-strike/.test(r.id), mainMelee = a.find((r) => r.kind === 'arm' && /^atk:/.test(r.id) && !r.ranged && !unarmed(r)) ?? a.find((r) => r.kind === 'arm' && unarmed(r));
+  const far = a.filter((r) => r.ranged), atks = afar ? [...far.slice(0, 1), ...(mainMelee ? [mainMelee] : []), ...far.slice(1), ...a.filter((r) => !r.ranged && r !== mainMelee)] : a;
   for (let i = 0; i < Math.max(atks.length, c.length); i++) { put(atks[i]); put(c[i]); }
   for (const r of [...order.filter(mine), ...order.filter((r) => !mine(r))]) add(r);
   return out;
