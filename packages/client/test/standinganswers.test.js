@@ -101,5 +101,5 @@ test('Counterspell: nothing without the creature, with two options or for a reac
   const all = JSON.stringify(standingAnswers(cast({ spell: 'fireball' }), counterer));
   assert.doesNotMatch(all, /fireball|Fireball/);
   const js = readFileSync(join(here, '../reactionprompt.js'), 'utf8');
-  assert.match(js, /every spell cast against you/);
+  assert.match(js, /every spell this could counter/);
 });

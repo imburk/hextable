@@ -188,7 +188,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   function standing(q, dm) {
     const list = standingAnswers(q, S()?.entities[q.reactor]);
     if (!list.length) return '';
-    return `<p class="note rp-stand-note">From now on, for ${q.trigger === 'cast' ? 'every spell cast against you' : 'every hit'}. Change it on ${dm ? 'the character\'s' : 'your'} sheet, under Reactions.</p>
+    return `<p class="note rp-stand-note">From now on, for ${q.trigger === 'cast' ? 'every spell this could counter' : 'every hit'}. Change it on ${dm ? 'the character\'s' : 'your'} sheet, under Reactions.</p>
       <div class="rp-row${q.trigger === 'cast' ? ' rp-stack' : ''}">${list.map((a) => `<button type="button" class="rp-stand" data-stand="${a.key}"${sent ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}</div>`;
   }
 
