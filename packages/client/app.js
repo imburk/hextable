@@ -81,7 +81,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { aiPause, foeTurn, hurryHolds, diceThrown, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, foeTurn, hurryHolds, diceThrown, diceSkips, skipHurries, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -259,6 +259,7 @@ const followTurn = () => prefs.get('hextable.followTurn') !== false;      // #18
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const pace = () => paceFor({ table: S?.settings?.pace, mine: prefs.get('hextable.pace'), reduced: reducedMotion() });
 let hurry = false;          // #1860 (pace.js): a skip pressed while a foe's turn plays shows the rest of the run of foe turns at once, until a person has something to do
+let dicing = null;          // #1870: the state of the update whose dice are flying now (set in `received`), else null
 let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 };      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
 const played = [];          // the last beats played on this device with their times, for tests: window.hextable.played
 const TL = createTimeline({
@@ -287,7 +288,9 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) TL.skip(); });      // a tab that was hidden shows everything at once on its return
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
-const skipRun = () => { hurry = foeTurn(S); return TL.skip(); };      // #1860: a skip during a foe's turn hurries the foes' turns that follow
+// #1860: a skip during a foe's turn hurries the foes' turns that follow. #1870: also during the dice of a foe's attack: they end, and the hurry starts. `dicing` is the state of the update whose dice
+// fly, and that is the one that says whose turn it is: `S` is the state BEFORE that update (onUpdate has not run for it yet), so it can still be the previous turn. With no dice in the air `S` is current.
+const skipRun = () => { hurry = skipHurries(S, dicing); DICE.skip(); return TL.skip(); };
 const skipping = () => TL.pace === 'wait' && TL.busy() && skipRun();
 // #1784: a tap or button that only skipped the beats, or that the engine refuses because a question waits, says so: the question is drawn at once (the beats are finished) and the words are told.
 const askedWords = () => (S ? questionWords(S, isDM()) : '');
@@ -304,7 +307,8 @@ function tapSkips() {
   return true;
 }
 // #1860: at `flow` the "…" skip is offered while a foe's turn plays.
-const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !(on || (TL.pace === 'flow' && TL.busy() && foeTurn(S))); document.body.classList.toggle('playing', on); WAIT.playing(on); };
+// #1870: a foe's dice in the air offer it at every pace (the timeline is not busy then, and at `instant` it never is); a hero's own dice do not.
+const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(), dice = diceSkips(dicing); $('pace-wait').hidden = !(on || dice || (TL.pace === 'flow' && TL.busy() && foeTurn(S))); document.body.classList.toggle('playing', on); WAIT.playing(on || dice); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
 const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
@@ -382,7 +386,7 @@ let modeSeq = 0;       // #1856: counts the player's choices of aim (setMode), s
 function setMode(m) { modeSeq++; friendAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE && !choicesFor()) { foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } refresh(); }
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
-const DICE = createDice($('dice'), prefs, () => R.cameraAngles());
+const DICE = createDice($('dice'), prefs, () => R.cameraAngles(), () => { hurry = skipHurries(S, dicing); });      // a tap on the dice ends the throw (dice.js), and on a foe's hurries the run
 
 // ---------- dice: who throws, and what is thrown (docs/specs/dice.md) ----------
 // Under the table rule diceThrow 'throw' an action that rolls is armed, a tray shows its dice,
@@ -521,6 +525,8 @@ function throwsOf(state, events) {
 // Updates wait while dice are in the air on this client, so the log, hit points and floaters do
 // not give the roll away early. The server never waits; with dice off nothing does.
 let waiting = 0, chain = Promise.resolve();
+// #1870: while these dice fly, `dicing` is the state they belong to, so the skip is offered, and decided, by that turn (see `skipRun`).
+const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE.play(groups).finally(() => { dicing = null; syncPlaying(); }); };
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
 function received(state, events, fresh) {
   if (!fresh) for (const ev of events) if (ev.type === 'ping') PG.ping({ at: ev.at, name: ev.name, color: pingColor(state, ev.from) });      // at once, not on a beat: nobody waits to be shown where to look
@@ -530,7 +536,7 @@ function received(state, events, fresh) {
   flick = null;
   if (!groups.length && !waiting) return onUpdate(state, events, fresh);
   waiting++;
-  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => (diceThrown(state, hurry) ? DICE.play(groups) : null)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
+  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => (diceThrown(state, hurry) ? throwFor(state, groups) : null)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
     waiting--;
     try { onUpdate(state, events, fresh); } catch (e) { setTimeout(() => { throw e; }); }
   });
@@ -3125,6 +3131,7 @@ addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); return ev.shiftKey ? redo() : undo(); }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); return redo(); }
   if (ev.key === 'Escape' && skipping()) return;
+  if (ev.key === 'Escape' && diceSkips(dicing) && mode === MOVE) { skipRun(); return; }      // #1870: Esc ends a foe's dice and hurries the run, at every pace (nothing armed to cancel); a hero's own dice are left to a tap
   if (ev.key === 'Escape' && TL.pace === 'flow' && TL.busy() && foeTurn(S) && mode === MOVE) { skipRun(); return; }      // #1860: Esc skips the foes' beats at `flow` too (nothing armed to cancel)
   if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
     const put = mode !== MOVE || (moveAsk && Date.now() - moveAsk.at < MOVE_ASK_MS) || friendAsk, who = S?.entities[selId];

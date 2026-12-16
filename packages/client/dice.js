@@ -3,7 +3,7 @@
 // die as a projected solid with a scripted tumble that ends on the chosen face; the canvas is
 // drawn only while dice are moving, so it costs nothing at rest.
 //
-//   const D = createDice(canvas, prefs, camera)   camera() -> { yaw, pitch }: the renderer's camera (renderer.js `cameraAngles`)
+//   const D = createDice(canvas, prefs, camera, onTap)   camera() -> { yaw, pitch }: the renderer's camera (renderer.js `cameraAngles`); onTap() runs when a tap ends the throw, before it does (#1870)
 //   D.show                               'off' | 'quick' | 'full' (a per-device preference)
 //   D.play(groups) -> Promise            throws groups one after another; resolves when settled or skipped
 //   D.skip()                             ends what is playing at once
@@ -317,7 +317,7 @@ function facingTurn(die) {
 const ease = (t) => 1 - (1 - t) ** 3;
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 
-export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 })) {
+export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 }), onTap = null) {
   const ctx = canvas.getContext('2d');
   let show = SHOWS.includes(prefs.get(PREF)) ? prefs.get(PREF) : 'full';
   let current = null, raf = 0;            // current: { dice, label, sub, mark, start, times, done }
@@ -510,7 +510,7 @@ export function createDice(canvas, prefs, camera = () => ({ yaw: 0, pitch: 0.95 
     canvas.hidden = true;
     const f = finish; finish = null; f?.();
   }
-  canvas.addEventListener('pointerdown', (ev) => { ev.preventDefault(); D.skip(); });
+  canvas.addEventListener('pointerdown', (ev) => { ev.preventDefault(); onTap?.(); D.skip(); });      // #1870: onTap is the page's say first (a tap on a foe's dice also hurries the run)
   canvas.hidden = true;
 
   const D = {

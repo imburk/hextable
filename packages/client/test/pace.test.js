@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimeline } from '../timeline.js';
-import { AI_PAUSE, AI_PAUSE_INSTANT, AI_PAUSE_PREF, AI_HURRY, aiPause, foeTurn, hurryHolds, diceThrown } from '../pace.js';
+import { AI_PAUSE, AI_PAUSE_INSTANT, AI_PAUSE_PREF, AI_HURRY, aiPause, foeTurn, hurryHolds, diceThrown, diceSkips, skipHurries } from '../pace.js';
 
 const ent = (id, side, q) => ({ id, side, hp: 20, tempHp: 0, dead: false, pos: { q, r: 0, z: 0 }, cond: {} });
 const world = (cur, order) => ({ entities: { h: ent('h', 'party', 0), g1: ent('g1', 'foe', 3), g2: ent('g2', 'foe', 4) }, encounter: { order, turn: order.findIndex((o) => o.id === cur), round: 1 } });
@@ -135,4 +135,35 @@ test('the same run with a question to a person (a reaction waiting) ends the hur
   assert.ok(first.length);
   const asked = { ...s, pending: { type: 'reaction' } };
   assert.equal(hurryHolds(asked, true), false);
+});
+
+// #1870: a skip pressed during the dice of a foe's attack. `S` is the state before the update whose dice fly, `dicing` the update's own.
+test('a foe\'s dice offer the skip and a skip there hurries the run; a hero\'s own dice do not (#1870)', () => {
+  const foe = world('g1', order), hero = world('h', order), unseen = { ...world('g1', order), encounter: { order: [{ someone: true }], turn: 0 } };
+  assert.equal(diceSkips(foe), true);
+  assert.equal(diceSkips(unseen), true, 'a hidden creature\'s dice read as a foe\'s (foeTurn)');
+  assert.equal(diceSkips(hero), false, 'a hero\'s own dice: a tap ends that throw and nothing else');
+  assert.equal(diceSkips(null), false, 'no dice in the air');
+  assert.equal(diceSkips({ ...foe, encounter: { ...foe.encounter, between: true } }), false);
+  assert.equal(skipHurries(foe, foe), true);
+  assert.equal(skipHurries(hero, hero), false);
+});
+
+test('whose turn decides a skip during dice: the update\'s state, not the one before it (#1870)', () => {
+  const foe = world('g1', order), hero = world('h', order);
+  assert.equal(skipHurries(hero, foe), true, 'a foe\'s turn begins in this update (its Command save): the state before is still the hero\'s');
+  assert.equal(skipHurries(foe, hero), false, 'a hero\'s turn begins in this update (a death save): the state before is still the foe\'s');
+  assert.equal(skipHurries(foe, null), true, 'with no dice in the air the state in hand is current');
+  assert.equal(skipHurries(hero, null), false);
+});
+
+test('a skip during a foe\'s dice hurries every pace alike, and the next foe attack\'s dice are not thrown (#1870)', () => {
+  const foe = world('g1', order);
+  for (const pace of ['wait', 'flow', 'instant']) {
+    const hurry = skipHurries(foe, foe);
+    assert.equal(hurry, true, pace);
+    assert.equal(diceThrown(world('g2', order), hurry), false, `${pace}: the next foe's attack throws nothing`);
+    assert.equal(aiPause({ pace, hurry }), AI_HURRY, `${pace}: the pause is short`);
+  }
+  assert.equal(diceThrown(world('h', order), true), true, 'a hero\'s turn ends the hurry: its dice are thrown');
 });

@@ -281,10 +281,55 @@ async function skipRun(browser, url) {
   });
 }
 
+// #1870: a skip pressed while the dice of the FIRST of three foes' attacks are flying ends that throw and hurries the rest of the run: no further dice are thrown. The three ways, one at each pace:
+// the "…" button at `wait`, Escape at `flow`, a tap on the dice at `instant`. The timeline is not busy while dice fly, so the button used to be hidden and Escape or a tap ended only that throw.
+async function skipDice(browser, url) {
+  await scenario('timeline: a skip during a foe\'s dice hurries the run', async (run) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      await run.do('play solo with the dice on', async () => { await open(page, url); await playSolo(page); await page.evaluate(() => { window.hextable.dice.show = 'full'; }); });
+      for (const [pace, how] of [['wait', 'the "…" button'], ['flow', 'Escape'], ['instant', 'a tap on the dice']]) {
+        await run.do(`${pace}: ${how} during the first foe's dice ends them and the rest of three foes' turns throws none`, async () => {
+          let n = 0;
+          for (let i = 0; i < 12 && n < 3; i++) {
+            await foeTurn(page, null);
+            n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
+          }
+          if (n < 3) throw new Error('no run of three foe turns in twelve fights');
+          await setPace(page, pace);
+          await page.evaluate(() => {
+            const h = window.hextable, play = h.dice.play.bind(h.dice); h.diceSeen = { plays: 0, atSkip: -1 };
+            h.dice.play = (g) => { h.diceSeen.plays++; return play(g); };
+            const dm = document.getElementById('dm-auto'); dm.checked = true; dm.dispatchEvent(new Event('change'));
+          });
+          await wait(page, () => window.hextable.dice.busy, null, 30000);      // the first foe's attack: its dice are in the air
+          const was = await page.evaluate(() => { const S = window.hextable.state, c = S.entities[S.encounter.order[S.encounter.turn].id]; return { side: c.side, busy: window.hextable.timeline.busy() }; });
+          if (was.side !== 'foe') throw new Error(`the dice flew on a ${was.side}'s turn`);
+          if (!(await shown(page, '#pace-wait'))) throw new Error(`"…" is not offered during a foe's dice at ${pace}`);
+          await page.evaluate(() => { window.hextable.diceSeen.atSkip = window.hextable.diceSeen.plays; });
+          if (how === 'Escape') await page.keyboard.press('Escape');
+          else if (how.startsWith('a tap')) await page.evaluate(() => document.getElementById('dice').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true })));
+          else await page.evaluate(() => document.getElementById('pace-wait').click());
+          if (await page.evaluate(() => window.hextable.dice.busy)) throw new Error('the throw did not end');
+          await wait(page, () => { const S = window.hextable.state; return !S.encounter || S.entities[S.encounter.order[S.encounter.turn].id].side !== 'foe'; }, null, 30000);
+          await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+          await calm(page);
+          const r = await page.evaluate(() => window.hextable.diceSeen);
+          if (r.plays !== r.atSkip) throw new Error(`${r.plays - r.atSkip} more dice were thrown after the skip`);
+          if (await shown(page, '#pace-wait')) throw new Error('"…" is still showing');
+        });
+      }
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=timeline.
 export default async function (browser, url) {
   await pacing(browser, url, 'timeline at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pacing(browser, url, 'timeline at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await pacingTable(browser, url);
   await skipRun(browser, url);
+  await skipDice(browser, url);
 }
