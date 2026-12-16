@@ -402,6 +402,15 @@ window.__still = async (a, ms = 20000) => {
 export const setPace = (p, v) => p.evaluate((x) => { localStorage.setItem('hextable.pace', JSON.stringify(x)); window.hextable.timeline.setPace(window.hextable.pace()); }, v);
 
 
+// ---------- the monsters' pause at pace `instant` (#1862) ----------
+// The smoke passes play every page at pace `instant`, and many of them were paced by the DM's screen waiting 800 ms after each monster step. The game now
+// waits 150 ms at `instant` (packages/client/pace.js: whoever picks Instant should not wait longest), which would make the passes race the monsters, the
+// ones that let monsters act by themselves most of all. So every context the runner makes asks for the old pause by a device preference only the smoke
+// passes set: `hextable.aiPauseInstant` (pace.js `AI_PAUSE_PREF`), in ms, read at pace `instant` and nowhere else. A pass about pacing that plays at
+// `wait` is not touched by it. Change the number here, once, and nowhere in a pass; CI's timing stays what it was.
+export const SMOKE_AI_PAUSE_INSTANT = 800;
+export const slowAi = (ctx) => ctx.addInitScript(([k, ms]) => { try { localStorage.setItem(k, JSON.stringify(ms)); } catch { /* storage unavailable */ } }, ['hextable.aiPauseInstant', SMOKE_AI_PAUSE_INSTANT]);
+
 // ---------- seeds and places ----------
 // SMOKE_SEED=<n> plays the valley of seed n in every context the runner makes (scripts/smoke.mjs calls this from its newContext): the game takes
 // a random seed per solo game (transport.js), so a map a step failed on can be replayed. Only the Math.random() that transport.js makes the seed
