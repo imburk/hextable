@@ -28,7 +28,6 @@ import { lightObjects } from './lightaim.js';
 import { studyOffers, studyRow } from './portalaim.js';
 import { noWallWhy } from './wallpick.js';
 import { gridPlan } from './accordion.js';
-import { leaveAlone } from './keys.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
 import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft } from './classes.js';
 import { slotChoices } from './upcast.js';
@@ -1354,7 +1353,11 @@ export function initActionPanel(ctx) {
   const drawn = () => Object.keys(secs).filter((id) => id !== 'cost' && !secs[id].hidden).sort((a, b) => (+secs[a].style.order || 0) - (+secs[b].style.order || 0));
   addEventListener('keydown', (ev) => {
     const i = digitIndex(ev.code);
-    if (i < 0 || ev.shiftKey || ev.repeat || leaveAlone(ev, document) || body.hidden || !body.getClientRects().length) return;
+    // keys.js `leaveAlone` would refuse every key in the menu (the drawer is a dialog), and the panel lives there: so the same rules without the dialog ones.
+    const t = ev.target?.closest ? ev.target : null, shown = (el) => !el.hidden && el.getClientRects().length > 0;
+    if (i < 0 || ev.shiftKey || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || body.hidden || !body.getClientRects().length) return;
+    if (t && (t.isContentEditable || t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
+    if (document.body.classList.contains('rp-open') || [...document.querySelectorAll('[aria-modal="true"]')].some((m) => m.id !== 'drawer' && shown(m))) return;
     const id = tabAt(drawn(), i);
     if (!id) return;       // a digit past the last tab does nothing, and the browser keeps the key
     ev.preventDefault();

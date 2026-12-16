@@ -95,7 +95,7 @@ in every preset (none of them is a movement key), in `keys.js`'s one table. The 
   as a manual turn (`cameraAngles().turns`), so following stops until the next walk or Space. The empty renderer accepts `pan` and does nothing.
 - **Zoom** (`zoomIn`, `zoomOut`): `R.zoom` as before; `=` and `-` are the keys of every preset that has none of its own, the number pad's `+` and `-` belong to every preset.
 - **1 to 9** choose the action panel's tabs in the order they are drawn (the Sheet bar is the last), for the creature the panel shows, and only while the panel is on screen. Focus moves to the bar, so Tab and
-  the arrows go on from there. Shift, a key's repeat and the places `leaveAlone` names are left alone.
+  the arrows go on from there. Shift, a key's repeat and a key in an input or under a question is left alone (not `leaveAlone`: the menu is a dialog and the panel lives in it).
 
 ## Which space a key chooses
 
