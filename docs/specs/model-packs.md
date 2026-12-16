@@ -205,6 +205,12 @@ was not already sent:
 - Same work for a hidden file and a missing one: the member's permission is worked out (cached per change of the table) *before* the file is looked up; the view is built for a member whether or not the table has a pack. The 404 is the one of `assets-http.js` (same status, headers and body).
 - Not done here (M3b): the `models` frame, the client's fetch, the DM's upload loop, the export key (`table-import.js`). Nothing in `tables.js` is needed for the routes; the frame will need a hook there for "send this connection its sheet when it differs from the last it was sent".
 
+## Build notes, M3b server half (#1844, first commit: the frame)
+
+- `tables.js`: `createTables({ modelHooks })` with `sheet(table, member)` (null for no pack) and `saved(code)`; `index.js` builds them from `models.manifest(code)` and `sheetFor`. `tellModels(t, m, force, only)` runs after the whole view (`sendFull`), at the end of each member's turn in `broadcast` and `resend`, and from `tables.modelsChanged(code)`, which the PUT of a list and the DELETE of a pack call. It keeps, per connection, the JSON of the sheet last sent, and sends `{t:"models", models, rigs, by, objects}` only when that differs (after a whole view, always when there is something to say). An empty sheet is the same as no pack: nothing is sent, and a sheet that goes back to empty is sent once, empty. It never throws.
+- The frame is not an `update`, has no `seq`, and costs no number: `twin()` finds the same bytes in both worlds. The sheet is the one `mayRead` uses, so what a player is told is what they may fetch.
+- Saved table: `modelPack: { id, name, version, hash }` in `export` (`modelfiles.js` `savedRecord`), accepted by `table-import.js` (`TOP_KEYS`), echoed in the import's answer; none, no key.
+
 ## Options not taken
 
 - **The whole zip to the server** (as a module): 130 MB held in memory per upload and per table for models a table mostly never shows; a list of the

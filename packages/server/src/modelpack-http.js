@@ -126,6 +126,8 @@ export function handleModelpack(req, res, route, { models, tables, limits, addr,
   const who = route.code ? tables.member(route.code, typeof token === "string" ? token : "") : null;
   const notFound = () => send(res, 404, NOT_FOUND);
   const c = limits.config;
+  // The members of the table are told their sheet if it changed (tables.js); a failure there never changes the answer already sent.
+  const changed = (code) => { try { tables.modelsChanged?.(code); } catch (err) { console.error(`Models frame for table ${code} failed: ${String(err?.message ?? err).slice(0, 200)}`); } };
 
   if (req.method === "GET" || req.method === "HEAD") {
     if (!limits.allowAssetRead(addr)) return send(res, 429, LIMIT_MESSAGE);
@@ -166,7 +168,9 @@ export function handleModelpack(req, res, route, { models, tables, limits, addr,
 
   if (req.method === "DELETE") {
     if (route.sha !== undefined) return notFound();
-    return models.remove(code) ? res.writeHead(204, { "cache-control": "no-store" }).end() : notFound();
+    if (!models.remove(code)) return notFound();
+    res.writeHead(204, { "cache-control": "no-store" }).end();
+    return changed(code);
   }
 
   const type = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
@@ -188,6 +192,7 @@ export function handleModelpack(req, res, route, { models, tables, limits, addr,
       if (!r.ok) return send(res, r.status, r.error);
       const named = models.named(code), held = models.held(code), have = new Set(held);
       send(res, 200, { named: named.length, held, missing: named.filter((h) => !have.has(h)), dropped: r.dropped });
+      changed(code);
     } });
   }
 
