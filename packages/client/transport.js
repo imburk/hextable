@@ -733,6 +733,39 @@ const linkConfig = () => { try { return new URLSearchParams(location.search).get
 // (the DM-only refusal, the four-pack limit, an unknown operation, the budget of pack messages). Any other error (a refused action, a packData rate limit)
 // is not the pack's answer and goes on to the page as it always did.
 export const answersPack = (msg) => Array.isArray(msg.problems) || Array.isArray(msg.blockers) || /pack|homebrew|Too many requests|add, update or remove|could.?n.t make sense/i.test(String(msg.error ?? ''));
+// A table's model files over HTTP (docs/specs/model-packs.md, Decisions 2 and 4; packages/server/README.md "Model packs"), with the session token in a header, never in a URL.
+// `session()` gives { code, token } or null. `file(sha)` is every member's: the bytes, or it throws with a sentence (the page draws the pawn, and does not say why). The rest are the
+// DM's: each answers { status, body } as the server did (status 0: the table could not be reached), and never throws.
+export const MODEL_FILE_MOST = 4 * 1024 * 1024;
+export function modelpackClient(session, fetcher = (...a) => fetch(...a)) {
+  const path = (s, sha) => `./modelpack/${s.code}${sha ? `/${sha}` : ''}`;
+  const call = async (method, sha, body, type) => {
+    const s = session();
+    if (!s) return { status: 0, body: { error: 'This window is not seated at a table.' } };
+    let res;
+    try { res = await fetcher(path(s, sha), { method, headers: { 'x-hextable-token': s.token, ...(type && { 'content-type': type }) }, ...(body !== undefined && { body }), cache: 'no-store' }); }
+    catch { return { status: 0, body: { error: 'The table could not be reached.' } }; }
+    let json = null; try { json = await res.json(); } catch { /* no body, or not JSON */ }
+    return { status: res.status, body: json && typeof json === 'object' ? json : {} };
+  };
+  return {
+    async file(sha) {
+      const s = session();
+      if (!s || !/^[0-9a-f]{64}$/.test(String(sha))) throw new Error('No table to ask.');
+      const res = await fetcher(path(s, sha), { headers: { 'x-hextable-token': s.token } });
+      if (!res.ok) throw new Error(`The table did not give the file (${res.status}).`);
+      if (Number(res.headers.get('content-length')) > MODEL_FILE_MOST) throw new Error('The file is larger than a model may be.');
+      const bytes = await res.arrayBuffer();
+      if (bytes.byteLength > MODEL_FILE_MOST) throw new Error('The file is larger than a model may be.');
+      return bytes;
+    },
+    list: () => call('GET'),
+    putList: (manifest) => call('PUT', null, JSON.stringify(manifest), 'application/json'),
+    putFile: (sha, bytes) => call('PUT', sha, bytes, 'model/gltf-binary'),
+    remove: () => call('DELETE'),
+  };
+}
+
 export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   const t = { solo: false, you: null, on: {}, lobby: { members: [], pending: [] }, undoInfo: { undo: [], redo: [] } };
   let ws, retry = 0, hello = first;
@@ -741,6 +774,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // Table files are fetched over HTTP with the session token in a header (never in a URL).
   const session = () => (hello?.t === 'resume' ? { code: hello.code, token: hello.token } : null);
   t.assets = serverAssets(session);
+  t.modelpack = modelpackClient(session);       // a DM's model pack and every member's model files (modelpackClient)
   tableNow = t;
   // The DM adds an adventure module to this table (docs/specs/adventure-module.md, Decision 7; `POST /adventure/<code>`, the table server's A3): `body` is the zip, as a Blob or
   // bytes. Resolves { status, body } as the server answered (a network failure is status 0); the dialog (adventureimport.js) reads the answer, and nothing here decides anything.
@@ -847,6 +881,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
         if (pendingPack && msg.changed) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.resolve(msg); }
       }
       else if (msg.t === 'packData') t.on.packData?.(msg);
+      else if (msg.t === 'models') t.on.models?.(msg);       // this member's own sheet of models (modelpack, Decision 4); outside the numbering of updates
       else if (msg.t === 'modules' || msg.t === 'module') t.on[msg.t]?.(msg);       // the DM's copies of the campaign's modules (adventurepanel.js); only a DM is sent them
       else if (msg.t === 'world') { t.on.world?.(msg); if (pendingWorld) { clearTimeout(pendingWorld.timer); const p = pendingWorld; pendingWorld = null; p.resolve(msg); } }
       else if (msg.t === 'error' && pendingWorld && !msg.expired && (msg.world === true || /world|Too many requests/i.test(String(msg.error ?? '')))) { clearTimeout(pendingWorld.timer); const p = pendingWorld; pendingWorld = null; p.reject(msg); }

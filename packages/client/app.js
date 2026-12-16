@@ -845,7 +845,7 @@ function onUpdate(state, events, fresh) {
   if (first) {
     LV.reset(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     splashDone();
-    if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.away();
+    if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
     if (hostFresh && !T.solo && isDM()) HC.open();
     hostFresh = false;
     QE.fresh();
@@ -1802,7 +1802,7 @@ function refresh() {
   if (isDM()) renderDM();
   TD.sync(); TD.waiting(); LG.sync();
   HO.refresh(); syncSay();
-  ADV.sync(S); MP?.sync();
+  ADV.sync(S); MP?.sync(); MODELS.sync(S);
   renderWaiting(); renderPick();
   SC.refresh();
   RP.refresh();
@@ -2941,7 +2941,7 @@ const LEAVE_NOTE = 'Leaving forgets this table on this device.';
 const leaveNote = () => (T?.solo ? SOLO_LEAVE_NOTE : isDM() ? `${LEAVE_NOTE} Your players stay, but nobody can let new players in.` : LEAVE_NOTE);
 function leaveTable(btn) { twoTap(btn, 'Tap again to leave', leaveNote(), reallyLeave); }
 function reallyLeave() {
-  TL.skip(); WAIT.fresh(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
+  TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turnline').hidden = true;
@@ -3177,17 +3177,59 @@ const ASKS = initLeadAsks({ state: () => S, act, isDM, mine, toast, skipping, na
 const lead = (e) => act(leadAction(e.id, lastShape(prefs, leadTable())));
 const formationFor = (e) => { foldMenu(); if (!FM.open(e.id)) toast(whyNoFormation(S, e, { dm: isDM(), mine: mine(e) }) || 'Nobody can be placed yet.'); };
 
-// The DM's own models in a solo game (docs/specs/model-packs.md, stage M2a): the store and the loader, with no panel yet. The device keeps the pack (IndexedDB); this page
-// reads it only when the preference below says one is there, so a game with no pack opens no database and fetches nothing. Hosted tables are stage M3.
+// The DM's own models (docs/specs/model-packs.md, stages M2a and M3b). The device keeps the pack (IndexedDB); this page reads it only when the preference below says one is there
+// (or the panel is open), so a game with no pack opens no database and fetches nothing. A solo game draws from it. At a hosted table:
+//   the DM's browser keeps drawing from its own pack and sends the table its list and, after each update, the files the table lacks for the creatures in play (modelpanel.js `uploader`);
+//   every other browser is sent its own sheet by the table (the `models` frame, `frame`) and fetches the files of it by HTTP with the token header (transport.js modelpackClient).
+//   A DM at a hosted table with no pack on this device is given a sheet like anyone's. The player's page never holds the list.
 const MODELS = (() => {
-  let store = null;
+  let store = null, up = null, last = null, watcher = null, status = null, starting = null;
   const get = async () => (store ??= (await import('./modelstore.js')).modelStore());
+  const hosted = () => !!T && !T.solo;
+  const hostedDM = () => hosted() && isDM();
   const use = async () => { const st = await get(), m = await st.manifest(); await R.setModelPack(m ? m.manifest : null, m ? (sha) => st.file(sha) : null); return m ? m.manifest : null; };
+  // The sheet the table gave this browser goes to the renderer, with the way to fetch a file of it. (A pack of the DM's own on this device is not replaced by a sheet: the renderer sees to it.)
+  const apply = () => { const tr = T; if (hosted()) R.setModelSheet(last, (sha) => tr.modelpack.file(sha)); };
+  const note = (st) => { status = st; try { watcher?.(st); } catch { /* the panel's own */ } };
+  // The DM's list goes to the table and the files for the creatures in play follow.
+  async function startHosted() {
+    if (!hostedDM() || !(prefs.get('hextable.modelpack') || watcher)) return;
+    const tr = T;
+    const [m, pm, st] = await Promise.all([import('./shared/modelpack.js'), import('./modelpanel.js'), get()]);
+    if (T !== tr || !hostedDM()) return;
+    up?.stop();
+    up = pm.uploader({
+      client: tr.modelpack, store: { manifest: () => st.manifest(), file: (sha) => st.file(sha) }, hashOf: m.packHash, onChange: note,
+      refs: (manifest, state) => { const sh = m.sheetOf(manifest, state, (tpl) => CONTENT.monsters[tpl]?.type); return new Set([...sh.models.map((x) => x.ref), ...sh.rigs]); },
+    });
+    await up.publish();
+    up.sync(S);
+  }
+  const begin = () => { starting = startHosted().catch(() => {}).finally(() => { starting = null; }); return starting; };
   return {
-    async load(file, opts) { const r = await (await get()).load(file, opts); if (r.ok) { prefs.set('hextable.modelpack', r.hash); await use(); } return r; },
-    async remove() { const ok = await (await get()).remove(); prefs.del('hextable.modelpack'); await R.setModelPack(null, null); return ok; },
+    async load(file, opts) {
+      const r = await (await get()).load(file, opts);
+      if (r.ok) { prefs.set('hextable.modelpack', r.hash); await use(); if (hostedDM()) await begin(); }
+      return r;
+    },
+    async remove() {
+      const ok = await (await get()).remove(); prefs.del('hextable.modelpack'); await R.setModelPack(null, null);
+      if (hostedDM()) { up?.stop(); up = null; await T.modelpack.remove(); }
+      return ok;
+    },
     resume() { if (prefs.get('hextable.modelpack')) use().catch(() => {}); },
-    away() { R.setModelPack(null, null); },       // a hosted table: the pack is put away (it stays on this device) until a solo game is played again
+    // A hosted table has begun for this page: the DM draws from the pack on this device and sends it; everyone else is given a sheet by the table.
+    hosted() {
+      up?.stop(); up = null;
+      if (isDM() && prefs.get('hextable.modelpack')) { use().catch(() => {}); begin(); }
+      else { R.setModelPack(null, null); apply(); if (isDM() && watcher) begin(); }
+    },
+    frame(msg) { if (!hosted()) return; last = msg; apply(); },
+    sync(state) { up?.sync(state); },
+    retry() { up?.retry(); },
+    watch(fn) { watcher = fn; if (status) fn(status); if (hostedDM() && !up && !starting) begin(); },
+    // Another table, or none: nothing of this one is kept, and the models are put away (the pack stays on this device).
+    away() { up?.stop(); up = null; last = null; status = null; R.setModelPack(null, null); R.setModelSheet(null, null); },
     report: async () => (await get()).report(),
     manifest: async () => (await get()).manifest(),
     use,
@@ -3223,9 +3265,11 @@ function start(transport, map = null) {
   TL.skip();                    // what is still playing belongs to the old table
   T?.close?.();                 // only ever one connection to a table
   ED.stop();
+  MODELS.away();       // models of the table left (a pack stays on this device)
   T = transport; S = null; seatCodes.clear(); seatNote.clear();
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
+  T.on.models = (msg) => MODELS.frame(msg);       // this member's own sheet of models, outside the updates (modelpack, Decision 4)
   T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
@@ -3460,7 +3504,7 @@ function rejoinAtLoad(own) {
   lobbyBusy(true); $('lobby-stop').focus?.({ preventScroll: true });
   start(serverTransport({ t: 'resume', code: own.code, token: own.token }));
 }
-$('lobby-stop').onclick = () => { T?.close?.(); T = null; S = null; PK.clear(); TL.skip(); lobbyBusy(false); showLobby(); };
+$('lobby-stop').onclick = () => { MODELS.away(); T?.close?.(); T = null; S = null; PK.clear(); TL.skip(); lobbyBusy(false); showLobby(); };
 $('lobby-rejoin').onclick = () => { const own = savedSession(), sess = own ?? lastSession(); if (!sess) return showLobby(); rejoinedLast = !own; $('lobby-msg').textContent = `Rejoining table ${sess.code}\u2026`; start(serverTransport({ t: 'resume', code: sess.code, token: sess.token })); };
 $('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forget', '', () => { if (savedSession()) forgetSession(); else forgetLastSession(); showLobby('Table forgotten.'); });
 // A new solo game starts with the party chosen in the lobby (mycharacters.js); one that cannot be played is said, and nothing starts.

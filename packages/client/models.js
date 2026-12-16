@@ -320,7 +320,7 @@ export class Models {
     if (!def) return false;
     let e = this.entries.get(id);
     if (e) e.used = ++this.tick;
-    if (!e) { e = { state: 'loading' }; this.entries.set(id, e); this.#load(id, def, e).catch((err) => { e.state = 'failed'; e.error = String(err?.message ?? err); this.onReady(id, false); }); }
+    if (!e) { e = { state: 'loading' }; this.entries.set(id, e); this.#load(id, def, e).catch((err) => { e.state = 'failed'; e.fetchFailed = !!err?.fetchFailed; e.error = String(err?.message ?? err); this.onReady(id, false); }); }
     return e.state === 'ready';
   }
   // The loader reads a texture inside a model through an image element, not its default (fetching a blob: address, which the page's
@@ -331,7 +331,8 @@ export class Models {
     if (!this.source) return loader.loadAsync(url);
     // A file from the DM's store: its bytes are checked with the pack's own limits first, and only a file that passes is parsed.
     const { lintGlb, MODEL_LIMITS } = await import('./shared/modelpack.js');
-    const bytes = await this.source(url);
+    let bytes;
+    try { bytes = await this.source(url); } catch (err) { err.fetchFailed = true; throw err; }
     if (!(bytes instanceof ArrayBuffer) && !ArrayBuffer.isView(bytes)) throw new Error('The model file is not on this device.');
     const buf = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const lint = lintGlb(new Uint8Array(buf), MODEL_LIMITS);
@@ -340,7 +341,7 @@ export class Models {
   }
   #file(file) { return this.source ? file : urlOf(this.pack, file, this.page); }
   async #rig(name) {
-    if (!this.rigs.has(name)) this.rigs.set(name, this.#gltf(this.#file(this.pack.rigs[name])).then((g) => g.animations));
+    if (!this.rigs.has(name)) this.rigs.set(name, this.#gltf(this.#file(this.pack.rigs[name])).then((g) => g.animations, (err) => { this.rigs.delete(name); throw err; }));       // a rig that failed is asked again by the next try
     return this.rigs.get(name);
   }
   async #load(id, def, e) {
@@ -373,6 +374,17 @@ export class Models {
       total -= e.bytes;
       freeScene(e.scene);
       this.entries.delete(k);
+    }
+  }
+  // A file that could not be fetched (the table did not have it yet, the network dropped) is a pawn for now, and is tried again when the table gives a new sheet, three times in
+  // all. A file the checks refused is not: it is a pawn for the session.
+  forgetFailed() {
+    this.tries ??= new Map();
+    for (const [k, e] of [...this.entries]) {
+      if (e.state !== 'failed' || !e.fetchFailed) continue;
+      const n = (this.tries.get(k) ?? 0) + 1;
+      if (n >= 3) continue;
+      this.tries.set(k, n); this.entries.delete(k);
     }
   }
   // What is held, in bytes, for the tests and the panel.
