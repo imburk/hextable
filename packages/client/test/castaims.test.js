@@ -12,10 +12,12 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { warnsFriends, friendsIn, candidates, safeAim, whereWords, friendWords, windOf } = await imp('castaims.js');
+const { warnsFriends, friendsIn, candidates, spotSearch, clearAim, aimReach, aimClearWords, AIM_CAP, safeAim, whereWords, friendWords, windOf } = await imp('castaims.js');
+const { view } = await imp('shared/view.js');
+const { newMap } = await imp('shared/map.js');
 const { newGame } = await imp('shared/scenario.js');
 const { gridOf } = await imp('shared/grid.js');
-const { aimArea, hostile } = await imp('shared/engine.js');
+const { aimArea, hostile, apply } = await imp('shared/engine.js');
 const { SPELLS } = await imp('shared/content/index.js');
 const src = readFileSync(join(here, '../app.js'), 'utf8');
 
@@ -83,4 +85,131 @@ test('a long list of friends is cut to three names and a count', () => {
 test('app.js shows the words for a plain aimed area, after the reach check', () => {
   assert.match(src, /from '\.\/castaims\.js'/);
   assert.match(src, /else if \(warnsFriends\(sp\) && aimed && !!mode\.aim/);
+});
+
+// ---------- #1864: a sphere's clear hex is looked for as far as the sphere reaches; the button; the cap ----------
+const fb = SPELLS.fireball, DM = { role: 'dm' };
+// A big open meadow with a wizard at the west edge; every other creature is put far off the field, then the test places what it needs.
+function meadow() {
+  const s = newGame(1), N = 36, o = {};
+  for (let q = -N; q <= N; q++) for (let r = Math.max(-N, -q - N); r <= Math.min(N, -q + N); r++) o[`${q},${r}`] = { t: 'grass' };
+  s.map = newMap({ id: 'big', name: 'Big', starts: [{ q: 0, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] });
+  Object.values(s.entities).forEach((x, i) => { x.pos = { q: 30 - (i % 5), r: -34 + 3 * Math.floor(i / 5), z: 0 }; });       // parked far off, out of every area used here
+  s.entities.wizard.pos = { q: -20, r: 0, z: 0 };
+  return { s, G: gridOf(s.map), e: s.entities.wizard };
+}
+const put = (s, id, q, r) => { s.entities[id].pos = { q, r, z: 0 }; };
+const fbCatch = (s, e) => (h) => { try { return aimArea(s, e, fb.name, fb.area, fb.range, h).targets; } catch { return []; } };
+const okIn = (s, e) => (h) => !!s.map.levels[0].tiles[`${h.q},${h.r}`] && Math.hypot(h.q - e.pos.q, h.r - e.pos.r) * 5 <= fb.range + 100;
+const ofFoes = (s, e) => Object.values(s.entities).filter((x) => !x.dead && hostile(x, e));
+const search = (s, e, G, o = {}) => clearAim(null, 'k', { G, e, hostile, now: null, foes: ofFoes(s, e), radius: aimReach(fb.area, fb.range), ok: okIn(s, e), caught: fbCatch(s, e), ...o });
+
+test('a sphere reaches as far as its radius: Fireball is 4 hexes, a Cube set at a spot by its side, the rest 2', () => {
+  assert.equal(aimReach(fb.area, fb.range), 4);
+  assert.equal(aimReach({ shape: 'cube', size: 15 }, 60), 3);
+  assert.equal(aimReach({ shape: 'cube', size: 15 }, 0), 2);
+  assert.equal(aimReach(SPELLS['cone-of-cold'].area, 0), 2);
+  assert.equal(aimReach({ shape: 'sphere', size: 5 }, 60), 2, 'never less than the two the first search had');
+  assert.equal(aimReach(undefined, 0), 2);
+});
+
+test('a Fireball whose only clear hex is 4 from the foe is found; two hexes of reach says there is none', () => {
+  const { s, G, e } = meadow();
+  put(s, 'm1', 0, 0); put(s, 'fighter', -1, 0);       // a friend on the west side of the foe: every hex within 2 of the foe is within 4 of the friend
+  const at = fbCatch(s, e);
+  assert.ok(at({ q: 0, r: 0 }).some((x) => x.id === 'fighter'), 'aimed at the foe, the ball catches the friend');
+  const old = safeAim(candidates(G, e, ofFoes(s, e), okIn(s, e)), at, hostile, e, G, null);
+  assert.equal(old, null, 'what the old search looked at: nothing');
+  const r = search(s, e, G);
+  assert.ok(r.alt, 'a hex 4 from the foe spares the friend');
+  assert.ok([3, 4].includes(G.dist(r.alt.hex, { q: 0, r: 0 })), `it is ${G.dist(r.alt.hex, { q: 0, r: 0 })} from the foe`);
+  assert.deepEqual(r.alt.foes.map((x) => x.id), ['m1']);
+  assert.deepEqual(friendsIn(at(r.alt.hex), e, hostile), []);
+  assert.equal(r.cut, false);
+});
+
+test('when no hex at all spares the friends, the words are the true ones; when the search was cut they are not claimed', () => {
+  const { s, G, e } = meadow();
+  put(s, 'm1', 0, 0);
+  const ring = [['fighter', 2, 0], ['rogue', -2, 0], ['cleric', 0, 2], ['m2', 0, -2]];
+  s.entities.m2.side = 'party';
+  for (const [id, q, r] of ring) put(s, id, q, r);
+  const r = search(s, e, G);
+  assert.equal(r.alt, null, 'friends on every side: no hex in reach catches the foe and spares them');
+  assert.equal(r.cut, false);
+  assert.match(friendWords('Fireball', { friends: ['A'], fromSelf: false, alt: null, cut: r.cut }), /no hex in reach catches a foe and spares them/);
+  assert.doesNotMatch(friendWords('Fireball', { friends: ['A'], fromSelf: false, alt: null, cut: true }), /no hex in reach/);
+  assert.match(friendWords('Fireball', { friends: ['A'], fromSelf: false, alt: null, cut: true }), /none found among the hexes nearest the foes/);
+});
+
+test('the cap: the engine is asked about no more than AIM_CAP spots, the nearest to the foes first, and the search says it was cut', () => {
+  const { s, G, e } = meadow();
+  const foes = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'], at = [[0, 0], [12, 0], [-12, 6], [0, 12], [12, -12], [-6, -12]];
+  foes.forEach((id, i) => put(s, id, at[i][0], at[i][1]));
+  let calls = 0;
+  const r = search(s, e, G, { caught: (h) => (calls++, fbCatch(s, e)(h)) });
+  assert.equal(AIM_CAP, 240);
+  assert.equal(r.memo.spots.length, AIM_CAP);
+  assert.equal(calls, AIM_CAP, 'one engine call for each spot, no more');
+  assert.equal(r.cut, true);
+  const first = r.memo.spots.slice(0, 6);
+  assert.ok(first.every((h) => foes.some((id) => h.q === s.entities[id].pos.q && h.r === s.entities[id].pos.r)), 'each foe\'s own space comes first');
+  const near = (h) => Math.min(...foes.map((id) => G.dist(h, s.entities[id].pos))), have = new Set(r.memo.spots.map((h) => `${h.q},${h.r}`));
+  for (const id of foes) for (const h of G.range(s.entities[id].pos, 3)) if (okIn(s, e)(h)) assert.ok(have.has(`${h.q},${h.r}`), `${h.q},${h.r} is within 3 of a foe and must be asked`);
+  const all = spotSearch(G, e, ofFoes(s, e), okIn(s, e), { most: Infinity, radius: 4 });
+  assert.ok(all.spots.length > AIM_CAP && all.cut === false);
+  assert.ok(Math.max(...r.memo.spots.map(near)) <= 4 && r.memo.spots.filter((h) => near(h) === 4).length < all.spots.filter((h) => near(h) === 4).length, 'a cut takes the farthest ring, not a nearer one');
+  const some = spotSearch(G, e, ofFoes(s, e), okIn(s, e), { most: 2, radius: 4 });
+  assert.equal(some.cut, true, 'foes left out of the search count as a cut');
+});
+
+test('the answer is kept for a state of the table: a pointer moving over the map asks the engine nothing more', () => {
+  const { s, G, e } = meadow();
+  put(s, 'm1', 0, 0); put(s, 'fighter', -1, 0);
+  let calls = 0;
+  const caught = (h) => (calls++, fbCatch(s, e)(h)), a = search(s, e, G, { caught });
+  const n = calls;
+  assert.ok(n > 0 && n === a.calls);
+  for (const now of [{ q: 1, r: 1 }, { q: 5, r: -2 }, { q: -3, r: 0 }, null]) {
+    const b = clearAim(a.memo, 'k', { G, e, hostile, now, foes: [], radius: 4, ok: () => false, caught });
+    assert.equal(b.memo, a.memo); assert.equal(calls, n, 'no further call'); assert.ok(b.alt);
+  }
+  const c = clearAim(a.memo, 'k2', { G, e, hostile, now: null, foes: ofFoes(s, e), radius: 4, ok: okIn(s, e), caught });
+  assert.notEqual(c.memo, a.memo, 'a new state of the table asks again');
+  assert.ok(calls > n);
+});
+
+test('the button says how many foes the hex catches', () => {
+  assert.equal(aimClearWords(1), 'Aim clear of friends (1 foe)');
+  assert.equal(aimClearWords(2), 'Aim clear of friends (2 foes)');
+  assert.equal(aimClearWords(5), 'Aim clear of friends (5 foes)');
+});
+
+test('a creature the players do not know of changes nothing they are told', () => {
+  const { s, G, e } = meadow();
+  put(s, 'm1', 0, 0); put(s, 'fighter', -1, 0);
+  const without = structuredClone(s);
+  put(s, 'm2', 6, 0);       // a second foe, hidden: a hex that catches it and the first would be the better aim, if it were known
+  assert.ok(apply(s, { type: 'reveal', actor: 'm2', hidden: true }, DM).ok);
+  const seen = view(s, { role: 'player', userId: 'pat' }), seenWithout = view(without, { role: 'player', userId: 'pat' });
+  assert.ok(!seen.entities.m2, 'the hidden foe is not in the players\' view');
+  const ask = (v) => { const me = v.entities.wizard; return clearAim(null, 'k', { G, e: me, hostile, now: null, foes: Object.values(v.entities).filter((x) => !x.dead && x.pos && hostile(x, me)), radius: 4, ok: okIn(v, me), caught: fbCatch(v, me) }); };
+  const a = ask(seen), b = ask(seenWithout);
+  assert.deepEqual(a.alt && { hex: a.alt.hex, foes: a.alt.foes.map((x) => x.id) }, b.alt && { hex: b.alt.hex, foes: b.alt.foes.map((x) => x.id) });
+  assert.deepEqual(a.memo.spots, b.memo.spots);
+  assert.equal(a.calls, b.calls);
+  assert.deepEqual(a.alt.foes.map((x) => x.id), ['m1']);
+  const dm = ask(s);       // the DM's own screen holds the whole state, and does count it
+  assert.deepEqual(dm.alt.foes.map((x) => x.id).sort(), ['m1', 'm2']);
+});
+
+test('app.js lends the engine to the search, keeps one memo for a state, and the go button aims there and casts nothing', () => {
+  assert.match(src, /clearAim\(friendMemo, key,/);
+  assert.match(src, /const key = `\$\{stamp\}\|/);
+  assert.match(src, /aimClearWords\(clearNow\.foes\)/);
+  assert.match(src, /if \(aimUi && clearNow\) return aimClearGo\(\)/);
+  const go = src.slice(src.indexOf('function aimClearGo()'), src.indexOf('// Highlights and the hint for an action being aimed.'));
+  assert.match(go, /a\.stamp !== stamp/);
+  assert.match(go, /mode\.pinned = true/);
+  assert.doesNotMatch(go, /act\(|confirmDie|castAimed/);
 });

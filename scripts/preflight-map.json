@@ -1053,6 +1053,19 @@
   },
   {
     "when": [
+      "packages/client/castaims.js",
+      "scripts/smoke/castaims.mjs"
+    ],
+    "tests": [
+      "packages/client/test/castaims.test.js"
+    ],
+    "smoke": [
+      "cast-aims"
+    ],
+    "why": "#1864 (#1771): castaims.js searches for a hex that catches a foe and no friend (as far from a foe as the area reaches, capped) and says the words of the hint bar's Aim clear of friends button; app.js lends the engine's answers. The cast-aims pass plays the button at desktop and phone size: the aim moved, nothing cast, then the cast"
+  },
+  {
+    "when": [
       "packages/client/keys.js",
       "packages/client/targetkeys.js",
       "packages/client/logview.js",
