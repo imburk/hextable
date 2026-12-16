@@ -60,6 +60,7 @@ test('the turn is framed with every foe in reach, and again when the hint bar gr
   assert.match(app, /turnFrame\(turnFramed, true\)/, 'the hint bar\'s resize frames the turn again');
   assert.match(app, /focus: \(id, rect\) => \{ turnFramed = null;/, 'Next target brings one creature to the middle and the refit lets go');
   assert.match(renderer, /if \(refit && this\.hand !== this\.handAt\) return false;/, 'a pan, a zoom or a turn of the player\'s since the last look drops it');
+  assert.match(renderer, /Math\.hypot\(to\.x - this\.look\.x, to\.z - this\.look\.z\) > 0\.3\) return false;/, 'so does a view that stands anywhere else than that look left it');
   assert.match(renderer, /panBy\(c, dx, dy\); this\.hand\+\+;/);
   assert.match(renderer, /zoom\(f\) \{ this\.hand\+\+;/);
   assert.match(renderer, /#turned\(\) \{[^}]*this\.hand\+\+;/);
