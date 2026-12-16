@@ -142,7 +142,7 @@ jobs:
           - {group: classes, minutes: 10.1, timeout: 21, passes: 'classes'}
           - {group: drawer, minutes: 10.9, timeout: 22, passes: 'drawer'}
           - {group: short1, minutes: 8.6, timeout: 18, passes: 'legendary wallpick meld'}
-          - {group: short2, minutes: 7.5, timeout: 17, passes: 'standin bring'}
+          - {group: short2, minutes: 10.0, timeout: 21, passes: 'standin bring modelhost'}
           - {group: g01, minutes: 12.5, timeout: 24, passes: 'again beats'}
           - {group: g02, minutes: 12.5, timeout: 24, passes: 'paneltabs ping'}
           - {group: g03, minutes: 12.2, timeout: 24, passes: 'homebrew-solo armed'}
@@ -150,7 +150,7 @@ jobs:
           - {group: g05, minutes: 12.5, timeout: 24, passes: 'homebrew-table actionpanel pinch'}
           - {group: g06, minutes: 12.5, timeout: 24, passes: 'mychars grapple'}
           - {group: g07, minutes: 12.5, timeout: 24, passes: 'homebrew-subclass slotforms pitdepth'}
-          - {group: g08, minutes: 12.5, timeout: 24, passes: 'base stonewall models modelhost'}
+          - {group: g08, minutes: 12.5, timeout: 24, passes: 'base stonewall models'}
           - {group: g09, minutes: 12.2, timeout: 24, passes: 'allowance upcast items'}
           - {group: g10, minutes: 12.5, timeout: 24, passes: 'leap maps feedback walls'}
           - {group: g11, minutes: 12.5, timeout: 24, passes: 'circle drift newgame formation spellcard'}
