@@ -78,7 +78,7 @@ test('the words: the foe and the walk, the path shown, and what V does', () => {
   assert.equal(walkOfferWords({ foe: 'Animated Flying Sword 2', kind: 'wall', feet: 5, cost: 15 }), 'Animated Flying Sword 2: a wall is between. Walk 15 ft to reach it');
   assert.equal(walkOfferWords({ foe: 'Orc 1', kind: 'far', feet: 30, cost: 25 }), 'Orc 1: 30 ft away, out of reach. Walk 25 ft to reach it');
   assert.match(walkOfferWords({ foe: 'Orc 1', kind: 'far', feet: 30, cost: 25, more: true }), /Walk 25 ft to reach it\. V marks the next foe$/);
-  assert.equal(shownWords({ foe: 'Orc 1', cost: 25, attack: 'Longsword' }), 'Orc 1: walk 25 ft to the lit hex. Tap again, or press Walk, to go. Then tap Orc 1 to Longsword');
+  assert.equal(shownWords({ foe: 'Orc 1', cost: 25 }), 'Orc 1: walk 25 ft to the lit hex. Tap again, or press Walk, to go. Then tap it to strike');
   assert.equal(markWalkWords({ name: 'Orc 1', feet: 30, plan: { ok: true, cost: 25 }, kind: 'far' }), 'Marked: Orc 1, 30 ft. Enter shows the walk (25 ft), Enter again walks');
   assert.match(markWalkWords({ name: 'Orc 1', feet: 90, plan: { ok: false }, kind: 'far' }), /^Marked: Orc 1, 90 ft\. Orc 1 cannot be reached this turn/);
 });

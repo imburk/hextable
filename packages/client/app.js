@@ -1663,7 +1663,7 @@ function refresh() {
         if (wk?.pick) { walkUi = true; walkNow = { foe: wk.pick.id, cost: wk.pick.plan.cost }; }
         if (over) hint = hoverWords(over);
         else if (walkShow) {       // the path and the hex are lit before anything moves; the next tap on the foe, or Walk, goes
-          hint = shownWords({ foe: name(walkShow.foe), cost: walkShow.cost, ask: walkShow.ask, attack: a.name });
+          hint = shownWords({ foe: name(walkShow.foe), cost: walkShow.cost, ask: walkShow.ask });
           hl.range = [...(hl.range ?? []), ...walkShow.path]; hl.area = [...(hl.area ?? []), walkShow.key];
           walkUi = true; walkNow = { foe: walkShow.foe, cost: walkShow.cost };
         }

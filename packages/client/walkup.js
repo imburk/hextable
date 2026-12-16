@@ -57,8 +57,8 @@ export function walkOfferWords({ foe, kind, feet, cost, more = false }) {
 export const noWalkWords = (foe, kind) => (kind === 'wall' || kind === 'far' ? `${foe} cannot be reached this turn` : null);
 
 // The line once the path and the hex are lit (the first tap or press): what the next one does, and the question a walk like any other asks (`ask`: the drop's or the Opportunity Attack's words, as a move's first tap says them).
-export function shownWords({ foe, cost, ask = '', attack = 'strike' }) {
-  return `${foe}: walk ${ft(cost)} to the lit hex. ${ask || `Tap again, or press Walk, to go. Then tap ${foe} to ${attack}`}`;
+export function shownWords({ foe, cost, ask = '' }) {
+  return `${foe}: walk ${ft(cost)} to the lit hex. ${ask || `Tap again, or press Walk, to go. Then tap it to strike`}`;
 }
 
 // What the hint bar says of a foe marked by V or C that needs a walk (or cannot be reached): Enter shows the walk, Enter again goes.
