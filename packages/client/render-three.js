@@ -1162,12 +1162,7 @@ export class ThreeRenderer {
     if (body) return { id: body, hex: this.state.entities[body].pos, along: [body], ground: { q: hit.hex.q, r: hit.hex.r, z: hit.hex.z } };
     // #1792: a tap on the silhouette of a party creature the floor above hides is also a tap on it. The hit stays the floor hex under the finger (every mode that aims at a hex, a place or an area, uses that);
     // `ghost` names the creature, and the app takes it for a pick only where a tap selects (mode move).
-    if (ground) {
-      // #1842: the ray (a thin cylinder) can go by a flyer's body that is drawn under the finger and meet the water or ground beyond it, where the flyer does not "rest" (`#bodyAt`): the nearest body under the finger is the tap.
-      const over = this.#bodiesUnder(px, py).filter((id) => id !== this.hl.selected);
-      if (over.length) return { id: over[0], hex: this.state.entities[over[0]].pos, along: [...over], ground: { q: hit.hex.q, r: hit.hex.r, z: hit.hex.z } };
-      const ghost = this.#ghostAt(px, py); if (ghost) return { ...hit, ghost };
-    }
+    if (ground) { const ghost = this.#ghostAt(px, py); if (ghost) return { ...hit, ghost }; }
     return hit;
   }
   // The creature whose drawn body (foot to head, at least a finger wide on a phone) is under a pixel where the ray met only ground beside or in front of it (#1800), the nearest to the eye.

@@ -47,6 +47,5 @@ test('the app applies it only to an aim that prefers foes, and lets one finger o
   assert.match(a, /return side === 'foe' \? foeUnderFinger\(first, \{ under: hit\.under, valid, want \}\) : first;/, 'a spell that heals (side friend) takes the friend as it did');
   assert.match(a, /\(hit\.along\?\.length \?\? 0\) < 2 && !hit\.under\?\.length/, 'a lone friend with no foe body under the finger is returned as before');
   const r = readFileSync(new URL('../render-three.js', import.meta.url), 'utf8');
-  assert.match(r, /#1842: the ray \(a thin cylinder\) can go by a flyer's body/, 'a body under the finger beats the water beyond it');
   assert.match(r, /if \(hit\?\.id && !hit\.hidden\) \{ const under = this\.#bodiesUnder\(px, py\); if \(under\.length\) hit\.under = under; \}/);
 });
