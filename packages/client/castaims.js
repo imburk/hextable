@@ -11,19 +11,48 @@ export const windOf = (dx, dz) => (!dx && !dz ? '' : WINDS[((Math.round(Math.ata
 export const warnsFriends = (sp) => !!sp?.harmful && !!sp.area && !sp.area.choose && !sp.area.placed && !(sp.area.count > 1) && sp.area.shape !== 'emanation';
 export const friendsIn = (caught, e, hostile) => caught.filter((x) => !hostile(x, e));
 
-// The spots worth trying: each foe's own space and the spaces within two of it, in reach and on the map, nearest the caster first, at most `most` foes.
+// How far from a foe a spot can still catch it, in hexes: a Sphere's (or Cylinder's) radius, a Cube set at a spot by its side; two for the rest (a Cone, a Line or a Cube from Self is aimed by direction, so the spots beside a foe stand for the ways to it).
+export const aimReach = (area, range) => {
+  if (!area) return 2;
+  if (area.shape === 'sphere' || area.shape === 'cylinder') return Math.max(2, Math.ceil(area.size / FT));
+  if (area.shape === 'cube' && range > 0) return Math.max(2, Math.ceil(area.size / FT));
+  return 2;
+};
+// The most spots the engine is asked about for one state of the table (#1864): a sphere of 20 ft around eight foes is up to 488 spots, which is more than a phone should be asked in one go.
+export const AIM_CAP = 240;
+
+// The spots worth trying: each foe's own space and the spaces within `radius` of it (a number, or what a foe's own reach is: a Large foe's body is wider than its anchor), in reach and on the map,
+// ring by ring (every foe's own space, then every foe's ring of one, and so on), nearer foes first, so a cut of the list takes the farthest. At most `most` foes and `cap` spots.
 // `ok(h)` says whether a spot may be aimed at (it has ground, it is within reach); the foes' spaces come from the caller, so nothing here reads the state.
-export function candidates(G, e, foes, ok, most = 8) {
-  const seen = new Set(), out = [];
-  const near = [...foes].sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos)).slice(0, most);
-  for (const f of near) {
-    for (const h of G.range({ q: f.pos.q, r: f.pos.r }, 2)) {
-      const k = `${h.q},${h.r}`;
-      if (seen.has(k) || (h.q === e.pos.q && h.r === e.pos.r) || !ok(h)) continue;
-      seen.add(k); out.push({ q: h.q, r: h.r });
+// Returns { spots, cut }: `cut` is true when spots that could catch a foe were left out (by the cap, or by `most`), so that "none" is not known to be true.
+export function spotSearch(G, e, foes, ok, { most = 8, radius = 2, cap = Infinity } = {}) {
+  const seen = new Set(), spots = [], rad = (f) => (typeof radius === 'function' ? radius(f) : radius);
+  const sorted = [...foes].sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos)), near = sorted.slice(0, most);
+  let cut = sorted.length > near.length, top = 0;
+  const rings = near.map((f) => { const n = rad(f), by = []; top = Math.max(top, n); for (const h of G.range({ q: f.pos.q, r: f.pos.r }, n)) (by[G.dist(f.pos, h)] ??= []).push(h); return by; });
+  for (let d = 0; d <= top; d++) {
+    for (const by of rings) {
+      for (const h of by[d] ?? []) {
+        const k = `${h.q},${h.r}`;
+        if (seen.has(k) || (h.q === e.pos.q && h.r === e.pos.r)) continue;
+        seen.add(k);
+        if (!ok(h)) continue;
+        if (spots.length >= cap) { cut = true; continue; }
+        spots.push({ q: h.q, r: h.r });
+      }
     }
   }
-  return out;
+  return { spots, cut };
+}
+export const candidates = (G, e, foes, ok, most = 8, opts = {}) => spotSearch(G, e, foes, ok, { ...opts, most }).spots;
+
+// The clear aim for this state of the table (#1864): the spots are found and the engine asked who each catches once for a `key` (the state, the caster, the spell), and kept in `memo`, so a pointer moving over the map asks nothing.
+// `caught(h)` is the engine's answer for a spot. Returns { memo, alt, cut, calls }: `alt` is `safeAim`'s, `calls` how many spots the engine has been asked about so far.
+export function clearAim(memo, key, { G, e, foes, ok, radius, most = Infinity, cap = AIM_CAP, caught, hostile, now }) {
+  if (!memo || memo.key !== key) { const f = spotSearch(G, e, foes, ok, { most, radius, cap }); memo = { key, spots: f.spots, cut: f.cut, got: new Map() }; }
+  const m = memo, at = (h) => { const k = `${h.q},${h.r}`; if (!m.got.has(k)) m.got.set(k, caught(h)); return m.got.get(k); };
+  const alt = safeAim(m.spots, at, hostile, e, G, now);
+  return { memo: m, alt, cut: m.cut, calls: m.got.size };
 }
 // The best of those spots: one that catches at least one foe and no friend, the most foes first, then the nearest to where it is aimed now (a small move), then the nearest the caster.
 // `caughtAt(h)` is who the cast would catch there. Returns { hex, foes } (names are the caller's) or null when no spot spares every friend and still catches a foe.
@@ -44,11 +73,13 @@ export function whereWords(G, e, h) {
 }
 const list = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 // The words after the catch: who is a friend (the first three by name), what to do, and the spot that spares them (or that there is none).
-// { friends: names, fromSelf, alt: { where, foes: names } | null }. The caller passes the words through `gridWords` for a square map.
-export function friendWords(name, { friends, fromSelf, alt }) {
+// { friends: names, fromSelf, alt: { where, foes: names } | null, cut }. `cut`: the search was cut short, so "none" is not claimed. The caller passes the words through `gridWords` for a square map.
+export function friendWords(name, { friends, fromSelf, alt, cut = false }) {
   const shown = friends.length > 3 ? [...friends.slice(0, 3), `${friends.length - 3} more`] : friends;
   const who = friends.length === 1 ? `${friends[0]} is a friend` : `${list(shown)} are friends`;
   const todo = fromSelf ? 'Tap another hex to aim it elsewhere, or move to change where it starts' : 'Tap another hex to put it elsewhere, or move';
-  const rest = alt ? `${alt.where} (outlined) would catch ${list(alt.foes)} and no friend` : 'no hex in reach catches a foe and spares them';
+  const rest = alt ? `${alt.where} (outlined) would catch ${list(alt.foes)} and no friend` : cut ? 'none found among the hexes nearest the foes' : 'no hex in reach catches a foe and spares them';
   return `${who}. ${todo}: ${rest}`;
 }
+// The button beside the line (#1864): what it does, and how many foes the hex it aims at catches. It moves the aim there and marks it, as a tap on the hex does; it never casts.
+export const aimClearWords = (foes) => `Aim clear of friends (${foes} ${foes === 1 ? 'foe' : 'foes'})`;

@@ -276,7 +276,7 @@ How the wait works without the server waiting:
   so monsters act at the pace the DM sees. Players' queues are usually a beat
   behind or level with the DM's, never ahead, since they receive the same
   updates at the same time.
-  *Amended (#1860):* the pause is 350 ms at `wait` and at `flow`, and 800 ms at `instant`. A skip (the "…", Esc, a tap) pressed while a foe's turn plays also hurries the rest of that run of foe turns:
+  *Amended (#1860, #1862):* the pause is 350 ms at `wait` and at `flow`, and 150 ms at `instant` (it was 800 ms there, so whoever picked Instant waited longest; the smoke passes ask for the 800 ms by the device preference `hextable.aiPauseInstant`, set once in `scripts/smoke/lib.mjs`, which only they use). A skip (the "…", Esc, a tap) pressed while a foe's turn plays also hurries the rest of that run of foe turns:
   their updates are shown at once (log lines and floating numbers still come) and the pause is 120 ms, until a hero's turn, a question or the end of the fight (`packages/client/pace.js`). At `flow` the "…" is offered while a foe's turn plays, and Esc skips.
 - Another player's action that arrives while your queue is playing is queued
   after it. Two players acting at once in exploration see both, in the order
@@ -745,7 +745,7 @@ can run in parallel after R2. R10 decides the rest.
     then picture. The character card, tracker, sheet and action bar are redrawn when the picture is still, not per
     beat. In `wait` the dock shows a quiet "…" (a tap on it, on the map or on a control, or Escape, skips and does
     not act), and the monster AI starts its next step 350 ms after the picture is still; in `flow` and `instant` it
-    keeps its 800 ms. The server never waits.
+    kept its 800 ms (as built; #1860 and #1862 changed that: 350 ms at `flow`, 150 ms at `instant`, see Decision 3's amendment). The server never waits.
   - Programmatic `act()` (`window.hextable.act`) settles the beats first and then sends, never dropped (#705); the UI's own controls skip and do not act.
   - `pace` is read in one place, `pace()` in `app.js`, from `paceFor({ table, mine, reduced })`: the table's setting
     (`state.settings.pace`, `wait` if absent), which a player may only make quicker through their own preference

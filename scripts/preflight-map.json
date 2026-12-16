@@ -67,6 +67,20 @@
   },
   {
     "when": [
+      "packages/client/actionpanel.js",
+      "packages/client/actionpanel.css",
+      "packages/client/features.js"
+    ],
+    "tests": [
+      "packages/client/test/groups.test.js"
+    ],
+    "smoke": [
+      "classfeatures"
+    ],
+    "why": "a class's main limited features are chips on the Character screen and in the turn line (#1863): featurePlan picks them from the rows' counts of uses, and the pass checks the strip pushes no bar off a phone, at Large text too, and that the turn line's second row is whole and clear of the die"
+  },
+  {
+    "when": [
       "packages/client/features.js",
       "packages/client/actionpanel.js"
     ],
@@ -1050,6 +1064,19 @@
       "aimrange"
     ],
     "why": "#1856: walkup.js chooses the walk to a foe that cannot be struck from here; app.js lends the engine's answers. The walkup pass plays the offer, the shown path, the walk and the strike with a finger and by keys; armed and aimrange pin the old refusals that stay for a foe no walk reaches"
+  },
+  {
+    "when": [
+      "packages/client/castaims.js",
+      "scripts/smoke/castaims.mjs"
+    ],
+    "tests": [
+      "packages/client/test/castaims.test.js"
+    ],
+    "smoke": [
+      "cast-aims"
+    ],
+    "why": "#1864 (#1771): castaims.js searches for a hex that catches a foe and no friend (as far from a foe as the area reaches, capped) and says the words of the hint bar's Aim clear of friends button; app.js lends the engine's answers. The cast-aims pass plays the button at desktop and phone size: the aim moved, nothing cast, then the cast"
   },
   {
     "when": [

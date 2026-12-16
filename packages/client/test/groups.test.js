@@ -204,3 +204,60 @@ test('quick actions: on its own turn a creature gets up to three rows that need 
   const fake = { fight: true, situation: 'turn', groups: [{ id: 'spells', shown: true, offered: [{ id: 'a', kind: 'spell', time: 'reaction' }, { id: 'b', kind: 'spell', time: 'bonus' }] }] };
   assert.deepEqual(quickRows(fake).map((r) => r.id), ['b', 'a']);
 });
+
+// #1863: a class's main limited features, two taps from the turn line or the first screen of the Character screen. `featurePlan` picks them from the data (rows with a count of uses, a
+// button and a cost, usable now, one for each pool, in the order the creature was given them), so nothing here is a list for each class beyond what the test expects of the result.
+test('class features in two taps: the choice and the order, for each class, from the data', async () => {
+  const { derive } = await import(pathToFileURL(join(tmp, 'shared/derive.js')));
+  const A = { str: 14, dex: 12, con: 14, int: 10, wis: 16, cha: 16 };
+  const CLASSES = {
+    druid: ['land', ['nature', 'perception']], cleric: ['life', ['insight', 'religion']], barbarian: ['berserker', ['athletics', 'perception']], fighter: ['champion', ['athletics', 'perception']],
+    bard: ['lore', ['insight', 'performance', 'persuasion']], paladin: ['devotion', ['athletics', 'insight']], monk: ['open-hand', ['acrobatics', 'insight']], sorcerer: ['draconic', ['arcana', 'insight']],
+    rogue: ['thief', ['stealth', 'acrobatics', 'perception', 'sleight-of-hand']], wizard: ['evoker', ['arcana', 'history']],
+  };
+  const made = (cls, fight) => {
+    const s = newGame(7), [sub, skills] = CLASSES[cls], r = derive({ name: 'Xan', class: cls, level: 5, subclass: sub, abilities: A, skills, choices: {}, spells: [] });
+    assert.ok(r.record, `${cls} is valid`);
+    ok(apply(s, { type: 'addCharacter', record: r.record, at: { q: 0, r: 3, z: 0 } }, DM));
+    const id = Object.keys(s.entities).find((k) => s.entities[k].name === 'Xan');
+    if (fight) { ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM)); for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM)); assert.equal(current(s), id); }
+    return { s, id, e: s.entities[id] };
+  };
+  const plan = (x, o) => AP.featurePlan(x.e, groupsFor(x.s, x.e, panelContext(x.s, x.e, { dm: true }), { dm: true }), o);
+  const first = { druid: 'Wild Shape', cleric: 'Divine Spark', barbarian: 'Rage', fighter: 'Action Surge', bard: 'Bardic Inspiration', paladin: 'Lay On Hands', monk: 'Flurry of Blows', sorcerer: 'Innate Sorcery' };
+  for (const fight of [false, true]) for (const cls of Object.keys(CLASSES)) {
+    const x = made(cls, fight), p = plan(x), where = `${cls}${fight ? ' on its turn' : ''}`;
+    if (!first[cls]) { assert.deepEqual(p, { rows: [], more: 0, group: null }, `${where}: nothing limited, nothing offered`); continue; }
+    assert.equal(p.rows[0].label, first[cls], `${where}: leads with ${first[cls]}, got ${p.rows.map((r) => r.label)}`);
+    assert.ok(p.rows.length <= 2, `${where}: at most two chips`);
+    for (const r of p.rows) { assert.ok(AP.FEAT_KINDS.has(r.kind) && r.pips && !r.why, `${where}: ${r.label} has a button, a count and can be used now`); assert.match(AP.usesChip(r), /^\d+\/\d+/); }
+    assert.equal(new Set(p.rows.map((r) => r.id)).size, p.rows.length, 'no row twice');
+    assert.equal(p.more > 0, !!p.group);
+    for (const r of p.rows) assert.ok(r.time, `${where}: ${r.label} costs a Bonus Action, an Action or is free`);
+    const lvl = p.rows.map((r) => x.e.feats.findIndex((f) => `feat:${f.id}` === r.id));
+    assert.deepEqual(lvl, [...lvl].sort((a, b) => a - b), `${where}: in the order the creature was given them`);
+    assert.deepEqual(plan(x, { max: 1 }).rows, [p.rows[0]], `${where}: max 1 keeps the first`);
+  }
+  // One chip for each pool: Divine Spark stands for Channel Divinity, Preserve Life is counted under "+N more", which opens Features.
+  const cl = plan(made('cleric', true));
+  assert.deepEqual(cl.rows.map((r) => r.label), ['Divine Spark']); assert.equal(cl.more, 1); assert.equal(cl.group, 'features');
+  // Flurry of Blows, Patient Defense and Step of the Wind spend one pool: one chip, two more.
+  const mk = plan(made('monk', true)); assert.equal(mk.rows[0].label, 'Flurry of Blows'); assert.ok(mk.more >= 2);
+  // The Heal group's features are chips too: a fighter at full Hit Points has Second Wind greyed (it stays in Heal and says why), hurt it leads.
+  const fi = made('fighter', true), whole = plan(fi);
+  assert.ok(!whole.rows.some((r) => r.label === 'Second Wind'), 'a greyed Second Wind is not offered as a chip');
+  assert.ok(groupRows(fi.s, fi.e, 'heal', { dm: true }).some((r) => r.id === 'feat:second-wind' && r.why), 'it is still in Heal, with its reason');
+  fi.e.hp = 5;
+  const hurt = plan(fi);
+  assert.equal(hurt.rows[0].label, 'Second Wind'); assert.equal(hurt.rows[0].time, 'bonus'); assert.equal(hurt.rows[1].label, 'Action Surge');
+  // A chip is the group's own row, so a tap does what the row does.
+  assert.ok(groupsFor(fi.s, fi.e, panelContext(fi.s, fi.e, { dm: true }), { dm: true }).groups.find((g) => g.id === 'heal').rows.some((r) => r.id === hurt.rows[0].id && r.kind === hurt.rows[0].kind));
+  // Spent: the Bonus Action used, Second Wind is greyed again and the chip goes.
+  fi.s.encounter.budget.bonus = 0;
+  assert.ok(!plan(fi).rows.some((r) => r.label === 'Second Wind'));
+  // Not a limited feature: Reckless Attack has no uses, so it is never a chip; a creature with nothing to count has none.
+  assert.ok(!plan(made('barbarian', true)).rows.some((r) => r.label === 'Reckless Attack'));
+  // A feature with no cost of its own (a ranger's Favored Enemy, a druid's Wild Resurgence) is no chip, but is counted under "+N more".
+  const dr = plan(made('druid', true)); assert.deepEqual(dr.rows.map((r) => r.label), ['Wild Shape']); assert.ok(dr.more >= 1 && dr.group === 'features', `druid: ${JSON.stringify([dr.more, dr.group])}`);
+  assert.deepEqual(AP.featurePlan({ feats: [] }, null), { rows: [], more: 0, group: null });
+});

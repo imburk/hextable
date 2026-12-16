@@ -40,7 +40,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
-import { warnsFriends, friendsIn, candidates, safeAim, whereWords, friendWords } from './castaims.js';
+import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords } from './castaims.js';
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -81,7 +81,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { aiPause, foeTurn, hurryHolds } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, foeTurn, hurryHolds, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -1076,14 +1076,14 @@ function idled() {
   // is sent after the usual pause, worked out from the state as it is then. One set to Suggest: nothing is sent, the bar waits for the DM.
   if (S.encounter?.between && isDM() && !T.readOnly && !tookBack && selfPlay(S, $('dm-auto').checked)) {
     clearTimeout(aiTimer);
-    aiTimer = setTimeout(() => { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } }, aiPause({ pace: TL.pace, hurry }));
+    aiTimer = setTimeout(() => { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
     return;
   }
   if (plays && isDM() && !T.readOnly && !S.encounter?.between && $('dm-auto').checked && !tookBack && !autoWaits().length) {
     clearTimeout(aiTimer);
     // `wait`: the next step comes a short pause after the picture is still, so monsters act at the pace the DM sees; the
-    // server never waits. Otherwise as before, 800 ms after the update. The table's homebrew is installed around the call (standin.js).
-    aiTimer = setTimeout(() => { const a = aiAction(S, cur.id, { offline }, PK.store.installed()); if (a) { aiSent = cur.id; act(a, true); } }, aiPause({ pace: TL.pace, hurry }));
+    // server never waits (how long: pace.js). The table's homebrew is installed around the call (standin.js).
+    aiTimer = setTimeout(() => { const a = aiAction(S, cur.id, { offline }, PK.store.installed()); if (a) { aiSent = cur.id; act(a, true); } }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
   }
 }
 
@@ -1294,21 +1294,32 @@ function reachAim(e, hl, name, area, range) {
   hl.areaBad = true;
   return farWords(name, aimFeet(S, e, mode.aim), range);
 }
-// #1771: a harmful area that catches a friend says what to do about it. Who each spot would catch is asked of the engine once per state of the table (not per pointer move).
-let friendMemo = null;
+// #1771: a harmful area that catches a friend says what to do about it. Who each spot would catch is asked of the engine once per state of the table (not per pointer move; castaims.js `clearAim` keeps it).
+// #1864: the search reaches as far from a foe as the area does (at most AIM_CAP spots), and the hint bar's go button aims at the hex found, as a tap on it would: `clearNow` is what that button does.
+let friendMemo = null, clearNow = null, aimUi = false;
 function friendHint(e, sp, caught, hl) {
   const friends = friendsIn(caught, e, hostile);
   if (!friends.length) return null;
   const G = gridOf(S.map), live = Object.values(S.entities).filter((x) => !x.dead && x.pos), fromSelf = !atSpot(sp.area, sp.range);
-  const id = `${e.id}|${sp.id ?? sp.name}|${live.map((x) => `${x.id}@${x.pos.q},${x.pos.r},${x.pos.z ?? 0}`).join(';')}`;
-  if (!friendMemo || friendMemo.map !== S.map || friendMemo.id !== id) {
-    const foes = live.filter((x) => !x.melded && hostile(x, e));
-    friendMemo = { map: S.map, id, got: new Map(), spots: candidates(G, e, foes, (h) => hasColumn(S.map, h) && inReach(S, e, h, sp.range)) };
-  }
-  const m = friendMemo, caughtAt = (h) => { const k = cellKey(h); if (!m.got.has(k)) m.got.set(k, areaCaught(aimArea, S, e, sp, h)); return m.got.get(k); };
-  const alt = safeAim(m.spots, caughtAt, hostile, e, G, mode.aim);
-  if (alt) hl.range = [...(hl.range ?? []), cellKey(alt.hex)];
-  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) } });
+  const key = `${stamp}|${S.map.id}|${e.id}|${sp.id ?? sp.name}`, reach = aimReach(sp.area, sp.range);       // one state of the table, one caster, one spell: an update asks again
+  const r = clearAim(friendMemo, key, {
+    G, e, hostile, now: mode.aim, foes: live.filter((x) => !x.melded && hostile(x, e)),
+    radius: (f) => reach + (reach > 2 ? Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))) : 0),       // a Large foe is caught by an area that reaches its far side
+    ok: (h) => hasColumn(S.map, h) && inReach(S, e, h, sp.range),
+    caught: (h) => areaCaught(aimArea, S, e, sp, h),
+  });
+  friendMemo = r.memo;
+  const alt = r.alt;
+  if (alt) { hl.range = [...(hl.range ?? []), cellKey(alt.hex)]; clearNow = { hex: { q: alt.hex.q, r: alt.hex.r }, foes: alt.foes.length, stamp, mode, sel: selId }; }
+  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, cut: r.cut, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) } });
+}
+// The go button's press while the clear aim is offered: the aim moves to that hex and is marked, as a tap on it does (aimTap); nothing is cast. An update that came since the button was drawn puts it away and draws it again from the new state.
+function aimClearGo() {
+  const a = clearNow;
+  if (!a || skipping()) return;
+  if (a.stamp !== stamp || a.mode !== mode || a.sel !== selId || mode.kind !== 'spell') return void refresh();
+  aimRefusal = null; pinnedAt = Date.now(); mode.aim = { ...a.hex }; mode.pinned = true;
+  refresh();
 }
 // Highlights and the hint for an action being aimed.
 const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.name, sp.area, sp.range, at, toward).targets; } catch { return []; } };       // #1707: who an area catches is the engine's own answer (height and all), never a filter on columns; a lay it refuses catches nobody, as the cast would
@@ -1362,6 +1373,8 @@ function hintWords(offer, waits) {
   if (exceptUi || bringUi || fissureUi) go.hidden = false;
   if (friendUi) { go.hidden = false; go.textContent = `Attack ${name(friendAsk.id)}`; }
   if (walkUi && walkNow) { go.hidden = false; go.textContent = `Walk ${Math.round(walkNow.cost)} ft`; go.style.minHeight = cancel.style.minHeight = '44px'; }       // #1856
+  aimUi = !!clearNow && !(walkUi || friendUi || exceptUi || bringUi || fissureUi || owedUi || questionUp());       // #1864: the clear aim, when nothing else has the button
+  if (aimUi) { go.hidden = false; go.textContent = aimClearWords(clearNow.foes); go.style.minHeight = cancel.style.minHeight = '44px'; }
   FQ.show(fissureUi, { canUndo: fissureBegun(mode.fiss) });
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
@@ -1572,9 +1585,11 @@ function breathLine(e) {
 const quickName = (label) => { const m = /^(.*?)\s*\((thrown|two-handed)\)$/.exec(label); return m ? `<span>${esc(m[1])}</span><span class="tq-sfx">, ${esc(m[2])}</span>` : `<span>${esc(label)}</span>`; };
 function showQuick() {
   const box = $('turn-quick'), now = S.encounter ? S.entities[current(S)] : null;
-  const rows = now && now.id === selId && plays(now) && up(now) && !T.readOnly && prefs.get('hextable.quickRows') !== false && !$('turnline').hidden ? AP.quick() : [];
-  box.hidden = !rows.length;
-  const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}">${quickName(r.label)}</button>`).join('');
+  const on = now && now.id === selId && plays(now) && up(now) && !T.readOnly && prefs.get('hextable.quickRows') !== false && !$('turnline').hidden;
+  const rows = on ? AP.quick() : [], feats = on ? AP.feats() : [];      // #1863: the class features' chips are a second row under the attack and spell rows
+  box.hidden = !rows.length && !feats.length;
+  const featHtml = feats.length ? `<i class="tq-br" aria-hidden="true"></i>${feats.map((r) => `<button type="button" class="tq tq-feat${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.uses ? `, ${esc(r.uses)} left` : ''}"><span>${esc(r.label)}</span>${r.uses ? `<span class="tq-sfx"> ${esc(r.uses)}</span>` : ''}</button>`).join('')}` : '';
+  const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}">${quickName(r.label)}</button>`).join('') + featHtml;
   if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
 }
 function sizeDock() { const t = pageRect($('btn-menu')); R.inset = Math.max((t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0), rpInset) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
@@ -1641,7 +1656,7 @@ function refresh() {
   let tapLit = false;       // #1765: the aim waits for a tap on a creature
   let featLit = [];       // #1799: a class feature aimed at a creature (Divine Spark) lights none on the map; the creatures it may reach stand for them
   let spotLit = [];       // #1789: a harmful spell aimed at a spot has no lit creature; the foes within its reach stand for them, so Next target can bring one in
-  exceptUi = false; bringUi = false; fissureUi = false; friendUi = false; walkUi = false; walkNow = null;
+  exceptUi = false; bringUi = false; fissureUi = false; friendUi = false; walkUi = false; walkNow = null; clearNow = null; aimUi = false;
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
@@ -1817,7 +1832,7 @@ function refresh() {
           if (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
             const player = !isDM(), why = laterWhy(S, e, sp, mode.aim, { player });
             if (player && hl.range) hl.range = exploredOnly(S, e, hl.range);
-            if (why) { hint = why; go = false; hl.areaBad = true; }
+            if (why) { hint = why; go = false; hl.areaBad = true; clearNow = null; }
           }
           if (!far && isFissureSpell(sp) && aimed && mode.pinned && mode.aim && !mode.again) {       // #1408 (fissureaim.js): the fissures are named on the circle's edge; the circle is shaded, the edge outlined, each band lit as the engine would open it
             const G = gridOf(S.map), st = (mode.fiss ??= newFissures()), fe = fissureEdge(S, e, sp, mode.aim, G, { player: !isDM() }), bad = fissureProblem(G, fe.cells, st, sp.name, fe.sent);
@@ -2761,6 +2776,7 @@ const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last 
   onSkip: () => { if (skipping()) return; mode.fiss = newFissures(); confirmDie(); },
 });
 $('hint-go').onclick = () => {
+  if (aimUi && clearNow) return aimClearGo();       // #1864
   if (walkUi && walkNow) { const e = S?.entities[selId], t = S?.entities[walkNow.foe]; if (!e || !t || skipping()) return; return void (walkTap(e, t, walkShow) || refresh()); }       // #1856: the button does what a tap on the foe does
   if (friendUi && friendAsk) { const f = friendAsk; friendAsk = null; return skipping() ? refresh() : f.send(); }       // #1659
   if (exceptUi || bringUi || fissureUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)

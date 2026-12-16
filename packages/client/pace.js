@@ -3,15 +3,24 @@
 // The monster AI runs in the DM's browser: it sends one step (a move, an attack, End turn), the table answers, the beats of that update play, and a short pause after
 // the picture is still the next step is sent (app.js `idled`). A turn of three gargoyles is some twelve steps, so the pause and the beats are paid twelve times.
 //   - `wait` and `flow` use the same pause: the beats already show what happened; `flow` used to wait 800 ms where `wait` waited 350.
-//   - `instant` plays no beats and keeps its 800 ms, which is the pause it always had (the smoke passes run at `instant` and are paced by it).
+//   - `instant` plays no beats and waits only 150 ms (#1862): the eye still sees one step after another, and whoever picks Instant is no longer the one who waits longest
+//     (it was 800 ms, the pause from before the timeline). The smoke passes run at `instant` and were paced by the 800 ms; they ask for it back with the preference
+//     `hextable.aiPauseInstant` (`AI_PAUSE_PREF`, set once in scripts/smoke/lib.mjs, `SMOKE_AI_PAUSE_INSTANT`). Nothing in the game's own settings sets it.
 //   - A Skip pressed while a foe's turn plays hurries the rest: every later update of the run of foe turns is shown at once (the log lines and the floating numbers are
 //     still written, as at `instant`) and the pause is short. It ends where a person has something to do: a party creature's turn, a question, the end of the fight.
 
 export const AI_PAUSE = 350;           // ms after the picture is still before a monster's next step
-export const AI_PAUSE_INSTANT = 800;   // ms at `instant` (no beats; the pause as it was before the timeline)
+export const AI_PAUSE_INSTANT = 150;   // ms at `instant` (no beats to wait for, but one step is still seen after another)
+export const AI_PAUSE_PREF = 'hextable.aiPauseInstant';   // a device preference for the smoke passes only: the pause at `instant`, in ms (0 to AI_PAUSE_PREF_MAX)
+export const AI_PAUSE_PREF_MAX = 5000;
 export const AI_HURRY = 120;           // ms between steps while a skip hurries the run
 
-export const aiPause = ({ pace, hurry } = {}) => (hurry ? AI_HURRY : pace === 'instant' ? AI_PAUSE_INSTANT : AI_PAUSE);
+// `instantMs` is that preference as stored; a number out of range, or anything else, is not read. It changes only the pause at `instant`, never a hurry's.
+export const aiPause = ({ pace, hurry, instantMs } = {}) => {
+  if (hurry) return AI_HURRY;
+  if (pace !== 'instant') return AI_PAUSE;
+  return Number.isFinite(instantMs) && instantMs >= 0 && instantMs <= AI_PAUSE_PREF_MAX ? instantMs : AI_PAUSE_INSTANT;
+};
 
 // Is the turn in play a foe's, as this viewer is sent it: a creature of the foes' side, or a turn the viewer is told nothing of (`someone`: a hidden creature's), which
 // must not read differently from a foe's, or a skip's hurry would end where one is hidden.
