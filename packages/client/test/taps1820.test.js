@@ -77,7 +77,9 @@ test('the table shows the engine\'s "Can\'t get there." with its reason, and a d
 // ---------- item 4: no tap goes unanswered ----------
 test('the renderer reports a tap that met nothing as { none: true }, and the app says so', () => {
   const r = src('render-three.js');
-  assert.equal((r.match(/\{ none: true, hex: null, id: null, along: \[\], pointer/g) ?? []).length, 2, 'both ways a tap arrives (a pointer lift and the dimmed map\'s)');
+  // #1881: both ways a tap arrives (a pointer lift and the dimmed map's) now report through the one `#tapped`, which says it once.
+  assert.equal((r.match(/\{ none: true, hex: null, id: null, along: \[\], \.\.\.more, pointer/g) ?? []).length, 1);
+  assert.equal((r.match(/this\.#tapped\(p, /g) ?? []).length, 2, 'both ways a tap arrives (a pointer lift and the dimmed map\'s)');
   assert.doesNotMatch(r, /if \(hit\) this\.onTap/);
   assert.match(src('app.js'), /if \(raw\.none\) return toast\(TAP_WORDS\.void, true\);/);
   assert.match(src('renderer.js'), /\{ none: true, hex: null, id: null, along: \[\], pointer, at \}/);

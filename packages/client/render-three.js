@@ -13,7 +13,7 @@ import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf } from './labels.js';
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
-import { tileAlongRay } from './tilepick.js';
+import { tileAlongRay, namesUnder } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { levelOfPos } from './floors.js';
 import { chooseModelled, createGovernor, modelCap, shadowLevels } from './governor.js';
@@ -649,7 +649,13 @@ export class ThreeRenderer {
   tapAt(cx, cy, pointer = 'touch') {
     const r = this.canvas.getBoundingClientRect(), p = [cx - r.left, cy - r.top];
     if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
-    const hit = this.#pick(...p); this.onTap(hit ? { ...hit, pointer, at: p } : { none: true, hex: null, id: null, along: [], pointer, at: p });       // #1820
+    this.#tapped(p, pointer);
+  }
+  // What a tap reports (#1820: a tap that met nothing is reported as that, so the app can say so). #1881: with `named`, the labels under the tap, and `far`, the distance of the creature the ray met, for the app's choice between them (tilepick.js `takeName`).
+  #tapped(p, pointer) {
+    const hit = this.#pick(...p), named = this.#namesAt(...p), a = hit?.id ? this.actors.get(hit.id) : null, far = a && this.C ? this.#farOf(a, this.C) : null;
+    const more = named.length ? { named, ...(far !== null ? { far } : {}) } : {};
+    this.onTap(hit ? { ...hit, ...more, pointer, at: p } : { none: true, hex: null, id: null, along: [], ...more, pointer, at: p });
   }
   planeHex(px, py, feet = 0) { const p = this.#plane(px, py, feet); return p && this.G.fromWorld(p[0], p[1]); }
   // The cell of a level's tile that the ray through a pixel meets first, at the tile's drawn top (the map editor's tap, #738); the base plane's cell where it meets none.
@@ -1136,9 +1142,9 @@ export class ThreeRenderer {
       const x0 = a.at.x + a.dx - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
       items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
     }
-    const keep = keepNames(items);
+    const keep = keepNames(items), drawnBy = new Map(items.map((it) => [it.id, it]));
     for (const [id, a] of this.actors) {
-      if (!a.at) continue;
+      if (!a.at) { a.boxes = null; continue; }
       const nameless = !keep.names.has(id), pillless = !keep.pills.has(id);
       if (nameless !== !!a.nameless) { a.nameless = nameless; a.el.classList.toggle('nameless', nameless); }
       if (pillless !== !!a.pillless) { a.pillless = pillless; a.el.classList.toggle('pillless', pillless); }
@@ -1147,6 +1153,8 @@ export class ThreeRenderer {
       const z = keep.z.has(id) ? String(keep.z.get(id)) : '';       // #1851: a label that keeps its name is over the ones that lost theirs, the more important over the less (labels.js)
       if (z !== a.zTop) { a.zTop = z; a.el.style.zIndex = z; }
       a.el.style.transform = `translate(${a.at.x + a.dx}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
+      // #1881: what is drawn of this label now, for a tap on it (`#namesAt`): the name where it kept its name, the bar and the marks always (the ones that are not shown have no size).
+      const it = drawnBy.get(id); a.boxes = it ? [...(nameless ? [] : [it.name]), ...it.parts, ...it.bars].filter(Boolean) : null;
     }
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
     this.floaters = this.floaters.filter((f) => {
@@ -1210,6 +1218,19 @@ export class ThreeRenderer {
     }
     return near.sort((p, q) => p.far - q.far).map((n) => n.id);
   }
+  // #1881: the creatures whose drawn label (name, bar, marks) is under a pixel, nearest the eye first (tilepick.js `namesUnder`). The same creatures `#bodiesUnder` leaves out have no label to tap: hidden from the viewer, dead, merged with stone, lifted
+  // away by the ceiling, still fading in. The label has no pointer events of its own: a drag or a pinch that starts on it still reaches the map; the app decides whether a tap on one means its creature (tilepick.js `takeName`).
+  #namesAt(px, py) {
+    const C = this.C; if (!C || !this.state) return [];
+    const list = [];
+    for (const [id, a] of this.actors) {
+      const e = this.state.entities[id];
+      if (!a.boxes?.length || !e || e.dead || e.melded || a.above || a.unseen || a.fade < 1) continue;
+      list.push({ id, far: this.#farOf(a, C), boxes: a.boxes });
+    }
+    return namesUnder([px, py], list);
+  }
+  #farOf(a, C) { return Math.hypot(a.x - C.eye[0], a.y + (a.lift ?? 0) - C.eye[1], a.z - C.eye[2]); }
   #pick(px, py) {
     const hit = this.#pickAt(px, py);
     if (hit?.id && !hit.hidden) { const under = this.#bodiesUnder(px, py); if (under.length) hit.under = under; }
@@ -1338,7 +1359,7 @@ export class ThreeRenderer {
       if (stroke) { stroke = false; if (e.type === 'pointerup') this.onDrag.end(); else this.onDrag.cancel(); return; }
       if (p && e.type === 'pointerup' && !pts.size && moved < 8 && e.timeStamp - downAt < 600 && e.button !== 2) {
         if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
-        const hit = this.#pick(...p); this.onTap(hit ? { ...hit, pointer: e.pointerType, at: p } : { none: true, hex: null, id: null, along: [], pointer: e.pointerType, at: p });       // #1820: a tap that met nothing is reported as that, so the app can say so
+        this.#tapped(p, e.pointerType);       // #1820: a tap that met nothing is reported as that, so the app can say so
       }
     };
     el.addEventListener('pointerup', up, on); el.addEventListener('pointercancel', up, on);

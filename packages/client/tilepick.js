@@ -38,3 +38,38 @@ export function foeUnderFinger(picked, { under = [], valid = () => true, want = 
   // may not be taken, and no confirm is armed for the friend. A picked creature that is itself a foe (it fails the action) keeps its own reason.
   return want(picked) ? picked : (under ?? []).find((id) => id !== picked && want(id)) ?? picked;
 }
+
+// #1881 (survey of 16 Dec, KT19 finding 3 and KT20 finding 4): a creature's name, its Hit Point bar and the marks beside them are drawn over it and take no taps (the labels have no pointer events, so drags and pinches
+// that start on one reach the map), and the pick is a ray against a cylinder: at a low tilt the name floats over ground behind the creature, so a tap on it met nothing or the creature standing behind. A name that is drawn counts as part of
+// its creature, at that creature's distance from the eye. Pure; the renderer measures the boxes (render-three.js `#labels`, after labels.js has judged which names are kept) and the app asks only where a creature is what the armed action takes.
+export const NAME_PAD = 4;
+// Which drawn labels a tap at `at` ([x, y], screen pixels) is on. `labels`: [{ id, far, boxes: [{ x, y, w, h }] }], `far` the creature's distance from the eye; only the boxes that are drawn now (a name that gave way to another, a bar that is not shown,
+// the label of a creature that is hidden, gone, dead or under a floor: none of these has a box, or is not listed). `pad`: how far outside a box still counts (a finger is not a point). Returns [{ id, far, exact }], nearest the eye first;
+// `exact`: the tap is inside a box itself, not only in its margin.
+export function namesUnder(at, labels = [], pad = NAME_PAD) {
+  const [x, y] = at ?? [];
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return [];
+  const within = (b, p) => b && b.w > 0 && b.h > 0 && x >= b.x - p && x <= b.x + b.w + p && y >= b.y - p && y <= b.y + b.h + p;
+  return (labels ?? [])
+    .filter((l) => l?.id != null && Number.isFinite(l.far) && (l.boxes ?? []).some((b) => within(b, pad)))
+    .sort((p, q) => p.far - q.far)
+    .map((l) => ({ id: l.id, far: l.far, exact: l.boxes.some((b) => within(b, 0)) }));
+}
+// The creature a tap on a label means, given the one its ray met (`bodyId` at `bodyFar`, or none): the nearest label's creature (margin included) when no body was met, or the nearest label the tap is inside of when it stands nearer the eye than the body met; else null (the body is the tap, nothing changes).
+// A label of the very creature the ray met is the body's own. `bodyFar` unknown counts as nearer (the body wins): a label never takes a tap from a body it cannot be compared with.
+export function nameOrBody({ bodyId = null, bodyFar = null, named = [] } = {}) {
+  if (bodyId == null) return (named ?? [])[0]?.id ?? null;
+  const n = (named ?? []).find((x) => x?.id != null && x.exact);       // a body is under the tap: only the drawn label itself takes it from the body, not the margin around it that a finger is allowed
+  return n && n.id !== bodyId && Number.isFinite(bodyFar) && n.far < bodyFar ? n.id : null;
+}
+// The hit the app reads (`raw` from the renderer: `id`, `hex`, `along`, `under`, `ground`, `far`, and `named`, the labels under the tap), where a name is taken for the creature it belongs to: that creature is the hit, standing where it stands, the only one the ray
+// met (`along`), and what was ground under the tap stays the ground (`ground`). `posOf(id)` is the creature's space, or null for one that is not on the map (then nothing is taken). A hit that is a fly column (`block`) or the plane of one is left as it was.
+// Where the name loses to a body, or no label is under the tap, `raw` comes back as it was.
+export function takeName(raw, posOf = () => null) {
+  if (!raw || raw.block !== undefined || raw.plane) return raw;
+  const id = nameOrBody({ bodyId: raw.id ?? null, bodyFar: raw.far ?? null, named: raw.named }), pos = id == null ? null : posOf(id);
+  if (!pos) return raw;
+  const ground = raw.ground ?? (!raw.id && raw.hex && !raw.hidden ? { q: raw.hex.q, r: raw.hex.r, z: raw.hex.z } : null);
+  const { none, hidden, ghost, named, far, ...rest } = raw;
+  return { ...rest, id, hex: pos, along: [id], under: (raw.under ?? []).filter((x) => x !== id), ground, byName: true };
+}
