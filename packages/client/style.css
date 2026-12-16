@@ -544,3 +544,7 @@ body:is([data-ui="large"], [data-ui="tv"]) .label.col-label.picked { font-size: 
 body:is([data-ui="large"], [data-ui="tv"]) .floater { font-size: calc(20px * var(--ui)); }
 body:is([data-ui="large"], [data-ui="tv"]) .floater.dmg { font-size: calc(26px * var(--ui)); } body:is([data-ui="large"], [data-ui="tv"]) .floater.heal { font-size: calc(24px * var(--ui)); } body:is([data-ui="large"], [data-ui="tv"]) .floater.crit { font-size: calc(28px * var(--ui)); }
 #set-ui-size, #set-ui-margin { min-height: 44px; }
+/* A phone has room beside the die for three of the chips at their own size (44 px targets), not at 1.25 times it: they stay as they were (their targets are 44 px already). */
+@media (max-width: 480px) { body[data-ui="large"] #chips#chips { zoom: 1; } }
+/* The quick actions of the turn line, on a phone at Large: they wrap, two to a row, so their words are not cut to "Lon…" (at Normal three fit one row). */
+@media (max-width: 480px) { body[data-ui="large"] #turn-quick { flex-wrap: wrap; } body[data-ui="large"] #turn-quick .tq { flex: 1 1 calc(50% - 4px); max-width: none; } }

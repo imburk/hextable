@@ -33,6 +33,7 @@ const REGISTRY = {
   armed: ['armed'],
   aimrange: ['aimrange'],
   cancelaim: ['cancelaim'],
+  tvsize: ['tvsize'],
   objectaim: ['objectaim', 'objectstate'],
   placeaim: ['placeaim'],
   walls: ['walls'],
