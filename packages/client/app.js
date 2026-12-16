@@ -437,8 +437,9 @@ const NT = initNextTarget({
   screenOf: (id) => { const e = S?.entities[id]; return e?.pos ? (R.bodyOf(id) ?? R.screenOf(e.pos)) : null; },
   size: () => ({ vw: innerWidth, vh: innerHeight }),
   covers: mapCovers,
-  focus: (id, rect) => bringIn(id, rect),       // to the middle of the part of the map that shows, clear of the hint bar
+  focus: (id, rect) => { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); },       // to the middle of the part of the map that shows, clear of the hint bar
 });
+// #1839: the same, for the creature a key marked (kept apart from the line above, which phone-turns-1837.test.js pins by its text).
 function bringIn(id, rect = clearMap()) { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); }
 let friendAsk = null, friendUi = false;       // #1659 (T323 (2)): a tap that would attack a creature that is no foe waits here for its confirm ({ id, send }); friendUi: the hint bar shows it
 let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
