@@ -10,8 +10,8 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, tierOf } from './labels.js';
-import { pageRect } from './uiscale.js';       // #1848
+import { keepNames, shiftIn, tierOf } from './labels.js';
+import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay } from './tilepick.js';
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
@@ -279,7 +279,7 @@ export class ThreeRenderer {
     window.addEventListener('hextable-shadows', this.onShadows);
     this.onModels = (ev) => this.setModelsMode(ev.detail);          // Setup's Models setting (settings.js)
     window.addEventListener('hextable-models', this.onModels);
-    this.onUi = () => { for (const a of this.actors.values()) a.box = null; };          // the size of text and panels changed (uiscale.js): every label is measured again
+    this.onUi = () => { this.room = null; for (const a of this.actors.values()) a.box = null; };          // the size of text and panels changed (uiscale.js): every label is measured again
     window.addEventListener('hextable-ui', this.onUi);
     this.frameTimes = []; this.drawCalls = 0; this.dead = false;
     this.dirty = true; this.renders = 0; this.sig = ''; this.drawnAt = 0;      // dirty: something drawn has changed since the last render (Piece sets it on a real change; every path that changes the scene without a Piece sets it too)
@@ -1120,6 +1120,8 @@ export class ThreeRenderer {
     // #1845: where two names would be drawn over each other, the more important keeps its name (labels.js). The sizes are measured only for a label whose words changed
     // (all reads together, one layout), and nothing else here reads the page.
     const items = [], eye = C.eye;
+    // #1858: the room a name may use sideways, measured when the page's size or margin changes and kept (not every frame).
+    if (!this.room || this.room.cw !== this.canvas.clientWidth) { const e = edgeNow(), vw = this.canvas.clientWidth; this.room = { cw: vw, lo: e.l + 4, hi: vw - e.r - 4 }; }
     for (const [id, a] of this.actors) {
       if (!a.at) continue;
       if (!a.box) {
@@ -1130,7 +1132,8 @@ export class ThreeRenderer {
         const parts = [...el.querySelectorAll('.alt, .marks b:not(.following)')].map(rel), bars = [...el.querySelectorAll('.bar, .breath')].map(rel), fol = el.querySelector('.marks b.following');
         a.box = { w: er.width, h: er.height, n: rel(nm), p: pl.hidden ? null : rel(pl), f: fol ? rel(fol) : null, parts, bars };
       }
-      const b = a.box, x0 = a.at.x - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
+      const b = a.box, rm = this.room; a.dx = shiftIn(a.at.x, b.w, rm.lo, rm.hi, rm.cw);       // #1858: moved inward by what hangs over the edge, while its creature is on the screen
+      const x0 = a.at.x + a.dx - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
       items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
     }
     const keep = keepNames(items);
@@ -1143,7 +1146,7 @@ export class ThreeRenderer {
       if (followless !== !!a.followless) { a.followless = followless; a.el.classList.toggle('followless', followless); }
       const z = keep.z.has(id) ? String(keep.z.get(id)) : '';       // #1851: a label that keeps its name is over the ones that lost theirs, the more important over the less (labels.js)
       if (z !== a.zTop) { a.zTop = z; a.el.style.zIndex = z; }
-      a.el.style.transform = `translate(${a.at.x}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
+      a.el.style.transform = `translate(${a.at.x + a.dx}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
     }
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
     this.floaters = this.floaters.filter((f) => {
