@@ -674,9 +674,10 @@
       "wallpick",
       "objectaim",
       "pinch",
-      "three"
+      "three",
+      "fissures"
     ],
-    "why": "render-three.js draws what a tap on the map picks: #1400 changed it, preflight picked no picking pass and CI smoke pitdepth caught it"
+    "why": "render-three.js draws what a tap on the map picks: #1400 changed it, preflight picked no picking pass and CI smoke pitdepth caught it; fissures sets the camera itself on a phone in a fight, which #1837's second framing moved back (#1838)"
   },
   {
     "when": [
