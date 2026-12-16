@@ -222,6 +222,7 @@ test('app.js lends the engine to the search, keeps one memo for a state, and the
 });
 
 // ---------- #1869: the walk that gives a clear aim ----------
+const awaitedCast = await imp('castaims.js');
 const { chooseAimWalk, spanOf, WALK_CALLS, WALK_SPOTS, aimWalkWords, aimWalkShownWords } = await imp('castaims.js');
 // Every place within `n` hexes of the caster, as the engine's move options hold them: five feet a hex, all of them stops.
 const stops = (G, e, n) => new Map(G.range(e.pos, n).filter((h) => G.dist(e.pos, h) > 0).map((h) => [`${h.q},${h.r}`, { cost: G.dist(e.pos, h) * 5, canStop: true, h: { q: h.q, r: h.r, z: 0 } }]));
@@ -318,4 +319,35 @@ test('the words: one line that offers the walk, one that shows it, and the old o
   assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, noWalk: true }), /no hex in reach catches a foe and spares them, nor one within a walk this turn/);
   assert.doesNotMatch(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null }), /walk/);
   assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: { where: 'east, 10 ft', foes: ['A'] }, walk: { cost: 5, foes: ['B'] } }), /Outlined: east, 10 ft/, 'a hex from here comes first');
+});
+
+// ---------- #1882: a search that ran out of calls goes on from where it stopped ----------
+test('a search that ran out of calls is taken up again from the places it settled, each step within the budget, and ends where one whole search does', () => {
+  const { newAimWalkMemo } = awaitedCast;
+  const { s, G, e } = scene(true);
+  // the friend stands in every shape aimed from the three rings nearest: they give nothing, and spend the calls
+  const more = { caughtFrom: (from, h) => { const who = { ...e, pos: from }; return G.dist(e.pos, from) <= 3 ? [s.entities.fighter] : catchAt({ ...s, entities: { ...s.entities, [e.id]: who } }, who)(h); } };
+  const whole = spokes(s, e, G, { more: { ...more, budget: 5000 } }).r;
+  assert.ok(whole.ok && whole.cost > 15 && whole.calls > 2 * WALK_CALLS / 3, `a whole search needs many calls: ${JSON.stringify(whole)}`);
+  const budget = 40, memo = newAimWalkMemo();
+  let r, steps = 0, asked = 0;
+  do {
+    r = spokes(s, e, G, { more: { ...more, budget, memo } }).r; steps++; asked += r.calls;
+    assert.ok(r.calls <= budget, `step ${steps} asked ${r.calls} times, budget ${budget}`);
+    if (!r.ok) assert.ok(r.gaveUp && r.more, 'a step that ran out says it may go on');
+  } while (!r.ok && r.more && steps < 100);
+  assert.ok(r.ok, `it found no walk after ${steps} steps: ${JSON.stringify(r)}`);
+  assert.ok(steps > 1, 'one step was not enough');
+  assert.equal(r.key, whole.key, 'the walk a whole search chooses');
+  assert.ok(asked < whole.calls + budget, `the places settled are not asked again: ${asked} against ${whole.calls}`);
+  // without the memo each step begins again at the nearest places, and never gets past them
+  const fresh = spokes(s, e, G, { more: { ...more, budget } }).r;
+  assert.ok(!fresh.ok && fresh.gaveUp && fresh.more);
+});
+
+test('aimWalkFor goes on with the search by itself, a few times, and keeps the plan only when it is done', () => {
+  const body = src.slice(src.indexOf('function aimWalkFor('), src.indexOf('// The Walk button\'s first press'));
+  assert.match(body, /memo/);
+  assert.match(body, /plan\.more && memo\.steps <= WALK_TRIES\) setTimeout\(/);
+  assert.match(body, /else m\.plans\.set\(id, plan\)/);
 });
