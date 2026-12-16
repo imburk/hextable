@@ -142,7 +142,7 @@ jobs:
           - {group: classes, minutes: 10.1, timeout: 21, passes: 'classes'}
           - {group: drawer, minutes: 10.9, timeout: 22, passes: 'drawer'}
           - {group: short1, minutes: 8.6, timeout: 18, passes: 'legendary wallpick meld'}
-          - {group: short2, minutes: 10.0, timeout: 21, passes: 'standin bring modelhost'}
+          - {group: short2, minutes: 7.5, timeout: 17, passes: 'standin bring'}
           - {group: g01, minutes: 12.5, timeout: 24, passes: 'again beats'}
           - {group: g02, minutes: 12.5, timeout: 24, passes: 'paneltabs ping'}
           - {group: g03, minutes: 12.2, timeout: 24, passes: 'homebrew-solo armed'}
@@ -162,7 +162,8 @@ jobs:
           - {group: g17, minutes: 11.0, timeout: 23, passes: 'rolledhp cubes placeaim keys windows fly import breath'}
           - {group: aimrange, minutes: 10.2, timeout: 22, passes: 'aimrange'}
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
-          - {group: g19, minutes: 11.3, timeout: 23, passes: 'fissures adventure pad labelheap cancelaim'}
+          - {group: g19, minutes: 9.8, timeout: 20, passes: 'fissures adventure pad labelheap'}
+          - {group: g21, minutes: 4.5, timeout: 15, passes: 'modelhost cancelaim'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
