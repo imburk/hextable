@@ -1082,7 +1082,7 @@ function idled() {
   if (plays && isDM() && !T.readOnly && !S.encounter?.between && $('dm-auto').checked && !tookBack && !autoWaits().length) {
     clearTimeout(aiTimer);
     // `wait`: the next step comes a short pause after the picture is still, so monsters act at the pace the DM sees; the
-    // server never waits. Otherwise as before, 800 ms after the update. The table's homebrew is installed around the call (standin.js).
+    // server never waits (how long: pace.js). The table's homebrew is installed around the call (standin.js).
     aiTimer = setTimeout(() => { const a = aiAction(S, cur.id, { offline }, PK.store.installed()); if (a) { aiSent = cur.id; act(a, true); } }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
   }
 }
