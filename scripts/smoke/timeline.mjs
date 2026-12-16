@@ -249,12 +249,12 @@ async function skipRun(browser, url) {
         await page.evaluate(() => { window.hextable.dice.show = 'off'; });
       });
       await run.do('three or more foe turns come one after another, with the DM\'s auto-play on', async () => {
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < 24; i++) {      // a random map: a run of three foes after the first is not in every fight (the pass failed on this alone, twice, with no change to the fights)
           await foeTurn(page, null);
           const n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
           if (n >= 3) return;
         }
-        throw new Error('no run of three foe turns in twelve fights');
+        throw new Error('no run of three foe turns in twenty-four fights');
       });
       await run.do('a skip while the first plays: the rest is shown at once, and the party\'s turn comes with nothing playing', async () => {
         await setPace(page, 'wait');
@@ -293,11 +293,11 @@ async function skipDice(browser, url) {
       for (const [pace, how] of [['wait', 'the "…" button'], ['flow', 'Escape'], ['instant', 'a tap on the dice']]) {
         await run.do(`${pace}: ${how} during the first foe's dice ends them and the rest of three foes' turns throws none`, async () => {
           let n = 0;
-          for (let i = 0; i < 12 && n < 3; i++) {
+          for (let i = 0; i < 24 && n < 3; i++) {
             await foeTurn(page, null);
             n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
           }
-          if (n < 3) throw new Error('no run of three foe turns in twelve fights');
+          if (n < 3) throw new Error('no run of three foe turns in twenty-four fights');
           await setPace(page, pace);
           await page.evaluate(() => {
             const h = window.hextable, play = h.dice.play.bind(h.dice); h.diceSeen = { plays: 0, atSkip: -1 };
