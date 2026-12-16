@@ -81,7 +81,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { aiPause, foeTurn, hurryHolds, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, foeTurn, hurryHolds, diceThrown, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -530,7 +530,7 @@ function received(state, events, fresh) {
   flick = null;
   if (!groups.length && !waiting) return onUpdate(state, events, fresh);
   waiting++;
-  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => DICE.play(groups)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done
+  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => (diceThrown(state, hurry) ? DICE.play(groups) : null)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
     waiting--;
     try { onUpdate(state, events, fresh); } catch (e) { setTimeout(() => { throw e; }); }
   });

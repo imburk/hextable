@@ -7,7 +7,7 @@
 //     (it was 800 ms, the pause from before the timeline). The smoke passes run at `instant` and were paced by the 800 ms; they ask for it back with the preference
 //     `hextable.aiPauseInstant` (`AI_PAUSE_PREF`, set once in scripts/smoke/lib.mjs, `SMOKE_AI_PAUSE_INSTANT`). Nothing in the game's own settings sets it.
 //   - A Skip pressed while a foe's turn plays hurries the rest: every later update of the run of foe turns is shown at once (the log lines and the floating numbers are
-//     still written, as at `instant`) and the pause is short. It ends where a person has something to do: a party creature's turn, a question, the end of the fight.
+//     still written, as at `instant`) and its dice are not thrown (#1867) and the pause is short. It ends where a person has something to do: a party creature's turn, a question, the end of the fight.
 
 export const AI_PAUSE = 350;           // ms after the picture is still before a monster's next step
 export const AI_PAUSE_INSTANT = 150;   // ms at `instant` (no beats to wait for, but one step is still seen after another)
@@ -35,3 +35,7 @@ export function foeTurn(S) {
 
 // Does a hurry begun earlier still hold in this state? Not past a question (the table stops there), nor the end of a run of foe turns.
 export const hurryHolds = (S, hurry) => !!hurry && foeTurn(S) && !S.pending && !S.prompt;
+
+// Are the dice of this update thrown? Not in a run of foe turns that a skip hurries (#1867): the run is shown at once, and a foe's attack used to hold the next step for the 2 to 4 seconds its dice took to land
+// (the rolls are in the log and the floating numbers). A question and a hero's turn end the hurry (`hurryHolds`), so the dice that lead to them are thrown as ever.
+export const diceThrown = (S, hurry) => !hurryHolds(S, hurry);
