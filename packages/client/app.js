@@ -3572,8 +3572,8 @@ $('open-file').onchange = async () => {
   savedBusy = false; $('lobby-open').disabled = $('dm-open').disabled = false;
   if (res.status !== 201) return savedSay(savedRefusal(res));
   savedSay(''); hostFresh = true; $('lobby').hidden = true;
-  MODELS.keepSaved(res.body.code, res.body.modelPack);
   start(serverTransport({ t: 'resume', code: res.body.code, token: res.body.token }));
+  MODELS.keepSaved(res.body.code, res.body.modelPack);
   const was = T.on.welcome; T.on.welcome = (you) => { was?.(you); toast(savedNotes(res.body).join(' '), true, 15000); };
 };
 $('lobby-join').onclick = () => { const code = $('lobby-code').value.trim(); if (code) { lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name: lobbyName() })); } else $('lobby-msg').textContent = 'Enter the table code your DM gave you.'; };
