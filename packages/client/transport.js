@@ -737,6 +737,22 @@ export const answersPack = (msg) => Array.isArray(msg.problems) || Array.isArray
 // `session()` gives { code, token } or null. `file(sha)` is every member's: the bytes, or it throws with a sentence (the page draws the pawn, and does not say why). The rest are the
 // DM's: each answers { status, body } as the server did (status 0: the table could not be reached), and never throws.
 export const MODEL_FILE_MOST = 4 * 1024 * 1024;
+// The body of a response, at most `most` bytes: it stops reading at the cap (a body with no Content-Length is not read whole first). An ArrayBuffer.
+async function readCapped(res, most) {
+  const reader = res.body?.getReader?.();
+  if (!reader) { const all = await res.arrayBuffer(); if (all.byteLength > most) throw new Error('The file is larger than a model may be.'); return all; }
+  const parts = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > most) { try { await reader.cancel(); } catch { /* it is being dropped */ } throw new Error('The file is larger than a model may be.'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n); let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.byteLength; }
+  return out.buffer;
+}
 export function modelpackClient(session, fetcher = (...a) => fetch(...a)) {
   const path = (s, sha) => `./modelpack/${s.code}${sha ? `/${sha}` : ''}`;
   const call = async (method, sha, body, type) => {
@@ -755,8 +771,13 @@ export function modelpackClient(session, fetcher = (...a) => fetch(...a)) {
       const res = await fetcher(path(s, sha), { headers: { 'x-hextable-token': s.token } });
       if (!res.ok) throw new Error(`The table did not give the file (${res.status}).`);
       if (Number(res.headers.get('content-length')) > MODEL_FILE_MOST) throw new Error('The file is larger than a model may be.');
-      const bytes = await res.arrayBuffer();
-      if (bytes.byteLength > MODEL_FILE_MOST) throw new Error('The file is larger than a model may be.');
+      const bytes = await readCapped(res, MODEL_FILE_MOST);
+      // The file is named by its SHA-256: bytes that are not those of the name asked for are not used (where this page has crypto.subtle; a page without it relies on lintGlb).
+      const subtle = globalThis.crypto?.subtle;
+      if (subtle) {
+        const got = Array.from(new Uint8Array(await subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+        if (got !== sha) throw new Error('The file is not the one that was asked for.');
+      }
       return bytes;
     },
     list: () => call('GET'),

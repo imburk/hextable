@@ -20,12 +20,14 @@ const hex = (c) => c.repeat(64);
 
 // ---- the HTTP client ----
 const reply = (status, body, headers = {}) => ({ ok: status >= 200 && status < 300, status, headers: { get: (k) => headers[k.toLowerCase()] ?? null }, json: async () => body, arrayBuffer: async () => body });
+import { createHash } from 'node:crypto';
+const shaOf = (u8) => createHash('sha256').update(u8).digest('hex');
 test('a file is asked for by its hash with the token in a header and never in the address; a refusal throws', async () => {
-  const seen = [];
-  const c = T.modelpackClient(() => ({ code: 'ABC234', token: 'tok' }), async (url, init) => { seen.push([url, init]); return reply(200, new ArrayBuffer(8)); });
-  const bytes = await c.file(hex('a'));
+  const seen = [], body = new Uint8Array(8).fill(3), sha = shaOf(body);
+  const c = T.modelpackClient(() => ({ code: 'ABC234', token: 'tok' }), async (url, init) => { seen.push([url, init]); return reply(200, body.buffer.slice(0)); });
+  const bytes = await c.file(sha);
   assert.equal(bytes.byteLength, 8);
-  assert.equal(seen[0][0], `./modelpack/ABC234/${hex('a')}`);
+  assert.equal(seen[0][0], `./modelpack/ABC234/${sha}`);
   assert.deepEqual(seen[0][1].headers, { 'x-hextable-token': 'tok' });
   assert.ok(!seen[0][0].includes('tok'), 'the token is not in the address');
   const no = T.modelpackClient(() => ({ code: 'ABC234', token: 'tok' }), async () => reply(404, {}));
@@ -34,8 +36,22 @@ test('a file is asked for by its hash with the token in a header and never in th
   const none = T.modelpackClient(() => null, async () => assert.fail('nothing is asked with no seat'));
   await assert.rejects(none.file(hex('a')));
   assert.deepEqual(await none.list(), { status: 0, body: { error: 'This window is not seated at a table.' } });
-  const big = T.modelpackClient(() => ({ code: 'ABC234', token: 't' }), async () => reply(200, new ArrayBuffer(10), { 'content-length': String(T.MODEL_FILE_MOST + 1) }));
+  const big = T.modelpackClient(() => ({ code: 'ABC234', token: 'tok' }), async () => reply(200, new ArrayBuffer(10), { 'content-length': String(T.MODEL_FILE_MOST + 1) }));
   await assert.rejects(big.file(hex('a')), /larger/);
+});
+test('bytes that are not those of the name asked for are refused', async () => {
+  const body = new Uint8Array(8).fill(3);
+  const c = T.modelpackClient(() => ({ code: 'ABC234', token: 'tok' }), async () => reply(200, body.buffer.slice(0)));
+  await assert.rejects(c.file(hex('a')), /not the one that was asked for/);
+  assert.equal((await c.file(shaOf(body))).byteLength, 8, 'and the right bytes pass');
+});
+test('a body with no Content-Length is read only up to the cap, and the rest is dropped', async () => {
+  let reads = 0, cancelled = false;
+  const chunk = new Uint8Array(1024 * 1024);
+  const stream = { getReader: () => ({ read: async () => { reads++; if (reads > 100) assert.fail('read far past the cap'); return { done: false, value: chunk }; }, cancel: async () => { cancelled = true; } }) };
+  const c = T.modelpackClient(() => ({ code: 'ABC234', token: 'tok' }), async () => ({ ok: true, status: 200, headers: { get: () => null }, body: stream }));
+  await assert.rejects(c.file(hex('a')), /larger/);
+  assert.ok(reads <= 5 && cancelled, `stopped at the cap after ${reads} reads of 1 MB, and cancelled the rest`);
 });
 test('the DM\'s calls say what they are: the list as JSON, a file as GLB, and a lost connection is status 0, never a throw', async () => {
   const seen = [];
@@ -141,4 +157,65 @@ test('a file that could not be fetched is a pawn, asked for again with the next 
   for (let i = 0; i < 2; i++) { m.forgetFailed(); assert.ok(!m.entries.has(hex('a')), `try ${i + 2} is allowed`); assert.ok(m.entries.has(hex('b')), 'a refused file stays a pawn'); m.entries.set(hex('a'), { state: 'failed', fetchFailed: true }); }
   m.forgetFailed();
   assert.ok(m.entries.has(hex('a')), 'after three, it is not asked for again');
+});
+
+// ---- Remove or leaving while the list is on its way ----
+test('a Remove (stop) while the pack is read, or the table asked, or the list sent, sends nothing more: a removed pack does not come back', async () => {
+  for (const slow of ['manifest', 'list', 'putList']) {
+    const calls = []; let release; const gate = new Promise((r) => { release = r; });
+    const wait = (name, v) => (slow === name ? gate.then(() => v) : v);
+    const up = P.uploader({
+      client: { list: async () => { calls.push('list'); return wait('list', { status: 404, body: {} }); }, putList: async () => { calls.push('putList'); return wait('putList', { status: 200, body: { held: [] } }); }, putFile: async (sha) => { calls.push(`file ${sha}`); return { status: 201, body: {} }; } },
+      store: { manifest: async () => wait('manifest', { manifest, hash: 'h1' }), file: async () => new Uint8Array(1) }, refs: () => [hex('1')], hashOf: () => 'h1',
+    });
+    up.sync({});
+    const p = up.publish();
+    await new Promise((r) => setImmediate(r));
+    up.stop();
+    release();
+    assert.equal(await p, false, `${slow}: the publish gives up`);
+    await new Promise((r) => setTimeout(r, 20));
+    if (slow !== 'putList') assert.ok(!calls.includes('putList'), `${slow}: the list was not sent after the stop (${calls})`);
+    assert.ok(!calls.some((c) => c.startsWith('file')), `${slow}: no file after the stop (${calls})`);
+    assert.equal(up.status().published, false);
+  }
+});
+
+// ---- the table's models put away ----
+const fakeScene = (log, name) => ({ traverse(fn) { fn({ isMesh: true, geometry: { dispose: () => log.push(`geom ${name}`) }, material: { dispose: () => log.push(`mat ${name}`) } }); } });
+test('putting a pack\'s models away frees every model held, stops the retries, and a load that fails afterwards says nothing', async () => {
+  const log = [], done = [];
+  let fail; const failing = new Promise((_, no) => { fail = no; });
+  const pack = M.addSheet(M.emptyPack(), { models: [{ ref: hex('a'), clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null }, { ref: hex('b'), clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null }], rigs: [], by: {} });
+  const m = new M.Models({}, pack, {}, { source: () => failing.catch((e) => { e.fetchFailed = true; throw e; }), onReady: (id, ok) => done.push([id, ok]) });
+  m.entries.set(hex('r1'), { state: 'ready', bytes: 5, used: 1, users: 0, scene: fakeScene(log, 'r1') });
+  m.entries.set(hex('r2'), { state: 'ready', bytes: 5, used: 2, users: 1, scene: fakeScene(log, 'r2') });
+  m.want(hex('a'));
+  const e = m.entries.get(hex('a'));
+  m.entries.set(hex('f'), { state: 'failed', fetchFailed: true });
+  m.dispose();
+  assert.deepEqual(log.sort(), ['geom r1', 'geom r2', 'mat r1', 'mat r2'], 'each model that was ready is freed, in use or not (its creatures were put away first)');
+  assert.equal(m.entries.size, 0);
+  fail(new Error('the table did not give the file (404)'));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(done, [], 'a load that ends after the models were put away says nothing');
+  assert.ok(e && !m.entries.has(hex('a')) && !(m.timers?.size), 'and sets no retry');
+});
+
+test('after the quick tries, a file that could not be fetched is asked for again when it is next wanted: once a minute at most, ten times in all; one the checks refused never', async () => {
+  let t = 0; const asked = [];
+  const pack = M.addSheet(M.emptyPack(), { models: [{ ref: hex('a'), clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null }, { ref: hex('b'), clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null }], rigs: [], by: {} });
+  const m = new M.Models({}, pack, {}, { now: () => t, source: async (f) => { asked.push(f); const e = new Error('nope'); e.fetchFailed = true; throw e; } });
+  m.tries = new Map([[hex('a'), 2], [hex('b'), 2]]);
+  m.entries.set(hex('a'), { state: 'failed', fetchFailed: true, failedAt: 0 });
+  m.entries.set(hex('b'), { state: 'failed', fetchFailed: false, failedAt: 0 });
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  t = 30000; m.want(hex('a')); m.want(hex('b')); await settle();
+  assert.deepEqual(asked, [], 'not before a minute has passed');
+  for (let i = 1; i <= 12; i++) {
+    t = i * 61000; m.want(hex('a')); m.want(hex('b')); m.want(hex('a')); await settle();
+  }
+  assert.equal(asked.filter((f) => f === hex('a')).length, 10, 'ten in all, once for each minute');
+  assert.equal(asked.filter((f) => f === hex('b')).length, 0, 'a file the checks refused is never asked for again');
+  m.dispose();
 });

@@ -474,6 +474,7 @@ export class ThreeRenderer {
     if (manifest && !this.sheetOf) this.sheetOf = (await import('./shared/modelpack.js')).sheetOf;       // the checks and the sheet are fetched only by a table that has a pack
     if (this.dead) return;
     for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.tbl?.models?.dispose();
     this.tbl = manifest ? { manifest, source, pack: emptyPack(), models: null, state: null, sheet: null } : null;
     this.dirty = true;
     if (this.state && !this.dead) this.setState(this.state, [], { instant: true });
@@ -487,7 +488,7 @@ export class ThreeRenderer {
     if (!has) {
       if (!this.tbl) return;
       for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
-      this.tbl = null; this.dirty = true;
+      this.tbl.models?.dispose(); this.tbl = null; this.dirty = true;
       if (this.state) this.setState(this.state, [], { instant: true });
       return;
     }
@@ -506,7 +507,7 @@ export class ThreeRenderer {
   }
   #dropModels() {
     for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
-    this.models = null;
+    this.models?.dispose(); this.models = null;
   }
   // What a model does while nothing else is asked of it.
   #base(a, e, p) {
@@ -710,7 +711,7 @@ export class ThreeRenderer {
     if (this.dead) return;
     this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
-    this.models = null; this.tbl = null;
+    this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();

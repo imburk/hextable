@@ -3214,7 +3214,7 @@ const MODELS = (() => {
     },
     async remove() {
       const ok = await (await get()).remove(); prefs.del('hextable.modelpack'); await R.setModelPack(null, null);
-      if (hostedDM()) { up?.stop(); up = null; await T.modelpack.remove(); }
+      if (hostedDM()) { const sending = starting; up?.stop(); up = null; if (sending) await sending; await T.modelpack.remove(); }       // a list still on its way is waited for, so the DELETE is the last word
       return ok;
     },
     resume() { if (prefs.get('hextable.modelpack')) use().catch(() => {}); },

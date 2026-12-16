@@ -100,10 +100,13 @@ export function uploader({ client, store, refs, hashOf, sleep = (ms) => new Prom
   return {
     // The list goes to the table (unless it holds this very one), and the held files are learned. Resolves true when the table has the list.
     async publish() {
-      gen++; held = new Set(); tries.clear(); gaveUp.clear(); published = false; problem = null; remote = null;
+      const my = ++gen;                       // a Remove, a leaving or a new publish while this waits is a reason to stop: nothing is sent after it
+      held = new Set(); tries.clear(); gaveUp.clear(); published = false; problem = null; remote = null;
       const m = await store.manifest();
+      if (my !== gen) return false;
       manifest = m?.manifest ?? null;
       const there = await client.list();
+      if (my !== gen) return false;
       if (!manifest) {
         const theirs = there.status === 200 ? there.body?.manifest : null;
         remote = theirs ? { name: String(theirs.name ?? ''), version: theirs.version } : null;
@@ -112,6 +115,7 @@ export function uploader({ client, store, refs, hashOf, sleep = (ms) => new Prom
       if (there.status === 200 && there.body?.manifest && hashOf(there.body.manifest) === m.hash) { held = new Set(there.body.held ?? []); published = true; }
       else {
         const r = await client.putList(manifest);
+        if (my !== gen) return false;
         if (r.status !== 200) { problem = `The table did not take the pack's list. ${sentence(refusalWords(r))}`; tell(); return false; }
         held = new Set(r.body?.held ?? []); published = true;
       }
