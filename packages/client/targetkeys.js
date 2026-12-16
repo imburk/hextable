@@ -29,10 +29,11 @@ export function keepMark(mark, now) {
   return mark.aim === now.aim && mark.turn === now.turn && mark.sel === now.sel && now.lit.includes(mark.id) ? mark : null;
 }
 
-// What the hint bar says of the marked creature, with what a tap on it would say: `{ name, feet, cover, why, friend }` (`why` the engine's own refusal, `friend`: it is no foe and a tap asks first).
-export function markWords({ name, feet, cover, why, friend }) {
+// What the hint bar says of the marked creature, with what a tap on it would say: `{ name, feet, cover, why, friend }` (`why` the engine's own refusal, `friend`: it is no foe and a tap asks first, `taken`: it was chosen and the die waits).
+export function markWords({ name, feet, cover, why, friend, taken }) {
   const far = Number.isFinite(feet) ? `, ${feet} ft` : '';
   const head = `Marked: ${name}${far}${cover ? `, ${cover}` : ''}`;
+  if (taken) return `${head}. Enter casts, V or C mark another.`;
   if (why) return `${head}. Enter would say: ${String(why).replace(/\.$/, '')}.`;
   if (friend) return `${head}. Not an enemy: Enter asks first.`;
   return `${head}. Enter takes it.`;

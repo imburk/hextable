@@ -330,7 +330,6 @@ async function turnByKeys(browser, url) {
         }
         if (places.at(-1) !== `c:${who}`) throw new Error(`the arrow keys never reached c:${who}: ${JSON.stringify(places)}`);
         await page.keyboard.press('Enter');
-        if (process.env.SMOKE_DEBUG) console.log(`    card: ${n0} / after M ${n1} (focus ${JSON.stringify(f1)}) / after Enter ${await nm()}`);
         await wait(page, () => !!document.getElementById('ap-body')?.getClientRects().length, null, 6000);
         const ids = await bars(), at = ids.indexOf(`ap-bar-${want}`);
         if (at < 0) throw new Error(`the panel draws ${JSON.stringify(ids)}, no ${want}: ${await page.evaluate(() => { const S = window.hextable.state, E = S.encounter, n = document.getElementById('c-name').textContent; return JSON.stringify({ cur: E?.order[E.turn]?.id, name: n, situation: document.getElementById('card').dataset.situation, budget: E?.budget, empty: document.getElementById('ap-empty')?.textContent, bars: [...document.querySelectorAll('#ap-body .ap-bar')].map((b) => b.id + (b.closest('.ap-sec').hidden ? '(hidden)' : '') + ':' + b.querySelector('.ap-tip')?.textContent) }); })}`);
@@ -463,8 +462,9 @@ async function turnByKeys(browser, url) {
         await page.keyboard.press('v');
         await wait(page, () => document.querySelectorAll('.label.keymark').length === 1, null, 4000);
         const before = await budget();
-        await page.keyboard.press('Enter');       // a tap on the marked foe: it is chosen, and the die waits
-        await wait(page, () => document.getElementById('btn-menu').classList.contains('waiting'), null, 6000);
+        await page.keyboard.press('Enter');       // a tap on the marked foe: it is chosen, and the next Enter is the die's
+        await wait(page, () => /Enter casts/.test(document.getElementById('hint-text').textContent), null, 6000);
+        if ((await budget()) !== before) throw new Error('the Enter that chose the target cast the spell');
         await page.keyboard.press('Enter');       // the die's: it casts (or opens the dice tray, which Space throws)
         await sleep(700);
         if (await page.evaluate(() => !!window.hextable.armed)) await page.keyboard.press('Space');

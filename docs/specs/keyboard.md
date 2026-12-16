@@ -84,8 +84,8 @@ in every preset (none of them is a movement key), in `keys.js`'s one table. The 
   part of the map or under a bar or the drawer it is brought to the middle as Next target does (`bringIn`). The hint bar, which is a live region (`role="status"`), says "Marked: Goblin 1, 10 ft,
   half cover. Enter takes it." (or the engine's own refusal for a tap on it, or that a friend asks first), so a screen reader hears it each time it moves.
 - **Enter** does what a tap on the marked creature does, through `R.onTap` with that creature's place: a friend asks first (the second Enter confirms), every refusal is the engine's, a creature that
-  cannot be reached is told as a tap tells it. Enter keeps its older jobs first: the waiting die (`confirmDie`), a flyer's column, and a focused button (Enter presses it). So with a spell that
-  has several targets and one chosen (the die waiting) Enter casts; the next target of a multi-target spell is chosen by tap, or by V and Enter before the first is chosen. A key's repeat does nothing.
+  cannot be reached is told as a tap tells it. With a spell that takes several targets a marked creature comes before the die: V, Enter, V, Enter choose two,
+  and the next Enter, with nothing newly marked, casts (the hint bar says which). Enter otherwise keeps its older jobs first: the waiting die (`confirmDie`), a flyer's column, and a focused button (Enter presses it). A key's repeat does nothing.
 - **The mark goes** when the aim is put away or another armed, the turn changes, another creature is selected, or the creature is no longer lit (`keepMark`, checked each time the page is drawn).
 - Nothing changes for touch: a phone has no keyboard, and the smoke pass checks that V, C and N change nothing there.
 

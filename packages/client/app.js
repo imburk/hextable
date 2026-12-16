@@ -1771,7 +1771,7 @@ function refresh() {
   if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
   tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [...new Set([...spotLit, ...featLit, ...auxLit])].sort();       // #1839: before the hint, which names the marked one
   keyMark = keepMark(keyMark, { lit: tapLitIds, aim: aimKey(mode), turn: turnKeyNow(), sel: selId });
-  if (keyMark && hint && e && !friendUi) hint = `${hint}. ${markWords(markInfo(e, keyMark.id))}`;
+  if (keyMark && hint && e && !friendUi) hint = `${hint}. ${markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken })}`;
   $('hint').hidden = !hint || questionUp(); $('hint-text').textContent = hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = mode.kind === 'spell' && mode.strike && S.entities[mode.strike.foe] ? mode.strike : null;       // #1388: the strike beside an armed cantrip
     t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
@@ -2975,8 +2975,8 @@ addEventListener('keydown', (ev) => {
   }
   if (!S || !$('lobby').hidden) return;
   if (ev.key === 'Shift') { KB.shift(true); return; }
-  // #750: Enter confirms what waits (the die's job), unless a control has the focus or a dice tray is open.
-  if (ev.key === 'Enter' && waitFor && mode.kind !== 'fly' && !closeTray && !ev.repeat && !leaveAlone(ev, document) && !ev.target.closest?.('button, a[href], summary, [role="button"]')) { ev.preventDefault(); confirmDie(); return; }
+  // #750: Enter confirms what waits (the die's job), unless a control has the focus or a dice tray is open. #1839: a creature marked by V or C and not taken yet comes first (V, Enter, V, Enter, then Enter casts).
+  if (ev.key === 'Enter' && waitFor && !markWaits() && mode.kind !== 'fly' && !closeTray && !ev.repeat && !leaveAlone(ev, document) && !ev.target.closest?.('button, a[href], summary, [role="button"]')) { ev.preventDefault(); confirmDie(); return; }
   // While the column is open Enter and Space go to the marked place.
   if (mode.kind === 'fly' && (ev.key === 'Enter' || ev.code === 'Space') && !leaveAlone(ev, document)) { ev.preventDefault(); flyGo(); return; }
   const a = actionOf(ev, keyMap());
@@ -3034,15 +3034,18 @@ function pickMark(dir) {
   const e = S.entities[selId], G = gridOf(S.map);
   const id = stepMark(orderTargets(G, e.pos, tapLitIds, (x) => S.entities[x]?.pos ?? null), keyMark?.id, dir);
   if (!id) return;
-  keyMark = { id, aim: aimKey(mode), turn: turnKeyNow(), sel: selId };
+  keyMark = { id, aim: aimKey(mode), turn: turnKeyNow(), sel: selId, taken: false };
   const rect = clearMap();
   if (!inView(R.bodyOf(id) ?? R.screenOf(S.entities[id].pos), rect)) bringIn(id, rect);       // off the map or under a bar: brought to the clear part, as Next target does
   refresh();
 }
 function takeMark() {       // exactly a tap on the marked creature: the same function, so a friend asks first and every refusal is the engine's
-  const t = S.entities[keyMark.id];
+  const t = S.entities[keyMark.id], n = waitFor?.n ?? 0;
   R.onTap({ hex: { ...t.pos }, id: t.id, along: [t.id], pointer: 'keyboard' });
+  if (keyMark && waitFor && (waitFor.n ?? 0) !== n) { keyMark.taken = true; refresh(); }       // it is chosen (or put back): the next Enter is the die's
 }
+// The marked creature waits for its Enter: the keys chose it and it has not been taken yet.
+const markWaits = () => !!keyMark && !keyMark.taken && KEYED.confirmTarget.can();
 const turnButton = () => { const b = $('btn-end'); return b && !b.hidden && !$('turnline').hidden ? b : null; };
 const KEYED = {
   endTurn: { can: () => !!S && !!turnButton(), run: () => turnButton()?.click() },       // the End turn button's own onclick: its questions (Self-Restoration, skipping another's turn) and refusals

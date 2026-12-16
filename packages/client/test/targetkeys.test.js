@@ -75,3 +75,7 @@ test('every preset binds N, V, C and Enter to the turn keys, and nothing else ta
     }
   }
 });
+
+test('a marked creature that is chosen says that the next Enter casts, whatever a tap on it would say now', () => {
+  assert.match(markWords({ name: 'Goblin', feet: 10, taken: true, why: 'No.' }), /^Marked: Goblin, 10 ft\. Enter casts, V or C mark another\.$/);
+});
