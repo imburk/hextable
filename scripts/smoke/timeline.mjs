@@ -356,7 +356,7 @@ async function skipBetween(browser, url, label, opts, how) {
             if (s.steps) { s.samples++; if (s.last !== null && s.last !== vis) s.flips++; s.last = vis; }
             if (s.steps && !tl.busy() && !h.dice.busy && !h.waiting) {          // the first foe's first step has been shown, and nothing moves: the pause before the next
               s.quiet++;
-              s.atPress = { shown: vis, steps: s.steps }; s.pressed = true; s.playsAtPress = s.plays;
+              s.atPress = { shown: vis, steps: s.steps, out: [...document.querySelectorAll('#chips button')].filter((b) => b.offsetWidth && b.getBoundingClientRect().right > innerWidth).map((b) => b.id) }; s.pressed = true; s.playsAtPress = s.plays;
               if (how0 === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); else btn.click();
             }
           }, 8);
@@ -367,6 +367,7 @@ async function skipBetween(browser, url, label, opts, how) {
         await calm(page);
         const r = await page.evaluate(() => window.hextable.seen);
         if (!r.atPress.shown) throw new Error(`"…" was not offered when nothing moved between the first foe's steps (${JSON.stringify(r.atPress)})`);
+        if (r.atPress.out.length) throw new Error(`with "…" beside the die, off the screen: ${r.atPress.out.join(', ')}`);
         if (r.flips) throw new Error(`"…" came and went ${r.flips} times in ${r.samples} samples during the run`);
         if (r.plays !== r.playsAtPress) throw new Error(`${r.plays - r.playsAtPress} dice were thrown after the press`);
         if (r.beatsAfter) throw new Error(`${r.beatsAfter} updates played as beats after the press`);
