@@ -84,6 +84,7 @@ const REGISTRY = {
   standin: ['standin'],
   slotforms: ['slotforms'],
   models: ['models'],
+  modelhost: ['modelhost'],
   allowance: ['allowance'],
   rolledhp: ['rolledhp'],
   windows: ['windows'],

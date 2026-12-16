@@ -320,7 +320,7 @@ export class Models {
     if (!def) return false;
     let e = this.entries.get(id);
     if (e) e.used = ++this.tick;
-    if (!e) { e = { state: 'loading' }; this.entries.set(id, e); this.#load(id, def, e).catch((err) => { e.state = 'failed'; e.fetchFailed = !!err?.fetchFailed; e.error = String(err?.message ?? err); this.onReady(id, false); }); }
+    if (!e) { e = { state: 'loading' }; this.entries.set(id, e); this.#load(id, def, e).catch((err) => { e.state = 'failed'; e.fetchFailed = !!err?.fetchFailed; e.error = String(err?.message ?? err); this.#again(id, e); this.onReady(id, false); }); }
     return e.state === 'ready';
   }
   // The loader reads a texture inside a model through an image element, not its default (fetching a blob: address, which the page's
@@ -379,13 +379,16 @@ export class Models {
   // A file that could not be fetched (the table did not have it yet, the network dropped) is a pawn for now, and is tried again when the table gives a new sheet, three times in
   // all. A file the checks refused is not: it is a pawn for the session.
   forgetFailed() {
-    this.tries ??= new Map();
-    for (const [k, e] of [...this.entries]) {
-      if (e.state !== 'failed' || !e.fetchFailed) continue;
-      const n = (this.tries.get(k) ?? 0) + 1;
-      if (n >= 3) continue;
-      this.tries.set(k, n); this.entries.delete(k);
-    }
+    for (const [k, e] of [...this.entries]) if (e.state === 'failed' && e.fetchFailed && this.#spend(k)) this.entries.delete(k);
+  }
+  // A try is spent (three in all for a file, whichever way it is asked again); false when there are none left.
+  #spend(id) { this.tries ??= new Map(); const n = (this.tries.get(id) ?? 0) + 1; if (n >= 3) return false; this.tries.set(id, n); return true; }
+  // A file that was not there to be fetched (the DM's browser is still sending it) is asked for again a little later, twice at most, with no new sheet needed.
+  #again(id, e) {
+    if (!e.fetchFailed || !this.#spend(id)) return;
+    const wait = [1500, 5000][(this.tries.get(id) ?? 1) - 1] ?? 5000;
+    const t = setTimeout(() => { if (this.entries.get(id) === e) { this.entries.delete(id); this.onReady(id, false); } }, wait);
+    t.unref?.();
   }
   // What is held, in bytes, for the tests and the panel.
   held() { let n = 0; for (const e of this.entries.values()) if (e.state === 'ready') n += e.bytes; return n; }
