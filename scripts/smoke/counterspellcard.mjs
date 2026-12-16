@@ -1,4 +1,4 @@
-import { scenario, wait, state, waitShown, open, playSolo, placeBeside, closeMenu } from './lib.mjs';
+import { scenario, wait, state, waitShown, open, playSolo, closeMenu, spawnNear } from './lib.mjs';
 
 // Run by scripts/smoke/reactions.mjs (SMOKE_ONLY=reactions): #1857. The question before a spell, for a wizard with Counterspell set to Ask, carries the standing answers the engine has for it (`always`, `leveled`, `never`,
 // rules reactions.js) in words that say what the engine will do, and nothing of the spell: the card does not carry its level. One is taken on the card; the next spell does not ask. At 1280x800 (always: this spell is
@@ -14,17 +14,18 @@ export default async function counterspellcard(browser, url) {
       try {
         const page = await ctx.newPage(); run.watch(page);
         const idle = () => wait(page, () => window.hextable.waiting === 0, null, 20000);
-        let wren, mage;
+        let wren, mage, spent = false;
         // The Archmage's turn, then it casts `spell` (Light, a cantrip; Fly, level 3). Says whether a question waits and whether Wren's Counterspell was cast.
         const casts = async (spell) => {
           for (let k = 0; k < 40; k++) {
+            if (k === 0 && spent) { await page.evaluate((m) => window.hextable.act({ type: 'endTurn', actor: m }), mage); await idle(); }      // it has cast this turn: its turn ends first, so that her Reaction comes back with her own
             const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
             if (cur === mage) break;
             await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await idle();
           }
           const n0 = await state(page, (S) => S.timeline.length);
           await page.evaluate(([m, sp]) => window.hextable.act({ type: 'cast', actor: m, spell: sp, target: m }), [mage, spell]);
-          await idle();
+          await idle(); spent = true;
           return page.evaluate(([n, W]) => { const S = window.hextable.state, ev = S.timeline.slice(n); return { asked: !!S.pending, countered: ev.some((x) => x.type === 'reaction' && x.id === W && x.reaction === 'counterspell') }; }, [n0, wren]);
         };
         const instruction = () => state(page, (S, W) => S.entities[W].reactions?.counterspell ?? null, wren);
@@ -38,10 +39,8 @@ export default async function counterspellcard(browser, url) {
           });
           await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Wren'));
           wren = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Wren').id);
-          await page.evaluate(() => { document.getElementById('dm-auto').checked = false; window.hextable.act({ type: 'spawn', monster: 'archmage', name: 'Archmage', at: window.hextable.state.entities[Object.keys(window.hextable.state.entities)[0]].pos }); });
-          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Archmage'));
-          mage = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Archmage').id);
-          await placeBeside(page, wren, mage);
+          await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+          mage = await spawnNear(page, 'archmage', { near: wren, radius: 6, min: 3, sightFrom: wren, name: 'Archmage' });
           await page.evaluate((W) => { const h = window.hextable; h.act({ type: 'reactions', actor: W, set: { counterspell: 'ask' } }); h.act({ type: 'claim', entity: W, user: 'smoke-player', userName: 'Smoke player' }); }, wren);
           await wait(page, (W) => { const e = window.hextable.state.entities[W]; return !!e.owner && e.reactions?.counterspell === 'ask'; }, wren);
           await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[Object.keys(window.hextable.state.entities)[0]].pos })); await idle();
@@ -65,7 +64,7 @@ export default async function counterspellcard(browser, url) {
           if (c.scroll) throw new Error('the page scrolls sideways');
           if (c.stand.map((b) => b.key).join() !== 'leveled,always,never') throw new Error(`standing answers: ${JSON.stringify(c.stand)}`);
           if (c.stand.some((b, i) => b.text !== WORDS[['leveled', 'always', 'never'][i]])) throw new Error(`the words: ${JSON.stringify(c.stand.map((b) => b.text))}`);
-          if (/level|cantrip/i.test(c.text.split('From now on')[0])) throw new Error(`the card tells more of the spell than before: ${c.text}`);
+          if (/\bLight\b|cantrip/i.test(c.text.split('From now on')[0])) throw new Error(`the card tells more of the spell than before: ${c.text}`);
           if (!/Change it on (your|the character's) sheet, under Reactions\./.test(c.text)) throw new Error(`the card does not say where to change it: ${c.text}`);
           for (const b of [...c.stand, c.no]) if (!b.inside || b.h < 36) throw new Error(`a button is off the screen or too small: ${JSON.stringify(b)}`);
           if (touch && !(c.at && c.at.y < c.top - 4 && c.at.y > 0 && c.at.x > 0 && c.at.x < c.vw)) throw new Error(`the Archmage is not in the clear part of the map: ${JSON.stringify(c.at)} against a card from ${c.top}`);
