@@ -117,3 +117,28 @@ test('#1851: "Following" gives way to a kept name and to the parts of another, n
   assert.deepEqual(fol([it('b', at(300), { bars: [at(20, 8, 44, 6)] })]), [], 'a bar over it: it goes');
   assert.deepEqual(fol([it('b', at(300, 300))]), ['a']);
 });
+
+// #1858: a name whole on the screen.
+import { shiftIn } from '../labels.js';
+test('shiftIn: a label hanging over the left or right side is moved inward by what overhangs', () => {
+  assert.equal(shiftIn(20, 100, 4, 386, 390), 34, 'left: its left edge is at -30, it goes to 4');
+  assert.equal(shiftIn(370, 100, 4, 386, 390), -34, 'right: its right edge is at 420, it goes to 386');
+  assert.equal(shiftIn(200, 100, 4, 386, 390), 0, 'a label inside is not moved');
+});
+test('shiftIn: the TV margin counts: inside the margin is cut', () => {
+  assert.equal(shiftIn(60, 100, 30, 360, 390), 20, 'its left edge at 10 is inside a margin of 30');
+});
+test('shiftIn: wider than the room, the name starts at the left side', () => {
+  assert.equal(shiftIn(100, 500, 4, 386, 390), 4 - (100 - 250));
+});
+test('shiftIn: a creature off the screen leaves its label alone, and the move fades out so that nothing jumps', () => {
+  assert.equal(shiftIn(-300, 100, 4, 386, 390), 0);
+  assert.equal(shiftIn(700, 100, 4, 386, 390), 0);
+  let last = shiftIn(0, 100, 4, 386, 390);
+  for (let x = -1; x >= -100; x--) { const d = shiftIn(x, 100, 4, 386, 390); assert.ok(Math.abs(d - last) <= 2, `at ${x}: ${last} then ${d}`); assert.ok(d >= 0); last = d; }
+  assert.equal(last, 0);
+});
+test('shiftIn: the same input gives the same move, and a move is continuous as the camera turns', () => {
+  let prev = shiftIn(-50, 80, 4, 386, 390);
+  for (let x = -49; x <= 440; x++) { const d = shiftIn(x, 80, 4, 386, 390); assert.ok(Math.abs(d - prev) <= 2.5, `jump at ${x}`); prev = d; }
+});

@@ -497,7 +497,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const row = ev.target.closest('.menu-row[data-go]');
     if (row && el.contains(row)) { go(land(valid([row.dataset.go], reach()))); return; }
     const bar = ev.target.closest('.acc-bar');                // a section's bar opens it; the open one shuts by a second tap
-    if (bar && body.contains(bar) && leafOf(path) && ACC[leafOf(path)]) { const at0 = leafOf(path); go(subOf(path) === bar.dataset.sec ? [at0] : [at0, bar.dataset.sec], { focus: null }); bar.focus({ preventScroll: true }); return; }
+    if (bar && body.contains(bar) && leafOf(path) && ACC[leafOf(path)]) { const at0 = leafOf(path); if (subOf(path) !== bar.dataset.sec) scrolls.delete(`${at0}/${bar.dataset.sec}`); /* #1858: a section opened by its bar starts at its first row, not where it was left (a row half under the header) */ go(subOf(path) === bar.dataset.sec ? [at0] : [at0, bar.dataset.sec], { focus: null }); bar.focus({ preventScroll: true }); return; }
     const place = ev.target.closest('[data-place]');
     if (place && el.contains(place)) { choose(place.dataset.place); return; }
     const sec = ev.target.closest('.sec-index .menu-row[data-sec]'), at = leafOf(path);
