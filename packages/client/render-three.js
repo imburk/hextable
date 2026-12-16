@@ -14,12 +14,13 @@ import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay } from './tilepick.js';
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { levelOfPos } from './floors.js';
-import { createGovernor, shadowLevels } from './governor.js';
+import { chooseModelled, createGovernor, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
-import { Models, fit, makeBase, modelFor, modelsMode } from './models.js';
+import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
 import { BLOCK, THUMB, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, girth, lightAt, makeBlob, makePawn, makeVeil, model, outlineSig, pawnHeight, sightSig, spot, stand, surfY, swingDoor, tileSig, zoneHexes, zoneLabel } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following' };
+const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
 const FLASH = 0.45, SHAKE = 0.5, RETRY_MS = 8000, HOLD_MAX = 4, SLAB = 0.35;
 const MELD_SINK = 0.55, MELD_ALPHA = 0.38;       // how plain the marker of a creature merged with stone is drawn
 const SECS = { door: 0.5, portcullis: 0.8, region: 0.6, rise: 1.2, sink: 0.6, fall: 0.6, prone: 0.3, stand: 0.4, appear: 0.4, vanish: 0.3, placed: 0.3, drop: 0.6 };
@@ -257,7 +258,7 @@ export class ThreeRenderer {
     this.edge = new Piece(this, o(14)); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
-    this.actors = new Map(); this.models = null; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
+    this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
@@ -273,6 +274,8 @@ export class ThreeRenderer {
     this.#ladder();
     this.onShadows = (ev) => this.setShadows(ev.detail);          // the Settings tab says so (settings.js), for it has no other way to this renderer
     window.addEventListener('hextable-shadows', this.onShadows);
+    this.onModels = (ev) => this.setModelsMode(ev.detail);          // Setup's Models setting (settings.js)
+    window.addEventListener('hextable-models', this.onModels);
     this.frameTimes = []; this.drawCalls = 0; this.dead = false;
     this.dirty = true; this.renders = 0; this.sig = ''; this.drawnAt = 0;      // dirty: something drawn has changed since the last render (Piece sets it on a real change; every path that changes the scene without a Piece sets it too)
     this.onWake = () => { this.dirty = true; };
@@ -309,6 +312,7 @@ export class ThreeRenderer {
     const idsOf = (type) => new Set(events.filter((e) => e.type === type && e.id !== undefined).map((e) => e.id));
     if (snap) this.#finish(false);
     this.state = state; this.G = gridOf(state.map);
+    this.#recap();
     const want = lightAt(state.clock ?? 480);
     this.tod = { goal: want, now: this.tod?.now ?? want };
     this.#syncEdge(events, snap, now);
@@ -348,7 +352,7 @@ export class ThreeRenderer {
       const mid = this.#modelOf(e);
       if (mid !== (a.pup?.id ?? null)) {
         a.pup?.dispose(); a.pup = null;
-        if (mid) { a.pup = this.models.spawn(mid); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.root.traverse((o) => { o.renderOrder = 6; }); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }       // order 6: after the see-through silhouettes (4), so a model is never painted over by one
+        if (mid) { a.pup = (mid.startsWith(TABLE) ? this.tbl.models : this.models).spawn(mid.slice(mid.startsWith(TABLE) ? TABLE.length : 0)); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.root.traverse((o) => { o.renderOrder = 6; }); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }       // order 6: after the see-through silhouettes (4), so a model is never painted over by one
         a.key = '';
       }
       if (a.pup && snap) { const want = this.#base(a, e, a.pup); if (want !== a.pup.base) a.pup.setBase(want, true); }       // at pace instant (and on a new map) a fall or a getting up is not played, as a pawn's tilt is not
@@ -413,13 +417,63 @@ export class ThreeRenderer {
   // ---------- models (R12) ----------
   // The model a creature is drawn with now: the first time one is wanted the loader is made and the load started. The id when it is ready,
   // null while it loads (the pawn is drawn) and when the creature has none.
+  // Which model a creature would be drawn with, if any: { table, id } (the table's pack, by the sheet; else the theme's, by `modelFor`). Loads nothing.
+  #choice(e) {
+    if (this.modelMode === 'off') return null;
+    const t = this.tbl;
+    if (t) {
+      if (t.state !== this.state) { t.state = this.state; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type); addSheet(t.pack, t.sheet); }
+      const ref = sheetModel(t.pack, t.sheet, e.id);
+      if (ref) return { table: true, id: ref };
+    }
+    const pack = this.theme.models;
+    const id = pack && modelFor(pack, e, (tpl) => CONTENT.monsters[tpl]?.type);
+    return id ? { table: false, id, pack } : null;
+  }
+  // The creatures that may be drawn as models now: the nearest to the camera's focus, at most `modelCap` (12 on a phone, 40 on a desktop, half at the governor's last step).
+  // The rest are pawns. A creature that has a model is treated as nearer than it is, so none flickers at the edge. Returns true when the set changed.
+  #recap() {
+    const S = this.state, cap = modelCap(this.phone, this.gov?.level), items = [];
+    if (S) for (const e of Object.values(S.entities)) {
+      if (!this.#choice(e)) continue;
+      const p = spot(S.map, e, e.pos);
+      items.push({ id: e.id, dist: Math.hypot(p.x - this.cam.x, p.z - this.cam.z) });
+    }
+    const next = chooseModelled(items, cap, this.capSet);
+    const same = next.size === this.capSet.size && [...next].every((id) => this.capSet.has(id));
+    this.capSet = next;
+    return !same;
+  }
+  // The model a creature is drawn with now: the first time one is wanted the loader is made and the load started. A key when it is ready (the theme's plain id, or `table:` and the
+  // file's hash), null while it loads (the pawn is drawn), when the creature has none and when the cap keeps it a pawn.
   #modelOf(e) {
-    const pack = this.modelMode === 'off' ? null : this.theme.models;
-    if (!pack) return null;
-    const id = modelFor(pack, e, (tpl) => CONTENT.monsters[tpl]?.type);
-    if (!id) return null;
-    if (this.models?.pack !== pack) { this.#dropModels(); this.models = new Models(THREE, pack, this.u, { onReady: () => this.#modelsReady() }); }
-    return this.models.want(id) ? id : null;
+    const c = this.#choice(e);
+    if (!c || !this.capSet.has(e.id)) return null;
+    if (c.table) {
+      const t = this.tbl;
+      t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone) });
+      return t.models.want(c.id) ? TABLE + c.id : null;
+    }
+    if (this.models?.pack !== c.pack) { this.#dropModels(); this.models = new Models(THREE, c.pack, this.u, { onReady: () => this.#modelsReady() }); }
+    return this.models.want(c.id) ? c.id : null;
+  }
+  // The Models setting changed (Setup: `hextable.models`): drawn again at once, with no reload.
+  setModelsMode(mode) {
+    const m = mode === 'off' ? 'off' : 'on';
+    if (m === this.modelMode) return;
+    this.modelMode = m;
+    for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.dirty = true;
+    if (this.state && !this.dead) this.setState(this.state, [], { instant: true });
+  }
+  // The DM's pack for this table (modelstore.js): `manifest` with each model's hash, `source(sha) -> ArrayBuffer`. null takes it away; the theme's models and the pawns are drawn as before.
+  async setModelPack(manifest, source) {
+    if (manifest && !this.sheetOf) this.sheetOf = (await import('./shared/modelpack.js')).sheetOf;       // the checks and the sheet are fetched only by a table that has a pack
+    if (this.dead) return;
+    for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.tbl = manifest ? { manifest, source, pack: emptyPack(), models: null, state: null, sheet: null } : null;
+    this.dirty = true;
+    if (this.state && !this.dead) this.setState(this.state, [], { instant: true });
   }
   // A model has loaded (or failed, and the pawn stays): the creatures that wait for it are drawn again.
   #modelsReady() {
@@ -625,9 +679,9 @@ export class ThreeRenderer {
   }
   dispose() {
     if (this.dead) return;
-    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
+    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
-    this.models = null;
+    this.models = null; this.tbl = null;
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
@@ -640,7 +694,7 @@ export class ThreeRenderer {
   #measure(ms, now) {
     this.frameTimes.push(ms); if (this.frameTimes.length > 120) this.frameTimes.shift();
     this.drawCalls = this.three.info.render.calls;
-    if (this.gov.sample(ms, now) !== null) { this.#applyLevel(); this.#resize(); }
+    if (this.gov.sample(ms, now) !== null) { this.#applyLevel(); this.#resize(); if (this.#recap()) this.#modelsReady(); }       // the last step halves the cap
   }
   floater(id, text, cls = '', delay = 0) {
     const el = document.createElement('div');
@@ -766,7 +820,7 @@ export class ThreeRenderer {
   // ---------- shadows ----------
   // The governor's ladder for this device and setting: shadows are given up before any pixel ratio.
   #ladder() {
-    const { levels, start } = shadowLevels(window.devicePixelRatio, { shadows: this.shMode, phone: this.phone });
+    const { levels, start } = shadowLevels(window.devicePixelRatio, { shadows: this.shMode, phone: this.phone, half: true });
     this.gov = createGovernor(levels, { start });
     this.#applyLevel();
   }
@@ -921,6 +975,8 @@ export class ThreeRenderer {
   }
   // Each model plays what its creature is doing: down, walking, flying, or standing; a blow or a hit has played once already (setState).
   #puppets(dt) {
+    this.capAt += dt;
+    if (this.capAt >= 0.5) { this.capAt = 0; if (this.#recap()) this.#modelsReady(); }       // the camera moved: the nearest creatures are the ones with models
     for (const [id, a] of this.actors) {
       const p = a.pup, e = this.state?.entities[id];
       if (!p || !e) continue;
@@ -963,8 +1019,10 @@ export class ThreeRenderer {
       let lx = 0, lz = 0;
       if (a.lunge) { const k = (this.now - a.lunge.t0) / a.lunge.dur; if (k >= 1) a.lunge = null; else { lx = a.lunge.x * 0.4 * Math.sin(Math.PI * k); lz = a.lunge.z * 0.4 * Math.sin(Math.PI * k); } }
       const y = a.y + (a.lift ?? 0) + 0.15 * Math.min(1, tl / 0.5);
-      p.scale = fit(p.entry.dim, a.size, this.G.kind);
-      p.place(model(a.x + lx + sh * Math.cos(this.cam.yaw), y, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw, tl, p.scale));
+      // A table's pack may trim the fit (`scale`, inside it), turn a model that faces the wrong way (`turn`, degrees) and float it (`height`, feet). Footprint, picking and reach do not change.
+      const d = p.def, trim = d.scale ?? 1;
+      p.scale = fit(p.entry.dim, a.size, this.G.kind) * trim;
+      p.place(model(a.x + lx + sh * Math.cos(this.cam.yaw), y + (d.height ?? 0) * UNIT, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw + (d.turn ?? 0) * Math.PI / 180, tl, p.scale));
       if (f) p.tint(1 + f * 1.4, 1 - f * 0.55, 1 - f * 0.55, alpha); else p.tint(1, 1, 1, alpha);
       p.show(true);
       a.piece.place(model(a.x, a.y + (a.lift ?? 0), a.z, a.yaw, 0)); a.piece.tint(1, 1, 1, alpha); a.piece.show(true);       // the token it stands on

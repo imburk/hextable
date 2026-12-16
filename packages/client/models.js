@@ -48,6 +48,8 @@ export function modelFor(pack, e, typeOf = () => null) {
     const type = typeOf(block), byType = type && has(pack.byType?.[type]); if (byType) return byType;
     return null;
   }
+  // One character by name (a table's pack: `byName`, its keys lower-case), before anything else; never a creature that is not a character.
+  if (e.kind === 'pc' && typeof e.name === 'string' && pack.byName) { const named = has(pack.byName[e.name.toLowerCase()]); if (named) return named; }
   if (e.tpl) {
     const own = has(pack.byId?.[e.tpl]); if (own) return own;
     const type = typeOf(e.tpl), byType = type && has(pack.byType?.[type]); if (byType) return byType;
@@ -55,6 +57,59 @@ export function modelFor(pack, e, typeOf = () => null) {
   const look = has(e.look?.model); if (look) return look;
   if (e.kind === 'pc') for (const w of String(e.cls ?? '').toLowerCase().match(/[a-z]+/g) ?? []) { const c = has(pack.byClass?.[w]); if (c) return c; }
   return null;
+}
+
+// The pack a table's models are drawn from, made of one viewer's sheet (`sheetOf` in the rules package: `{ models: [{ ref, scale, turn, height, clips, speeds, rig }],
+// rigs: [ref], by, objects }`). A model is named by its file's SHA-256 (`ref`), which is also the name of its file for `source`, so a model and a rig mean the same
+// thing in every sheet however the sheet numbers them. `base` is empty: nothing here is a URL.
+export function emptyPack() { return { base: '', rigs: {}, models: {} }; }
+export function addSheet(pack, sheet) {
+  for (const m of sheet?.models ?? []) {
+    if (Object.hasOwn(pack.models, m.ref)) continue;
+    const rig = m.rig === null || m.rig === undefined ? null : sheet.rigs[m.rig];
+    if (rig) pack.rigs[rig] = rig;
+    pack.models[m.ref] = { file: m.ref, ...(rig ? { rig } : {}), clips: m.clips, speeds: m.speeds, scale: m.scale, turn: m.turn, height: m.height };
+  }
+  return pack;
+}
+// The model the sheet gives a creature: its ref, or null (the theme's pack, then the pawn, decide). Only a model the pack holds is answered.
+export const sheetModel = (pack, sheet, id) => { const m = sheet?.models?.[sheet.by?.[id]]; return m && Object.hasOwn(pack.models, m.ref) ? m.ref : null; };
+
+// How much a model may hold in memory before one nobody uses is freed (Decision 5): three quarters of renderer.md's 64 and 256 MB.
+export const modelBudget = (phone) => (phone ? 48 : 192) * 1024 * 1024;
+// Every texture a material holds (any property that is a texture: map, normal, emissive, roughness, occlusion, and what the KHR_materials_* extensions add), once each.
+export function texturesOf(material, into = new Set()) {
+  for (const m of Array.isArray(material) ? material : [material]) {
+    if (!m) continue;
+    for (const v of Object.values(m)) if (v && v.isTexture) into.add(v);
+  }
+  return into;
+}
+// What a loaded model costs the GPU when no `lintGlb` has said (a theme's file): 56 bytes a vertex and each distinct picture of every texture of every material, decoded, with mipmaps.
+// A file from a source has its own estimate from `lintGlb` (`stats.gpuBytes`), which `Models` keeps instead.
+export function memoryOf(scene) {
+  let n = 0; const seen = new Set();
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    n += (o.geometry?.attributes?.position?.count ?? 0) * 56;
+    for (const t of texturesOf(o.material)) {
+      const im = t.image;
+      if (im && !seen.has(im)) { seen.add(im); n += Math.round((im.width || 0) * (im.height || 0) * 4 * (4 / 3)); }
+    }
+  });
+  return n;
+}
+// Frees what a loaded scene holds on the GPU: each geometry, each material and each texture of it, once.
+export function freeScene(scene) {
+  const geoms = new Set(), mats = new Set(), texs = new Set();
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.geometry) geoms.add(o.geometry);
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) { mats.add(m); texturesOf(m, texs); }
+  });
+  for (const t of texs) t.dispose();
+  for (const m of mats) m.dispose?.();
+  for (const g of geoms) g.dispose();
 }
 
 // How wide a creature's footprint is, in feet, by size: 5, 9, 15 and 19 across for 1, 3, 7 and 12 hexes (Decision 4); on squares a
@@ -150,7 +205,7 @@ export function mergeSkinned(THREE, BGU, scene) {
 
 export class Puppet {
   constructor(THREE, lib, entry, uniforms, pack, def) {
-    this.THREE = THREE; this.entry = entry; this.def = def; this.pack = pack;
+    this.THREE = THREE; this.entry = entry; this.def = def; this.pack = pack; entry.users = (entry.users ?? 0) + 1;
     this.root = new THREE.Group(); this.root.matrixAutoUpdate = false; this.root.matrixWorldAutoUpdate = true;
     this.body = lib.SkeletonUtils.clone(entry.scene); this.body.position.y = -entry.foot;
     this.root.add(this.body);
@@ -244,14 +299,16 @@ export class Puppet {
     if (this.shot || (this.base !== 'idle' && !down)) this.movedAt = this.time;
     return this.movedAt !== undefined && this.time - this.movedAt < 0.4 ? Math.floor(this.time * 20) + 2 : 1;
   }
-  dispose() { for (const m of this.mats.values()) m.dispose(); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.body); this.root.removeFromParent(); }
+  dispose() { if (!this.gone) { this.gone = true; this.entry.users = Math.max(0, (this.entry.users ?? 1) - 1); } for (const m of this.mats.values()) m.dispose(); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.body); this.root.removeFromParent(); }
 }
 
 // The models loaded for one theme's pack. `want(id)` starts a load the first time and says whether the model is ready; `onReady` is told
 // when one has loaded (or failed, so the pawn is kept for good). Nothing is fetched until `want` is called.
 export class Models {
-  constructor(THREE, pack, uniforms, { onReady = () => {}, page } = {}) {
-    this.THREE = THREE; this.pack = pack; this.u = uniforms; this.onReady = onReady; this.page = page;
+  // `source(file) -> ArrayBuffer` (a table's pack: the DM's store) makes the pack's files come from bytes, not an address; each one passes `lintGlb` before the
+  // loader sees it (a file from outside is untrusted). `budget` is the bytes of models held before one nobody uses is freed, least recently used first.
+  constructor(THREE, pack, uniforms, { onReady = () => {}, page, source = null, budget = Infinity } = {}) {
+    this.THREE = THREE; this.pack = pack; this.u = uniforms; this.onReady = onReady; this.page = page; this.source = source; this.budget = budget; this.tick = 0;
     this.entries = new Map(); this.rigs = new Map(); this.lib = null; this.libP = null;
   }
   #libs() {
@@ -259,9 +316,10 @@ export class Models {
   }
   state(id) { return this.entries.get(id)?.state ?? null; }
   want(id) {
-    const def = this.pack.models[id];
+    const def = Object.hasOwn(this.pack.models, id) ? this.pack.models[id] : null;
     if (!def) return false;
     let e = this.entries.get(id);
+    if (e) e.used = ++this.tick;
     if (!e) { e = { state: 'loading' }; this.entries.set(id, e); this.#load(id, def, e).catch((err) => { e.state = 'failed'; e.error = String(err?.message ?? err); this.onReady(id, false); }); }
     return e.state === 'ready';
   }
@@ -270,15 +328,24 @@ export class Models {
   async #gltf(url) {
     const { GLTFLoader } = await this.#libs(), THREE = this.THREE, loader = new GLTFLoader();
     loader.register((parser) => { parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'hextable_texture_loader' }; });
-    return loader.loadAsync(url);
+    if (!this.source) return loader.loadAsync(url);
+    // A file from the DM's store: its bytes are checked with the pack's own limits first, and only a file that passes is parsed.
+    const { lintGlb, MODEL_LIMITS } = await import('./shared/modelpack.js');
+    const bytes = await this.source(url);
+    if (!(bytes instanceof ArrayBuffer) && !ArrayBuffer.isView(bytes)) throw new Error('The model file is not on this device.');
+    const buf = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const lint = lintGlb(new Uint8Array(buf), MODEL_LIMITS);
+    if (!lint.ok) throw new Error(lint.problems[0] ?? 'The model file was refused.');
+    return new Promise((resolve, reject) => loader.parse(buf, '', (g) => { g.gpuBytes = lint.stats.gpuBytes; resolve(g); }, reject));
   }
+  #file(file) { return this.source ? file : urlOf(this.pack, file, this.page); }
   async #rig(name) {
-    if (!this.rigs.has(name)) this.rigs.set(name, this.#gltf(urlOf(this.pack, this.pack.rigs[name], this.page)).then((g) => g.animations));
+    if (!this.rigs.has(name)) this.rigs.set(name, this.#gltf(this.#file(this.pack.rigs[name])).then((g) => g.animations));
     return this.rigs.get(name);
   }
   async #load(id, def, e) {
     const THREE = this.THREE, lib = await this.#libs();
-    const [g, rig] = await Promise.all([this.#gltf(urlOf(this.pack, def.file, this.page)), def.rig ? this.#rig(def.rig) : []]);
+    const [g, rig] = await Promise.all([this.#gltf(this.#file(def.file)), def.rig ? this.#rig(def.rig) : []]);
     const clips = new Map();
     for (const c of [...rig, ...g.animations]) clips.set(c.name, c);
     g.scene.traverse((o) => { if (o.isMesh && o.material?.map) o.material.map.colorSpace = THREE.NoColorSpace; });      // read as they are
@@ -290,12 +357,30 @@ export class Models {
     holder.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(probe, true), size = box.getSize(new THREE.Vector3());
     e.scene = g.scene; e.clips = clips; e.foot = box.min.y; e.dim = { w: Math.max(size.x, size.z), h: size.y };
+    e.bytes = g.gpuBytes ?? memoryOf(g.scene); e.users = e.users ?? 0; e.used = ++this.tick;
     e.state = 'ready';
+    this.trim(id);
     this.onReady(id, true);
   }
+  // Frees ready models that no creature uses, least recently used first, while what is held passes the budget (`keep` is never freed: the one just loaded).
+  trim(keep) {
+    let total = 0;
+    for (const e of this.entries.values()) if (e.state === 'ready') total += e.bytes;
+    if (total <= this.budget) return;
+    const idle = [...this.entries].filter(([k, e]) => k !== keep && e.state === 'ready' && !e.users).sort((a, b) => a[1].used - b[1].used);
+    for (const [k, e] of idle) {
+      if (total <= this.budget) break;
+      total -= e.bytes;
+      freeScene(e.scene);
+      this.entries.delete(k);
+    }
+  }
+  // What is held, in bytes, for the tests and the panel.
+  held() { let n = 0; for (const e of this.entries.values()) if (e.state === 'ready') n += e.bytes; return n; }
   spawn(id) {
     const e = this.entries.get(id);
     if (!e || e.state !== 'ready') return null;
+    e.used = ++this.tick;
     return new Puppet(this.THREE, this.lib, e, this.u, this.pack, this.pack.models[id]);
   }
   dim(id) { return this.entries.get(id)?.dim ?? null; }

@@ -1,4 +1,7 @@
-import { scenario, wait, sleep, open, playSolo, calm, placeBeside, spawnNear, tapAt, closePanels } from './lib.mjs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { writeModelZip } from '../../packages/client/modulezip.js';
+import { scenario, wait, sleep, open, playSolo, calm, placeBeside, spawnNear, tapAt, closePanels, openMenu, openFold } from './lib.mjs';
 
 // ---------- creature models (docs/specs/renderer.md, Decision 4 and R12) ----------
 // The starter pack (packages/client/themes.js) draws the four heroes, goblins, skeletons and an ogre with glTF models from /models/, and the wolf as a
@@ -10,6 +13,11 @@ const EXPECT = { fighter: 'barbarian', rogue: 'rogue', cleric: 'knight', wizard:
 // The page's renderer (`R.inner` while the stand-in holds it). The page's policy forbids eval, so the helper is put there before the page's own scripts run.
 const HELP = () => { window.__R = () => window.hextable.R.inner ?? window.hextable.R; };
 const asked = (page) => { const urls = []; page.on('request', (r) => { const m = /\/(models\/[^?#]+|vendor\/three\/GLTFLoader\.js)$/.exec(r.url()); if (m) urls.push(m[1]); }); return urls; };
+
+// A slow software renderer walks the governor down its ladder, and its last step halves the cap on drawn models (governor.js): a pass about what is drawn takes that step out of
+// this page's ladder, so what it counts does not depend on how fast the runner is. The rest of the ladder is left to work as it does on main: a slow runner still drops its shadows
+// and its pixel ratio (a pass that froze the governor kept the shadows on a slow runner, and its frames, and so its clips, stayed slow). `modelCap` at the last step is tested in modelpanel.test.js.
+const pin = (page) => page.evaluate(() => { const lv = window.__R().gov.levels; if (lv.at(-1)?.half && window.__R().gov.step < lv.length - 1) lv.pop(); });
 
 async function models(browser, url, label, opts) {
   await scenario(label, async (run) => {
@@ -29,7 +37,7 @@ async function models(browser, url, label, opts) {
         if (urls.some((u) => u.startsWith('models/') || u.includes('GLTFLoader'))) throw new Error(`fetched before a creature was drawn: ${urls.join(', ')}`);
       });
       await run.do('the valley: pawns at first, then each creature is the model its theme names; the wolf stays a pawn', async () => {
-        await playSolo(page);
+        await playSolo(page); await pin(page);
         await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); h.act({ type: 'setting', key: 'diceThrow', value: 'auto' }); });
         await wait(page, (want) => { const R1 = window.__R(); return Object.entries(want).every(([id, m]) => R1.actors.get(id)?.pup?.id === m); }, EXPECT, 30000);
         const got = await page.evaluate(() => { const R1 = window.__R(); return { wolf: !!R1.actors.get("m4")?.pup, n: R1.actors.size }; });
@@ -179,7 +187,7 @@ async function off(browser, url, label, opts) {
       run.watch(page);
       const urls = asked(page);
       await run.do('with ?models=off every creature is a pawn and nothing of the models is fetched', async () => {
-        await open(page, `${url}?models=off`); await playSolo(page);
+        await open(page, `${url}?models=off`); await playSolo(page); await pin(page);
         await wait(page, () => window.__R().actors.size >= 10);
         await sleep(1500);
         const models = await page.evaluate(() => [...window.__R().actors.values()].filter((a) => a.pup).length);
@@ -190,9 +198,193 @@ async function off(browser, url, label, opts) {
   });
 }
 
+// The DM's own pack in a solo game (docs/specs/model-packs.md, Decision 2 and 5; stage M2a): a small pack made here from the shipped CC0 files is loaded through the
+// store (`window.hextable.models`), the wolf (no model in the theme's pack) is drawn with it, trimmed, turned and floated; a model it refuses is left out and named,
+// so the goblins keep the theme's; a stored file that is no longer a model is a pawn, with no page error; Remove puts everything back.
+const shipped = (p) => new Uint8Array(readFileSync(fileURLToPath(new URL(`../../assets/models/${p}`, import.meta.url))));
+const CLIPS = { idle: 'Idle_A', walk: 'Walking_A', run: 'Running_A', hit: 'Hit_A', die: 'Death_A', attack: 'Throw', cast: 'Use_Item' };
+const PACK = {
+  format: 'hextable-models', v: 1, id: 'smoke-pack', name: 'Smoke pack', version: 1, defaults: { clips: CLIPS }, rigs: { medium: 'rig-medium.glb' },
+  models: { wolf: { file: 'wolf.glb', rig: 'medium', scale: 0.8, turn: 90, height: 2 }, skel: { file: 'skel.glb', rig: 'medium' }, bad: { file: 'bad.glb' } },
+  byId: { wolf: 'wolf', 'goblin-warrior': 'bad' }, byType: { undead: 'skel' },
+};
+const packZip = async () => Buffer.from(await writeModelZip({ manifest: PACK, files: { 'wolf.glb': shipped('kaykit-adventurers/Knight.glb'), 'skel.glb': shipped('kaykit-adventurers/Mage.glb'), 'bad.glb': shipped('quaternius-monsters/Big_Orc.glb'), 'rig-medium.glb': shipped('kaykit-rig-medium/Rig_Medium.glb') } })).toString('base64');
+
+async function pack(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, zip = await packZip();
+    const ctx = await browser.newContext(opts, { pace: 'flow' });
+    await ctx.addInitScript(HELP);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      if (process.env.SMOKE_THROTTLE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SMOKE_THROTTLE });
+      const urls = asked(page);
+      await run.do('a solo game with no pack draws the theme\'s models and the wolf as a pawn, and opens no model database', async () => {
+        await open(page, url); await playSolo(page); await pin(page);
+        await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); });
+        await wait(page, () => { const R1 = window.__R(); return R1.actors.get('m1')?.pup?.id === 'goblin' && R1.actors.get('m5')?.pup?.id === 'skeleton'; }, null, 30000);
+        const got = await page.evaluate(async () => ({ wolf: !!window.__R().actors.get('m4').pup, dbs: (await indexedDB.databases?.())?.map((d) => d.name) ?? [] }));
+        if (got.wolf) throw new Error('the wolf has a model with no pack');
+        if (got.dbs.includes('hextable-models')) throw new Error('the model database was opened with no pack');
+      });
+      await run.do('the pack loads: kept, one left out and named, files by hash in the store', async () => {
+        const rep = await page.evaluate(async (b64) => window.hextable.models.load(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))), zip);
+        if (!rep.ok) throw new Error(`not loaded: ${JSON.stringify(rep)}`);
+        if (rep.kept.sort().join() !== 'skel,wolf') throw new Error(`kept ${rep.kept}`);
+        if (rep.leftOut.length !== 1 || rep.leftOut[0].id !== 'bad' || !/separate file/.test(rep.leftOut[0].why.join(' '))) throw new Error(`left out ${JSON.stringify(rep.leftOut)}`);
+      });
+      await run.do('the wolf is drawn with the pack\'s model, trimmed to 80 %, turned 90 degrees and 2 ft off the ground; the goblins keep the theme\'s', async () => {
+        await wait(page, () => window.__R().actors.get('m4')?.pup?.id?.startsWith('table:') && window.__R().actors.get('m1')?.pup?.id === 'goblin', null, 30000);
+        await calm(page); await sleep(500);
+        const w = await page.evaluate(() => {
+          const R1 = window.__R(), U = Math.sqrt(3) / 5, a = R1.actors.get('m4'), p = a.pup, m = p.root.matrix.elements;
+          return { ft: p.scale * p.entry.dim.h / U, turn: Math.atan2(m[8], m[0]) - Math.atan2(Math.sin(a.yaw), Math.cos(a.yaw)), dy: (m[13] - a.y) / U, skel: R1.actors.get('m5').pup?.id, def: p.def.scale };
+        });
+        if (Math.abs(w.ft - 4) > 0.06) throw new Error(`the wolf is ${w.ft.toFixed(2)} ft tall, not 4: ${JSON.stringify(w)}`);
+        if (Math.abs(Math.abs(Math.sin(w.turn)) - 1) > 0.05) throw new Error(`the wolf is not turned a quarter: ${JSON.stringify(w)}`);
+        if (Math.abs(w.dy - 2) > 0.1) throw new Error(`the wolf is ${w.dy.toFixed(2)} ft up, not 2: ${JSON.stringify(w)}`);
+        if (!w.skel?.startsWith('table:')) throw new Error(`the skeleton is ${w.skel}`);
+        if (urls.some((u) => /Knight\.glb|Mage\.glb/.test(u) && !/kaykit-adventurers/.test(u))) throw new Error(`a table file was fetched by address: ${urls.join(', ')}`);
+        await page.evaluate(() => { const R1 = window.__R(); R1.focus('m4', true); R1.zoom(0.6); });
+        await calm(page); await sleep(800);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-pack-${touch ? 'phone' : 'desktop'}.png` });
+      });
+      await run.do('a stored file that is no longer a model is refused by lintGlb: its creature is a pawn, the rest still draw', async () => {
+        await page.evaluate(async () => {
+          const m = await window.hextable.models.manifest(), sha = m.manifest.models.skel.sha256;
+          await new Promise((ok, no) => { const rq = indexedDB.open('hextable-models', 1); rq.onsuccess = () => { const tx = rq.result.transaction('files', 'readwrite'); tx.objectStore('files').put({ id: `glb:${sha}`, bytes: new Uint8Array(64).fill(7).buffer }); tx.oncomplete = ok; tx.onerror = () => no(tx.error); }; rq.onerror = () => no(rq.error); });
+          await window.hextable.models.use();
+        });
+        await wait(page, () => { const R1 = window.__R(); return R1.tbl?.models?.state(R1.tbl.manifest.models.skel.sha256) === 'failed' && R1.actors.get('m4')?.pup?.id?.startsWith('table:'); }, null, 30000);
+        await sleep(500);
+        const got = await page.evaluate(() => { const R1 = window.__R(); return { skel: !!R1.actors.get('m5').pup, wolf: R1.actors.get('m4').pup?.id?.startsWith('table:') }; });
+        if (got.skel || !got.wolf) throw new Error(`a refused file: ${JSON.stringify(got)}`);
+      });
+      await run.do('Remove empties the store and puts the theme\'s models back; the wolf is a pawn again', async () => {
+        await page.evaluate(() => window.hextable.models.remove());
+        await wait(page, () => { const R1 = window.__R(); return !R1.actors.get('m4').pup && R1.actors.get('m5').pup?.id === 'skeleton' && !R1.tbl; }, null, 30000);
+        const left = await page.evaluate(() => window.hextable.models.manifest());
+        if (left) throw new Error('the manifest is still stored');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
+// The DM's panel, the Models setting and the cap on drawn models (stage M2b), in a real page: the panel is under DM tools, "Table file"; a zip is chosen through its file
+// input; the report is read; Remove asks once; the setting turns every model off and on with no reload; and more creatures than the cap are pawns beyond it.
+async function panel(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, zip = await packZip();
+    const ctx = await browser.newContext(opts, { pace: 'flow' });
+    await ctx.addInitScript(HELP);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      if (process.env.SMOKE_THROTTLE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SMOKE_THROTTLE });
+      const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-panel-${touch ? 'phone' : 'desktop'}-${n}.png` }); };
+      const text = (sel) => page.evaluate((q) => document.querySelector(q)?.textContent ?? '', sel);
+      const lines = (sel) => page.evaluate((q) => [...document.querySelectorAll(`${q} li`)].map((l) => l.textContent), sel);
+      const box = (sel) => page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { w: r.width, h: r.height, right: r.right, left: r.left }; }, sel);
+      await run.do('the panel is not loaded until DM tools\' Table file screen is opened', async () => {
+        await open(page, url); await playSolo(page); await pin(page);
+        await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); });
+        await wait(page, () => window.__R().actors.get('m1')?.pup?.id === 'goblin', null, 30000);
+        const early = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /modelpanel\.js/.test(r.name)));
+        if (early) throw new Error('modelpanel.js was fetched before the screen was opened');
+        await openMenu(page, 'dm/file');
+        await wait(page, () => !document.getElementById('dm-models').hidden && document.getElementById('mp-status')?.textContent, null, 10000);
+        if (!/No model pack is loaded/.test(await text('#mp-status'))) throw new Error(`the status says "${await text('#mp-status')}"`);
+        if ((await page.locator('#mp-remove:visible').count()) !== 0) throw new Error('Remove is shown with no pack');
+        await shot('1-empty');
+      });
+      await run.do('a zip is chosen: the report says how many load and which were left out and why; targets are 44 px; nothing runs off the screen', async () => {
+        await page.setInputFiles('#mp-file', { name: 'smoke-pack.zip', mimeType: 'application/zip', buffer: Buffer.from(zip, 'base64') });
+        await wait(page, () => /will load/.test(document.getElementById('mp-status').textContent), null, 30000);
+        const st = await text('#mp-status');
+        if (st !== 'Smoke pack (version 1): 2 models will load, 1 left out.') throw new Error(`status "${st}"`);
+        const left = await lines('#mp-left');
+        if (left.length !== 1 || !/^bad \(bad\.glb\) was left out: .*separate file/.test(left[0])) throw new Error(`left out: ${JSON.stringify(left)}`);
+        for (const sel of ['#mp-choose', '#mp-remove']) { const b = await box(sel); if (b.h < 43.5 || b.w < 43.5) throw new Error(`${sel} is ${b.w}x${b.h}`); }
+        const vw = page.viewportSize().width;
+        for (const sel of ['#mp-status', '#mp-left', '#mp-choose', '#mp-remove']) { const b = await box(sel); if (b.right > vw + 0.5 || b.left < -0.5) throw new Error(`${sel} runs off the screen: ${JSON.stringify(b)}`); }
+        await shot('2-loaded');
+        await wait(page, () => window.__R().actors.get('m4')?.pup?.id?.startsWith('table:'), null, 30000).catch(async (e) => { throw new Error(`${e.message} ${await page.evaluate(() => { const R1 = window.__R(), t = R1.tbl; return JSON.stringify({ mode: R1.modelMode, tbl: !!t, cap: [...R1.capSet], states: t?.models ? [...t.models.entries].map(([k, v]) => [k.slice(0, 6), v.state, v.error]) : null, sheet: t?.sheet?.by }); })}`); });
+        await page.evaluate(() => document.getElementById('dm-models').scrollIntoView({ block: 'start' }));
+        await shot('2b-scrolled');
+      });
+      await run.do('Remove asks once: the first tap changes the button and keeps the pack, the second removes it', async () => {
+        await page.click('#mp-remove');
+        if (!/Tap again/.test(await text('#mp-remove'))) throw new Error('the first tap did not ask');
+        if (!(await page.evaluate(() => !!window.__R().tbl))) throw new Error('the first tap removed the pack');
+        // The question is not on a clock (a slow device must not lose it between two taps), and a tap anywhere else withdraws it.
+        await sleep(5600);
+        if (!/Tap again/.test(await text('#mp-remove'))) throw new Error('the question lapsed by itself');
+        await page.evaluate(() => document.getElementById('mp-status').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+        if (await text('#mp-remove') !== 'Remove') throw new Error('a tap elsewhere did not withdraw the question');
+        await page.click('#mp-remove');
+        if (!/Tap again/.test(await text('#mp-remove'))) throw new Error('the next tap did not ask again');
+        // The last of the panel must be reachable: scroll whatever scrolls to its end, and the Remove button must then clear the dock at the foot of the screen.
+        await page.evaluate(() => { for (let n = document.getElementById('mp-remove'); n; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1) n.scrollTop = n.scrollHeight; });
+        await sleep(300);
+        const clear = await page.evaluate(() => { const r = document.getElementById('mp-remove').getBoundingClientRect(), d = document.getElementById('btn-menu').getBoundingClientRect(); return { remove: [r.top, r.bottom], dock: d.top, vh: innerHeight, overlap: r.bottom > d.top && r.top < d.bottom && r.left < d.right && r.right > d.left }; });
+        if (clear.remove[1] > clear.vh || clear.remove[0] < 0 || clear.overlap) throw new Error(`Remove cannot be reached or is under the dock: ${JSON.stringify(clear)}`);
+        await shot('3-asking');
+        await page.click('#mp-remove');
+        await wait(page, () => /No model pack is loaded/.test(document.getElementById('mp-status').textContent) && !window.__R().tbl && !window.__R().actors.get('m4').pup, null, 15000);
+        if (await page.evaluate(() => window.hextable.models.manifest())) throw new Error('the manifest is still stored');
+        await page.setInputFiles('#mp-file', { name: 'junk.zip', mimeType: 'application/zip', buffer: Buffer.from('this is not a zip') });
+        await wait(page, () => document.querySelectorAll('#mp-fail li').length > 0, null, 10000);
+        await shot('4-refused');
+      });
+      await run.do('the Models setting turns every model off and on again, with no reload', async () => {
+        await closeMenuSafe(page);
+        await openMenu(page, 'table');
+        await openFold(page, 'display').catch(() => {});
+        await page.evaluate(() => { const s = document.getElementById('set-models'); s.value = 'off'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+        await wait(page, () => [...window.__R().actors.values()].every((a) => !a.pup) && window.__R().modelMode === 'off', null, 15000);
+        await page.evaluate(() => { const s = document.getElementById('set-models'); s.value = 'on'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+        await wait(page, () => window.__R().actors.get('m1')?.pup?.id === 'goblin' && window.__R().actors.get('m5')?.pup?.id === 'skeleton', null, 30000);
+        const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('hextable.models')));
+        if (kept !== 'on') throw new Error(`the device keeps "${kept}"`);
+      });
+      await run.do('more creatures than the cap: only the cap are models (12 on a phone, 40 on a desktop), the nearest to the camera\'s focus', async () => {
+        await closeMenuSafe(page);
+        await page.evaluate(() => { window.__same = { pup: window.__R().actors.get('fighter').pup, clips: [] }; });
+        for (let i = 0; i < 8; i++) await spawnNear(page, 'goblin-warrior', { near: 'fighter', radius: 7, min: 1 }).catch(() => {});
+        const cap = touch ? 12 : 40;
+        await calm(page, 30000);
+        await wait(page, (c) => { const R1 = window.__R(); const n = [...R1.actors.values()].filter((a) => a.pup).length; return n === Math.min(c, R1.capSet.size) && R1.capSet.size > 0; }, cap, 30000);
+        const got = await page.evaluate(() => {
+          const R1 = window.__R(), all = [...R1.actors].map(([id, a]) => ({ id, pup: !!a.pup, d: Math.hypot(a.x - R1.cam.x, a.z - R1.cam.z) }));
+          const withModel = all.filter((x) => x.pup), without = all.filter((x) => !x.pup);
+          return { models: withModel.length, total: all.length, farthestModel: Math.max(0, ...withModel.map((x) => x.d)), nearestPawn: Math.min(Infinity, ...without.filter((x) => R1.capSet.size && !R1.capSet.has(x.id) && x.id !== 'm4' ).map((x) => x.d)) };
+        });
+        if (got.models > cap) throw new Error(`${got.models} models, the cap is ${cap}`);
+        // Working out the cap again (every half second, and at each governor step) never remakes the puppet of a creature that keeps its model, so a clip it plays is not dropped.
+        const kept = await page.evaluate(async () => {
+          const R1 = window.__R(), a = R1.actors.get('fighter'), p0 = window.__same.pup;
+          const rebuilt = []; const was = R1.capSet.has('fighter');
+          for (let i = 0; i < 4; i++) { R1.capAt = 1; await new Promise((x) => setTimeout(x, 600)); rebuilt.push(R1.actors.get('fighter').pup === p0); }
+          return { was, rebuilt, same: R1.actors.get('fighter') === a };
+        });
+        if (!kept.was || kept.rebuilt.some((x) => !x) || !kept.same) throw new Error(`the hero's puppet was remade by the cap: ${JSON.stringify(kept)}`);
+        if (touch && got.total > 12 && got.models !== 12) throw new Error(`a phone with ${got.total} creatures drew ${got.models} models`);
+        if (got.nearestPawn < got.farthestModel * 0.85 - 0.01) throw new Error(`a pawn is nearer than a model: ${JSON.stringify(got)}`);
+        await shot('5-cap');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+const closeMenuSafe = async (page) => { try { await closePanels(page); } catch { /* it was shut */ } };
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=models.
 export default async function (browser, url) {
   await models(browser, url, 'creature models at 1280x800', { viewport: { width: 1280, height: 800 } });
   await models(browser, url, 'creature models at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await pack(browser, url, 'a DM\'s model pack at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await pack(browser, url, 'a DM\'s model pack at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await panel(browser, url, 'the DM\'s model panel, setting and cap at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await panel(browser, url, 'the DM\'s model panel, setting and cap at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await off(browser, url, 'models off at 1280x800', { viewport: { width: 1280, height: 800 } });
 }

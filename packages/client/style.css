@@ -509,3 +509,14 @@ aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), a
 #qchat button { min-width: 44px; min-height: 44px; }
 body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 #log-list .lg-line.narr { font-style: italic; }       /* #1816: the DM's narration (Read aloud) is the words alone */
+
+/* The DM's model panel (modelpanel.js, model-packs.md M2b): targets of 44 px on a phone and a desktop alike */
+.mp .filebtn { display: inline-flex; flex: 1 1 auto; }
+.mp .filebtn [role="button"] { display: inline-flex; align-items: center; justify-content: center; flex: 1; box-sizing: border-box; min-height: 44px; padding: 8px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; text-align: center; }
+.mp .filebtn [role="button"]:hover { border-color: var(--accent); }
+.mp .filebtn [role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mp .filebtn [role="button"].off { opacity: .45; }
+.mp button { min-height: 44px; }
+.mp #mp-status { margin: 6px 0; overflow-wrap: anywhere; }
+.mp .mp-list { margin: 6px 0 6px 18px; padding: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.mp .mp-list[hidden] { display: none; }

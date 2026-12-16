@@ -819,6 +819,7 @@ function onUpdate(state, events, fresh) {
   if (first) {
     LV.reset(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     splashDone();
+    if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.away();
     if (hostFresh && !T.solo && isDM()) HC.open();
     hostFresh = false;
     QE.fresh();
@@ -1772,7 +1773,7 @@ function refresh() {
   if (isDM()) renderDM();
   TD.sync(); TD.waiting(); LG.sync();
   HO.refresh(); syncSay();
-  ADV.sync(S);
+  ADV.sync(S); MP?.sync();
   renderWaiting(); renderPick();
   SC.refresh();
   RP.refresh();
@@ -3107,8 +3108,31 @@ const ASKS = initLeadAsks({ state: () => S, act, isDM, mine, toast, skipping, na
 const lead = (e) => act(leadAction(e.id, lastShape(prefs, leadTable())));
 const formationFor = (e) => { foldMenu(); if (!FM.open(e.id)) toast(whyNoFormation(S, e, { dm: isDM(), mine: mine(e) }) || 'Nobody can be placed yet.'); };
 
+// The DM's own models in a solo game (docs/specs/model-packs.md, stage M2a): the store and the loader, with no panel yet. The device keeps the pack (IndexedDB); this page
+// reads it only when the preference below says one is there, so a game with no pack opens no database and fetches nothing. Hosted tables are stage M3.
+const MODELS = (() => {
+  let store = null;
+  const get = async () => (store ??= (await import('./modelstore.js')).modelStore());
+  const use = async () => { const st = await get(), m = await st.manifest(); await R.setModelPack(m ? m.manifest : null, m ? (sha) => st.file(sha) : null); return m ? m.manifest : null; };
+  return {
+    async load(file, opts) { const r = await (await get()).load(file, opts); if (r.ok) { prefs.set('hextable.modelpack', r.hash); await use(); } return r; },
+    async remove() { const ok = await (await get()).remove(); prefs.del('hextable.modelpack'); await R.setModelPack(null, null); return ok; },
+    resume() { if (prefs.get('hextable.modelpack')) use().catch(() => {}); },
+    away() { R.setModelPack(null, null); },       // a hosted table: the pack is put away (it stays on this device) until a solo game is played again
+    report: async () => (await get()).report(),
+    manifest: async () => (await get()).manifest(),
+    use,
+  };
+})();
+
+// The DM's model panel (modelpanel.js, stage M2b): among the DM tools' Table file screen, fetched when that screen is first opened.
+let MP = null;
+{ const sec = $('dm-sec-file'), host = sec.closest('.acc-body') ?? sec;       // DM tools' screens are the bodies of an accordion (accordion.js): opened when the body is no longer hidden
+  const open = async () => { if (MP || host.hidden || sec.hidden) return; MP = (await import('./modelpanel.js')).initModelPanel({ mount: $('dm-models'), models: MODELS, solo: () => !!T?.solo, isDM }); };
+  new MutationObserver(open).observe(host, { attributes: true, attributeFilter: ['hidden'] }); open(); }
+
 // For the browser console, tests and future automation.
-window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
+window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
 
 // ---------- the splash ----------
 // The page shows its name and a line at once (index.html, drawer.css); it goes when there is a table to look at or a lobby to

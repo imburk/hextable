@@ -169,6 +169,33 @@ was not already sent:
 | M3 | Hosted: the routes, the store, the limits, the DM's upload loop, the `models` frame, the fetch, the export key, backup skip, the twin tests | `packages/server/src/modelpack-http.js`, `modelfiles.js`, `limits.js`, `index.js`, `tables.js`, `table-import.js`, `backup.js`, `packages/client/transport.js`, `README.md` (protocol), tests, `twin-worlds.test.js` | two browsers, one DM with the pack and one player: the player is sent only what their view holds, and the twin passes. M3 may be cut in two (store and routes, then the frame) |
 | M4 | Optional: objects (`byObject`, a static mesh at an object's hex, hidden objects as today) and `needs.models` in modules | `three-build.js`, `render-three.js`, `models.js`, `adventure.js` | a chest is a chest |
 
+## Build notes, M2a (#1832: the store and the loader for a solo game)
+
+- `modelstore.js`: `modelStore()` with `load(zip)`, `report()`, `manifest()`, `file(sha)`, `remove()`; its backend is IndexedDB `hextable-models` (`files`, key `id`: `glb:<sha>`
+  and `manifest`) or, in tests, `memoryBackend()`. A load that cannot be kept (no storage, a full one) answers in words and leaves the old pack; so does a pack none of whose models pass.
+- `models.js`: the sheet is not run through `modelFor`: `sheetOf` already runs Decision 5's order (so the spec's "`modelFor` is given the sheet first" is the other way about:
+  the renderer asks the sheet, then falls to `modelFor` on the theme's pack). `modelFor` gained `byName` (for a character, lower-case keys) and nothing else. The table's `Models` is made
+  from the sheet (`addSheet`): a model and a rig are named by their SHA-256, which is also the name `source(file)` is given, so two sheets that number rigs differently mean the same file.
+- `render-three.js`: `setModelPack(manifest, source)` (also on `LazyThree` and the null renderer; it fetches `shared/modelpack.js` only then). A creature the sheet names and whose
+  file has not loaded, or failed, is a pawn, never the theme's model. A theme change drops the puppets, not the table's loaded models.
+- `app.js`: `window.hextable.models` (`load`, `remove`, `report`, `manifest`, `use`); a solo game reads the store at its start only when the preference `hextable.modelpack` says a pack
+  was loaded, so a game with no pack opens no database. No button and no setting.
+- Not yet measured on a device: the eviction at 48 MB (tested with stand-in entries), and `turn`'s sign on screen (the smoke pass checks a quarter turn, either way).
+
+## Build notes, M2b (#1833: the panel, the setting and the cap)
+
+- `modelpanel.js`: a section "Models" at the foot of DM tools' Table file screen (`#dm-models`), for the DM; a solo game shows the zip chooser, the progress, the pack's name and its report
+  (how many will load, each left out and why, each heavy, files no model uses; eight lines of a list and then "and N more"), and Remove, which asks once (a second tap on it; a tap anywhere else withdraws the question; it is not on a clock). A hosted
+  table says packs there come later. It is fetched when that screen's accordion body is first opened, and reads the store then (so the model database is first opened by the panel or by a game that
+  has a pack, never by a game that has none).
+- The Models setting is a select in Setup (`#set-models`, `hextable.models` `on`/`off`), applied at once by the page event `hextable-models` (`setModelsMode`, every puppet dropped and drawn again);
+  `?models=` for a visit still wins and turns the control off, as `?shadows=` does.
+- The cap: `chooseModelled` (governor.js): the creatures that have a model to be drawn with, the nearest to the camera's focus first, 12 on a phone and 40 elsewhere (`modelCap`); a creature
+  that has a model is treated as 15 % nearer, so two at the edge do not trade places with each small turn. `shadowLevels(..., { half: true })` (only the renderer asks) adds a last step under
+  the lowest pixel ratio, `{ half: true }`, where the cap is halved. The set is worked out at every `setState`, every half second, and at each governor step. A slow runner reaches that step:
+  the smoke passes hold the governor at the step before it, and the halving is tested in `modelpanel.test.js`.
+- Going to a hosted table puts the pack away (`setModelPack(null)`; it stays on the device); a solo game that begins brings it back (the preference `hextable.modelpack` says there is one).
+
 ## Options not taken
 
 - **The whole zip to the server** (as a module): 130 MB held in memory per upload and per table for models a table mostly never shows; a list of the
