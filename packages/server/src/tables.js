@@ -545,21 +545,21 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const state = stateFor(t, m);
     sent.set(c, snapFor(t, m, state));
     c.send({ t: "update", seq: nextSeq(c), state, events: [] });
-    tellModels(t, m, true, c);
+    tellModels(t, m, true, c, state);
   }
-  // The sheet of models a member is told of (docs/specs/model-packs.md, Decision 4): `modelHooks.sheet(t, m)` is worked out from that member's own view alone, so
+  // The sheet of models a member is told of (docs/specs/model-packs.md, Decision 4): `modelHooks.sheet(t, m, state)` is worked out from that member's own view alone (the `state` they were just sent, when there is one), so
   // a creature they were not sent has no part in it. Sent as {t:"models", models, rigs, by, objects}, outside the numbering of updates (as `packs` is), to a connection
   // only when it differs from what that connection was last sent (`force`, on a whole view: sent again if there is anything to say). A table with no pack, or a
   // sheet with no model in it, is the same thing: nothing is sent, so a player cannot tell a pack that names nothing of theirs from none; a sheet that goes back to
   // empty is sent once, as the empty one. Never throws: a failure here leaves the update just sent as it was.
   const modelsSent = new WeakMap();      // connection -> the JSON of the sheet it was last sent, or null
   const NO_MODELS = Object.freeze({ models: [], rigs: [], by: {}, objects: {} });
-  function tellModels(t, m, force = false, only = null) {
+  function tellModels(t, m, force = false, only = null, state = null) {
     if (!modelHooks?.sheet || !m.approved) return;
     try {
       const list = only ? [only] : [...conns(m)];
       if (!list.length) return;
-      const sheet = modelHooks.sheet(t, m);
+      const sheet = modelHooks.sheet(t, m, state);       // `state`: what this member was just sent, so the view is not built a second time
       const has = !!sheet && Array.isArray(sheet.models) && sheet.models.length > 0;
       const next = has ? JSON.stringify({ models: sheet.models, rigs: sheet.rigs, by: sheet.by, objects: sheet.objects }) : null;
       for (const c of list) {
@@ -584,7 +584,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const patch = diff(prev, next, state);
         if (!quiet(seen, patch)) c.send({ t: "update", seq: nextSeq(c), events: seen, patch });
       }
-      tellModels(t, m);
+      tellModels(t, m, false, null, state);
     }
   }
   // The game was put back (undo) or forward (redo): everyone gets their whole view again, built
@@ -602,7 +602,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (prev && !ev && quiet([], diff(prev, next, state))) continue;
         c.send({ t: "update", seq: nextSeq(c), state, events: ev ? [ev] : [] });
       }
-      tellModels(t, m);
+      tellModels(t, m, false, null, state);
     }
   }
   // Past entries this member may see, oldest first, at most `limit` (never more than 200).

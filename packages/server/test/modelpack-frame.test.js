@@ -14,7 +14,7 @@ import { after, test } from "node:test";
 import { unknown } from "../../rules/src/vision.js";
 import { createLimits } from "../src/limits.js";
 import { createModelFiles, savedRecord } from "../src/modelfiles.js";
-import { handleModelpack, modelpackRoute, sheetFor } from "../src/modelpack-http.js";
+import { handleModelpack, modelHooks, modelpackRoute, sheetFor } from "../src/modelpack-http.js";
 import { readSaved } from "../src/table-import.js";
 import { ROGUE, KNIGHT, BARBARIAN, MAGE, makePack } from "./modelpack-fixtures.js";
 import { twinRun } from "./twin.js";
@@ -54,12 +54,12 @@ const burn = (monster) => (w) => { w.must({ type: "spawn", monster, at: AWAY, na
 // The hooks index.js gives createTables: the sheet of a member from the stored list (here `pack.list`, a switch the test turns), and the record a saved table keeps.
 // `filter: false` is the control: every member is read as the DM.
 function rig({ list = PACK.manifest, filter = true } = {}) {
-  const pack = { list }, byCode = new Map();
-  const hooks = () => ({ modelHooks: {
-    sheet: (t, m) => { const tb = byCode.get(t.code); return pack.list && tb ? sheetFor(tb, t, filter ? m : { ...m, role: "dm" }, pack.list) : null; },
-    saved: () => savedRecord(pack.list),
-  } });
-  return { pack, hooks, join: (w) => byCode.set(w.code, w.tables) };
+  const pack = { list }, byCode = new Map(), seen = { views: 0 };
+  // The real hooks of index.js (modelpack-http.js `modelHooks`), over a list this test switches. `filter: false`: the per-view filter is out (the member's own state is not
+  // given, and the table is asked as for the DM).
+  const hooks = () => ({ modelHooks: { ...modelHooks(() => null, { manifest: () => pack.list }), saved: () => savedRecord(pack.list),
+    sheet: (t, m, state) => { const tb = byCode.get(t.code); if (!tb) return null; return modelHooks(() => tb, { manifest: () => pack.list }).sheet(t, filter ? m : { ...m, role: "dm" }, filter ? state : undefined); } } });
+  return { pack, hooks, seen, join: (w) => byCode.set(w.code, { ...w.tables, viewOf: (...a) => { seen.views++; return w.tables.viewOf(...a); } }) };
 }
 const frames = (w, who) => w.raw[who].filter((m) => m.t === "models");
 const refs = (f) => f.models.map((m) => m.ref);
@@ -240,4 +240,22 @@ test("the DM's PUT of the list and DELETE of the pack, over HTTP, send the frame
     assert.deepEqual(frames(w, "Pat").at(-1), { t: "models", models: [], rigs: [], by: {}, objects: {} });
     assert.equal(frames(w, "Pat").length, 2);
   } finally { server.close(); }
+});
+
+// ---- the cost of an update ----
+test("with a pack, an update does not build a second view for each member: the hook is given the state they were just sent, and its sheet is the one their own view gives", () => {
+  const r = rig();
+  const res = twinRun(SCRIPT(r), { hide: lurker("alive", "goblin-warrior"), plain: burn("goblin-warrior") });
+  const w = res.hidden.w;
+  assert.ok(frames(w, "Pat").length >= 1, "frames were sent");
+  assert.equal(r.seen.views, 0, "no view was built for a sheet: every update, join and sync gave the hook the state it had just built");
+  // What the hook was given is what each member was sent: its sheet is the sheet of their own view (the one a file's permission is worked out from).
+  for (const [who, member] of [["dm", { role: "dm", id: w.ids.dm }], ["Pat", { role: "player", id: w.ids.Pat }], ["Sam", { role: "player", id: w.ids.Sam }]]) {
+    const own = sheetFor(w.tables, w.t, member, PACK.manifest);
+    const told = w.raw[who].filter((m) => m.t === "update").at(-1);
+    const fromSent = modelHooks(() => w.tables, { manifest: () => PACK.manifest }).sheet(w.t, member, w.raw[who].findLast((m) => m.t === "update" && m.state)?.state);
+    assert.deepEqual(frames(w, who).at(-1) && { models: frames(w, who).at(-1).models, rigs: frames(w, who).at(-1).rigs, by: frames(w, who).at(-1).by, objects: frames(w, who).at(-1).objects }, own, `${who}: the last frame is the sheet of their own view`);
+    assert.ok(told, `${who} was sent updates`);
+    assert.ok(fromSent, "the sheet of a state they were sent can be made");
+  }
 });
