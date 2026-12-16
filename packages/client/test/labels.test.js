@@ -81,3 +81,22 @@ test('the input is not changed, and an empty list is fine', () => {
   keepNames(items); assert.equal(JSON.stringify(items), copy);
   assert.equal(keepNames([]).names.size, 0);
 });
+
+test('#1851: a name gives way to the bar, a mark or a tag of another creature, which cannot give way; the important names win', () => {
+  const bar = at(0, 20, 44, 6);
+  assert.deepEqual(names([it('a', at(200), { parts: [bar] }), it('b', at(10, 14), { dist: 1 })]), ['a'], 'a nearer creature\'s name under a far one\'s bar goes');
+  assert.deepEqual(names([it('a', at(200), { parts: [bar] }), it('b', at(10, 14), { dist: 1, tier: TIER.lit })]), ['a', 'b'], 'a lit one stays');
+  assert.deepEqual(names([it('b', at(10, 14), { parts: [at(10, 14, 20, 6)] })]), ['b'], 'its own parts never count (the rectangles are its own)');
+  const gap = (g, named) => names([it('a', at(200), { parts: [at(0, 100, 40, 6)] }), it('b', at(0, 106 + g, 40, 14), { named })]);
+  assert.deepEqual(gap(0, false), ['a'], 'a lost name needs the margin from a bar'); assert.deepEqual(gap(MARGIN, false), ['a', 'b']);
+  assert.deepEqual(gap(1, true), ['a', 'b']);
+});
+
+test('#1851: "Following" gives way to a kept name and to the parts of another, not to its own label', () => {
+  const f = at(0, 0, 50, 16), own = at(0, 16, 50, 14);
+  const fol = (more) => [...keepNames([it('a', own, { follow: f }), ...more]).follows].filter((x) => x === 'a');
+  assert.deepEqual(fol([]), ['a']);
+  assert.deepEqual(fol([it('b', at(10, 4, 30, 14), { dist: 1 })]), [], 'a name over it: it goes');
+  assert.deepEqual(fol([it('b', at(300), { parts: [at(20, 8, 44, 6)] })]), [], 'a bar over it: it goes');
+  assert.deepEqual(fol([it('b', at(300, 300))]), ['a']);
+});

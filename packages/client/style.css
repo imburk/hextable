@@ -526,8 +526,8 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 .mp #mp-status { margin: 6px 0; overflow-wrap: anywhere; }
 .mp .mp-list { margin: 6px 0 6px 18px; padding: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .mp .mp-list[hidden] { display: none; }
-/* #1845: a name that gives way to a nearer or more important one (labels.js) is drawn in no colour: its place and its words stay, so nothing moves and a screen reader still has it; the bar and the marks stay. A place pill that gives way is clear the same way, and so is "Following", which would lie over the names that are kept. The height tag is a button and stays. */
-.label.nameless > span { color: transparent; text-shadow: none; } .label.pillless .lvl, .label.nameless .marks b.following { opacity: 0; }
+/* #1845: a name that gives way to a nearer or more important one (labels.js) is drawn in no colour: its place and its words stay, so nothing moves and a screen reader still has it; the bar and the marks stay. A place pill that gives way is clear the same way, and so is "Following" (#1851: when it would lie over a name that is kept or a bar or mark of another creature). The height tag is a button and stays. */
+.label.nameless > span { color: transparent; text-shadow: none; } .label.pillless .lvl, .label.followless .marks b.following { opacity: 0; }
 
 /* #1848: Size of text and panels. One rule: `zoom` on the roots of what is laid over the map, never on the map (#gl), the labels' layer (#labels: its labels are placed by
    `transform` in page pixels, so each label's parts are scaled instead, below), the dice's canvas or the pings. Large and TV only: Normal has no `data-ui` and no zoom rule applies.
