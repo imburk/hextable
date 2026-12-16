@@ -572,13 +572,17 @@ little.
 
 **The camera at the start of a turn (#1823).** On a screen up to 600 CSS pixels wide, the start of a turn the viewer plays no longer
 looks at the hero alone, with the foes 20 to 60 ft off cut by the edge. The renderer's `frame(ids, rect, { snap, centre, zoom })` takes the hero
-and the foes nearest it (at most six, within 70 ft, only those of the viewer's own state: never a hidden one, and the renderer leaves out any it
+and the foes nearest it (every one within 70 ft, nearest first, up to twelve: #1837, the 7th and 8th of a fight stood cut by the edge when only six were offered, only those of the viewer's own state: never a hidden one, and the renderer leaves out any it
 does not draw) and the part of the map that shows (`visibleRect` in `nexttarget.js`: the page less the bars). The pure `fitCamera` slides the
 middle towards the group and pulls the camera back, never in, as far as the zoom stops (`ZOOM`: 7 to 48), until the hero and every foe are
 whole in the clear part. Where they cannot all fit, the farthest foe is let go and it is tried again, the hero kept; where all are in view
 already, or none can be fitted, nothing is done and the camera goes to the hero as it always did. The move is a goal the camera eases to
 (`goal` for the middle, `distGoal` for the distance); reduced motion snaps it; a pan, a pinch or the wheel of the player's drops both, so a
 player's own view is never fought. A wide screen is unchanged.
+
+**The turn's framing is made again when the hint bar grows (#1837).** An armed attack or spell lays a taller hint bar over the top of the map than the one the turn was framed under. The bar's resize asks the same look again
+(`frame(..., { refit: true })`, from where the camera is going): the renderer does it only while the view is as the last `frame` or `focus` left it; its `hand` counts the player's own pans, zooms and turns, and any since drops the refit.
+Next target brings one creature to the middle and lets the refit go. While a reaction question's card waits for the viewer the aim's hint bar is put away (the aim stays; the bar is back when it is answered).
 
 **A creature is a body, not a point (#1823).** `bodyOf(id)` is where a creature is drawn: its foot, its head and how wide a finger must be to
 take it (never under 22 pixels on a phone). "Next target" counts a creature off the map when its body is cut by the edge or a bar, or when
