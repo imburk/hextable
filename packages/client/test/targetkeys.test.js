@@ -79,3 +79,12 @@ test('every preset binds N, V, C and Enter to the turn keys, and nothing else ta
 test('a marked creature that is chosen says that the next Enter casts, whatever a tap on it would say now', () => {
   assert.match(markWords({ name: 'Goblin', feet: 10, taken: true, why: 'No.' }), /^Marked: Goblin, 10 ft\. Enter casts, V or C mark another\.$/);
 });
+
+test('#1874: the words for a marked creature when the last thing used was a finger: a tap, never Enter', () => {
+  assert.equal(markWords({ name: 'Goblin 1', feet: 10, cover: 'half cover', touch: true }), 'Marked: Goblin 1, 10 ft, half cover. Tap it to take it.');
+  assert.equal(markWords({ name: 'Wolf', feet: 40, why: 'Out of reach.', touch: true }), 'Marked: Wolf, 40 ft. A tap would say: Out of reach.');
+  assert.equal(markWords({ name: 'Wren', feet: 5, friend: true, touch: true }), 'Marked: Wren, 5 ft. Not an enemy: a tap asks first.');
+  assert.equal(markWords({ name: 'Goblin', feet: 10, taken: true, touch: true }), 'Marked: Goblin, 10 ft. Tap the die to cast it.');
+  for (const o of [{}, { why: 'No.' }, { friend: true }, { taken: true }]) assert.doesNotMatch(markWords({ name: 'X', feet: 5, touch: true, ...o }), /Enter/);
+  assert.equal(markWords({ name: 'Ghoul' }), 'Marked: Ghoul. Enter takes it.', 'a key still says Enter');
+});
