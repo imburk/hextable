@@ -22,7 +22,7 @@ import { MODEL_LIMITS, lintGlb, lintManifest, sheetOf } from "../../rules/src/mo
 import { CODE } from "./assets.js";
 import { TOKEN_HEADER } from "./assets-http.js";
 import { LIMIT_MESSAGE } from "./limits.js";
-import { MODELS_FULL, SHA, namedHashes } from "./modelfiles.js";
+import { MODELS_FULL, SHA, namedHashes, savedRecord } from "./modelfiles.js";
 
 export const GLB_TYPES = ["model/gltf-binary", "application/octet-stream"];
 const NOT_FOUND = "Not found";
@@ -64,10 +64,19 @@ export function typeOfFor(table, member) {
   };
 }
 
-// The sheet of models one member is told of: from that member's own view and nothing else (tables.viewOf runs inside the table's homebrew).
-export function sheetFor(tables, table, member, manifest) {
-  const view = tables.viewOf(table, member);
-  return manifest ? sheetOf(manifest, view, typeOfFor(table, member)) : { models: [], rigs: [], by: {}, objects: {} };
+// The sheet of models one member is told of: from that member's own view and nothing else (tables.viewOf runs inside the table's homebrew). `view`, when it is given, is
+// the state that member was just sent (tables.js builds it for the update), so the table does not build a second one; it must be that member's own and nothing wider.
+export function sheetFor(tables, table, member, manifest, view = null) {
+  if (!manifest) return { models: [], rigs: [], by: {}, objects: {} };
+  return sheetOf(manifest, view ?? tables.viewOf(table, member), typeOfFor(table, member));
+}
+
+// What index.js gives createTables (`modelHooks`): the sheet of a member from the stored list, and the record a saved table keeps. `getTables()` is the table server (made after this).
+export function modelHooks(getTables, models) {
+  return {
+    sheet: (t, m, view) => { const list = models.manifest(t.code); return list ? sheetFor(getTables(), t, m, list, view) : null; },
+    saved: (code) => savedRecord(models.manifest(code)),
+  };
 }
 
 // What a member may fetch: the DM, every file the server holds; a player, the files of the sheet of their own view (each model and each shared rig).
@@ -126,6 +135,8 @@ export function handleModelpack(req, res, route, { models, tables, limits, addr,
   const who = route.code ? tables.member(route.code, typeof token === "string" ? token : "") : null;
   const notFound = () => send(res, 404, NOT_FOUND);
   const c = limits.config;
+  // The members of the table are told their sheet if it changed (tables.js); a failure there never changes the answer already sent.
+  const changed = (code) => { try { tables.modelsChanged?.(code); } catch (err) { console.error(`Models frame for table ${code} failed: ${String(err?.message ?? err).slice(0, 200)}`); } };
 
   if (req.method === "GET" || req.method === "HEAD") {
     if (!limits.allowAssetRead(addr)) return send(res, 429, LIMIT_MESSAGE);
@@ -166,7 +177,9 @@ export function handleModelpack(req, res, route, { models, tables, limits, addr,
 
   if (req.method === "DELETE") {
     if (route.sha !== undefined) return notFound();
-    return models.remove(code) ? res.writeHead(204, { "cache-control": "no-store" }).end() : notFound();
+    if (!models.remove(code)) return notFound();
+    res.writeHead(204, { "cache-control": "no-store" }).end();
+    return changed(code);
   }
 
   const type = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
@@ -188,6 +201,7 @@ export function handleModelpack(req, res, route, { models, tables, limits, addr,
       if (!r.ok) return send(res, r.status, r.error);
       const named = models.named(code), held = models.held(code), have = new Set(held);
       send(res, 200, { named: named.length, held, missing: named.filter((h) => !have.has(h)), dropped: r.dropped });
+      changed(code);
     } });
   }
 

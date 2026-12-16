@@ -425,7 +425,7 @@ export class ThreeRenderer {
     if (this.modelMode === 'off') return null;
     const t = this.tbl;
     if (t) {
-      if (t.state !== this.state) { t.state = this.state; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type); addSheet(t.pack, t.sheet); }
+      if (!t.fixed && t.state !== this.state) { t.state = this.state; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type); addSheet(t.pack, t.sheet); }
       const ref = sheetModel(t.pack, t.sheet, e.id);
       if (ref) return { table: true, id: ref };
     }
@@ -474,9 +474,30 @@ export class ThreeRenderer {
     if (manifest && !this.sheetOf) this.sheetOf = (await import('./shared/modelpack.js')).sheetOf;       // the checks and the sheet are fetched only by a table that has a pack
     if (this.dead) return;
     for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.tbl?.models?.dispose();
     this.tbl = manifest ? { manifest, source, pack: emptyPack(), models: null, state: null, sheet: null } : null;
     this.dirty = true;
     if (this.state && !this.dead) this.setState(this.state, [], { instant: true });
+  }
+  // At a hosted table every browser is given its own sheet by the table (the `models` frame; docs/specs/model-packs.md, Decision 4) and `source(sha)` fetches a file: nothing is
+  // worked out here, and no list is ever held. A sheet with no model puts the table's models away. The files already loaded are kept for the next sheet; a file that failed to
+  // arrive is tried again with it (Models.forgetFailed, a few times at most). A DM's own pack on this device (setModelPack) is not replaced by a sheet.
+  setModelSheet(sheet, source) {
+    if (this.dead || (this.tbl && !this.tbl.fixed)) return;
+    const has = !!sheet && Array.isArray(sheet.models) && sheet.models.length > 0;
+    if (!has) {
+      if (!this.tbl) return;
+      for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+      this.tbl.models?.dispose(); this.tbl = null; this.dirty = true;
+      if (this.state) this.setState(this.state, [], { instant: true });
+      return;
+    }
+    if (!this.tbl) this.tbl = { fixed: true, manifest: null, source, pack: emptyPack(), models: null, state: null, sheet };
+    else { this.tbl.sheet = sheet; this.tbl.source = source; }
+    addSheet(this.tbl.pack, sheet);
+    this.tbl.models?.forgetFailed();
+    this.dirty = true;
+    this.#modelsReady();
   }
   // A model has loaded (or failed, and the pawn stays): the creatures that wait for it are drawn again.
   #modelsReady() {
@@ -486,7 +507,7 @@ export class ThreeRenderer {
   }
   #dropModels() {
     for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
-    this.models = null;
+    this.models?.dispose(); this.models = null;
   }
   // What a model does while nothing else is asked of it.
   #base(a, e, p) {
@@ -690,7 +711,7 @@ export class ThreeRenderer {
     if (this.dead) return;
     this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
-    this.models = null; this.tbl = null;
+    this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();

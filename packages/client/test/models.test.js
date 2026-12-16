@@ -212,6 +212,22 @@ test('a file from the store that lintGlb refuses never reaches the loader: the m
   assert.equal(asked.length, 1);
 });
 
+test('a file the table did not have yet (a failed fetch) is asked for again by itself, a lint refusal never is', async () => {
+  const THREE = await import(pathToFileURL(join(tmp, 'vendor/three/three.module.js')).href);
+  const asked = [], done = [];
+  const pack = M.addSheet(M.emptyPack(), { models: [{ ref: hex('e'), clips: {}, speeds: {}, scale: 1, turn: 0, height: 0, rig: null }], rigs: [], by: {} });
+  const m = new M.Models(THREE, pack, {}, { source: async (f) => { asked.push(f); throw new Error('the table did not give the file (404)'); }, onReady: (id, ok) => done.push([id, ok]) });
+  m.want(hex('e'));
+  for (let i = 0; i < 100 && done.length < 1; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(m.state(hex('e')), 'failed'); assert.equal(m.entries.get(hex('e')).fetchFailed, true);
+  for (let i = 0; i < 150 && done.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(done.length, 2, 'told again after a moment, so the page draws the creature again');
+  assert.equal(m.entries.has(hex('e')), false, 'and the file is wanted afresh');
+  m.want(hex('e'));
+  for (let i = 0; i < 100 && asked.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(asked.length, 2, 'the second try asked the table again');
+});
+
 test('freeing a model disposes its geometry, its materials and every texture they hold, once each', () => {
   const t = () => ({ isTexture: true, dispose() { this.n = (this.n ?? 0) + 1; } });
   const shared = t(), maps = { map: shared, normalMap: t(), emissiveMap: t(), roughnessMap: t(), aoMap: t(), transmissionMap: t(), clearcoatNormalMap: t() };

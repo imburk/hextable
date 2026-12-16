@@ -307,8 +307,8 @@ export class Puppet {
 export class Models {
   // `source(file) -> ArrayBuffer` (a table's pack: the DM's store) makes the pack's files come from bytes, not an address; each one passes `lintGlb` before the
   // loader sees it (a file from outside is untrusted). `budget` is the bytes of models held before one nobody uses is freed, least recently used first.
-  constructor(THREE, pack, uniforms, { onReady = () => {}, page, source = null, budget = Infinity } = {}) {
-    this.THREE = THREE; this.pack = pack; this.u = uniforms; this.onReady = onReady; this.page = page; this.source = source; this.budget = budget; this.tick = 0;
+  constructor(THREE, pack, uniforms, { onReady = () => {}, page, source = null, budget = Infinity, now = () => Date.now() } = {}) {
+    this.now = now; this.THREE = THREE; this.pack = pack; this.u = uniforms; this.onReady = onReady; this.page = page; this.source = source; this.budget = budget; this.tick = 0;
     this.entries = new Map(); this.rigs = new Map(); this.lib = null; this.libP = null;
   }
   #libs() {
@@ -319,8 +319,9 @@ export class Models {
     const def = Object.hasOwn(this.pack.models, id) ? this.pack.models[id] : null;
     if (!def) return false;
     let e = this.entries.get(id);
+    if (e && this.#late(id, e)) { this.entries.delete(id); e = undefined; }
     if (e) e.used = ++this.tick;
-    if (!e) { e = { state: 'loading' }; this.entries.set(id, e); this.#load(id, def, e).catch((err) => { e.state = 'failed'; e.error = String(err?.message ?? err); this.onReady(id, false); }); }
+    if (!e) { e = { state: 'loading' }; this.entries.set(id, e); this.#load(id, def, e).catch((err) => { if (this.gone) return; e.failedAt = this.now(); e.state = 'failed'; e.fetchFailed = !!err?.fetchFailed; e.error = String(err?.message ?? err); this.#again(id, e); this.onReady(id, false); }); }
     return e.state === 'ready';
   }
   // The loader reads a texture inside a model through an image element, not its default (fetching a blob: address, which the page's
@@ -331,7 +332,8 @@ export class Models {
     if (!this.source) return loader.loadAsync(url);
     // A file from the DM's store: its bytes are checked with the pack's own limits first, and only a file that passes is parsed.
     const { lintGlb, MODEL_LIMITS } = await import('./shared/modelpack.js');
-    const bytes = await this.source(url);
+    let bytes;
+    try { bytes = await this.source(url); } catch (err) { err.fetchFailed = true; throw err; }
     if (!(bytes instanceof ArrayBuffer) && !ArrayBuffer.isView(bytes)) throw new Error('The model file is not on this device.');
     const buf = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const lint = lintGlb(new Uint8Array(buf), MODEL_LIMITS);
@@ -340,12 +342,13 @@ export class Models {
   }
   #file(file) { return this.source ? file : urlOf(this.pack, file, this.page); }
   async #rig(name) {
-    if (!this.rigs.has(name)) this.rigs.set(name, this.#gltf(this.#file(this.pack.rigs[name])).then((g) => g.animations));
+    if (!this.rigs.has(name)) this.rigs.set(name, this.#gltf(this.#file(this.pack.rigs[name])).then((g) => g.animations, (err) => { this.rigs.delete(name); throw err; }));       // a rig that failed is asked again by the next try
     return this.rigs.get(name);
   }
   async #load(id, def, e) {
     const THREE = this.THREE, lib = await this.#libs();
     const [g, rig] = await Promise.all([this.#gltf(this.#file(def.file)), def.rig ? this.#rig(def.rig) : []]);
+    if (this.gone) { freeScene(g.scene); return; }       // the table's models were put away while this loaded: what it made goes with them
     const clips = new Map();
     for (const c of [...rig, ...g.animations]) clips.set(c.name, c);
     g.scene.traverse((o) => { if (o.isMesh && o.material?.map) o.material.map.colorSpace = THREE.NoColorSpace; });      // read as they are
@@ -374,6 +377,40 @@ export class Models {
       freeScene(e.scene);
       this.entries.delete(k);
     }
+  }
+  // A file that could not be fetched (the table did not have it yet, the network dropped) is a pawn for now, and is tried again when the table gives a new sheet, three times in
+  // all. A file the checks refused is not: it is a pawn for the session.
+  forgetFailed() {
+    for (const [k, e] of [...this.entries]) if (e.state === 'failed' && e.fetchFailed && this.#spend(k)) this.entries.delete(k);
+  }
+  // A try is spent (three in all for a file, whichever way it is asked again); false when there are none left.
+  #spend(id) { this.tries ??= new Map(); const n = (this.tries.get(id) ?? 0) + 1; if (n >= 3) return false; this.tries.set(id, n); return true; }
+  // After the quick tries are spent, a file that could not be fetched (a slow link of the DM's, a big pack) is asked for again when the table next draws the creature (each update
+  // does), at most once a minute and ten times in all. A file `lintGlb` refused never is.
+  #late(id, e) {
+    if (e.state !== 'failed' || !e.fetchFailed || (this.tries?.get(id) ?? 0) < 2) return false;
+    this.slow ??= new Map();
+    const l = this.slow.get(id) ?? { n: 0, at: -Infinity }, t = this.now();
+    if (l.n >= 10 || t - l.at < 60000 || (e.failedAt !== undefined && t - e.failedAt < 60000)) return false;
+    this.slow.set(id, { n: l.n + 1, at: t });
+    return true;
+  }
+  // A file that was not there to be fetched (the DM's browser is still sending it) is asked for again a little later, twice at most, with no new sheet needed.
+  #again(id, e) {
+    if (!e.fetchFailed || !this.#spend(id)) return;
+    const wait = [1500, 5000][(this.tries.get(id) ?? 1) - 1] ?? 5000;
+    this.timers ??= new Set();
+    const t = setTimeout(() => { this.timers.delete(t); if (!this.gone && this.entries.get(id) === e) { this.entries.delete(id); this.onReady(id, false); } }, wait);
+    t.unref?.(); this.timers.add(t);
+  }
+  // The pack's models are put away (the table was left, the pack taken off, the theme's pack replaced): every model held is freed on the GPU, the retries stop, and a load that
+  // ends later frees what it made. No creature may be drawn with one of them afterwards (the renderer drops its puppets first).
+  dispose() {
+    this.gone = true;
+    for (const t of this.timers ?? []) clearTimeout(t);
+    this.timers?.clear();
+    for (const e of this.entries.values()) if (e.state === 'ready') freeScene(e.scene);
+    this.entries.clear(); this.rigs.clear();
   }
   // What is held, in bytes, for the tests and the panel.
   held() { let n = 0; for (const e of this.entries.values()) if (e.state === 'ready') n += e.bytes; return n; }

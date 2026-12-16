@@ -201,7 +201,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null, importBudgetMs = IMPORT_TRIAL_MS, importStepMs = IMPORT_STEP_MS, modelHooks = null } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -545,6 +545,30 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const state = stateFor(t, m);
     sent.set(c, snapFor(t, m, state));
     c.send({ t: "update", seq: nextSeq(c), state, events: [] });
+    tellModels(t, m, true, c, state);
+  }
+  // The sheet of models a member is told of (docs/specs/model-packs.md, Decision 4): `modelHooks.sheet(t, m, state)` is worked out from that member's own view alone (the `state` they were just sent, when there is one), so
+  // a creature they were not sent has no part in it. Sent as {t:"models", models, rigs, by, objects}, outside the numbering of updates (as `packs` is), to a connection
+  // only when it differs from what that connection was last sent (`force`, on a whole view: sent again if there is anything to say). A table with no pack, or a
+  // sheet with no model in it, is the same thing: nothing is sent, so a player cannot tell a pack that names nothing of theirs from none; a sheet that goes back to
+  // empty is sent once, as the empty one. Never throws: a failure here leaves the update just sent as it was.
+  const modelsSent = new WeakMap();      // connection -> the JSON of the sheet it was last sent, or null
+  const NO_MODELS = Object.freeze({ models: [], rigs: [], by: {}, objects: {} });
+  function tellModels(t, m, force = false, only = null, state = null) {
+    if (!modelHooks?.sheet || !m.approved) return;
+    try {
+      const list = only ? [only] : [...conns(m)];
+      if (!list.length) return;
+      const sheet = modelHooks.sheet(t, m, state);       // `state`: what this member was just sent, so the view is not built a second time
+      const has = !!sheet && Array.isArray(sheet.models) && sheet.models.length > 0;
+      const next = has ? JSON.stringify({ models: sheet.models, rigs: sheet.rigs, by: sheet.by, objects: sheet.objects }) : null;
+      for (const c of list) {
+        const prev = modelsSent.get(c) ?? null;
+        if (next === prev && !(force && has)) continue;
+        c.send({ t: "models", ...(has ? { models: sheet.models, rigs: sheet.rigs, by: sheet.by, objects: sheet.objects } : NO_MODELS) });
+        modelsSent.set(c, next);
+      }
+    } catch (err) { console.error(`Table ${t.code}: the models frame was not sent: ${String(err?.message ?? err).slice(0, 200)}`); }
   }
   // Something happened: count it, and send every approved connection its own difference. A
   // connection for which nothing it may know of changed, no event and no difference, is sent nothing.
@@ -560,6 +584,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const patch = diff(prev, next, state);
         if (!quiet(seen, patch)) c.send({ t: "update", seq: nextSeq(c), events: seen, patch });
       }
+      tellModels(t, m, false, null, state);
     }
   }
   // The game was put back (undo) or forward (redo): everyone gets their whole view again, built
@@ -577,6 +602,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (prev && !ev && quiet([], diff(prev, next, state))) continue;
         c.send({ t: "update", seq: nextSeq(c), state, events: ev ? [ev] : [] });
       }
+      tellModels(t, m, false, null, state);
     }
   }
   // Past entries this member may see, oldest first, at most `limit` (never more than 200).
@@ -994,7 +1020,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // The files the game shows and those its world uses go first, so an export over the byte limit leaves out none of them before another.
         const files = exportAssets(table.code, table.state, exportFirst(table.state, table.world));
         const { state: exported, integrity } = exportCampaign(table);
-        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: exported, ...(integrity && { integrity }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data })), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
+        let modelPack = null;                // the model pack's name, never its files: a table with none has no key (docs/specs/model-packs.md, Decision 2)
+        try { modelPack = modelHooks?.saved?.(table.code) ?? null; } catch { /* the export goes without it */ }
+        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: exported, ...(integrity && { integrity }), ...(modelPack && { modelPack }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data })), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
         // Its place is held until the connection has taken the frame (or is gone, or is closed at the deadline). No `drained`: no place held.
         const read = conn.drained?.(exportDrainMs);
         if (typeof read?.then === "function") {
@@ -1536,7 +1564,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const c = campaignOf(t);
     const modules = c ? c.order.filter((a) => c.modules[a]?.missing).map((a) => cleanLabel(c.modules[a]?.title, 60, a)) : [];
     const words = sentences({ from, savedOn: file.savedOn, code, left, skipped: file.skipped, modules, worldMissing, edited: file.edited });
-    return { status: 201, body: { code, token: m.token, userId: m.id, name: m.name, ...(enrolled?.deskKey && { deskKey: enrolled.deskKey }), from, savedOn: file.savedOn, ...words, left: left.slice(0, 20).map(({ name: n, why }) => ({ name: n, why })) } };
+    return { status: 201, body: { code, token: m.token, userId: m.id, name: m.name, ...(enrolled?.deskKey && { deskKey: enrolled.deskKey }), from, savedOn: file.savedOn, ...(file.modelPack && { modelPack: file.modelPack }), ...words, left: left.slice(0, 20).map(({ name: n, why }) => ({ name: n, why })) } };
   }
 
   // A module sent by the DM (adventure-http.js, after passes 1 to 4), added to the table in play: pass 5 against its campaign, the pictures kept,
@@ -1647,5 +1675,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       settings: isRecord(data.settings) ? data.settings : null, kept: kept.added.length, reused: kept.reused,
     } };
   }
-  return { connect, openSaved, openSavedCheck, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
+  // The DM put, replaced or removed the table's model pack (modelpack-http.js): each member of the table is sent their sheet if it is not what they were sent.
+  const modelsChanged = (code) => { const t = tables.get(code); if (t) for (const m of t.members) tellModels(t, m); };
+  return { connect, modelsChanged, openSaved, openSavedCheck, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
 }

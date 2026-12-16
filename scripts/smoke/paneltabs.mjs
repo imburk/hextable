@@ -223,15 +223,14 @@ async function tabs(browser, url, label, opts) {
         await whole(page, '#ap-spells');
       });
 
-      await run.do('a spell armed from Cast folds the menu on both sizes, and Cancel puts it down with the menu left closed', async () => {
+      await run.do('a spell armed from Cast folds the menu on both sizes, and Cancel puts it down and gives the menu back at Cast (#1846)', async () => {
         await visit(page, 'spells');
         await tap('#ap-spells [data-row="spell:sacred-flame"]');
         await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'sacred-flame');
         await waitShown(page, '#drawer', false);
         await waitShown(page, '#hint'); await page.click('#hint-cancel');
         await wait(page, () => window.hextable.mode.kind === 'move');
-        if (await shown(page, '#drawer')) throw new Error('the menu reopened by itself');
-        await visit(page, 'spells'); await waitShown(page, '#ap-spells [data-row="spell:sacred-flame"]');
+        await waitShown(page, '#drawer'); await waitShown(page, '#ap-spells [data-row="spell:sacred-flame"]');       // #1846: arming folded it, so the next spell is one tap away (it was left closed before)
         await page.screenshot({ path: `/tmp/t4b/spells-${touch ? 'phone' : 'desktop'}.png` });
       });
 

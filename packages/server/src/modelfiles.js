@@ -16,6 +16,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
+import { canonical } from "../../rules/src/content/packs.js";
 import { lintManifest } from "../../rules/src/modelpack.js";
 import { CODE } from "./assets.js";
 import { DEFAULT_LIMITS } from "./limits.js";
@@ -35,6 +36,12 @@ export function namedHashes(manifest) {
   if (isRec(manifest.models)) for (const id of Object.keys(manifest.models)) { const h = manifest.models[id]?.sha256; if (typeof h === "string" && SHA.test(h)) out.add(h); }
   if (isRec(manifest.rigHashes)) for (const r of Object.keys(manifest.rigHashes)) { const h = manifest.rigHashes[r]; if (typeof h === "string" && SHA.test(h)) out.add(h); }
   return out;
+}
+
+// What a saved table keeps of a pack (docs/specs/model-packs.md, Decision 2): its id, name, version and the SHA-256 of the canonical list with the file hashes in it. No file, no list.
+export function savedRecord(manifest) {
+  if (!isRec(manifest) || typeof manifest.id !== "string" || typeof manifest.name !== "string") return null;
+  return { id: manifest.id, name: manifest.name, version: Number.isFinite(manifest.version) ? manifest.version : 1, hash: createHash("sha256").update(canonical(manifest)).digest("hex") };
 }
 
 export function createModelFiles({ dir, limits = {}, writeFile = writeFileSync }) {

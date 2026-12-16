@@ -39,7 +39,7 @@ export const DESK_HEADER = "x-hextable-desk";
 export const NAME_HEADER = "x-hextable-name";
 export const FILE_HEADER = "x-hextable-file";
 // What the file may have at its top: the export's own parts (tables.js `export`).
-export const TOP_KEYS = Object.freeze(["code", "exportedAt", "state", "integrity", "packs", "world", "assets", "assetsSkipped", "assetLimit"]);
+export const TOP_KEYS = Object.freeze(["code", "exportedAt", "state", "integrity", "packs", "world", "assets", "assetsSkipped", "assetLimit", "modelPack"]);
 // 24 MiB of pictures as base64 (32 MiB), a 4 MiB world pack, four packs of 256 KB, the game (IMPORT_STATE_BYTES) and the notes: under 64 MiB.
 export const IMPORT_BYTES = 64 * 1024 * 1024;
 export const IMPORT_STATE_BYTES = 6 * 1024 * 1024;
@@ -153,7 +153,7 @@ export function readSaved(bytes, { stateBytes = IMPORT_STATE_BYTES } = {}) {
   if (stray.length) return refusal(422, `This is not a saved table this game can open: it has a part, "${cleanLabel(stray[0], 40)}", that this game does not know. It may be from a newer version of the game.`, { reason: "newer" });
   const problem = walk(top);
   if (problem) return refusal(422, `This is not a saved table. ${problem}`);
-  const { state, packs = [], world = null, assets = [], assetsSkipped = [] } = top;
+  const { state, packs = [], world = null, assets = [], assetsSkipped = [], modelPack = null } = top;
   if (!isRec(state)) return refusal(400, NOT_A_TABLE);
   if (!Number.isInteger(state.version) || state.version < 1 || !isRec(state.entities) || !isRec(state.map)) return refusal(400, NOT_A_TABLE);
   if (!Array.isArray(packs) || !Array.isArray(assets) || !Array.isArray(assetsSkipped) || !(world === null || isRec(world))) return refusal(400, NOT_A_TABLE);
@@ -168,7 +168,10 @@ export function readSaved(bytes, { stateBytes = IMPORT_STATE_BYTES } = {}) {
   // The export's own note of the game, when it has one: told to the DM if it does not match, never a reason to refuse (a file may be edited on purpose).
   const note = top.integrity;
   const edited = isRec(note) && typeof note.state === "string" && /^[0-9a-f]{64}$/.test(note.state) && note.state !== sha256(stateText);
-  return { ok: true, file: { state, packs, world, assets, skipped: assetsSkipped.length, exportedAt: typeof top.exportedAt === "string" ? top.exportedAt : null, savedOn: savedOn(top.exportedAt), edited, stateBytes: size } };
+  // The model pack a saved table was played with: its name only (id, name, version, hash), never a file. A record that is not that shape is not kept; nothing here
+  // changes the game (docs/specs/model-packs.md, Decision 2).
+  const modelOf = isRec(modelPack) && typeof modelPack.id === "string" && typeof modelPack.name === "string" && Number.isInteger(modelPack.version) && /^[0-9a-f]{64}$/.test(String(modelPack.hash)) ? { id: cleanLabel(modelPack.id, 80, ""), name: cleanLabel(modelPack.name, 120, ""), version: modelPack.version, hash: modelPack.hash } : null;
+  return { ok: true, file: { state, packs, world, assets, modelPack: modelOf, skipped: assetsSkipped.length, exportedAt: typeof top.exportedAt === "string" ? top.exportedAt : null, savedOn: savedOn(top.exportedAt), edited, stateBytes: size } };
 }
 
 // ---------- step 3b: the game's weight, before anything of the rules runs on it ----------

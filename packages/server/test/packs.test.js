@@ -474,8 +474,8 @@ test("every call that reads content for a table goes through the one scoped wrap
   for (const [, fn, args] of calls) assert.match(args, /^\s*(t|table)\b/, `engine.${fn} is called without a table`);
   // Nothing else in the server reads the engine: no other source file imports the engine, the views or the content lookups.
   // The model pack's two files (#1841) may read its own pure module (linters and the sheet) and, for a creature's type, the SRD's own table (`CONTENT`, never the lookups a
-  // table's packs are lent to) and the pure name of a homebrew id. Each is named here, so a further import still fails.
-  const MODEL = { "modelfiles.js": ["modelpack.js"], "modelpack-http.js": ["modelpack.js", "content/index.js", "homebrew.js"] };
+  // table's packs are lent to) and the pure name of a homebrew id, and `canonical` (content/packs.js) to hash the list as a saved table names it. Each is named here, so a further import still fails.
+  const MODEL = { "modelfiles.js": ["modelpack.js", "content/packs.js"], "modelpack-http.js": ["modelpack.js", "content/index.js", "homebrew.js"] };
   for (const name of readdirSync(dir)) {
     if (name === "tables.js" || !name.endsWith(".js")) continue;
     const other = strip(readFileSync(new URL(name, dir), "utf8"));
