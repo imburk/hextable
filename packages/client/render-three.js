@@ -676,6 +676,7 @@ export class ThreeRenderer {
   }
   tilt(d) { this.cam.pitch = Math.max(0.45, Math.min(1.45, this.cam.pitch + d)); this.#turned(); }
   #turned() { this.cam.yawGoal = null; this.turns++; this.hand++; }
+  pan(dx, dy) { panBy(this.cam, dx, dy); this.#turned(); }       // #1840: the pan keys; a manual move of the view, counted as a turn (following stops until the next walk or Space)
   zoom(f) { this.hand++; this.cam.distGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(ZOOM.max, this.cam.dist * f)); }
   stats() {
     const f = this.frameTimes, s = [...f].sort((a, b) => a - b);

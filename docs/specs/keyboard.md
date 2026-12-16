@@ -39,6 +39,8 @@ letters. `actionOf(event, preset)` is the only way the app reads a key; `keyList
 | Look around (hold) | Shift | |
 | Return the view to the direction of travel | Space | |
 | Say something to the table (#1816) | T | |
+| Pan the view (hold; #1840) | I J K L where the preset leaves them free; the number pad's 8 4 6 2 in every preset | |
+| Zoom (#1840) | = and - where the preset has no zoom keys of its own; the number pad's + and - in every preset | |
 | End the turn (#1839) | X | |
 | Armed: mark the next, the previous target (#1839) | V, C | |
 | Armed: take the marked target (#1839) | Enter | |
@@ -49,7 +51,7 @@ letters. `actionOf(event, preset)` is the only way the app reads a key; `keyList
 |---|---|---|
 | Undo, redo (DM) | Ctrl+Z; Ctrl+Shift+Z or Ctrl+Y (Cmd on a Mac) | `app.js` |
 | Cancel the armed action | Escape | `app.js` (the drawer and the dice tray take it first when open) |
-| Choose an action-panel tab | 1 to 9 (as many as there are tabs) | `actionpanel.js` |
+| Choose an action-panel tab | 1 to 9 (as many as there are tabs, in the order drawn; a digit past the last does nothing; focus moves into the tab) | `actionpanel.js` (`digitIndex`, `tabAt`) |
 | Open or close the menu | M | `drawer.js` |
 | Move between tabs of a focused tab list | Left, Right, Home, End | `actionpanel.js`, `drawer.js` |
 | Move the focus | Tab, Shift+Tab | the browser |
@@ -65,7 +67,7 @@ Named in the UI by their layout. Each resembles a well-known kind of game; the n
 | **WASD and arrows** (default) | |
 | **Arrows only** | W A S D do nothing; the arrows walk |
 | **Block-builder style** (like the popular block-building survival game) | W A S D walk; the arrows turn the view (Left, Right) and tilt it (Up, Down) as a mouse would; **E opens the character sheet** (that game's inventory key), so E no longer turns; Q still turns |
-| **World-builder style** (like the popular world-building platform) | Up and Down walk with W and S; **Left and Right turn the view** (as its camera keys do), so they no longer walk sideways; I and O zoom in and out |
+| **World-builder style** (like the popular world-building platform) | Up and Down walk with W and S; **Left and Right turn the view** (as its camera keys do), so they no longer walk sideways; I and O zoom in and out, so I does not pan (the number pad does) |
 | **First-person style** (like first-person shooters) | W A S D walk (A and D sidestep); the arrows turn and tilt the view; Q and E still turn; Space returns the view |
 
 ## A turn by keys (#1839)
@@ -86,6 +88,14 @@ in every preset (none of them is a movement key), in `keys.js`'s one table. The 
   has several targets and one chosen (the die waiting) Enter casts; the next target of a multi-target spell is chosen by tap, or by V and Enter before the first is chosen. A key's repeat does nothing.
 - **The mark goes** when the aim is put away or another armed, the turn changes, another creature is selected, or the creature is no longer lit (`keepMark`, checked each time the page is drawn).
 - Nothing changes for touch: a phone has no keyboard, and the smoke pass checks that V, C and X change nothing there.
+
+## Pan, zoom and the panel's digits (#1840)
+
+- **Pan** (`panUp`, `panDown`, `panLeft`, `panRight`, kind `look`, held): the view slides as a drag would slide it (`R.pan`, the renderer's `panBy`, 600 px a second), opposite keys cancel. A pan is counted
+  as a manual turn (`cameraAngles().turns`), so following stops until the next walk or Space. The empty renderer accepts `pan` and does nothing.
+- **Zoom** (`zoomIn`, `zoomOut`): `R.zoom` as before; `=` and `-` are the keys of every preset that has none of its own, the number pad's `+` and `-` belong to every preset.
+- **1 to 9** choose the action panel's tabs in the order they are drawn (the Sheet bar is the last), for the creature the panel shows, and only while the panel is on screen. Focus moves to the bar, so Tab and
+  the arrows go on from there. Shift, a key's repeat and the places `leaveAlone` names are left alone.
 
 ## Which space a key chooses
 

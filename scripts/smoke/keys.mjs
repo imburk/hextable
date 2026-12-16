@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, calm, closePanels, waitShown, onCanvas, openTab, openMenu, panelTab, spawnNear, placeBeside } from './lib.mjs';
+import { sleep, scenario, wait, state, open, playSolo, calm, closePanels, waitShown, onCanvas, openTab, openMenu, panelTab, spawnNear, placeBeside, openChar } from './lib.mjs';
 import { squareRoom } from '../../packages/rules/test/fixtures/square-room.js';
 
 // ---------- keyboard movement, the follow camera and key maps (docs/specs/keyboard.md, #357) ----------
@@ -330,6 +330,31 @@ async function turnByKeys(browser, url) {
         await sleep(200);
         const r = await page.evaluate(() => ({ marked: document.querySelectorAll('.label.keymark').length, prevented: window.__prevented.filter(([c]) => c === 'KeyV' || c === 'KeyC').map(([, p]) => p) }));
         if (r.marked || r.prevented.some(Boolean)) throw new Error(`nothing is armed and ${JSON.stringify(r)}`);
+      });
+
+      await run.do('#1840: I pans the view and counts as a manual turn, = zooms in and - out', async () => {
+        const c0 = await page.evaluate(() => { const R = window.hextable.R; return { at: [R.cam.x, R.cam.z], turns: R.cameraAngles().turns, dist: R.cam.dist }; });
+        await page.keyboard.down('i'); await sleep(500); await page.keyboard.up('i');
+        await page.keyboard.press('='); await page.keyboard.press('Minus'); await page.keyboard.press('Minus');
+        const c1 = await page.evaluate(() => { const R = window.hextable.R; return { at: [R.cam.x, R.cam.z], turns: R.cameraAngles().turns, dist: R.cam.dist }; });
+        if (Math.hypot(c1.at[0] - c0.at[0], c1.at[1] - c0.at[1]) < 0.5) throw new Error(`I did not pan the view: ${JSON.stringify([c0, c1])}`);
+        if (!(c1.turns > c0.turns)) throw new Error('a pan was not counted as a manual turn');
+        if (!(c1.dist > c0.dist)) throw new Error(`= then - - left the view at ${c1.dist} from ${c0.dist}`);
+        await page.keyboard.press('Space'); await sleep(300);
+      });
+
+      await run.do('#1840: 2 chooses the second tab of the panel and focuses it, and a digit past the last does nothing', async () => {
+        await openChar(page);
+        const bars = () => page.evaluate(() => [...document.querySelectorAll('#ap-body .ap-sec:not([hidden]) .ap-bar')].filter((b) => b.id !== 'ap-bar-cost').sort((a, b) => (+a.closest('.ap-sec').style.order || 0) - (+b.closest('.ap-sec').style.order || 0)).map((b) => b.id));
+        const ids = await bars();
+        if (ids.length < 2) throw new Error(`the panel draws ${JSON.stringify(ids)}`);
+        await page.evaluate(() => document.activeElement?.blur?.());
+        await page.keyboard.press('2');
+        await wait(page, (id) => document.activeElement?.id === id && document.activeElement.getAttribute('aria-expanded') === 'true', ids[1], 4000);
+        await page.keyboard.press('9');
+        const still = await page.evaluate(() => document.activeElement?.id);
+        if (still !== ids[1]) throw new Error(`9 moved the focus to ${still}`);
+        await closePanels(page); await blur(page);
       });
 
       await run.do('an armed attack: V marks the foe (a ring and the word on its label), the hint bar names it, and a repeat of a held Enter sends nothing', async () => {

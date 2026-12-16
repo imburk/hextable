@@ -17,6 +17,7 @@ const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howIt
 const { skillBonus } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { findWords, findRow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
+const { digitIndex, tabAt } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));       // #1840
 const { hitDieRows, dieOf, restOpenFor, stabilizeRows, shakeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
@@ -1376,4 +1377,14 @@ test('a held Mage on its commanded turn: its spells and lines are rows with thei
   assert.match(by2.invisibility.why, /action/i, 'its action is spent');
   // The rest of the panel draws with no ability score (the sheet's rows, the heal text of a spell that adds the modifier).
   assert.ok(spellRows(v2, v2.entities[g.id]).length >= 9);
+});
+
+test('the digit keys 1 to 9 choose the tabs in the order drawn, as many as there are (#1840)', () => {
+  assert.deepEqual(['Digit1', 'Digit5', 'Digit9', 'Digit0', 'Numpad1', 'KeyA', undefined].map(digitIndex), [0, 4, 8, -1, -1, -1, -1]);
+  const ids = ['attacks', 'spells', 'move', 'sheet'];
+  assert.deepEqual([0, 1, 2, 3].map((i) => tabAt(ids, i)), ids);
+  assert.equal(tabAt(ids, 4), null, 'a digit past the last does nothing');
+  assert.equal(tabAt(ids, digitIndex('Digit9')), null);
+  assert.equal(tabAt([], 0), null);
+  assert.equal(tabAt(ids, -1), null);
 });

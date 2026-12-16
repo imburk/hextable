@@ -3014,6 +3014,7 @@ const KB = createWalker({
   busy: () => (TL.pace === 'wait' && TL.busy()) || waiting > 0 || !!armed,
   send(id, d) { const e = S.entities[id], n = acted; R.onTap({ hex: { q: e.pos.q + d.dq, r: e.pos.r + d.dr }, id: null }); return acted > n; },
   look(dy, dp) { if (dy) R.rotate(dy); if (dp) R.tilt(dp); },
+  pan(dx, dy) { R.pan(dx, dy); },       // #1840: the view slides as a drag would slide it; counted as a manual turn, so following stops
   stepped(id, d, follow, ahead) {
     if (ahead) lastDir[id] = yawFacing(gridOf(S.map), d.dq, d.dr);      // a step back or to the side leaves the view (and Space) where it was
     if (ahead && follow) R.face(lastDir[id], reducedMotion());
