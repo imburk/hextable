@@ -40,7 +40,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
-import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, chooseAimWalk, spanOf } from './castaims.js';       // #1869: chooseAimWalk, spanOf
+import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -1332,9 +1332,9 @@ function friendHint(e, sp, caught, hl) {
   });
   friendMemo = r.memo;
   const alt = r.alt;
-  if (alt) { hl.range = [...(hl.range ?? []), cellKey(alt.hex)]; clearNow = { hex: { q: alt.hex.q, r: alt.hex.r }, foes: alt.foes.length, stamp, mode, sel: selId }; }
+  if (alt) { hl.range = [...(hl.range ?? []), cellKey(alt.hex)]; clearNow = { hex: { q: alt.hex.q, r: alt.hex.r }, foes: alt.foes.length, full: aimClearFull(alt.foes.length, gridWords(whereWords(G, e, alt.hex), G), alt.foes.map((x) => x.name)), stamp, mode, sel: selId }; }
   const wk = !alt && !r.cut && fromSelf ? aimWalkFor(e, sp, G, live.filter((x) => !x.melded && !x.hidden && hostile(x, e)), reach, hl) : null;       // #1869
-  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, cut: r.cut, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) }, walk: wk?.walk ?? null, noWalk: !!wk?.none });
+  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, cut: r.cut, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) }, walk: wk?.walk ?? null, noWalk: !!wk?.none, tap: !mode.pinned });
 }
 // #1869: no hex from here spares the friends, the spell is aimed from the caster (a Cone, a Line, a Cube from Self) and the caster has movement left: the nearest place to stand from which one exists (castaims.js `chooseAimWalk`,
 // asked once for a state of the table, in `walkMemo` beside the walk to a foe). The first press of the bar's Walk lights the path and the place (`walkShow`, the one walk shown at a time), the next goes (`walkGo`); the aim is set when the walk's own result comes (`rearmWalk`). Never casts.
@@ -1431,7 +1431,8 @@ function hintWords(offer, waits) {
   if (friendUi) { go.hidden = false; go.textContent = `Attack ${name(friendAsk.id)}`; }
   if (walkUi && walkNow) { go.hidden = false; go.textContent = `Walk ${Math.round(walkNow.cost)} ft`; go.style.minHeight = cancel.style.minHeight = '44px'; }       // #1856
   aimUi = !!clearNow && !(walkUi || friendUi || exceptUi || bringUi || fissureUi || owedUi || questionUp());       // #1864: the clear aim, when nothing else has the button
-  if (aimUi) { go.hidden = false; go.textContent = aimClearWords(clearNow.foes); go.style.minHeight = cancel.style.minHeight = '44px'; }
+  go.removeAttribute('aria-label');
+  if (aimUi) { go.hidden = false; go.textContent = aimClearWords(clearNow.foes); go.setAttribute('aria-label', clearNow.full); go.style.minHeight = cancel.style.minHeight = '44px'; }
   FQ.show(fissureUi, { canUndo: fissureBegun(mode.fiss) });
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
@@ -1886,7 +1887,7 @@ function refresh() {
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
           if (sp.harmful && atSpot(sp.area, sp.range) && !cubes && !path && !ring && !wall) spotLit = Object.values(S.entities).filter((x) => x.pos && up(x) && hostile(x, e) && inReach(S, e, x.pos, sp.range)).map((x) => x.id);
           if (far) { hint = far; go = false; }
-          else if (warnsFriends(sp) && aimed && !!mode.aim && !cubes && !path && !ring && !wall) { const warn = friendHint(e, sp, caught, hl); if (warn) hint = `${hint}. ${gridWords(warn, gridOf(S.map))}`; }       // #1771
+          else if (warnsFriends(sp) && aimed && !!mode.aim && !cubes && !path && !ring && !wall) { const warn = friendHint(e, sp, caught, hl); if (warn) hint = `${warn.includes(CAST_HERE) ? hint.replace(`. ${aimedWords(gridOf(S.map))}`, '') : hint}. ${gridWords(warn, gridOf(S.map))}`; }       // #1771
           if (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
             const player = !isDM(), why = laterWhy(S, e, sp, mode.aim, { player });
             if (player && hl.range) hl.range = exploredOnly(S, e, hl.range);

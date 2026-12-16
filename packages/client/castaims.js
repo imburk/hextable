@@ -75,16 +75,23 @@ export function whereWords(G, e, h) {
 const list = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 // The words after the catch: who is a friend (the first three by name), what to do, and the spot that spares them (or that there is none).
 // { friends: names, fromSelf, alt: { where, foes: names } | null, cut }. `cut`: the search was cut short, so "none" is not claimed. The caller passes the words through `gridWords` for a square map.
-export function friendWords(name, { friends, fromSelf, alt, cut = false, walk = null, noWalk = false }) {
+export const CAST_HERE = 'Tap the die to cast here';
+export function friendWords(name, { friends, fromSelf, alt, cut = false, walk = null, noWalk = false, tap = true }) {
   const shown = friends.length > 3 ? [...friends.slice(0, 3), `${friends.length - 3} more`] : friends;
   const who = friends.length === 1 ? `${friends[0]} is a friend` : `${list(shown)} are friends`;
+  // #1879: short on a phone. The button beside the line says what it does and how many foes the hex catches (its names are in `aimClearFull`, for a screen reader), so the line says only where the hex is.
+  // `tap`: false when the hex is aimed. The caller then leaves out its own "Aimed: tap another hex to move it, or tap the die" wherever these words carry `CAST_HERE`, which says it shorter.
+  const after = tap ? '. Or tap another hex' : `. ${CAST_HERE}`;
+  if (!alt && walk) return `${who}. ${walk.shown ? aimWalkShownWords(walk) : `${aimWalkWords(walk)}${after}`}`;       // #1869: from here there is none; a walk gives one
+  if (alt) return `${who}. Outlined: ${alt.where}${after}`;
   const todo = fromSelf ? 'Tap another hex to aim it elsewhere, or move to change where it starts' : 'Tap another hex to put it elsewhere, or move';
-  if (!alt && walk) return `${who}. ${walk.shown ? aimWalkShownWords(walk) : `${aimWalkWords(walk)}. Or tap another hex to aim it elsewhere`}`;       // #1869: from here there is none; a walk gives one
-  const rest = alt ? `${alt.where} (outlined) would catch ${list(alt.foes)} and no friend` : cut ? 'none found among the hexes nearest the foes' : `no hex in reach catches a foe and spares them${noWalk ? ', nor one within a walk this turn' : ''}`;
+  const rest = cut ? 'none found among the hexes nearest the foes' : `no hex in reach catches a foe and spares them${noWalk ? ', nor one within a walk this turn' : ''}`;
   return `${who}. ${todo}: ${rest}`;
 }
 // The button beside the line (#1864): what it does, and how many foes the hex it aims at catches. It moves the aim there and marks it, as a tap on the hex does; it never casts.
 export const aimClearWords = (foes) => `Aim clear of friends (${foes} ${foes === 1 ? 'foe' : 'foes'})`;
+// The same button for a screen reader (its accessible name): the full words, with where the hex is and who it catches.
+export const aimClearFull = (foes, where, names) => `${aimClearWords(foes)}: ${where} would catch ${list(names)} and no friend`;
 
 // ---------- #1869: no hex from here spares the friends and a walk within the caster's speed gives one ----------
 // The most engine calls (`aimArea`, one per spot tried) one refresh may spend on the walk. Measured on the cliff keep (see the issue): a refresh stays within WALK_CALLS calls whatever the map; the search is kept for the state of the table, so a pointer moving over the map asks nothing more.
@@ -115,8 +122,7 @@ export function chooseAimWalk({ options, G, e, foes, span, radius, ok, caughtFro
   const alt = hits.get(k(r.hex));
   return { ok: true, hex: r.hex, key: r.key, cost: r.cost, provokers: r.provokers, aim: { q: alt.hex.q, r: alt.hex.r }, foes: alt.foes.map((x) => x.name), calls };
 }
-const ftOf = (n) => `${Math.round(n)} ft`;
-// The line that offers it: "Walk 15 ft and it catches Ghoul 2 and no friend".
-export const aimWalkWords = ({ cost, foes }) => `Walk ${ftOf(cost)} and it catches ${list(foes)} and no friend`;
+// The line that offers it: "Walking catches Ghoul 2 and no friend". The distance is on the button ("Walk 15 ft"), not said again.
+export const aimWalkWords = ({ foes }) => `Walking catches ${list(foes)} and no friend`;
 // The line once the path and the hex are lit: what the next press does, and the question a walk like any other asks (`ask`).
-export const aimWalkShownWords = ({ cost, foes, ask = '' }) => `Walk ${ftOf(cost)} to the lit hex and it catches ${list(foes)} and no friend. ${ask || 'Press Walk again to go; the spell is aimed there, and not cast'}`;
+export const aimWalkShownWords = ({ foes, ask = '' }) => `Lit hex: it catches ${list(foes)} and no friend. ${ask || 'Walk again to go: it aims there, and does not cast'}`;
