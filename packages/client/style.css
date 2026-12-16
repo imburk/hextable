@@ -288,6 +288,7 @@ button.undo small { font-size: .78em; opacity: .8; overflow: hidden; text-overfl
 /* The timeline (docs/specs/renderer.md, decision 3): while beats play in `wait`, a quiet "…" and the controls dimmed. A tap skips. */
 #pace-wait { min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 1.1rem; letter-spacing: 0.15em; cursor: pointer; }
 #pace-wait[hidden] { display: none; }
+@media (max-width: 480px) { #chips #pace-wait:not([hidden]) ~ #btn-redo { display: none; } }      /* #1873: the skip stands for the whole of the monsters' turns; on a phone it takes Redo's place (nothing can be redone once they have acted), so Undo and the log stay on the screen */
 body.playing #btn-end { opacity: 0.5; }
 
 /* The tracker, a tab of the drawer (tracker.js). Rows run top to bottom in initiative order. */
