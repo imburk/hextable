@@ -294,7 +294,7 @@ async function lineUp(page, { flush = 3, far = 2, farAt = 5 } = {}) {
 async function toTurn(page, name) {
   await page.evaluate(() => {
     const I = window.hextable.R.inner ?? window.hextable.R, f = I.frame.bind(I), g = I.focus.bind(I); window.__frames = []; window.__looks = [];
-    I.frame = (ids, rect, o) => { const dist = I.cam.dist, got = f(ids, rect, o); window.__frames.push({ ids, o: { ...o }, got }); window.__looks.push({ kind: 'frame', id: ids[0], got, dist }); return got; };
+    I.frame = (ids, rect, o) => { const dist = I.cam.dist, got = f(ids, rect, o); window.__frames.push({ ids, o: { ...o }, got }); window.__looks.push({ kind: 'frame', id: ids[0], got, dist, refit: !!o?.refit }); return got; };
     I.focus = (id, snap) => { window.__looks.push({ kind: 'focus', id, dist: I.cam.dist }); return g(id, snap); };
   });
   const dist0 = await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).cam.dist);
@@ -338,7 +338,7 @@ export async function phoneTurn(browser, url, label, opts, { reduced = false } =
           const cut = whole.filter(([, ok]) => !ok);
           if (cut.length) throw new Error(`not whole on the map at the start of the turn: ${JSON.stringify(cut)} camera ${JSON.stringify(cam)}`);
           if (!(cam.dist > dist0 && cam.dist <= 48)) throw new Error(`the camera did not pull back within the zoom: ${dist0} -> ${cam.dist}`);
-          const last = calls.at(-1);
+          const last = calls.filter((c) => !c.o?.refit).at(-1);       // #1837: the hint bar growing asks the same look again (`refit`): the look the turn began with is the last that was not
           if (!last?.got || last.ids[0] !== ria) throw new Error(`the renderer was not asked to frame the hero: ${JSON.stringify(calls)}`);
           if (!!last.o.snap !== reduced) throw new Error(`snap should be ${reduced} (reduced motion): ${JSON.stringify(last.o)}`);
           if (cam.goal || cam.distGoal !== null) throw new Error(`the camera is still moving: ${JSON.stringify(cam)}`);
@@ -486,7 +486,8 @@ export async function phoneTurnNoChange(browser, url, label, opts) {
         const ids = await foeIds(page), ria = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
         const whole = await wholeOf(page, [...ids, ria]);
         if (whole.some(([, ok]) => !ok)) throw new Error(`the scenario is not one with everything in view: ${JSON.stringify(whole)}`);
-        const looks = (await page.evaluate(() => window.__looks)).filter((l) => l.id === ria), last = looks.at(-1), cam = await camOf(page);
+        const looks = (await page.evaluate(() => window.__looks)).filter((l) => l.id === ria && !l.refit),       // #1837: a refit (the hint bar grew) is not a look the turn began with
+          last = looks.at(-1), cam = await camOf(page);
         if (last?.kind !== 'focus' || looks.some((l) => l.kind === 'frame' && l.got)) throw new Error(`a camera was framed though all was in view (the last look at her was not the plain one): ${JSON.stringify(looks)}`);
         if (Math.abs(cam.dist - last.dist) > 1e-6) throw new Error(`the zoom changed: ${last.dist} -> ${cam.dist}`);
         const at = await page.evaluate((id) => { const a = (window.hextable.R.inner ?? window.hextable.R).actors.get(id); return { x: a.x, z: a.z }; }, ria);
