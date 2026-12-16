@@ -1199,5 +1199,21 @@
     ],
     "smoke": [],
     "why": "#1827 (model packs, M1): the GLB and manifest linters, the sheet and the 'models' kind of the zip are pinned by these two files, which also build fixtures from the shipped assets/models files and run scripts/modelpack.mjs; modulezip.js is the module zip reader too, so an adventure module must read exactly as before"
+  },
+  {
+    "when": [
+      "packages/server/src/modelpack-http.js",
+      "packages/server/src/modelfiles.js",
+      "packages/server/src/limits.js",
+      "packages/server/src/backup.js",
+      "packages/server/src/store.js",
+      "packages/server/src/index.js"
+    ],
+    "tests": [
+      "packages/server/test/modelpack-http.test.js",
+      "packages/server/test/twin-modelpack.test.js"
+    ],
+    "smoke": [],
+    "why": "#1841 (model packs, M3a): the store beside a table, the /modelpack routes, their limits, the backup skip and the archive move are pinned by these two files; twin-modelpack.test.js asks two worlds over HTTP and fails without the per-view filter in mayRead, so a change to the sheet, the view or the routes must still pass it"
   }
 ]

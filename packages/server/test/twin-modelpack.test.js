@@ -181,3 +181,37 @@ test("control: with the per-view filter out, the hidden creature's file is told 
   assert.notDeepEqual(got.hidden["Pat goblin"], got.hidden["Pat nobody"], "the file of the hidden creature is sent");
   assert.notDeepEqual(got.hidden, got.plain, "and the two worlds are told apart (the plain world does not hold the file)");
 });
+
+// What a player may fetch follows the table: the cache is per change of the table (its `seq`), so a creature shown, hidden again or removed is seen at once,
+// and a request costs one view for the member, not one each.
+test("a creature shown to the party gives its model, hidden again or removed takes it; the view is built once per change of the table", async () => {
+  const res = twinRun(SCRIPT("goblin-warrior", "alive"), { hide: lurker("alive", "goblin-warrior"), plain: burn("goblin-warrior") });
+  const w = res.hidden.w;
+  let views = 0;
+  const counted = { ...w.tables, viewOf: (...a) => { views++; return w.tables.viewOf(...a); }, member: (...a) => w.tables.member(...a) };
+  const srv = await serve({ ...w, tables: counted, last: w.last, code: w.code });
+  try {
+    await load(srv);
+    const get = async (who = "Pat") => (await srv.call(`/modelpack/${srv.code}/${GOBLIN}`, who)).status;
+    const id = byName(w, "Lurker").id;
+    assert.equal(await get(), 404);
+    for (let i = 0; i < 20; i++) await get();
+    await get("Sam");
+    assert.equal(views, 2, "one view for Pat and one for Sam, whatever the number of requests");
+    w.must({ type: "reveal", actor: id, hidden: false });
+    assert.equal(await get(), 200, "shown to the party: the model is the player's to fetch");
+    assert.equal((await srv.call(`/modelpack/${srv.code}/${GOBLIN_RIG}`, "Pat")).status, 200, "and its rig");
+    w.must({ type: "reveal", actor: id, hidden: true });
+    assert.equal(await get(), 404, "hidden again");
+    w.must({ type: "reveal", actor: id, hidden: false });
+    assert.equal(await get(), 200);
+    w.must({ type: "remove", actor: id });
+    assert.equal(await get(), 404, "removed");
+    // A new list is seen at once too: the model of the wolf is dropped from the list, and the file with it.
+    const before = views;
+    const next = structuredClone(PACK.manifest); delete next.byId.wolf; delete next.models["wolf-m"];
+    assert.equal((await srv.put(`/modelpack/${srv.code}`, JSON.stringify(next), "application/json")).status, 200);
+    assert.equal((await srv.call(`/modelpack/${srv.code}/${WOLF}`, "Pat")).status, 404, "a file the list no longer names is gone");
+    assert.ok(views > before, "the view was worked out again for the new list");
+  } finally { srv.close(); }
+});
