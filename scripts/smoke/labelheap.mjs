@@ -9,9 +9,9 @@ const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x8
 // The drawn labels, read from the page: for each, its name's box (null when it gave way, or the label is not shown), whether it gave way, its tag and its words.
 const drawn = (page) => page.evaluate(() => [...document.querySelectorAll('#labels .label:not(.col-label)')].filter((l) => getComputedStyle(l).display !== 'none').map((l, i) => {
   const s = l.firstChild, r = s.getBoundingClientRect(), pill = l.querySelector('.lvl'), alt = l.querySelector('.alt');
-  // #1851: what else the label draws and a name must not lie under: the bar, the breath bar, the height tag, each mark ("Following" too, unless it is clear) and the level pill (unless it is clear).
+  // #1851: the words and buttons a label draws that no name may lie under: the height tag, each mark ("Following" too, unless it is clear) and the level pill (unless it is clear). Bars may lie under a name: it is drawn over them.
   const seen = (x) => { if (!x || x.hidden) return null; const cs = getComputedStyle(x), q = x.getBoundingClientRect(); return cs.display === 'none' || cs.opacity === '0' || cs.visibility === 'hidden' || !q.width || !q.height ? null : [q.left, q.top, q.right, q.bottom]; };
-  const parts = [seen(l.querySelector('.bar')), seen(l.querySelector('.breath')), seen(alt), seen(pill), ...[...l.querySelectorAll('.marks b')].map(seen)].filter(Boolean);
+  const parts = [seen(alt), seen(pill), ...[...l.querySelectorAll('.marks b')].map(seen)].filter(Boolean);
   return { i, words: s.textContent, gave: l.classList.contains('nameless'), box: [r.left, r.top, r.right, r.bottom], parts, pillShown: !pill.hidden && getComputedStyle(pill).opacity !== '0', alt: alt && !alt.hidden ? (({ left, top, width, height }) => ({ left, top, width, height }))(alt.getBoundingClientRect()) : null };
 }));
 const meets = (a, b) => a[0] < b[2] - 0.5 && b[0] < a[2] - 0.5 && a[1] < b[3] - 0.5 && b[1] < a[3] - 0.5;
@@ -41,9 +41,27 @@ export default async function labelheap(browser, url) {
         await run.do('where names would meet, some give way, and no two drawn names meet', async () => {
           await shot('after');
           const L = await drawn(page), named = L.filter((l) => !l.gave);
+          console.log(`labelheap-count ${name}: ${named.length} of ${L.length} names kept`);
           if (!L.some((l) => l.gave)) throw new Error(`nothing gave way in this heap (is it a heap?): ${JSON.stringify(L.map((l) => [l.words, ...l.box.map(Math.round)]))}`);
           for (let i = 0; i < named.length; i++) for (let j = i + 1; j < named.length; j++) if (meets(named[i].box, named[j].box)) throw new Error(`the names "${named[i].words}" and "${named[j].words}" are drawn over each other: ${JSON.stringify([named[i].box, named[j].box])}`);
           for (const a of named) for (const b of L) if (a !== b) for (const q of b.parts) if (meets(a.box, q) && a.words !== heroName) throw new Error(`the name "${a.words}" is drawn under a bar, mark or tag of "${b.words}": ${JSON.stringify([a.box, q])}`);
+          // What is really on top: with the labels made hit-testable, the element at points of a kept name is its own (a bar behind it is under it).
+          const over = await page.evaluate(() => {
+            const st = document.createElement('style'); st.textContent = '#labels, #labels * { pointer-events: auto !important; }'; document.head.append(st);
+            const bad = [];
+            for (const l of document.querySelectorAll('#labels .label:not(.col-label):not(.nameless)')) {
+              if (getComputedStyle(l).display === 'none') continue;
+              const r = l.firstChild.getBoundingClientRect();
+              for (const [fx, fy] of [[0.15, 0.5], [0.5, 0.5], [0.85, 0.5], [0.3, 0.3], [0.7, 0.7]]) {
+                const x = r.left + r.width * fx, y = r.top + r.height * fy;
+                if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+                const e = document.elementFromPoint(x, y);
+                if (e && !l.contains(e) && e.closest('#labels') && e.matches('.bar, .bar *, .breath, .breath *, .alt, .marks b:not(.followless .following), .lvl:not(.pillless .lvl), .label:not(.nameless) > span')) bad.push([l.firstChild.textContent, e.className || e.tagName, e.closest('.label')?.firstChild?.textContent]);
+              }
+            }
+            st.remove(); return bad;
+          });
+          if (over.length) throw new Error(`a kept name has something drawn over it: ${JSON.stringify(over)}`);
           const sel = await page.evaluate((id) => { const nm = window.hextable.state.entities[id].name; const l = [...document.querySelectorAll('#labels .label')].find((x) => x.firstChild.textContent === nm); return !!l && !l.classList.contains('nameless'); }, hero);
           if (!sel) throw new Error('the selected creature lost its name');
         });

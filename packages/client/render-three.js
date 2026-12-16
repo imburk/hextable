@@ -10,7 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, tierOf, TIER } from './labels.js';
+import { keepNames, tierOf } from './labels.js';
 import { pageRect } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay } from './tilepick.js';
@@ -1127,11 +1127,11 @@ export class ThreeRenderer {
         // #1848: in page pixels (the pixels the label is placed in): the parts of a label are zoomed (style.css), and offsetWidth and offsetLeft answer in a zoomed element's own pixels.
         const er = pageRect(el), rel = (x) => { const r = pageRect(x); return [r.left - er.left, r.top - er.top, r.width, r.height]; };
         // #1851: what else is drawn on the label and is never taken away (the bar, the breath bar, the height tag, the marks but "Following"), and "Following" itself, which gives way.
-        const parts = [...el.querySelectorAll('.bar, .breath, .alt, .marks b:not(.following)')].map(rel), fol = el.querySelector('.marks b.following');
-        a.box = { w: er.width, h: er.height, n: rel(nm), p: pl.hidden ? null : rel(pl), f: fol ? rel(fol) : null, parts };
+        const parts = [...el.querySelectorAll('.alt, .marks b:not(.following)')].map(rel), bars = [...el.querySelectorAll('.bar, .breath')].map(rel), fol = el.querySelector('.marks b.following');
+        a.box = { w: er.width, h: er.height, n: rel(nm), p: pl.hidden ? null : rel(pl), f: fol ? rel(fol) : null, parts, bars };
       }
       const b = a.box, x0 = a.at.x - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
-      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
+      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
     }
     const keep = keepNames(items);
     for (const [id, a] of this.actors) {
@@ -1141,8 +1141,8 @@ export class ThreeRenderer {
       if (pillless !== !!a.pillless) { a.pillless = pillless; a.el.classList.toggle('pillless', pillless); }
       const followless = !keep.follows.has(id);
       if (followless !== !!a.followless) { a.followless = followless; a.el.classList.toggle('followless', followless); }
-      const top = items.find((x) => x.id === id)?.tier <= TIER.lit ? '1' : '';       // #1851: a name that wins is drawn over the bar or mark it meets (z-index 2 is the keys' mark, style.css)
-      if (top !== a.zTop && !a.keymark) { a.zTop = top; a.el.style.zIndex = top; }
+      const z = keep.z.has(id) ? String(keep.z.get(id)) : '';       // #1851: a label that keeps its name is over the ones that lost theirs, the more important over the less (labels.js)
+      if (z !== a.zTop) { a.zTop = z; a.el.style.zIndex = z; }
       a.el.style.transform = `translate(${a.at.x}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
     }
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
