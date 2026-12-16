@@ -1,7 +1,7 @@
 // #1848: the choice of the size of text and panels and of the edge margin, and the page measures that follow from it. Pure parts, in Node.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { SIZES, MARGINS, NARROW, sizesFor, sizeId, marginId, scaleOf, edgePx, inRoot, rectsArePage, scaleRect } from '../uiscale.js';
 
 test('three sizes: Normal 1, Large 1.25, TV 1.5; and three margins: 0, 2.5 % and 5 %', () => {
@@ -56,5 +56,23 @@ test('the zoom rules apply only under data-ui large or tv, and never to the map,
 test('--ui is 1 unless the body says otherwise; --safe-* are the phone\'s safe area or the margin, whichever is more', () => {
   assert.match(css, /--ui: 1;/); assert.match(css, /body\[data-ui="tv"\] \{ --ui: 1\.5; \}/); assert.match(css, /body\[data-ui="large"\] \{ --ui: 1\.25; \}/);
   assert.match(css, /--safe-t: max\(env\(safe-area-inset-top, 0px\), var\(--edge-t\)\)/);
-  for (const f of ['style.css', 'drawer.css', 'actionpanel.css']) assert.ok(!/env\(safe-area-inset/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').replace(/--safe-[trbl]: max\([^;]*;/g, '')), `${f} reads the safe area through --safe-*`);
+  // #1852: every style sheet of the client reads it through --safe-* (inside a zoomed root) or --psafe-* (outside one); only the two definitions name env().
+  for (const f of readdirSync(new URL('..', import.meta.url)).filter((x) => x.endsWith('.css'))) assert.ok(!/env\(safe-area-inset/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').replace(/--p?safe-[trbl]: max\([^;]*;/g, '')), `${f} reads the safe area through --safe-*`);
+});
+
+test('placeCard keeps a card clear of the screen\'s own margin, and is what it was with none (#1852)', async () => {
+  const { placeCard } = await import('../scrolltip.js');
+  const a = { left: 1000, top: 1000, right: 1060, bottom: 1030 }, none = { t: 0, r: 0, b: 0, l: 0 };
+  assert.deepEqual(placeCard(a, 340, 300, 1920, 1080), placeCard(a, 340, 300, 1920, 1080, 10, 12, none));
+  const e = { t: 54, r: 96, b: 54, l: 96 }, p = placeCard({ left: 1900, top: 1070, right: 1910, bottom: 1078 }, 510, 400, 1920, 1080, 10, 12, e);
+  assert.ok(p.left >= 96 + 12 && p.left + p.width <= 1920 - 96 - 12, JSON.stringify(p));
+  assert.ok(p.top >= 54 + 12 && p.top + Math.min(400, p.maxH) <= 1080 - 54 - 12, JSON.stringify(p));
+  assert.equal(p.maxH, 1080 - 108 - 24);
+});
+test('edgeNow is the margin in page pixels: the variables are over the zoom', async () => {
+  const { edgeNow } = await import('../uiscale.js');
+  const vars = { '--edge-t': '36px', '--edge-r': '64px', '--edge-b': '36px', '--edge-l': '64px' };
+  const doc = { body: { dataset: { ui: 'tv' } }, documentElement: {}, defaultView: { getComputedStyle: () => ({ getPropertyValue: (n) => vars[n] ?? '' }) } };
+  assert.deepEqual(edgeNow(doc), { t: 54, r: 96, b: 54, l: 96 });
+  assert.deepEqual(edgeNow({ body: { dataset: {} }, documentElement: {}, defaultView: { getComputedStyle: () => ({ getPropertyValue: () => '' }) } }), { t: 0, r: 0, b: 0, l: 0 });
 });

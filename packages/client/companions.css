@@ -1,5 +1,5 @@
 /* Companions (companions.js, stage C8): the cast chooser for a summon, and the pickers and rows for what a master does with its companions. */
-#cc-chooser { position: fixed; left: 50%; transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 96px); z-index: 12; width: min(460px, calc(100% - 16px)); max-height: min(58dvh, 440px);
+#cc-chooser { position: fixed; left: 50%; transform: translateX(-50%); top: calc(max(10px, var(--safe-t)) + 96px); z-index: 12; width: min(460px, calc(100% - 16px)); max-height: min(58dvh, 440px);
   background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 #cc-chooser[hidden] { display: none; }
 #cc-chooser .cc-body { overflow-y: auto; display: grid; gap: 6px; min-height: 0; }

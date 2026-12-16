@@ -1,5 +1,5 @@
 /* The reaction question (reactionprompt.js). Above every panel and the dice, under the toast. */
-#rp { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: #000b; overflow-y: auto; overscroll-behavior: contain; }
+#rp { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; padding: max(12px, var(--safe-t)) 12px max(12px, var(--safe-b)); background: #000b; overflow-y: auto; overscroll-behavior: contain; }
 #rp.rp-dm { background: transparent; pointer-events: none; place-items: end center; }
 #rp.rp-dm .rp-card { pointer-events: auto; }
 .rp-card { width: min(460px, 100%); max-height: 100%; overflow-y: auto; background: var(--panel-2); border: 2px solid var(--accent); border-radius: var(--radius); padding: 16px; box-shadow: 0 8px 40px #000a; animation: rp-in .18s ease-out; }
@@ -13,11 +13,11 @@
 .rp-card .rp-take { width: 100%; min-height: 52px; font-size: 17px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .rp-card .rp-no { width: 100%; min-height: 52px; font-size: 16px; }
 .rp-err { margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius); background: var(--bad); color: #fff; font-weight: 600; }
-#rp-wait { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 96px); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--accent); font-weight: 600; text-align: center; box-shadow: 0 4px 20px #0006; }
+#rp-wait { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); top: calc(max(10px, var(--safe-t)) + 96px); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--accent); font-weight: 600; text-align: center; box-shadow: 0 4px 20px #0006; }
 body.rp-open #gl { touch-action: none; }
 /* Every question (#1819 began it with the question after a hit; #1824 made it all of them): a compact card at the foot of the screen, the map left in view and still to be turned and zoomed.
    The card is a column: `.rp-body` (the words and the choices) scrolls when the choices are many; `.rp-foot` (the refusal, the third answer, the engine's refusal of an answer) never does. */
-#rp.rp-low, #rp.rp-low.rp-dm { background: transparent; pointer-events: none; place-items: end center; overflow: visible; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+#rp.rp-low, #rp.rp-low.rp-dm { background: transparent; pointer-events: none; place-items: end center; overflow: visible; padding-bottom: max(8px, var(--safe-b)); }
 #rp.rp-low .rp-card { pointer-events: auto; display: flex; flex-direction: column; padding: 10px 12px; border-width: 1px; max-height: min(54vh, 460px); overflow: hidden; box-shadow: 0 4px 22px #0009; }
 #rp.rp-low .rp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 #rp.rp-low .rp-foot { flex: none; padding-top: 4px; }

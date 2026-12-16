@@ -210,7 +210,7 @@ async function dyingCard(browser, url) {
           await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.side === 'party' && e.kind === 'pc' && e.hp <= 0 && !e.dead));
           await page.click('#cc [data-cc="publish"]');
           await calm(page);
-          await wait(page, () => document.querySelector('#cc .cc-dying'));
+          await wait(page, () => document.querySelector('#cc .cc-dying') && document.querySelector('#cc [data-cc="continue"]'));
         });
         await run.do('the XP and the loot are in view, Continue is reachable, and the Dying block follows them', async () => {
           const m = await page.evaluate(() => {

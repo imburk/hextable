@@ -12,6 +12,9 @@
   --safe-b: max(env(safe-area-inset-bottom, 0px), var(--edge-b)); --safe-l: max(env(safe-area-inset-left, 0px), var(--edge-l));
 }
 * { box-sizing: border-box; }
+/* #1852: what is not inside a zoomed root (the handout viewer) reads the margin in page pixels: the phone's safe area or the margin times the zoom (--edge-* is over the zoom). */
+body { --psafe-t: max(env(safe-area-inset-top, 0px), calc(var(--edge-t) * var(--ui))); --psafe-r: max(env(safe-area-inset-right, 0px), calc(var(--edge-r) * var(--ui)));
+  --psafe-b: max(env(safe-area-inset-bottom, 0px), calc(var(--edge-b) * var(--ui))); --psafe-l: max(env(safe-area-inset-left, 0px), calc(var(--edge-l) * var(--ui))); }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--ink); font: 15px/1.35 var(--body); -webkit-tap-highlight-color: transparent; }
 canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
@@ -48,7 +51,7 @@ input { background: var(--panel-2); border: 1px solid var(--line); border-radius
 .label .bar { width: 44px; position: relative; }
 .bar.notch::after { content: ''; position: absolute; left: calc(50% - 1px); top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 0 1px #000a; } .label.dead { opacity: .35; } .label.dead .bar { display: none; }
 /* #1839: the target the keys marked (V, C): an outline, a pointer and the word, so it is told from the other lit ones without colour */
-.label.keymark { z-index: 2; } .label.keymark > span { padding: 1px 7px; border: 2px solid #fff; outline: 2px dashed #000; border-radius: 9px; background: #000c; } .label.keymark > span::before { content: '\25B6 Target: '; font-weight: 400; }
+.label.keymark { z-index: 999 !important; } .label.keymark > span { padding: 1px 7px; border: 2px solid #fff; outline: 2px dashed #000; border-radius: 9px; background: #000c; } .label.keymark > span::before { content: '\25B6 Target: '; font-weight: 400; }
 .label.down span::after { content: ' (down)'; font-weight: 400; }
 .bar { height: 6px; background: #0008; border-radius: 3px; overflow: hidden; border: 1px solid #0006; }
 .label .breath { width: 44px; height: 5px; background: #0008; border-radius: 3px; overflow: hidden; border: 1px solid #0006; } .label .breath[hidden] { display: none; }
@@ -526,8 +529,8 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 .mp #mp-status { margin: 6px 0; overflow-wrap: anywhere; }
 .mp .mp-list { margin: 6px 0 6px 18px; padding: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .mp .mp-list[hidden] { display: none; }
-/* #1845: a name that gives way to a nearer or more important one (labels.js) is drawn in no colour: its place and its words stay, so nothing moves and a screen reader still has it; the bar and the marks stay. A place pill that gives way is clear the same way, and so is "Following", which would lie over the names that are kept. The height tag is a button and stays. */
-.label.nameless > span { color: transparent; text-shadow: none; } .label.pillless .lvl, .label.nameless .marks b.following { opacity: 0; }
+/* #1845: a name that gives way to a nearer or more important one (labels.js) is drawn in no colour: its place and its words stay, so nothing moves and a screen reader still has it; the bar and the marks stay. A place pill that gives way is clear the same way, and so is "Following" (#1851: when it would lie over a name that is kept or a bar or mark of another creature). The height tag is a button and stays. */
+.label.nameless > span { color: transparent; text-shadow: none; } .label.pillless .lvl, .label.followless .marks b.following { opacity: 0; }
 
 /* #1848: Size of text and panels. One rule: `zoom` on the roots of what is laid over the map, never on the map (#gl), the labels' layer (#labels: its labels are placed by
    `transform` in page pixels, so each label's parts are scaled instead, below), the dice's canvas or the pings. Large and TV only: Normal has no `data-ui` and no zoom rule applies.
@@ -535,7 +538,8 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 body[data-ui="large"] { --ui: 1.25; } body[data-ui="tv"] { --ui: 1.5; }
 body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #turnline, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b,
   #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser,
-  #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, #splash-card) { zoom: var(--ui); }
+  #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, #splash-card,
+  .spellcard, .scrolltip, #link-note) { zoom: var(--ui); }
 /* The labels: the layer is placed by pixels from the camera, so a zoom on it would move every label. Each label keeps its place (its own `transform`, in page pixels) and its parts
    are scaled: the box of the label is then as big as it is drawn, which is what labels.js measures. */
 body:is([data-ui="large"], [data-ui="tv"]) .label:not(.col-label) > * { zoom: var(--ui); }

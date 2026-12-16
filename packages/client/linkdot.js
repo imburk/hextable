@@ -1,4 +1,5 @@
 import { escStrict as esc } from './esc.js';
+import { pageRect, currentK, edgeNow } from './uiscale.js';
 // The connection dot (issue #246): how it looks and what a tap says. The judging is linkquality.js; the measuring is transport.js.
 // Each state has its own shape as well as its colour (a circle, a triangle, a crossed square), a word, and an aria-label.
 // This file touches the DOM only inside `mountDot`, so tracker.js may import `dotHTML` and tests may load it without a document.
@@ -27,9 +28,10 @@ export function mountDot({ transport, parent, before }) {
   parent.insertBefore(btn, before ?? null); document.body.append(note);
   let open = false;
   const place = () => {
-    const r = btn.getBoundingClientRect(), w = Math.min(280, innerWidth - 24);
-    note.style.width = `${w}px`; note.style.top = `${r.bottom + 6}px`;
-    note.style.left = `${Math.max(12, Math.min(r.right - w, innerWidth - w - 12))}px`;
+    // In page pixels; the note's own style is in its own pixels (its zoom multiplies them again), so each length is divided by the zoom (#1852).
+    const k = currentK(), e = edgeNow(), r = pageRect(btn), w = Math.min(280 * k, innerWidth - e.l - e.r - 24);
+    note.style.width = `${w / k}px`; note.style.top = `${(r.bottom + 6) / k}px`;
+    note.style.left = `${Math.max(12 + e.l, Math.min(r.right - w, innerWidth - e.r - w - 12)) / k}px`;
   };
   const show = (on) => { open = on; note.hidden = !on; btn.setAttribute('aria-expanded', String(on)); if (on) { render(); place(); } };
   function render() {

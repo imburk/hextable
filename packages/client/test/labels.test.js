@@ -81,3 +81,39 @@ test('the input is not changed, and an empty list is fine', () => {
   keepNames(items); assert.equal(JSON.stringify(items), copy);
   assert.equal(keepNames([]).names.size, 0);
 });
+
+test('#1851: a bar of a creature that has no name takes no name away; the name is drawn over it', () => {
+  const bar = at(0, 20, 44, 6), r = keepNames([it('far', at(200), { dist: 20, bars: [bar] }), it('near', at(10, 14), { dist: 1 }), it('x', at(10, 14), { dist: 30 })]);
+  assert.deepEqual([...r.names].sort(), ['far', 'near'], 'x loses to the name of near, not to bars');
+  const lost = keepNames([it('a', at(0, 0), { dist: 1 }), it('b', at(0, 4), { dist: 2, bars: [bar] }), it('c', at(10, 14), { dist: 3 })]);
+  assert.equal(lost.names.has('b'), false); assert.equal(lost.names.has('c'), true, 'the bar of b, whose name was lost, does not count');
+  assert.ok(r.z.get('near') > r.z.get('x') || !r.z.has('x'), 'a name that is kept is over the others');
+});
+
+test('#1851: a bar counts against a name only when its label is drawn above it (its own name was kept first)', () => {
+  const bar = at(0, 20, 44, 6);
+  assert.deepEqual(names([it('a', at(200), { dist: 1, bars: [bar] }), it('b', at(10, 14), { dist: 9 })]), ['a'], 'a is nearer and kept: its bar is over the name of b');
+  assert.deepEqual(names([it('a', at(200), { dist: 9, bars: [bar] }), it('b', at(10, 14), { dist: 1 })]), ['a', 'b'], 'b is the nearer: the bar of a is under it');
+  const r = keepNames([it('a', at(200), { dist: 1 }), it('b', at(0), { dist: 5 }), it('c', at(0, 40), { dist: 9 })]);
+  assert.ok(r.z.get('a') > r.z.get('b') && r.z.get('b') > r.z.get('c'), 'the more important is on top');
+  assert.deepEqual([...keepNames([it('a', at(200), { dist: 1, bars: [bar] }), it('b', at(10, 14), { dist: 9, tier: TIER.lit })]).names].sort(), ['a', 'b'], 'a lit name wins over a bar');
+  assert.deepEqual(names([it('b', at(10, 14), { bars: [at(10, 14, 20, 6)] })]), ['b'], 'its own parts never count');
+});
+
+test('#1851: marks with words and the height tag count against the names of every other creature, whatever the order', () => {
+  const mark = at(0, 20, 50, 16);
+  assert.deepEqual(names([it('a', at(200), { dist: 20, parts: [mark] }), it('b', at(10, 14), { dist: 1 })]), ['a'], 'a nearer name under the words of a far creature goes');
+  assert.deepEqual(names([it('a', at(200), { dist: 20, parts: [mark] }), it('b', at(10, 14), { dist: 1, tier: TIER.lit })]), ['a', 'b'], 'a lit one stays');
+  const gap = (g, named) => names([it('a', at(200), { parts: [at(0, 100, 40, 6)] }), it('b', at(0, 106 + g, 40, 14), { named })]);
+  assert.deepEqual(gap(0, false), ['a'], 'a lost name needs the margin from a mark'); assert.deepEqual(gap(MARGIN, false), ['a', 'b']);
+  assert.deepEqual(gap(1, true), ['a', 'b']);
+});
+
+test('#1851: "Following" gives way to a kept name and to the parts of another, not to its own label', () => {
+  const f = at(0, 0, 50, 16), own = at(0, 16, 50, 14);
+  const fol = (more) => [...keepNames([it('a', own, { follow: f }), ...more]).follows].filter((x) => x === 'a');
+  assert.deepEqual(fol([]), ['a']);
+  assert.deepEqual(fol([it('b', at(10, 4, 30, 14), { dist: 1 })]), [], 'a name over it: it goes');
+  assert.deepEqual(fol([it('b', at(300), { bars: [at(20, 8, 44, 6)] })]), [], 'a bar over it: it goes');
+  assert.deepEqual(fol([it('b', at(300, 300))]), ['a']);
+});
