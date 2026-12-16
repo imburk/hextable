@@ -31,6 +31,7 @@ import { ARGS, startServer, stopServer, failures, seeded } from './smoke/lib.mjs
 const REGISTRY = {
   base: ['solo', 'multiplayer'],
   armed: ['armed'],
+  walkup: ['walkup'],
   aimrange: ['aimrange'],
   cancelaim: ['cancelaim'],
   tvsize: ['tvsize'],

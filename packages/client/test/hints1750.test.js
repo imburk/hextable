@@ -79,7 +79,7 @@ test('a move that leaves a foe\'s reach can draw an Opportunity Attack: who, and
 });
 
 test('the tap on a creature out of reach is said and keeps the aim, for an attack, an action and a feature', () => {
-  assert.match(app, /!targetsFor\(S, e, \{ attack: mode\.id \}\)\.includes\(tapped\.id\)\) return refuseReach/);
+  assert.match(app, /!targetsFor\(S, e, \{ attack: mode\.id \}\)\.includes\(tapped\.id\)\) return (walkTap\(e, tapped, wasWalk\) \|\| )?refuseReach/);       // #1856: a melee attack offers the walk first, then says why
   assert.match(app, /!targetsFor\(S, e, \{ action: mode\.id \}\)\.includes\(tapped\.id\)\) return refuseReach/);
   assert.match(app, /!targetsFor\(S, e, \{ feature: mode\.id, mode: mode\.extra\?\.mode \}\)\.includes\(tapped\.id\)\) \{/);
   assert.match(app, /if \(far > 5\) hl\.range = reachEdge\(S, e, far\)/, 'the reach of a feature is drawn');

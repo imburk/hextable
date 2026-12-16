@@ -1037,6 +1037,22 @@
   },
   {
     "when": [
+      "packages/client/walkup.js"
+    ],
+    "tests": [
+      "packages/client/test/walkup.test.js",
+      "packages/client/test/hints1750.test.js",
+      "packages/client/test/targetkeys.test.js"
+    ],
+    "smoke": [
+      "walkup",
+      "armed",
+      "aimrange"
+    ],
+    "why": "#1856: walkup.js chooses the walk to a foe that cannot be struck from here; app.js lends the engine's answers. The walkup pass plays the offer, the shown path, the walk and the strike with a finger and by keys; armed and aimrange pin the old refusals that stay for a foe no walk reaches"
+  },
+  {
+    "when": [
       "packages/client/keys.js",
       "packages/client/targetkeys.js",
       "packages/client/logview.js",

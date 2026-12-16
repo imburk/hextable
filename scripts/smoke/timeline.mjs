@@ -237,9 +237,54 @@ async function pacingTable(browser, url) {
   });
 }
 
+// #1860: one Skip, pressed while a monster's turn plays, takes the run of foe turns to the next party turn: the later steps are shown at once (the log still tells them), and nothing is left playing.
+async function skipRun(browser, url) {
+  await scenario('timeline: one skip takes a run of monsters\' turns to the party', async (run) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }, { pace: 'wait' });
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      await run.do('play solo at the default pace', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(() => { window.hextable.dice.show = 'off'; });
+      });
+      await run.do('three or more foe turns come one after another, with the DM\'s auto-play on', async () => {
+        for (let i = 0; i < 12; i++) {
+          await foeTurn(page, null);
+          const n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
+          if (n >= 3) return;
+        }
+        throw new Error('no run of three foe turns in twelve fights');
+      });
+      await run.do('a skip while the first plays: the rest is shown at once, and the party\'s turn comes with nothing playing', async () => {
+        await setPace(page, 'wait');
+        await page.evaluate(() => {
+          const h = window.hextable, tl = h.timeline, push = tl.push.bind(tl); h.seen = { pushes: [], busyAfter: 0, skipped: false };
+          tl.push = (st, ev, meta) => { const r = push(st, ev, meta); h.seen.pushes.push({ n: ev.length, instant: !!meta?.instant, skipped: h.seen.skipped, busy: tl.busy() }); return r; };
+          setInterval(() => { const S = h.state, c = S?.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id]; if (h.seen.skipped && tl.busy() && c?.side === 'foe') h.seen.busyAfter++; }, 15);      // busy while a foe is up
+          const dm = document.getElementById('dm-auto'); dm.checked = true; dm.dispatchEvent(new Event('change'));
+        });
+        await wait(page, () => !document.getElementById('pace-wait').hidden, null, 15000);
+        const at = await page.evaluate(() => { window.hextable.seen.skipped = true; document.getElementById('pace-wait').click(); return performance.now(); });
+        await wait(page, () => { const S = window.hextable.state; return !S.encounter || S.entities[S.encounter.order[S.encounter.turn].id].side !== 'foe'; }, null, 30000);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        await calm(page);
+        const r = await page.evaluate((t0) => ({ took: performance.now() - t0, seen: window.hextable.seen, side: (() => { const S = window.hextable.state; return S.encounter ? S.entities[S.encounter.order[S.encounter.turn].id].side : 'none'; })() }), at);
+        const later = r.seen.pushes.filter((x) => x.skipped).slice(0, -1);      // the last update hands the table to a hero and plays as usual
+        if (later.length < 2) throw new Error(`fewer than two updates after the skip: ${JSON.stringify(r.seen.pushes)}`);
+        if (later.some((x) => x.n && !x.instant)) throw new Error(`an update after the skip was played as beats: ${JSON.stringify(later)}`);
+        if (r.seen.busyAfter) throw new Error(`the timeline was busy ${r.seen.busyAfter} times after the skip`);
+        if (r.side === 'foe') throw new Error('the foes\' turns did not end');
+        if (await shown(page, '#pace-wait')) throw new Error('"…" is still showing');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=timeline.
 export default async function (browser, url) {
   await pacing(browser, url, 'timeline at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pacing(browser, url, 'timeline at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await pacingTable(browser, url);
+  await skipRun(browser, url);
 }
