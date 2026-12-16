@@ -38,6 +38,14 @@ function h(tag, attrs = {}, ...kids) {
 // ---------- what a feature needs, by what its record says ----------
 export const formOf = (e) => (typeof e.form === 'string' ? e.form : e.form?.block) ?? null;
 export const formName = (e) => { const id = formOf(e); return id ? CONTENT.monsters[id]?.name ?? nice(id) : ''; };
+// #1878: the feature a creature in a form can leave it with, or null. Leaving is the same use of the feature that took the form, with no form named (engine/features.js `shapeShift`: its time, no use,
+// so with no uses left it is still allowed). The feature is the one the form's lasting effect came from (`fx.feature`; a view that does not carry the effect has only the one feature with a form to
+// name). A whole form (Polymorph and the spells like it, `form.whole`) is the spell's, ended by its Concentration or the DM, never through a feature. Pure.
+export function leaveFeat(S, e) {
+  if (!e.form || typeof e.form !== 'object' || e.form.whole) return null;
+  const forms = (e.feats ?? []).filter((f) => f.action?.form), fx = (S?.effects ?? []).find((x) => x.id === e.form.fx);
+  return (fx?.feature ? forms.find((f) => f.id === fx.feature) : forms.length === 1 ? forms[0] : null) ?? null;
+}
 // Which chooser a feature has: 'modes', 'choice' (a skill or a tool to name, DEBT T96), 'form', 'pool', 'targets' (a list of creatures, Intimidating Presence), 'exchange', 'swap' (Font of Inspiration, Wild Resurgence), 'free' (casts through it),
 // 'evoker', 'repel' (with a cast), 'prey' (with an attack), 'hurl' (a slot may pay), 'slot' (a spell slot is part of its price), or null.
 const manyTargets = (f) => typeof f.action?.target?.creature?.count === 'number' && f.action.target.creature.count > 1;
