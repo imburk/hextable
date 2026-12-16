@@ -16,6 +16,7 @@ import { readEntry } from './shared/content/reader.js';
 import { CLARIFICATIONS } from './shared/content/clarifications.js';
 import { dwellTimer, placeCard, PRESS_MS } from './scrolltip.js';
 import { esc } from './esc.js';
+import { pageRect, currentK, edgeNow } from './uiscale.js';
 
 export const HOVER_MS = 400;           // a computer: the mouse rests on a spell this long (the scroll card's own 3 s is for text that is not a spell)
 export const CARD_KEYS = ['i', '?'];   // focus plus one of these
@@ -96,13 +97,13 @@ export function cardModel(id) {
 // ---------- where it goes (pure) ----------
 // placeCard keeps the card inside the screen. `avoid` is a rect the card must not cover (the die at the bottom: its confirm is a tap on it, #750): when the card would
 // touch it, the card sits above it, and shrinks (it scrolls inside) when there is not room.
-export function placeClear(a, w, h, vw, vh, avoid = null, gap = 10, margin = 12) {
-  const p = placeCard(a, w, h, vw, vh, gap, margin), ch = Math.min(h, p.maxH);
+export function placeClear(a, w, h, vw, vh, avoid = null, gap = 10, margin = 12, edge = null) {
+  const p = placeCard(a, w, h, vw, vh, gap, margin, edge), ch = Math.min(h, p.maxH), top0 = (edge?.t ?? 0) + margin;
   if (!avoid || !(avoid.right > avoid.left) || !(avoid.bottom > avoid.top)) return p;
   const hit = p.left < avoid.right && p.left + p.width > avoid.left && p.top < avoid.bottom && p.top + ch > avoid.top;
   if (!hit) return p;
-  const room = Math.max(80, avoid.top - gap - margin), nh = Math.min(ch, room);
-  return { left: p.left, width: p.width, maxH: nh, top: Math.max(margin, avoid.top - gap - nh) };
+  const room = Math.max(80, avoid.top - gap - top0), nh = Math.min(ch, room);
+  return { left: p.left, width: p.width, maxH: nh, top: Math.max(top0, avoid.top - gap - nh) };
 }
 
 // ---------- markup for callers ----------
@@ -164,11 +165,12 @@ export function openSpellCard(anchor, id, via = 'key') {
   closeSpellCard(); cssOnce();
   const m = cardModel(id);
   card = buildCard(m); how = via; anchorNow = anchor;
-  const vw = document.documentElement.clientWidth, vh = window.innerHeight, r = anchor.getBoundingClientRect();
-  card.style.visibility = 'hidden'; card.style.width = `${Math.min(340, vw - 24)}px`; card.style.maxHeight = `${Math.max(80, vh - 24)}px`; document.body.append(card);
-  const die = document.getElementById('btn-menu'), dr = die && die.getClientRects().length ? die.getBoundingClientRect() : null;
-  const p = placeClear(r, 340, card.offsetHeight, vw, vh, dr);
-  card.style.left = `${p.left}px`; card.style.top = `${p.top}px`; card.style.maxHeight = `${p.maxH}px`; card.style.visibility = '';
+  // In page pixels; the card's own style is in its own pixels (the zoom multiplies them again), so each length is divided by the zoom when it is written (#1852).
+  const k = currentK(), e = edgeNow(), vw = document.documentElement.clientWidth, vh = window.innerHeight, r = pageRect(anchor);
+  card.style.visibility = 'hidden'; card.style.width = `${Math.min(340 * k, vw - e.l - e.r - 24) / k}px`; card.style.maxHeight = `${Math.max(80, vh - e.t - e.b - 24) / k}px`; document.body.append(card);
+  const die = document.getElementById('btn-menu'), dr = die && die.getClientRects().length ? pageRect(die) : null;
+  const p = placeClear(r, 340 * k, card.offsetHeight * k, vw, vh, dr, 10, 12, e);
+  card.style.left = `${p.left / k}px`; card.style.top = `${p.top / k}px`; card.style.maxHeight = `${p.maxH / k}px`; card.style.visibility = '';
   anchor.setAttribute('aria-describedby', ID);
   card.addEventListener('pointerleave', (e) => { if (how === 'hover' && e.pointerType === 'mouse') closeSpellCard(); });
   return card;

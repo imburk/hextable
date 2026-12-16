@@ -12,6 +12,9 @@
   --safe-b: max(env(safe-area-inset-bottom, 0px), var(--edge-b)); --safe-l: max(env(safe-area-inset-left, 0px), var(--edge-l));
 }
 * { box-sizing: border-box; }
+/* #1852: what is not inside a zoomed root (the handout viewer) reads the margin in page pixels: the phone's safe area or the margin times the zoom (--edge-* is over the zoom). */
+body { --psafe-t: max(env(safe-area-inset-top, 0px), calc(var(--edge-t) * var(--ui))); --psafe-r: max(env(safe-area-inset-right, 0px), calc(var(--edge-r) * var(--ui)));
+  --psafe-b: max(env(safe-area-inset-bottom, 0px), calc(var(--edge-b) * var(--ui))); --psafe-l: max(env(safe-area-inset-left, 0px), calc(var(--edge-l) * var(--ui))); }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--ink); font: 15px/1.35 var(--body); -webkit-tap-highlight-color: transparent; }
 canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
@@ -535,7 +538,8 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 body[data-ui="large"] { --ui: 1.25; } body[data-ui="tv"] { --ui: 1.5; }
 body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #turnline, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b,
   #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser,
-  #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, #splash-card) { zoom: var(--ui); }
+  #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, #splash-card,
+  .spellcard, .scrolltip, #link-note) { zoom: var(--ui); }
 /* The labels: the layer is placed by pixels from the camera, so a zoom on it would move every label. Each label keeps its place (its own `transform`, in page pixels) and its parts
    are scaled: the box of the label is then as big as it is drawn, which is what labels.js measures. */
 body:is([data-ui="large"], [data-ui="tv"]) .label:not(.col-label) > * { zoom: var(--ui); }

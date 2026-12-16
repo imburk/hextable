@@ -5,8 +5,9 @@ import { sleep, scenario, wait, calm, state, open, playSolo, settle, closeMenu, 
 // At 1920x1080 with the mouse at TV size and the large edge margin, and at 390x844 with touch at Large: a fight with the fighter beside a goblin, her turn. Checked: every box laid over the
 // map is whole on the screen and inside the margin; no two of them overlap that did not at Normal in the same state; no root of the zoom rule is inside another; the die and the hint bar are as
 // big as the size says; the buttons a turn uses are at least 44 px; a label is as big as the size says and the camera's clear part of the map is inside the margin; then a turn is played
-// (arm an attack, tap the goblin, end the turn) and there is no page error. With SMOKE_SHOTS=<dir> a picture of each is kept. Settings offers the sizes of the screen: three from 600 px wide, two below.
-const ROOTS = '#hint, #join, #cam, #cam-fly, #cam-party, #turnline, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b, #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser, #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status';
+// (arm an attack, tap the goblin, end the turn) and there is no page error. Second pass (#1852): a spell card and a scroll tip opened at the screen's right and bottom edges, the companions chooser, the legendary
+// bar and the handout viewer shown, stay whole on the screen, inside the margin and as big as the size says. With SMOKE_SHOTS=<dir> a picture of each is kept. Settings offers the sizes of the screen: three from 600 px wide, two below.
+const ROOTS = '#hint, #join, #cam, #cam-fly, #cam-party, #turnline, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b, #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser, #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, .spellcard, .scrolltip, #link-note';
 const BIG = { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
 // Which boxes are laid over the map now: their page rectangles, and which of them overlap.
@@ -93,6 +94,47 @@ async function tvPass(browser, url, label, opts, want) {
         if (!m || Math.abs(m.w - 44 * k) > 2.5) throw new Error(`a label's bar is ${JSON.stringify(m)}, not ${44 * k} wide`);
         const c = await page.evaluate(() => { const h = window.hextable; return h.R.screenOf(h.state.entities[Object.keys(h.state.entities)[0]].pos) ? true : false; });
         if (!c) throw new Error('the renderer has no screen point');
+      });
+
+      await run.do('a spell card and a scroll tip at the screen edges, the companions chooser, the legendary bar and the handout viewer stay on the screen, inside the margin, at the size asked', async () => {
+        const mx = Math.round(edge * vw) - 1, my = Math.round(edge * vh) - 1;
+        const rect = (sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e || e.hidden || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }, sel);
+        const within = (id, r, pad = 0) => { if (!r) throw new Error(`${id} is not shown`); if (r.l < mx - 1 || r.t < my - 1 || r.r > vw - mx + 1 || r.b > vh - my + 1) throw new Error(`${id} is off the screen or in the ${want.margin} margin: ${JSON.stringify(r)} (${mx}, ${my})`); };
+        await closeMenu(page);
+        // the cards: an anchor at the bottom right corner of the screen, so each card is pushed in
+        await page.evaluate(async () => {
+          const a = document.createElement('button'); a.id = 'tv-anchor'; a.dataset.spellcard = 'fireball'; a.textContent = 'Fireball';
+          a.style.cssText = 'position:fixed;right:2px;bottom:2px;z-index:70;width:60px;height:30px';
+          document.body.append(a);
+          const sc = await import(new URL('./spellcard.js', location.href).href); sc.openSpellCard(a, 'fireball', 'key');
+        });
+        const card = await rect('#spellcard'); within('the spell card', card);
+        if (Math.abs(card.w - Math.min(340 * k, vw - 2 * mx - 24)) > 2) throw new Error(`the spell card is ${card.w} wide, not ${340 * k}`);
+        await shot(`${want.size}-${want.margin}-${vw}x${vh}-spellcard`);
+        await page.evaluate(async () => { const sc = await import(new URL('./spellcard.js', location.href).href); sc.closeSpellCard(); const st = await import(new URL('./scrolltip.js', location.href).href); st.pop(document.getElementById('tv-anchor'), { title: 'A scroll', sub: 'a tip', text: 'Some words that the card says.\n'.repeat(6) }); });
+        const tip = await rect('#scrolltip'); within('the scroll tip', tip);
+        if (Math.abs(tip.w - Math.min(320 * k, vw - 2 * mx - 24)) > 2) throw new Error(`the scroll tip is ${tip.w} wide, not ${320 * k}`);
+        await shot(`${want.size}-${want.margin}-${vw}x${vh}-scrolltip`);
+        await page.evaluate(async () => { (await import(new URL('./scrolltip.js', location.href).href)).hide(); document.getElementById('tv-anchor').remove(); });
+        // the panels: shown with a few words, as the app does when it has something for them
+        const shown = await page.evaluate(() => {
+          const out = [];
+          for (const [sel, html] of [['#cc-chooser', '<div class="cc-head"><b>Cast a summon</b></div><div class="cc-body"><p>Pick one.</p></div>'], ['#lg', '<p>The dragon may act.</p><button type="button">Skip</button>'], ['#viewer', '']]) {
+            const e = document.querySelector(sel); if (!e) { out.push(`${sel} missing`); continue; }
+            if (html) e.innerHTML = html;
+            e.hidden = false; e.dataset.tvForced = '1';
+          }
+          document.getElementById('viewer-title').textContent = 'A handout'; document.getElementById('viewer-stage').innerHTML = ''; const vt = document.getElementById('viewer-text'); vt.hidden = false; vt.textContent = 'A line of the handout.';
+          return out;
+        });
+        if (shown.length) throw new Error(shown.join());
+        for (const sel of ['#cc-chooser', '#lg']) within(sel, await rect(sel));
+        const head = await rect('#viewer header'), foot = await rect('#viewer-text');
+        if (!head || head.t < my - 1 || head.l < mx - 1 || head.r > vw - mx + 1) throw new Error(`the handout viewer's header is not inside the margin: ${JSON.stringify(head)}`);
+        if (!foot || foot.b > vh + 1) throw new Error(`the handout text is off the screen: ${JSON.stringify(foot)}`);
+        if (my > 0 && (await page.evaluate(() => { const r = document.getElementById('viewer-text'); const pb = parseFloat(getComputedStyle(r).paddingBottom); return pb; })) < my - 1) throw new Error('the handout text keeps no room for the margin');
+        await shot(`${want.size}-${want.margin}-${vw}x${vh}-panels`);
+        await page.evaluate(() => { for (const e of document.querySelectorAll('[data-tv-forced]')) { e.hidden = true; delete e.dataset.tvForced; } });
       });
 
       await run.do('a turn is played: arm an attack, tap the goblin, end the turn', async () => {

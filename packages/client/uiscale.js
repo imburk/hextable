@@ -34,6 +34,12 @@ export function edgePx(margin, width, height) {
 }
 // The zoom in force, as the page's body says it (no data-ui: 1). Read where a measure must be turned into a root's own pixels, and back.
 export const currentK = (doc = globalThis.document) => scaleOf(doc?.body?.dataset?.ui ?? 'normal');
+// The margin now, in page pixels { t, r, b, l }, as the page says it (`--edge-*` are over the zoom): what a script that places a box in page pixels keeps clear of. Zero at Normal with no margin.
+export function edgeNow(doc = globalThis.document) {
+  const out = { t: 0, r: 0, b: 0, l: 0 };
+  try { const cs = doc.defaultView.getComputedStyle(doc.documentElement), k = currentK(doc); for (const s of Object.keys(out)) out[s] = Math.max(0, Math.round((parseFloat(cs.getPropertyValue(`--edge-${s}`)) || 0) * k)); } catch { /* none */ }
+  return out;
+}
 // A length measured in page pixels, for a rule that sits inside a zoomed root (CSS multiplies it by the zoom again), in tenths of a pixel.
 export const inRoot = (px, k) => Math.round((px / (k || 1)) * 10) / 10;
 // Whether a rectangle read from `getBoundingClientRect` is in page pixels, from the probe's two answers (a 10 px box at zoom 2 reads 20 or 10).
