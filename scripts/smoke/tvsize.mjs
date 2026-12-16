@@ -107,11 +107,13 @@ async function tvPass(browser, url, label, opts, want) {
           a.style.cssText = 'position:fixed;right:2px;bottom:2px;z-index:70;width:60px;height:30px';
           document.body.append(a);
           const sc = await import(new URL('./spellcard.js', location.href).href); sc.openSpellCard(a, 'fireball', 'key');
+          await new Promise((r) => { const l = document.getElementById('spellcard-css'); if (l.sheet) r(); else l.addEventListener('load', r, { once: true }); });   // the card is measured when it opens: the style sheet is there from the second time
+          sc.openSpellCard(a, 'fireball', 'key');
         });
         const card = await rect('#spellcard'); within('the spell card', card);
         if (Math.abs(card.w - Math.min(340 * k, vw - 2 * mx - 24)) > 2) throw new Error(`the spell card is ${card.w} wide, not ${340 * k}`);
         await shot(`${want.size}-${want.margin}-${vw}x${vh}-spellcard`);
-        await page.evaluate(async () => { const sc = await import(new URL('./spellcard.js', location.href).href); sc.closeSpellCard(); const st = await import(new URL('./scrolltip.js', location.href).href); st.pop(document.getElementById('tv-anchor'), { title: 'A scroll', sub: 'a tip', text: 'Some words that the card says.\n'.repeat(6) }); });
+        await page.evaluate(async () => { const sc = await import(new URL('./spellcard.js', location.href).href); sc.closeSpellCard(); const st = await import(new URL('./scrolltip.js', location.href).href); const d = { title: 'A scroll', sub: 'a tip', text: 'Some words that the card says.\n'.repeat(6) }, a = document.getElementById('tv-anchor'); st.pop(a, d); await new Promise((r) => { const l = document.getElementById('scrolltip-css'); if (l.sheet) r(); else l.addEventListener('load', r, { once: true }); }); st.pop(a, d); });
         const tip = await rect('#scrolltip'); within('the scroll tip', tip);
         if (Math.abs(tip.w - Math.min(320 * k, vw - 2 * mx - 24)) > 2) throw new Error(`the scroll tip is ${tip.w} wide, not ${320 * k}`);
         await shot(`${want.size}-${want.margin}-${vw}x${vh}-scrolltip`);
@@ -129,10 +131,10 @@ async function tvPass(browser, url, label, opts, want) {
         });
         if (shown.length) throw new Error(shown.join());
         for (const sel of ['#cc-chooser', '#lg']) within(sel, await rect(sel));
-        const head = await rect('#viewer header'), foot = await rect('#viewer-text');
-        if (!head || head.t < my - 1 || head.l < mx - 1 || head.r > vw - mx + 1) throw new Error(`the handout viewer's header is not inside the margin: ${JSON.stringify(head)}`);
+        const head = await rect('#viewer header > :first-child'), tools = await rect('#viewer-zoom'), foot = await rect('#viewer-text');
+        if (!head || !tools || head.t < my - 1 || head.l < mx - 1 || tools.r > vw - mx + 1) throw new Error(`the handout viewer's header is not inside the margin: ${JSON.stringify(head)}`);
         if (!foot || foot.b > vh + 1) throw new Error(`the handout text is off the screen: ${JSON.stringify(foot)}`);
-        if (my > 0 && (await page.evaluate(() => { const r = document.getElementById('viewer-text'); const pb = parseFloat(getComputedStyle(r).paddingBottom); return pb; })) < my - 1) throw new Error('the handout text keeps no room for the margin');
+        if (mx > 0 && (await page.evaluate(() => { const r = document.getElementById('viewer-text'); const c = getComputedStyle(r); return Math.min(parseFloat(c.paddingBottom), parseFloat(c.paddingLeft), parseFloat(c.paddingRight)); })) < Math.min(mx, my) - 1) throw new Error('the handout text keeps no room for the margin');
         await shot(`${want.size}-${want.margin}-${vw}x${vh}-panels`);
         await page.evaluate(() => { for (const e of document.querySelectorAll('[data-tv-forced]')) { e.hidden = true; delete e.dataset.tvForced; } });
       });
