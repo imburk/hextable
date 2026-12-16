@@ -2261,6 +2261,9 @@ A question that waits (`pending`) keeps the action and the `ctx` (role and user)
 ### The DM's Reaction question for an unclaimed hero (#1663, DEBT T367 (3))
 Checked in a browser, hosted (the DM alone) and solo, at 1280x800 and at 390x844 with touch: a Shield question for a wizard nobody has claimed and a Divine Smite question for such a paladin both reach the DM's screen as the same card a player gets (`reactionprompt.js`: "<name> can use a reaction" or "<name> may smite", what set it off, "You are asked for <name>, whom no player controls."), every button is at least 44 px tall and inside the screen, answering runs the reaction, and the table does not wait afterwards. Nothing needed fixing. `scripts/smoke/dmscreens.mjs` pins the Shield case, and that no player is shown the DM's question.
 
+### The creature a question is about stands clear of the card on a desk too (#1868)
+The playtest of 16 Dec (KT20, finding 3) showed the Divine Smite and Shield cards over or beside the foe just struck at 1280x800. The card is 460 px wide in the middle of the foot of the screen, so on a desk it covers the middle of the map, where a view centres its target. The phone's way (#1824) is now every screen's: `reactionprompt.js` calls `bring(id, card height + 16)` whatever the screen size, and `app.js` sets `rpInset` and focuses the creature (`sizeDock`), so it stands in the part above the card; the view goes back when the card is answered. No new kind of card. Smoke: `hitcard.mjs`, a step at both sizes (the foe's place on the screen is outside the card and on the screen).
+
 ## DM cards (#1721)
 
 The cards of the DM's to-do tray (`dm-todo.md`) are a cheat-sheet: one glance says what happened, what to ask the player and what to tap. Nothing about them reaches a player: the tray is still the DM's alone (`state.todo` is not in any view), and the facts below are read when a card is drawn and kept nowhere, so no saved state, action or event changed.

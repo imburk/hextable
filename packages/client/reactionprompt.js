@@ -87,12 +87,12 @@ export function lightText(q, whom, nameOf = () => undefined) {
 // A critical hit always hits (#1390): an option that only adds to Armor Class cannot turn it, though what it adds still lasts (Shield: to the start of the next turn; Parry and the like: this attack only, so the note does not promise more). `q` as the view sends it.
 export const critNote = (o, q) => (o.ac !== undefined && q?.trigger === 'hit' && q.crit ? 'will not turn this hit, which is a critical hit (what it adds still lasts as long as it says)' : '');
 
-// The creature a question speaks of, for the phone to bring into the clear part of the map: the one that acted (`by`) or is acted on (`target`). Only an id the viewer's own state has, with a place;
+// The creature a question speaks of, to bring into the clear part of the map: the one that acted (`by`) or is acted on (`target`). Only an id the viewer's own state has, with a place;
 // a creature the viewer does not know of is never named, so nothing is brought (the question carries no `by` or `target` then).
 export const askedAbout = (q, st) => [q?.by, q?.target].find((id) => id !== undefined && st?.entities?.[id]?.pos);
 
-// `bring(id, px)` (phone, the player's own question): show the creature in the map above a card `px` high; `bring(null)` lets the map go back. `hush(dm)`: a card is up, so the page's toast goes if the viewer is the one to answer (a player, or the one at a solo table).
-export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = () => {}, phone = () => !!globalThis.matchMedia?.('(pointer: coarse), (max-width: 700px)').matches }) {
+// `bring(id, px)` (any screen, #1868: the card stands over the middle of a desk's map too): show the creature in the map above a card `px` high; `bring(null)` lets the map go back. `hush(dm)`: a card is up, so the page's toast goes if the viewer is the one to answer (a player, or the one at a solo table).
+export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = () => {} }) {
   const modal = document.createElement('div');
   modal.id = 'rp'; modal.hidden = true;
   const bar = document.createElement('div');
@@ -237,7 +237,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     const focused = document.activeElement?.closest?.('#rp') ? document.activeElement.dataset.take ?? document.activeElement.dataset.slot : null;
     modal.innerHTML = card(q, nameOf(q.reactor) ?? 'A creature', dm);
     hush(dm);      // a hint toast left over from the aim would stand over the card (#1824); a refusal of the answer is the card's own
-    if (k !== broughtFor) { broughtFor = k; const id = askedAbout(q, st); if (id && phone()) bring(id, (modal.querySelector('.rp-card')?.offsetHeight ?? 0) + 16); }
+    if (k !== broughtFor) { broughtFor = k; const id = askedAbout(q, st); if (id) bring(id, (modal.querySelector('.rp-card')?.offsetHeight ?? 0) + 16); }
     if (!again) { if (!dm) modal.querySelector('.rp-take, .rp-no')?.focus({ preventScroll: true }); }
     else if (focused !== null && focused !== undefined) modal.querySelector(`[data-take="${CSS.escape(focused)}"],[data-slot="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
