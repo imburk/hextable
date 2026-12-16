@@ -310,6 +310,7 @@ async function turnByKeys(browser, url) {
         await page.evaluate(() => window.hextable.act({ type: 'setting', key: 'autoEngage', value: false }));
         foe = await spawnNear(page, 'goblin-minion', { near: id, min: 2, radius: 8 });
         await placeBeside(page, foe, id);
+        await spawnNear(page, 'goblin-minion', { near: id, min: 3, radius: 8 });       // a second foe: the attack may kill the first, and the fight must go on for the turn to end
         await page.evaluate((i) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[i].pos, radius: 8 }), id);
         await wait(page, () => window.hextable.state.encounter, null, 8000);
         for (let i = 0; i < 30; i++) {
