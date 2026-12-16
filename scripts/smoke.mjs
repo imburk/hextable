@@ -35,6 +35,7 @@ const REGISTRY = {
   aimrange: ['aimrange'],
   cancelaim: ['cancelaim'],
   tvsize: ['tvsize'],
+  classfeatures: ['classfeatures'],
   objectaim: ['objectaim', 'objectstate'],
   placeaim: ['placeaim'],
   walls: ['walls'],
