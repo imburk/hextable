@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { warnsFriends, friendsIn, candidates, spotSearch, clearAim, aimReach, aimClearWords, AIM_CAP, safeAim, whereWords, friendWords, windOf } = await imp('castaims.js');
+const { warnsFriends, friendsIn, candidates, spotSearch, clearAim, aimReach, aimClearWords, aimClearFull, AIM_CAP, safeAim, whereWords, friendWords, windOf } = await imp('castaims.js');
 const { view } = await imp('shared/view.js');
 const { newMap } = await imp('shared/map.js');
 const { newGame } = await imp('shared/scenario.js');
@@ -73,8 +73,15 @@ test('the words say who is a friend, what to do, and where to aim instead', () =
   assert.equal(windOf(1, 0), 'east'); assert.equal(windOf(0, -1), 'north'); assert.equal(windOf(0, 0), '');
   assert.match(whereWords(G, e, { q: b.q + 2, r: b.r }), /^east, 10 ft$/);
   const w = friendWords('Cone of Cold', { friends: ['Fighter'], fromSelf: true, alt: { where: 'north-east, 15 ft', foes: ['Orc', 'Imp'] } });
-  assert.match(w, /Fighter is a friend/); assert.match(w, /Tap another hex/); assert.match(w, /move to change where it starts/);
-  assert.match(w, /north-east, 15 ft \(outlined\) would catch Orc and Imp and no friend/);
+  assert.match(w, /Fighter is a friend/); assert.match(w, /Or tap another hex/);
+  // #1879: the button says what it does and how many foes; the line says only where the hex is, and does not name the foes again
+  assert.equal(w, 'Fighter is a friend. Outlined: north-east, 15 ft. Or tap another hex');
+  assert.equal(friendWords('Cone of Cold', { friends: ['Fighter'], fromSelf: true, alt: { where: 'east, 10 ft', foes: ['Orc'] }, tap: false }), 'Fighter is a friend. Outlined: east, 10 ft. Tap the die to cast here');
+  assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, walk: { cost: 15, foes: ['Ghoul 2'] }, tap: false }), /Walking catches Ghoul 2 and no friend\. Tap the die to cast here$/);
+  assert.doesNotMatch(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, tap: false }), /die/);
+  assert.doesNotMatch(w, /Orc|Imp|no friend|Aim clear/);
+  assert.equal(aimClearFull(2, 'north-east, 15 ft', ['Orc', 'Imp']), 'Aim clear of friends (2 foes): north-east, 15 ft would catch Orc and Imp and no friend');
+  assert.ok(w.length < 90);
   assert.match(friendWords('Fireball', { friends: ['A', 'B'], fromSelf: false, alt: null }), /A and B are friends\. Tap another hex .*, or move: no hex in reach catches a foe and spares them/);
 });
 
@@ -300,14 +307,15 @@ test('the same state gives the same walk: a hidden creature changes nothing that
 });
 
 test('the words: one line that offers the walk, one that shows it, and the old ones where it is not offered', () => {
-  assert.equal(aimWalkWords({ cost: 15, foes: ['Ghoul 2'] }), 'Walk 15 ft and it catches Ghoul 2 and no friend');
-  assert.equal(aimWalkWords({ cost: 10, foes: ['A', 'B', 'C'] }), 'Walk 10 ft and it catches A, B and C and no friend');
-  assert.match(aimWalkShownWords({ cost: 15, foes: ['Ghoul 2'] }), /^Walk 15 ft to the lit hex and it catches Ghoul 2 and no friend\. .*not cast/);
+  // #1879: the distance is on the button ("Walk 15 ft"), the line names who the walk catches
+  assert.equal(aimWalkWords({ cost: 15, foes: ['Ghoul 2'] }), 'Walking catches Ghoul 2 and no friend');
+  assert.equal(aimWalkWords({ cost: 10, foes: ['A', 'B', 'C'] }), 'Walking catches A, B and C and no friend');
+  assert.match(aimWalkShownWords({ cost: 15, foes: ['Ghoul 2'] }), /^Lit hex: it catches Ghoul 2 and no friend\. .*does not cast/);
   assert.match(aimWalkShownWords({ cost: 15, foes: ['Ghoul 2'], ask: 'Pip may strike you as you go' }), /Pip may strike you as you go$/);
   const off = friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, walk: { cost: 15, foes: ['Ghoul 2'] } });
-  assert.equal(off, 'Pip is a friend. Walk 15 ft and it catches Ghoul 2 and no friend. Or tap another hex to aim it elsewhere');
-  assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, walk: { cost: 15, foes: ['Ghoul 2'], shown: true } }), /to the lit hex/);
+  assert.equal(off, 'Pip is a friend. Walking catches Ghoul 2 and no friend. Or tap another hex');
+  assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, walk: { cost: 15, foes: ['Ghoul 2'], shown: true } }), /Lit hex: it catches Ghoul 2/);
   assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, noWalk: true }), /no hex in reach catches a foe and spares them, nor one within a walk this turn/);
   assert.doesNotMatch(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null }), /walk/);
-  assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: { where: 'east, 10 ft', foes: ['A'] }, walk: { cost: 5, foes: ['B'] } }), /\(outlined\) would catch A/, 'a hex from here comes first');
+  assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: { where: 'east, 10 ft', foes: ['A'] }, walk: { cost: 5, foes: ['B'] } }), /Outlined: east, 10 ft/, 'a hex from here comes first');
 });
