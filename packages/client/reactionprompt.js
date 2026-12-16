@@ -30,15 +30,29 @@ export const hitIds = (q) => [...new Set((q?.options ?? []).map((o) => String(o.
 // Offered for a question that offers one reaction (with two, which one is meant is not clear) and only those the creature's own list of that reaction allows. `e` is the creature asked, as the viewer's state has it.
 // `take`/`slot`: what this hit is answered with. `miss` takes the reaction now if it turns this very hit (the same test the engine makes: `total < ac + what it adds`), else lets it pass; `never` lets it pass.
 export function standingAnswers(q, e) {
-  if (q?.trigger !== 'hit' || q.options?.length !== 1 || !e) return [];
+  if ((q?.trigger !== 'hit' && q?.trigger !== 'cast') || q.options?.length !== 1 || !e) return [];
   const o = q.options[0], row = reactionsOf(e).find((r) => r.id === o.reaction);
   if (!row) return [];
   const out = [];
+  if (q.trigger === 'cast') return row.on === 'cast' ? castAnswers(q, o, row) : [];
   if (row.options.includes('miss') && typeof o.ac === 'number' && o.ac > 0) {
     const turns = !q.crit && typeof q.total === 'number' && typeof q.ac === 'number' && q.total < q.ac + o.ac, first = o.slots?.[0];
     out.push({ key: 'miss', set: { [row.id]: 'miss' }, take: turns ? row.id : null, ...(turns && first !== undefined ? { slot: first } : {}),
       label: `Use it by itself when it turns a hit${first === undefined ? '' : first === 0 ? ' (free use)' : ` (lowest slot)`}` });
   }
+  if (row.options.includes('never')) out.push({ key: 'never', set: { [row.id]: 'never' }, take: null, label: `Never use ${o.name}` });
+  return out;
+}
+
+// The standing answers of the question before a spell (#1857; Counterspell, rules reactions.js: `leveled`, `always`, `never`). The question does not carry the spell (nor its level: the card says only that a
+// spell is being cast), so nothing here may depend on it, and the words say no more than the card does:
+//   `leveled` "spells of level 1 or higher": the client cannot know whether this very spell is one, so this one is answered No (the engine takes it by itself from the next spell on).
+//   `always`  every spell it may counter, a cantrip too, with the lowest slot (the engine's `slots[0]`; a free use first where the feature gives one): this one is taken now, with that slot.
+//   `never`   never taken, never asked: this one passes.
+function castAnswers(q, o, row) {
+  const first = o.slots?.[0], how = first === undefined ? '' : first === 0 ? ' (free use)' : ' (lowest slot)', out = [];
+  if (row.options.includes('leveled')) out.push({ key: 'leveled', set: { [row.id]: 'leveled' }, take: null, label: `Not this one. Counter spells of level 1 or higher by itself${how}` });
+  if (row.options.includes('always')) out.push({ key: 'always', set: { [row.id]: 'always' }, take: row.id, ...(first !== undefined ? { slot: first } : {}), label: `Counter every spell by itself, cantrips too${how}` });
   if (row.options.includes('never')) out.push({ key: 'never', set: { [row.id]: 'never' }, take: null, label: `Never use ${o.name}` });
   return out;
 }
@@ -174,8 +188,8 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   function standing(q, dm) {
     const list = standingAnswers(q, S()?.entities[q.reactor]);
     if (!list.length) return '';
-    return `<p class="note rp-stand-note">From now on, for every hit. Change it on ${dm ? 'the character\'s' : 'your'} sheet, under Reactions.</p>
-      <div class="rp-row">${list.map((a) => `<button type="button" class="rp-stand" data-stand="${a.key}"${sent ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}</div>`;
+    return `<p class="note rp-stand-note">From now on, for ${q.trigger === 'cast' ? 'every spell this could counter' : 'every hit'}. Change it on ${dm ? 'the character\'s' : 'your'} sheet, under Reactions.</p>
+      <div class="rp-row${q.trigger === 'cast' ? ' rp-stack' : ''}">${list.map((a) => `<button type="button" class="rp-stand" data-stand="${a.key}"${sent ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}</div>`;
   }
 
   // A question after a hit for a creature and turn put off with "Not this turn" is answered No at once, without showing it. If the answer was dropped (an action sent while the beats play is), it is tried
