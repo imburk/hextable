@@ -67,6 +67,20 @@
   },
   {
     "when": [
+      "packages/client/actionpanel.js",
+      "packages/client/actionpanel.css",
+      "packages/client/features.js"
+    ],
+    "tests": [
+      "packages/client/test/groups.test.js"
+    ],
+    "smoke": [
+      "classfeatures"
+    ],
+    "why": "a class's main limited features are chips on the Character screen and in the turn line (#1863): featurePlan picks them from the rows' counts of uses, and the pass checks the strip pushes no bar off a phone, at Large text too, and that the turn line's second row is whole and clear of the die"
+  },
+  {
+    "when": [
       "packages/client/features.js",
       "packages/client/actionpanel.js"
     ],

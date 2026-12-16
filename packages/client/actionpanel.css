@@ -182,4 +182,5 @@ body:is(.drawer-open, .menu-arc, .df-open, .cc-open) #rest-chip { display: none;
 #ap-feats .ap-fc-more { flex: 0 1 auto; border-style: dashed; background: transparent; font-weight: 600; }
 #turn-quick:has(.tq-feat) { flex-wrap: wrap; }
 #turn-quick .tq-br { flex: 0 0 100%; height: 0; padding: 0; margin: -4px 0 0; }
+#turn-quick .tq[data-quick="feat-more"] { flex: 0 1 auto; border-style: dashed; background: transparent; font-weight: 600; }      /* the second row's own "more": the word says it is the features, not the attacks above */
 #turn-quick .tq-feat .tq-sfx { color: var(--muted); font-weight: 600; margin-left: 5px; }

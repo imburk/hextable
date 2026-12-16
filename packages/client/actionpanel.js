@@ -1409,7 +1409,7 @@ export function initActionPanel(ctx) {
     // The quick actions of the turn line (#717): the rows for the selected creature as last drawn, and a tap on one.
     quick: () => [...quickNow.map((r) => ({ id: r.id, label: r.label, sub: r.sub ?? '', armed: !!r.armed })), ...(quickMore ? [{ id: QUICK_MORE, label: `+${quickMore.more} more`, sub: 'Open the full list', armed: false }] : [])],
     // #1863: the class feature chips of the turn line (the creature's own turn in a fight): the same chips as the strip of the Character screen.
-    feats: () => (featTurn ? [...featNow.map((r) => ({ id: r.id, label: r.label, uses: usesChip(r), armed: !!r.armed })), ...(featMore ? [{ id: FEAT_MORE, label: `+${featMore.more} more`, uses: '', armed: false }] : [])] : []),
+    feats: () => (featTurn ? [...featNow.map((r) => ({ id: r.id, label: r.label, uses: usesChip(r), armed: !!r.armed })), ...(featMore ? [{ id: FEAT_MORE, label: `+${featMore.more} ${featMore.more === 1 ? 'feature' : 'features'}`, uses: '', armed: false }] : [])] : []),
     runQuick(id) {
       if (id === QUICK_MORE) { if (quickMore) { ctx.openSheet(); choose(quickMore.group); } return; }
       if (id === FEAT_MORE) { if (featMore) { ctx.openSheet(); choose(featMore.group); } return; }
