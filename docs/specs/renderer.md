@@ -276,6 +276,8 @@ How the wait works without the server waiting:
   so monsters act at the pace the DM sees. Players' queues are usually a beat
   behind or level with the DM's, never ahead, since they receive the same
   updates at the same time.
+  *Amended (#1860):* the pause is 350 ms at `wait` and at `flow`, and 800 ms at `instant`. A skip (the "…", Esc, a tap) pressed while a foe's turn plays also hurries the rest of that run of foe turns:
+  their updates are shown at once (log lines and floating numbers still come) and the pause is 120 ms, until a hero's turn, a question or the end of the fight (`packages/client/pace.js`). At `flow` the "…" is offered while a foe's turn plays, and Esc skips.
 - Another player's action that arrives while your queue is playing is queued
   after it. Two players acting at once in exploration see both, in the order
   the server applied them.
