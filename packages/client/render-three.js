@@ -575,7 +575,7 @@ export class ThreeRenderer {
   #dropGhost(g) { if (g.label) { g.el.remove(); g.src.piece.free(); } g.piece.free(); }
 
   setCeiling(z) { if (z !== this.ceiling) { this.ceiling = z; this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
-  setHighlights(hl) { this.dirty = true; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null, ...hl }; if (this.state) this.#buildOverlay(); }
+  setHighlights(hl) { this.dirty = true; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], marked: null, selected: null, turn: null, column: null, plane: null, ...hl }; if (this.state) this.#buildOverlay(); }
   focus(id, snap = false) {
     const a = this.actors.get(id); if (!a) return false;      // false: it has no figure yet (app.js's first look tries again, #1737)
     const end = a.way.length ? a.way[a.way.length - 1] : a; this.handAt = this.hand; this.look = { x: end.x, z: end.z };
@@ -677,6 +677,7 @@ export class ThreeRenderer {
   }
   tilt(d) { this.cam.pitch = Math.max(0.45, Math.min(1.45, this.cam.pitch + d)); this.#turned(); }
   #turned() { this.cam.yawGoal = null; this.turns++; this.hand++; }
+  pan(dx, dy) { panBy(this.cam, dx, dy); this.#turned(); }       // #1840: the pan keys; a manual move of the view, counted as a turn (following stops until the next walk or Space)
   zoom(f) { this.hand++; this.cam.distGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(ZOOM.max, this.cam.dist * f)); }
   stats() {
     const f = this.frameTimes, s = [...f].sort((a, b) => a - b);
@@ -1086,6 +1087,7 @@ export class ThreeRenderer {
       // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
       const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
       a.el.style.display = p && !a.above ? '' : 'none';
+      { const on = id === this.hl.marked; if (on !== a.keymark) { a.keymark = on; a.el.classList.toggle('keymark', on); } }       // #1839: the creature the keys marked: a ring and a word on its label (style.css), not a colour alone
       if (p) a.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
     }
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
