@@ -624,10 +624,10 @@ function refuseReach(e, tapped, atk, probe) {
 // ---------- #1856: a melee attack is armed and a foe cannot be struck from here: the game offers the walk (walkup.js chooses the hex and says the words; this part lends the engine's answers) ----------
 let walkShow = null, walkRearm = null, walkUi = false, walkNow = null;       // walkShow: the walk path and hex lit, the next tap (or Walk) goes; walkRearm: the attack is armed again once the walk is done
 const walkMemo = newWalkMemo();
-const walkBudget = (ms) => { walkMemo.until = performance.now() + walkBudgetMs(ms, walkMemo.retries); };       // #1874: a try the clock cut short is taken up again with twice the time
+const walkBudget = (ms) => { walkMemo.until = performance.now() + walkBudgetMs(ms, walkMemo.retries); };       // one budget for the whole search of a refresh, a key press or a tap; #1874: a try the clock cut short is taken up again with twice the time
 let lastInput = null;       // #1874: what was used last ('touch', 'pen', 'mouse', 'keyboard'): the words say Enter for keys and a tap for a finger
 for (const [ev, kind] of [['pointerdown', null], ['keydown', 'keyboard']]) window.addEventListener(ev, (x) => { lastInput = kind ?? x.pointerType ?? null; }, true);
-const fingerNow = () => byFinger(lastInput, typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);       // one budget for the whole search of a refresh, a key press or a tap: what is not planned in time keeps the old words and is planned at the next step
+const fingerNow = () => byFinger(lastInput, typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
 const foeIds = (e) => inTheFight(S, Object.values(S.entities).filter((f) => tapsAt(e, f) && !f.hidden && f.pos).map((f) => f.id));
 const walkOk = (e) => !!e?.pos && !ED.on && mine(e) && up(e) && !T.readOnly && !S.pending && !S.prompt && !offerOf(S, e) && !aloft(S, e);       // #1869: what every walk offer asks first (the walk to a foe, the walk to a clear aim)
 function walkAtk() {       // the melee attack armed for a walk offer, or null
