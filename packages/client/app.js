@@ -81,7 +81,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { aiPause, foeTurn, hurryHolds } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, foeTurn, hurryHolds, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -1076,14 +1076,14 @@ function idled() {
   // is sent after the usual pause, worked out from the state as it is then. One set to Suggest: nothing is sent, the bar waits for the DM.
   if (S.encounter?.between && isDM() && !T.readOnly && !tookBack && selfPlay(S, $('dm-auto').checked)) {
     clearTimeout(aiTimer);
-    aiTimer = setTimeout(() => { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } }, aiPause({ pace: TL.pace, hurry }));
+    aiTimer = setTimeout(() => { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
     return;
   }
   if (plays && isDM() && !T.readOnly && !S.encounter?.between && $('dm-auto').checked && !tookBack && !autoWaits().length) {
     clearTimeout(aiTimer);
     // `wait`: the next step comes a short pause after the picture is still, so monsters act at the pace the DM sees; the
     // server never waits. Otherwise as before, 800 ms after the update. The table's homebrew is installed around the call (standin.js).
-    aiTimer = setTimeout(() => { const a = aiAction(S, cur.id, { offline }, PK.store.installed()); if (a) { aiSent = cur.id; act(a, true); } }, aiPause({ pace: TL.pace, hurry }));
+    aiTimer = setTimeout(() => { const a = aiAction(S, cur.id, { offline }, PK.store.installed()); if (a) { aiSent = cur.id; act(a, true); } }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
   }
 }
 

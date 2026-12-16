@@ -25,7 +25,7 @@
 import { mkdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { ARGS, startServer, stopServer, failures, seeded } from './smoke/lib.mjs';
+import { ARGS, startServer, stopServer, failures, seeded, slowAi } from './smoke/lib.mjs';
 
 // SMOKE_ONLY name -> the pass files (in scripts/smoke/) it runs, in order.
 const REGISTRY = {
@@ -157,6 +157,7 @@ try {
   browser.newContext = async (opts, { pace = 'instant' } = {}) => {
     const c = await newContext(opts);
     await seeded(c);                                              // SMOKE_SEED=<n> replays a solo valley (lib.mjs)
+    await slowAi(c);                                              // the monsters pause as long at `instant` as before #1862 (lib.mjs), so the passes are paced as they were
     // Google Chrome (CI's SMOKE_CHROME) asks for /favicon.ico on a context's first page, unlike Playwright's Chromium; the game has none, and the
     // 404 is a console error that failed the first scenario of every job on #1129's first run. Answer it empty.
     await c.route('**/favicon.ico', (r) => r.fulfill({ status: 204, body: '' }));
