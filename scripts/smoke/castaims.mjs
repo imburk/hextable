@@ -448,5 +448,104 @@ export default async function castaims(browser, url) {
 
       } finally { await ctx.close(); }
     });
+
+    // #1869: a Cone of Cold from the caster, a friend in the way of every aim at the foe: no hex from here spares him, a short walk does. The bar offers it; the first press lights the path and the place; the next walks; the spell is then aimed there. Nothing is cast.
+    await scenario(`walk to a clear aim at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage();
+        run.watch(page);
+        const shot = async (n) => { if (!process.env.SMOKE_SHOTS) return; await page.evaluate(() => { document.getElementById('toast').hidden = true; }); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/castaims-${n}-${touch ? 'phone' : 'desktop'}.png` }); };
+        const idle = () => wait(page, () => !window.hextable.timeline.busy(), null, 20000);
+        const bar = () => page.evaluate(() => { const g = document.getElementById('hint-go'), c = document.getElementById('hint-cancel'), r = g.getBoundingClientRect(), h = window.hextable, hl = (h.R.inner ?? h.R).hl, me = Object.values(h.state.entities).find((e) => e.name === 'Cora'); return { text: document.getElementById('hint-text').textContent, go: g.hidden ? null : g.textContent, h: r.height, x: r.x, w: r.width, iw: innerWidth, cancel: !c.hidden, kind: h.mode.kind, aim: h.mode.aim ? `${h.mode.aim.q},${h.mode.aim.r}` : null, pinned: !!h.mode.pinned, lit: (hl.range ?? []).length, pos: `${me.pos.q},${me.pos.r}`, die: document.getElementById('btn-menu').classList.contains('waiting'), casts: h.state.timeline.filter((e) => e.type === 'cast').length }; });
+        const press = async () => { if (touch) await page.locator('#hint-go').tap(); else { await page.focus('#hint-go'); if (!(await page.evaluate(() => document.activeElement?.id === 'hint-go'))) throw new Error('the button cannot be focused'); await page.keyboard.press('Enter'); } };
+        let cora, pip, gorm;
+
+        await run.do('an open meadow, a wizard with Cone of Cold, a fighter in line with a ghoul, the wizard\'s turn', async () => {
+          await open(page, url); await playSolo(page);
+          await page.evaluate(async () => {
+            const o = {}, N = 14; for (let q = -N; q <= N; q++) for (let r = Math.max(-N, -q - N); r <= Math.min(N, -q + N); r++) o[`${q},${r}`] = { t: 'grass' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'meadow', name: 'Meadow', starts: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'meadow');
+          await page.evaluate(async () => {
+            const D = await import('./shared/derive.js'), h = window.hextable;
+            for (const id of Object.values(h.state.entities).map((e) => e.id)) await h.act({ type: 'remove', actor: id });
+            await h.act({ type: 'addCharacter', record: D.derive({ name: 'Cora', class: 'wizard', level: 9, abilities: { str: 8, dex: 14, con: 14, int: 20, wis: 12, cha: 10 }, skills: [], spells: ['cone-of-cold'] }).record, at: { q: -8, r: -2, z: 0 } });
+            await h.act({ type: 'addCharacter', record: D.derive({ name: 'Pip', class: 'fighter', level: 3, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 8 }, skills: [], spells: [] }).record, at: { q: -3, r: 0, z: 0 } });
+            await h.act({ type: 'spawn', monster: 'ghoul', at: { q: -2, r: 0, z: 0 }, name: 'Gorm' });
+          });
+          await wait(page, () => ['Cora', 'Pip', 'Gorm'].every((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n)));
+          [cora, pip, gorm] = await state(page, (S) => ['Cora', 'Pip', 'Gorm'].map((n) => Object.values(S.entities).find((e) => e.name === n).id));
+          await page.evaluate(async ([id]) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[id].pos }), [cora]);
+          await wait(page, () => !!window.hextable.state.encounter);
+          for (let i = 0; i < 14; i++) {
+            await idle();
+            const cur = await page.evaluate(async () => (await import('./shared/engine.js')).current(window.hextable.state));
+            if (cur === cora) break;
+            await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur);
+            await wait(page, async (c) => (await import('./shared/engine.js')).current(window.hextable.state) !== c, cur, 15000);
+          }
+          await idle();
+          if ((await page.evaluate(async () => (await import('./shared/engine.js')).current(window.hextable.state))) !== cora) throw new Error('it did not become the wizard\'s turn');
+          await page.evaluate(async ([c, p, g]) => { const h = window.hextable; await h.act({ type: 'place', actor: c, to: { q: -8, r: 0, z: 0 } }); await h.act({ type: 'place', actor: p, to: { q: -7, r: 0, z: 0 } }); await h.act({ type: 'place', actor: g, to: { q: -5, r: 0, z: 0 } }); }, [cora, pip, gorm]);
+          await wait(page, ([c, p, g]) => { const E = window.hextable.state.entities; return E[c].pos.q === -8 && E[c].pos.r === 0 && E[p].pos.q === -7 && E[g].pos.q === -5; }, [cora, pip, gorm]);
+          await closePanels(page);
+          await chip(page, 'Cora');
+          await panelTab(page, 'spells');
+          await page.click('#ap-spells [data-row="spell:cone-of-cold"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'cone-of-cold');
+          await closePanels(page);
+        });
+
+        let from;
+        await run.do('a tap on the foe: the line names the friend and the walk that spares him; the bar says Walk, beside Cancel', async () => {
+          await page.evaluate(async ([id]) => { const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), w = G.toWorld(h.state.entities[id].pos); h.R.cam.x = w.x - 4; h.R.cam.z = w.z; h.R.cam.goal = null; h.R.cam.dist = 22; }, [gorm]);
+          await sleep(600);
+          const pt = await page.evaluate(([id]) => window.hextable.R.screenOf(window.hextable.state.entities[id].pos), [gorm]);
+          if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the foe is not on screen where a tap can reach it: ${JSON.stringify(pt)}`);
+          await tapAt(page, touch, pt.x, pt.y);
+          await wait(page, () => /Walk \d+ ft and it catches Gorm and no friend/.test(document.getElementById('hint-text').textContent) && /^Walk \d+ ft$/.test(document.getElementById('hint-go').textContent), null, 10000).catch(async () => { throw new Error(`the bar says: ${JSON.stringify(await bar())}`); });
+          from = await bar();
+          if (!/Pip is a friend/.test(from.text) || !from.cancel || from.h < 43.5 || from.x < 0 || from.x + from.w > from.iw || from.pos !== '-8,0') throw new Error(`the bar: ${JSON.stringify(from)}`);
+          await shot('20-aim-walk-offered');
+        });
+
+        let shown;
+        await run.do('the first press lights the path and the place and says what the next does; nobody moves, nothing is cast', async () => {
+          await press();
+          await wait(page, () => /to the lit hex and it catches Gorm and no friend/.test(document.getElementById('hint-text').textContent), null, 8000).catch(async () => { throw new Error(`the bar says: ${JSON.stringify(await bar())}`); });
+          shown = await bar();
+          if (shown.pos !== from.pos || shown.casts !== from.casts || shown.lit <= from.lit || shown.go !== from.go) throw new Error(`after the first press: ${JSON.stringify({ from, shown })}`);
+          await shot('21-aim-walk-shown');
+        });
+
+        await run.do('the next press walks; once it has arrived the spell is aimed there, the friend is no longer named, the die waits, and nothing was cast', async () => {
+          await press();
+          await wait(page, ([pos]) => { const me = Object.values(window.hextable.state.entities).find((e) => e.name === 'Cora'); return `${me.pos.q},${me.pos.r}` !== pos; }, [from.pos], 12000).catch(async () => { throw new Error(`the bar says: ${JSON.stringify(await bar())}`); });
+          await idle();
+          await wait(page, () => window.hextable.mode.kind === 'spell' && !!window.hextable.mode.aim && window.hextable.mode.pinned, null, 8000).catch(async () => { throw new Error(`not aimed: ${JSON.stringify(await bar())}`); });
+          await sleep(400);
+          const v = await bar();
+          if (v.casts !== from.casts || /is a friend|are friends/.test(v.text) || !/Cone of Cold catches Gorm/.test(v.text) || !v.die || v.go) throw new Error(`after the walk: ${JSON.stringify(v)}`);
+          const feet = await state(page, (S, a) => { const me = S.entities[a[0]], was = a[1].split(',').map(Number); return Math.max(Math.abs(me.pos.q - was[0]), Math.abs(me.pos.r - was[1])) * 5; }, [cora, from.pos]);
+          const walked = Number((/Walk (\d+) ft/.exec(from.go) ?? [])[1]);
+          if (!walked || feet !== walked) throw new Error(`walked ${feet} ft, the button said ${walked}`);
+          await shot('22-aim-walk-arrived');
+        });
+
+        await run.do('the die casts it: the foe is hit, the friend is not', async () => {
+          const hp = await state(page, (S, a) => ({ pip: S.entities[a[0]].hp, gorm: S.entities[a[1]].hp }), [pip, gorm]);
+          await tapDie(page, touch);
+          await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'cast' && e.spell === 'cone-of-cold'), null, 15000);
+          await idle();
+          const after = await state(page, (S, a) => ({ pip: S.entities[a[0]].hp, gorm: S.entities[a[1]]?.hp ?? 0 }), [pip, gorm]);
+          if (after.pip !== hp.pip) throw new Error(`the friend was hurt: ${JSON.stringify({ hp, after })}`);
+          if (!(after.gorm < hp.gorm)) throw new Error(`the foe was not hurt: ${JSON.stringify({ hp, after })}`);
+        });
+
+      } finally { await ctx.close(); }
+    });
   }
 }
