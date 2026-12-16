@@ -75,6 +75,18 @@ export default async function hitcard(browser, url) {
           if (!c.crit.inside || c.crit.h < 40) throw new Error(`the third button: ${JSON.stringify(c.crit)}`);
         });
 
+        await run.do('the foe just struck stands in the map clear of the card, on a desk as on a phone (#1868)', async () => {
+          const g = await page.evaluate((f) => {
+            const h = window.hextable, c = document.querySelector('#rp .rp-card')?.getBoundingClientRect(), p = h.R.bodyOf(f) ?? h.R.screenOf(h.state.entities[f].pos);
+            return { p, card: c && { l: c.left, r: c.right, t: c.top, b: c.bottom }, w: innerWidth, vh: innerHeight, inset: h.R.inset };
+          }, foe);
+          await shot(page, `hitcard-${tag}-foe-clear`);
+          if (!g.p || !g.card) throw new Error(`no place for the foe or no card: ${JSON.stringify(g)}`);
+          const under = g.p.x > g.card.l - 12 && g.p.x < g.card.r + 12 && g.p.y > g.card.t - 12 && g.p.y < g.card.b + 12;
+          if (under) throw new Error(`the foe struck stands under the card: ${JSON.stringify(g)}`);
+          if (g.p.x < 0 || g.p.x > g.w || g.p.y < 40 || g.p.y > g.vh) throw new Error(`the foe struck is off the screen: ${JSON.stringify(g)}`);
+        });
+
         await run.do('Not this turn answers this question and puts the next one of the turn off without showing it', async () => {
           // The card is up from the step before. Its answer, then the paladin's other attack of the turn: if that one hits, its question is answered by itself and never shown. (A miss asks nothing:
           // the turn is passed and it is tried again on the next, where the first hit asks afresh.)

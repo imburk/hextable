@@ -32,3 +32,9 @@ test('every question is the one compact card at the foot of the screen, with a b
   assert.match(js, /const compact = !!q;/, 'not only the question after a hit');
   assert.ok(!/aria-modal="\$\{dm \? 'false' : 'true'\}"/.test(js), 'no card claims to be modal: the map stays in reach');
 });
+
+test('the creature is brought into the map on a desk as on a phone (#1868): no screen-size gate on bring', () => {
+  const js = readFileSync(join(here, '../reactionprompt.js'), 'utf8');
+  assert.match(js, /if \(id\) bring\(id, /);
+  assert.ok(!/phone\(\)/.test(js));
+});

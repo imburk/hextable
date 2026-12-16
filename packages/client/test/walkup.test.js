@@ -140,3 +140,36 @@ test('app.js reads the choice from walkup.js, probes on a copy of the state, and
   assert.doesNotMatch(app.slice(app.indexOf('function walkGo'), app.indexOf('function rearmWalk')), /type: 'attack'/, 'the walk sends a move and no attack');
   assert.match(app, /if \(walkShow && \(walkShow\.mode !== mode \|\| walkShow\.stamp !== stamp/, 'a shown walk is put away when the state or the aim changes');
 });
+
+// ---------- #1869: the walk to a clear aim shares this module's choice and the one place that arms again ----------
+test('chooseWalk stops at a budget of calls as at a clock, and a search that ran out is not "none"', () => {
+  const options = new Map([opt(1, 0, 5), opt(2, 0, 10), opt(3, 0, 15)]);
+  let spent = 0;
+  const r = chooseWalk({ options, near: () => true, probe: () => { spent += 4; return 'no'; }, spent: () => spent, budget: 8, maxProbes: Infinity });
+  assert.deepEqual([r.ok, r.gaveUp, r.probes], [false, true, 2], 'two places asked, then the budget is spent');
+  spent = 0;
+  const done = chooseWalk({ options, near: () => true, probe: () => { spent += 1; return 'no'; }, spent: () => spent, budget: 8, maxProbes: Infinity });
+  assert.deepEqual([done.ok, done.gaveUp, done.probes], [false, false, 3], 'all asked within the budget: none');
+  const first = chooseWalk({ options, near: () => true, probe: (h) => (h.q === 2 ? '' : 'no'), maxProbes: Infinity });
+  assert.deepEqual([first.ok, first.cost], [true, 10], 'the cheapest place that does');
+});
+
+test('an aimed spell\'s walk is armed again by the same step: waits for the echo, aims on arrival, drops when stopped short', () => {
+  const w = { at: 1000, from: { q: 0, r: 0, z: 0 }, hex: { q: 2, r: 0, z: 0 }, sel: 'wen', turn: '1:1:0', modeSeq: 4 };
+  const v = (o = {}) => ({ now: 2000, hero: { pos: { q: 0, r: 0, z: 0 } }, sel: 'wen', turn: '1:1:0', modeSeq: 4, pending: false, refused: false, canStrike: false, ...o });
+  assert.equal(rearmStep(w, v()), 'wait', 'an update that is not the walk\'s own');
+  assert.equal(rearmStep(w, v({ hero: { pos: { q: 2, r: 0, z: 0 } } })), 'arm', 'the echo: the caster stands on the hex');
+  assert.equal(rearmStep(w, v({ hero: { pos: { q: 1, r: 0, z: 0 } } })), 'drop', 'stopped short: the spell is not aimed at a hex that was for another place');
+  assert.equal(rearmStep(w, v({ hero: { pos: { q: 1, r: 0, z: 0 } }, pending: true })), 'wait', 'an Opportunity Attack is asked as for any move');
+  const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.equal([...src.matchAll(/rearmStep\(/g)].length, 1, 'one place decides, for the attack and for the aim');
+  assert.equal([...src.matchAll(/walkRearm = \{/g)].length, 1, 'one place makes the re-arming');
+  assert.equal([...src.matchAll(/walkShow = \{/g)].length, 2, 'the walk shown is one slot: the foe\'s and the aim\'s');
+  const tap = src.slice(src.indexOf('function aimWalkTap('), src.indexOf('// Highlights and the hint for an action being aimed.'));
+  assert.match(tap, /walkGo\(e, was\)/, 'the second press goes by the walk\'s own send');
+  assert.ok(tap.indexOf('walkNow?.stamp !== stamp') > 0 && tap.indexOf('walkNow?.stamp !== stamp') < tap.indexOf('walkGo(e, was)'), 'a press on a bar drawn for an older state never walks (review of #1869)');
+  assert.match(src, /function aimTap\(hex\) \{\n  if \(walkRearm\?\.aim\) walkRearm = null;/, 'the player\'s own aim, made while the walk is on its way, stands');
+  assert.doesNotMatch(tap.slice(0, tap.indexOf('walkShow = {')), /type: 'cast'|confirmDie|mode\.aim =/, 'pressing never casts nor aims before the walk is done');
+  const arm = src.slice(src.indexOf('function rearmWalk()'), src.indexOf('// #1837: an armed spell with no creature lit'));
+  assert.ok(arm.indexOf('rearmStep(w') < arm.indexOf('w.mode.aim = '), 'the aim is set only after the step says arm');
+});

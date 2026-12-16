@@ -40,7 +40,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
-import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords } from './castaims.js';
+import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, chooseAimWalk, spanOf } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -81,7 +81,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { aiPause, foeTurn, hurryHolds, diceThrown, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, foeTurn, hurryHolds, diceThrown, diceSkips, skipHurries, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -259,6 +259,7 @@ const followTurn = () => prefs.get('hextable.followTurn') !== false;      // #18
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const pace = () => paceFor({ table: S?.settings?.pace, mine: prefs.get('hextable.pace'), reduced: reducedMotion() });
 let hurry = false;          // #1860 (pace.js): a skip pressed while a foe's turn plays shows the rest of the run of foe turns at once, until a person has something to do
+let dicing = null;          // #1870: the state of the update whose dice are flying now (set in `received`), else null
 let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 };      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
 const played = [];          // the last beats played on this device with their times, for tests: window.hextable.played
 const TL = createTimeline({
@@ -287,7 +288,9 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) TL.skip(); });      // a tab that was hidden shows everything at once on its return
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
-const skipRun = () => { hurry = foeTurn(S); return TL.skip(); };      // #1860: a skip during a foe's turn hurries the foes' turns that follow
+// #1860: a skip during a foe's turn hurries the foes' turns that follow. #1870: also during the dice of a foe's attack: they end, and the hurry starts. `dicing` is the state of the update whose dice
+// fly, and that is the one that says whose turn it is: `S` is the state BEFORE that update (onUpdate has not run for it yet), so it can still be the previous turn. With no dice in the air `S` is current.
+const skipRun = () => { hurry = skipHurries(S, dicing); DICE.skip(); return TL.skip(); };
 const skipping = () => TL.pace === 'wait' && TL.busy() && skipRun();
 // #1784: a tap or button that only skipped the beats, or that the engine refuses because a question waits, says so: the question is drawn at once (the beats are finished) and the words are told.
 const askedWords = () => (S ? questionWords(S, isDM()) : '');
@@ -304,7 +307,8 @@ function tapSkips() {
   return true;
 }
 // #1860: at `flow` the "…" skip is offered while a foe's turn plays.
-const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !(on || (TL.pace === 'flow' && TL.busy() && foeTurn(S))); document.body.classList.toggle('playing', on); WAIT.playing(on); };
+// #1870: a foe's dice in the air offer it at every pace (the timeline is not busy then, and at `instant` it never is); a hero's own dice do not.
+const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(), dice = diceSkips(dicing); $('pace-wait').hidden = !(on || dice || (TL.pace === 'flow' && TL.busy() && foeTurn(S))); document.body.classList.toggle('playing', on); WAIT.playing(on || dice); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
 const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
@@ -382,7 +386,7 @@ let modeSeq = 0;       // #1856: counts the player's choices of aim (setMode), s
 function setMode(m) { modeSeq++; friendAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE && !choicesFor()) { foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } refresh(); }
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
-const DICE = createDice($('dice'), prefs, () => R.cameraAngles());
+const DICE = createDice($('dice'), prefs, () => R.cameraAngles(), () => { hurry = skipHurries(S, dicing); });      // a tap on the dice ends the throw (dice.js), and on a foe's hurries the run
 
 // ---------- dice: who throws, and what is thrown (docs/specs/dice.md) ----------
 // Under the table rule diceThrow 'throw' an action that rolls is armed, a tray shows its dice,
@@ -521,6 +525,8 @@ function throwsOf(state, events) {
 // Updates wait while dice are in the air on this client, so the log, hit points and floaters do
 // not give the roll away early. The server never waits; with dice off nothing does.
 let waiting = 0, chain = Promise.resolve();
+// #1870: while these dice fly, `dicing` is the state they belong to, so the skip is offered, and decided, by that turn (see `skipRun`).
+const throwFor = (state, groups) => { dicing = state; syncPlaying(); return DICE.play(groups).finally(() => { dicing = null; syncPlaying(); }); };
 const thrown = [];          // the last rolls thrown on this device, for tests: window.hextable.thrown
 function received(state, events, fresh) {
   if (!fresh) for (const ev of events) if (ev.type === 'ping') PG.ping({ at: ev.at, name: ev.name, color: pingColor(state, ev.from) });      // at once, not on a beat: nobody waits to be shown where to look
@@ -530,7 +536,7 @@ function received(state, events, fresh) {
   flick = null;
   if (!groups.length && !waiting) return onUpdate(state, events, fresh);
   waiting++;
-  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => (diceThrown(state, hurry) ? DICE.play(groups) : null)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
+  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => (diceThrown(state, hurry) ? throwFor(state, groups) : null)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
     waiting--;
     try { onUpdate(state, events, fresh); } catch (e) { setTimeout(() => { throw e; }); }
   });
@@ -618,9 +624,10 @@ let walkShow = null, walkRearm = null, walkUi = false, walkNow = null;       // 
 const walkMemo = { sig: '', opts: null, plans: new Map(), keys: null, until: 0, retries: 0 };
 const walkBudget = (ms) => { walkMemo.until = performance.now() + ms; };       // one budget for the whole search of a refresh, a key press or a tap: what is not planned in time keeps the old words and is planned at the next step
 const foeIds = (e) => inTheFight(S, Object.values(S.entities).filter((f) => tapsAt(e, f) && !f.hidden && f.pos).map((f) => f.id));
+const walkOk = (e) => !!e?.pos && !ED.on && mine(e) && up(e) && !T.readOnly && !S.pending && !S.prompt && !offerOf(S, e) && !aloft(S, e);       // #1869: what every walk offer asks first (the walk to a foe, the walk to a clear aim)
 function walkAtk() {       // the melee attack armed for a walk offer, or null
   const e = S?.entities[selId];
-  if (!e?.pos || ED.on || mode.kind !== 'attack' || mode.flurry || !mine(e) || !up(e) || !tapsFoes(e) || T.readOnly || S.pending || S.prompt || offerOf(S, e) || aloft(S, e)) return null;
+  if (!walkOk(e) || mode.kind !== 'attack' || mode.flurry || !tapsFoes(e)) return null;
   const a = strikeOf(e, mode.id);
   return a?.type === 'melee' ? a : null;
 }
@@ -698,7 +705,7 @@ function walkTap(e, tapped, was) {
 }
 function walkGo(e, w) {       // the move goes by the tap's own send; the attack is armed again, the foe marked, when it is done (onUpdate, rearmWalk). The walk never strikes by itself.
   const n = acted;
-  walkRearm = { actor: e.id, mode: w.mode, foe: w.foe, sel: selId, turn: turnKeyNow(), at: Date.now(), from: { ...e.pos }, hex: { ...w.hex }, modeSeq };
+  walkRearm = { actor: e.id, mode: w.mode, foe: w.foe, aim: w.aim ?? null, sel: selId, turn: turnKeyNow(), at: Date.now(), from: { ...e.pos }, hex: { ...w.hex }, modeSeq };
   walkShow = null; $('toast').hidden = true;
   lastMove = { hex: w.hex, at: Date.now() };
   act({ type: 'move', actor: e.id, to: w.hex });
@@ -709,11 +716,12 @@ function rearmWalk() {       // on each update after the walk was sent: wait for
   const w = walkRearm;
   if (!w) return null;
   const e = S.entities[w.actor];
-  let canStrike = false; try { canStrike = !!e && targetsFor(S, e, { attack: w.mode.id }).includes(w.foe); } catch { canStrike = false; }
-  const step = rearmStep(w, { now: Date.now(), hero: e?.pos && up(e) && mine(e) && S.entities[w.foe] && e.attacks?.some((x) => x.id === w.mode.id) ? e : null, sel: selId, turn: turnKeyNow(), modeSeq, pending: !!(S.prompt || S.pending), canStrike });
+  let canStrike = false; if (!w.aim) try { canStrike = !!e && targetsFor(S, e, { attack: w.mode.id }).includes(w.foe); } catch { canStrike = false; }
+  const step = rearmStep(w, { now: Date.now(), hero: e?.pos && up(e) && mine(e) && (w.aim || (S.entities[w.foe] && e.attacks?.some((x) => x.id === w.mode.id))) ? e : null, sel: selId, turn: turnKeyNow(), modeSeq, pending: !!(S.prompt || S.pending), canStrike });
   if (step === 'wait') return null;
   walkRearm = null;
   if (step !== 'arm') return null;
+  if (w.aim) { aimRefusal = null; pinnedAt = Date.now(); w.mode.aim = { ...w.aim }; w.mode.pinned = true; return w.mode; }       // #1869: the spell is aimed at the hex found, as a tap on it would; the walk's own result comes first, and nothing is cast
   keyMark = { id: w.foe, aim: aimKey(w.mode), turn: w.turn, sel: w.sel, taken: false };
   return w.mode;
 }
@@ -995,7 +1003,7 @@ function onUpdate(state, events, fresh) {
   // A player is shown the movement an Opportunity Attack gave as soon as it comes: their creature is selected and looked at (the DM keeps their own choice; solo is both).
   if (!isDM() || T.solo) { const o = offers(S).find((x) => !hadOffer.has(x.id) && mine(S.entities[x.id])); if (o) { select(o.id); R.focus(o.id); } }
   if (mode.kind === 'attack' || mode.kind === 'famAttack' || (mode.kind === 'feature' && !mode.area) || (mode.kind === 'action' && !mode.area) || (mode.kind === 'spell' && !mode.keep)) mode = MOVE;
-  { const back = rearmWalk(); if (back && mode === MOVE) mode = back; }       // #1856: the attack the walk was for is armed again
+  { const back = rearmWalk(); if (back && (mode === MOVE || mode === back)) mode = back; }       // #1856: the attack the walk was for is armed again
   // Attacks a feature granted (Flurry of Blows) are armed for the player at once, and again after each strike, so a tap on a foe makes them (flurry.js).
   { const me = S.entities[selId], fl = me && mine(me) && up(me) ? rearm(S, me, events) : null; if (fl && mode === MOVE) mode = fl; }
   clearTimeout(aiTimer);
@@ -1303,7 +1311,7 @@ function friendHint(e, sp, caught, hl) {
   const G = gridOf(S.map), live = Object.values(S.entities).filter((x) => !x.dead && x.pos), fromSelf = !atSpot(sp.area, sp.range);
   const key = `${stamp}|${S.map.id}|${e.id}|${sp.id ?? sp.name}`, reach = aimReach(sp.area, sp.range);       // one state of the table, one caster, one spell: an update asks again
   const r = clearAim(friendMemo, key, {
-    G, e, hostile, now: mode.aim, foes: live.filter((x) => !x.melded && hostile(x, e)),
+    G, e, hostile, now: mode.aim, foes: live.filter((x) => !x.melded && !x.hidden && hostile(x, e)),
     radius: (f) => reach + (reach > 2 ? Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))) : 0),       // a Large foe is caught by an area that reaches its far side
     ok: (h) => hasColumn(S.map, h) && inReach(S, e, h, sp.range),
     caught: (h) => areaCaught(aimArea, S, e, sp, h),
@@ -1311,7 +1319,42 @@ function friendHint(e, sp, caught, hl) {
   friendMemo = r.memo;
   const alt = r.alt;
   if (alt) { hl.range = [...(hl.range ?? []), cellKey(alt.hex)]; clearNow = { hex: { q: alt.hex.q, r: alt.hex.r }, foes: alt.foes.length, stamp, mode, sel: selId }; }
-  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, cut: r.cut, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) } });
+  const wk = !alt && !r.cut && fromSelf ? aimWalkFor(e, sp, G, live.filter((x) => !x.melded && !x.hidden && hostile(x, e)), reach, hl) : null;       // #1869
+  return friendWords(sp.name, { friends: friends.map((x) => x.name), fromSelf, cut: r.cut, alt: alt && { where: whereWords(G, e, alt.hex), foes: alt.foes.map((x) => x.name) }, walk: wk?.walk ?? null, noWalk: !!wk?.none });
+}
+// #1869: no hex from here spares the friends, the spell is aimed from the caster (a Cone, a Line, a Cube from Self) and the caster has movement left: the nearest place to stand from which one exists (castaims.js `chooseAimWalk`,
+// asked once for a state of the table, in `walkMemo` beside the walk to a foe). The first press of the bar's Walk lights the path and the place (`walkShow`, the one walk shown at a time), the next goes (`walkGo`); the aim is set when the walk's own result comes (`rearmWalk`). Never casts.
+function aimWalkFor(e, sp, G, foes, reach, hl) {
+  if (!walkOk(e) || mode.kind !== 'spell') return null;
+  const m = walkSync(e), id = `aim|${sp.id ?? sp.name}`;
+  let plan = m.plans.get(id);
+  if (!plan) {
+    try {
+      m.opts ??= moveOptions(previewState(S, e), e);
+      const view = (from) => { const who = { ...e, pos: from }; return [{ ...S, entities: { ...S.entities, [e.id]: who } }, who]; };       // the caster stands there; nothing else of the state is copied
+      plan = chooseAimWalk({
+        options: m.opts, G, e, foes, hostile, span: (f) => spanOf(sp.area) + 1 + Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))),
+        radius: (f) => reach + (reach > 2 ? Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))) : 0),
+        ok: (from, h) => hasColumn(S.map, h) && inReach(S, { ...e, pos: from }, h, sp.range),
+        caughtFrom: (from, h) => { const [W, who] = view(from); return areaCaught(aimArea, W, who, sp, h); },
+        provokes: (h) => provokers(S, e, [e.pos, ...pathTo(m.opts, cellKey(h))]).map((o) => name(o.id)),
+      });
+    } catch { plan = { ok: false, gaveUp: true, calls: 0 }; }
+    m.plans.set(id, plan);
+  }
+  if (!plan.ok) return plan.gaveUp ? null : { none: [...m.opts.values()].some((v) => v.canStop && v.cost > 0) };       // a search that ran out says nothing; a place to stand is not offered with no movement left
+  const shown = walkShow?.aim && walkShow.key === plan.key ? walkShow : null, walk = { cost: plan.cost, foes: plan.foes, ...(shown ? { shown: true, ask: shown.ask } : {}) };
+  if (shown) hl.range = [...(hl.range ?? []), ...shown.path, shown.key];
+  walkUi = true; walkNow = { aim: true, cost: plan.cost, plan, stamp, mode, sel: selId };
+  return { walk };
+}
+// The Walk button's first press lights the path and the place, the next (or a tap on nothing else in between) goes. `n` is the plan the hint was drawn from.
+function aimWalkTap(e, n, was) {
+  if (!n || !walkOk(e) || mode.kind !== 'spell' || walkNow?.stamp !== stamp || walkNow.mode !== mode || walkNow.sel !== selId) return refresh();       // a press that finds the bar drawn for an older state (the page is drawn again only when the beats are done) only draws it again, as aimClearGo does
+  if (was?.aim && was.key === n.key) return walkGo(e, was);
+  const ask = tapAsk(S, e, n.hex, () => walkMemo.opts) || walkAsk(n.provokers);
+  walkShow = { foe: null, aim: n.aim, key: n.key, hex: n.hex, cost: n.cost, path: pathTo(walkMemo.opts, n.key).map(cellKey), ask, mode, sel: selId, stamp };
+  refresh();
 }
 // The go button's press while the clear aim is offered: the aim moves to that hex and is marked, as a tap on it does (aimTap); nothing is cast. An update that came since the button was drawn puts it away and draws it again from the new state.
 function aimClearGo() {
@@ -1657,6 +1700,7 @@ function refresh() {
   let featLit = [];       // #1799: a class feature aimed at a creature (Divine Spark) lights none on the map; the creatures it may reach stand for them
   let spotLit = [];       // #1789: a harmful spell aimed at a spot has no lit creature; the foes within its reach stand for them, so Next target can bring one in
   exceptUi = false; bringUi = false; fissureUi = false; friendUi = false; walkUi = false; walkNow = null; clearNow = null; aimUi = false;
+  if (walkShow?.aim && (walkShow.mode !== mode || walkShow.stamp !== stamp || walkShow.sel !== selId)) walkShow = null;       // #1869: the aim walk shown goes with the state, the spell and the creature it was shown for
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
@@ -2366,6 +2410,7 @@ function glyphTapAt(hex) {
   refresh();
 }
 function aimTap(hex) {
+  if (walkRearm?.aim) walkRearm = null;       // #1869: the player has aimed it themselves while the walk was on its way: the walk's own aim is not put over theirs
   if (mode.kind === 'spell' && isStone(aimOf()) && mode.laying === 'chain') {       // #947: tap an end, then each next end; the last end again takes it off
     const r = chainTap(mode.chain ?? [], hex, panelFeet(mode), gridOf(S.map), stoneMost(aimOf()));
     mode.pinned = true;
@@ -2777,6 +2822,7 @@ const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last 
 });
 $('hint-go').onclick = () => {
   if (aimUi && clearNow) return aimClearGo();       // #1864
+  if (walkUi && walkNow?.aim) { const e = S?.entities[selId]; if (!e || skipping()) return; return void aimWalkTap(e, walkNow.plan, walkShow); }       // #1869
   if (walkUi && walkNow) { const e = S?.entities[selId], t = S?.entities[walkNow.foe]; if (!e || !t || skipping()) return; return void (walkTap(e, t, walkShow) || refresh()); }       // #1856: the button does what a tap on the foe does
   if (friendUi && friendAsk) { const f = friendAsk; friendAsk = null; return skipping() ? refresh() : f.send(); }       // #1659
   if (exceptUi || bringUi || fissureUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
@@ -3125,6 +3171,7 @@ addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); return ev.shiftKey ? redo() : undo(); }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); return redo(); }
   if (ev.key === 'Escape' && skipping()) return;
+  if (ev.key === 'Escape' && diceSkips(dicing) && mode === MOVE) { skipRun(); return; }      // #1870: Esc ends a foe's dice and hurries the run, at every pace (nothing armed to cancel); a hero's own dice are left to a tap
   if (ev.key === 'Escape' && TL.pace === 'flow' && TL.busy() && foeTurn(S) && mode === MOVE) { skipRun(); return; }      // #1860: Esc skips the foes' beats at `flow` too (nothing armed to cancel)
   if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
     const put = mode !== MOVE || (moveAsk && Date.now() - moveAsk.at < MOVE_ASK_MS) || friendAsk, who = S?.entities[selId];

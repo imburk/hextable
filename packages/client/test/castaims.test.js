@@ -213,3 +213,101 @@ test('app.js lends the engine to the search, keeps one memo for a state, and the
   assert.match(go, /mode\.pinned = true/);
   assert.doesNotMatch(go, /act\(|confirmDie|castAimed/);
 });
+
+// ---------- #1869: the walk that gives a clear aim ----------
+const { chooseAimWalk, spanOf, WALK_CALLS, WALK_SPOTS, aimWalkWords, aimWalkShownWords } = await imp('castaims.js');
+// Every place within `n` hexes of the caster, as the engine's move options hold them: five feet a hex, all of them stops.
+const stops = (G, e, n) => new Map(G.range(e.pos, n).filter((h) => G.dist(e.pos, h) > 0).map((h) => [`${h.q},${h.r}`, { cost: G.dist(e.pos, h) * 5, canStop: true, h: { q: h.q, r: h.r, z: 0 } }]));
+const spokes = (s, e, G, o = {}) => {
+  const conePass = { calls: 0 };
+  const inMap = (h) => !!s.map.levels[0].tiles[`${h.q},${h.r}`];
+  const r = chooseAimWalk({
+    options: o.options ?? stops(G, e, 4), G, e, foes: o.foes ?? ofFoes(s, e), hostile, span: () => spanOf(sp.area) + 1, radius: () => 2, ok: (from, h) => inMap(h),
+    caughtFrom: (from, h) => { conePass.calls++; const who = { ...e, pos: from }; return catchAt({ ...s, entities: { ...s.entities, [e.id]: who } }, who)(h); }, ...o.more,
+  });
+  return { r, conePass };
+};
+
+test('the nearest walk that gives a clear aim is chosen: none cheaper does, and from it the aim catches the foe and no friend', () => {
+  const { s, G, e } = scene(true);
+  const from = safeAim(candidates(G, e, ofFoes(s, e), () => true), catchAt(s, e), hostile, e, G, null);
+  assert.equal(from, null, 'from here the foe stands straight behind the friend: no hex spares them');
+  const { r } = spokes(s, e, G);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(r.cost > 0 && r.cost <= 20);
+  const clearFrom = (h) => { const who = { ...e, pos: h }, W = { ...s, entities: { ...s.entities, [e.id]: who } }; return safeAim(candidates(G, who, ofFoes(W, who), () => true), catchAt(W, who), hostile, who, G, null); };
+  for (const [, v] of stops(G, e, 4)) if (v.cost < r.cost) assert.equal(clearFrom(v.h), null, `${v.h.q},${v.h.r} costs less and has no clear aim`);
+  const alt = clearFrom(r.hex);
+  assert.ok(alt, 'the hex chosen has one');
+  const who = { ...e, pos: r.hex }, caught = catchAt({ ...s, entities: { ...s.entities, [e.id]: who } }, who)(r.aim);
+  assert.ok(caught.length >= 1 && caught.every((x) => hostile(x, e)), 'the aim catches foes and no friend');
+  assert.deepEqual(r.foes, caught.map((x) => x.name));
+  assert.ok(r.calls > 0 && r.calls <= WALK_CALLS);
+});
+
+test('the search is nearest first: it stops at the first cost that has a place, and asks no farther', () => {
+  const { s, G, e } = scene(true);
+  const seen = new Set();
+  const { r } = spokes(s, e, G, { more: { caughtFrom: (from, h) => { seen.add(G.dist(e.pos, from) * 5); const who = { ...e, pos: from }; return catchAt({ ...s, entities: { ...s.entities, [e.id]: who } }, who)(h); } } });
+  assert.ok(r.ok);
+  assert.ok(Math.max(...seen) <= r.cost, `asked of places up to ${Math.max(...seen)} ft; the walk is ${r.cost} ft`);
+  assert.equal(Math.min(...seen), 5, 'it began with the nearest places');
+});
+
+test('the budget: a search that ran out says nothing, never "none"', () => {
+  const { s, G, e } = scene(true);
+  const { r: whole } = spokes(s, e, G);
+  assert.ok(whole.ok && whole.calls > 5);
+  const { r, conePass } = spokes(s, e, G, { more: { budget: 5 } });
+  assert.equal(r.ok, false);
+  assert.equal(r.gaveUp, true, 'out of calls: not "none"');
+  assert.ok(conePass.calls <= 5, `the engine was asked ${conePass.calls} times for a budget of 5`);
+  const cut = spokes(s, e, G, { more: { perStop: 1 } }).r;
+  assert.ok(!cut.ok ? cut.gaveUp : true, 'spots cut from a place could have hidden a clear aim');
+  assert.ok(WALK_CALLS >= 100 && WALK_CALLS <= 600 && WALK_SPOTS >= 10);
+});
+
+test('a walk that gives none, searched whole, says none; no place to stand says it too', () => {
+  const { s, G, e } = scene(true);
+  const all = (from, h) => [s.entities.fighter, s.entities.m1];       // every aim from every place catches the friend too
+  const none = spokes(s, e, G, { options: stops(G, e, 1), more: { caughtFrom: all } }).r;       // one hex of walking: 6 places, all of them asked within the budget
+  assert.ok(none.calls > 0 && none.calls < WALK_CALLS);
+  assert.equal(spokes(s, e, G, { more: { caughtFrom: all } }).r.gaveUp, true, 'a longer walk than the budget can search: said nothing of');
+  assert.equal(none.ok, false);
+  assert.equal(none.gaveUp, false, 'every place was searched: there is none');
+  const still = spokes(s, e, G, { options: new Map() }).r;
+  assert.equal(still.ok, false);
+  assert.equal(still.gaveUp, false);
+  assert.equal(still.calls, 0, 'no movement left, nothing asked');
+  const far = spokes(s, e, G, { foes: [] }).r;
+  assert.equal(far.ok, false);
+  assert.equal(far.calls, 0, 'no foe in reach of any place: nothing asked');
+});
+
+test('the same state gives the same walk: a hidden creature changes nothing that is told', () => {
+  const { s, G, e } = scene(true);
+  const without = structuredClone(s);
+  put(s, 'm2', -2, 0);       // a second foe the players do not know of
+  assert.ok(apply(s, { type: 'reveal', actor: 'm2', hidden: true }, { role: 'dm' }).ok);
+  const seen = view(s, { role: 'player', userId: 'pat' }), seenWithout = view(without, { role: 'player', userId: 'pat' });
+  assert.ok(!seen.entities.m2, 'the hidden foe is not in the players\' view');
+  const ask = (v) => { const me = v.entities.wizard; return spokes(v, me, G, { foes: Object.values(v.entities).filter((x) => !x.dead && x.pos && hostile(x, me)), options: stops(G, me, 4) }).r; };
+  const a = ask(seen), b = ask(seenWithout);
+  assert.deepEqual(a, b);
+  assert.ok(a.ok);
+  const dm = spokes(s, s.entities.wizard, G, {}).r;       // the DM's own screen holds the whole state, and counts it
+  assert.ok(dm.ok && dm.foes.length >= a.foes.length);
+});
+
+test('the words: one line that offers the walk, one that shows it, and the old ones where it is not offered', () => {
+  assert.equal(aimWalkWords({ cost: 15, foes: ['Ghoul 2'] }), 'Walk 15 ft and it catches Ghoul 2 and no friend');
+  assert.equal(aimWalkWords({ cost: 10, foes: ['A', 'B', 'C'] }), 'Walk 10 ft and it catches A, B and C and no friend');
+  assert.match(aimWalkShownWords({ cost: 15, foes: ['Ghoul 2'] }), /^Walk 15 ft to the lit hex and it catches Ghoul 2 and no friend\. .*not cast/);
+  assert.match(aimWalkShownWords({ cost: 15, foes: ['Ghoul 2'], ask: 'Pip may strike you as you go' }), /Pip may strike you as you go$/);
+  const off = friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, walk: { cost: 15, foes: ['Ghoul 2'] } });
+  assert.equal(off, 'Pip is a friend. Walk 15 ft and it catches Ghoul 2 and no friend. Or tap another hex to aim it elsewhere');
+  assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, walk: { cost: 15, foes: ['Ghoul 2'], shown: true } }), /to the lit hex/);
+  assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null, noWalk: true }), /no hex in reach catches a foe and spares them, nor one within a walk this turn/);
+  assert.doesNotMatch(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: null }), /walk/);
+  assert.match(friendWords('Cone of Cold', { friends: ['Pip'], fromSelf: true, alt: { where: 'east, 10 ft', foes: ['A'] }, walk: { cost: 5, foes: ['B'] } }), /\(outlined\) would catch A/, 'a hex from here comes first');
+});
