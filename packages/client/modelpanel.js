@@ -5,6 +5,7 @@
 //
 //   const MP = initModelPanel({ mount, models, solo, isDM });   MP.sync()   after every update (the panel follows who plays and whether the game is solo)
 //     models: { load(file, { onProgress }) -> report, remove() -> bool, report() -> report | null, watch?(fn), retry?() }  (app.js: window.hextable.models)
+//     `saved?()` is the record a saved table named ({ id, name, version, hash }) while its note stands, else null (app.js keeps and drops it).
 //     `watch(fn)` is told `{ words, failed, remote, busy }` whenever what the table has been sent changes (a hosted table only).
 //
 // Everything from a file (names, reasons) is put on the page as text, never as HTML. The helpers above `initModelPanel` are pure (modelpanel.test.js).
@@ -17,6 +18,17 @@ export function summaryOf(r) {
   if (!r) return 'No model pack is loaded. The game draws the theme\'s models and pawns.';
   const out = r.leftOut?.length ?? 0, heavy = r.heavy?.length ?? 0, n = r.kept?.length ?? 0;
   return `${r.name}${r.version ? ` (version ${r.version})` : ''}: ${plural(n, 'model', 'models')} will load${out ? `, ${out} left out` : ''}${heavy ? `, ${heavy} heavy` : ''}.`;
+}
+
+// What a saved table says of the pack it was played with (docs/specs/model-packs.md, Decision 2): `saved` is the record of the table's file ({ id, name, version, hash }), `mine` the
+// report of the pack on this device or null. Nothing when this device holds that very pack (the same hash); else one line, never a refusal. Names are the file's: text only.
+const label = (r) => `${String(r.name ?? '').slice(0, 120) || 'a model pack'}${Number.isInteger(r.version) ? ` (version ${r.version})` : ''}`;
+export function savedWords(saved, mine) {
+  if (!saved || typeof saved !== 'object' || typeof saved.hash !== 'string') return '';
+  if (mine?.hash && mine.hash === saved.hash) return '';
+  if (!mine) return `Saved with ${label(saved)}. Load it to see its models.`;
+  if (mine.id !== undefined && mine.id === saved.id) return `Saved with ${label(saved)}. This device has another edition of it, ${label(mine)}. Load the saved one to see its models.`;
+  return `Saved with ${label(saved)}. This device has another pack, ${label(mine)}. Load the saved one to see its models.`;
 }
 
 // The lines of a list as `{ text }`, the first SHOWN of them and then how many more there are.
@@ -135,7 +147,7 @@ export function initModelPanel({ mount, models, solo = () => true, isDM = () => 
   mount.innerHTML = '<h3>Models</h3>'
     + '<p class="note" id="mp-intro">Your own 3D models for this game, from a zip on this device. Each file is checked here before it is kept, and nothing is sent anywhere.</p>'
     + '<p class="note" id="mp-hosted" hidden>Your own 3D models for this table, from a zip on this device. Each file is checked here before it is kept. The table is sent only the models of the creatures in play, and each player is told only of the ones in their own view.</p>'
-    + '<div id="mp-solo"><p id="mp-status" role="status"></p><p id="mp-send" class="note" role="status" hidden></p><ul id="mp-fail" class="mp-list"></ul>'
+    + '<div id="mp-solo"><p id="mp-status" role="status"></p><p id="mp-send" class="note" role="status" hidden></p><p id="mp-saved" class="note" role="status" hidden></p><ul id="mp-fail" class="mp-list"></ul>'
     + '<div class="row"><label class="filebtn" id="mp-choose-label"><input type="file" id="mp-file" accept=".zip,application/zip" hidden><span id="mp-choose" role="button" tabindex="0">Choose a model pack&hellip;</span></label>'
     + '<button type="button" id="mp-retry" hidden>Try again</button><button type="button" id="mp-remove" hidden>Remove</button></div>'
     + '<ul id="mp-left" class="mp-list"></ul><ul id="mp-heavy" class="mp-list"></ul><ul id="mp-unnamed" class="mp-list"></ul></div>';
@@ -151,6 +163,8 @@ export function initModelPanel({ mount, models, solo = () => true, isDM = () => 
     q('mp-status').textContent = busy ? progressWords(said) : remote ? `The table holds the pack ${remote.name || 'of another device'}${remote.version ? ` (version ${remote.version})` : ''}. Load it on this device to change it.` : summaryOf(report);
     const words = s ? '' : uploadWords(upload);
     q('mp-send').textContent = words; q('mp-send').hidden = !words;
+    let sw = ''; try { sw = s ? '' : savedWords(models.saved?.(), report); } catch { /* the page's own */ }
+    q('mp-saved').textContent = sw; q('mp-saved').hidden = !sw;
     q('mp-retry').hidden = s || !upload?.failed?.length;
     fill('mp-fail', said?.fail ?? []);
     fill('mp-left', d.leftOut); fill('mp-heavy', d.heavy); fill('mp-unnamed', d.unnamed);

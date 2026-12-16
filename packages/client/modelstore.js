@@ -20,6 +20,10 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const NO_STORAGE = 'This browser will not keep model files here (a private window or blocked site data). The game plays on without the pack.';
 const FULL = 'This browser has no room left for the model files. Free some space and load the pack again; the game plays on without it.';
 
+// What an export and a saved table name of a pack: { id, name, version, hash }, the hash being the pack's own (the server's `savedRecord` works it out the same way). No pack, null.
+export const recordOf = (m) => (m?.manifest && typeof m.manifest.id === 'string' && typeof m.manifest.name === 'string' && typeof m.hash === 'string'
+  ? { id: m.manifest.id, name: m.manifest.name, version: Number.isFinite(m.manifest.version) ? m.manifest.version : 1, hash: m.hash } : null);
+
 export async function sha256Hex(bytes) {
   const d = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
   return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');

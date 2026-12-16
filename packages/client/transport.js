@@ -637,7 +637,9 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     export: async () => {
       let files = { assets: [], skipped: [], limit: EXPORT_ASSET_BYTES };
       try { files = await t.assets.pack({ first: exportFirst(state, world) }); } catch { /* this browser keeps no files: the export has the game only */ }
-      return { code: 'solo', exportedAt: new Date().toISOString(), state: structuredClone(state), packs: records.map(({ id, version, hash, data }) => ({ id, version, hash, data })), world: world ? structuredClone(world) : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit };
+      let modelPack = null;           // the model pack's name, never its files (model-packs.md, Decision 2): only when this device holds one
+      try { if (prefs.get('hextable.modelpack')) { const ms = await import('./modelstore.js'); modelPack = ms.recordOf(await ms.modelStore().manifest()); } } catch { /* the export goes without it */ }
+      return { code: 'solo', exportedAt: new Date().toISOString(), state: structuredClone(state), ...(modelPack && { modelPack }), packs: records.map(({ id, version, hash, data }) => ({ id, version, hash, data })), world: world ? structuredClone(world) : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit };
     },
     // A new game starts without a world: the record this browser kept and its pictures are let go (in turn with any world message).
     reset({ grid: g = grid, party: p = party } = {}) {

@@ -111,6 +111,16 @@ async function host(browser, url, label, playerOpts) {
         await shot(pl, '3-bandit');
       });
 
+      let saved = null;
+      await run.do('the DM exports the table with the pack loaded: the file names the pack (id, name, version, hash) and carries no model file', async () => {
+        const dl = dm.waitForEvent('download');
+        await dm.evaluate(() => document.getElementById('dm-export').click());
+        saved = readFileSync(await (await dl).path(), 'utf8');
+        const rec = JSON.parse(saved).modelPack;
+        if (!rec || rec.name !== 'Smoke host pack' || rec.version !== 1 || !/^[0-9a-f]{64}$/.test(rec.hash)) throw new Error(`the export's pack record: ${JSON.stringify(rec)}`);
+        if (saved.includes('glTF') || saved.length > 2000000) throw new Error('the export carries model files');
+      });
+
       await run.do('the DM takes the pack off the table: the player\'s models go back to the theme\'s and pawns', async () => {
         await openMenu(dm, 'dm/file');
         await dm.evaluate(() => document.getElementById('mp-remove').scrollIntoView({ block: 'center' }));
@@ -119,6 +129,22 @@ async function host(browser, url, label, playerOpts) {
         await wait(pl, (id) => !window.__R().tbl && !window.__R().actors.get(id)?.pup, wolf, 20000);
         for (let i = 0; i < 20; i++) { const l = await call(dmSeat, ''); if (l.status === 200 && JSON.parse(l.body.toString()).manifest === null && !JSON.parse(l.body.toString()).held.length) break; await sleep(250); if (i === 19) throw new Error('the table still holds the pack'); }
         await closeMenu(dm);
+      });
+      await run.do('the saved table is opened on a device with no pack: the panel says it was saved with the pack and to load it; loading the same pack takes the note away', async () => {
+        const o = await plCtx.newPage(); run.watch(o, ' (saved table)');
+        await open(o, url);
+        const chooser = o.waitForEvent('filechooser');
+        await (touch ? o.locator('#lobby-open').tap() : o.click('#lobby-open'));
+        await (await chooser).setFiles({ name: `hextable-${code}-2026-12-15.json`, mimeType: 'application/json', buffer: Buffer.from(saved) });
+        await wait(o, () => window.hextable?.state?.entities, null, 20000);
+        await openMenu(o, 'dm/file');
+        await wait(o, () => !document.getElementById('dm-models').hidden && /Saved with Smoke host pack \(version 1\)\. Load it to see its models\./.test(document.getElementById('mp-saved')?.textContent ?? ''), null, 15000);
+        const shown = await o.evaluate(() => { const e = document.getElementById('mp-saved'), r = e.getBoundingClientRect(); return { vis: !e.hidden && r.width > 0, over: document.documentElement.scrollWidth > innerWidth }; });
+        if (!shown.vis || shown.over) throw new Error(`the note is not shown, or the page scrolls sideways: ${JSON.stringify(shown)}`);
+        await shot(o, '4-saved-note');
+        await o.setInputFiles('#mp-file', { name: 'smoke-host.zip', mimeType: 'application/zip', buffer: Buffer.from(zip, 'base64') });
+        await wait(o, () => /will load/.test(document.getElementById('mp-status').textContent) && document.getElementById('mp-saved').hidden, null, 30000);
+        await closeMenu(o);
       });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });

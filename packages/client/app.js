@@ -3216,18 +3216,23 @@ const MODELS = (() => {
     await up.publish();
     up.sync(S);
   }
+  const savedKey = () => (T?.you?.code ? `hextable.modelsaved.${T.you.code}` : null);
+  const dropSaved = () => { const k = savedKey(); if (k) prefs.del(k); };
   const begin = () => { starting = startHosted().catch(() => {}).finally(() => { starting = null; }); return starting; };
   return {
     async load(file, opts) {
       const r = await (await get()).load(file, opts);
-      if (r.ok) { prefs.set('hextable.modelpack', r.hash); await use(); if (hostedDM()) await begin(); }
+      if (r.ok) { dropSaved(); prefs.set('hextable.modelpack', r.hash); await use(); if (hostedDM()) await begin(); }
       return r;
     },
     async remove() {
-      const ok = await (await get()).remove(); prefs.del('hextable.modelpack'); await R.setModelPack(null, null);
+      const ok = await (await get()).remove(); prefs.del('hextable.modelpack'); dropSaved(); await R.setModelPack(null, null);
       if (hostedDM()) { const sending = starting; up?.stop(); up = null; if (sending) await sending; await T.modelpack.remove(); }       // a list still on its way is waited for, so the DELETE is the last word
       return ok;
     },
+    // The pack a saved table was played with, kept for that table on this device until a pack is loaded or Remove is pressed (the panel says it in words).
+    saved: () => { const k = savedKey(); return k && isDM() ? prefs.get(k) : null; },
+    keepSaved(code, rec) { if (code && rec && typeof rec === 'object') prefs.set(`hextable.modelsaved.${code}`, rec); },
     resume() { if (prefs.get('hextable.modelpack')) use().catch(() => {}); },
     // A hosted table has begun for this page: the DM draws from the pack on this device and sends it; everyone else is given a sheet by the table.
     hosted() {
@@ -3567,6 +3572,7 @@ $('open-file').onchange = async () => {
   savedBusy = false; $('lobby-open').disabled = $('dm-open').disabled = false;
   if (res.status !== 201) return savedSay(savedRefusal(res));
   savedSay(''); hostFresh = true; $('lobby').hidden = true;
+  MODELS.keepSaved(res.body.code, res.body.modelPack);
   start(serverTransport({ t: 'resume', code: res.body.code, token: res.body.token }));
   const was = T.on.welcome; T.on.welcome = (you) => { was?.(you); toast(savedNotes(res.body).join(' '), true, 15000); };
 };
