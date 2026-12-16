@@ -17,6 +17,7 @@
 //   BACKUP_DIR (unset = no backups), BACKUP_KEEP (7), BACKUP_HOUR (3, UTC), BACKUP_ARCHIVE (auto | yes | no), BACKUP_ARCHIVE_MAX_MB (500)   a dated copy of DATA_DIR once a night, see the README and scripts/backup.mjs
 //   A saved table's file (the DM's Export table) is opened as a new table by POST /table-import (table-import.js).
 //   Files DMs upload are kept under DATA_DIR/assets/<table code>/; adventure modules (POST /adventure/<code>, adventure-http.js) in DATA_DIR/<table code>.modules/, their pictures with the files.
+//   A DM's own 3D models (PUT/GET/DELETE /modelpack/<code>, modelpack-http.js) in DATA_DIR/<table code>.models/ (manifest.json and <sha256>.glb); LIMIT_MODEL_* and LIMIT_TABLE_MODEL* set their limits, see the README.
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -30,6 +31,8 @@ import { createTables, MAX_ACTION_BYTES, MAX_MAP_ACTION_BYTES, WORLD_FRAME_BYTES
 import { assetRefs } from "../../rules/src/handouts.js";
 import { createAssets } from "./assets.js";
 import { assetRoute, handleAssets } from "./assets-http.js";
+import { createModelFiles } from "./modelfiles.js";
+import { handleModelpack, modelpackRoute } from "./modelpack-http.js";
 import { adventureRoute, createModuleFiles, handleAdventure, moduleAssets } from "./adventure-http.js";
 import { handleImport, importRoute } from "./table-import.js";
 import { acceptWebSocket } from "./ws.js";
@@ -228,8 +231,8 @@ const crashTest = process.env.HEXTABLE_TEST_CRASH ? (a) => { if (a?.type === "ad
 const tables = createTables({ journal, crashes: crashReports, crashTest, save, loadHistory, index: () => store.list(), loadOne: (code) => store.read(code), archived: () => store.archived(), flushNow: flushOne,
   evictMs: evictMinutes > 0 ? evictMinutes * 60_000 : Infinity, archiveMs: archiveDays > 0 ? archiveDays * 86_400_000 : Infinity,
   // A table's files and journals leave the counts before they move, and come back after they return.
-  archive: (code) => { if (backupRunning()) return false; assets.release(code); const ok = store.archive(code); if (ok) journal.forget(code); else assets.adopt(code); return ok; },
-  restore: (code) => { const ok = store.restore(code); if (ok) { assets.adopt(code); journal.adopt(code); } return ok; },
+  archive: (code) => { if (backupRunning()) return false; assets.release(code); models.release(code); const ok = store.archive(code); if (ok) journal.forget(code); else { assets.adopt(code); models.adopt(code); } return ok; },
+  restore: (code) => { const ok = store.restore(code); if (ok) { assets.adopt(code); models.adopt(code); journal.adopt(code); } return ok; },
   importAssets, dropAssets, moduleFiles, moduleAssets: moduleAssets(() => assets), desks, budget: { blocked: (kind, addr) => limits.blocked(kind, addr), failed: (kind, addr) => limits.failed(kind, addr) }, allowPack: (code) => limits.allowPack(code), allowPackData: (id) => limits.allowPackData(id), exportAssets: (code, state, first) => assets.pack(code, { first: first ?? assetRefs(state) }), ...(timelineCap !== undefined && { timelineCap }) });
 const archivedAtStart = store.archived();
 journal.sweep((code) => existsSync(file(code)) || archivedAtStart.has(code));        // journals of tables whose save file is gone are removed at start; a save that cannot be read still counts as there (its journal is the best evidence)
@@ -238,6 +241,9 @@ journal.sweep((code) => existsSync(file(code)) || archivedAtStart.has(code));   
 const assets = createAssets({ dir: join(DATA, "assets"), limits: limits.config });
 for (const code of assets.codes()) if (!tables.has(code)) assets.removeTable(code);       // `has`: a table not yet read, or in the archive, still counts as there
 for (const code of moduleFiles.codes()) if (!tables.has(code)) moduleFiles.removeTable(code);
+// A DM's model pack (modelpack-http.js, modelfiles.js): DATA_DIR/<table code>.models/, beside the save, so archiving and a table's deletion take it. Leftovers are cleared here, and the folder of a table that is gone.
+const models = createModelFiles({ dir: DATA, limits: limits.config });
+for (const code of models.codes()) if (!tables.has(code)) models.removeTable(code);
 
 // Seats with a live connection: "<code> <token>" -> how many. Changing a table's files needs one, so a
 // token alone (kept from an old session) cannot upload.
@@ -304,6 +310,11 @@ const server = createServer(async (req, res) => {
   if (saved) {
     try { return handleImport(req, res, saved, { tables, limits, addr: addressOf(req) }); }
     catch (err) { console.error(`Saved table request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
+  }
+  const pack = modelpackRoute(/^https?:/i.test(req.url) ? url.pathname : req.url);
+  if (pack) {
+    try { return handleModelpack(req, res, pack, { models, tables, limits, addr: addressOf(req), online }); }
+    catch (err) { console.error(`Model pack request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
   const route = assetRoute(/^https?:/i.test(req.url) ? url.pathname : req.url);
   if (route) {
