@@ -39,3 +39,10 @@ export const hurryHolds = (S, hurry) => !!hurry && foeTurn(S) && !S.pending && !
 // Are the dice of this update thrown? Not in a run of foe turns that a skip hurries (#1867): the run is shown at once, and a foe's attack used to hold the next step for the 2 to 4 seconds its dice took to land
 // (the rolls are in the log and the floating numbers). A question and a hero's turn end the hurry (`hurryHolds`), so the dice that lead to them are thrown as ever.
 export const diceThrown = (S, hurry) => !hurryHolds(S, hurry);
+
+// #1870: a skip pressed while the dice of a foe's attack are in the air (the timeline is not busy then: the dice are thrown once the beats before them are done, and the update they belong to is
+// shown when they land). `dicing` is the state OF THE UPDATE whose dice are flying, or null when none are. That is the state to ask whose turn it is: app.js's `S` is the one BEFORE that update (it is
+// replaced when the dice have landed), so it names the turn that was, which differs when the update starts a turn (a Command or Confusion save, a death save) or ends one.
+// A foe's dice offer the skip and a skip there hurries the run (`skipHurries`); a hero's own dice do not: a tap ends that throw and nothing else. A turn nobody is told of (`someone`) reads as a foe's (`foeTurn`).
+export const diceSkips = (dicing) => !!dicing && foeTurn(dicing);
+export const skipHurries = (S, dicing) => foeTurn(dicing ?? S);
