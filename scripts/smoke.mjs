@@ -32,6 +32,7 @@ const REGISTRY = {
   base: ['solo', 'multiplayer'],
   armed: ['armed'],
   aimrange: ['aimrange'],
+  cancelaim: ['cancelaim'],
   objectaim: ['objectaim', 'objectstate'],
   placeaim: ['placeaim'],
   walls: ['walls'],
