@@ -180,9 +180,10 @@ function viewEncounter(state) {
     turn = at;
   }
   const activeOpen = currentId !== null && classify(state, currentId) === 'open';
+  const sentCols = shownMap(state).cols;      // read once: it is asked for each hex of the arena below, and building its signature is the cost
   return {
     id: enc.id, center: { q: enc.center.q, r: enc.center.r }, radius: enc.radius,
-    arena: Object.fromEntries(Object.keys(enc.arena).filter((k) => shownMap(state).cols.has(k)).map((k) => [k, 1])), round: enc.round,
+    arena: Object.fromEntries(Object.keys(enc.arena).filter((k) => sentCols.has(k)).map((k) => [k, 1])), round: enc.round,
     turn,
     // What the active creature has left is its own business unless it is one of ours.
     // Zeros, not null, so the engine's helpers run on a view without special cases.
@@ -277,19 +278,20 @@ function playerViewOf(state) {
     }
     else if (c === 'seen') entities[id] = seenRecord(e, state);
   }
+  const shown = shownMap(state);      // once for the map and the sight below
   return {
     // No `seq`: it counts creatures as they are added, so it would tick when the DM adds a hidden one.
     version: state.version, clock: state.clock,
     settings: sentFields(state.settings ?? {}, SETTING_FIELDS),
     ...restField(state),
-    map: structuredClone(shownMap(state).doc),
+    map: structuredClone(shown.doc),
     entities,
     encounter: viewEncounter(state),
     // The rewards of the last fight: that they are waiting, or what the DM published (rewards.js).
     conclusion: playerConclusion(state.conclusion, (f) => foeName(state, f)),
     effects: viewEffects(state),
     scene: viewScene(state),
-    ...(sightRule(state) !== 'rooms' ? { sight: structuredClone(shownMap(state).sight) } : {}),
+    ...(sightRule(state) !== 'rooms' ? { sight: structuredClone(shown.sight) } : {}),
     ...atlasField(state),
     ...creditsField(state),
   };

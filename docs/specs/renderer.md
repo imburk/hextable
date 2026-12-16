@@ -277,7 +277,7 @@ How the wait works without the server waiting:
   behind or level with the DM's, never ahead, since they receive the same
   updates at the same time.
   *Amended (#1860, #1862):* the pause is 350 ms at `wait` and at `flow`, and 150 ms at `instant` (it was 800 ms there, so whoever picked Instant waited longest; the smoke passes ask for the 800 ms by the device preference `hextable.aiPauseInstant`, set once in `scripts/smoke/lib.mjs`, which only they use). A skip (the "…", Esc, a tap) pressed while a foe's turn plays also hurries the rest of that run of foe turns:
-  their updates are shown at once (log lines and floating numbers still come) and the pause is 120 ms, until a hero's turn, a question or the end of the fight (`packages/client/pace.js`). At `flow` the "…" is offered while a foe's turn plays, and Esc skips.
+  their updates are shown at once (log lines and floating numbers still come), their dice are not thrown (#1867: they held every attack of the run for 2 to 4 s; the rolls stay in the log), and the pause is 120 ms, until a hero's turn, a question or the end of the fight (`packages/client/pace.js`). At `flow` the "…" is offered while a foe's turn plays, and Esc skips.
 - Another player's action that arrives while your queue is playing is queued
   after it. Two players acting at once in exploration see both, in the order
   the server applied them.

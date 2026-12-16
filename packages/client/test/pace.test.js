@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimeline } from '../timeline.js';
-import { AI_PAUSE, AI_PAUSE_INSTANT, AI_PAUSE_PREF, AI_HURRY, aiPause, foeTurn, hurryHolds } from '../pace.js';
+import { AI_PAUSE, AI_PAUSE_INSTANT, AI_PAUSE_PREF, AI_HURRY, aiPause, foeTurn, hurryHolds, diceThrown } from '../pace.js';
 
 const ent = (id, side, q) => ({ id, side, hp: 20, tempHp: 0, dead: false, pos: { q, r: 0, z: 0 }, cond: {} });
 const world = (cur, order) => ({ entities: { h: ent('h', 'party', 0), g1: ent('g1', 'foe', 3), g2: ent('g2', 'foe', 4) }, encounter: { order, turn: order.findIndex((o) => o.id === cur), round: 1 } });
@@ -70,6 +70,17 @@ test('a hurry holds through foe turns and ends at a party turn, a question or th
   assert.equal(hurryHolds({ ...world('g2', order), prompt: { waiting: true } }, true), false, 'a question to a player, or the wait for it');
   const over = world('g2', order); delete over.encounter;
   assert.equal(hurryHolds(over, true), false);
+});
+
+// #1867: a skip shows the rest of the run at once, and the dice of a foe's attack are not thrown for it (they held each step 2 to 4 s: measured on the DM's desk, 22 steps).
+test('dice are thrown unless a skip hurries a run of foe turns that still holds', () => {
+  assert.equal(diceThrown(world('g2', order), false), true, 'no skip: the dice are thrown as ever');
+  assert.equal(diceThrown(world('g2', order), true), false, 'a foe\'s turn in a hurried run');
+  assert.equal(diceThrown(world('h', order), true), true, 'a hero\'s turn: the hurry is over');
+  assert.equal(diceThrown({ ...world('g2', order), pending: { type: 'reaction' } }, true), true, 'a question: the roll that led to it is shown');
+  assert.equal(diceThrown({ ...world('g2', order), prompt: { waiting: true } }, true), true);
+  const over = world('g2', order); delete over.encounter;
+  assert.equal(diceThrown(over, true), true, 'the fight is over');
 });
 
 // #1862, part 2 (the replay KT19: one Skip did not always end the foes' run). A run of foe turns with a dying hero between two foes, played through the engine as the
