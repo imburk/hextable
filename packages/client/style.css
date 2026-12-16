@@ -6,6 +6,10 @@
   --display: 'Vollkorn SC', Georgia, serif; --body: 'Source Sans 3', 'Segoe UI', system-ui, sans-serif; --radius: 6px;
   --panel-solid: #26322d; --die: #c99a3e; --die-ink: #2a1d08; --die-edge: #f3d68a; --scrim: rgba(10, 14, 12, .55);
   color-scheme: dark;
+  /* #1848: the size of text and panels (--ui, 1 unless the body says otherwise) and the edge margin: --safe-* is the phone's own safe area or the margin, whichever is more. */
+  --ui: 1; --edge-t: 0px; --edge-r: 0px; --edge-b: 0px; --edge-l: 0px;
+  --safe-t: max(env(safe-area-inset-top, 0px), var(--edge-t)); --safe-r: max(env(safe-area-inset-right, 0px), var(--edge-r));
+  --safe-b: max(env(safe-area-inset-bottom, 0px), var(--edge-b)); --safe-l: max(env(safe-area-inset-left, 0px), var(--edge-l));
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--ink); font: 15px/1.35 var(--body); -webkit-tap-highlight-color: transparent; }
@@ -56,19 +60,19 @@ input { background: var(--panel-2); border: 1px solid var(--line); border-radius
 .floater.dmg { color: #ff8474; font-size: 26px; } .floater.heal { color: #9df0a6; font-size: 24px; } .floater.crit { color: #ffd23f; font-size: 28px; }
 .floater.miss { color: #d5d5d5; }
 
-#hint, #join { position: fixed; left: 50%; transform: translateX(-50%); width: max-content; top: calc(max(10px, env(safe-area-inset-top)) + 10px); max-width: calc(100% - 24px); background: var(--accent); color: var(--accent-ink); border-radius: var(--radius); padding: 6px 6px 6px 12px; display: flex; gap: 8px; align-items: center; font-weight: 600; }
+#hint, #join { position: fixed; left: 50%; transform: translateX(-50%); width: max-content; top: calc(max(10px, var(--safe-t)) + 10px); max-width: calc(100% - 24px); background: var(--accent); color: var(--accent-ink); border-radius: var(--radius); padding: 6px 6px 6px 12px; display: flex; gap: 8px; align-items: center; font-weight: 600; }
 #hint button, #join button { min-height: 32px; padding: 4px 10px; background: #0003; border-color: #0004; color: inherit; }
 #hint #hint-tap { max-width: 60vw; white-space: normal; text-align: left; } @media (pointer: coarse) { #hint #hint-tap { min-height: 44px; } }
 #hint #hint-next { white-space: normal; text-align: left; } #hint #hint-next[hidden] { display: none; } @media (pointer: coarse) { #hint #hint-next { min-height: 44px; } }       /* #1765: brings the next creature that is off the map to its middle */
 #hint select { min-height: 32px; max-width: 40vw; padding: 2px 6px; background: #0003; border: 1px solid #0004; border-radius: 6px; color: inherit; font: inherit; }
 
-#cam { position: fixed; right: 12px; top: 50%; transform: translateY(-50%); display: grid; gap: 6px; }
+#cam { position: fixed; right: calc(12px + var(--edge-r)); top: 50%; transform: translateY(-50%); display: grid; gap: 6px; }
 #cam button { width: 40px; padding: 0; background: var(--panel); font-size: 18px; }
 /* A flyer's way to the column of heights (docs/specs/fly-swim-control.md): shown only for a creature with a Fly Speed. */
-#cam-fly { position: fixed; right: calc(12px + var(--inset-r, 0px)); top: calc(50% - 152px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
+#cam-fly { position: fixed; right: calc(12px + var(--inset-r, 0px) + var(--edge-r)); top: calc(50% - 152px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
 body.editing #cam-fly, body.in-scene #cam-fly { display: none; }
 /* The party walks together (#1761): the button above the camera's, beside Fly's place; Fly sits above it when both show. */
-#cam-party { position: fixed; right: calc(12px + var(--inset-r, 0px)); top: calc(50% - 204px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
+#cam-party { position: fixed; right: calc(12px + var(--inset-r, 0px) + var(--edge-r)); top: calc(50% - 204px); min-height: 44px; min-width: 44px; padding: 0 10px; background: var(--panel); border-color: var(--accent); font-weight: 700; }
 #cam-party[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); } #cam-party.off { opacity: .55; }
 body.editing #cam-party, body.in-scene #cam-party { display: none; }
 @media (max-width: 480px) { #cam-party { top: calc(38% - 204px); } }
@@ -89,7 +93,7 @@ body.editing #cam-party, body.in-scene #cam-party { display: none; }
 .label.col-label.picked { opacity: 1; font-size: 13px; background: var(--accent); color: var(--accent-ink); }
 
 /* the dock is gone (M4): `--dock-h` is the strip the token owns at the bottom of the screen; the turn line, the dice tray and the join bar sit above it */
-:root { --dock-h: calc(max(16px, env(safe-area-inset-bottom)) + 64px + 12px); }
+:root { --dock-h: calc(max(16px, var(--safe-b)) + 64px + 12px); }
 #card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 #c-name { font-size: 18px; margin-right: 8px; } #c-sub { color: var(--muted); font-size: 13px; }
 #card-head .row { margin: 0; flex-wrap: nowrap; } #btn-sheet, #btn-end { min-height: 34px; padding: 4px 12px; white-space: nowrap; }
@@ -101,7 +105,7 @@ body.editing #cam-party, body.in-scene #cam-party { display: none; }
 #c-res span.have { border-color: var(--accent); }
 
 /* panels */
-.panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: var(--panel); border-left: 1px solid var(--line); padding: max(14px, env(safe-area-inset-top)) 16px 24px; overflow-y: auto; z-index: 5; backdrop-filter: blur(6px); }
+.panel { position: fixed; top: 0; right: var(--edge-r); bottom: 0; width: min(420px, 100%); background: var(--panel); border-left: 1px solid var(--line); padding: max(14px, var(--safe-t)) 16px 24px; overflow-y: auto; z-index: 5; backdrop-filter: blur(6px); }
 .panel .close { float: right; } .panel section { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 #log-list, #chron-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
 #log-list li:where(.lg-line) { padding: 3px 0 3px 10px; border-left: 3px solid var(--line); } #log-list li.head { border-left-color: var(--accent); font-weight: 700; margin-top: 6px; }
@@ -188,7 +192,7 @@ button.leave.sure { outline: 2px solid currentColor; }
 
 /* DM: the map editor. */
 body.editing #hint { display: none !important; }
-#editor { position: fixed; left: 0; right: 0; bottom: 0; max-width: 760px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; padding: 8px 10px max(8px, env(safe-area-inset-bottom)); display: grid; gap: 6px; z-index: 4; max-height: 55vh; overflow-y: auto; }
+#editor { position: fixed; left: 0; right: 0; bottom: 0; max-width: 760px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; padding: 8px 10px max(8px, var(--safe-b)); display: grid; gap: 6px; z-index: 4; max-height: 55vh; overflow-y: auto; }
 #editor .ed-head { display: flex; gap: 8px; align-items: center; } #editor .ed-head strong { font-family: var(--display); white-space: nowrap; }
 #editor .ed-head select { flex: 1; min-width: 0; }
 #editor select { min-height: 44px; padding: 4px 8px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel-2); color: inherit; font: inherit; max-width: 100%; }
@@ -344,7 +348,7 @@ li.tr-ghost .tr-main { min-height: 44px; align-content: center; }
 .sf-head h1 { margin: 0; } #lobby-card .sf-where { margin: 0; color: var(--ink); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 #lobby-intro[hidden], #lobby-draft[hidden] { display: none; }
 #lobby-draft { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; } #lobby-draft .note { margin: 0; font-size: 13px; }
-.panel.mc .sf-bar, .panel.qb .sf-bar { position: sticky; top: calc(-1 * max(14px, env(safe-area-inset-top))); z-index: 2; background: var(--panel); margin: calc(-1 * max(14px, env(safe-area-inset-top))) -16px 8px; padding: max(10px, env(safe-area-inset-top)) 16px 8px; border-bottom: 1px solid var(--line); }
+.panel.mc .sf-bar, .panel.qb .sf-bar { position: sticky; top: calc(-1 * max(14px, var(--safe-t))); z-index: 2; background: var(--panel); margin: calc(-1 * max(14px, var(--safe-t))) -16px 8px; padding: max(10px, var(--safe-t)) 16px 8px; border-bottom: 1px solid var(--line); }
 .sf-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; } .sf-draft .note { margin: 0; flex: 1 1 200px; font-size: 13px; }
 .sf-draft button { min-height: 44px; }
 
@@ -504,7 +508,7 @@ aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), a
 /* One tap to talk (#1816): the button sits in the chips beside the die; the bar it opens is at the top of the screen, where a phone's keyboard does not cover it. */
 #chat-open { color: var(--ink); }
 #chat-open[aria-expanded="true"] { border-color: var(--accent); }
-#qchat { position: fixed; z-index: 8; top: max(8px, env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); max-width: 560px; margin: 0 auto; display: flex; gap: 6px; align-items: center; padding: 6px; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 4px 20px #0006; }
+#qchat { position: fixed; z-index: 8; top: max(8px, var(--safe-t)); left: calc(8px + var(--safe-l)); right: calc(8px + var(--safe-r)); max-width: 560px; margin: 0 auto; display: flex; gap: 6px; align-items: center; padding: 6px; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 4px 20px #0006; }
 #qchat[hidden] { display: none; }
 #qchat select { flex: 0 1 38%; min-width: 0; min-height: 44px; }
 #qchat input { flex: 1 1 auto; min-width: 0; min-height: 44px; font-size: 16px; }       /* 16px: a phone does not zoom the page when the field is focused */
@@ -524,3 +528,23 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 .mp .mp-list[hidden] { display: none; }
 /* #1845: a name that gives way to a nearer or more important one (labels.js) is drawn in no colour: its place and its words stay, so nothing moves and a screen reader still has it; the bar and the marks stay. A place pill that gives way is clear the same way, and so is "Following", which would lie over the names that are kept. The height tag is a button and stays. */
 .label.nameless > span { color: transparent; text-shadow: none; } .label.pillless .lvl, .label.nameless .marks b.following { opacity: 0; }
+
+/* #1848: Size of text and panels. One rule: `zoom` on the roots of what is laid over the map, never on the map (#gl), the labels' layer (#labels: its labels are placed by
+   `transform` in page pixels, so each label's parts are scaled instead, below), the dice's canvas or the pings. Large and TV only: Normal has no `data-ui` and no zoom rule applies.
+   A root is never inside another (test/uiscale.test.js and the smoke pass `tvsize` check it). A length in a zoomed root's own style is multiplied, vh and vw too (drawer.css divides them by --ui). */
+body[data-ui="large"] { --ui: 1.25; } body[data-ui="tv"] { --ui: 1.5; }
+body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #turnline, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b,
+  #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser,
+  #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, #splash-card) { zoom: var(--ui); }
+/* The labels: the layer is placed by pixels from the camera, so a zoom on it would move every label. Each label keeps its place (its own `transform`, in page pixels) and its parts
+   are scaled: the box of the label is then as big as it is drawn, which is what labels.js measures. */
+body:is([data-ui="large"], [data-ui="tv"]) .label:not(.col-label) > * { zoom: var(--ui); }
+body:is([data-ui="large"], [data-ui="tv"]) .label.col-label { font-size: calc(11px * var(--ui)); padding: calc(1px * var(--ui)) calc(5px * var(--ui)); border-radius: calc(8px * var(--ui)); }
+body:is([data-ui="large"], [data-ui="tv"]) .label.col-label.picked { font-size: calc(13px * var(--ui)); }
+body:is([data-ui="large"], [data-ui="tv"]) .floater { font-size: calc(20px * var(--ui)); }
+body:is([data-ui="large"], [data-ui="tv"]) .floater.dmg { font-size: calc(26px * var(--ui)); } body:is([data-ui="large"], [data-ui="tv"]) .floater.heal { font-size: calc(24px * var(--ui)); } body:is([data-ui="large"], [data-ui="tv"]) .floater.crit { font-size: calc(28px * var(--ui)); }
+#set-ui-size, #set-ui-margin { min-height: 44px; }
+/* A phone has room beside the die for three of the chips at their own size (44 px targets), not at 1.25 times it: they stay as they were (their targets are 44 px already). */
+@media (max-width: 480px) { body[data-ui="large"] #chips#chips { zoom: 1; } }
+/* The quick actions of the turn line, on a phone at Large: they wrap, two to a row, so their words are not cut to "Lon…" (at Normal three fit one row). */
+@media (max-width: 480px) { body[data-ui="large"] #turn-quick { flex-wrap: wrap; } body[data-ui="large"] #turn-quick .tq { flex: 1 1 calc(50% - 4px); max-width: none; } }

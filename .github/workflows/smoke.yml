@@ -163,7 +163,7 @@ jobs:
           - {group: aimrange, minutes: 10.2, timeout: 22, passes: 'aimrange'}
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
           - {group: g19, minutes: 9.8, timeout: 20, passes: 'fissures adventure pad labelheap'}
-          - {group: g21, minutes: 4.5, timeout: 15, passes: 'modelhost cancelaim'}
+          - {group: g21, minutes: 6.5, timeout: 17, passes: 'modelhost cancelaim tvsize'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.

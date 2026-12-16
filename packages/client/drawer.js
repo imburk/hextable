@@ -30,6 +30,7 @@ import { dwellTimer } from './scrolltip.js';
 import { mountAccordion } from './accordion.js';
 import { GROUPS, FIXED, normalOrder, normalHidden, moveTo, moveBy, canMove, setHidden, rank, shows, slotOf } from './menuorder.js';
 import { esc } from './esc.js';
+import { currentK, pageRect } from './uiscale.js';       // #1848: rectangles in page pixels, and the size of text and panels (a root's own pixels are 1/k of them)
 
 const $ = (id) => document.getElementById(id);
 // A screen -> its panel, its button on the strip, and its heading (a character's page is headed by the character's name).
@@ -195,9 +196,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     rootList.style.setProperty('--o-chars', String(rank(order, 'sheet')));
     const cur = list.find((p) => p.current), key = `${cur?.key ?? ''}`;
     if (cur && drawerUp && key !== stripAt && rootList.getClientRects().length) {
-      const a = cur.el.getBoundingClientRect(), r = rootList.getBoundingClientRect(), edge = 40;      // room for an arrow at each end
-      if (a.left < r.left + edge) rootList.scrollLeft -= r.left + edge - a.left;
-      else if (a.right > r.right - edge) rootList.scrollLeft += a.right - (r.right - edge);
+      const a = pageRect(cur.el), r = pageRect(rootList), edge = 40 * currentK();      // room for an arrow at each end
+      if (a.left < r.left + edge) rootList.scrollLeft -= (r.left + edge - a.left) / currentK();       // scrollLeft is in the list's own pixels
+      else if (a.right > r.right - edge) rootList.scrollLeft += (a.right - (r.right - edge)) / currentK();
       stripAt = key;
     }
     if (!drawerUp) stripAt = '';
@@ -209,9 +210,10 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   let pickTop = null;       // the arc's top while the pick is up (#1816)
   function paintArc(list, on) {
     if (!on) { pickTop = null; if (arcUp) { arcUp = false; labelsUp = false; dwell.reset(); arcEl.classList.remove('out', 'labels'); } arcEl.hidden = true; if (arc.dataset.sig) { arc.dataset.sig = ''; arc.textContent = ''; } return; }      // a closed arc holds no words (#1737): its buttons were for the places as they were
-    const t = token.getBoundingClientRect(), cx = t.left + t.width / 2, cy = t.top + t.height / 2;
-    const shape = arcShape({ w: innerWidth, h: innerHeight, x: cx });
-    const lay = arcLayout(list.length, shape, innerWidth / 2 - 30);
+    const k = currentK(), t = pageRect(token), cx = t.left + t.width / 2, cy = t.top + t.height / 2;
+    // #1848: the buttons are zoomed about the die (style.css), so the places are worked out in the buttons' own pixels: the screen's room divided by k
+    const shape = arcShape({ w: innerWidth / k, h: innerHeight / k, x: cx / k });
+    const lay = arcLayout(list.length, shape, (innerWidth / 2 - 30) / k);
     const items = lay.more ? [...list.slice(0, lay.slots.length - 1), { key: MORE, name: 'More', sum: 'Every place', badge: list.slice(lay.slots.length - 1).reduce((n, p) => n + p.badge, 0), mark: symbol('more') }] : list;
     const html = items.map((p, i) => `${tile(p, `arc-b${p.char ? ' char' : ''}`, ` style="--x:${lay.slots[i].x}px;--y:${lay.slots[i].y}px;--i:${i}"`)}<span class="ab-mark" aria-hidden="true">${p.mark}</span><span class="ab-label">${esc(p.name)}</span>${p.sum ? `<span class="sr-only">, ${esc(p.sum)}</span>` : ''}${p.badge ? `<b class="ab-badge">${p.badge}<span class="sr-only"> waiting</span></b>` : ''}</button>`).join('');
     if (arc.dataset.sig !== html) {
@@ -222,9 +224,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     arcEl.style.setProperty('--tx', `${cx}px`); arcEl.style.setProperty('--ty', `${cy}px`);
     // #1816: "Pick who you play" stands above the arc, and the arc has a symbol for each hero in the party, so a hero another player took used to move the whole box under
     // a tap. While the pick is up the box keeps its place: the arc may get shorter without moving it, and grows into it only by taking the room it needs.
-    let top = Math.round(cy + Math.min(-40, ...lay.slots.map((x) => x.y)) - 26);
+    let top = Math.round(cy + k * (Math.min(-40, ...lay.slots.map((x) => x.y)) - 26));
     if (!$('menu-pick').hidden) { pickTop = pickTop === null ? top : Math.min(pickTop, top); top = pickTop; } else pickTop = null;
-    arcEl.style.setProperty('--arc-top', `${top}px`);
+    arcEl.style.setProperty('--arc-top', `${Math.round(top / k * 10) / 10}px`);       // #arc-above is a zoomed root: its lengths are multiplied by k
     arcEl.dataset.shape = shape;
     // The note about the health ring, the first time the arc opens on this device (Decision 1): one line and Got it.
     const tk = tokenOf(), e = selected(), note = $('ring-note');
@@ -308,7 +310,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     arrange.addEventListener('pointermove', (ev) => {
       if (!grab || ev.pointerId !== grab.id) return;
       const others = rowsOf(grab.ul).filter((x) => x !== grab.li);
-      const next = others.find((x) => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; }) ?? null;
+      const next = others.find((x) => { const r = pageRect(x); return ev.clientY < r.top + r.height / 2; }) ?? null;
       if (next !== grab.li.nextElementSibling) { grab.ul.insertBefore(grab.li, next); grab.moved = true; }
     });
     const drop = (ev, keep) => {
@@ -570,7 +572,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
         const i = all.indexOf(symb), d = /^(ArrowRight|ArrowDown)$/.test(ev.key) ? 1 : -1;
         const next = ev.key === 'Home' ? all[0] : ev.key === 'End' ? all.at(-1) : all[Math.max(0, Math.min(all.length - 1, i + d))];
         eat(); next?.focus({ preventScroll: true });
-        if (!onArc && next) { const a = next.getBoundingClientRect(), r = rootList.getBoundingClientRect(); if (a.left < r.left + 40) rootList.scrollLeft -= r.left + 40 - a.left; else if (a.right > r.right - 40) rootList.scrollLeft += a.right - (r.right - 40); }
+        if (!onArc && next) { const a = pageRect(next), r = pageRect(rootList), e = 40 * currentK(); if (a.left < r.left + e) rootList.scrollLeft -= (r.left + e - a.left) / currentK(); else if (a.right > r.right - e) rootList.scrollLeft += (a.right - (r.right - e)) / currentK(); }
         return;
       }
       if (onArc && ev.key.toLowerCase() !== 'm') { if (/^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Backspace)$/.test(ev.key)) eat(); return; }      // behind the arc the arrow keys walk the party: not while it is up
@@ -608,7 +610,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const sheet = !columns();
     drag.d = sheet ? ev.clientY - drag.y : (ev.clientX - drag.x) * (side === 'right' ? 1 : -1);
     if (drag.d > 6) dragged = true;
-    if (drag.d > 0) { el.style.transition = 'none'; el.style.transform = sheet ? `translateY(${drag.d}px)` : `translateX(${drag.d * (side === 'right' ? 1 : -1)}px)`; }
+    if (drag.d > 0) { el.style.transition = 'none'; const own = drag.d / currentK(); el.style.transform = sheet ? `translateY(${own}px)` : `translateX(${own * (side === 'right' ? 1 : -1)}px)`; }       // #1848: the drawer is zoomed, and a transform in its own style is multiplied by the zoom: the finger's page pixels are divided
   }
   function end(ev) {
     if (!drag || ev.pointerId !== drag.id) return;

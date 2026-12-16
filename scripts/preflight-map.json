@@ -993,10 +993,11 @@
       "packages/client/app.js"
     ],
     "tests": [
-      "packages/client/test/tapfeedback.test.js"
+      "packages/client/test/tapfeedback.test.js",
+      "packages/client/test/renderer.test.js"
     ],
     "smoke": [],
-    "why": "#1792: tapfeedback.test.js reads render-three.js and app.js as text (the ceiling's drawing, labels and pick; the tap that moves the selected hero beside a party token and the toast that says a tap only selects); it copies the files to a temp folder, so preflight's import scan misses it"
+    "why": "#1792: tapfeedback.test.js reads render-three.js and app.js as text (the ceiling's drawing, labels and pick; the tap that moves the selected hero beside a party token and the toast that says a tap only selects); it copies the files to a temp folder, so preflight's import scan misses it; renderer.test.js pins the start of each app.js line that passes the renderer on, caught by CI on #1853"
   },
   {
     "when": [

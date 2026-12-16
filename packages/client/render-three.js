@@ -11,6 +11,7 @@ import { HEX, gridOf } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
 import { keepNames, tierOf } from './labels.js';
+import { pageRect } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay } from './tilepick.js';
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
@@ -278,6 +279,8 @@ export class ThreeRenderer {
     window.addEventListener('hextable-shadows', this.onShadows);
     this.onModels = (ev) => this.setModelsMode(ev.detail);          // Setup's Models setting (settings.js)
     window.addEventListener('hextable-models', this.onModels);
+    this.onUi = () => { for (const a of this.actors.values()) a.box = null; };          // the size of text and panels changed (uiscale.js): every label is measured again
+    window.addEventListener('hextable-ui', this.onUi);
     this.frameTimes = []; this.drawCalls = 0; this.dead = false;
     this.dirty = true; this.renders = 0; this.sig = ''; this.drawnAt = 0;      // dirty: something drawn has changed since the last render (Piece sets it on a real change; every path that changes the scene without a Piece sets it too)
     this.onWake = () => { this.dirty = true; };
@@ -709,7 +712,7 @@ export class ThreeRenderer {
   }
   dispose() {
     if (this.dead) return;
-    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
+    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
     for (const g of this.ghosts) this.#dropGhost(g);
@@ -1121,7 +1124,9 @@ export class ThreeRenderer {
       if (!a.at) continue;
       if (!a.box) {
         const el = a.el, nm = el.firstChild, pl = el.querySelector('.lvl');
-        a.box = { w: el.offsetWidth, h: el.offsetHeight, n: [nm.offsetLeft, nm.offsetTop, nm.offsetWidth, nm.offsetHeight], p: pl.hidden ? null : [pl.offsetLeft, pl.offsetTop, pl.offsetWidth, pl.offsetHeight] };
+        // #1848: in page pixels (the pixels the label is placed in): the parts of a label are zoomed (style.css), and offsetWidth and offsetLeft answer in a zoomed element's own pixels.
+        const er = pageRect(el), rel = (x) => { const r = pageRect(x); return [r.left - er.left, r.top - er.top, r.width, r.height]; };
+        a.box = { w: er.width, h: er.height, n: rel(nm), p: pl.hidden ? null : rel(pl) };
       }
       const b = a.box, x0 = a.at.x - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
       items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), named: !a.nameless, pilled: !a.pillless });

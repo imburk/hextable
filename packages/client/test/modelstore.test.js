@@ -111,3 +111,20 @@ test('Remove empties the store', async () => {
   assert.equal(await store.manifest(), null);
   assert.equal(await store.report(), null);
 });
+
+test('the record a saved table or an export names is the same hash as the server writes for the same pack (the list as the table stores it)', async () => {
+  const { savedRecord } = await import(pathToFileURL(join(here, '../../server/src/modelfiles.js')).href);
+  const store = fresh();
+  const r = await store.load(await zipOf({ ...PACK, rigs: undefined, models: { knight: PACK.models.knight }, byId: { wolf: 'knight' }, byType: {} }, { 'knight.glb': KNIGHT }));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const m = await store.manifest();
+  const stored = JSON.parse(JSON.stringify(m.manifest));       // what the table keeps: the list written as JSON and read back (modelfiles.js putManifest)
+  const theirs = savedRecord(stored), mine = S.recordOf(m);
+  assert.deepEqual(mine, { id: 'test-pack', name: 'Test pack', version: 1, hash: theirs.hash });
+  assert.deepEqual(mine, theirs);
+  assert.equal(S.recordOf(null), null);
+  // another edition (a file changed) is another hash on both sides
+  const other = fresh();
+  await other.load(await zipOf({ ...PACK, rigs: undefined, models: { knight: { file: 'mage.glb' } }, byId: { wolf: 'knight' }, byType: {} }, { 'mage.glb': MAGE }));
+  assert.notEqual(S.recordOf(await other.manifest()).hash, mine.hash);
+});

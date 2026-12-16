@@ -1,7 +1,7 @@
 // The DM's model panel and the cap on drawn models (docs/specs/model-packs.md, Decision 5 and stage M2b): the pure parts. The page itself is `SMOKE_ONLY=models npm run smoke`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summaryOf, detailsOf, failWords, progressWords, sizeWords } from '../modelpanel.js';
+import { savedWords, summaryOf, detailsOf, failWords, progressWords, sizeWords } from '../modelpanel.js';
 import { chooseModelled, modelCap, shadowLevels, MODEL_CAP } from '../governor.js';
 
 const report = { ok: true, name: 'Bestiary', version: 2, kept: ['a', 'b', 'c'], leftOut: [{ id: 'd', file: 'd.glb', why: ['Picture 0 is a separate file', 'second'] }], heavy: [{ id: 'a', file: 'a.glb', why: ['It has 9,000 triangles'] }], unnamed: ['x.glb'] };
@@ -63,4 +63,15 @@ test('the nearest creatures get the models, never more than the cap, and one at 
   held = chooseModelled(at(15, 9), 12, held);
   assert.ok(held.has('edgeB') && !held.has('edgeA'), 'a clearly nearer one takes the place');
   assert.equal(chooseModelled(ring(30), 0).size, 0);
+});
+
+test('a saved table\'s pack is said in one line: nothing for the same pack, a note for none, another edition or another pack', () => {
+  const saved = { id: 'bestiary', name: 'Bestiary', version: 2, hash: 'a'.repeat(64) };
+  assert.equal(savedWords(null, null), '');
+  assert.equal(savedWords({ ...saved, hash: undefined }, null), '');
+  assert.equal(savedWords(saved, { id: 'bestiary', name: 'Bestiary', version: 2, hash: 'a'.repeat(64) }), '', 'the same hash needs no word');
+  assert.equal(savedWords(saved, null), 'Saved with Bestiary (version 2). Load it to see its models.');
+  assert.equal(savedWords(saved, { id: 'bestiary', name: 'Bestiary', version: 3, hash: 'b'.repeat(64) }), 'Saved with Bestiary (version 2). This device has another edition of it, Bestiary (version 3). Load the saved one to see its models.');
+  assert.equal(savedWords(saved, { id: 'other', name: 'Zoo', version: 1, hash: 'c'.repeat(64) }), 'Saved with Bestiary (version 2). This device has another pack, Zoo (version 1). Load the saved one to see its models.');
+  assert.match(savedWords({ ...saved, name: '<b>x</b>' }, null), /^Saved with <b>x<\/b> /, 'names stay text; the panel sets textContent');
 });
