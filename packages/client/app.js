@@ -81,6 +81,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
+import { aiPause, foeTurn, hurryHolds } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -257,7 +258,7 @@ const turnSoundOn = () => prefs.get('hextable.turnSound') === true;        // an
 const followTurn = () => prefs.get('hextable.followTurn') !== false;      // #1802: the DM's camera follows whose turn it is (Settings, default on)
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const pace = () => paceFor({ table: S?.settings?.pace, mine: prefs.get('hextable.pace'), reduced: reducedMotion() });
-const AI_PAUSE = 350;       // ms after the picture is still before a monster's next step, in `wait`
+let hurry = false;          // #1860 (pace.js): a skip pressed while a foe's turn plays shows the rest of the run of foe turns at once, until a person has something to do
 let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 };      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
 const played = [];          // the last beats played on this device with their times, for tests: window.hextable.played
 const TL = createTimeline({
@@ -286,7 +287,8 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) TL.skip(); });      // a tab that was hidden shows everything at once on its return
 // A tap on a control or the map, while beats play in `wait`, skips them instead of acting.
-const skipping = () => TL.pace === 'wait' && TL.busy() && TL.skip();
+const skipRun = () => { hurry = foeTurn(S); return TL.skip(); };      // #1860: a skip during a foe's turn hurries the foes' turns that follow
+const skipping = () => TL.pace === 'wait' && TL.busy() && skipRun();
 // #1784: a tap or button that only skipped the beats, or that the engine refuses because a question waits, says so: the question is drawn at once (the beats are finished) and the words are told.
 const askedWords = () => (S ? questionWords(S, isDM()) : '');
 const skippedBy = () => { if (!skipping()) return false; const w = askedWords(); if (w) toast(w, true, 3200); return true; };
@@ -301,10 +303,11 @@ function tapSkips() {
   toast(playingTapWords(who && !who.unseen ? who.name : ''), true, 3200);
   return true;
 }
-const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !on; document.body.classList.toggle('playing', on); WAIT.playing(on); };
-$('pace-wait').onclick = () => TL.skip();
+// #1860: at `flow` the "…" skip is offered while a foe's turn plays.
+const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(); $('pace-wait').hidden = !(on || (TL.pace === 'flow' && TL.busy() && foeTurn(S))); document.body.classList.toggle('playing', on); WAIT.playing(on); };
+$('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => TL.skip(), note: $('hp-note'), prefs });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
 
 const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).
@@ -1000,11 +1003,12 @@ function onUpdate(state, events, fresh) {
   tookBack = events.some((e) => e.type === 'undone' || e.type === 'redone');     // a monster would only do the same again
   // Undo and redo take the table back, and a question waiting for an answer must not sit behind queued beats: both show at once.
   const urgent = !!(S.prompt || S.pending);
-  snapping = first || tookBack || urgent;
+  hurry = hurryHolds(S, hurry);      // #1860
+  snapping = first || tookBack || urgent || hurry;
   // A companion that vanished fades like a creature removed: the renderer reads that event (the engine sends `vanished` for it).
   // A creature summoned appears as one spawned does: the renderer reads `spawned` (the `quiet` one has no log line of its own).
   const beats = events.flatMap((ev) => (ev.type === 'vanished' ? [ev, { type: 'removed', id: ev.id }] : ev.type === 'summoned' ? [ev, { type: 'spawned', id: ev.id, quiet: true }] : [ev]));
-  TL.push(S, beats, { first, fresh: first, flush: tookBack || urgent, instant: tookBack || urgent });
+  TL.push(S, beats, { first, fresh: first, flush: tookBack || urgent, instant: tookBack || urgent || hurry });
   KB.update((id) => events.some((ev) => ev.id === id || ev.actor === id), urgent);      // the keys' step waits for this (keyboard.md)
   snapping = false;
   syncPlaying();
@@ -1065,20 +1069,21 @@ function idled() {
   // stand-in is never played from two screens; what it does is only an action sent to the table, which the engine answers as for anyone.
   const offline = offlineOf;
   const plays = cur && autoPlays(S, cur.id, { offline });
+  if (isDM() && !(plays && $('dm-auto').checked)) hurry = false;      // #1860: the DM has something to do
   // It also waits while a party creature holds movement from an Opportunity Attack (DEBT T93 4b): ending the mover's turn would lapse it before its player can act.
   // The DM's screen says who it waits for and can give the movement up for them (refresh, below).
   // Legendary actions that play by themselves (legendary.md, Decision 8): between two turns, when every creature still to choose is set to "By themselves", the pick (or the skip)
   // is sent after the usual pause, worked out from the state as it is then. One set to Suggest: nothing is sent, the bar waits for the DM.
   if (S.encounter?.between && isDM() && !T.readOnly && !tookBack && selfPlay(S, $('dm-auto').checked)) {
     clearTimeout(aiTimer);
-    aiTimer = setTimeout(() => { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } }, TL.pace === 'wait' ? AI_PAUSE : 800);
+    aiTimer = setTimeout(() => { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } }, aiPause({ pace: TL.pace, hurry }));
     return;
   }
   if (plays && isDM() && !T.readOnly && !S.encounter?.between && $('dm-auto').checked && !tookBack && !autoWaits().length) {
     clearTimeout(aiTimer);
     // `wait`: the next step comes a short pause after the picture is still, so monsters act at the pace the DM sees; the
     // server never waits. Otherwise as before, 800 ms after the update. The table's homebrew is installed around the call (standin.js).
-    aiTimer = setTimeout(() => { const a = aiAction(S, cur.id, { offline }, PK.store.installed()); if (a) { aiSent = cur.id; act(a, true); } }, TL.pace === 'wait' ? AI_PAUSE : 800);
+    aiTimer = setTimeout(() => { const a = aiAction(S, cur.id, { offline }, PK.store.installed()); if (a) { aiSent = cur.id; act(a, true); } }, aiPause({ pace: TL.pace, hurry }));
   }
 }
 
@@ -3104,6 +3109,7 @@ addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); return ev.shiftKey ? redo() : undo(); }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); return redo(); }
   if (ev.key === 'Escape' && skipping()) return;
+  if (ev.key === 'Escape' && TL.pace === 'flow' && TL.busy() && foeTurn(S) && mode === MOVE) { skipRun(); return; }      // #1860: Esc skips the foes' beats at `flow` too (nothing armed to cancel)
   if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
     const put = mode !== MOVE || (moveAsk && Date.now() - moveAsk.at < MOVE_ASK_MS) || friendAsk, who = S?.entities[selId];
     liftAsk(); moveAsk = null; cancelAim();

@@ -1,0 +1,28 @@
+// How fast the monsters' turns go on the DM's screen, and what one Skip does to them (issue #1860). Pure: no DOM, no clock, no imports, so it runs in Node under test.
+//
+// The monster AI runs in the DM's browser: it sends one step (a move, an attack, End turn), the table answers, the beats of that update play, and a short pause after
+// the picture is still the next step is sent (app.js `idled`). A turn of three gargoyles is some twelve steps, so the pause and the beats are paid twelve times.
+//   - `wait` and `flow` use the same pause: the beats already show what happened; `flow` used to wait 800 ms where `wait` waited 350.
+//   - `instant` plays no beats and keeps its 800 ms, which is the pause it always had (the smoke passes run at `instant` and are paced by it).
+//   - A Skip pressed while a foe's turn plays hurries the rest: every later update of the run of foe turns is shown at once (the log lines and the floating numbers are
+//     still written, as at `instant`) and the pause is short. It ends where a person has something to do: a party creature's turn, a question, the end of the fight.
+
+export const AI_PAUSE = 350;           // ms after the picture is still before a monster's next step
+export const AI_PAUSE_INSTANT = 800;   // ms at `instant` (no beats; the pause as it was before the timeline)
+export const AI_HURRY = 120;           // ms between steps while a skip hurries the run
+
+export const aiPause = ({ pace, hurry } = {}) => (hurry ? AI_HURRY : pace === 'instant' ? AI_PAUSE_INSTANT : AI_PAUSE);
+
+// Is the turn in play a foe's, as this viewer is sent it: a creature of the foes' side, or a turn the viewer is told nothing of (`someone`: a hidden creature's), which
+// must not read differently from a foe's, or a skip's hurry would end where one is hidden.
+export function foeTurn(S) {
+  const enc = S?.encounter;
+  if (!enc || enc.between) return false;
+  const o = enc.order?.[enc.turn];
+  if (!o) return false;
+  if (o.someone) return true;
+  return S.entities?.[o.id]?.side === 'foe';
+}
+
+// Does a hurry begun earlier still hold in this state? Not past a question (the table stops there), nor the end of a run of foe turns.
+export const hurryHolds = (S, hurry) => !!hurry && foeTurn(S) && !S.pending && !S.prompt;
