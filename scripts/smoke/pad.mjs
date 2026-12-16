@@ -19,7 +19,7 @@ async function padPage(browser, url, label, opts, mode) {
         if (!/Gamepad API:/.test(t) || !/Page errors: none/.test(t)) throw new Error('summary text: ' + t.slice(0, 120));
         if (mode === 'nothing' && !/Pads seen: nothing arrived/.test(t)) throw new Error('did not say nothing arrived');
         if (mode === 'fake' && !/Pads seen: 1: Fake pad/.test(t)) throw new Error('did not see the fake pad');
-        if (mode === 'plain' && !opts.hasTouch && !/Drag \(button held\): yes/.test(t)) throw new Error('no drag seen');
+        if (mode === 'plain' && !opts.hasTouch && !/Drag, wheel, press: drag yes/.test(t)) throw new Error('no drag seen');
       });
     } finally { await ctx.close(); }
   });
