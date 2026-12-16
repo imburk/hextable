@@ -21,8 +21,15 @@ test('a tap on the friend alone stays the friend, so it still asks (#1659)', () 
   assert.equal(foeUnderFinger('pip', { ...rule }), 'pip');
   assert.equal(foeUnderFinger('pip', { ...rule, under: null }), 'pip');
 });
-test('a foe the action may not take (out of range, not lit) under the finger is not meant', () => {
-  assert.equal(foeUnderFinger('pip', { valid: (id) => id === 'pip', want: (id) => foes.has(id), under: ['pip', 'gob'] }), 'pip');
+test('a foe the action may not take (a wall between, out of reach) under the finger is named, so the engine says why: no confirm for the friend in front (#1842, was: the friend)', () => {
+  assert.equal(foeUnderFinger('pip', { valid: (id) => id === 'pip', want: (id) => foes.has(id), under: ['pip', 'gob'] }), 'gob');
+});
+test('#1842: a lit foe under the finger is still preferred to one the action may not take, and a tap on the friend alone still asks', () => {
+  assert.equal(foeUnderFinger('pip', { valid: (id) => id !== 'gob', want: (id) => foes.has(id), under: ['pip', 'gob', 'wolf'] }), 'wolf');
+  assert.equal(foeUnderFinger('pip', { valid: (id) => id === 'pip', want: (id) => foes.has(id), under: ['pip'] }), 'pip');
+});
+test('#1842: a foe picked that the action may not take keeps its own reason, whatever is under the finger', () => {
+  assert.equal(foeUnderFinger('gob', { valid: () => false, want: (id) => foes.has(id), under: ['gob', 'wolf'] }), 'gob');
 });
 test('a foe already picked stays picked, whatever is under the finger', () => {
   assert.equal(foeUnderFinger('wolf', { ...rule, under: ['gob', 'wolf'] }), 'wolf');
@@ -40,5 +47,6 @@ test('the app applies it only to an aim that prefers foes, and lets one finger o
   assert.match(a, /return side === 'foe' \? foeUnderFinger\(first, \{ under: hit\.under, valid, want \}\) : first;/, 'a spell that heals (side friend) takes the friend as it did');
   assert.match(a, /\(hit\.along\?\.length \?\? 0\) < 2 && !hit\.under\?\.length/, 'a lone friend with no foe body under the finger is returned as before');
   const r = readFileSync(new URL('../render-three.js', import.meta.url), 'utf8');
+  assert.match(r, /#1842: the ray \(a thin cylinder\) can go by a flyer's body/, 'a body under the finger beats the water beyond it');
   assert.match(r, /if \(hit\?\.id && !hit\.hidden\) \{ const under = this\.#bodiesUnder\(px, py\); if \(under\.length\) hit\.under = under; \}/);
 });
