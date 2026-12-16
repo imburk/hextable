@@ -34,6 +34,8 @@ body.rp-open #gl { touch-action: none; }
 #rp.rp-low .rp-crit { width: 100%; min-height: 40px; margin-top: 6px; font-size: 13px; background: transparent; color: var(--muted); border: 1px dashed var(--line); }
 #rp.rp-low .rp-stand-note { margin: 8px 0 4px; color: var(--muted); }
 #rp.rp-low .rp-stand { flex: 1 1 0; min-height: 44px; padding: 4px 8px; font-size: 13px; line-height: 1.25; background: transparent; border: 1px dashed var(--line); }
+#rp.rp-low .rp-row.rp-stack { flex-direction: column; gap: 4px; }
+#rp.rp-low .rp-stack .rp-stand { flex: none; text-align: left; }
 #rp.rp-low .rp-err { margin: 6px 0 0; font-size: 14px; }
 /* The choices that are not a reaction (Legendary Resistance, a reroll, a light) keep their large answers: a card of one or two buttons has the room. */
 #rp.rp-low .rp-lr .rp-take, #rp.rp-low .rp-lr .rp-no, #rp.rp-low .rp-reroll .rp-take, #rp.rp-low .rp-reroll .rp-no, #rp.rp-low .rp-light .rp-take, #rp.rp-low .rp-light .rp-no { min-height: 56px; font-size: 16px; }

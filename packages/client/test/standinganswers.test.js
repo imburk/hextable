@@ -73,3 +73,33 @@ test('the card is built from them: one button each, sent as the `reactions` acti
   const css = readFileSync(join(here, '../reactionprompt.css'), 'utf8');
   assert.match(css, /#rp\.rp-low \.rp-stand \{[^}]*min-height: 44px/);
 });
+
+// ---- #1857: the question before a spell (Counterspell) ----
+const counterer = { ...derive({ name: 'Ilsa', class: 'wizard', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 16, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['fire-bolt', 'counterspell'] }).record, id: 'i', kind: 'pc' };
+const cast = (o = {}) => ({ n: 2, trigger: 'cast', reactor: 'i', by: 'x', options: [{ reaction: 'counterspell', name: 'Counterspell', slots: [3, 4] }], ...o });
+
+test('Counterspell: the engine\'s own `leveled`, `always` and `never`, each in words that say what it will do, none naming the spell', () => {
+  assert.deepEqual(reactionsOf(counterer).find((r) => r.id === 'counterspell').options, ['never', 'leveled', 'always', 'ask'], 'the engine\'s own list: the test follows it');
+  const a = standingAnswers(cast(), counterer);
+  assert.deepEqual(a.map((x) => x.key), ['leveled', 'always', 'never']);
+  assert.deepEqual(a.map((x) => x.set), [{ counterspell: 'leveled' }, { counterspell: 'always' }, { counterspell: 'never' }]);
+  assert.deepEqual(a.map((x) => x.label), ['Not this one. Counter spells of level 1 or higher by itself (lowest slot)', 'Counter every spell by itself, cantrips too (lowest slot)', 'Never use Counterspell']);
+});
+
+test('what each answers for this spell, whose level the question does not carry: `leveled` lets it go, `always` counters it with the lowest slot (the first the engine lists), `never` lets it go', () => {
+  const [lv, al, nv] = standingAnswers(cast(), counterer);
+  assert.deepEqual([lv.take, lv.slot], [null, undefined]);
+  assert.deepEqual([al.take, al.slot], ['counterspell', 3]);
+  assert.equal(nv.take, null);
+  assert.equal(standingAnswers(cast({ options: [{ reaction: 'counterspell', name: 'Counterspell', slots: [0, 3] }] }), counterer)[1].label, 'Counter every spell by itself, cantrips too (free use)');
+});
+
+test('Counterspell: nothing without the creature, with two options or for a reaction the creature does not have; the question before a spell leaks nothing the card does not', () => {
+  assert.deepEqual(standingAnswers(cast(), null), []);
+  assert.deepEqual(standingAnswers(cast({ options: [...cast().options, { reaction: 'shield', name: 'Shield' }] }), counterer), []);
+  assert.deepEqual(standingAnswers(cast({ options: [{ reaction: 'hellish-rebuke', name: 'Hellish Rebuke' }] }), counterer), []);
+  const all = JSON.stringify(standingAnswers(cast({ spell: 'fireball' }), counterer));
+  assert.doesNotMatch(all, /fireball|Fireball/);
+  const js = readFileSync(join(here, '../reactionprompt.js'), 'utf8');
+  assert.match(js, /every spell cast against you/);
+});

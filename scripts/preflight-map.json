@@ -1163,6 +1163,7 @@
       "packages/client/index.html"
     ],
     "tests": [
+      "packages/client/test/standinganswers.test.js",
       "packages/client/test/todoleft.test.js",
       "packages/client/test/turntimer.test.js"
     ],
@@ -1172,7 +1173,7 @@
       "dmscreens",
       "todo"
     ],
-    "why": "#1819: the compact question after a hit, the to-do card's one line and More, and the turn timer's first-time words and Settings switch are drawn in the browser: scripts/smoke/hitcard.mjs and shieldcard.mjs (both run by reactions; #1850: the Shield question's standing answers) and waitnote.mjs (todo) at 1280x800 and 390x844"
+    "why": "#1819: the compact question after a hit, the to-do card's one line and More, and the turn timer's first-time words and Settings switch are drawn in the browser: scripts/smoke/hitcard.mjs and shieldcard.mjs (both run by reactions; #1850: the Shield question's standing answers) and counterspellcard.mjs (also run by reactions; #1857: the Counterspell question's) and waitnote.mjs (todo) at 1280x800 and 390x844"
   },
   {
     "when": [
