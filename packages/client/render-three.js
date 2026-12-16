@@ -1126,10 +1126,12 @@ export class ThreeRenderer {
         const el = a.el, nm = el.firstChild, pl = el.querySelector('.lvl');
         // #1848: in page pixels (the pixels the label is placed in): the parts of a label are zoomed (style.css), and offsetWidth and offsetLeft answer in a zoomed element's own pixels.
         const er = pageRect(el), rel = (x) => { const r = pageRect(x); return [r.left - er.left, r.top - er.top, r.width, r.height]; };
-        a.box = { w: er.width, h: er.height, n: rel(nm), p: pl.hidden ? null : rel(pl) };
+        // #1851: what else is drawn on the label and is never taken away (the bar, the breath bar, the height tag, the marks but "Following"), and "Following" itself, which gives way.
+        const parts = [...el.querySelectorAll('.alt, .marks b:not(.following)')].map(rel), bars = [...el.querySelectorAll('.bar, .breath')].map(rel), fol = el.querySelector('.marks b.following');
+        a.box = { w: er.width, h: er.height, n: rel(nm), p: pl.hidden ? null : rel(pl), f: fol ? rel(fol) : null, parts, bars };
       }
       const b = a.box, x0 = a.at.x - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
-      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), named: !a.nameless, pilled: !a.pillless });
+      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
     }
     const keep = keepNames(items);
     for (const [id, a] of this.actors) {
@@ -1137,6 +1139,10 @@ export class ThreeRenderer {
       const nameless = !keep.names.has(id), pillless = !keep.pills.has(id);
       if (nameless !== !!a.nameless) { a.nameless = nameless; a.el.classList.toggle('nameless', nameless); }
       if (pillless !== !!a.pillless) { a.pillless = pillless; a.el.classList.toggle('pillless', pillless); }
+      const followless = !keep.follows.has(id);
+      if (followless !== !!a.followless) { a.followless = followless; a.el.classList.toggle('followless', followless); }
+      const z = keep.z.has(id) ? String(keep.z.get(id)) : '';       // #1851: a label that keeps its name is over the ones that lost theirs, the more important over the less (labels.js)
+      if (z !== a.zTop) { a.zTop = z; a.el.style.zIndex = z; }
       a.el.style.transform = `translate(${a.at.x}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
     }
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
