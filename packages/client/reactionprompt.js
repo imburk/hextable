@@ -7,7 +7,8 @@
 // It decides nothing: what is offered, what it costs and whether the answer is allowed are the engine's; a refusal is shown as it came.
 import { SPELLS } from './shared/content/index.js';
 import { resistMax, RESISTANCE } from './legendary.js';
-import { hitRows } from './reactionsheet.js';
+import { hitRows, reactionRows } from './reactionsheet.js';
+import { reactionsOf } from './shared/reactions.js';
 import { esc } from './esc.js';
 
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
@@ -22,6 +23,25 @@ export const dealtText = (q) => (q.total > 0 ? ` So far it deals ${q.total}${q.d
 
 // The choices after a hit that a question offers, as the ids a standing instruction is kept under (the free cast of a feature is `<spell>@<feature>`).
 export const hitIds = (q) => [...new Set((q?.options ?? []).map((o) => String(o.reaction).split('@')[0]))];
+
+// The standing answers a question after a hit may carry (#1850), each one an instruction the engine already has for that reaction (rules reactions.js: `reactions` action, `{ [reaction id]: when }`), nothing the client invents:
+//   `miss`   "Only if it turns the hit into a miss": taken by itself, with the lowest slot, on a hit it would turn (a critical hit never), and no question on any other hit.
+//   `never`  never taken, never asked.
+// Offered for a question that offers one reaction (with two, which one is meant is not clear) and only those the creature's own list of that reaction allows. `e` is the creature asked, as the viewer's state has it.
+// `take`/`slot`: what this hit is answered with. `miss` takes the reaction now if it turns this very hit (the same test the engine makes: `total < ac + what it adds`), else lets it pass; `never` lets it pass.
+export function standingAnswers(q, e) {
+  if (q?.trigger !== 'hit' || q.options?.length !== 1 || !e) return [];
+  const o = q.options[0], row = reactionsOf(e).find((r) => r.id === o.reaction);
+  if (!row) return [];
+  const out = [];
+  if (row.options.includes('miss') && typeof o.ac === 'number' && o.ac > 0) {
+    const turns = !q.crit && typeof q.total === 'number' && typeof q.ac === 'number' && q.total < q.ac + o.ac, first = o.slots?.[0];
+    out.push({ key: 'miss', set: { [row.id]: 'miss' }, take: turns ? row.id : null, ...(turns && first !== undefined ? { slot: first } : {}),
+      label: `Use it by itself when it turns a hit${first === undefined ? '' : first === 0 ? ' (free use)' : ` (lowest slot)`}` });
+  }
+  if (row.options.includes('never')) out.push({ key: 'never', set: { [row.id]: 'never' }, take: null, label: `Never use ${o.name}` });
+  return out;
+}
 
 // "Not this turn" (#1819): the creature, round and turn a question after a hit was put off for, on this device only. A question for the same creature in the same turn is then answered No at once.
 export const turnKey = (st, q) => `${q.reactor}:${st?.encounter?.round ?? 0}:${st?.encounter?.order?.[st.encounter.turn]?.id ?? ''}`;
@@ -67,7 +87,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
 
   let key = '', broughtFor = '', armedAt = 0, sent = false, slotPick = {}, error = '';
   const quiet = new Set();      // "Not this turn" (turnKey): kept on this device only, in memory
-  let autoTries = 0, autoKey = '', instr = null;      // a question answered No by itself, tries made; a standing instruction waiting to be sent after the answer
+  let autoTries = 0, autoKey = '', instr = null;      // a question answered No by itself, tries made; a standing instruction waiting to be sent after the answer: { actor, type: 'hitChoices' | 'reactions', set }
   const S = () => state();
   const nameOf = (id) => S()?.entities[id]?.name;
 
@@ -147,7 +167,15 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     return sheet('', `<h2 id="rp-title">${dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
       ${dmLine}`, opts,
-      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>`);
+      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>${standing(q, dm)}`);
+  }
+
+  // The standing answers of a question after a hit (#1850): for every hit from now on, and where to change it. Nothing where the creature's own list allows none.
+  function standing(q, dm) {
+    const list = standingAnswers(q, S()?.entities[q.reactor]);
+    if (!list.length) return '';
+    return `<p class="note rp-stand-note">From now on, for every hit. Change it on ${dm ? 'the character\'s' : 'your'} sheet, under Reactions.</p>
+      <div class="rp-row">${list.map((a) => `<button type="button" class="rp-stand" data-stand="${a.key}"${sent ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}</div>`;
   }
 
   // A question after a hit for a creature and turn put off with "Not this turn" is answered No at once, without showing it. If the answer was dropped (an action sent while the beats play is), it is tried
@@ -164,12 +192,13 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   }
   const modalNow = () => { const st = S(); return isDM() ? (st?.pending ? { n: st.pending.n } : null) : st?.prompt; };
 
-  // The standing instruction "Only on a critical hit" (`crit`), sent once the question is answered (the table takes no `hitChoices` while it waits). Tried again a few times until the creature's own record shows it.
+  // A standing instruction chosen on the card ("Only on a critical hit": `hitChoices`; the answers of `standingAnswers`: `reactions`), sent once the question is answered (the table takes neither while it waits).
+  // Tried again a few times until the creature's own record shows it.
   function sendInstr(tries = 0) {
     if (!instr) return;
-    const st = S(), e = st?.entities[instr.actor];
-    if (!e || instr.ids.every((id) => hitRows(st, e).find((r) => r.id === id)?.now === 'crit') || tries >= 6) { instr = null; return; }
-    if (!modalNow() || modalNow().waiting) act({ type: 'hitChoices', actor: instr.actor, set: Object.fromEntries(instr.ids.map((id) => [id, 'crit'])) });
+    const st = S(), e = st?.entities[instr.actor], rows = e ? (instr.type === 'reactions' ? reactionRows(st, e) : hitRows(st, e)) : [];
+    if (!e || Object.entries(instr.set).every(([id, w]) => rows.find((r) => r.id === id)?.now === w) || tries >= 6) { instr = null; return; }
+    if (!modalNow() || modalNow().waiting) act({ type: instr.type, actor: instr.actor, set: instr.set });
     setTimeout(() => sendInstr(tries + 1), 900);
   }
 
@@ -210,8 +239,15 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       const full = isDM() ? { ...st.pending.ask, n: st.pending.n } : st.prompt;
       if (performance.now() < armedAt) return;
       if (b.dataset.quiet) quiet.add(turnKey(st, full));
-      else { instr = { actor: full.reactor, ids: hitIds(full) }; setTimeout(sendInstr, 400); }
+      else { instr = { actor: full.reactor, type: 'hitChoices', set: Object.fromEntries(hitIds(full).map((id) => [id, 'crit'])) }; setTimeout(sendInstr, 400); }
       answer(q.n, null);
+      return;
+    }
+    if (b.dataset.stand) {
+      const full = isDM() ? { ...st.pending.ask, n: st.pending.n } : st.prompt, a = standingAnswers(full, st.entities[full.reactor]).find((x) => x.key === b.dataset.stand);
+      if (!a || performance.now() < armedAt) return;
+      instr = { actor: full.reactor, type: 'reactions', set: a.set }; setTimeout(sendInstr, 400);
+      answer(q.n, a.take, a.slot);
       return;
     }
     if (b.dataset.take === undefined) return;

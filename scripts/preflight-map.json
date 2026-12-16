@@ -1172,7 +1172,7 @@
       "dmscreens",
       "todo"
     ],
-    "why": "#1819: the compact question after a hit, the to-do card's one line and More, and the turn timer's first-time words and Settings switch are drawn in the browser: scripts/smoke/hitcard.mjs (run by reactions) and waitnote.mjs (todo) at 1280x800 and 390x844"
+    "why": "#1819: the compact question after a hit, the to-do card's one line and More, and the turn timer's first-time words and Settings switch are drawn in the browser: scripts/smoke/hitcard.mjs and shieldcard.mjs (both run by reactions; #1850: the Shield question's standing answers) and waitnote.mjs (todo) at 1280x800 and 390x844"
   },
   {
     "when": [
