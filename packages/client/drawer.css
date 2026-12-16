@@ -7,9 +7,9 @@ body[data-menu-motion="appear"] :is(#drawer, #drawer .menu-level, #drawer-scrim,
 
 /* the token: one die at the bottom of the screen, drawn by the theme (its colours are the theme's --die tokens) */
 #btn-menu { position: fixed; z-index: 6; width: 64px; height: 64px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; display: block; touch-action: manipulation;
-  bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }      /* the token never moves (round 6, R25): not with the dock, not with the menu; everything else leaves room for it */
-body[data-token="left"] #btn-menu { left: calc(16px + env(safe-area-inset-left)); transform: none; }
-body[data-token="right"] #btn-menu { left: auto; right: calc(16px + env(safe-area-inset-right)); transform: none; }
+  bottom: max(16px, var(--safe-b)); left: 50%; transform: translateX(-50%); }      /* the token never moves (round 6, R25): not with the dock, not with the menu; everything else leaves room for it */
+body[data-token="left"] #btn-menu { left: calc(16px + var(--safe-l)); transform: none; }
+body[data-token="right"] #btn-menu { left: auto; right: calc(16px + var(--safe-r)); transform: none; }
 #btn-menu svg { width: 100%; height: 100%; display: block; overflow: visible; filter: var(--tk-shadow, drop-shadow(0 3px 6px #0007)); }
 #btn-menu .tk-disc { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
 #btn-menu .tk-face { fill: var(--die); stroke: var(--die-edge); stroke-width: 2.5; stroke-linejoin: var(--tk-join, round); }
@@ -49,13 +49,13 @@ body.drawer-pretable #btn-menu, body:has(#dice-tray) #btn-menu { visibility: hid
 body[data-menu-motion="appear"] #turn-banner.go { animation: none; }
 @media (prefers-reduced-motion: reduce) { #turn-banner.go { animation: none; } }
 /* the health label: beside the token for 3 s after the selected character's Hit Points change */
-#hp-note { position: fixed; z-index: 6; pointer-events: none; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 18px); right: calc(50% + 42px); background: var(--panel); border: 1px solid var(--good); border-radius: 14px; padding: 4px 10px; font: 700 13px/1.2 var(--body); white-space: nowrap; }
+#hp-note { position: fixed; z-index: 6; pointer-events: none; bottom: calc(max(16px, var(--safe-b)) + 18px); right: calc(50% + 42px); background: var(--panel); border: 1px solid var(--good); border-radius: 14px; padding: 4px 10px; font: 700 13px/1.2 var(--body); white-space: nowrap; }
 #hp-note.bad { border-color: var(--bad); }
 #hp-note[hidden] { display: none; }
-body[data-token="left"] #hp-note { right: auto; left: calc(16px + env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 70px); }
-body[data-token="right"] #hp-note { right: calc(16px + env(safe-area-inset-right)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 70px); }
+body[data-token="left"] #hp-note { right: auto; left: calc(16px + var(--safe-l)); bottom: calc(max(16px, var(--safe-b)) + 70px); }
+body[data-token="right"] #hp-note { right: calc(16px + var(--safe-r)); bottom: calc(max(16px, var(--safe-b)) + 70px); }
 /* offline: a bar across the top; it takes no tap (the connection dot may be under it) */
-#offline-bar { position: fixed; z-index: 8; top: max(0px, env(safe-area-inset-top)); left: 0; right: 0; pointer-events: none; padding: 8px 14px; background: var(--bad); color: #fff; font-size: 14px; text-align: center; }
+#offline-bar { position: fixed; z-index: 8; top: max(0px, var(--safe-t)); left: 0; right: 0; pointer-events: none; padding: 8px 14px; background: var(--bad); color: #fff; font-size: 14px; text-align: center; }
 #offline-bar[hidden] { display: none; }
 body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.offline #c-end, body.offline #btn-end { opacity: .45; }
 #offline-why[hidden], #dead-line[hidden] { display: none; }
@@ -109,9 +109,9 @@ body.offline #turn-quick .tq { opacity: .45; }
 #btn-end[hidden] { display: none; }
 #btn-end.skip { white-space: normal; max-width: 9.5em; line-height: 1.15; }       /* #1809: "Skip Ventus's turn" is longer than End turn: it wraps to two lines, a thumb high */
 /* beside the token: the DM's undo and redo (curved arrows) and the connection dot. Each at least 44 px. */
-#chips { position: fixed; z-index: 6; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 10px); left: calc(50% + 42px); display: flex; align-items: center; gap: 6px; }
-body[data-token="left"] #chips { left: calc(16px + 64px + 8px + env(safe-area-inset-left)); }
-body[data-token="right"] #chips { left: auto; right: calc(16px + 64px + 8px + env(safe-area-inset-right)); flex-direction: row-reverse; }
+#chips { position: fixed; z-index: 6; bottom: calc(max(16px, var(--safe-b)) + 10px); left: calc(50% + 42px); display: flex; align-items: center; gap: 6px; }
+body[data-token="left"] #chips { left: calc(16px + 64px + 8px + var(--safe-l)); }
+body[data-token="right"] #chips { left: auto; right: calc(16px + 64px + 8px + var(--safe-r)); flex-direction: row-reverse; }
 #chips button { min-width: 44px; min-height: 44px; padding: 0 8px; background: var(--panel); position: relative; display: inline-flex; align-items: center; justify-content: center; }
 #chips button[hidden] { display: none; }
 #chips .sym, button.undo .sym { width: 24px; height: 24px; display: block; }
@@ -125,7 +125,7 @@ body { --inset-l: 0px; --inset-r: 0px; }
 #cam { right: calc(12px + var(--inset-r)); }
 #editor { left: var(--inset-l); right: var(--inset-r); }
 /* #738: the token and its undo and redo arrows own the strip `--dock-h` at the bottom; while the editor is open its bar stands on top of that strip, not behind the token */
-body.editing #editor { bottom: var(--dock-h); max-height: calc(55vh - var(--dock-h)); border-bottom: 1px solid var(--line); border-radius: var(--radius); }
+body.editing #editor { bottom: var(--dock-h); max-height: calc(55vh / var(--ui) - var(--dock-h)); border-bottom: 1px solid var(--line); border-radius: var(--radius); }
 
 /* the menu, both shapes */
 #drawer { position: fixed; z-index: 5; display: flex; flex-direction: column; background: var(--panel); color: var(--ink); border: 1px solid var(--line); backdrop-filter: blur(6px); overflow: hidden; }
@@ -290,12 +290,12 @@ body[data-menu-motion="appear"] .acc-chev, body[data-menu-motion="appear"] .ap-c
 
 /* the sheet: below 900 px it rises from the bottom, stops 12 % below the top (the dimmed map there is the clear zone) and leaves the token's strip
    empty at its foot. There is no x: the handle is the close control. */
-body[data-menu-shape="sheet"] #drawer { left: 0; right: 0; margin: 0 auto; width: min(100%, 560px); top: max(12vh, env(safe-area-inset-top)); bottom: 0;
-  border-width: 1px 1px 0; border-radius: 16px 16px 0 0; transform: translateY(100%); transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+body[data-menu-shape="sheet"] #drawer { left: 0; right: 0; margin: 0 auto; width: min(100%, 560px); top: max(calc(12vh / var(--ui)), var(--safe-t)); bottom: 0;
+  border-width: 1px 1px 0; border-radius: 16px 16px 0 0; transform: translateY(100%); transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); padding: 0 var(--safe-r) 0 var(--safe-l); }
 body[data-menu-shape="sheet"] #drawer.open { transform: none; transition: transform var(--menu-in) cubic-bezier(.16, .84, .3, 1); }
 /* #1731: a target is being aimed on the map: the sheet folds down to its handle, a small tab above the token, and the dimmed scrim goes (the map takes the taps). It never rises over the hint bar (--hint-bottom, set in app.js). */
-body[data-menu-shape="sheet"] #drawer { top: max(12vh, env(safe-area-inset-top), calc(var(--hint-bottom, 0px) + 8px)); }
-body.aim-fold[data-menu-shape="sheet"] #drawer.open { top: auto; bottom: calc(92px + env(safe-area-inset-bottom)); height: 44px; width: 140px; border-width: 1px; border-radius: 22px; transform: none; }
+body[data-menu-shape="sheet"] #drawer { top: max(calc(12vh / var(--ui)), var(--safe-t), calc(var(--hint-bottom, 0px) + 8px)); }
+body.aim-fold[data-menu-shape="sheet"] #drawer.open { top: auto; bottom: calc(92px + var(--safe-b)); height: 44px; width: 140px; border-width: 1px; border-radius: 22px; transform: none; }
 body.aim-fold[data-menu-shape="sheet"] #drawer.open > :not(#drawer-handle) { display: none; }
 body.aim-fold[data-menu-shape="sheet"] #drawer-scrim { display: none; }
 body[data-menu-shape="sheet"] #drawer-handle { display: grid; place-items: center; flex: none; width: 100%; height: 44px; min-height: 44px; padding: 0; background: none; border: 0; border-radius: 16px 16px 0 0; touch-action: none; }
@@ -310,10 +310,10 @@ body[data-menu-shape="sheet"] .menu-level > .menu-list { padding-bottom: 12px; }
 #drawer-body { overflow-y: auto; }
 
 /* a column: from 900 px (or a phone on its side) the menu comes from the side, the strip across its top; the map beside it is the clear zone */
-body[data-menu-shape="columns"] #drawer { top: 0; bottom: 0; width: min(420px, 45vw); min-width: min(340px, 100vw); max-width: 100vw; transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); }
+body[data-menu-shape="columns"] #drawer { top: 0; bottom: 0; width: min(420px, calc(45vw / var(--ui))); min-width: min(340px, calc(100vw / var(--ui))); max-width: calc(100vw / var(--ui)); transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); }
 body[data-menu-shape="columns"] #drawer.open { transition: transform var(--menu-col) cubic-bezier(.16, .84, .3, 1); }
-body[data-menu-shape="columns"][data-drawer="left"] #drawer { left: 0; right: auto; border-left: 0; transform: translateX(-100%); padding: env(safe-area-inset-top) 0 0 env(safe-area-inset-left); }
-body[data-menu-shape="columns"][data-drawer="right"] #drawer { right: 0; left: auto; border-right: 0; transform: translateX(100%); padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 0; }
+body[data-menu-shape="columns"][data-drawer="left"] #drawer { left: 0; right: auto; border-left: 0; transform: translateX(-100%); padding: var(--safe-t) 0 0 var(--safe-l); }
+body[data-menu-shape="columns"][data-drawer="right"] #drawer { right: 0; left: auto; border-right: 0; transform: translateX(100%); padding: var(--safe-t) var(--safe-r) 0 0; }
 body[data-menu-shape="columns"] #drawer.open { transform: none; }
 body[data-menu-shape="columns"] #drawer-head { cursor: grab; touch-action: pan-y; }
 body[data-menu-shape="columns"] #menu-levels { overflow: hidden; }
@@ -351,11 +351,11 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 /* a short screen (a phone on its side) has no room for a strip under the turn line: the token takes the bottom-left corner and stays there;
    the chips go to the top right corner */
 @media (max-height: 500px) {
-  body[data-token] #btn-menu { width: 56px; height: 56px; top: auto; right: auto; left: calc(4px + env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); transform: none; }
-  body[data-token] #chips { left: auto; right: calc(8px + env(safe-area-inset-right)); bottom: auto; top: max(8px, env(safe-area-inset-top)); flex-direction: row-reverse; }
+  body[data-token] #btn-menu { width: 56px; height: 56px; top: auto; right: auto; left: calc(4px + var(--safe-l)); bottom: max(8px, var(--safe-b)); transform: none; }
+  body[data-token] #chips { left: auto; right: calc(8px + var(--safe-r)); bottom: auto; top: max(8px, var(--safe-t)); flex-direction: row-reverse; }
   body[data-token] #turnline { left: calc(50% + 30px); }
-  :root { --dock-h: max(8px, env(safe-area-inset-bottom)); }
-  body.editing[data-token] #editor { left: calc(var(--inset-l) + 68px + env(safe-area-inset-left)); }       /* the token keeps the bottom-left corner: the bar starts beside it */
+  :root { --dock-h: max(8px, var(--safe-b)); }
+  body.editing[data-token] #editor { left: calc(var(--inset-l) + 68px + var(--safe-l)); }       /* the token keeps the bottom-left corner: the bar starts beside it */
 }
 
 /* a character's sigil (Decision 4b): a letter on its colour inside its health ring; the same ring as the die's, on the strip, the arc and More */

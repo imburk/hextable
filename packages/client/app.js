@@ -60,6 +60,7 @@ import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, follo
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
 import { initSettings } from './settings.js';
+import { initUiScale, pageRect, currentK } from './uiscale.js';       // #1848: size of text and panels, the edge margin, and rectangles in page pixels
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
@@ -198,7 +199,7 @@ function flyFrame() {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const e = S?.entities[selId]; if (mode.kind !== 'fly' || !e) return;
     const px = flyBlocksPx(e); if (!px.length) return;
-    flyNudge = frameNudge({ top: px.at(-1).top, margin: $('hint').getBoundingClientRect().bottom + 10, foot: px[0].bottom, floor: ($('btn-menu').getBoundingClientRect().top || innerHeight) - 24 });
+    flyNudge = frameNudge({ top: px.at(-1).top, margin: pageRect($('hint')).bottom + 10, foot: px[0].bottom, floor: (pageRect($('btn-menu')).top || innerHeight) - 24 });
     sizeDock();
   }));
 }
@@ -232,6 +233,8 @@ const flyRow = (e) => { if (!aloft(S, e)) return null; const H = flyH(e), live =
 const SCORE_EVENTS = ['scoresRolled', 'scoreRerolled'];
 const soloRecall = (types, limit = 200) => [...olderTl.filter((e) => types.includes(e.type)), ...recall(S, { types, limit })].slice(-limit);       // the whole solo timeline, the late-read part first
 let T = null, S = null, selId = null, mode = MOVE, aiTimer = null, toastTimer = null, aiSent = null;
+// #1848: the size of text and panels and the edge margin are put on the page before anything on it is measured. What is measured here is in page pixels (innerWidth, rectangles through pageRect, clientX).
+const UI = initUiScale(prefs);
 let themeId = THEMES[prefs.get('hextable.theme')] ? prefs.get('hextable.theme') : 'classic';
 let seeded = false;      // whether the log has been given the table's recent history yet
 let olderTl = [];         // solo: a timeline that was read after its deadline (T196): shown in front of the live one, never put in the state (undo counts its entries)
@@ -430,8 +433,10 @@ function markInfo(e, id) {
 }
 // The boxes over the map (#1799: on a desk the hint bar and the action row are not bands: each is a hole), and the part of the map that shows between them (#1823).
 function mapCovers() {
-  const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
-  return [box('#hint', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+  const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = pageRect(el); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
+  // #1848: the margin the picture is cut by is a band the map does not show in, on each side that has one.
+  const e = UI.edge, vw = innerWidth, vh = innerHeight, bands = [e.t && { top: 0, bottom: e.t, left: 0, right: vw, edge: 'top' }, e.b && { top: vh - e.b, bottom: vh, left: 0, right: vw, edge: 'bottom' }, e.l && { top: 0, bottom: vh, left: 0, right: e.l, edge: 'left' }, e.r && { top: 0, bottom: vh, left: vw - e.r, right: vw, edge: 'right' }];
+  return [...bands, box('#hint', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
 }
 const clearMap = () => visibleRect({ vw: innerWidth, vh: innerHeight, covers: mapCovers() });
 const NT = initNextTarget({
@@ -1459,7 +1464,7 @@ function showQuick() {
   const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}">${quickName(r.label)}</button>`).join('');
   if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
 }
-function sizeDock() { const t = $('btn-menu').getBoundingClientRect(); R.inset = Math.max((t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0), rpInset) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
+function sizeDock() { const t = pageRect($('btn-menu')); R.inset = Math.max((t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0), rpInset) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
 let joinNo = null;               // the fight whose "Bring the others in?" was put off
 // The party members a running fight has left outside, who could be brought in: alive, able, on their own feet (a rider goes with its mount).
 const outsiders = (st) => Object.values(st.entities).filter((x) => x.side === 'party' && !x.dead && up(x) && !x.riding && !x.hidden && !st.encounter.order.some((o) => o.id === x.id));
@@ -2778,8 +2783,11 @@ $('drawer-handle').addEventListener('click', (ev) => {       // folded to its ha
   ev.stopImmediatePropagation(); aimTucked = false; aimFold();
 }, true);
 // #1731: the sheet never rises over the hint bar, so its Cancel stays in reach: the bar's height is told to the style sheet.
+// #1848: the style sheet reads it inside a zoomed root, where a length is multiplied by the zoom: so it is the page's pixels divided by it. The bar's own size does not change when the zoom does, so a change of size says it again.
+const hintBottom = () => document.documentElement.style.setProperty('--hint-bottom', $('hint').hidden ? '0px' : `${Math.ceil(pageRect($('hint')).bottom / currentK() * 10) / 10}px`);
+window.addEventListener('hextable-ui', () => { hintBottom(); sizeDock(); });
 if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
-  document.documentElement.style.setProperty('--hint-bottom', $('hint').hidden ? '0px' : `${Math.ceil($('hint').getBoundingClientRect().bottom)}px`);
+  hintBottom();
   if (turnFramed && S?.encounter && current(S) === turnFramed && !$('hint').hidden) turnFrame(turnFramed, true);       // #1837: the bar grew over the map the turn was framed in: the same look, in what is left
 }).observe($('hint'));
 $('party').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-id]'); if (b) pickChar(b.dataset.id); });
@@ -2832,7 +2840,7 @@ $('lobby-about').onclick = (ev) => D.open('about', ev.currentTarget);
 $('splash-about').onclick = (ev) => D.open('about', ev.currentTarget);
 const renderAbout = () => { const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine() }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
 const setTheme = (id) => { if (!THEMES[id]) return; themeId = id; prefs.set('hextable.theme', themeId); applyTheme(); R.setTheme(THEMES[themeId]); };
-const ST = initSettings({ prefs, themeId: () => themeId, setTheme, look: (k, v) => { if (setLook(k, v)) R.setTheme(THEMES[themeId]); }, dice: DICE, repace: () => { TL.setPace(pace()); syncPlaying(); }, drawer: D, isDM, bars: () => { const st = TL.shown(); if (st) R.setState(shownState(st), []); } });
+const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look: (k, v) => { if (setLook(k, v)) R.setTheme(THEMES[themeId]); }, dice: DICE, repace: () => { TL.setPace(pace()); syncPlaying(); }, drawer: D, isDM, bars: () => { const st = TL.shown(); if (st) R.setState(shownState(st), []); } });
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
 const closeDM = () => { D.close(); };
 $('dm-edit').addEventListener('click', closeDM);
