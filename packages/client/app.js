@@ -423,7 +423,7 @@ const NT = initNextTarget({
   screenOf: (id) => { const e = S?.entities[id]; return e?.pos ? (R.bodyOf(id) ?? R.screenOf(e.pos)) : null; },
   size: () => ({ vw: innerWidth, vh: innerHeight }),
   covers: mapCovers,
-  focus: (id, rect) => { if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); },       // to the middle of the part of the map that shows, clear of the hint bar
+  focus: (id, rect) => { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); },       // to the middle of the part of the map that shows, clear of the hint bar
 });
 let friendAsk = null, friendUi = false;       // #1659 (T323 (2)): a tap that would attack a creature that is no foe waits here for its confirm ({ id, send }); friendUi: the hint bar shows it
 let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
@@ -773,14 +773,19 @@ const partyFocus = (st) => (st?.entities[selId]?.pos ? selId : Object.values(st?
 // #1823: on a narrow screen the start of a turn the viewer plays shows the hero with the foes nearest it, not the hero alone with the foes half off the edge: the middle slides towards them and the camera
 // pulls back, never past the zoom a player may use, the hero and every foe shown whole in the clear part of the map (nexttarget.js `fitCamera`, the renderer's `frame`). Only creatures of the viewer's own state are
 // looked at, never a hidden one. Where all of them show already, or none can be fitted, this does nothing and the caller looks at the hero as before. The view then belongs to the player: a pan or a zoom of theirs drops the move.
-const NARROW_PX = 600, FRAME_FOES = 6, FRAME_REACH = 14;       // a phone's width (style.css); the foes nearest the hero it tries to fit; and how far off (hexes: 70 ft) a foe is one that belongs to the turn
-function turnFrame(id) {
+const NARROW_PX = 600, FRAME_FOES = 12, FRAME_REACH = 14;       // a phone's width (style.css); the foes nearest the hero it tries to fit (#1837: all of a fight's, not six: the 7th and 8th stood cut by the edge with the zoom still to give; `fitCamera` lets the farthest go where they do not fit); and how far off (hexes: 70 ft) a foe is one that belongs to the turn
+// #1837: `refit` is the same look asked again when the clear part of the map has changed (the hint bar grows when an attack is armed): the renderer does it only while the player has not panned, zoomed or turned the view since; `turnFramed` is the hero whose turn-start look is
+// still the camera's, and Next target (which brings one creature to the middle) lets it go.
+let turnFramed = null;
+function turnFrame(id, refit = false) {
   const e = S?.entities[id];
   if (innerWidth > NARROW_PX || !e?.pos || (isDM() ? !(e.side === 'party' && e.kind === 'pc') : !mine(e))) return false;
   const G = gridOf(S.map), near = Object.values(S.entities).filter((x) => x.id !== id && x.pos && !x.dead && !x.hidden && !x.melded && hostile(x, e) && G.dist(e.pos, x.pos) <= FRAME_REACH);
   if (!near.length) return false;
   near.sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos));
-  return R.frame([id, ...near.slice(0, FRAME_FOES).map((x) => x.id)], clearMap(), { snap: reducedMotion() });
+  const got = R.frame([id, ...near.slice(0, FRAME_FOES).map((x) => x.id)], clearMap(), { snap: reducedMotion(), refit });
+  if (!refit) turnFramed = id;
+  return got;
 }
 function beat(ev, ctx) {
   if (!S) return;
@@ -2743,7 +2748,10 @@ $('drawer-handle').addEventListener('click', (ev) => {       // folded to its ha
   ev.stopImmediatePropagation(); aimTucked = false; aimFold();
 }, true);
 // #1731: the sheet never rises over the hint bar, so its Cancel stays in reach: the bar's height is told to the style sheet.
-if (typeof ResizeObserver === 'function') new ResizeObserver(() => document.documentElement.style.setProperty('--hint-bottom', $('hint').hidden ? '0px' : `${Math.ceil($('hint').getBoundingClientRect().bottom)}px`)).observe($('hint'));
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--hint-bottom', $('hint').hidden ? '0px' : `${Math.ceil($('hint').getBoundingClientRect().bottom)}px`);
+  if (turnFramed && S?.encounter && current(S) === turnFramed && !$('hint').hidden) turnFrame(turnFramed, true);       // #1837: the bar grew over the map the turn was framed in: the same look, in what is left
+}).observe($('hint'));
 $('party').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-id]'); if (b) pickChar(b.dataset.id); });
 // Help and feedback is a row of the menu; its panel is its own overlay, so the menu folds away first (one overlay at a time).
 $('fb-btn').addEventListener('click', () => { if (D.isOpen) D.close(false); }, true);

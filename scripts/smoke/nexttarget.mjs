@@ -257,7 +257,7 @@ const WHOLE = `(id) => {
   return x0 >= 6 && x1 <= innerWidth - 6 && y0 >= 6 && y1 <= Math.min(innerHeight - 6, floor) && on(b.x, b.y + 6) && on(b.head.x, b.head.y - 6) && on((b.x + b.head.x) / 2, (b.y + b.head.y) / 2);       // 6 px past the foot and the head, the page's own margin round the bars
 }`;
 const wholeOf = (page, ids) => page.evaluate(([w, list]) => { const f = eval(w); return list.map((id) => [id, f(id)]); }, [WHOLE, ids]);
-async function lineUp(page, { flush = 3, far = 2 } = {}) {
+async function lineUp(page, { flush = 3, far = 2, farAt = 5 } = {}) {
   await open(page, page.__url); await playSolo(page);
   await page.evaluate(async () => {
     const D = await import('./shared/derive.js'), h = window.hextable;
@@ -274,11 +274,11 @@ async function lineUp(page, { flush = 3, far = 2 } = {}) {
   }, { flush, far });
   await sleep(500);
   // The valley is a different one each run: a foe goes to the nearest hex to the one meant that the engine would take it on.
-  await page.evaluate(async ({ flush, far }) => {
+  await page.evaluate(async ({ flush, far, farAt }) => {
     const h = window.hextable, sp = await import('./shared/engine.js'), G = (await import('./shared/grid.js')).gridOf(h.state.map);
     const want = [];
     for (let i = 0; i < flush; i++) want.push(['goblin-warrior', { q: -3 + i, r: -1 }]);
-    for (let i = 0; i < far; i++) want.push(['wolf', { q: 5 + i, r: -1 }]);
+    for (let i = 0; i < far; i++) want.push(['wolf', { q: farAt + i, r: -1 }]);
     for (const [monster, at] of want) {
       const rings = G.range({ ...at, z: 0 }, 2).sort((a, b) => G.dist(a, at) - G.dist(b, at));
       const to = rings.find((c) => sp.apply(structuredClone(h.state), { type: 'spawn', monster, at: { q: c.q, r: c.r, z: 0 } }, { role: 'dm', userId: 'dm' }).ok);
@@ -286,7 +286,7 @@ async function lineUp(page, { flush = 3, far = 2 } = {}) {
       h.act({ type: 'spawn', monster, at: { q: to.q, r: to.r, z: 0 } });
       await new Promise((r) => setTimeout(r, 150));
     }
-  }, { flush, far });
+  }, { flush, far, farAt });
   await wait(page, (n) => Object.values(window.hextable.state.entities).filter((e) => e.side === 'foe').length === n, flush + far);
   await viewStill(page).catch(() => {}); await sleep(300);
 }
@@ -373,6 +373,48 @@ export async function phoneTurn(browser, url, label, opts, { reduced = false } =
           if (Math.abs(z0.dist - z1.dist) > 1e-6 || !(z1.dist < after.dist)) throw new Error(`a zoom of the player's did not stay: ${JSON.stringify({ after, z0, z1 })}`);
         });
       }
+    } finally { await ctx.close(); }
+  });
+}
+
+// #1837: a phone turn with more foes than the six the framing tried first (three goblins flush against the line and five wolves 15 to 35 ft beyond them), and the hint bar of an armed spell grown over the map.
+// The hero and all eight foes are whole (they fit at the farthest zoom a player may have, and the framing used to take the six nearest only); then a tall hint bar lays over the top of the map and the same turn is framed again in what is left.
+export async function phoneTurnMany(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(); page.__url = url;
+      run.watch(page);
+      const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/phone-many-${n}.png` }); };
+      let ria;
+      await run.do('five heroes in a line, eight foes ahead of them; it comes to the wizard\'s turn', async () => {
+        await lineUp(page, { flush: 3, far: 5, farAt: 1 });
+        await toTurn(page, 'Ria');
+        await viewStill(page).catch(() => {}); await sleep(300);
+        ria = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
+        await shot('1-turn');
+      });
+      const nearest = () => page.evaluate(([w, who]) => {
+        const f = eval(w), h = window.hextable, S = h.state, e = S.entities[who], R = h.R.inner ?? h.R;
+        const foes = Object.values(S.entities).filter((x) => x.side === 'foe' && x.hp > 0 && x.pos).map((x) => ({ id: x.id, name: x.name, d: Math.hypot(x.pos.q - e.pos.q, x.pos.r - e.pos.r), whole: f(x.id) })).sort((a, b) => a.d - b.d);
+        return { hero: f(who), foes, dist: R.cam.dist };
+      }, [WHOLE, ria]);
+      const check = async (what, all = true) => {
+        const v = await nearest();
+        if (!v.hero) throw new Error(`${what}: the hero is cut: ${JSON.stringify(v)}`);
+        const cut = v.foes.filter((x, i) => !x.whole && (all || i < 3));
+        if (cut.length) throw new Error(`${what}: ${cut.length} of ${v.foes.length} foes are cut by the edge though they fit at the zoom a player may have (camera ${v.dist} of 48): ${JSON.stringify(v.foes)}`);
+        return v;
+      };
+      await run.do('at the start of the turn the hero and all eight foes are whole on the map', async () => { await check('turn start'); });
+      await run.do('a tall hint bar over the top of the map: the turn is framed again in what is left, and the hero and the three nearest foes are not under the bar', async () => {
+        await page.evaluate(() => { document.getElementById('hint').hidden = false; document.getElementById('hint-text').textContent = 'Magic Missile: tap up to 3 targets, then the die. ' + 'Goblin Warrior 1: half cover, Goblin Warrior 2: three-quarters cover, Goblin Warrior 3: half cover. '.repeat(9); });
+        await viewStill(page).catch(() => {}); await sleep(600);
+        await shot('2-tall-hint');
+        const bar = await page.evaluate(() => document.getElementById('hint').getBoundingClientRect().bottom);
+        if (!(bar > 300)) throw new Error(`the hint bar is not tall: ${bar}`);
+        await check('tall hint', false);       // the clear part is a third of the screen now: the hero and the foes beside it, the farthest let go
+      });
     } finally { await ctx.close(); }
   });
 }
@@ -522,6 +564,7 @@ export default async function (browser, url) {
   await phoneTurn(browser, url, 'The turn of a hero on a phone frames the foes at 390x844 with touch', PHONE);
   await phoneTurn(browser, url, 'The turn of a hero on a phone snaps with reduced motion at 390x844 with touch', PHONE, { reduced: true });
   await phoneTurn(browser, url, 'The turn of a hero on a wide screen is looked at as it was at 1280x800', DESK);
+  await phoneTurnMany(browser, url, 'More foes than six are framed, and a tall hint bar frames it again at 390x844 with touch', PHONE);       // #1837
   await phoneTurnNoChange(browser, url, 'A turn with all in view moves nothing at 390x844 with touch', PHONE);
   await edgeAndOverlap(browser, url, 'Next target counts what the edge cuts, and a foe over a friend is the tap at 390x844 with touch', PHONE);
   await edgeAndOverlap(browser, url, 'Next target counts what the edge cuts, and a foe over a friend is the tap at 1280x800', DESK);
