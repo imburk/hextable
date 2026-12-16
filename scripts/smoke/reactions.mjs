@@ -1,5 +1,6 @@
 
 import hitcard from './hitcard.mjs';
+import shieldcard from './shieldcard.mjs';
 import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu } from './lib.mjs';
 
 // ---------- reactions on the sheet ----------
@@ -211,5 +212,6 @@ async function reactions(browser, url, label, opts) {
 export default async function (browser, url) {
   await reactions(browser, url, 'reactions on the sheet at 1280x800', { viewport: { width: 1280, height: 800 } });
   await reactions(browser, url, 'reactions on the sheet at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await shieldcard(browser, url);      // the Shield question's standing answers (#1850; its own file, as hitcard is)
   await hitcard(browser, url);      // the question after a hit and the DM's card for a lasting area (#1819; its own file, run with this pass: scripts/smoke.mjs is not in that issue's files)
 }
