@@ -292,3 +292,49 @@ test('class features in two taps: the choice and the order, for each class, from
   const dr = plan(made('druid', true)); assert.deepEqual(dr.rows.map((r) => r.label), ['Wild Shape']); assert.ok(dr.more >= 1 && dr.group === 'features', `druid: ${JSON.stringify([dr.more, dr.group])}`);
   assert.deepEqual(AP.featurePlan({ feats: [] }, null), { rows: [], more: 0, group: null });
 });
+
+// #1878: in a form the way back is the first chip of the turn line, and it is there with no uses left (leaving costs none). It opens the card that has "Leave the form" and "Change form".
+test('a druid in a form: the way back is the first chip, with uses left or none, and only while the engine would allow it', async () => {
+  const { derive } = await import(pathToFileURL(join(tmp, 'shared/derive.js')));
+  const s = newGame(7), r = derive({ name: 'Xan', class: 'druid', level: 5, subclass: 'land', abilities: { str: 14, dex: 12, con: 14, int: 10, wis: 16, cha: 16 }, skills: ['nature', 'perception'], choices: {}, spells: [] });
+  ok(apply(s, { type: 'addCharacter', record: r.record, at: { q: 0, r: 3, z: 0 } }, DM));
+  const id = Object.keys(s.entities).find((k) => s.entities[k].name === 'Xan'), e = s.entities[id];
+  const dry = (a) => { const x = apply(structuredClone({ ...s, timeline: [] }), a, DM); return x.ok ? '' : x.error; };
+  const plan = (withDry = true) => AP.featurePlan(e, groupsFor(s, e, panelContext(s, e, { dm: true }), { dm: true }), { S: s, dry: withDry ? dry : null });
+  const labels = (p) => p.rows.map((x) => x.label);
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM));
+  for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  assert.equal(current(s), id);
+  assert.deepEqual(labels(plan()), ['Wild Shape'], 'not in a form: the usual chip, no way back');
+  ok(apply(s, { type: 'feature', actor: id, feature: 'wild-shape', form: 'wolf' }, DM));
+  // The Bonus Action went on taking the form: leaving needs one too, so there is no way back this turn, and the engine's refusal is the reason.
+  for (const d of [true, false]) assert.ok(!plan(d).rows.some((x) => x.leave), `Bonus Action spent (${d ? 'asked of the engine' : 'budget'}): no way back to offer`);
+  assert.match(dry({ type: 'feature', actor: id, feature: 'wild-shape' }), /Bonus Action/);
+  // A turn later, uses left: the way back leads, the feature's own chip is not shown twice, and the second place goes to another feature.
+  s.encounter.budget.bonus = 1;
+  for (const d of [true, false]) {
+    const p = plan(d);
+    assert.equal(p.rows[0].leave, true); assert.equal(p.rows[0].label, 'End form (Bonus)'); assert.equal(p.rows[0].feature, 'wild-shape'); assert.equal(p.rows[0].kind, 'chooser'); assert.equal(AP.usesChip(p.rows[0]), '');
+    assert.ok(p.rows.length <= 2); assert.equal(p.rows.filter((x) => x.id === 'feat:wild-shape').length, 1, 'one chip for the feature');
+    assert.ok(!p.rows[0].armed && !p.rows[0].why);
+  }
+  // None left: leaving costs none, so the chip stays.
+  e.uses['wild-shape'] = 0;
+  assert.equal(plan().rows[0].leave, true, 'no uses left, still the way back');
+  assert.equal(plan(false).rows[0].leave, true);
+  assert.equal(dry({ type: 'feature', actor: id, feature: 'wild-shape' }), '', 'the engine allows it');
+  // Never one that is a spell's form (Polymorph: `whole`) or one no feature of this creature gave; nor when the engine would refuse (the creature is down).
+  e.form.whole = true; assert.ok(!plan().rows.some((x) => x.leave), 'a whole form is the spell\'s'); delete e.form.whole;
+  const fx = s.effects.find((x) => x.id === e.form.fx); fx.feature = 'something-else'; assert.ok(!plan().rows.some((x) => x.leave), 'a form from another source'); fx.feature = 'wild-shape';
+  assert.equal(plan().rows[0].leave, true);
+  e.hp = 0; assert.ok(!plan().rows.some((x) => x.leave), 'down: nothing to offer'); e.hp = e.maxHp;
+  // Outside a fight leaving costs nothing and the chip does not say so.
+  delete s.encounter;
+  assert.equal(AP.leaveChip(s, e, dry).label, 'End form');
+  assert.equal(AP.leaveChip(s, { ...e, form: null }, dry), null);
+  // A creature with no form to leave is not offered one.
+  assert.equal(AP.leaveChip(s, s.entities[CAST[0]], dry), null);
+  // Leaving through the card's button is the engine's own action: no use is spent.
+  ok(apply(s, { type: 'feature', actor: id, feature: 'wild-shape' }, DM));
+  assert.equal(e.form, undefined); assert.equal(e.uses['wild-shape'], 0);
+});

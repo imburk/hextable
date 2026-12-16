@@ -29,7 +29,7 @@ import { studyOffers, studyRow } from './portalaim.js';
 import { noWallWhy } from './wallpick.js';
 import { gridPlan } from './accordion.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
-import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft } from './classes.js';
+import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft, leaveFeat } from './classes.js';
 import { slotChoices } from './upcast.js';
 import { shownName } from './tracker.js';
 import { levelUpChip } from './levelup.js';
@@ -959,8 +959,21 @@ export function quickPlan(G, { afar = false, max = 3 } = {}) {
 // holds the first of them. `G` is `groupsFor`'s answer. Pure.
 export const FEAT_MORE = 'feat-more';
 export const FEAT_KINDS = new Set(['send', 'arm', 'chooser']);
-export function featurePlan(e, G, { max = 2 } = {}) {
+// #1878: while a creature is in a form it can leave (Wild Shape), the way back is the first chip, ahead of the others and in place of the feature's own: it opens the same card ("Leave the form",
+// "Change form"). It does not need a use (leaving costs none), so it stays with none left; it costs what the feature's time says, in a fight, and says so ("End form (Bonus)"). Offered only when
+// the engine would allow it now (`dry`, the engine's answer on a copy; with none, the budget check): a spent Bonus Action, a creature that is down, leave no chip. Null when there is nothing to leave.
+// `armed` is false: the feature's own row is lit while in a form, which would make the way back look already chosen.
+export function leaveChip(S, e, dry = null) {
+  const f = S && e.form ? leaveFeat(S, e) : null;
+  if (!f) return null;
+  const time = f.action.time === 'free' ? null : f.action.time, cost = time && S.encounter && inFight(S, e.id) ? time : null;
+  const why = typeof dry === 'function' ? dry({ type: 'feature', actor: e.id, feature: f.id }) : (cost && blocked(S, e, cost)) || '';
+  if (why) return null;
+  return { id: `feat:${f.id}`, kind: 'chooser', feature: f.id, label: `End form${cost ? ` (${CHIP[cost] ?? cost})` : ''}`, why: '', time: cost, chip: cost ? CHIP[cost] : '', leave: true, armed: false, pips: null };
+}
+export function featurePlan(e, G, { max = 2, S = null, dry = null } = {}) {
   if (!G || !G.groups?.length) return { rows: [], more: 0, group: null };
+  const leave = leaveChip(S, e, dry);
   const feats = e.feats ?? [], order = (r) => { const i = feats.findIndex((f) => `feat:${f.id}` === r.id); return i < 0 ? feats.length : i; };
   const pool = (r) => { const f = feats.find((x) => `feat:${x.id}` === r.id); return f?.action?.cost?.resource ?? f?.id ?? r.id; };
   const seen = new Set(), all = [];
@@ -971,8 +984,9 @@ export function featurePlan(e, G, { max = 2 } = {}) {
   }
   all.sort((a, b) => order(a.r) - order(b.r));
   const pools = new Set(), one = [];
-  for (const x of all.filter((y) => y.r.time)) { const p = pool(x.r); if (!pools.has(p)) { pools.add(p); one.push(x); } }
-  const also = all.filter((x) => !one.slice(0, max).includes(x));      // "+N more" counts every usable feature the chips do not show, even one that shares a pool
+  if (leave) { pools.add(pool(leave)); one.push({ r: leave, g: 'features' }); }
+  for (const x of all.filter((y) => y.r.time && y.r.id !== leave?.id)) { const p = pool(x.r); if (!pools.has(p)) { pools.add(p); one.push(x); } }
+  const also = all.filter((x) => x.r.id !== leave?.id && !one.slice(0, max).includes(x));      // "+N more" counts every usable feature the chips do not show, even one that shares a pool
   return { rows: one.slice(0, max).map((x) => x.r), more: also.length, group: also.length ? (also[0].g) : null };
 }
 // What a chip says of the uses left: "2/2", "25/25 HP".
@@ -1466,8 +1480,8 @@ export function initActionPanel(ctx) {
       // The quick actions (#717). Their order is the creature's own for the fight (#1815): only whether a foe is in reach is read, once when the turn starts, and it holds for the turn.
       if (sel.key !== key) quickAfar = !!enc && noFoeInReach(S, e);
       { const qp = my && enc && cur === e.id ? quickPlan(G, { afar: quickAfar }) : null; quickNow = qp ? qp.rows : []; quickMore = qp?.more ? qp : null; }
-      { const fp = my && ctxNow.situation !== 'wait' ? featurePlan(e, G) : null; featNow = fp ? fp.rows : []; featMore = fp?.more ? fp : null; featTurn = !!fp && !!enc && cur === e.id; }
-      { const html = featNow.map((r) => `<button type="button" class="ap-fc${r.armed ? ' armed' : ''}" data-fc="${esc(r.id)}" aria-pressed="${!!r.armed}" aria-label="${esc(r.label)}, ${esc(usesChip(r))} left"><span class="ap-fc-n">${esc(r.label)}</span><small>${esc(usesChip(r))}</small></button>`).join('') + (featMore ? `<button type="button" class="ap-fc ap-fc-more" data-fc="${FEAT_MORE}"><span class="ap-fc-n">+${featMore.more} more</span></button>` : '');
+      { const fp = my && ctxNow.situation !== 'wait' ? featurePlan(e, G, { S, dry: ctx.canDry?.() ? ctx.dry : null }) : null; featNow = fp ? fp.rows : []; featMore = fp?.more ? fp : null; featTurn = !!fp && !!enc && cur === e.id; }
+      { const html = featNow.map((r) => `<button type="button" class="ap-fc${r.armed ? ' armed' : ''}" data-fc="${esc(r.id)}" aria-pressed="${!!r.armed}" aria-label="${esc(r.label)}${usesChip(r) ? `, ${esc(usesChip(r))} left` : ''}"><span class="ap-fc-n">${esc(r.label)}</span>${usesChip(r) ? `<small>${esc(usesChip(r))}</small>` : ''}</button>`).join('') + (featMore ? `<button type="button" class="ap-fc ap-fc-more" data-fc="${FEAT_MORE}"><span class="ap-fc-n">+${featMore.more} more</span></button>` : '');
         featEl.hidden = !html; setHtml(featEl, html); }
       if (sel.key !== key) sel = { key, tab: null };
       // #750 part 2: the choices an armed action waits for. When they first appear the section that holds the armed row opens (the one already open if it holds it); they are drawn at its top.

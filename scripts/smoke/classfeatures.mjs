@@ -112,6 +112,38 @@ async function pass(browser, url, label, opts, size) {
         await calm(page);
         await shot(`${tag}-wildshape`);
       });
+
+      // #1878: in the form the way back is the first chip of the turn line, ahead of the others, and the card it opens has "Leave the form": two taps, no use spent.
+      await run.do('in the form: the turn line leads with "End form (Bonus)", whole and 44 px; two taps leave it and spend no use', async () => {
+        for (let i = 0; i < 30; i++) {       // the Bonus Action went on taking the form: a round later it is back
+          const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
+          if (cur === hero && i > 0) break;
+          await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur);
+          await wait(page, () => window.hextable.waiting === 0, null, 20000);
+        }
+        await wait(page, (i) => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id === i && !!S.entities[i].form; }, hero, 20000);
+        await closeMenu(page); await chip(page, 'Dru'); await calm(page); await settle(page, hero);
+        await wait(page, () => /^End form/.test(document.querySelector('#turn-quick .tq-feat')?.textContent ?? ''), null, 10000).catch(async () => {
+          throw new Error(`no way back in the turn line: ${await page.evaluate(() => document.getElementById('turn-quick').textContent.replace(/\s+/g, ' '))}`);
+        });
+        const g = await page.evaluate(() => {
+          const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, h: b.height }; };
+          return { feats: [...document.querySelectorAll('#turn-quick .tq-feat')].map((e) => ({ text: e.textContent.replace(/\s+/g, ' ').trim(), ...r(e) })), die: r(document.getElementById('btn-menu')), w: innerWidth };
+        });
+        if (g.feats[0].text !== 'End form (Bonus)') throw new Error(`the first chip: ${JSON.stringify(g.feats.map((f) => f.text))}`);
+        if (g.feats.filter((f) => /^Wild Shape/.test(f.text)).length) throw new Error(`the feature is there twice: ${JSON.stringify(g.feats.map((f) => f.text))}`);
+        if (g.feats.length > 3 || g.feats.some((f) => f.h < 43.5 || f.l < 0 || f.r > g.w || (f.b > g.die.t + 1 && f.r > g.die.l && f.l < g.die.r))) throw new Error(`a chip is small, off the screen or under the die: ${JSON.stringify(g.feats)}`);
+        await shot(`${tag}-form-turnline`);
+        const before = await state(page, (S, i) => S.entities[i].uses['wild-shape'], hero);
+        await tap(page, '#turn-quick .tq-feat >> nth=0');
+        await waitShown(page, '#cp .cp-card');
+        await shot(`${tag}-form-card`);
+        await tap(page, '#cp-leave');
+        await wait(page, (i) => !window.hextable.state.entities[i].form, hero);
+        const after = await state(page, (S, i) => S.entities[i].uses['wild-shape'], hero);
+        if (after !== before) throw new Error(`leaving spent a use: ${before} then ${after}`);
+        await calm(page);
+      });
     } finally { await ctx.close(); }
   });
 }
