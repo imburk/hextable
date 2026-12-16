@@ -336,6 +336,7 @@ const summonedName = (st, e) => {
 };
 const name = (id) => (S.entities[id] ? shownName(S, S.entities[id]) : known.get(id) ?? S.away?.[id]?.record?.name ?? 'Someone');
 
+const questionUp = () => { if (!S || !answersAsk()) return false; const q = isDM() ? S.pending : S.prompt; return !!q && !q.waiting; };       // #1837: the card of a reaction question is up for this viewer (reactionprompt.js draws it)
 const answersAsk = () => !isDM() || !!T?.solo;       // #1824: the viewer a reaction question waits for: a player, or the one at a solo table (the DM at a shared table may answer, but is not waited for)
 let rpInset = 0;       // #1824: the height of the reaction card, so the map's middle is the clear part above it (sizeDock)
 function toast(msg, info = false, ms = info ? 1600 : 3200) {
@@ -583,6 +584,11 @@ function nearestFoe(e, reach, probe) {
 function refuseReach(e, tapped, atk, probe) {
   const d = gap(S, e.pos, tapped.pos) * FT, reach = atk ? (atk.type === 'melee' ? atk.reach ?? 5 : atk.range?.[1] ?? 0) : 0;
   toast(outOfReach(probe(tapped.id), tapped.name, d, atk?.name ?? mode.name ?? 'It', reach), false, 4500);
+}
+// #1837: an armed spell with no creature lit: the nearest foe and the engine's own reason it is none (a wall between, how far it is), as an armed attack says it; "nobody within N ft" only where no foe is there to name.
+function spellNobody(e, sp) {
+  const far = rangeAt(sp.def, e.level), near = sp.harmful && Number.isFinite(far) ? nearestFoe(e, far, (id) => dry(castAct({ target: id }))) : null;
+  return near ? nobodyWords(sp.name, far, near) : `${sp.name}: nobody within ${sp.range} ft`;
 }
 const strikeProbe = (e) => (id) => dry(mode.kind === 'action' ? { type: 'act', actor: e.id, action: mode.id, target: id } : { type: 'attack', actor: e.id, target: id, attack: mode.id, ...(mode.extra ?? {}) });
 const behind = (c) => (COVER_NAME[c] ? ` behind ${COVER_NAME[c]}` : '');
@@ -1680,7 +1686,7 @@ function refresh() {
           if (picked.length || (hl.allies || hl.targets).length) multi = { most, n: picked.length };
           if (imbueOf(sp) && mode.holder) { hint = `${sp.name} on ${name(mode.holder)}: choose the weapon, then tap the die`; go = true; }
           else if (picked.length) hint = `${sp.name}: ${picked.map((x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '')).join(', ')}. ${sp.repeat ? 'Tap a target again for another dart' : most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;
-          else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [], sp.id)}` : `${sp.name}: nobody within ${sp.range} ft`;
+          else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [], sp.id)}` : spellNobody(e, sp);
         }
         // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
         if (isPlaceSpell(sp)) {
@@ -1748,7 +1754,7 @@ function refresh() {
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
   if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action'))) friendAsk = null;
   if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
-  $('hint').hidden = !hint; $('hint-text').textContent = hint; $('hint-go').hidden = true;
+  $('hint').hidden = !hint || questionUp(); $('hint-text').textContent = hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = mode.kind === 'spell' && mode.strike && S.entities[mode.strike.foe] ? mode.strike : null;       // #1388: the strike beside an armed cantrip
     t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
@@ -2445,7 +2451,7 @@ R.onTap = (raw) => {
     if (sp.area) return aimTap(hex);
     if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
     if (!tapped) { const was = sp.name; setMode(MOVE); return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, is put away: said
-    if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(`${sp.name} can't reach ${tapped.name}.`);
+    if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(dry(castAct({ target: id })) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
     if (imbueOf(sp) && most <= 1 && mode.holder !== id && weaponsOf(S.entities[id], sp).length > 1) { mode.holder = id; mode.choice = null; mode.picked = [id]; return refresh(); }

@@ -419,6 +419,57 @@ export async function phoneTurnMany(browser, url, label, opts) {
   });
 }
 
+// #1837 (3): an armed Fire Bolt with a goblin in range behind a wall says so, in the engine's words ("There is a wall between"), not "nobody within 120 ft"; a tap on the goblin says it too.
+export async function spellBehindWall(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      let goblin;
+      await run.do('a level 5 wizard with Fire Bolt and a goblin three hexes off with a wall between them', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          const rec = D.derive({ name: 'Ria', class: 'wizard', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['fire-bolt', 'magic-missile'] }).record;
+          h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+          document.getElementById('dm-auto').checked = false;
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
+        await page.evaluate(() => { const h = window.hextable; for (const e of Object.values(h.state.entities)) if (e.side === 'foe') h.act({ type: 'remove', actor: e.id }); });
+        await wait(page, () => !Object.values(window.hextable.state.entities).some((e) => e.side === 'foe'));
+        goblin = await page.evaluate(async () => {
+          const h = window.hextable, sp = await import('./shared/engine.js'), G = (await import('./shared/grid.js')).gridOf(h.state.map), ria = Object.values(h.state.entities).find((e) => e.name === 'Ria');
+          const want = { q: ria.pos.q + 3, r: ria.pos.r - 1 };
+          const rings = G.range({ ...want, z: 0 }, 2).sort((a, b) => G.dist(a, want) - G.dist(b, want));
+          const to = rings.find((c) => G.dist(c, ria.pos) >= 3 && sp.apply(structuredClone(h.state), { type: 'spawn', monster: 'goblin-warrior', at: { q: c.q, r: c.r, z: 0 } }, { role: 'dm', userId: 'dm' }).ok);
+          if (!to) throw new Error('no place for a goblin near the wizard');
+          h.act({ type: 'spawn', monster: 'goblin-warrior', at: { q: to.q, r: to.r, z: 0 } });
+          await new Promise((r) => setTimeout(r, 200));
+          const g = Object.values(h.state.entities).find((e) => e.side === 'foe'), p = G.center(ria.pos), c = G.center(g.pos), m = [(p[0] + c[0]) / 2, (p[1] + c[1]) / 2], len = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1, n = [-(c[1] - p[1]) / len, (c[0] - p[0]) / len];
+          h.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { id: 'bolt-wall', kind: 'wall', level: h.state.map.levels[0].id, a: [m[0] + n[0] * 40, m[1] + n[1] * 40], b: [m[0] - n[0] * 40, m[1] - n[1] * 40] } }] });
+          return g.id;
+        });
+        await wait(page, () => window.hextable.state.map.walls.some((w) => w.id === 'bolt-wall'));
+      });
+      await run.do('Fire Bolt armed: the bar names the wall, not "nobody within 120 ft"', async () => {
+        await closePanels(page); await chip(page, 'Ria'); await panelTab(page, 'spells');
+        await page.click('#ap-spells [data-row="spell:fire-bolt"]');
+        await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'fire-bolt');
+        await closePanels(page); await viewStill(page).catch(() => {});
+        await wait(page, () => /wall between/i.test(document.getElementById('hint-text').textContent), null, 5000).catch(async () => { throw new Error(`the bar says: ${await page.textContent('#hint-text')}`); });
+        const t = await page.textContent('#hint-text');
+        if (/nobody within/.test(t)) throw new Error(`the bar still says: ${t}`);
+      });
+      await run.do('a tap on the goblin says why it cannot be reached', async () => {
+        const at = await page.evaluate((id) => { const b = window.hextable.R.bodyOf(id); return b ? { x: b.x, y: (b.y + b.head.y) / 2 } : null; }, goblin);
+        if (!at) throw new Error('the goblin has no body on the screen');
+        await tapAt(page, touch, at.x, at.y);
+        await wait(page, () => { const t = document.getElementById('toast'); return !t.hidden && /wall between/i.test(t.textContent); }, null, 5000).catch(async () => { throw new Error(`the toast says: ${await page.textContent('#toast')}`); });
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // With the hero and the foes already in view nothing moves: the camera is on the hero as it always was.
 export async function phoneTurnNoChange(browser, url, label, opts) {
   await scenario(label, async (run) => {
@@ -565,6 +616,7 @@ export default async function (browser, url) {
   await phoneTurn(browser, url, 'The turn of a hero on a phone snaps with reduced motion at 390x844 with touch', PHONE, { reduced: true });
   await phoneTurn(browser, url, 'The turn of a hero on a wide screen is looked at as it was at 1280x800', DESK);
   await phoneTurnMany(browser, url, 'More foes than six are framed, and a tall hint bar frames it again at 390x844 with touch', PHONE);       // #1837
+  await spellBehindWall(browser, url, 'An armed spell with a foe behind a wall names the wall at 390x844 with touch', PHONE);       // #1837
   await phoneTurnNoChange(browser, url, 'A turn with all in view moves nothing at 390x844 with touch', PHONE);
   await edgeAndOverlap(browser, url, 'Next target counts what the edge cuts, and a foe over a friend is the tap at 390x844 with touch', PHONE);
   await edgeAndOverlap(browser, url, 'Next target counts what the edge cuts, and a foe over a friend is the tap at 1280x800', DESK);

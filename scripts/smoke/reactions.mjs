@@ -1,6 +1,6 @@
 
 import hitcard from './hitcard.mjs';
-import { scenario, wait, state, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu } from './lib.mjs';
+import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu } from './lib.mjs';
 
 // ---------- reactions on the sheet ----------
 // A wizard who knows Shield stands beside a goblin. Her sheet lists her reactions (and only those she has),
@@ -141,6 +141,38 @@ async function reactions(browser, url, label, opts) {
         const back = await page.evaluate(() => ({ path: document.getElementById('drawer').dataset.path, arc: window.hextable.drawer.arc }));
         if (back.arc || back.path.split('/')[0] !== 'sheet') throw new Error(`one tap on the die did not return to the same screen: ${JSON.stringify(back)} (was ${before.path})`);
         await waitShown(page, '#sheet');
+      });
+      // #1837: an aim's hint bar does not stand over the question. The creature selected is the goblin (up on its own turn) and the DM's Place is armed on it; its attack on Wren asks her; the bar goes while the card waits and is back, the aim still on, after the answer.
+      await run.do('an armed aim\'s hint bar goes while a question waits and comes back after the answer', async () => {
+        let asked = false;
+        for (let i = 0; i < 16 && !asked; i++) {
+          for (let k = 0; k < 40; k++) {
+            const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
+            if (cur === foe) break;
+            await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await idle();
+          }
+          await closePanels(page);
+          await page.evaluate((f) => { window.hextable.select(f); document.getElementById('dm-place').click(); }, foe);
+          await wait(page, () => window.hextable.mode.kind === 'place' && !document.getElementById('hint').hidden, null, 5000);
+          await page.evaluate(([f, w]) => {
+            const S = window.hextable.state, def = S.entities[f].actions.find((a) => a.effects?.[0]?.attack === 'melee');
+            window.hextable.act({ type: 'act', actor: f, action: def.id, target: w });
+          }, [foe, wren]);
+          await idle();
+          asked = await state(page, (S) => !!S.pending);
+          if (!asked) { await page.evaluate((f) => window.hextable.act({ type: 'endTurn', actor: f }), foe); await idle(); }
+        }
+        if (!asked) throw new Error('the goblin never hit her, so no question was asked');
+        await waitShown(page, '#rp .rp-card');
+        if (await shown(page, '#hint')) throw new Error(`the aim's hint bar stands over the question: ${await page.textContent('#hint-text')}`);
+        await page.waitForTimeout(800);
+        if (touch) await page.locator('#rp .rp-no').tap(); else await page.locator('#rp .rp-no').click();
+        await waitShown(page, '#rp', false);
+        await idle();
+        await waitShown(page, '#hint', true, 5000);
+        if (!/place/i.test(await page.textContent('#hint-text')) || (await page.evaluate(() => window.hextable.mode.kind)) !== 'place') throw new Error('the aim is not on after the answer');
+        await page.click('#hint-cancel');
+        await wait(page, () => window.hextable.mode.kind === 'move');
       });
       // Heroic Inspiration (#1312): the DM gives it; her sheet lists its instruction (default Ask); a save she cannot make asks her to reroll; keeping the roll keeps it, rerolling spends it.
       await run.do('with Heroic Inspiration her sheet lists its instruction, a failed save asks to reroll, Keep the roll keeps it and a reroll spends it', async () => {
