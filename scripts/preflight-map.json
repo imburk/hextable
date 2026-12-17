@@ -908,6 +908,19 @@
   {
     "when": [
       "packages/rules/src/ai.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/ai-way-to-attack.test.js",
+      "packages/rules/test/ai-keep-distance.test.js",
+      "packages/rules/test/brain-dash-moves.test.js"
+    ],
+    "smoke": [],
+    "why": "#1898: a monster with no attack from where it stands looks for a place to attack from (`closing` in ai.js, over the ways `moveOptions` offers); a change to the brain's walking, `approach` or the ways moveOptions lays out moves where idle monsters go"
+  },
+  {
+    "when": [
+      "packages/rules/src/ai.js",
       "packages/rules/src/modifiers.js",
       "packages/rules/src/engine/movement.js",
       "packages/rules/src/engine/world.js"
