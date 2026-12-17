@@ -3952,6 +3952,33 @@ test("tides: a hidden creature lifted by a rising tide, and a tide in a region t
   assert.equal(r.hidden.w.state.tides, undefined, "both tides ran their course");
 });
 
+// ---- swimming (#1887): players are told that the water they can see moved, and by how much; never of a tide in a place they are not sent ----
+// The near tide (q 0 to 3, in view) runs from -5 by 5 to 15: its steps wet the floor at rounds 3 to 5, the last of them (round 5) the tide's end, which is told like the others (the step's own `keys` and `by`).
+// The hidden thing is a tide in the far region (q 5 to 7, not revealed) from -10 by 5 to 20: it steps at rounds 2 to 7, its last step (round 7) its end, and at round 6 its water stands at 15 feet, the height
+// of the near water that has stopped. The players are sent the same bytes with and without it: no `water` event after round 5, none for the far tide's last step, and no tide's name.
+const tideWordsSteps = [
+  { by: "dm", act: { type: "water", level: "ground", cells: tideNear, surface: -5, rise: { by: 5, to: 15 } } },
+  { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 1 } },
+  (w) => { while (w.state.encounter.round < 7) w.must({ type: "endTurn", actor: current(w.state) }); },
+  { by: "Pat", act: { type: "say", as: "fighter", text: "The water is rising." } },
+];
+const hideFarTide = (w) => { w.must({ type: "water", level: "ground", cells: tideFar, surface: -10, rise: { by: 5, to: 20 } }); };
+const waterEvents = (raw) => JSON.stringify(raw).match(/\{[^{}]*"type":"water"[^{}]*\}/g) ?? [];
+test("tides: players are told by how much the water they can see rose, last step included, and a tide in a region the party has not seen is not told of; the worlds with and without it are the same", () => {
+  const r = twin({ players: ["Pat", "Sam"], setup: tideScene, steps: tideWordsSteps }, { hide: hideFarTide, plain: (w) => { w.state.seq += 1; } });
+  for (const who of ["Pat", "Sam"]) {
+    const told = waterEvents(r.hidden.raw[who].filter((m) => m.t === "update"));       // the live updates; the record sent after holds the same again
+    assert.equal(told.length, 3, `${who} is told of the near tide's three steps, the last included: ${told.join(" ")}`);
+    assert.ok(told.every((x) => /"by":5\b/.test(x)), `${who}: each by 5 feet`);
+    assert.equal(waterEvents(r.hidden.raw[who]).length, 6, `${who} is sent the three again in the record`);
+    assert.equal(waterEvents(r.plain.raw[who]).length, 6, `${who} is sent as many in the plain world`);
+    assert.ok(!/"tide"|"surface"|"level"|"cells"|"keys"|T[12]\b/.test(told.join(" ")), `${who} is told of no tide, level, place or cell`);
+  }
+  assert.equal(r.hidden.w.state.tides, undefined, "both tides ran to their end, the far one's last step at round 7");
+  const dm = JSON.stringify(r.hidden.raw.dm);
+  assert.ok(dm.includes('"surface":15') && dm.includes('"surface":20'), "the DM is told of the far tide's steps, the last included");
+});
+
 // ---- swimming (#853, E4): Control Water cast by a DM-hidden caster over water, a hidden creature that swims into it after, and the spell ending ----
 // A pond of water 10 feet deep (q 1 to 4) in a stone cave. A hidden caster (a goblin the DM gave Control Water) floods or parts it (an area spell reveals the creatures it catches, by
 // the engine's own rule, so no hidden creature is in the cube at the cast); a hidden creature then comes to the water's surface, or the trench's bed, and the spell is ended: the water comes down

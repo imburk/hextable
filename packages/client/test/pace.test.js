@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimeline } from '../timeline.js';
-import { AI_PAUSE, AI_PAUSE_INSTANT, AI_PAUSE_PREF, AI_HURRY, aiPause, foeTurn, hurryHolds, diceThrown, diceSkips, skipHurries, runTurn, autoSends, skipOffered } from '../pace.js';
+import { AI_PAUSE, AI_PAUSE_INSTANT, AI_PAUSE_PREF, AI_HURRY, HELD, aiPause, foeTurn, hurryHolds, hurryAtRest, hurrying, diceThrown, diceSkips, skipHurries, runTurn, autoSends, skipOffered } from '../pace.js';
 
 const ent = (id, side, q) => ({ id, side, hp: 20, tempHp: 0, dead: false, pos: { q, r: 0, z: 0 }, cond: {} });
 const world = (cur, order) => ({ entities: { h: ent('h', 'party', 0), g1: ent('g1', 'foe', 3), g2: ent('g2', 'foe', 4) }, encounter: { order, turn: order.findIndex((o) => o.id === cur), round: 1 } });
@@ -62,12 +62,12 @@ test('whose turn it is: a foe\'s, or one this viewer is told nothing of, is a fo
   assert.equal(foeTurn({ entities: {} }), false);
 });
 
-test('a hurry holds through foe turns and ends at a party turn, a question or the end of the fight', () => {
+test('a hurry holds through foe turns and ends at a party turn or the end of the fight; a question holds it (#1886)', () => {
   assert.equal(hurryHolds(world('g2', order), true), true);
   assert.equal(hurryHolds(world('g2', order), false), false, 'no skip, no hurry');
   assert.equal(hurryHolds(world('h', order), true), false, 'a hero\'s turn is somebody\'s to play');
-  assert.equal(hurryHolds({ ...world('g2', order), pending: { type: 'reaction' } }, true), false, 'a question to the DM');
-  assert.equal(hurryHolds({ ...world('g2', order), prompt: { waiting: true } }, true), false, 'a question to a player, or the wait for it');
+  assert.equal(hurryHolds({ ...world('g2', order), pending: { type: 'reaction' } }, true), HELD, 'a question to the DM pauses it');
+  assert.equal(hurryHolds({ ...world('g2', order), prompt: { waiting: true } }, true), HELD, 'a question to a player, or the wait for it, pauses it');
   const over = world('g2', order); delete over.encounter;
   assert.equal(hurryHolds(over, true), false);
 });
@@ -129,12 +129,13 @@ test('a hurry holds through a run of foe turns with a dying hero between two foe
   assert.equal(hurryHolds(s, true), false, 'a hero\'s turn ends it');
 });
 
-test('the same run with a question to a person (a reaction waiting) ends the hurry, as it should', () => {
+test('the same run with a question to a person (a reaction waiting) holds the hurry', () => {
   const { s, gs } = foeRun();
   const first = stepsOf(s, gs[0]);
   assert.ok(first.length);
   const asked = { ...s, pending: { type: 'reaction' } };
-  assert.equal(hurryHolds(asked, true), false);
+  assert.equal(hurryHolds(asked, true), HELD, '#1886: held, not ended');
+  assert.equal(hurryHolds(s, HELD), true, 'and once it is answered the run goes on hurried');
 });
 
 // #1870: a skip pressed during the dice of a foe's attack. `S` is the state before the update whose dice fly, `dicing` the update's own.
@@ -225,6 +226,99 @@ test('a legendary window after a foe\'s turn is in the run, one after a hero\'s 
   assert.equal(offered(win('g1'), { sends }), true);
   assert.equal(offered(win('h'), { sends }), false);
   assert.equal(hurryHolds(win('g1'), true), true, 'the hurry goes on through a window that plays itself');
+  assert.equal(hurryHolds({ ...win('g1'), pending: { type: 'reaction' } }, true), HELD, 'a question in the window holds it too');
   assert.equal(hurryHolds(win('h'), true), false);
   assert.equal(skipHurries(win('g1')), true);
+});
+
+// #1886 (the replay KT24): a question to a player in the middle of a hurried run PAUSES the hurry; the run goes on hurried once it is answered. The run is played here as app.js plays it: each update is
+// received (`diceThrown` says whether its dice fly), shown (`hurryHolds` says what is left of the hurry) and, once the screen is still, `hurryAtRest`.
+const foes3 = [{ id: 'h' }, { id: 'g1' }, { id: 'g2' }, { id: 'g3' }, { id: 'h2' }];
+const big = (cur, extra = {}) => {
+  const w = { entities: { h: ent('h', 'party', 0), h2: ent('h2', 'party', 1), g1: ent('g1', 'foe', 3), g2: ent('g2', 'foe', 4), g3: ent('g3', 'foe', 5) }, encounter: { order: foes3, turn: foes3.findIndex((o) => o.id === cur), round: 1 } };
+  return Object.assign(w, extra);
+};
+const ask = { pending: { type: 'reaction', ask: { by: 'g1' } } };
+function play(updates, { screen = { dm: true, plays: true, auto: true }, start = false, press = 0 } = {}) {
+  let hurry = start, dice = [], shownAs = [];
+  updates.forEach((u, i) => {
+    if (i === press && !start) hurry = skipHurries(u.S, null);
+    dice.push(diceThrown(u.S, hurry, u.opts));
+    hurry = hurryHolds(u.S, hurry, u.opts);
+    hurry = hurryAtRest(hurry, { ...screen, ...u.screen });
+    shownAs.push(hurry);
+  });
+  return { hurry, dice, shownAs };
+}
+const U = (S, extra = {}) => ({ S, ...extra });
+
+test('a question in the middle of a hurried run holds the hurry, and the rest of the run is hurried once it is answered (#1886)', () => {
+  const r = play([U(big('g1')), U(big('g1', ask)), U(big('g2')), U(big('g3')), U(big('h2'))]);
+  assert.deepEqual(r.shownAs, [true, HELD, true, true, false], 'hurrying, held while the question waits, hurrying again, ended at the hero');
+  assert.deepEqual(r.dice, [false, true, false, false, true], 'the dice that lead to the question fly as ever; the answered attack\'s and the next foes\' do not; the hero\'s do');
+  assert.equal(hurrying(r.shownAs[1]), false, 'while the question waits nothing is hurried');
+  assert.equal(aiPause({ pace: 'wait', hurry: r.shownAs[1] }), AI_PAUSE, 'a held hurry hurries no pause');
+  assert.equal(aiPause({ pace: 'wait', hurry: r.shownAs[2] }), AI_HURRY, 'the answered run is hurried');
+});
+
+test('a second question holds it again, and a question held across two updates stays held (#1886)', () => {
+  const r = play([U(big('g1', ask)), U(big('g1', { prompt: { waiting: true } })), U(big('g2')), U(big('g2', ask)), U(big('g3')), U(big('h2'))], { start: true });
+  assert.deepEqual(r.shownAs, [HELD, HELD, true, HELD, true, false]);
+});
+
+test('each way a held hurry ends (#1886)', () => {
+  // the answer gives the turn to a hero (the last foe's turn ended with the question's answer)
+  assert.equal(play([U(big('g3', ask)), U(big('h2'))], { start: true }).hurry, false, 'a hero\'s turn');
+  // the fight ends while held (the party fled, the DM ended it)
+  const over = big('g1'); delete over.encounter;
+  assert.equal(play([U(big('g1', ask)), U(over)], { start: true }).hurry, false, 'the end of the fight');
+  assert.equal(play([U(big('g1', ask)), U(big('g1'), { opts: { broken: true } })], { start: true }).hurry, false, 'an undo or a redo, or a table sent anew (a reconnect)');
+  assert.equal(diceThrown(big('g2'), true, { broken: true }), true, 'dice of an undo or a new table are thrown as ever');
+  // the DM takes the monsters by hand, held or not
+  assert.equal(play([U(big('g1', ask)), U(big('g1', ask), { screen: { auto: false } })], { start: true }).hurry, false, 'the switch is turned off while held');
+  assert.equal(play([U(big('g1', ask)), U(big('g1', ask), { screen: { plays: false } })], { start: true }).hurry, false, 'a creature this screen does not play');
+  assert.equal(hurryAtRest(true, { dm: false, plays: false, auto: false }), true, 'a player\'s screen keeps what it has');
+  assert.equal(hurryAtRest(HELD, { dm: false }), HELD);
+  assert.equal(hurryAtRest(HELD, { dm: true, plays: true, auto: true }), HELD, 'the DM\'s auto-play still has the turn: held stays held');
+  // no press, no hurry: a question changes nothing
+  assert.equal(play([U(big('g1', ask)), U(big('g1'))], { press: -1 }).hurry, false);
+});
+
+test('a question on a hero\'s turn does not carry a hurry over, and none comes back after it (#1886)', () => {
+  const r = play([U(big('g3')), U(big('h2', ask)), U(big('h2')), U(big('g1'))], { start: true });
+  assert.deepEqual(r.shownAs, [true, false, false, false]);
+  assert.deepEqual(r.dice, [false, true, true, true], 'a hero\'s question and its answer are thrown as ever');
+  assert.equal(hurryHolds(big('h2', ask), HELD), false, 'even a hurry held from before');
+});
+
+test('a press while a question waits is held, one that answers it hurries; "…" is not offered while held (#1886)', () => {
+  const foe = big('g1', ask);
+  assert.equal(skipHurries(foe, null), HELD, 'Escape or a tap with a question waiting');
+  assert.equal(skipHurries(foe, big('g1')), true, 'the dice of the answering update');
+  assert.equal(skipHurries(big('h'), null), false);
+  for (const busy of [false, true]) for (const pace of ['wait', 'flow', 'instant']) assert.equal(offered(foe, { hurry: HELD, busy, pace }), false, `held, ${pace}, busy ${busy}: a press would do nothing`);
+  assert.equal(offered(big('g1'), { hurry: HELD }), false, 'nor the moment the answer is in: the hurry is about to go on');
+  assert.equal(offered(big('g1'), { hurry: false }), true);
+});
+
+// The KT24 run through the engine's own states is not rebuilt here (the replay needs the journal); `foeRun` above plays one with a dying hero. This one asks in the middle of it.
+test('the engine\'s run of three goblins with a question after the first attack: held, then hurried to the hero (#1886)', () => {
+  const { s, gs } = foeRun();
+  let hurry = true, steps = 0;
+  const seen = [];
+  for (const g of gs) {
+    for (const st of stepsOf(s, g)) {
+      steps++;
+      const S = steps === 2 ? { ...st.state, pending: { type: 'reaction' } } : st.state;
+      const thrown = diceThrown(S, hurry);
+      hurry = hurryHolds(S, hurry);
+      seen.push([steps === 2 ? 'asked' : 'step', hurry, thrown]);
+    }
+  }
+  const asked = seen.find((x) => x[0] === 'asked');
+  assert.equal(asked[1], HELD);
+  assert.equal(asked[2], true, 'the dice that lead to the question are thrown');
+  const after = seen.slice(seen.indexOf(asked) + 1).filter((x) => x[1] !== false);
+  assert.ok(after.length >= 2 && after.every((x) => x[1] === true), 'every later step of the run is hurried');
+  assert.equal(hurryHolds(s, hurry), false, 'a hero\'s turn ends it');
 });

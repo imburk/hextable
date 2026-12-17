@@ -17,7 +17,7 @@ export const AI_HURRY = 120;           // ms between steps while a skip hurries 
 
 // `instantMs` is that preference as stored; a number out of range, or anything else, is not read. It changes only the pause at `instant`, never a hurry's.
 export const aiPause = ({ pace, hurry, instantMs } = {}) => {
-  if (hurry) return AI_HURRY;
+  if (hurrying(hurry)) return AI_HURRY;      // a hurry held by a question sends nothing, and at its end the pause is the hurry's
   if (pace !== 'instant') return AI_PAUSE;
   return Number.isFinite(instantMs) && instantMs >= 0 && instantMs <= AI_PAUSE_PREF_MAX ? instantMs : AI_PAUSE_INSTANT;
 };
@@ -43,19 +43,37 @@ export const runTurn = (S) => {
   return !a || a.side === 'foe';
 };
 
-// Does a hurry begun earlier still hold in this state? Not past a question (the table stops there), nor the end of a run of foe turns.
-export const hurryHolds = (S, hurry) => !!hurry && runTurn(S) && !S.pending && !S.prompt;
+// #1886 (the replay KT24: a question to a player on the way, a Counterspell, a Shield or an Opportunity Attack, ended the hurry for good: the rest of a run of six foes took 8.3 s of dice and three foes at their
+// normal pace after the answer, and "…" was offered again with nobody knowing to press it). A question PAUSES a hurry, it does not end it. A press leaves one of three states:
+//   false   no hurry: the table is shown at the pace the viewer chose;
+//   true    hurrying: the run of foe turns is shown at once, its dice are not thrown, the pause is short;
+//   HELD    a hurry begun earlier that a question has stopped: while the question waits nothing is hurried (the question and what led to it are shown as ever), and once it is answered the run goes on hurried.
+// `hurryHolds(S, hurry, { broken })` is the state after an update, as this viewer is sent it. It ends (false) at a party creature's turn (also one a question comes to: a hero's question is the hero's player's to
+// read), at the end of the fight or any place that is no run of foe turns (`runTurn`), and when `broken`: the update is an undo or a redo, or the whole table was sent anew (a reconnect, a new table), or the DM takes the
+// monsters by hand (app.js sets it false itself, at `idled`). A second question while held keeps it held; the hurry comes back when the last is answered.
+export const HELD = 'held';
+export const hurrying = (hurry) => hurry === true;
+export const hurryHolds = (S, hurry, { broken } = {}) => {
+  if (!hurry || broken || !runTurn(S)) return false;
+  return S.pending || S.prompt ? HELD : true;
+};
+
+// Once the beats are shown and the screen is still (app.js `idled`): a DM who is to play the creature up by hand (the switch "Run monsters automatically" is off, or the creature is not one the screen plays) has something
+// to do, and a hurry, held or not, is over. A viewer that is not the DM's keeps what it has.
+export const hurryAtRest = (hurry, { dm, plays, auto } = {}) => (dm && !(plays && auto) ? false : hurry);
 
 // Are the dice of this update thrown? Not in a run of foe turns that a skip hurries (#1867): the run is shown at once, and a foe's attack used to hold the next step for the 2 to 4 seconds its dice took to land
-// (the rolls are in the log and the floating numbers). A question and a hero's turn end the hurry (`hurryHolds`), so the dice that lead to them are thrown as ever.
-export const diceThrown = (S, hurry) => !hurryHolds(S, hurry);
+// (the rolls are in the log and the floating numbers). The update that brings a question is not hurried (the dice that lead to it are thrown as ever), a hero's turn ends the hurry, and the update that answers
+// a question is hurried again (#1886: the attack that waited on the answer is in the log).
+export const diceThrown = (S, hurry, opts) => !hurrying(hurryHolds(S, hurry, opts));
 
 // #1870: a skip pressed while the dice of a foe's attack are in the air (the timeline is not busy then: the dice are thrown once the beats before them are done, and the update they belong to is
 // shown when they land). `dicing` is the state OF THE UPDATE whose dice are flying, or null when none are. That is the state to ask whose turn it is: app.js's `S` is the one BEFORE that update (it is
 // replaced when the dice have landed), so it names the turn that was, which differs when the update starts a turn (a Command or Confusion save, a death save) or ends one.
 // A foe's dice offer the skip and a skip there hurries the run (`skipHurries`); a hero's own dice do not: a tap ends that throw and nothing else. A turn nobody is told of (`someone`) reads as a foe's (`foeTurn`).
 export const diceSkips = (dicing) => !!dicing && foeTurn(dicing);
-export const skipHurries = (S, dicing) => runTurn(dicing ?? S);
+// A press while a question waits leaves the hurry held (nothing is offered then, but Escape or a tap may arrive); one that answers it hurries.
+export const skipHurries = (S, dicing) => hurryHolds(dicing ?? S, true);
 
 // #1873 (the replay KT21: in a run of foe turns something moves for half a second and then nothing for a second or more, and the "…" button, which showed only while beats or
 // dice played, came and went with it; a press in between did nothing and the run went on at full length).
@@ -74,7 +92,7 @@ export function autoSends({ dm, readOnly, tookBack, auto, between, selfPlays, pl
 //   - While a foe's dice are in the air, at every pace (`diceSkips`); while beats play at `wait` (any turn), at `flow` (a foe's turn).
 //   - On the screen that plays the monsters (`sends`, from `autoSends`): for the whole run of foe turns, moving or not, from the first foe's turn to the next hero's turn, a question or
 //     the end of the fight, at every pace. A press between two steps starts the hurry as one during a step does.
-//   - Not once the hurry is on: the rest of the run is shown at once and there is nothing left to skip.
+//   - Not once the hurry is on, nor while it is held by a question: the rest of the run is shown at once, or nothing is hurried and a press would do nothing (the question is the table's wait, not the beats').
 // `busy` is the timeline's (beats playing now), `dicing` the state of the update whose dice fly (or null), `hurry` the run's hurry.
 export function skipOffered({ S, pace, busy, dicing, hurry, sends } = {}) {
   if (hurry) return false;

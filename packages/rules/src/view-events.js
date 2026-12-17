@@ -77,6 +77,19 @@ function viewEventsFor(events, state, viewer) {
   return inOrder(viewEventsOf(offWatcher(state, viewer) ? events.filter((ev) => (ev?.type === 'say' && (ev.as === null || (ev.far === true && Array.isArray(ev.to) && typeof viewer?.userId === 'string' && ev.to.includes(viewer.userId)))) || ev?.type === 'handoutShown') : events, state, viewer));
 }
 
+// A tide's step (tides.js `stepTides`: `{ type: 'water', tide, level, surface, by, keys, cells }`) as a player may be told of it (#1887): only that the water they can see moved, and by how much, signed
+// in feet (up is positive): `{ type: 'water', by }`. Never which tide (its id counts the tides the party has not seen), which level, how many cells, which cells or where it stands. It is told if any
+// of the cells the step changed (`keys`) is one the party is sent, on the level the event names, and what is told is what the step really moved (a short last step is a short `by`). The DM's setting or
+// stopping of a tide and a plain change of the water carry no `keys` and are not told. Where the party is sent none of the changed cells, nothing is said, not even that something moved.
+function tideStep(state, ev) {
+  if (ev.stop || ev.set || !Number.isInteger(ev.by) || ev.by === 0 || !Array.isArray(ev.keys) || typeof ev.level !== 'string') return 0;
+  return ev.keys.some((k) => {
+    if (typeof k !== 'string' || !/^-?\d+,-?\d+$/.test(k)) return false;
+    const [q, r] = k.split(',').map(Number);
+    return seenOn(state, ev.level, { q, r });
+  }) ? ev.by : 0;
+}
+
 const inOrder = (evs) => evs.map(sorted);
 
 function viewEventsOf(events, state, viewer) {
@@ -402,6 +415,11 @@ function viewEventsOf(events, state, viewer) {
         out.push({ ...pick(ev, ['type', 'id']), ...(cls(ev.id) === 'open' ? pick(ev, ['spell', 'name']) : {}),
           ...(ev.by !== undefined && cls(ev.by) !== 'hidden' ? { by: ev.by } : {}) });
         break;
+      case 'water': {                                  // a tide moved at the start of a round: told as a change of the water they can see, never its tide, level or place (tideStep)
+        const by = tideStep(state, ev);
+        if (by) out.push({ type: ev.type, by });
+        break;
+      }
       case 'manual':                                   // what the DM must apply by hand
         // Everyone sees what a spell does when the engine cannot apply it. Notes about what
         // the engine left out of a spell it did apply are for the DM alone.
