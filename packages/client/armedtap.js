@@ -1,0 +1,33 @@
+// #1897: what a tap does while an aim is armed (an attack, an action, a spell, a feature, a follow, an area, a destination), whichever part of a creature was touched.
+// Found in the replay KT25 (17 Dec): the "up 5 ft" badge of a flying foe is drawn over its name and its bar and is a button of its own, so a tap on it was "select this creature",
+// and a selection puts the armed attack away without a word (the new selection's turn line has no weapons): 5 of 6 taps on a flier's name and 5 of 6 on its bar were lost that way.
+//
+// The rule, pure (Node tests it as it is; the page asks it for the one part the map cannot see, the badge, because the badge takes the touch before the map does):
+//   - the hero's own badge is the way to the column of heights (it puts the aim away, as it always did);
+//   - nothing armed, a column open, or one of the DM's placing modes: the badge is what it was (select the creature, open the column of a creature the viewer moves);
+//   - any other aim armed: a tap on another creature's badge is a tap on that creature, as one on its body is (aimed at it if the armed action may be, the engine's reason said if not, the aim stays).
+// Name, bar and marks have no pointer events of their own: the map takes the touch, and tilepick.js (`takeName`) says whose it is.
+
+// The modes in which a tap on a creature is not an aim: nothing armed, the column of heights, the DM putting something down, a move the game offered.
+export const NO_AIM = new Set(['move', 'fly', 'party', 'spawn', 'place', 'encounter', 'owed']);
+export const PARTS = ['body', 'name', 'bar', 'mark', 'badge'];
+// What a tap on `part` of a creature does. kind: the mode (`mode.kind`); creature: the armed aim is a creature (an attack, an action, a spell or a feature on one creature, a follow), not a hex, an area or a place;
+// own: the creature is the acting hero; may: the armed action may be aimed at it now (`targetsFor`).
+//   'aim'    the tap is the aim: sent, chosen or marked, as the aim's own rules say (a weapon goes on the tap, a spell marks and the die casts, a tap in doubt between two asks first: #1884)
+//   'say'    the armed action cannot be aimed at it: the words say why (out of reach, a wall between, a friend asks first), and the aim stays armed
+//   'ground' a name, bar, mark or tag over the hex it is drawn on, where the aim is a hex (or nothing is armed): a tap on the ground there, as #1881 made it
+//   'select' nothing armed, a body: the creature is selected (or a hero is sent to attack it, as before)
+//   'column' the hero's own tag, or any tag with nothing armed: the column of heights, the creature selected
+// Nothing armed puts the aim away: only Cancel, Escape and the second tap on the aim's chip do.
+export function armedTap({ kind = 'move', creature = true, part = 'body', own = false, may = true } = {}) {
+  if (part === 'badge' && (own || NO_AIM.has(kind))) return 'column';
+  if (NO_AIM.has(kind)) return part === 'body' ? 'select' : 'ground';
+  if (!creature) return 'ground';
+  return may ? 'aim' : 'say';
+}
+// What the badge (a button over the name and the bar: it takes the touch before the map does) does: 'aim', the creature is tapped as its body is; 'open', what it always did.
+export const tagTap = ({ kind, own = false } = {}) => (armedTap({ kind, part: 'badge', own }) === 'column' ? 'open' : 'aim');
+// The hit the map would report for a tap on the body of this creature (renderer.js `#pickAt`), for a tap that began on its badge. No `named`: the badge is one creature's, nothing is in doubt.
+export function tagHit(e, pointer = 'touch') {
+  return { id: e.id, hex: { ...e.pos }, along: [e.id], pointer };
+}

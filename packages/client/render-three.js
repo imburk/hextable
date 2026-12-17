@@ -342,7 +342,7 @@ export class ThreeRenderer {
         const el = document.createElement('div');
         el.className = 'label'; el.innerHTML = '<span></span><small class="lvl" hidden></small><button type="button" class="alt" hidden></button><div class="bar"><i></i></div><div class="breath" hidden role="img"><i></i></div><em class="marks"></em>';
         // The height tag of a creature off the ground (fly-swim-control.md): a tap on it asks the app for the column of heights. The renderer only says which tag (a page event, as the arena flash is).
-        el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id } })); });
+        el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id, pointer: ev.pointerType || (ev.detail ? 'mouse' : 'keyboard') } })); });       // #1897: with the kind of pointer, for the app's choice between the column and a tap on the creature
         this.labels.append(el);
         a = { piece: new Piece(this, { order: 5, cast: true }), xray: new Piece(this, { order: 4, x: true, offset: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
         const walk = calm ? null : firstSeenStep(events, e.id);
