@@ -248,6 +248,41 @@ async function solo(browser, url, label, opts) {
         await closeMenu(page);
       });
 
+      // #1893: out of a fight, where a player sets these up, the Reactions bar is on the Character screen (last of the free bars): Shield to Always in the open menu, a tap on the bar and a choice, no scroll of the sheet,
+      // and the answer is still there when a fight starts. A hero with nothing else is as before: Opportunity Attack is a reaction for any creature that can strike, so the bar is for every attacker.
+      await run.do('out of a fight Shield is set to Always from the Reactions bar: the bar is last, the choice is on screen without scrolling the sheet, and it holds when a fight starts (#1893)', async () => {
+        await closeMenu(page);
+        await page.evaluate(() => { const h = window.hextable; document.getElementById('dm-auto').checked = false; h.act({ type: 'setting', key: 'autoEngage', value: false }); if (h.state.encounter) h.act({ type: 'endEncounter' }); });      // free play again, and no fight starts by itself while the step runs
+        await wait(page, () => !window.hextable.state.encounter && window.hextable.waiting === 0, null, 15000);
+        await page.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          const rec = D.derive({ name: 'Ria', class: 'wizard', level: 3, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['shield'] }).record;
+          h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
+        const ria = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Ria').id);
+        if (await state(page, (S) => !!S.encounter)) throw new Error('a fight is on: the step is for free play');
+        await page.evaluate((i) => window.hextable.select(i), ria);
+        await openChar(page);                                                                        // tap 1: the menu
+        await waitShown(page, '#ap-bar-reactions');
+        const order = await page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (b) => b.map((x) => { const r = x.getBoundingClientRect(); return [x.dataset.sec, Math.round(r.top), Math.round(r.left)]; }).sort((p, q) => p[1] - q[1] || p[2] - q[2]).map((x) => x[0]));      // as drawn: the open section is pinned, the bars after it are below it
+        if (order[0] !== 'explore' || order[order.length - 1] !== 'sheet' || order[order.length - 2] !== 'reactions') throw new Error(`Reactions is not the last bar before the sheet: ${order}`);
+        const sc0 = await page.evaluate(() => document.getElementById('drawer-body').scrollTop);
+        await page.click('#ap-bar-reactions');                                                       // tap 2: the bar
+        await waitShown(page, '#ap-reactions select[data-rx-set="shield"]');
+        const at = await page.$eval('#ap-reactions select[data-rx-set="shield"]', (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; });
+        if (at.top < 0 || at.bottom > at.h) throw new Error(`the Shield choice is off the screen: ${JSON.stringify(at)}`);
+        await shot('reactions-free');
+        await page.selectOption('#ap-reactions select[data-rx-set="shield"]', 'always');            // tap 3: the choice
+        await wait(page, (i) => window.hextable.state.entities[i].reactions?.shield === 'always' || window.hextable.state.reactions?.[i]?.shield === 'always', ria);
+        if ((await page.evaluate(() => document.getElementById('drawer-body').scrollTop)) !== sc0) throw new Error('the sheet scrolled to reach the choice');
+        await closeMenu(page);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }); });
+        await wait(page, () => !!window.hextable.state.encounter && window.hextable.waiting === 0, null, 15000);
+        const held = await state(page, (S, i) => S.entities[i].reactions?.shield ?? S.reactions?.[i]?.shield, ria);
+        if (held !== 'always') throw new Error(`the setting did not hold into the fight: ${held}`);
+      });
+
     } finally { await ctx.close(); }
   });
 }
