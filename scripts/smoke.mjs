@@ -35,6 +35,7 @@ const REGISTRY = {
   aimrange: ['aimrange'],
   cancelaim: ['cancelaim'],
   nametap: ['nametap'],       // #1881
+  lobbywait: ['lobbywait'],       // #1889
   tvsize: ['tvsize'],
   classfeatures: ['classfeatures'],
   objectaim: ['objectaim', 'objectstate'],

@@ -98,6 +98,7 @@ import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays, savedFileProblem, savedProgress, savedRefusal, savedNotes } from './startflow.js';
+import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone } from './startflow.js';       // #1889: waiting to be let in, and a request the server withdrew
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine, tapAsk } from './conclusion.js';
@@ -3529,7 +3530,27 @@ setTimeout(splashDone, 10000);
 const seatCodes = new Map(), seatNote = new Map();      // the DM's seat codes by player id, shown on this screen only (never saved, never sent on); cleared with the table
 const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = on; };
 // Waiting to be let in: a card says so in place of the choices (and the join form among them); `lobbyWaiting(null)` gives them back. Its text sits beside #lobby-msg, which keeps saying it too.
-const lobbyWaiting = (code) => { $('lobby-waiting').hidden = !code; $('start-choices').hidden = !!code; if (code) $('lobby-waiting-code').textContent = `Table ${code}`; };
+const lobbyWaiting = (code) => { $('lobby-waiting').hidden = !code; $('start-choices').hidden = !!code; $('lobby-withdrawn').hidden = true; if (code) $('lobby-waiting-code').textContent = `Table ${code}`; stillWatch(code); };
+// #1889: a request to join, as asked (`waiting` once the server has answered that the DM must let this device in). The server withdraws it when the socket closes; showLobby then offers to ask again.
+let asked = null, stillSince = null, stillTimer = 0;
+// After a while "Waiting for the DM" adds a line saying where the DM looks. The clock runs from the first answer for this table (a reconnect that is still waiting does not start it again).
+function stillWatch(code) {
+  clearTimeout(stillTimer); stillTimer = 0;
+  const line = $('lobby-waiting-still'); line.hidden = true; line.textContent = '';
+  if (!code) { stillSince = null; return; }
+  if (stillSince?.code !== code) stillSince = { code, at: Date.now() };
+  const after = stillAfter(location.search), say = () => { const t = stillLine(Date.now() - stillSince.at, after); line.textContent = t; line.hidden = !t; return !!t; };
+  if (!say()) stillTimer = setTimeout(say, Math.max(0, after - (Date.now() - stillSince.at)));
+}
+// The lobby after the server withdrew a request that was waiting: the code and the name are put back, and one button asks again.
+function lobbyWithdrawn() {
+  const w = asked?.waiting ? asked : null; if (!w) return;
+  w.waiting = false;
+  const words = withdrawnWords(w);
+  $('lobby-withdrawn-title').textContent = words.title; $('lobby-withdrawn-who').textContent = words.who; $('lobby-withdrawn-note').textContent = words.note; $('lobby-ask-again').textContent = words.button;
+  $('lobby-msg').textContent = ''; $('lobby-code').value = w.code; if (!$('lobby-name').value.trim()) $('lobby-name').value = w.name; saveFront();
+  $('lobby-withdrawn').hidden = false; SS.open('play'); $('lobby-ask-again').focus?.({ preventScroll: true });
+}
 let pendingMap = null;
 function start(transport, map = null) {
   pendingMap = map;
@@ -3569,7 +3590,7 @@ function start(transport, map = null) {
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
       showLobby(msg); return;
     }
-    if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); lobbyBusy(false); showLobby(msg); }
+    if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); lobbyBusy(false); showLobby(msg); if (seatGone(msg)) lobbyWithdrawn(); else asked = null; }
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
@@ -3607,6 +3628,7 @@ function start(transport, map = null) {
   T.on.welcome = (you) => {
     SC.resync(); $('lobby').hidden = you.approved; if (you.approved) $('lobby-rejoining').hidden = true;
     $('lobby-code').value = ''; saveFront();                    // the code did its job
+    if (asked) asked.waiting = !you.approved; if (you.approved) asked = null;
     if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; lobbyWaiting(you.code); }
   };
   FB.attach(T);                 // feedback.js notes the actions sent and the answers (nothing else is read from the transport)
@@ -3832,7 +3854,9 @@ $('open-file').onchange = async () => {
   MODELS.keepSaved(res.body.code, res.body.modelPack);
   const was = T.on.welcome; T.on.welcome = (you) => { was?.(you); toast(savedNotes(res.body).join(' '), true, 15000); };
 };
-$('lobby-join').onclick = () => { const code = $('lobby-code').value.trim(); if (code) { lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name: lobbyName() })); } else $('lobby-msg').textContent = 'Enter the table code your DM gave you.'; };
+function askToJoin(code, name) { asked = { code: code.toUpperCase(), name }; $('lobby-withdrawn').hidden = true; lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name })); }
+$('lobby-ask-again').onclick = () => { const m = askAgain(asked); if (m && !$('lobby-join').disabled) askToJoin(m.code, m.name); };
+$('lobby-join').onclick = () => { const code = $('lobby-code').value.trim(); if (code) askToJoin(code, lobbyName()); else $('lobby-msg').textContent = 'Enter the table code your DM gave you.'; };
 $('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
 $('lobby-card').onsubmit = (ev) => ev.preventDefault();
 
@@ -3852,7 +3876,7 @@ const SS = initStartScreen();
 $('lobby-party-chars').onclick = () => { SS.open('prep'); $('lobby-mychars').click(); };
 $('lobby-back').onclick = () => lobbyBack?.();
 // Backing out of a host or join that has not got in: the connection is closed, the lobby is back as it was, what was typed is still there.
-function leaveWaiting() { T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
+function leaveWaiting() { asked = null; T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
 // The draft: the name, code and map are saved as they are typed; the grid and the party already keep themselves (tablecontrols.js, mycharacters.js), so they are not copied here.
 const frontNow = () => ({ name: $('lobby-name').value, code: $('lobby-code').value, map: $('lobby-map').value });
 function saveFront() { saveDraft(keepFront(loadDraft(), frontNow())); syncStartOver(); }
