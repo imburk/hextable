@@ -107,3 +107,15 @@ export function tagDoubt(raw, took, { may = () => true, aim = () => true, margin
   const other = (raw.named ?? []).find((x) => x && x.id != null && x.id !== took && may(x.id) && (x.exact || margin) && aim(x.id));
   return other ? { took, other: other.id } : null;
 }
+
+// #1908 (replay KT28, 17 Dec: a tap on the black of an unrevealed passage walked the party ten hexes to the first revealed floor behind it). A player is never sent the tiles of a place the party has not seen, so the ray of a tap on the
+// black passes over empty columns; the march then called the lowest floor of a column "under the finger" at ANY depth below its top (a plane without a bottom), so the ray, sinking as it goes on, came into the side of a revealed yard far
+// beyond, below anything drawn. The drawing gives the lowest floor of a column a skirt of 1.5 units (three-build.js `buildTerrain`: `Math.min(-1.5, y - 1.5)`); a floor above another is drawn a slab thick (`SLAB`). A tap means what is drawn under
+// the finger: the pick takes a floor only where the ray is inside what is drawn of it, and a ray that comes into no drawn thing meets nothing (the app says so, `TAP_WORDS.void`, the same words as at the edge of the map: nothing tells an unseen
+// place from no place). `tops`: the drawn tops of a column's floors, lowest first (after the ceiling has lifted some away); `y`: the ray's height. Returns the index of the highest floor the ray is inside, or -1.
+export const SKIRT = 1.5, SLAB = 0.35;
+export const drawnBottom = (top, lowest) => (lowest ? Math.min(-SKIRT, top - SKIRT) : top - SLAB);
+export function floorHit(tops, y) {
+  for (let i = (tops?.length ?? 0) - 1; i >= 0; i--) if (y <= tops[i] && y >= drawnBottom(tops[i], i === 0)) return i;
+  return -1;
+}
