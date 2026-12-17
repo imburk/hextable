@@ -54,6 +54,15 @@ export function counterWords(ev, n) {
   return `${n(ev.id)}'s ${spell} is countered${ev.by !== undefined ? ` by ${n(ev.by)}` : ''}.`;
 }
 
+// #1910: the strike beside an armed cantrip (#1388) is what the hero holds now: the cantrip was armed with the weapon the tap plan found then (`strike`: { foe, attack, name }), and the weapon may have changed since (put
+// away, taken up, changed by a spell). `weapon` is what the plan finds now, `{ id, name }`, or null: the strike follows it, and with none the strike is gone (the chip is put away; a tap on it would send an attack the
+// creature no longer has). The same strike back when it is still the one.
+export function strikeFollows(strike, weapon) {
+  if (!strike) return null;
+  if (!weapon || typeof weapon.id !== 'string') return null;
+  return weapon.id === strike.attack && weapon.name === strike.name ? strike : { ...strike, attack: weapon.id, name: weapon.name };
+}
+
 // #1820: what a map tap says when it cannot go anywhere (playtest 14 Dec, item 19: a far tap did nothing and said nothing on a phone). Short, and never about what is not on the screen.
 export const TAP_WORDS = {
   void: 'Nothing there. Tap the ground.',

@@ -17,7 +17,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo } from './hints.js';       // #1750, #1820, #1884
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
 import { nameDoubt, tagDoubt, labelBehind } from './tilepick.js';       // #1884
 import { tagTap, tagHit } from './armedtap.js';       // #1897
@@ -396,6 +396,14 @@ const tapsFoes = (e) => {
   return !!(e && mine(e) && drives && S.encounter && current(S) === e.id);
 };
 const tapsAt = (e, f) => !!f && f.id !== e.id && hostile(f, e) && !f.dead && !f.melded && !e.bond?.noAttack;
+// #1910: the strike beside an armed cantrip, read afresh from what the creature holds (hints.js `strikeFollows`); null when the foe or the weapon is gone. The mode keeps what it found, so a tap sends what the chip says.
+function liveStrike(e) {
+  const k = mode.kind === 'spell' ? mode.strike : null, f = k && S.entities[k.foe];
+  if (!f || !e || !e.pos || !f.pos) return null;
+  const now = strikeFollows(k, tapPlan(S, e, gap(S, e.pos, f.pos) * FT, f).weapon);
+  if (now) mode.strike = now;
+  return now;
+}
 let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
 function tapHint(e) {
   tapNow = null;
@@ -2058,7 +2066,7 @@ function refresh() {
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
   $('hint').hidden = !hint || questionUp(); $('hint-text').textContent = hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
-  { const t = $('hint-tap'), sk = mode.kind === 'spell' && mode.strike && S.entities[mode.strike.foe] ? mode.strike : null;       // #1388: the strike beside an armed cantrip
+  { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
     t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
@@ -2955,7 +2963,7 @@ $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.pic
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
   const t = tapNow, e = S?.entities[selId];
   if (mode.kind === 'spell' && mode.strike && e) {       // #1388: the Unarmed Strike instead of the armed cantrip
-    const k = mode.strike; if (skipping() || !S.entities[k.foe]) return;
+    const k = liveStrike(e); if (skipping() || !k) return;
     setMode(MOVE); return act({ type: 'attack', actor: e.id, target: k.foe, attack: k.attack });
   }
   if (!t || !e || skipping() || !S.entities[t.foe]) return;
