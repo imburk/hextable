@@ -67,6 +67,29 @@ export const hurryAtRest = (hurry, { dm, plays, auto } = {}) => (dm && !(plays &
 // a question is hurried again (#1886: the attack that waited on the answer is in the log).
 export const diceThrown = (S, hurry, opts) => !hurrying(hurryHolds(S, hurry, opts));
 
+// #1905 (the replay KT26: a foe's end-of-turn save in Moonbeam and its damage took 4.1 to 4.3 s with the skip pressed). The update that ends the last foe's turn and hands the table to a hero was judged by the state
+// after it, so it counted as the hero's turn and every die in it was thrown. Its dice are of two kinds: the run's (the foe's save at the end of its turn, its damage), rolled before the turn passes on, and the hero's own
+// (a Death Saving Throw, a save at the start of the turn). `diceFrom` is the index of the first event of `events` (this viewer's, in the order sent) whose dice are thrown: 0 all, `events.length` none.
+//   - No hurry, an update that is an undo, a redo or a table sent anew (`broken`), or one that brings a question (S.pending, S.prompt): all, as ever (#1870, #1886).
+//   - The run goes on (a foe's turn, or one this viewer is told nothing of): none, as before (#1867).
+//   - The run ends in this update (a hero's turn begins, or the fight is over): the dice from the start of the last unbroken stretch of rolls that belong to a creature that is no foe, so a dying hero's
+//     death save and the start-of-turn rolls of the one after are thrown, and what the foes rolled before them is not. When the fight ends, or a hero comes next with nothing to roll, that is no die at all.
+// Whose a roll is, as the viewer is sent it: a save, death save or check is its `id`'s, an attack its `actor`'s, damage, healing or Temporary Hit Points what they happen to (`target`; `by` may not be sent). A creature
+// not in the state, or whose side is not told, is not a hero's. Nothing here is read of what this viewer was not sent, so a hidden creature's turn reads as a foe's (`foeTurn`) and moves nothing.
+const rollerOf = (ev) => (ev.type === 'attack' ? ev.actor : ['damage', 'heal', 'tempHp'].includes(ev.type) ? ev.target : ev.id);
+export function diceFrom(S, hurry, events, opts) {
+  if (!hurry || opts?.broken || S?.pending || S?.prompt) return 0;
+  if (!diceThrown(S, hurry, opts)) return events.length;
+  let from = events.length;
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (!events[i]?.dice?.length) continue;
+    const side = S?.entities?.[rollerOf(events[i])]?.side;
+    if (typeof side !== 'string' || side === 'foe') break;
+    from = i;
+  }
+  return from;
+}
+
 // #1870: a skip pressed while the dice of a foe's attack are in the air (the timeline is not busy then: the dice are thrown once the beats before them are done, and the update they belong to is
 // shown when they land). `dicing` is the state OF THE UPDATE whose dice are flying, or null when none are. That is the state to ask whose turn it is: app.js's `S` is the one BEFORE that update (it is
 // replaced when the dice have landed), so it names the turn that was, which differs when the update starts a turn (a Command or Confusion save, a death save) or ends one.
