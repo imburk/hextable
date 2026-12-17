@@ -19,6 +19,9 @@ import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas as onCanv
 // (software GL here). SMOKE_SHOTS=<dir> saves a screenshot of each map.
 const PARITY_PX = 1.5;
 const RECORD = process.env.PARITY_RECORD ? {} : null;
+// #1908 (round 2): two entries were changed by hand, both on the phone, each a pixel where nothing is drawn (checked in a screenshot at 390x844 with touch, and `rayMeets` finds no front face along the ray): phone/dungeon, the pick at 293,760
+// (picks[12], was the hex -11,0) is the map's dark background below the room's lower wall; phone/square-fight, the view's pick at 31,760 (view.picks[2], was the hex 10,14) is the dark below the room's near edge. Each was found by a ray that went
+// by the drawn room and sank into a floor beyond it. A tap there meets nothing. Every other pick, on the desk and the phone, is as recorded.
 const GOLDEN = JSON.parse(await readFile(new URL('./three-parity.golden.json', import.meta.url), 'utf8'));
 const HEX_AT = [[0, 0], [1, 0], [0, 1], [-1, 1], [-2, 1], [2, -2], [3, -1], [-3, 2], [0, -3], [4, 0], [-4, -1], [1, 3]];       // hexes round the character, as offsets
 const r2 = (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);

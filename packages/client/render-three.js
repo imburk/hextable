@@ -13,7 +13,7 @@ import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf } from './labels.js';
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
-import { tileAlongRay, namesUnder, floorHit } from './tilepick.js';       // #1881: namesUnder
+import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { levelOfPos } from './floors.js';
 import { chooseModelled, createGovernor, modelCap, shadowLevels } from './governor.js';
@@ -1300,8 +1300,15 @@ export class ThreeRenderer {
     const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), minR = widen ? (a) => 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : () => 0;
     // `along` is every creature the ray meets on its way to the ground, nearest first (#1387): the one met first is the hit as before, but an attack or a hostile spell that
     // aims at one creature may prefer a foe further along the ray to a friend drawn in front of it (app.js, pickui.js `foeFirst`).
-    const along = []; let first = null, lifted = null;       // `lifted`: the first column the ray met whose only floors are lifted out of the drawing by the ceiling (#1711)
+    const along = []; let first = null, lifted = null, deepAt = null;       // `lifted`: the first column the ray met whose only floors are lifted out of the drawing by the ceiling (#1711)
     const meet = (id) => { if (id && !along.includes(id)) along.push(id); };
+    const land = (h, column, i) => {
+      const hex = { q: h.q, r: h.r, z: column[i].z };
+      const here = Object.values(this.state.entities).filter((e) => !e.dead && !e.melded && e.pos.z === hex.z && footprint(e, e.pos, this.G).some((f) => f.q === hex.q && f.r === hex.r));
+      const occ = here.find((e) => !e.riding) ?? here[0];       // on the ground of a ridden pair: the mount (the rider is on top of it)
+      meet(occ?.id);
+      return first ? { id: first, hex: this.state.entities[first].pos, along } : { hex, id: occ?.id ?? null, along };
+    };
     for (let t = 1; t < 140; t += 0.08) {
       const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t;
       // A ridden pair stands on one spot: the rider's pawn is the higher, so where both are met the rider is the one tapped.
@@ -1312,17 +1319,15 @@ export class ThreeRenderer {
       }
       if (top) { meet(top.id); first ??= top.id; continue; }
       const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling);
-      const i = floorHit(column.map((sf) => surfY(sf.z, sf.tile)), y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top
-      if (i >= 0) {
-        const hex = { q: h.q, r: h.r, z: column[i].z };
-        const here = Object.values(this.state.entities).filter((e) => !e.dead && !e.melded && e.pos.z === hex.z && footprint(e, e.pos, this.G).some((f) => f.q === hex.q && f.r === hex.r));
-        const occ = here.find((e) => !e.riding) ?? here[0];       // on the ground of a ridden pair: the mount (the rider is on top of it)
-        meet(occ?.id);
-        return first ? { id: first, hex: this.state.entities[first].pos, along } : { hex, id: occ?.id ?? null, along };
-      }
+      const tops = column.map((sf) => surfY(sf.z, sf.tile)), i = floorHit(tops, y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top
+      if (i >= 0) return land(h, column, i);
+      if (!deepAt) { const j = floorHit(tops, y, true); if (j >= 0) deepAt = { h, column, j }; }       // where the old rule would have landed: used only if something is drawn along the ray (below)
       if (!lifted && !column.length) lifted = liftedFloor(this.state.map, h, y, this.ceiling);
       if (y < -60) break;
     }
+    // #1908: no floor is drawn where the ray comes down. If a wall, a door or a face of the terrain is drawn along it (a cliff of a room's drop, a wall: the pick is the floor the ray comes down on, as it was), the tap is that; if nothing is, it is
+    // black under the finger (a place the party has not seen is not sent) and the tap goes nowhere.
+    if (!first && !lifted && deepAt && [this.terrain, this.wallMesh, this.doorMesh].some((pc) => pc.geom && rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n))) return land(deepAt.h, deepAt.column, deepAt.j);
     // Nothing drawn was met, but the tap fell on a floor the ceiling lifts away: reported, so the app can say so (#1711). A tap on a visible floor or a creature never gets here.
     return first ? { id: first, hex: this.state.entities[first].pos, along } : lifted ? { hidden: true, hex: lifted, id: null, along } : null;
   }

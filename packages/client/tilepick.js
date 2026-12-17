@@ -124,7 +124,37 @@ export function tagDoubt(raw, took, { may = () => true, aim = () => true, margin
 // place from no place). `tops`: the drawn tops of a column's floors, lowest first (after the ceiling has lifted some away); `y`: the ray's height. Returns the index of the highest floor the ray is inside, or -1.
 export const SKIRT = 1.5, SLAB = 0.35;
 export const drawnBottom = (top, lowest) => (lowest ? Math.min(-SKIRT, top - SKIRT) : top - SLAB);
-export function floorHit(tops, y) {
-  for (let i = (tops?.length ?? 0) - 1; i >= 0; i--) if (y <= tops[i] && y >= drawnBottom(tops[i], i === 0)) return i;
+// `deep`: the lowest floor taken at any depth, as the pick did before #1908 (see `rayMeets`).
+export function floorHit(tops, y, deep = false) {
+  for (let i = (tops?.length ?? 0) - 1; i >= 0; i--) if (y <= tops[i] && (y >= drawnBottom(tops[i], i === 0) || (deep && i === 0))) return i;
   return -1;
+}
+
+// #1908, second round (CI: three-parity): the skirt is not all that is drawn. The face of a drop between two floors of a room goes down to the lower floor (three-build.js `toTop`), a wall stands up from its floor, a door swings, so a ray
+// that comes into the side of a floor deeper than the skirt may still be on a drawn face. The pick no longer guesses from numbers: only where the bounded rule met no floor, it asks whether anything is drawn along the ray at all (`rayMeets`
+// over the triangles of the terrain, the walls and the doors, as the renderer draws them: a face seen from behind is not drawn). Where something is, the pick is what it was before (`floorHit` with `deep`: a tap on a wall or a cliff is for
+// the floor the ray comes down on); where nothing is, it is black under the finger and the tap meets nothing.
+// Whether the ray from `eye` along unit `dir` meets a triangle of `arr` (positions at the start of each vertex, `stride` floats apart, three vertices to a triangle, `n` vertices) from its front (counter-clockwise, as Three.js draws a
+// FrontSide material) within `far`. The test is Three.js's own `Ray.intersectTriangle` with back faces culled.
+export function rayMeets(eye, dir, arr, n, stride = 10, far = 200) {
+  if (!arr || !(n >= 3)) return false;
+  const [ox, oy, oz] = eye, [dx, dy, dz] = dir;
+  for (let v = 0; v + 2 < n; v += 3) {
+    const i = v * stride, ax = arr[i], ay = arr[i + 1], az = arr[i + 2];
+    const e1x = arr[i + stride] - ax, e1y = arr[i + stride + 1] - ay, e1z = arr[i + stride + 2] - az, e2x = arr[i + 2 * stride] - ax, e2y = arr[i + 2 * stride + 1] - ay, e2z = arr[i + 2 * stride + 2] - az;
+    const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    let DdN = dx * nx + dy * ny + dz * nz;
+    if (!(DdN < 0)) continue;                    // behind it, or edge-on: not drawn
+    DdN = -DdN;
+    const qx = ox - ax, qy = oy - ay, qz = oz - az;
+    const DdQxE2 = -(dx * (qy * e2z - qz * e2y) + dy * (qz * e2x - qx * e2z) + dz * (qx * e2y - qy * e2x));
+    if (DdQxE2 < 0) continue;
+    const DdE1xQ = -(dx * (e1y * qz - e1z * qy) + dy * (e1z * qx - e1x * qz) + dz * (e1x * qy - e1y * qx));
+    if (DdE1xQ < 0 || DdQxE2 + DdE1xQ > DdN) continue;
+    const QdN = qx * nx + qy * ny + qz * nz;      // -sign * diff.n with sign -1
+    if (QdN < 0) continue;
+    const t = QdN / DdN;
+    if (t > 0 && t < far) return true;
+  }
+  return false;
 }
