@@ -127,7 +127,7 @@ export function refreshMonster(s, e, ev) {
   const lowered = Object.keys(e.abilLost ?? {});
   lowered.length === 0 || fail(`${e.name} has a lowered ${lowered.map((k) => k.toUpperCase()).join(', ')} score, which a new stat block would give back. Restore it first.`);
   const block = MONSTERS[e.tpl];
-  const fresh = makeEntity(block, { id: e.id, tpl: e.tpl, kind: e.kind, side: e.side, name: e.name, pos: e.pos, ...(e.owner !== undefined ? { owner: e.owner } : {}), ...(e.type !== undefined ? { type: e.type } : {}) });
+  const fresh = makeEntity(block, { id: e.id, tpl: e.tpl, kind: e.kind, side: e.side, name: e.name, pos: e.pos, owner: e.owner ?? null, ...(e.type !== undefined ? { type: e.type } : {}) });
   fresh.maxHp += hpGained(s, e);
   carryPlay(e, fresh, block);
   for (const k of Object.keys(e)) if (!(k in fresh) && !FROM_BLOCK.has(k) && !SETTLED.has(k)) fresh[k] = e[k];
