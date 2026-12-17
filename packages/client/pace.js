@@ -130,7 +130,9 @@ export function skipOffered({ S, pace, busy, dicing, hurry, sends } = {}) {
 // of the run starts the count again; a Skip pressed in the run (`hurry`) ends the offer for that run.
 export const LONG_RUN_MS = 15000;
 export const RUN_TIP_PREF = 'hextable.skipTipTold';
-export const RUN_TIP = "Monsters' turns taking long? The … button skips them. Menu, DM tools, Undo and the fight, has \"How fast the table plays out what happens\".";
+// #1908 round 2: where the button stands (`#pace-wait`, "…": in the row of chips beside the die, on a desk and on a phone held upright; top right on a short screen, drawer.css) and the menu path as the menu names it
+// (the die is the Menu button; DM tools; Undo and the fight; the "How fast the table plays out what happens" setting).
+export const RUN_TIP = "Monsters' turns taking long? Tap the … button beside the die to skip them (top right of a phone held sideways). To always play them faster: the die, DM tools, Undo and the fight, \"How fast the table plays out what happens\".";
 export function createRunWatch(now = () => Date.now()) {
   let since = null, pressed = false;
   return {

@@ -16,6 +16,7 @@ const { floorHit, drawnBottom, SKIRT } = await load('tilepick.js');
 const { pickable } = await load('render-three.js');
 const { surfY, UNIT } = await load('three-build.js');
 const { gridOf } = await load('shared/grid.js');
+const { surfaces } = await load('shared/space.js');
 
 test('a lowest floor is taken from its top down to the skirt it is drawn with, and no deeper', () => {
   const top = 0.6;
@@ -71,6 +72,44 @@ test('a lower floor seen past the edge of an upper one is met, and one far below
 });
 test('the renderer takes floors by it, and a creature whose body is under the finger over nothing is still the tap', () => {
   const src = readFileSync(new URL('../render-three.js', import.meta.url), 'utf8');
-  assert.match(src, /const i = floorHit\(column\.map\(\(sf\) => surfY\(sf\.z, sf\.tile\)\), y\);/);
+  assert.match(src, /const tops = column\.map\(\(sf\) => surfY\(sf\.z, sf\.tile\)\), i = floorHit\(tops, y\);/);
+  assert.match(src, /if \(!first && !lifted && deepAt && \[this\.terrain, this\.wallMesh, this\.doorMesh\]\.some\(/);
   assert.match(src, /if \(!hit\) \{ const \[id\] = this\.#bodiesUnder\(px, py\); if \(id\) return \{ id, hex: this\.state\.entities\[id\]\.pos, along: \[id\] \}; \}/);
+});
+
+// ---- second round (CI three-parity): what is drawn is deeper than the skirt, so the pick asks the drawing itself where the bounded rule meets no floor.
+const { rayMeets } = await load('tilepick.js');
+const { buildTerrain } = await load('three-build.js');
+const { THEMES } = await import(pathToFileURL(join(here, '../themes.js')).href);
+const tri = (a, b, c) => [a, b, c].flatMap((p) => [...p, 0, 1, 0, 1, 1, 1, 1]);       // ten floats a vertex: position, normal, colour
+test('rayMeets: a triangle seen from its front is met, from behind or missed it is not', () => {
+  const up = new Float32Array(tri([0, 0, 0], [0, 0, 1], [1, 0, 0]));       // counter-clockwise seen from above: the front is up
+  const down = [0, -1, 0];
+  assert.equal(rayMeets([0.2, 5, 0.2], down, up, 3), true);
+  assert.equal(rayMeets([0.2, -5, 0.2], [0, 1, 0], up, 3), false, 'from below the face is not drawn');
+  assert.equal(rayMeets([3, 5, 3], down, up, 3), false, 'beside it');
+  assert.equal(rayMeets([0.2, 500, 0.2], down, up, 3, 10, 200), false, 'beyond the far plane');
+  assert.equal(rayMeets([0.2, 5, 0.2], down, null, 0), false);
+});
+// A room level (regions make it one): a floor sunk 30 ft and the floor at 0 beside it; the face of the higher one down to the lower is drawn far deeper than the skirt (never above -1.5, three-build.js). Nothing at all (an unsent passage) lies beyond the raised floor and on the near side.
+const roomMap = { id: 'rm', grid: 'hex', cellFeet: 5, walls: [], objects: [], regions: [{ id: 'a', level: 'g', name: 'A', revealed: true, hexes: ['0,0'] }],
+  levels: [{ id: 'g', z: 0, tiles: Object.fromEntries([...[0, 1, 2, 3].map((r) => [`0,${r}`, { t: 'stone', h: -30 }]), ...[4, 5, 6].map((r) => [`0,${r}`, { t: 'stone' }])]) }] };
+const RG = gridOf(roomMap);
+test('a ray into the deep face of a drop meets it in the drawing; a ray over nothing, however it sinks, meets nothing', () => {
+  const built = buildTerrain({ map: roomMap, enc: null, sight: null, theme: THEMES.classic, ceiling: Infinity });
+  const arr = new Float32Array(built.terrain.d), n = built.terrain.count;
+  assert.ok(n > 0);
+  const c3 = RG.toWorld({ q: 0, r: 3 }), c4 = RG.toWorld({ q: 0, r: 4 }), dl = Math.hypot(c4.x - c3.x, c4.z - c3.z), u = [(c4.x - c3.x) / dl, (c4.z - c3.z) / dl];
+  // from the low floor's side, high up, down to a point just short of the drop's face (the ray goes in at y about -5: above the sunk floor's top, -9.8, and far under the skirt of -1.5)
+  const at = [c3.x + (c4.x - c3.x) * 0.45, -5, c3.z + (c4.z - c3.z) * 0.45], eye = [at[0] - u[0] * 8, 12, at[2] - u[1] * 8];
+  const dir = (() => { const d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]], l = Math.hypot(...d); return d.map((v) => v / l); })();
+  const tops = (h) => { const c = [...surfaces(roomMap, h)]; return c.map((sf) => surfY(sf.z, sf.tile)); };
+  const walk = (e, d) => { let deepAt = null; for (let t = 1; t < 140; t += 0.08) { const x = e[0] + d[0] * t, y = e[1] + d[1] * t, z = e[2] + d[2] * t, h = RG.fromWorld(x, z), tp = tops(h); if (floorHit(tp, y) >= 0) { return { bounded: h }; } if (!deepAt && floorHit(tp, y, true) >= 0) deepAt = h; if (y < -60) break; } return { deepAt }; };
+  const r = walk(eye, dir);
+  assert.equal(r.bounded, undefined, 'the bounded rule (a skirt of 1.5) meets no floor');
+  assert.deepEqual(r.deepAt, { q: 0, r: 4 }, 'the old rule landed on the higher floor');
+  assert.equal(rayMeets(eye, dir, arr, n), true, 'the face of the drop is drawn there');
+  // over the gap beyond the raised floor and past it: nothing is drawn along a ray that goes over the unsent ground behind and sinks into nothing
+  const far = RG.toWorld({ q: 0, r: 20 }), eye2 = [far.x + u[0] * 6, 6, far.z + u[1] * 6], d2 = (() => { const d = [far.x - eye2[0], -6.5, far.z - eye2[2]], l = Math.hypot(...d); return d.map((v) => v / l); })();
+  assert.equal(rayMeets(eye2, d2, arr, n), false, 'nothing drawn over unseen ground');
 });

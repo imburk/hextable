@@ -36,10 +36,12 @@ async function solo(browser, url, label, opts) {
         if (!(await page.evaluate(() => !document.getElementById('wait-note').hidden))) throw new Error('the note went while the clock was held');
         await page.click('#wait-note');
         await page.evaluate(() => { window.__hold = null; });
-        await wait(page, () => !window.hextable.timeline.busy());
-        // The next automatic turn can start playing again at once: the note may only stand while something plays (read together, in one go).
-        const left = await page.evaluate(() => ({ busy: window.hextable.timeline.busy(), note: document.getElementById('wait-note').hidden ? null : document.getElementById('wait-note').textContent }));
-        if (!left.busy && left.note) throw new Error(`the note stays after the beats were skipped: ${left.note}`);
+        // #1907: after the press the hurry is on: the note says so and is no button (there is nothing left to skip to); it is gone, or a hero's words, once a hero is up. The monsters' turns may all be over already.
+        const hurried = await page.evaluate(() => { const n = document.getElementById('wait-note'); return n.hidden ? null : { text: n.textContent, disabled: n.disabled, skip: n.classList.contains('skip') }; });
+        if (hurried && /^Skipping/.test(hurried.text) && (hurried.text !== "Skipping the monsters' turns" || !hurried.disabled || hurried.skip)) throw new Error(`the note during the hurry: ${JSON.stringify(hurried)}`);
+        if (hurried && !/^Skipping/.test(hurried.text) && !/tap to skip$/.test(hurried.text)) throw new Error(`the note after the press says: ${JSON.stringify(hurried)}`);
+        await wait(page, () => { const h = window.hextable, e = h.state.encounter, cur = e?.order[e.turn]?.id, n = document.getElementById('wait-note'); return !e || (['fighter', 'rogue', 'cleric', 'wizard'].includes(cur) && !h.timeline.busy() && (n.hidden || /^Your turn/.test(n.textContent))); }, null, 20000)
+          .catch(async (err) => { throw new Error(`once a hero is up the note should be gone or a hero's words; ${err.message}: ${JSON.stringify(await page.evaluate(() => ({ note: document.getElementById('wait-note').hidden ? null : document.getElementById('wait-note').textContent, busy: window.hextable.timeline.busy() })))}`); });
       });
       await run.do('a turn gone long shows its timer; the viewer\'s own is nudged', async () => {
         for (let i = 0; i < 80; i++) {
