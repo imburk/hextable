@@ -296,8 +296,22 @@ export const openFold = async (page, key) => {
   if ((await page.getAttribute(bar, 'aria-expanded')) !== 'true') await page.click(bar);
   await page.waitForFunction((k) => document.getElementById(`dm-fold-${k}`).getAttribute('aria-expanded') === 'true' && document.getElementById(document.getElementById(`dm-fold-${k}`).getAttribute('aria-controls')).getClientRects().length > 0, key, { timeout: 5000 });
 };
+// #1885: a tap on the die toggles. The arc can fold by itself between the look and the tap (a character claimed on a slow machine closes the menu the pick opened,
+// app.js renderPick), and then the tap opens it again and waiting for "gone" never ends. So: look, tap, wait a short while for it to be gone, and if it is not,
+// look again and tap again, a few times; the failure says what each look saw. `look` gives `{ arc }`, `tap` taps the die, `gone` waits for the arc to be hidden.
+export const foldArc = async ({ look, tap, gone }, tries = 4) => {
+  const seen = [];
+  for (let i = 0; i < tries; i++) {
+    const at = await look().catch(() => ({}));
+    seen.push(!!at.arc);
+    if (!at.arc) return i > 0;                                    // not up (any more): nothing to tap
+    await tap();
+    try { await gone(); return true; } catch { /* still up, or up again: look again */ }
+  }
+  throw new Error(`closeMenu: the arc was still up after ${tries} taps on the die (looks saw arc up: ${seen.join(', ')})`);
+};
 export const closeMenu = async (page) => {
-  if ((await menuIs(page).catch(() => ({}))).arc) { await page.click('#btn-menu'); await waitShown(page, '#menu-arc', false); return; }      // the arc folds on a tap on the die
+  if (await foldArc({ look: () => menuIs(page), tap: () => page.click('#btn-menu'), gone: () => waitShown(page, '#menu-arc', false, 2500) })) return;      // the arc folds on a tap on the die
   if (!(await shown(page, '#drawer'))) return;
   await page.waitForFunction(() => document.getElementById('dice')?.hidden !== false, null, { timeout: 8000 }).catch(() => {});      // dice in flight sit over everything and take the tap
   const clicked = await page.click('#drawer-close:visible, #drawer-handle:visible', { timeout: 8000 }).then(() => 'clicked', (e) => `not clicked: ${String(e.message).split('\n')[0]}`);
