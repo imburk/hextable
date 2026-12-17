@@ -21,6 +21,7 @@ import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords
 import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
 import { nameDoubt, tagDoubt } from './tilepick.js';       // #1884
 import { tagTap, tagHit } from './armedtap.js';       // #1897
+import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
@@ -597,6 +598,8 @@ function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null;
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
 // #1897: the aim of the hero whose turn it is, when the selection leaves that hero: `Back to <hero>` (the turn line) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
+// #1900: the engine's refusal for a spell that needs a creature the caster can see, with what would do (sightwords.js)
+const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS });
 const turnStamp = () => (S?.encounter ? `${S.encounter.round}:${S.encounter.turn}:${current(S)}` : '');
 function keepAim() {
   const e = S && selId ? S.entities[selId] : null;
@@ -765,6 +768,7 @@ const strikeProbe = (e) => (id) => dry(mode.kind === 'action' ? { type: 'act', a
 const behind = (c) => (COVER_NAME[c] ? ` behind ${COVER_NAME[c]}` : '');
 
 // #1887: a tide that moved at the start of a round: the words of its log line and toast (water.js `tideWords`), made once for an event.
+const TIDE_MS = 4500;
 const tideSaid = new WeakMap();
 const tideSay = (ev) => {
   if (ev?.type !== 'water') return null;
@@ -981,7 +985,7 @@ function beat(ev, ctx) {
   LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   const tide = tideSay(ev);
-  if (tide) toast(tide.toast, true, 3200);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one)
+  if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
@@ -2773,7 +2777,7 @@ R.onTap = (raw0) => {
     if (sp.area) return aimTap(hex);
     if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
     if (!tapped) { const was = sp.name; return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
-    if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(dry(castAct({ target: id })) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"
+    if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(sightSay(dry(castAct({ target: id }))) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
     if (imbueOf(sp) && most <= 1 && mode.holder !== id && weaponsOf(S.entities[id], sp).length > 1) { mode.holder = id; mode.choice = null; mode.picked = [id]; return refresh(); }
@@ -3482,7 +3486,7 @@ const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(ar
 const AP = initActionPanel({ comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
   castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); showSkills($('ap-bar-sheet'), $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
   budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }),
-  openFeature: (e, id) => { foldMenu(); CLS.openFeature(e, id); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
+  openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem,
   fly: (e, delta) => { const row = flyRow(e), next = row ? stepRow(flyH(e), row, Math.sign(delta)) : null; if (next) flyPick = makePick(S, e, next.z); refresh(); },
   flyOpen: (e, armed, list) => flyOpen(e, armed, list) });
@@ -3650,7 +3654,7 @@ function start(transport, map = null) {
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
     } else if (/^Can't get there\.(?: (?:The .+|A door|A wall|A wall and a door) (?:is|are) in the way\.)?$/.test(msg) && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) toast(blockedWords(S.entities[selId], lastMove.hex));       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
     else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
-    else toast(msg);
+    else toast(sightSay(msg));       // #1900: a caster who cannot see the target is told what would do, from the player's own sheet and view
     walkRearm = null; lastMove = null; };       // #1856: a refused move puts the re-arming away at once
   T.on.lobby = () => S && refresh();
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } };

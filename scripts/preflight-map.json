@@ -908,6 +908,19 @@
   {
     "when": [
       "packages/rules/src/ai.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/ai-way-to-attack.test.js",
+      "packages/rules/test/ai-keep-distance.test.js",
+      "packages/rules/test/brain-dash-moves.test.js"
+    ],
+    "smoke": [],
+    "why": "#1898: a monster with no attack from where it stands looks for a place to attack from (`closing` in ai.js, over the ways `moveOptions` offers); a change to the brain's walking, `approach` or the ways moveOptions lays out moves where idle monsters go"
+  },
+  {
+    "when": [
+      "packages/rules/src/ai.js",
       "packages/rules/src/modifiers.js",
       "packages/rules/src/engine/movement.js",
       "packages/rules/src/engine/world.js"
@@ -1134,6 +1147,33 @@
       "nextaims"
     ],
     "why": "#1823: foe-under-finger.test.js reads app.js and render-three.js as text (the foe under the finger, `under` on a hit), render-three.test.js copies nexttarget.js beside the renderer that imports it, and the aimrange pass (which runs nexttarget.mjs) plays the turn framing on a phone, the edge count of Next target and the tap on a foe over a friend, at 390x844 with touch and 1280x800"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/sightwords.js"
+    ],
+    "tests": [
+      "packages/client/test/phone-turns-1837.test.js",
+      "packages/client/test/replay1900.test.js"
+    ],
+    "why": "#1900: the refusal of a tap on a foe a spell cannot reach is wrapped in `sightSay` (sightwords.js) in app.js; phone-turns-1837.test.js reads that line as text (the engine's reason first), replay1900.test.js reads the same line and the error handler's. A change to either tripped the one and the preflight did not pick it."
+  },
+  {
+    "when": [
+      "packages/client/formbuttons.js",
+      "packages/client/sightwords.js",
+      "packages/client/classes.js",
+      "packages/client/water.js"
+    ],
+    "tests": [
+      "packages/client/test/replay1900.test.js",
+      "packages/client/test/tide-words.test.js"
+    ],
+    "smoke": [
+      "classfeatures"
+    ],
+    "why": "#1900: the Wild Shape card's buttons (formbuttons.js: Leave the form leads when the End form chip opened it), the tide's toast and log line for a player (water.js, app.js) and the words that tell a healer who cannot see what would do (sightwords.js); replay1900.test.js pins the three and reads app.js, actionpanel.js and classes.js as text; classfeatures taps the End form chip on a phone."
   },
   {
     "when": [
