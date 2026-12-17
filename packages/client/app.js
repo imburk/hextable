@@ -63,7 +63,7 @@ import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, follo
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
 import { initSettings } from './settings.js';
-import { initUiScale, pageRect, currentK } from './uiscale.js';       // #1848: size of text and panels, the edge margin, and rectangles in page pixels
+import { initUiScale, pageRect, currentK, inRoot, edgeNow } from './uiscale.js';       // #1848: size of text and panels, the edge margin, and rectangles in page pixels
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
@@ -361,6 +361,20 @@ function toast(msg, info = false, ms = info ? 1600 : 3200) {
   const el = $('toast');
   el.textContent = msg; el.classList.toggle('info', info); el.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), ms);
+  toastClear(); setTimeout(toastClear, 400);       // #1902: the menu may still be sliding open
+}
+// #1902: while "Pick who you play" is open a toast stands clear of its title and buttons: above the box (its foot 8 px over the box's top), or under it where there is no room above. A toast that does not reach the box
+// (a menu in a column at the side) stays where it is. Measured in page pixels and given to the toast in its own, as `inRoot` says (it is a zoomed root at Large and TV).
+function toastClear() {
+  const el = $('toast'), box = $('menu-pick');
+  if (!el || el.hidden) return;
+  el.classList.remove('clear-pick', 'clear-pick-below');
+  if (!document.body.classList.contains('drawer-open') || box.hidden || !box.getClientRects().length) return;
+  const t = pageRect(el), b = pageRect(box);
+  if (!(t.left < b.right && t.right > b.left)) return;
+  const k = currentK(), room = b.top - 8 - Math.max(8, edgeNow().t) >= t.height;
+  el.style.setProperty('--pick-gap', `${inRoot(room ? innerHeight - b.top + 8 : b.bottom + 8, k)}px`);
+  el.classList.add(room ? 'clear-pick' : 'clear-pick-below');
 }
 let foldMenu = () => {};      // set once the menu exists: an armed action is aimed on the map, so the menu folds away (one overlay at a time)
 // #1244: a tap on a foe attacks on its tap-er's own turn (`tapsFoes`), a foe being one the tap may attack (`tapsAt`). The hint bar says which attack the tap makes (`tapNow`).
