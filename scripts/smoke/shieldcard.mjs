@@ -57,18 +57,26 @@ export default async function shieldcard(browser, url) {
             const box = (b) => { const x = b.getBoundingClientRect(); return { text: b.textContent.trim(), h: Math.round(x.height), w: Math.round(x.width), inside: x.left >= -1 && x.right <= innerWidth + 1 && x.bottom <= innerHeight + 1 }; };
             const f = window.hextable.state.pending.ask.by, at = f !== undefined ? window.hextable.R.screenOf(window.hextable.state.entities[f].pos) : null;
             return { compact: rp.classList.contains('rp-low'), top: r.top, h: r.height, vh: innerHeight, probe: probe?.id ?? probe?.tagName, text: card.innerText, stand: [...rp.querySelectorAll('[data-stand]')].map((b) => ({ key: b.dataset.stand, ...box(b) })),
-              no: box(rp.querySelector('.rp-foot .rp-no')), levels: [...rp.querySelectorAll('.rp-slots button')].map((b) => b.textContent.trim()), scroll: document.documentElement.scrollWidth > innerWidth + 1, at: at ? { x: at.x, y: at.y } : null, vw: innerWidth };
+              no: box(rp.querySelector('.rp-foot .rp-no')), levels: [...rp.querySelectorAll('.rp-slots button')].map((b) => b.textContent.trim()), more: !!rp.querySelector('.rp-more'), take: rp.querySelector('.rp-take')?.textContent ?? '', scroll: document.documentElement.scrollWidth > innerWidth + 1, at: at ? { x: at.x, y: at.y } : null, vw: innerWidth };
           });
           if (!c.compact) throw new Error('the question is not the compact card');
           if (c.h > c.vh * 0.55) throw new Error(`the card covers ${Math.round(100 * c.h / c.vh)}% of the screen`);
           if (c.probe !== 'gl') throw new Error(`the map is not in view above the card: ${c.probe}`);
           if (c.scroll) throw new Error('the page scrolls sideways');
-          if (!/Spends a spell slot \(level 1 to 3\)/.test(c.text) || !/Adds 5 to Armor Class/.test(c.text) || c.levels.join() !== 'Level 1,Level 2,Level 3') throw new Error(`the card no longer says what Shield costs and which slots she has: ${c.text}`);
+          if (!/Spends a spell slot \(level 1 to 3\)/.test(c.text) || !/Adds 5 to Armor Class/.test(c.text) || c.levels.length || !c.more || !/\(level 1\)/.test(c.take)) throw new Error(`the card does not say what Shield costs, or offers a row of levels for a spell a higher slot adds nothing to (one button on the lowest slot, \"Another slot\" beside it): ${c.text}`);
           if (c.stand.map((b) => b.key).join() !== 'miss,never') throw new Error(`standing answers: ${JSON.stringify(c.stand)}`);
           if (c.stand[0].text !== 'Use it by itself when it turns a hit (lowest slot)' || c.stand[1].text !== 'Never use Shield') throw new Error(`the words: ${JSON.stringify(c.stand.map((b) => b.text))}`);
           if (!/Change it on (your|the character's) sheet, under Reactions\./.test(c.text)) throw new Error(`the card does not say where to change it: ${c.text}`);
           for (const b of [...c.stand, c.no]) if (!b.inside || b.h < 44) throw new Error(`a button is off the screen or under 44 px: ${JSON.stringify(b)}`);
           if (touch && !(c.at && c.at.y < c.top - 4 && c.at.y > 0 && c.at.x > 0 && c.at.x < c.vw)) throw new Error(`the goblin is not in the clear part of the map: ${JSON.stringify(c.at)} against a card from ${c.top}`);
+        });
+
+        await run.do('"Another slot" opens the row of levels she can cast it at, and a level can be picked', async () => {
+          if (touch) await page.locator('#rp .rp-more').tap(); else await page.locator('#rp .rp-more').click();
+          await wait(page, () => document.querySelectorAll('#rp .rp-slots button').length === 3);
+          const l = await page.$$eval('#rp .rp-slots button', (bs) => bs.map((b) => b.textContent.trim()));
+          if (l.join() !== 'Level 1,Level 2,Level 3') throw new Error(`levels: ${l}`);
+          await shot(page, `shieldcard-${tag}-slots`);
         });
 
         await run.do(`"${pick === 'miss' ? 'Use it by itself when it turns a hit' : 'Never use Shield'}" answers this hit and sets the instruction`, async () => {
