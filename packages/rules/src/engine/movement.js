@@ -429,6 +429,8 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   if (cap && !living(s).some((x) => x.follow)) return;
   const G = gridOf(s.map), trail = trailOf(walked.slice().reverse(), null, G);
   const moved = new Set([leader.id]);
+  // The cells the column has stood on: where the leader walked and where each of the party stands, and the cells each follower walks as it comes (#1890).
+  const safe = new Set([...walked.map(key), ...living(s).filter((x) => x.side === 'party' && x.pos).map((x) => key(x.pos))]);
   let front = leader;
   const pending = living(s).filter((x) => x.follow && x.id !== leader.id && !draggedBy(s, x).length).sort(byMarch);
   // The holders the column leaves behind: those whose leader walks (is the leader, or follows one who does).
@@ -478,17 +480,35 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     // one, though a walker may be sent onto one on purpose), and so does a follower's way, but the place a follower chose to stop at was picked from every place it could stop, the trap's own cell
     // among them, and a follower walked onto the pit its leader had gone round. Where it stands already is no choice (it is there). The best place is asked, not every place: `peril` reads every
     // object of the map.
-    let best = null, bestKey = null;
-    for (const barred = new Set(); ;) {
-      best = null; bestKey = null;
-      for (const sp of spots) {
-        if (barred.has(sp.k)) continue;
-        const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G, s);
-        const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
-        if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
+    // The best place among `list`, and its rank. Never one `peril` names (the barred are asked again without them).
+    const pick = (list) => {
+      let best = null, bestKey = null;
+      for (const barred = new Set(); ;) {
+        best = null; bestKey = null;
+        for (const sp of list) {
+          if (barred.has(sp.k)) continue;
+          const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G, s);
+          const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
+          if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
+        }
+        if (!best || best.k === key(f.pos) || !peril(s, f, best.h)) break;
+        barred.add(best.k);
       }
-      if (!best || best.k === key(f.pos) || !peril(s, f, best.h)) break;
-      barred.add(best.k);
+      return { best, rank: bestKey };
+    };
+    let { best, rank: bestKey } = pick(spots);
+    // The way it walks (#1890): the leader's own trail. `reach` is the shortest way, which may cross a plate nobody has found that the leader went round, and a place picked on the line the trail
+    // is carried on along (`trailOf`) is a cell nobody stood on. If the shortest way to the place runs over cells the column has stood on, it is the way. If not, the way is laid out over those cells
+    // alone (`only`, world.js `moveOptions`): the place if it can be reached that way, else the best place that can, if it keeps the follower as close to the one in front. Else it goes as before.
+    let ways = reach;
+    if (best && best.k !== key(f.pos) && !route(reach, best.k).every((st) => safe.has(key(st.h)))) {
+      const own = { ...dropped(f), only: new Set([...safe]) };
+      const on = lurkers.length ? knownWays(s, f, lurkers, own) : moveOptions(s, f, own);
+      if (on.get(best.k)?.canStop) ways = on;
+      else {
+        const there = pick(spots.filter((sp) => sp.k === key(f.pos) || (on.get(sp.k)?.canStop && safe.has(sp.k))));
+        if (there.best && there.best.k !== best.k && there.rank[0] <= bestKey[0]) { best = there.best; bestKey = there.rank; ways = on; }
+      }
     }
     // It can get through if some way it could walk comes up beside the one in front (others in the party do not bar the way).
     const through = [...reach.values()].some((v) => apartAt(s, front, front.pos, f, v.h) <= 1);
@@ -498,10 +518,11 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     if (best.k !== key(f.pos)) {
       const had = !!s.encounter;
       // One cell, but never a stop on a cell another creature stands on (an ally is passed through, not stood on): it goes on to the first place it can stop.
-      const stop = cap ? route(reach, best.k).findIndex((st) => reach.get(key(st.h))?.canStop) + 1 : 0;
+      const stop = cap ? route(ways, best.k).findIndex((st) => ways.get(key(st.h))?.canStop) + 1 : 0;
       const one = cap ? { max: Math.max(cap, stop || Infinity), tag: walked.length - 1 } : {};
-      const w = lurkers.length ? walkKnown(s, f, best.k, ev, false, null, (o) => unseenBy(s, o, f) && hostile(o, f), reach, lurkers, true, one)
-        : walk(s, f, reach, best.k, ev, false, undefined, null, one);
+      const w = lurkers.length ? walkKnown(s, f, best.k, ev, false, null, (o) => unseenBy(s, o, f) && hostile(o, f), ways, lurkers, true, one)
+        : walk(s, f, ways, best.k, ev, false, undefined, null, one);
+      for (const h of w ?? []) safe.add(key(h));
       lost(f);
       if (!had && s.encounter) return cap ? 'stop' : undefined;   // it walked into a fight: the rest were brought up when it started
       if (cap && (!w || w.halted)) return 'stop';       // its own step tripped, noticed or found something: the column halts here

@@ -865,7 +865,9 @@ export function moveOptions(s, e, opts = {}) {
     return out;
   };
   // Hexes: hex.js's search, as it always was. Squares: the search by the diagonal rule.
-  const reach = square ? squareSearch(e.pos, budget, steps, s.settings.diagonals ?? 'real', fighting ? (bud.diagonals | 0) & 1 : 0) : reachable(e.pos, budget, steps);
+  // `opts.only` (#1890, the column's trail): a set of place keys; no step is offered to a place outside it (a way laid out over the cells a column has stood on).
+  const offered = opts.only ? (from) => steps(from).filter((o) => opts.only.has(key(o.h))) : steps;
+  const reach = square ? squareSearch(e.pos, budget, offered, s.settings.diagonals ?? 'real', fighting ? (bud.diagonals | 0) & 1 : 0) : reachable(e.pos, budget, offered);
   const start = key(e.pos);
   // Nobody stops in another creature's space, except that a few Tiny ones can share a hex.
   const share = sizeOf(e).shares, past = stopsPast(blind);

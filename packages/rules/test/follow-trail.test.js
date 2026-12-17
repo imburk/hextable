@@ -1,0 +1,112 @@
+// A column walks the leader's own trail (#1890, playtest of 12 Dec, stop 6). On a floor with trap plates nobody has found, the leader walked round them and the cleric and the wizard stepped on three:
+// `march` (movement.js) chose each follower's place near the line the trail is carried on along (`trailOf`, a guess, not a place anyone stood) and took the shortest way to it. A follower now walks over
+// the cells the column has stood on (the leader's walk, and where each of the party stands) when the shortest way would leave them, and takes a place on them; it leaves them only where it cannot.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { apply } from "../src/engine.js";
+import { newMap } from "../src/map.js";
+import { newGame } from "../src/scenario.js";
+
+const DM = { role: "dm", userId: "dm" };
+const PAT = { role: "player", userId: "pat" };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+const FOLLOWERS = ["rogue", "cleric", "wizard"];
+const SPAN = 9;
+const cells = [];
+for (let q = -SPAN; q <= SPAN + 4; q++) for (let r = -SPAN; r <= SPAN; r++) cells.push([q, r]);
+// An open floor. `plates`: hidden pit traps (nobody has found them). The party is in a line on row 0, the fighter in front at (0,0), and the rest follow it.
+function floor({ rocks = [], plates = [], shape = "column", size = null, places = [[0, 0], [-1, 0], [-2, 0], [-3, 0]] } = {}) {
+  const tiles = {};
+  for (const [q, r] of cells) tiles[`${q},${r}`] = { t: rocks.some(([a, b]) => a === q && b === r) ? "rock" : "stone" };
+  const s = newGame(4);
+  ok(apply(s, { type: "loadMap", map: newMap({ id: "f", name: "Floor", starts: [{ q: 0, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }],
+    objects: plates.map(([q, r], i) => ({ id: `t${i}`, def: "pit-trap", level: "ground", at: { q, r }, state: "hidden" })) }) }, DM));
+  ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
+  ok(apply(s, { type: "setting", key: "passiveFind", value: "off" }, DM));
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  ok(apply(s, { type: "claim", entity: "fighter", user: "pat", userName: "Pat" }, PAT));
+  ["fighter", "rogue", "cleric", "wizard"].forEach((id, i) => { s.entities[id].pos = { q: places[i][0], r: places[i][1], z: 0 }; });
+  if (size) s.entities[size[0]].size = size[1];
+  if (shape === "column") for (const id of FOLLOWERS) ok(apply(s, { type: "follow", actor: id, leader: "fighter" }, DM));
+  else ok(apply(s, { type: "partyFollow", leader: "fighter", shape }, DM));
+  return s;
+}
+const cell = (p) => `${p.q},${p.r}`;
+// Walk the leader along `way`, one move each. Returns what went off, and the cells a follower set foot on that the column had not stood on when the move began or the leader had not walked in it
+// (a cell a follower before it had walked in the same move counts as stood on).
+function lead(s, way) {
+  const off = [], strays = [], walking = [];
+  for (const [q, r] of way) {
+    const began = new Set(Object.values(s.entities).filter((e) => e.side === "party").map((e) => cell(e.pos)));
+    const res = ok(apply(s, { type: "move", actor: "fighter", to: { q, r } }, PAT));
+    const leaderCells = new Set(res.events.filter((e) => e.type === "moved" && e.id === "fighter").flatMap((e) => e.path.map(cell)));
+    for (const e of res.events) {
+      if (e.type === "moved" && e.id !== "fighter") for (const p of e.path) { if (!leaderCells.has(cell(p)) && !began.has(cell(p))) (e.tick === undefined ? strays : walking).push(`${e.id}@${cell(p)}`); }
+      if (e.type === "triggered" || e.type === "fell") off.push(`${e.type}:${e.id}`);
+    }
+  }
+  return { off, strays, walking };
+}
+const WEAVE = [[2, -1], [3, -2], [4, -3], [5, -3], [6, -2], [7, -2], [7, 0], [6, 2], [4, 3], [2, 3]];
+const BEND = [[8, -4], [8, 2], [0, 5], [-4, 0]];
+
+test("the repro: a follower that cut across the leader's turns onto a plate nobody found no longer does", () => {
+  // The cells the shortest way had the wizard step on, over the leader's moves (found by playing it without plates under a main that took the shortest way).
+  const s = floor({ plates: [[0, 1], [2, -2], [2, -3]] });
+  const { off } = lead(s, WEAVE.slice(0, 5));
+  assert.deepEqual(off, [], "nobody set a plate off");
+  for (const id of FOLLOWERS) assert.equal(s.entities[id].follow, "fighter", `${id} still follows`);
+});
+
+for (const [name, way] of [["one long walk", [[8, -4]]], ["one long walk the other way", [[-6, 5]]]]) {
+  test(`${name}: a follower sets foot only where the leader walked, or where the column stood`, () => {
+    const s = floor();
+    const { strays } = lead(s, way);
+    assert.deepEqual(strays, []);
+    for (const id of FOLLOWERS) assert.equal(s.entities[id].follow, "fighter", `${id} still follows`);
+  });
+}
+
+// A block of rock the leader goes round, the followers stood about it in a bunch, not in a line: the ways round either side cost the same, and they set off from other places than the leader did.
+// While the column walks (the moves told with a `tick`) a follower sets foot only on the leader's cells and where the party stood; the places the bunch takes at the end of the walk (its formation) are its own.
+const ROCK = [[3, -1], [3, 0], [4, -1], [4, 0], [2, 0], [2, 1], [3, 1]];
+const BUNCH = [[0, 0], [-1, 1], [-1, 0], [0, 1]];
+for (const to of [[8, 0], [8, 2], [7, -3], [9, -1], [8, 4]]) {
+  test(`round a block of rock to ${to}: while the column walks, a follower sets foot only where the leader walked or the party stood`, () => {
+    const s = floor({ rocks: ROCK, places: BUNCH });
+    const { walking } = lead(s, [to]);
+    assert.deepEqual(walking, []);
+    for (const id of FOLLOWERS) assert.equal(s.entities[id].follow, "fighter", `${id} still follows`);
+  });
+}
+
+test("a follower beside the leader's start does not walk back to the trail's first cell", () => {
+  const s = floor({ places: [[0, 0], [1, 0], [-1, 0], [-2, 0]] });          // the rogue stands one cell on, beside the leader
+  const before = (id) => s.entities[id].pos;
+  const aim = { q: 6, r: -3 }, far = (p) => Math.max(Math.abs(p.q - aim.q), Math.abs(p.r - aim.r), Math.abs(p.q + p.r - aim.q - aim.r));
+  const was = far(before("rogue"));
+  const res = ok(apply(s, { type: "move", actor: "fighter", to: aim }, PAT));
+  for (const e of res.events.filter((x) => x.type === "moved" && x.id === "rogue")) for (const p of e.path) assert.ok(far(p) <= was, `the rogue stepped back to ${cell(p)}`);
+  assert.equal(s.entities.rogue.follow, "fighter");
+});
+
+test("a Large follower comes along over open floor, and still follows", () => {
+  const s = floor({ size: ["cleric", "large"], plates: [] });
+  const { off } = lead(s, WEAVE);
+  assert.deepEqual(off, []);
+  assert.equal(s.entities.cleric.follow, "fighter");
+});
+
+test("a follower with no cells of the column's within reach goes by the shortest way, as before", () => {
+  const s = floor({ places: [[0, 0], [-1, 0], [-2, 0], [-3, 3]] });         // the wizard is three cells off the line
+  ok(apply(s, { type: "move", actor: "fighter", to: { q: 5, r: 0 } }, PAT));
+  assert.equal(s.entities.wizard.follow, "fighter");
+  assert.ok(s.entities.wizard.pos.q >= 1, "it came up with the column");
+});
+
+test("the same walk twice is the same game: the way a follower takes uses no dice", () => {
+  const a = floor({ plates: [[0, 1]] }), b = floor({ plates: [[0, 1]] });
+  lead(a, WEAVE); lead(b, WEAVE);
+  assert.deepEqual(a.entities, b.entities);
+  assert.deepEqual(a.rng, b.rng);
+});
