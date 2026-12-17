@@ -360,9 +360,10 @@ function closing(s, e, foes, canFrom, how) {
   if (to) return { type: 'move', actor: e.id, to: to.v.h };
   if (!how) return null;
   if (how === 'walk') {
-    // Only where a foe is near enough for a place to attack from to lie within the longer search.
     const b = s.encounter.budget, feet = Math.max(b.move, speedOf(s, e)) * WALK_TURNS;
-    if (foes.some((f) => apartAt(s, e, e.pos, f, f.pos) * FT <= feet + 3 * FT)) {
+    // And only where the foe nearest by the crow's flight is behind something (total cover): where a line is clear, `approach` takes it nearer, as it did, and that never takes it from a way round.
+    const gaps = foes.map((f) => apartAt(s, e, e.pos, f, f.pos)), closest = Math.min(...gaps);
+    if (closest * FT <= feet + 3 * FT && foes.every((f, i) => gaps[i] > closest || !unblocked(s, e, f))) {
       const wide = moveOptions({ ...s, encounter: { ...s.encounter, budget: { ...b, move: feet } } }, e);
       const far = goes(byCost(wide));
       if (far) {
