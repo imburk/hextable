@@ -19,7 +19,7 @@ import { cleanPurse } from './market.js';
 import { derive } from './derive.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
-export const VERSION = 34;
+export const VERSION = 35;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -146,6 +146,9 @@ export function migrate(state) {
   // saved before then has none, and a leader without one walks its followers as the column, as
   // they always walked. One that is not whole is dropped, which is the column again.
   for (const e of Object.values(state.entities)) if (e.formation !== undefined && !validFormation(e.formation)) delete e.formation;
+  // Version 35 (#1890): `trail` on a party creature that others follow, the last cells its walks took (keys with height, 16 at most, the last the place it stood when they ended), so that a column whose leader walks in several
+  // moves keeps to where it walked. A table saved before has none, and a column keeps to the leader's walk of the move alone, as it did; one that is not whole is dropped, which is the same.
+  for (const e of Object.values(state.entities)) if (e.trail !== undefined && !(Array.isArray(e.trail) && e.trail.length > 0 && e.trail.length <= 16 && e.trail.every((k) => typeof k === 'string' && /^-?\d+,-?\d+(,-?\d+)?$/.test(k)))) delete e.trail;
   // Version 23: companions (docs/specs/companions.md, stage C1). A creature may carry `bond` (its master and
   // how it is kept); none before. Nothing changes: the version is raised so that an older server refuses a
   // table with companions rather than load it and drop what it does not know.
