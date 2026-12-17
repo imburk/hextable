@@ -35,9 +35,10 @@ async function drawerPass(browser, url, label, opts) {
         const ID = 'fighter', posOf = () => state(page, (S, i) => ({ q: S.entities[i].pos.q, r: S.entities[i].pos.r, z: S.entities[i].pos.z }), ID);
         const toastNow = () => page.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; });
         await calm(page); await page.evaluate((i) => window.hextable.R.focus(i, true), ID); await settle(page, ID); await viewStill(page);       // the hero is looked at (a phone starts with it off the screen)
-        const at0 = await posOf(), body = await page.evaluate((i) => { const h = window.hextable, p = h.R.screenOf(h.state.entities[i].pos); return p && { x: p.x, y: p.y }; }, ID);
+        // #1913: the hero's feet and trunk (the lower half of the body, from foot to head) are his whatever hex the ray meets behind them; his head and shoulders, drawn over the next hex's floor, are tried in the next step.
+        const at0 = await posOf(), body = await page.evaluate((i) => { const h = window.hextable, p = h.R.screenOf(h.state.entities[i].pos), b = h.R.bodyOf(i); return p && b && { x: p.x, y: p.y, up: p.y - b.head.y }; }, ID);
         let said = false, opened = false;
-        for (const dy of [0, -14, -28, -42]) {       // the hero's body, from its feet up: a tap there is on the hero, whatever hex the ray meets behind it
+        for (const dy of [0, -0.15, -0.3, -0.45].map((t) => t * body.up)) {       // the hero's body, from its feet up to the waist: a tap there is on the hero, whatever hex the ray meets behind it
           if (!(await onCanvas(page, body.x, body.y + dy))) continue;
           await tapAt(page, touch, body.x, body.y + dy); await sleep(350);
           const t = await toastNow(), at = await posOf();
@@ -73,6 +74,39 @@ async function drawerPass(browser, url, label, opts) {
         await pointer(touch ? 'touchEnd' : 'mouseReleased', []);
         await wait(page, (p) => { const e = window.hextable.state.entities.fighter; return e.pos.q === p.q && e.pos.r === p.r; }, pick);
         await cdp.detach();
+      });
+      // #1913 (replays KT28 and KT30): the hex in front of the selected hero is drawn under his head, and the tap was taken for him (he is selected already, so nothing seemed to happen). Plain grass is laid round him (the valley's forest and water
+      // would say "tap again" or refuse), and for each way the view is turned the tap on his head, where the ray comes down on a free hex beside him, takes him one hex there; the tap on his trunk (the step above) still selects.
+      await run.do('a tap on the head of the selected hero, over the floor of a free hex beside him, walks him one hex there; at four turns of the view', async () => {
+        const ID = 'fighter', posOf = () => state(page, (S, i) => ({ q: S.entities[i].pos.q, r: S.entities[i].pos.r, z: S.entities[i].pos.z }), ID);
+        await calm(page);
+        await page.evaluate(async (i) => {
+          const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), lv = h.state.map.levels[0], ops = [];
+          for (const o of Object.values(h.state.entities)) if (o.side !== 'party' && o.pos && G.dist(o.pos, h.state.entities[i].pos) <= 3) h.act({ type: 'remove', actor: o.id });       // foes only: the party stays (the arc's symbols are read after)
+          for (const t of G.range(h.state.entities[i].pos, 2)) if (lv.tiles[`${t.q},${t.r}`]) ops.push({ op: 'tile', level: lv.id, at: { q: t.q, r: t.r }, tile: { t: 'grass', lift: 0.6 } });
+          h.act({ type: 'mapEdit', ops });
+        }, ID);
+        await wait(page, (i) => { const S = window.hextable.state, p = S.entities[i].pos; return S.map.levels[0].tiles[`${p.q},${p.r}`]?.t === 'grass' && window.hextable.waiting === 0; }, ID);
+        let moved = 0;
+        for (const yaw of [0.5, 1.0, 2.1, 3.6]) {
+          await page.evaluate(([i, y]) => { const h = window.hextable; h.select(i); const c = (h.R.inner ?? h.R).cam; c.yaw = y; c.dist = 22; c.goal = null; c.distGoal = null; h.R.focus(i, true); }, [ID, yaw]);
+          await settle(page, ID); await viewStill(page);
+          const spot = await page.evaluate((i) => {
+            const h = window.hextable, R = h.R, S = h.state, e = S.entities[i], b = R.bodyOf(i); if (!b) return null;
+            for (const t of [0.9, 0.8, 0.7]) {
+              const x = b.x + t * (b.head.x - b.x), y = b.y + t * (b.head.y - b.y), hit = R.hitAt(x, y, 'touch');
+              if (hit?.id === i && hit.ground && (hit.ground.q !== e.pos.q || hit.ground.r !== e.pos.r) && !Object.values(S.entities).some((o) => o.pos && o.pos.q === hit.ground.q && o.pos.r === hit.ground.r) && S.map.levels[0].tiles[`${hit.ground.q},${hit.ground.r}`]?.t === 'grass') return { x, y, ground: hit.ground };
+            }
+            return null;
+          }, ID);
+          if (!spot || !(await onCanvas(page, spot.x, spot.y))) continue;       // this turn of the view draws his head over no free hex (or off the map)
+          const from = await posOf();
+          await tapAt(page, touch, spot.x, spot.y);
+          await wait(page, (g) => { const p = window.hextable.state.entities.fighter.pos; return p.q === g.q && p.r === g.r; }, spot.ground, 6000)
+            .catch(async () => { throw new Error(`a tap on the head of the selected hero at yaw ${yaw} (${JSON.stringify(spot)}) left him at ${JSON.stringify(await posOf())} (from ${JSON.stringify(from)}), toast "${await page.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })}"`); });
+          moved++; await calm(page);
+        }
+        if (moved < 2) throw new Error(`only ${moved} of four turns of the view drew his head over a free hex: the check is too weak`);
       });
       await run.do('the token is one 64 px die at the bottom centre, over the map, and the dock is gone', async () => {
         const r = await rectOf(page, '#btn-menu');
