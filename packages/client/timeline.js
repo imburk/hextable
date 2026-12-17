@@ -46,6 +46,9 @@ export function paceFor({ table, mine, reduced } = {}) {
 // beats are finished at once, so the screen is in line with the table, and the action is then sent: it is never dropped and never
 // reordered (a tap on a map, End turn, the dock, an answer to a reaction prompt, `window.hextable.act`; issue #705). Returns whether
 // it skipped anything. Other paces never hold an action back. The "…" button and Escape skip alone, with `tl.skip()`.
+// #1902: the DM's tap that puts something down (a monster to spawn, a creature to place) while the last turn still plays: out of a fight the beats are only a picture of a table that is already true, so the tap
+// finishes them and is then done, in one tap (it used to say "Playing the last turn. Tap again to skip." and make nothing). In a fight's turn the two taps stay: a skip there hurries the foes' turns.
+export const placingSkips = (S, dm, kind) => !!dm && (kind === 'spawn' || kind === 'place') && !S?.encounter;
 export function settle(tl) { return tl.pace === 'wait' && tl.busy() ? tl.skip() : false; }
 
 // ---------- events to beats ----------

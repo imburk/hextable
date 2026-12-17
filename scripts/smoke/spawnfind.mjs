@@ -100,6 +100,19 @@ async function solo(browser, url, label, opts) {
         await page.evaluate((hex) => window.hextable.R.onTap({ hex, id: null }), spots[0]);
         await wait(page, (n) => Object.keys(window.hextable.state.entities).length > n, before);
       });
+      await run.do('#1902: a placing tap while the last beats still play skips them and adds the monster in that one tap, with no "Tap again to skip"', async () => {
+        const { spots } = await spotsFor(page, 'ghoul', { near: 'fighter' });
+        if (spots.length < 2) throw new Error('two hexes do not take a ghoul');
+        const before = await state(page, (S) => Object.keys(S.entities).length);
+        const r = await page.evaluate(([a, b]) => {
+          const h = window.hextable; h.R.onTap({ hex: a, id: null });
+          const busy = h.timeline.busy(); h.R.onTap({ hex: b, id: null });
+          return { busy, said: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent };
+        }, [spots[0], spots[1]]);
+        if (!r.busy) throw new Error('nothing played after the first tap, so the second met no beats');
+        if (/Tap again to skip/.test(r.said)) throw new Error(`the tap was told to tap again: ${r.said}`);
+        await wait(page, (n) => Object.keys(window.hextable.state.entities).length >= n + 2, before);
+      });
       await run.do('the recent row has it, newest first, and a second monster goes in front', async () => {
         await openTab(page, 'dm'); await page.locator('.spawn-find').scrollIntoViewIfNeeded();
         if ((await recents(page)).join() !== 'Ghoul') throw new Error(`recent: ${await recents(page)}`);

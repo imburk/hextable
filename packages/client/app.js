@@ -82,7 +82,7 @@ import { initReactionPrompt } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
-import { createTimeline, paceFor, settle } from './timeline.js';
+import { createTimeline, paceFor, settle, placingSkips } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceThrown, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
@@ -2674,7 +2674,9 @@ function namesWanted(raw0) {
   return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : {}) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts
 }
 R.onTap = (raw0) => {
-  if (!S || !T || tapSkips()) return;
+  if (!S || !T) return;
+  if (placingSkips(S, isDM(), mode.kind) && !askedWords()) skipping();       // #1902: the DM's placing tap skips what plays and is then done (timeline.js); a question that waits is told as before (`tapSkips`)
+  else if (tapSkips()) return;
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
   if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
