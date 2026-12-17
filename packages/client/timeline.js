@@ -49,6 +49,8 @@ export function paceFor({ table, mine, reduced } = {}) {
 // #1902: the DM's tap that puts something down (a monster to spawn, a creature to place) while the last turn still plays: out of a fight the beats are only a picture of a table that is already true, so the tap
 // finishes them and is then done, in one tap (it used to say "Playing the last turn. Tap again to skip." and make nothing). In a fight's turn the two taps stay: a skip there hurries the foes' turns.
 export const placingSkips = (S, dm, kind) => !!dm && (kind === 'spawn' || kind === 'place') && !S?.encounter;
+// #1911: the DM's placing modes are the DM's: they stay in hand when a turn changes (the selected hero changing or not being up is not the DM putting them down); Cancel, Escape and a second tap on the button are. A creature to place goes with the creature, so it ends if that one is gone.
+export const placingStays = (mode, S, selId) => mode?.kind === 'spawn' || (mode?.kind === 'place' && !!S?.entities?.[selId]);
 export function settle(tl) { return tl.pace === 'wait' && tl.busy() ? tl.skip() : false; }
 
 // ---------- events to beats ----------
