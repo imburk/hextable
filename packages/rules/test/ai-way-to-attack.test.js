@@ -226,3 +226,62 @@ test("a hero hiding in the foe's emanation range does not draw it: the same move
   }
   assert.ok(tried >= 6, `layouts tried (${tried})`);
 });
+
+// ---------- a moat (#1904): the nearest foe is in the open but cannot be reached ----------
+// A gap with no floor across the whole map (a column of hexes taken out): a line is clear over it, and no walker crosses. The fighter stands beyond it, the nearest foe by the crow's flight; the rogue stands on
+// the monster's side, eight hexes off (the farthest it knows of) and more than one turn's walk away, and no cell the monster can reach this turn is nearer to the rogue than the fighter is: `approach` leaves it idle.
+const MOAT = { q: 2 }, FIGHTER = { q: 3, r: 2 }, ROGUE = { q: -7, r: 3 }, EDGE = { q: 1, r: 2 };
+function moat(monster, { rogue = ROGUE, at = EDGE, edit = () => {} } = {}) {
+  return field(monster, at, FIGHTER, (st, mid) => {
+    for (const k of Object.keys(st.map.levels[0].tiles)) { const q = Number(k.split(",")[0]); if (q === MOAT.q) delete st.map.levels[0].tiles[k]; }
+    if (rogue) ok(apply(st, { type: "place", actor: "rogue", to: rogue }, DM));
+    edit(st, mid);
+  });
+}
+const gone = (s, id, h) => apart(s, s.entities[id], { pos: { ...h, z: s.entities[id].pos.z } });
+const rounds = (s, id, n) => {
+  const all = [];
+  for (let r = 0; r < n; r++) { all.push(turn(s, id)); for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); }
+  return all;
+};
+test("a moat with one hero beyond it (the nearest) and one on the near side: the monster turns to the near one, goes to it without pacing, and strikes", () => {
+  const { s, id } = moat("gargoyle", { edit: afoot });
+  assert.ok(apart(s, s.entities[id], hero(s)) < apart(s, s.entities[id], s.entities.rogue), "the hero beyond the moat is the nearer");
+  assert.equal(unblocked(s, s.entities[id], hero(s)), true, "a clear line over the moat");
+  const seen = [], path = [];
+  let struck = false;
+  for (const sent of rounds(s, id, 4)) {
+    for (const a of sent) if (a.type === "move") path.push(`${a.to.q},${a.to.r}`);
+    seen.push(gone(s, id, ROGUE));
+    if (sent.some((a) => a.type === "act" || a.type === "attack")) { struck = true; break; }
+  }
+  assert.ok(struck, "it got to the rogue and struck");
+  assert.ok(seen.length >= 2, `more than one turn's walk, so the second turn is asked the same of where it stands (${seen.join(" > ")})`);
+  assert.equal(apart(s, s.entities[id], s.entities.rogue), 1, "beside the rogue");
+  assert.equal(new Set(path).size, path.length, `no cell twice over the turns (${path.join(" ")})`);
+  for (let i = 1; i < seen.length; i++) assert.ok(seen[i] <= seen[i - 1], `never farther from the rogue (${seen.join(" > ")})`);
+  assert.ok(s.entities.rogue.hp < 500, "the rogue was hurt");
+  assert.equal(hero(s).hp, 500, "the hero beyond the moat was not");
+});
+test("a moat and a ranged monster: it still shoots over it at the nearest foe, and does not walk away", () => {
+  const { s, id } = moat("bandit", { edit: (st, mid) => { const e = st.entities[mid]; e.actions = e.actions.filter((a) => /crossbow/.test(a.id) && !a.multiattack); assert.ok(e.actions.length >= 1); } });
+  const start = { ...s.entities[id].pos };
+  const sent = turn(s, id);
+  assert.equal(sent.some((a) => a.type === "move"), false, "no move");
+  assert.ok(hits(sent).length >= 1, "it shoots");
+  assert.deepEqual(s.entities[id].pos, start);
+  assert.ok(hits(sent).every((a) => a.target === "fighter"), "at the hero beyond the moat");
+});
+test("a moat and a hero on the near side who is hiding from it: not one it knows of, so it is not walked to (as with no hero there)", () => {
+  const moves = (rogue, hiding) => {
+    const { s, id } = moat("gargoyle", { rogue, edit: (st, mid) => { afoot(st, mid); if (hiding) st.entities.rogue.hiding = true; } });
+    return rounds(s, id, 3).map((sent) => sent.map((a) => a.type + (a.to ? `@${a.to.q},${a.to.r}` : "")).join(" "));
+  };
+  const hidden = moves(ROGUE, true);
+  assert.deepEqual(hidden, moves(null, false));
+  assert.ok(hidden.every((x) => !x.includes("move")), `it does not walk (${hidden.join(" | ")})`);
+});
+test("a moat and nobody on the near side: as it was, the turn ends at the edge with no move", () => {
+  const { s, id } = moat("gargoyle", { rogue: null, edit: afoot });
+  for (const sent of rounds(s, id, 3)) assert.deepEqual(types(sent), ["endTurn"]);
+});
