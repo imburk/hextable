@@ -74,6 +74,9 @@ export function triggerText(q, whom, nameOf = () => undefined) {
     case 'damaged': return `${by} has just damaged ${you}.`;
     case 'familiarDamaged': return `${you === 'you' ? 'Your' : `${you}'s`} familiar is taking ${q.dtype ? `${q.dtype} ` : ''}damage. ${you === 'you' ? 'Your' : 'Its'} Reaction can give it Resistance to it.`;
     case 'attacks': return q.by !== undefined ? `${by}, under ${you === 'you' ? 'your' : `${you}'s`} effect, is making an attack.` : `A creature under ${you === 'you' ? 'your' : `${you}'s`} effect is making an attack.`;       // `by` only where the party is told of the attacker
+    // #1908: the triggers the engine asks about that had no words. A fall: `by` is the faller where the asker sees another creature fall; without it the faller is the asker itself (or one the asker does not see: the question cannot tell them apart).
+    // The feet are said where the question carries them (`q.feet`).
+    case 'fall': { const who = q.by !== undefined ? by : whom ?? nameOf(q.reactor) ?? 'A creature'; return `${who} is falling${Number.isFinite(q.feet) && q.feet > 0 ? ` ${q.feet} feet` : ''}.`; }
     default: return 'Something has happened that a reaction answers.';
   }
 }
@@ -87,6 +90,11 @@ export function lightText(q, whom, nameOf = () => undefined) {
 
 // A critical hit always hits (#1390): an option that only adds to Armor Class cannot turn it, though what it adds still lasts (Shield: to the start of the next turn; Parry and the like: this attack only, so the note does not promise more). `q` as the view sends it.
 export const critNote = (o, q) => (o.ac !== undefined && q?.trigger === 'hit' && q.crit ? 'will not turn this hit, which is a critical hit (what it adds still lasts as long as it says)' : '');
+
+// #1908 (KT28): where the card knows that no option it offers can turn this hit (every one only adds to Armor Class and the hit is a critical hit), "Do not react" is the main answer, each option a plain "Use ... anyway" (it may still be wanted:
+// what it adds lasts), and the reason is said above them in ordinary text, not in the small print of an option. `critWords` is that reason; '' where the card knows no such thing.
+export const critCard = (q) => q?.trigger === 'hit' && !!q.crit && (q.options ?? []).length > 0 && q.options.every((o) => critNote(o, q));
+export const critWords = (q) => (critCard(q) ? `${q.options.map((o) => o.name).join(' and ')} will not turn this hit: it is a critical hit, and a critical hit always hits. What it adds still lasts as long as it says.` : '');
 
 // The creature a question speaks of, to bring into the clear part of the map: the one that acted (`by`) or is acted on (`target`). Only an id the viewer's own state has, with a place;
 // a creature the viewer does not know of is never named, so nothing is brought (the question carries no `by` or `target` then).
@@ -110,7 +118,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   const trigger = (q, whom) => triggerText(q, whom, nameOf);
 
   const lv = (l) => (l === 0 ? 'Free use' : `Level ${l}`);      // slot 0 is the feature's own free cast (engine/rolls.js, slotsFor)
-  const cost = (o, q) => [o.slots?.includes(0) ? `Uses a free cast of the feature${o.slots.length > 1 ? `, or spends a spell slot (level ${o.slots[1]}${o.slots.length > 2 ? ` to ${o.slots.at(-1)}` : ''})` : ' (no spell slot)'}` : o.slots?.length ? (o.slots.length === 1 ? `Spends a level ${o.slots[0]} spell slot` : `Spends a spell slot (level ${o.slots[0]} to ${o.slots.at(-1)})`) : '', o.ac !== undefined ? `Adds ${o.ac} to Armor Class${critNote(o, q) ? `, but ${critNote(o, q)}` : ''}` : '', o.kind === 'spell' ? `Uses your Bonus Action${o.free ? ' and one use of the feature' : ''}${o.ends ? `; ends your Concentration on ${o.ends}` : ''}` : 'Uses your Reaction'].filter(Boolean).join(' · ');
+  const cost = (o, q) => [o.slots?.includes(0) ? `Uses a free cast of the feature${o.slots.length > 1 ? `, or spends a spell slot (level ${o.slots[1]}${o.slots.length > 2 ? ` to ${o.slots.at(-1)}` : ''})` : ' (no spell slot)'}` : o.slots?.length ? (o.slots.length === 1 ? `Spends a level ${o.slots[0]} spell slot` : `Spends a spell slot (level ${o.slots[0]} to ${o.slots.at(-1)})`) : '', o.ac !== undefined ? `Adds ${o.ac} to Armor Class${critNote(o, q) && !critCard(q) ? `, but ${critNote(o, q)}` : ''}` : '', o.kind === 'spell' ? `Uses your Bonus Action${o.free ? ' and one use of the feature' : ''}${o.ends ? `; ends your Concentration on ${o.ends}` : ''}` : 'Uses your Reaction'].filter(Boolean).join(' · ');
 
   function answer(n, take, slot) {
     if (sent || performance.now() < armedAt) return;
@@ -172,7 +180,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       const pickers = slots.length < 2 ? '' : gains || slotMore[own] ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>`
         : `<button type="button" class="rp-more" data-more="${esc(o.reaction)}"${sent ? ' disabled' : ''}>Another slot</button>`;
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${pickers}
-        <button type="button" class="rp-take" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
+        <button type="button" class="rp-take${critNote(o, q) ? ' rp-plain' : ''}" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}${critNote(o, q) ? ' anyway' : ''}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
     const dmLine = dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : '';
     // The question after a hit (#1819): a compact card at the foot of the screen, the map left in view. Not now puts off this hit; Not this turn this creature's hits until its turn ends (on this device);
@@ -184,8 +192,8 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       <button type="button" class="rp-crit" data-crit="1"${sent ? ' disabled' : ''} title="Sets your standing instruction for ${esc(hitIds(q).map((id) => SPELLS[id]?.name ?? id).join(' and '))}: taken by itself on a critical hit, never asked otherwise. You can change it on your sheet.">Only on a critical hit</button>`);
     return sheet('', `<h2 id="rp-title">${dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
-      ${dmLine}`, opts,
-      `<button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>${standing(q, dm)}`);
+      ${critCard(q) ? `<p class="rp-turn">${esc(critWords(q))}</p>` : ''}${dmLine}`, opts,
+      `<button type="button" class="rp-no${critCard(q) ? ' rp-main' : ''}" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>${standing(q, dm)}`);
   }
 
   // The standing answers of a question after a hit (#1850): for every hit from now on, and where to change it. Nothing where the creature's own list allows none.
@@ -242,7 +250,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     modal.innerHTML = card(q, nameOf(q.reactor) ?? 'A creature', dm);
     hush(dm);      // a hint toast left over from the aim would stand over the card (#1824); a refusal of the answer is the card's own
     if (k !== broughtFor) { broughtFor = k; const id = askedAbout(q, st); if (id) bring(id, (modal.querySelector('.rp-card')?.offsetHeight ?? 0) + 16); }
-    if (!again) { if (!dm) modal.querySelector('.rp-take, .rp-no')?.focus({ preventScroll: true }); }
+    if (!again) { if (!dm) (modal.querySelector('.rp-main') ?? modal.querySelector('.rp-take, .rp-no'))?.focus({ preventScroll: true }); }
     else if (focused !== null && focused !== undefined) modal.querySelector(`[data-take="${CSS.escape(focused)}"],[data-slot="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 

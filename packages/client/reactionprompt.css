@@ -13,6 +13,10 @@
 .rp-slots button { flex: 1 1 64px; min-height: 44px; } .rp-slots button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 .rp-card .rp-take { width: 100%; min-height: 52px; font-size: 17px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .rp-card .rp-no { width: 100%; min-height: 52px; font-size: 16px; }
+/* #1908: where no option can turn the hit (a critical hit), "Do not react" is the main button and the option a plain one. */
+.rp-card .rp-take.rp-plain { background: transparent; color: inherit; border-color: var(--line); font-weight: 500; }
+.rp-card .rp-no.rp-main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.rp-turn { margin: 0 0 12px; font-size: 15px; } #rp.rp-low .rp-turn { margin: 0 0 8px; font-size: 14px; }
 .rp-err { margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius); background: var(--bad); color: #fff; font-weight: 600; }
 #rp-wait { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); top: calc(max(10px, var(--safe-t)) + 96px); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--accent); font-weight: 600; text-align: center; box-shadow: 0 4px 20px #0006; }
 body.rp-open #gl { touch-action: none; }

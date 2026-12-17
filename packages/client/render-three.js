@@ -13,7 +13,7 @@ import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf } from './labels.js';
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
-import { tileAlongRay, namesUnder } from './tilepick.js';       // #1881: namesUnder
+import { tileAlongRay, namesUnder, floorHit } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { levelOfPos } from './floors.js';
 import { chooseModelled, createGovernor, modelCap, shadowLevels } from './governor.js';
@@ -1240,7 +1240,10 @@ export class ThreeRenderer {
     return hit;
   }
   #pickAt(px, py) {
-    const hit = this.#pickDrawn(px, py), ground = hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined;
+    const hit = this.#pickDrawn(px, py);
+    // #1908: where the ray comes down on nothing drawn (the black of a place the party has not seen), a creature whose drawn body is under the finger is still the tap: it was met by way of the far ground before.
+    if (!hit) { const [id] = this.#bodiesUnder(px, py); if (id) return { id, hex: this.state.entities[id].pos, along: [id] }; }
+    const ground = hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined;
     // #1800: a creature drawn under the finger wins over the ground drawn in front of it (see `restsBy`): the tap is on it, not on the wall beside it.
     const body = ground ? this.#bodyAt(px, py, hit.hex) : null;
     if (body) return { id: body, hex: this.state.entities[body].pos, along: [body], ground: { q: hit.hex.q, r: hit.hex.r, z: hit.hex.z } };
@@ -1309,9 +1312,8 @@ export class ThreeRenderer {
       }
       if (top) { meet(top.id); first ??= top.id; continue; }
       const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling);
-      for (let i = column.length - 1; i >= 0; i--) {
-        const top = surfY(column[i].z, column[i].tile);
-        if (y > top || (i > 0 && y < top - SLAB)) continue;
+      const i = floorHit(column.map((sf) => surfY(sf.z, sf.tile)), y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top
+      if (i >= 0) {
         const hex = { q: h.q, r: h.r, z: column[i].z };
         const here = Object.values(this.state.entities).filter((e) => !e.dead && !e.melded && e.pos.z === hex.z && footprint(e, e.pos, this.G).some((f) => f.q === hex.q && f.r === hex.r));
         const occ = here.find((e) => !e.riding) ?? here[0];       // on the ground of a ridden pair: the mount (the rider is on top of it)
