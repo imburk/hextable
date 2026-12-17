@@ -54,6 +54,18 @@ export function playingWords(S, who) {
   return { text: `${turn || 'Playing'} · tap to skip`, label: `Playing${turn ? `: ${turn}` : ''}. Tap to skip` };
 }
 
+// #1907: a Skip has been pressed and the run of monsters' turns is being shown at once. The note is no button then (there is nothing left to skip to); it says what is going on for the
+// seconds the run may still take. `who` is the turn as `playingWords` has it: a turn the viewer sees nobody take, at a table that says nothing of one, is not named either ("Skipping ahead").
+export function skippingWords(S, who) {
+  const text = who?.unseen && S?.settings?.unseenTurns === 'quiet' ? 'Skipping ahead' : "Skipping the monsters' turns";
+  return { text, label: text };
+}
+
+// #1907: the log line of a lasting effect that ended (`effectEnd`, rules/durations.js `endEffect`; the engine's event is as it was). An effect that ended because it is spent or its time is up reads as a plain
+// sentence ("Shield has run out."), not "Shield ends: nothing is left of it."; any other reason is told as it was.
+export const RUN_OUT = new Set(['nothing is left of it', 'its time ran out']);
+export const effectEndWords = (ev) => (RUN_OUT.has(ev?.why) ? `${ev.name} has run out.` : `${ev?.name} ends: ${ev?.why}.`);
+
 // What the turn timer is, said the first time it shows on a device (#1819).
 export const TIMER_WHY = 'Counts up so the table can see who is thinking. Nothing happens when it gets long.';
 export const TIMER_PREF = 'hextable.turnTimer', TIMER_TOLD = 'hextable.turnTimerTold';
@@ -128,7 +140,7 @@ export function initWaiting(ctx) {
   const now = ctx.now ?? (() => Date.now());
   const clock = createTurnClock(now);
   const seen = new Map();
-  let who = null, turn = null, on = false, hpTimer = 0, first = true;
+  let who = null, turn = null, on = false, hurried = false, hpTimer = 0, first = true;
   const el = document.createElement('button');
   el.type = 'button'; el.id = 'wait-note'; el.hidden = true;
   el.addEventListener('click', () => ctx.skip());
@@ -146,7 +158,8 @@ export function initWaiting(ctx) {
     let text = '', cls = '', label = '', go = false, why = '';
     if (!S.encounter) turn = null;
     // #1873: a run of foe turns offers the skip between its beats too, when no beat has named the turn yet: the turn in play is then named
-    if (on) { const p = playingWords(S, who ?? turn ?? whoseTurn(S)); text = p.text; label = p.label; go = true; }
+    if (hurried) { const p = skippingWords(S, who ?? turn ?? whoseTurn(S)); text = p.text; label = p.label; }      // #1907: a hurry is on: said, and no button
+    else if (on) { const p = playingWords(S, who ?? turn ?? whoseTurn(S)); text = p.text; label = p.label; go = true; }
     else {
       const ms = clock.see(S), slow = timerOn() ? slowTurnWords(S, ms, ctx.plays) : null;
       if (slow) {
@@ -183,7 +196,8 @@ export function initWaiting(ctx) {
   setInterval(render, 1000);
   return {
     // The playing state of the timeline changed (app.js syncPlaying). The turn is forgotten when the beats end.
-    playing(v) { if (v !== on) { on = v; if (!v) who = null; render(); } },      // `turn` outlives a run of beats: a monster's turn begins in one update and is played in the next
+    // #1907: `skipping` says a Skip's hurry is on (pace.js `hurrying`, not held by a question): the note then says so and is no button.
+    playing(v, skipping = false) { if (v !== on || skipping !== hurried) { on = v; hurried = skipping; if (!v) who = null; render(); } },      // `turn` outlives a run of beats: a monster's turn begins in one update and is played in the next
     // One event plays: a turn beginning names whose turn the note is about.
     beat(ev) {
       if (ev?.type === 'turn') { const S = ctx.state(); who = turn = ev.someone ? { unseen: true } : S?.entities?.[ev.id] ? { id: ev.id, name: shownName(S, S.entities[ev.id]) } : null; render(); }
@@ -195,7 +209,7 @@ export function initWaiting(ctx) {
     },
     refresh() { render(); bands(); },
     line: (tl) => turnLineWords(ctx.state(), tl),
-    fresh() { on = false; who = null; turn = null; explaining = false; clock.reset(); seen.clear(); first = true; el.hidden = true; whyEl.hidden = true; document.body.classList.remove('turn-nudge'); },
+    fresh() { on = false; hurried = false; who = null; turn = null; explaining = false; clock.reset(); seen.clear(); first = true; el.hidden = true; whyEl.hidden = true; document.body.classList.remove('turn-nudge'); },
     current: () => { const S = ctx.state(); return S?.encounter ? current(S) : null; },
   };
 }

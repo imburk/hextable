@@ -84,6 +84,15 @@ export function takeName(raw, posOf = () => null, { may = () => true, margin = t
   return { ...rest, id, hex: pos, along: [id], under: (raw.under ?? []).filter((x) => x !== id), ground, byName: true };
 }
 
+// #1907 (replay KT27, 17 Dec): a tap on the drawn name of a creature the action cannot be aimed at (two flyers over one hex, both out of reach) met the body of the other, and the refusal spoke of that body: Sword 3's name
+// and distance for a tap on Sword 2's name. Where the tap ends in a refusal and it was inside a label (`exact`), the refusal speaks of the label's creature: the nearest label the tap is inside of whose creature `ok(id)` counts
+// (alive, on the map, a foe where the action is for foes) and `aim(id)` says cannot be aimed at (so the words are true of it), and which is not the creature the refusal would name (`tapped`) nor the acting hero's own (`self`).
+// WORDS ONLY (#1881, settled): this never decides where a tap goes, only whom a refusal that comes anyway is about. Returns the creature's id, or null (the refusal stands as it was).
+export function labelBehind(raw, { tapped = null, self = null, ok = () => true, aim = () => false } = {}) {
+  if (!raw || raw.block !== undefined || raw.plane) return null;
+  return (raw.named ?? []).find((x) => x?.id != null && x.exact && x.id !== tapped && x.id !== self && ok(x.id) && !aim(x.id))?.id ?? null;
+}
+
 // #1884 (replay KT24, 17 Dec): where a name takes a tap, is the tap in doubt? An attack goes on the tap itself, and a name drawn over another creature's body took two of five taps meant for that body. The tap is in doubt where the creature
 // `takeName` would take it for is not the only one the tap could be for, and the action armed could be aimed at both: the body the ray met (`raw.id`) is another creature the action may take, or, where no body was met, another creature's label is under the
 // tap too (the margin of one name against another's, or two names over each other). `raw` is the hit as the renderer made it, before `takeName`; `may(id)`: the name of that creature counts for the armed action (`nameMay`); `aim(id)`: the action can be aimed at it now
@@ -106,4 +115,46 @@ export function tagDoubt(raw, took, { may = () => true, aim = () => true, margin
   if (raw.id != null && raw.id !== took && may(raw.id) && aim(raw.id)) return { took, other: raw.id };
   const other = (raw.named ?? []).find((x) => x && x.id != null && x.id !== took && may(x.id) && (x.exact || margin) && aim(x.id));
   return other ? { took, other: other.id } : null;
+}
+
+// #1908 (replay KT28, 17 Dec: a tap on the black of an unrevealed passage walked the party ten hexes to the first revealed floor behind it). A player is never sent the tiles of a place the party has not seen, so the ray of a tap on the
+// black passes over empty columns; the march then called the lowest floor of a column "under the finger" at ANY depth below its top (a plane without a bottom), so the ray, sinking as it goes on, came into the side of a revealed yard far
+// beyond, below anything drawn. The drawing gives the lowest floor of a column a skirt of 1.5 units (three-build.js `buildTerrain`: `Math.min(-1.5, y - 1.5)`); a floor above another is drawn a slab thick (`SLAB`). A tap means what is drawn under
+// the finger: the pick takes a floor only where the ray is inside what is drawn of it, and a ray that comes into no drawn thing meets nothing (the app says so, `TAP_WORDS.void`, the same words as at the edge of the map: nothing tells an unseen
+// place from no place). `tops`: the drawn tops of a column's floors, lowest first (after the ceiling has lifted some away); `y`: the ray's height. Returns the index of the highest floor the ray is inside, or -1.
+export const SKIRT = 1.5, SLAB = 0.35;
+export const drawnBottom = (top, lowest) => (lowest ? Math.min(-SKIRT, top - SKIRT) : top - SLAB);
+// `deep`: the lowest floor taken at any depth, as the pick did before #1908 (see `rayMeets`).
+export function floorHit(tops, y, deep = false) {
+  for (let i = (tops?.length ?? 0) - 1; i >= 0; i--) if (y <= tops[i] && (y >= drawnBottom(tops[i], i === 0) || (deep && i === 0))) return i;
+  return -1;
+}
+
+// #1908, second round (CI: three-parity): the skirt is not all that is drawn. The face of a drop between two floors of a room goes down to the lower floor (three-build.js `toTop`), a wall stands up from its floor, a door swings, so a ray
+// that comes into the side of a floor deeper than the skirt may still be on a drawn face. The pick no longer guesses from numbers: only where the bounded rule met no floor, it asks whether anything is drawn along the ray at all (`rayMeets`
+// over the triangles of the terrain, the walls and the doors, as the renderer draws them: a face seen from behind is not drawn). Where something is, the pick is what it was before (`floorHit` with `deep`: a tap on a wall or a cliff is for
+// the floor the ray comes down on); where nothing is, it is black under the finger and the tap meets nothing.
+// Whether the ray from `eye` along unit `dir` meets a triangle of `arr` (positions at the start of each vertex, `stride` floats apart, three vertices to a triangle, `n` vertices) from its front (counter-clockwise, as Three.js draws a
+// FrontSide material) within `far`. The test is Three.js's own `Ray.intersectTriangle` with back faces culled.
+export function rayMeets(eye, dir, arr, n, stride = 10, far = 200) {
+  if (!arr || !(n >= 3)) return false;
+  const [ox, oy, oz] = eye, [dx, dy, dz] = dir;
+  for (let v = 0; v + 2 < n; v += 3) {
+    const i = v * stride, ax = arr[i], ay = arr[i + 1], az = arr[i + 2];
+    const e1x = arr[i + stride] - ax, e1y = arr[i + stride + 1] - ay, e1z = arr[i + stride + 2] - az, e2x = arr[i + 2 * stride] - ax, e2y = arr[i + 2 * stride + 1] - ay, e2z = arr[i + 2 * stride + 2] - az;
+    const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    let DdN = dx * nx + dy * ny + dz * nz;
+    if (!(DdN < 0)) continue;                    // behind it, or edge-on: not drawn
+    DdN = -DdN;
+    const qx = ox - ax, qy = oy - ay, qz = oz - az;
+    const DdQxE2 = -(dx * (qy * e2z - qz * e2y) + dy * (qz * e2x - qx * e2z) + dz * (qx * e2y - qy * e2x));
+    if (DdQxE2 < 0) continue;
+    const DdE1xQ = -(dx * (e1y * qz - e1z * qy) + dy * (e1z * qx - e1x * qz) + dz * (e1x * qy - e1y * qx));
+    if (DdE1xQ < 0 || DdQxE2 + DdE1xQ > DdN) continue;
+    const QdN = qx * nx + qy * ny + qz * nz;      // -sign * diff.n with sign -1
+    if (QdN < 0) continue;
+    const t = QdN / DdN;
+    if (t > 0 && t < far) return true;
+  }
+  return false;
 }

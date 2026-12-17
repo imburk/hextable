@@ -241,6 +241,8 @@ function featherFall(s, t, feet, ev, from) {
     if (from) t.pos = from;
     try { return apart(s, r, t) * FT <= (typeof sp.range === 'number' ? sp.range : 0) && (r.id === t.id || seesFor(s, r, t)); } finally { t.pos = at; }
   };
+  // Whether `r` sees the faller, as it began to fall (the creature stands on the floor below by now: `near` reads the same place).
+  const seen = (r) => { const at = t.pos; if (from) t.pos = from; try { return seesFor(s, r, t); } finally { t.pos = at; } };
   // A caster reacts for another creature only when the party knows of both or of neither. A known caster saving an unknown faller would
   // tell the players of the faller (its reaction and cast); an unknown caster saving a known faller would tell them of the caster (the fall
   // seen to do no harm, where a bare cell would hurt). A creature saving itself tells nothing more than its own fall.
@@ -261,7 +263,11 @@ function featherFall(s, t, feet, ev, from) {
     if (!slots.length || !near(r, sp)) continue;
     let slot = slots[0];
     if (w === 'ask') {
-      const a = ask(s, r, { trigger: 'fall', ...(r.id !== t.id && seesFor(s, r, t) ? { by: t.id } : {}) }, [spellOffer(rx, slots)]);
+      // How far (#1910): the asked is told the feet where it is the faller or sees it fall (`by`), and only where the floor it comes down on is one players are sent (the feet are then a distance between two floors they know:
+      // the number the `fell` event gives every viewer a moment later, whatever is answered). A creature of the party that falls to a floor not yet made out (a room not revealed) is asked without, so that the question does not tell the depth
+      // before the choice; nor is a caster that does not see the faller told, for the same reason as `by` is left out. The creature is already on the floor below (`from`: where it began).
+      const sees = r.id !== t.id && seen(r), floor = ground(s.map, t.pos), told = (r.id === t.id || sees) && floor && sentTile(s, floor.level.id, t.pos);
+      const a = ask(s, r, { trigger: 'fall', ...(sees ? { by: t.id } : {}), ...(told && Number.isInteger(feet) && feet > 0 ? { feet } : {}) }, [spellOffer(rx, slots)]);
       if (a === null) { tellDM(r, rx, `${t.name} falls ${feet} feet.`, ev); continue; }
       if (a.take !== rx.id) continue;
       slot = a.slot ?? slot;
@@ -1466,7 +1472,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // Improved Critical: a weapon attack scores a Critical Hit, and so hits, on a lower roll (`critOn`).
   let critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
   let hit = !miss && nat !== 1 && (critRoll || nat + bonus >= ac), ac2 = ac, cut = null;         // `miss`: under water, beyond the weapon's normal range: no roll can hit
-  let rerolled = false, warded = false, wards = [];                                              // for the DM's notes on what was left out of the roll (rolls.js `coverMoot`)
+  let rerolled = false, warded = false, wards = [], turned = null;                                              // for the DM's notes on what was left out of the roll (rolls.js `coverMoot`)
   // Heroic Inspiration (#1312): any attack roll may be rolled again, at once, before a die is added (Bardic Inspiration) and before the target reacts. The new d20 stands.
   if (e.inspired && !miss) {
     const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck });
@@ -1493,11 +1499,12 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     if (r?.ac) { ac2 = acOf(s, t) + (COVER[cover] ?? 0); hit = critRoll || nat + bonus + lifted >= ac2; }
     if (r?.acAdd) { ac2 = ac + r.acAdd; hit = critRoll || nat + bonus + lifted >= ac2; }
     if (r?.cut) cut = r.cut;
+    if (!hit && (r?.ac || r?.acAdd) && r.name) turned = r.name;       // #1910: the reaction's name, so that the log can say what turned the hit (it is taken only for a roll that hit, and the one it sent was sent as a reaction)
   }
   const crit = hit && (critRoll || sureCrit);
   ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
     total: nat + bonus + lifted, ac: ac2, mode, why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], hit, crit, ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(cover !== 'none' ? { cover } : {}), ...(more.extra.length ? { extra: more.extra } : {}),
-    dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...extra });
+    dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...(turned ? { ward: turned } : {}), ...extra });
   // The DM is told of what a creature the party does not know of was not counted for, only where it could have changed the roll (#1470, T231 (2); rolls.js `coverMoot` says what `open` is).
   const open = { cannot: !!miss, spent: rerolled || !!lift, landed, crit: !!critRoll, reads: !!(e.features?.sneak || atk.bonusOnAdv) };
   // One note, with the mode by the rules counting both, where the roll lost an Advantage or Disadvantage and the close-combat Disadvantage (#1475, T245); one each where it lost only one.
@@ -1642,13 +1649,13 @@ function reactToHit(s, t, e, atk, roll_, ev) {
   const { r } = chosen, against = e.object ? {} : { against: e.id };
   if (r.kind === 'spell') {
     castReaction(s, t, SPELLS[r.id], slot ?? chosen.slots[0], 'hit', e.object ? null : e.id, ev);
-    return { ac: true };
+    return { ac: true, name: SPELLS[r.id].name };
   }
   t.reactionUsed = true;
   if (r.kind === 'trait') {
     ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'hit', ...against });
     if (r.manual) ev.push({ type: 'manual', actor: t.id, name: r.name, text: r.manual, partial: true });
-    return { acAdd: r.ac };
+    return { acAdd: r.ac, name: r.name };
   }
   const x = r.reaction;
   let cut;

@@ -7942,3 +7942,43 @@ for (const state of ["hidden"]) test(`following: a follower left behind is sent 
   assert.ok(JSON.stringify(hidden.raw.Pat).includes("too far to keep up"), "and the words are the too-far ones");
   assert.ok(!JSON.stringify(hidden.raw.Pat).includes("hazard"), "no hazard is named");
 });
+
+// ---- How far a faller falls, asked of Feather Fall (#1910) ----
+// Pat's fighter walks into a sprung pit; Sam's wizard, who sees it, is asked whether to cast Feather Fall. The room at the bottom is a region the players are not sent, and it lies 30 feet down in one world and
+// 50 in the other: the question must not say how far (it says "falling", as before), nor anything else that depends on the depth, to either player, nor the table's wait to Pat.
+const pitDepth = (depth) => (w) => {
+  const m = w.state.map;
+  m.levels.find((l) => l.id === "cellar").z = -depth;
+  m.objects.find((o) => o.id === "pit").fall = depth;
+};
+test("feather fall: the question about a fall into a room the players are not sent does not say how far (#1910)", () => {
+  const r = twin({
+    seed: 7,
+    setup(w) {
+      for (const [n, id] of [["Pat", "fighter"], ["Sam", "wizard"]]) w.state.entities[id].owner = w.ids[n];
+      const tiles = (z) => Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.col(h), { t: "stone" }]));
+      w.must({ type: "loadMap", map: newMap({ id: "p", name: "Pits", starts: [{ q: -4, r: 0 }],
+        levels: [{ id: "ground", name: "Ground", z: 0, tiles: tiles() }, { id: "cellar", name: "Cellar", z: -30, tiles: tiles() }],
+        regions: [{ id: "below", name: "Below", level: "cellar", hexes: Object.keys(tiles()), revealed: false }],
+        objects: [{ id: "pit", def: "pit-trap", level: "ground", at: { q: 1, r: 0 }, state: "found", fall: 30 }] }) });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const id of Object.keys(w.state.entities)) if (w.state.entities[id].side === "foe") delete w.state.entities[id];
+      w.must({ type: "place", actor: "fighter", to: { q: -2, r: 0 } });
+      w.must({ type: "place", actor: "wizard", to: { q: -3, r: 0 } });
+      const c = w.state.entities.wizard;
+      Object.assign(c, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
+      if (!c.spells.includes("feather-fall")) c.spells.push("feather-fall");
+      c.reactions = { "feather-fall": "ask" };
+    },
+    steps: [
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 1, r: 0 } } },
+      { by: "Sam", send: { t: "sync" } },
+      { by: "Pat", send: { t: "sync" } },
+    ],
+  }, { hide: pitDepth(50), plain: pitDepth(30) });
+  const pending = r.hidden.w.state.pending;
+  assert.ok(pending && pending.ask.trigger === "fall", "the question waits in the hidden world");
+  assert.equal(pending.ask.feet, undefined, "and it was asked without the feet");
+  assert.ok(!JSON.stringify(r.hidden.raw.Sam).includes("\"feet\""), "Sam is sent no feet");
+  assert.ok(JSON.stringify(r.hidden.raw.Sam).includes("\"trigger\":\"fall\""), "but the question itself");
+});

@@ -17,9 +17,9 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo } from './hints.js';       // #1750, #1820, #1884
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
-import { nameDoubt, tagDoubt } from './tilepick.js';       // #1884
+import { nameDoubt, tagDoubt, labelBehind } from './tilepick.js';       // #1884
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
@@ -50,7 +50,7 @@ import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle } from './tracker.js';
-import { initWaiting, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
+import { initWaiting, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
@@ -84,7 +84,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips } from './timeline.js';
-import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -314,7 +314,19 @@ function tapSkips() {
 // #1860: at `flow` the "…" skip is offered while a foe's turn plays. #1870: a foe's dice in the air offer it at every pace (the timeline is not busy then, and at `instant` it never is); a hero's own dice do not.
 // #1873: on the screen that plays the monsters it is offered for the whole run of foe turns, moving or not (pace.js `skipOffered`: one answer for the button, Escape and the waiting note).
 const skipShown = () => !!S && skipOffered({ S, pace: TL.pace, busy: TL.busy(), dicing, hurry, sends: autoSends(autoNow()) });
-const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered); };
+// #1907: a long run of monsters' turns the DM has not skipped: one line, once on this device, says where to make them quicker (pace.js `createRunWatch`).
+const runWatch = createRunWatch();
+let runTipSaid = false;
+const runTip = () => {
+  if (!S || !T) return;
+  if (!runWatch.see({ S, dm: isDM(), sends: !!autoSends(autoNow()), hurry: !!hurry }) || runTipSaid) return;
+  runTipSaid = true;      // once a visit, whatever storage says
+  if (prefs.get(RUN_TIP_PREF) === true) return;
+  prefs.set(RUN_TIP_PREF, true);
+  toast(RUN_TIP, true, 9000);
+};
+setInterval(runTip, 1000);      // a long beat between two updates is still counted
+const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
 const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
@@ -384,6 +396,14 @@ const tapsFoes = (e) => {
   return !!(e && mine(e) && drives && S.encounter && current(S) === e.id);
 };
 const tapsAt = (e, f) => !!f && f.id !== e.id && hostile(f, e) && !f.dead && !f.melded && !e.bond?.noAttack;
+// #1910: the strike beside an armed cantrip, read afresh from what the creature holds (hints.js `strikeFollows`); null when the foe or the weapon is gone. The mode keeps what it found, so a tap sends what the chip says.
+function liveStrike(e) {
+  const k = mode.kind === 'spell' ? mode.strike : null, f = k && S.entities[k.foe];
+  if (!f || !e || !e.pos || !f.pos) return null;
+  const now = strikeFollows(k, tapPlan(S, e, gap(S, e.pos, f.pos) * FT, f).weapon);
+  if (now) mode.strike = now;
+  return now;
+}
 let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
 function tapHint(e) {
   tapNow = null;
@@ -808,7 +828,7 @@ function words(ev) {
     case 'joined': return [`${n(ev.id)} joins the fight${ev.init === undefined ? '' : ` (initiative ${ev.init})`}.`];
     case 'attack': {
       const how = `${ev.actor === null ? `The ${ev.name.toLowerCase()}` : n(ev.actor)} ${ev.opportunity ? 'makes an Opportunity Attack on' : 'attacks'} ${ev.wall ? wallTarget(ev) : n(ev.target)}${behind(ev.cover)}${ev.actor === null ? '' : ` with ${ev.name}`}`;
-      const result = ev.wall ? wallResult(ev) : ev.crit ? 'Critical hit!' : ev.hit ? 'Hit.' : 'Miss.';       // #981: an attack at a wall has no `target`
+      const result = ev.wall ? wallResult(ev) : ev.crit ? 'Critical hit!' : ev.hit ? 'Hit.' : typeof ev.ward === 'string' && ev.ward ? `Miss: ${ev.ward} turned it.` : 'Miss.';       // #1910: `ward` is the reaction that raised the Armor Class above a roll that had hit (the engine sets it, the view sends it with that reaction)       // #981: an attack at a wall has no `target`
       // A monster's roll stays behind the DM's screen: players get the outcome only.
       if (!ev.rolls) return [`${how}${ev.mode === 'adv' ? ' with Advantage' : ev.mode === 'dis' ? ' with Disadvantage' : ''}. ${result}`];
       const dice = ev.rolls.length > 1 ? `${ev.rolls.join(' / ')} with ${ev.mode === 'adv' ? 'Advantage' : 'Disadvantage'} (${ev.why.join(', ')})` : `${ev.nat}`;
@@ -838,7 +858,7 @@ function words(ev) {
     case 'manual': return [`${ev.name}: ${ev.text}`, 'head'];
     case 'zoneMoved': return [`${n(ev.by)} moves ${ev.name}${ev.met ? ` into ${n(ev.met)}` : ''}.`];
     case 'effectStart': return [`${ev.name} takes hold${ev.conc ? ` (${n(ev.source)} is concentrating)` : ''}: ${ev.lasts}.`];
-    case 'effectEnd': return [`${ev.name} ends: ${ev.why}.`];
+    case 'effectEnd': return [effectEndWords(ev)];      // #1907: spent or out of time reads as one plain sentence
     case 'concentration': return [`${n(ev.id)} rolls to keep Concentration on ${ev.name}: ${ev.total} vs DC ${ev.dc}. ${ev.success ? 'Held.' : 'Lost.'}`];
     case 'stood': return [`${n(ev.id)} stands up (half their Speed).`];
     case 'chronicle': return [`Chronicle: ${ev.title}`, 'head'];
@@ -1019,6 +1039,7 @@ function onUpdate(state, events, fresh) {
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') toast(String(ev.text), true);      // a hero who could not get into the fight (`joinFight`)
+  { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   TL.setPace(pace());
   if (first) {
     LV.reset(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
@@ -1763,7 +1784,7 @@ function refresh() {
       const sub = x.bond ? `${MONSTERS[x.tpl]?.name ?? x.bond.kind} \u00b7 ${boss ? shownName(S, boss) : 'someone'}'s ${x.bond.kind}` : `Level ${x.level} ${classTitle(x)}`;
       const state = claimable ? 'Play as\u2026' : x.dead ? 'Dead' : x.hp <= 0 ? 'Down' : enc && x.id === cur ? 'Your turn' : x.abil ? `${x.hp} / ${x.maxHp} HP` : '';
       const frac = Math.round(Math.max(0, Math.min(1, hpFraction(x))) * 100);
-      return `<button type="button" class="pr${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${claimable ? 'Play as ' : ''}${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
+      return `<button type="button" class="pr${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${claimable ? '<span class="pr-pre">Play as </span>' : ''}${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
     }).join('');
     if (party.dataset.sig !== html) { party.dataset.sig = html; party.innerHTML = html; }
   }
@@ -2045,7 +2066,7 @@ function refresh() {
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
   $('hint').hidden = !hint || questionUp(); $('hint-text').textContent = hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
-  { const t = $('hint-tap'), sk = mode.kind === 'spell' && mode.strike && S.entities[mode.strike.foe] ? mode.strike : null;       // #1388: the strike beside an armed cantrip
+  { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
     t.hidden = !tapNow && !sk; t.textContent = sk ? sk.name : tapNow ? tapNow.words : ''; t.setAttribute('aria-label', sk ? `${sk.name} instead` : tapNow ? `Cast ${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
@@ -2621,6 +2642,15 @@ function foeUnderTap(e, hit) {
   const want = (x) => hostile(S.entities[x], e) === (side === 'foe'), first = sideFirst(hit.along, hit.id, { valid, want });
   return side === 'foe' ? foeUnderFinger(first, { under: hit.under, valid, want }) : first;       // #1823: a foe's body under the finger, where the ray went by it and met a friend, is meant
 }
+// #1907: a tap that ends in a refusal and was on a drawn name speaks of the name's creature (tilepick.js `labelBehind`): the entity of a label the tap is inside of whose creature the armed action cannot be aimed at, or null.
+// Words only: where the tap goes is decided before this is asked, and nothing here sends anything.
+function labelFoe(e, raw0, tapped) {
+  if (!e || !raw0?.named?.length || !['attack', 'action', 'spell', 'feature'].includes(mode.kind) || mode.area) return null;
+  let ids; try { ids = mode.kind === 'spell' ? spellTargets(e, aimOf()) : targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : mode.kind === 'feature' ? { feature: mode.id, mode: mode.extra?.mode } : { action: mode.id }); } catch { return null; }
+  const foes = mode.kind === 'attack' || mode.kind === 'action';
+  const id = labelBehind(raw0, { tapped: tapped?.id ?? null, self: e.id, ok: (x) => { const f = S.entities[x]; return !!f && !f.dead && !f.melded && !!f.pos && !f.hidden && (!foes || hostile(f, e)); }, aim: (x) => ids.includes(x) });
+  return id ? S.entities[id] : null;
+}
 // #1659 (T323 (2)): a tap that would attack a creature that is no foe of the attacker asks first (a line and two buttons in the hint bar, as the Opportunity Attack offer does); a foe is sent at once.
 // A second tap on the same creature confirms; Esc, Cancel or a tap elsewhere takes it back.
 // #1884: a tap a name took from another creature's body or name (`doubt`, tilepick.js `nameDoubt`) asks the same way: the creature it is taken for is marked (the ring of the V key's mark; Enter takes it) and named with the other, and the same tap again sends.
@@ -2741,6 +2771,7 @@ R.onTap = (raw0) => {
   }
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
   if (mode.kind === 'attack') {
+    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { attack: mode.id }).includes(tapped.id)) { const lf = labelFoe(e, raw0, tapped); if (lf) return refuseReach(e, lf, strikeOf(e, mode.id), strikeProbe(e)); }       // #1907: a tap on a name that is refused speaks of the name's creature (and offers no walk to another body)
     if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { attack: mode.id }).includes(tapped.id)) return walkTap(e, tapped, wasWalk) || refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750: out of reach or behind a wall: said, and the aim stays; #1856: the walk to it is offered first
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'attack', actor: selId, target: id, attack: m.id, ...(m.extra ?? {}) }), doubt); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #981: a tap beside a lit wall attacks it
@@ -2749,18 +2780,20 @@ R.onTap = (raw0) => {
   }
   if (mode.kind === 'feature' && mode.area) return aimTap(hex);       // T121 (1): an area aimed at a hex; the second tap on it (or the die) sends
   if (mode.kind === 'feature' && tapped && e && tapped.id !== selId && !targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }).includes(tapped.id)) {       // #1750: a creature the feature cannot reach: the engine's words, and the aim stays (Divine Spark dropped out of it)
-    const why = dry({ type: 'feature', actor: selId, feature: mode.id, target: id, ...(mode.extra ?? {}) });
-    return toast(why || `${tapped.name} is out of reach of ${mode.name}.`, false, 4500);
+    const lf = labelFoe(e, raw0, tapped), at = lf ?? tapped;       // #1907
+    const why = dry({ type: 'feature', actor: selId, feature: mode.id, target: at.id, ...(mode.extra ?? {}) });
+    return toast(why || `${at.name} is out of reach of ${mode.name}.`, false, 4500);
   }
   if (mode.kind === 'feature') {
     const f = mode.id, mode0 = mode, send = () => { setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }); };
     if (tapped && (doubt || friendAsk?.id === tapped.id)) return friendGate(e, tapped, send, doubt);       // #1884
+    if (!tapped) { const lf = labelFoe(e, raw0, null); if (lf) return toast(dry({ type: 'feature', actor: selId, feature: f, target: lf.id, ...(mode0.extra ?? {}) }) || `${lf.name} is out of reach of ${mode0.name}.`, false, 4500); }       // #1907: a tap on the name of a creature the feature cannot reach says so of that creature
     if (!tapped) return toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true);       // #1820: said, not dropped; #1897: and the aim stays
     setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) });
   }
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);
-    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750
+    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, labelFoe(e, raw0, tapped) ?? tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750; #1907: a tap on a name that is refused speaks of the name's creature
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'act', actor: selId, action: m.id, target: id }), doubt); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #986: a tap beside a lit wall attacks it with this action
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
@@ -2783,7 +2816,9 @@ R.onTap = (raw0) => {
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
     if (sp.area) return aimTap(hex);
     if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
+    if (!tapped) { const lf = labelFoe(e, raw0, null); if (lf && !mode.deliver) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500); }       // #1907: a tap on the name of a creature the spell cannot reach says so of that creature
     if (!tapped) { const was = sp.name; return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
+    if (!mode.deliver && !spellTargets(e, sp).includes(id)) { const lf = labelFoe(e, raw0, tapped); if (lf) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500); }       // #1907: a tap on a name that is refused speaks of the name's creature
     if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(sightSay(dry(castAct({ target: id }))) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
@@ -2928,7 +2963,7 @@ $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.pic
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
   const t = tapNow, e = S?.entities[selId];
   if (mode.kind === 'spell' && mode.strike && e) {       // #1388: the Unarmed Strike instead of the armed cantrip
-    const k = mode.strike; if (skipping() || !S.entities[k.foe]) return;
+    const k = liveStrike(e); if (skipping() || !k) return;
     setMode(MOVE); return act({ type: 'attack', actor: e.id, target: k.foe, attack: k.attack });
   }
   if (!t || !e || skipping() || !S.entities[t.foe]) return;

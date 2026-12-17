@@ -154,6 +154,8 @@ body.drawer-over #drawer { z-index: 12; } body.drawer-over #drawer-scrim { z-ind
 body[data-menu-labels="always"] #menu-root :is(.menu-row, .pr) { width: 60px; }
 body[data-menu-labels="always"] #menu-root :is(.mr-name, .pr-txt) { position: static; width: 60px; height: auto; clip-path: none; overflow: hidden; text-overflow: ellipsis; font: 600 10px/1.2 var(--body); color: var(--ink); display: block; }
 body[data-menu-labels="always"] #menu-root .pr-txt small { display: none; }
+/* #1907: a character nobody plays yet is named whole ("Ventus"), one line as before; "Play as " stays in the page for a screen reader only ("Play as Vent..." cut the name where it mattered) */
+#menu-root .pr-pre { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #menu-root .mr-sum { position: absolute; top: 0; right: -2px; font-size: 0; color: transparent; pointer-events: none; }
 #menu-root :is(.pr-state, .mr-chev) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #menu-root .pr.now .pr-sig { box-shadow: 0 0 0 2px var(--accent); }
@@ -207,6 +209,7 @@ body[data-menu-labels="always"] #menu-root .pr-txt small { display: none; }
 .ab-label { position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); max-width: 84px; padding: 1px 6px; border-radius: 8px; background: var(--panel-solid, var(--panel)); border: 1px solid var(--line); color: var(--ink);
   font: 600 11px/1.25 var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; transition: opacity .2s ease; z-index: 1; }
 #menu-arc.labels .ab-label { opacity: 1; }
+.ab-label.pre { max-width: 120px; }      /* #1907: a name to play as is shown whole */
 .ab-badge { position: absolute; top: -4px; right: -4px; }
 /* above the arc: Waiting for you, and once the note about the health ring; each only as big as its words, so the map round them still closes the menu */
 #arc-above { position: absolute; left: 12px; right: 12px; bottom: calc(100% - var(--arc-top, 60%) + 12px); max-height: calc(var(--arc-top, 60%) - 24px); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }

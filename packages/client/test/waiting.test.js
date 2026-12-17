@@ -138,3 +138,30 @@ test('the tray folds the routine and the repeated, and keeps every card', () => 
   assert.deepEqual(one.notes.map((x) => x.head.n), [2, 1], 'one routine card alone is no noise');
   assert.deepEqual(one.runs, []);
 });
+
+test('#1907: while a Skip has the run hurried the note says so and is no button; an unseen turn is named no more than before', () => {
+  const S = { settings: {} };
+  assert.deepEqual(W.skippingWords(S, { id: 'm1', name: 'Wolf 1' }), { text: "Skipping the monsters' turns", label: "Skipping the monsters' turns" });
+  assert.equal(W.skippingWords(S, { unseen: true }).text, "Skipping the monsters' turns");
+  assert.equal(W.skippingWords({ settings: { unseenTurns: 'quiet' } }, { unseen: true }).text, 'Skipping ahead', 'a table that says nothing of an unseen turn says nothing here');
+  assert.equal(W.skippingWords(S, null).text, "Skipping the monsters' turns");
+});
+
+test('#1907: app.js hands the hurry to the waiting note, and the note is no button while it is on', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8'), wait = readFileSync(join(here, '../waiting.js'), 'utf8');
+  assert.match(app, /WAIT\.playing\(offered, hurrying\(hurry\)\)/);
+  assert.match(wait, /if \(hurried\) \{ const p = skippingWords/);
+  assert.match(wait, /el\.disabled = !go;/);
+  assert.doesNotMatch(wait, /if \(hurried\) \{[^}]*go = true/);
+});
+
+test('#1907: an effect that is spent or out of time reads as a plain sentence in the log; other reasons are told as they were', () => {
+  assert.equal(W.effectEndWords({ type: 'effectEnd', name: 'Shield', why: 'nothing is left of it' }), 'Shield has run out.');
+  assert.equal(W.effectEndWords({ type: 'effectEnd', name: 'Bless', why: 'its time ran out' }), 'Bless has run out.');
+  assert.equal(W.effectEndWords({ type: 'effectEnd', name: 'Web', why: 'the fight ended' }), 'Web ends: the fight ended.');
+  assert.equal(W.effectEndWords({ type: 'effectEnd', name: 'Fire Shield', why: 'Odessa left' }), 'Fire Shield ends: Odessa left.');
+  // The words are the engine's own (read only here): if the engine's reasons are reworded this test says so, rather than the log going back to "ends: nothing is left of it".
+  const dur = readFileSync(join(here, '../../rules/src/durations.js'), 'utf8');
+  for (const why of W.RUN_OUT) assert.ok(dur.includes(`'${why}'`), why);
+  assert.match(readFileSync(join(here, '../app.js'), 'utf8'), /case 'effectEnd': return \[effectEndWords\(ev\)\]/);
+});

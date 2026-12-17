@@ -123,3 +123,27 @@ export function skipOffered({ S, pace, busy, dicing, hurry, sends } = {}) {
   if (busy && (pace === 'wait' || (pace === 'flow' && foeTurn(S)))) return true;
   return !!sends && !!S?.encounter && runTurn(S) && !S.pending && !S.prompt;
 }
+
+// #1907 (the replay KT25: a DM watched a run of monsters' turns for a long time and nothing said where to make them quicker). The first time on a device that a run of monsters' turns the DM's screen plays
+// goes on for more than LONG_RUN_MS with no Skip pressed, one quiet line says where the Skip is and where the setting is. Once: `RUN_TIP_PREF` is kept on the device (wrapped storage: a device that cannot keep it
+// says it once a visit). Never to a player (`dm`), and never to a screen that does not play the monsters (`sends`, from `autoSends`: a DM who plays them by hand is the one taking long). A question or the end
+// of the run starts the count again; a Skip pressed in the run (`hurry`) ends the offer for that run.
+export const LONG_RUN_MS = 15000;
+export const RUN_TIP_PREF = 'hextable.skipTipTold';
+// #1908 round 2: where the button stands (`#pace-wait`, "…": in the row of chips beside the die, on a desk and on a phone held upright; top right on a short screen, drawer.css) and the menu path as the menu names it
+// (the die is the Menu button; DM tools; Undo and the fight; the "How fast the table plays out what happens" setting).
+export const RUN_TIP = "Monsters' turns taking long? Tap the … button beside the die to skip them (top right of a phone held sideways). To always play them faster: the die, DM tools, Undo and the fight, \"How fast the table plays out what happens\".";
+export function createRunWatch(now = () => Date.now()) {
+  let since = null, pressed = false;
+  return {
+    // True once the run in play has gone on long enough, with no press. `sends` is `!!autoSends(...)` of this screen.
+    see({ S, dm, sends, hurry } = {}) {
+      if (!dm || !sends || !S?.encounter || !runTurn(S)) { since = null; pressed = false; return false; }
+      if (hurry) pressed = true;
+      if (pressed) return false;
+      if (S.pending || S.prompt) { since = null; return false; }
+      since ??= now();
+      return now() - since > LONG_RUN_MS;
+    },
+  };
+}
