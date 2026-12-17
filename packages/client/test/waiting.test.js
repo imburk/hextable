@@ -138,3 +138,19 @@ test('the tray folds the routine and the repeated, and keeps every card', () => 
   assert.deepEqual(one.notes.map((x) => x.head.n), [2, 1], 'one routine card alone is no noise');
   assert.deepEqual(one.runs, []);
 });
+
+test('#1907: while a Skip has the run hurried the note says so and is no button; an unseen turn is named no more than before', () => {
+  const S = { settings: {} };
+  assert.deepEqual(W.skippingWords(S, { id: 'm1', name: 'Wolf 1' }), { text: "Skipping the monsters' turns", label: "Skipping the monsters' turns" });
+  assert.equal(W.skippingWords(S, { unseen: true }).text, "Skipping the monsters' turns");
+  assert.equal(W.skippingWords({ settings: { unseenTurns: 'quiet' } }, { unseen: true }).text, 'Skipping ahead', 'a table that says nothing of an unseen turn says nothing here');
+  assert.equal(W.skippingWords(S, null).text, "Skipping the monsters' turns");
+});
+
+test('#1907: app.js hands the hurry to the waiting note, and the note is no button while it is on', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8'), wait = readFileSync(join(here, '../waiting.js'), 'utf8');
+  assert.match(app, /WAIT\.playing\(offered, hurrying\(hurry\)\)/);
+  assert.match(wait, /if \(hurried\) \{ const p = skippingWords/);
+  assert.match(wait, /el\.disabled = !go;/);
+  assert.doesNotMatch(wait, /if \(hurried\) \{[^}]*go = true/);
+});

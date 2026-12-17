@@ -84,7 +84,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips } from './timeline.js';
-import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -314,7 +314,19 @@ function tapSkips() {
 // #1860: at `flow` the "…" skip is offered while a foe's turn plays. #1870: a foe's dice in the air offer it at every pace (the timeline is not busy then, and at `instant` it never is); a hero's own dice do not.
 // #1873: on the screen that plays the monsters it is offered for the whole run of foe turns, moving or not (pace.js `skipOffered`: one answer for the button, Escape and the waiting note).
 const skipShown = () => !!S && skipOffered({ S, pace: TL.pace, busy: TL.busy(), dicing, hurry, sends: autoSends(autoNow()) });
-const syncPlaying = () => { const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered); };
+// #1907: a long run of monsters' turns the DM has not skipped: one line, once on this device, says where to make them quicker (pace.js `createRunWatch`).
+const runWatch = createRunWatch();
+let runTipSaid = false;
+const runTip = () => {
+  if (!S || !T) return;
+  if (!runWatch.see({ S, dm: isDM(), sends: !!autoSends(autoNow()), hurry: !!hurry }) || runTipSaid) return;
+  runTipSaid = true;      // once a visit, whatever storage says
+  if (prefs.get(RUN_TIP_PREF) === true) return;
+  prefs.set(RUN_TIP_PREF, true);
+  toast(RUN_TIP, true, 9000);
+};
+setInterval(runTip, 1000);      // a long beat between two updates is still counted
+const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
 const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
