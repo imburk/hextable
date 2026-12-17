@@ -291,8 +291,10 @@ export const handlers = {
   // { type: 'refresh', actor? }. With `actor`, that character; refused, nothing changes, when it has no sheet (typed in
   // by hand), is in a form, or its sheet no longer validates. Without, every party character with a sheet; one that
   // can't be is skipped with a DM-only `manual` event, and each remake is all or nothing. In a fight or out of one.
+  // With `actor` a monster is made again from its stat block, the pack's or the table's own homebrew (`refreshMonster`, sheets.js): refused,
+  // nothing changes, when it has none, a spell made it, or it is in a form. Not part of "everyone": the party's characters only.
   refresh(s, a, ctx, ev) {
-    ctx.role === 'dm' || fail('Only the DM can refresh a character.');
+    ctx.role === 'dm' || fail('Only the DM can refresh a creature.');
     if (a.actor !== undefined) {
       typeof a.actor === 'string' || fail('Name the character to refresh.');
       refreshOne(s, ent(s, a.actor), ev); return;
