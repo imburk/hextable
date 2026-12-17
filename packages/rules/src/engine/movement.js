@@ -414,6 +414,7 @@ const lockstep = (s, e, ev, fighting) => (fighting || e.side !== 'party' ? {} : 
     return stop || (s.encounter && !had) ? 'stop' : undefined;
   },
 });
+const TRAIL_KEEP = 16;                           // cells of the leader's walks kept on it (`trail`)
 const nextMarch = (s) => Math.max(-1, ...Object.values(s.entities).map((x) => x.march ?? -1)) + 1;
 
 // The leader has walked `walked` (from where it set off). Everyone following it, and everyone
@@ -429,13 +430,18 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   if (cap && !living(s).some((x) => x.follow)) return;
   const G = gridOf(s.map), trail = trailOf(walked.slice().reverse(), null, G);
   const moved = new Set([leader.id]);
-  // The cells the column has stood on: where the leader walked and where each of the party stands, and the cells each follower walks as it comes (#1890).
-  const safe = new Set([...walked.map(key), ...living(s).filter((x) => x.side === 'party' && x.pos).map((x) => key(x.pos))]);
   let front = leader;
   const pending = living(s).filter((x) => x.follow && x.id !== leader.id && !draggedBy(s, x).length).sort(byMarch);
   // The holders the column leaves behind: those whose leader walks (is the leader, or follows one who does).
   const walking = new Set([leader.id]);
   for (let grew = true; grew;) { grew = false; for (const x of pending) if (!walking.has(x.id) && walking.has(x.follow)) { walking.add(x.id); grew = true; } }
+  // The cells the column has stood on (#1890): where the leader walked, the last of its walks before this one (`leader.trail`: the cells of its earlier moves, kept while its last is where this one starts, so that a column
+  // whose leader walks in several moves still keeps to what the leader walked), where each one of the chain that follows it stands, and the cells each follower walks as it comes. A party member who does not follow it,
+  // or is dragged, has not walked the leader's way and does not count.
+  const was = Array.isArray(leader.trail) && walked.length && leader.trail.at(-1) === key(walked[0]) ? leader.trail : [];
+  const safe = new Set([...was, ...walked.map(key), ...pending.filter((x) => walking.has(x.id)).map((x) => key(x.pos))]);
+  // The end of a walk keeps what it walked on the leader, the last TRAIL_KEEP cells; nobody who follows it means none kept. Never sent to players (view-fields.js).
+  if (!cap) { const t = [...was, ...walked.map(key)].filter((k, i, all) => i === 0 || k !== all[i - 1]).slice(-TRAIL_KEEP); if (walking.size > 1 && walked.length > 1) leader.trail = t; else delete leader.trail; }
   for (const x of living(s)) {
     if (!x.follow || x.id === leader.id || !walking.has(x.follow) || !draggedBy(s, x).length || (s.encounter && inFight(s, x.id))) continue;
     const text = `${x.name} is holding ${draggedBy(s, x).map((d) => d.t.name).join(' and ')}, so it stays where it is while the party walks on.`;
