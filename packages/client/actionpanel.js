@@ -1192,7 +1192,7 @@ export function initActionPanel(ctx) {
       case 'strike': return ctx.openAttack(e, r.attack);
       case 'spell': return r.via && !r.armed ? castVia(e, r.via, r.spell) : ctx.castSpell(e, r.spell, r.armed);
       case 'meta': return ctx.metamagic?.(e)?.onClick();
-      case 'chooser': return ctx.openFeature(e, r.feature);
+      case 'chooser': return ctx.openFeature(e, r.feature, r.leave ? { leave: true } : undefined);       // #1900: the End form chip opens the card with "Leave the form" as its main button
       case 'comp': return ctx.comp?.run(e, r);
       case 'fly': return ctx.fly(e, r.delta);
       case 'flyOpen': return ctx.flyOpen?.(e, r.armed, !!r.list);
