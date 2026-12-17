@@ -49,6 +49,7 @@ export const PARTY_FIELDS = {
   enc: 'withheld',             // the campaign id of the module's encounter a creature was staged from (docs/specs/adventure-module.md, Decision 3): the DM's alone, whatever side the creature comes to be on
   swapped: 'withheld',         // the turn a Wild Resurgence swap was last made on (once on each of its creature's turns): bookkeeping that no player reads
   diedAt: 'withheld',          // the game clock (minutes) when it died, kept for Revivify's "within the last minute": the engine judges it, no player is sent when anyone died
+  trail: 'withheld',           // the last cells its walks took, keys with height (#1890): the column's followers keep to them (movement.js `march`); a cell it walked is a place it stood, and players are told the leader's moves as they happen, not afterwards
   usesAway: 'withheld',        // uses spent of a subclass whose pack is not loaded: bookkeeping until the pack is
 };
 

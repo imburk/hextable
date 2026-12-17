@@ -1331,5 +1331,17 @@
     ],
     "smoke": [],
     "why": "#1887: players are told that the water they can see moved, and by how much, from the water event's own `by` and `keys` (view-events.js tideStep): a change of the `water` event or of the tide record (tides.js) changes what they are sent, and twin-worlds.test.js (the `tides:` twins) fails if a tide in a region they are not shown is told of; the words are water.js `tideWords`"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js",
+      "packages/rules/src/space.js"
+    ],
+    "tests": [
+      "packages/rules/test/march-shortcuts.test.js"
+    ],
+    "smoke": [],
+    "why": "#1894: a column's walk (`march`) asks the footing only as far as it needs (`footingCeiling`) and reads each column of surfaces once (`columnCache`); march-shortcuts.test.js plays seeded walks with `SHORTCUTS.on` off and on and needs the same events and state, and checks the ceiling place by place: a change to what `march` asks of the footing, to `moveOptions`' budget, or to `surfaces` must keep it so"
   }
 ]

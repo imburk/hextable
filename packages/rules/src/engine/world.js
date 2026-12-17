@@ -5,7 +5,7 @@ import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squa
 import { d20Faces, DiceError, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
-import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
+import { apart, apartAt, columnCache, concealed, footprint, FT, gap, ground, groundIn, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
 import { knownAs, memoryOf, objectKnown, sentName, partyView, regionsInSight, rememberedAs, seenName, sightRule, tileSent, unknown, withPartyView, zoneSent } from '../vision.js';
@@ -455,7 +455,7 @@ export function flownWay(s, e, way, bud) {
 export function followingChain(s, e) {
   const out = new Set();
   if (e.side !== 'party') return out;
-  for (let grew = true; grew;) { grew = false; for (const x of living(s)) if (x.follow && x.side === 'party' && !out.has(x.id) && x.id !== e.id && (x.follow === e.id || out.has(x.follow)) && !draggedBy(s, x).length && up(x) && moveOptions(s, x).size > 0) { out.add(x.id); grew = true; } }
+  for (let grew = true; grew;) { grew = false; for (const x of living(s)) if (x.follow && x.side === 'party' && !out.has(x.id) && x.id !== e.id && (x.follow === e.id || out.has(x.follow)) && !draggedBy(s, x).length && up(x) && moveOptions(s, x, SHORTCUTS.on ? { ceiling: 0 } : {}).size > 0) { out.add(x.id); grew = true; } }   // only whether it can move at all: any ceiling says as much (#1894)
   return out;
 }
 // Is this creature in the fight going on, for a move? One in the order is. So is one with no turn of its own (`bond.turn: 'none'`, the Unseen Servant:
@@ -627,6 +627,12 @@ export function forcedSpaceNote(s, ev, t, dir, over = null) {
   SHARED.set(n, { over: lurkers.map((o) => o.id) });
   ev.push(n);
 }
+// The shortcuts that make a column's walk cheaper without changing what it does (#1894): a footing asked only as far as `march` asks, and the columns of surfaces kept across the searches of one `march`. Neither
+// is a setting: a test turns them off to play the same walk the long way and compare. They are read by `march` (movement.js) and `footingOf`; with them off the searches are laid out as they were before.
+export const SHORTCUTS = { on: true };
+// The columns of surfaces for the searches of one walk of the column (`moveOptions`' `opts.columns`): made by `march`, thrown away with it.
+export { columnCache };
+// `opts.ceiling` (feet): no search goes further than this (`footingOf`: a place is on the footing only up to a cost it names). The places it reaches cost what they cost with no ceiling.
 export function moveOptions(s, e, opts = {}) {
   // A rider goes where its mount goes (stage C6a): its ways are the mount's, and `move` sent for it moves the mount.
   const steed = mountOf(s, e);
@@ -651,7 +657,9 @@ export function moveOptions(s, e, opts = {}) {
   // its space neither blocks the way nor costs more nor is refused as a place to stop, so where it goes and stops says nothing of one. The DM is told of a shared space (`sharedSpaceNote`).
   const blind = unknownTo(s, e), map = s.map, G = gridOf(map), B = barriers(map), others = living(s).filter((o) => o.id !== e.id && o !== pair && !giving?.has(o.id) && !blind?.has(o.id));
   // The surfaces of each column are looked up many times over; keep them for the length of this search.
-  const columns = new Map(), columnOf = (h) => { const k = h.q * 100003 + h.r; let c = columns.get(k); if (!c) columns.set(k, c = surfaces(map, h)); return c; };
+  // `opts.columns` (#1894): the columns kept by the caller for a run of searches (`columnCache`); it starts over if the map is not what it was.
+  const columns = new Map(), columnOf = opts.columns ? opts.columns(map) : (h) => { const k = h.q * 100003 + h.r; let c = columns.get(k); if (!c) columns.set(k, c = surfaces(map, h)); return c; };
+  const groundOf = SHORTCUTS.on ? (h) => groundIn(columnOf(h), h) : (h) => ground(map, h);
   const walled_ = map.walls.length > 0 || map.objects.length > 0, tiers = map.levels.map((l) => l.z);
   const inWay = (h, test) => others.some((o) => overlapAt(o, o.pos, e, h, G) && test(o));
   // SRD "Moving around Other Creatures": an ally, an Incapacitated or Tiny creature, or one two sizes
@@ -710,7 +718,7 @@ export function moveOptions(s, e, opts = {}) {
   // A creature that drags another may swim (the SRD charges each foot of dragging one more, `toll`); a Water Walker swims only while under the surface (see `steps`).
   const swimsAny = !opts.footing, swims = swimsAny && !walker;
   const limit = { walk: left(walk), climb: left(climbSpeed > 0 ? climbSpeed : walk), fly: fighting ? left(flySpeed) : Math.max(60, flySpeed), swim: left(swimSpeed > 0 ? swimSpeed : walk) };
-  const budget = Math.max(limit.walk, limit.climb, flying ? limit.fly : 0, swimsAny && swimSpeed > 0 ? limit.swim : 0);
+  const budget = Math.min(Math.max(limit.walk, limit.climb, flying ? limit.fly : 0, swimsAny && swimSpeed > 0 ? limit.swim : 0), opts.ceiling ?? Infinity);
   // Traps this creature knows of: the party knows the ones it has spotted; everyone else knows them all.
   // A glyph a spell inscribed (Glyph of Warding, Symbol) is known by its caster's side, and by the party once it has found one (docs/specs/rules-expansion.md, C3): a creature of another side walks it.
   const hazards = new Set();
@@ -730,7 +738,7 @@ export function moveOptions(s, e, opts = {}) {
   // A big creature over the edge of a hole (`straddles`) stands on the floor under its other hexes: the level it walks from.
   const stoodAt = holdFloor(s, e)?.level;
   const steps = (from) => {
-    const out = [], here = ground(map, from)?.level ?? (from === e.pos ? stoodAt : undefined);
+    const out = [], here = groundOf(from)?.level ?? (from === e.pos ? stoodAt : undefined);
     const fromKey = key(from), there = checked ? layout.get(fromKey) : null;
     // A trap the party has spotted can be stepped onto on purpose, but no path runs across it.
     if (here && from !== e.pos && onHazard(here.id, from)) return out;
@@ -865,7 +873,9 @@ export function moveOptions(s, e, opts = {}) {
     return out;
   };
   // Hexes: hex.js's search, as it always was. Squares: the search by the diagonal rule.
-  const reach = square ? squareSearch(e.pos, budget, steps, s.settings.diagonals ?? 'real', fighting ? (bud.diagonals | 0) & 1 : 0) : reachable(e.pos, budget, steps);
+  // `opts.only` (#1890, the column's trail): a set of place keys; no step is offered to a place outside it (a way laid out over the cells a column has stood on).
+  const offered = opts.only ? (from) => steps(from).filter((o) => opts.only.has(key(o.h))) : steps;
+  const reach = square ? squareSearch(e.pos, budget, offered, s.settings.diagonals ?? 'real', fighting ? (bud.diagonals | 0) & 1 : 0) : reachable(e.pos, budget, offered);
   const start = key(e.pos);
   // Nobody stops in another creature's space, except that a few Tiny ones can share a hex.
   const share = sizeOf(e).shares, past = stopsPast(blind);
@@ -2750,8 +2760,10 @@ export const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
 // there on foot with no climb (no face climbed up or down, no ladder or rope), not much further than it is, and it lies no steeper
 // from `e` than stairs run (2.5 feet a cell). The foot of a ledge `e` has climbed, the ground under the balcony it stands on and the
 // far side of a thin wall are close on the map and are not with it. Returns the test, for places given with their height.
-export function footingOf(s, e) {
-  const G = gridOf(s.map), flying = !ground(s.map, e.pos), reach = moveOptions(s, e, flying ? {} : { footing: true });
+// `ask` (#1894, `march`): `{ ceiling, columns }`, how far the search need go (the feet of cost past which no place can be on the footing, so the answer for each place asked is the same) and the columns kept by the caller.
+// A place beyond the ceiling is told as not on the footing, as it is when it cannot be reached at all: ask only for places the ceiling covers.
+export function footingOf(s, e, ask = {}) {
+  const G = gridOf(s.map), flying = !ground(s.map, e.pos), reach = moveOptions(s, e, { ...(flying ? {} : { footing: true }), ...ask });
   // One in the air has no footing: as before #728, wherever it could get to counts, by column (those walking under it keep their places).
   const cost = new Map([[flying ? col(e.pos) : key(e.pos), 0]]), name = flying ? (h) => col(h) : key;
   for (const v of reach.values()) { const k = name(v.h), was = cost.get(k); if (was === undefined || v.cost < was) cost.set(k, v.cost); }
@@ -2764,6 +2776,15 @@ export function footingOf(s, e) {
   return Object.assign(test, { reach });
 }
 
+// How far (feet of cost) a search for the footing of `front` need go for `march`: it asks of a place only when a follower standing there is within KEEP_UP of it, and a place is on the footing only up to 2 x FT x (its distance
+// from `front` + KEEP_UP), so no place it asks of costs more than that of the farthest it can be. The distance of the anchors is at most KEEP_UP and what the two creatures reach from their anchors (their nearest parts are
+// KEEP_UP apart at most, and the grid's distance is never more than the measure `apartAt` takes); one more FT, because a square search clamps what it spends at its ceiling, and a clamped place must still cost more than the test allows.
+export const footingCeiling = (s, front) => {
+  const G = gridOf(s.map);
+  const reaches = (x) => Math.max(0, ...shapeOf(x, G).map(([dq, dr]) => G.dist({ q: 0, r: 0 }, { q: dq, r: dr })));
+  const span = Math.max(0, ...living(s).filter((x) => x.follow).map(reaches));
+  return 2 * FT * (KEEP_UP + reaches(front) + span + KEEP_UP) + FT;
+};
 export function unfollow(s, e, ev, why = null, extra = null) {
   const leader = e.follow;
   delete e.follow;

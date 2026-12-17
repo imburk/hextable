@@ -41,10 +41,33 @@ const unclose = (s, was, r) => {
     return false;
   });
 };
+// #1890: a column keeps to the cells the column has stood on (`march`, movement.js; follow-trail.test.js), so in two of these scripts a follower's way is not the one main took. Main's is put back before hashing, so that
+// every other event and the state at the end, the last result included, are still compared byte for byte: `STEPS` is, for each script, what to put back and where it is wanted (the first time it is, and no other).
+//   hex: the wizard, a follower already within KEEP_UP of the rogue, main stepped onto a cell nobody had stood on, (-6,2), beside the rogue's place; it now stays where it stood. Main's step is made again, as the last of the walk's moves.
+//   square: the rogue's way to the same place began on a cell nobody had stood on, (3,12); it now goes by (3,11), where the leader had walked. The cell is put back in the event.
+// And `trail` (the leader's last cells, a new field of the state, version 35) is taken out of the state, as `packs` is.
+const STEPS = {
+  "hex moves autoEngage false": (s, r) => {
+    const w = s.entities.wizard;
+    if (!(w.pos.q === -7 && w.pos.r === 2 && r.events.some((e) => e.type === "moved" && e.id === "fighter" && e.path[0].q === -3 && e.path[0].r === 2))) return false;
+    w.pos = { q: -6, r: 2, z: 0 };
+    const at = r.events.map((e) => e.type).lastIndexOf("moved");
+    r.events.splice(at + 1, 0, { type: "moved", id: "wizard", path: [{ q: -6, r: 2, z: 0 }] });
+    return true;
+  },
+  "square moves autoEngage false": (s, r) => {
+    const e = r.events.find((x) => x.type === "moved" && x.id === "rogue" && x.path[0].q === 3 && x.path[0].r === 11);
+    if (!e) return false;
+    e.path[0] = { q: 3, r: 12, z: 0 };
+    return true;
+  },
+};
+let putBack = null;
 const apply = (s, a, ctx) => {
   s.fightSeq = s.seq;
   const was = Object.fromEntries(Object.values(s.entities).map((e) => [e.id, { ...e.pos }]));
   const r = E.apply(s, a, ctx);
+  if (putBack && r.ok && putBack(s, r)) putBack = null;
   unclose(s, was, r);
   if (r.ok && s.fightSeq === s.seq + 1) s.seq++;
   return r;
@@ -82,7 +105,11 @@ for (const sf of ["off", "casts"]) for (const sc of scenarios(kit(M), sf)) {
     // #523 (addition F of homebrew-subclasses.md) adds `whit:<attacker>:<target>` to a fight's flags after a weapon hit: only those keys are taken out, so the pin still checks everything else is as on main.
     // #1325 (adventure modules, A2): a new game holds an empty campaign, `"campaign":{"order":[],"current":null,"modules":{}}`, taken out as `packs` is.
     // #836 (swimming): the map is format 3 and each water tile has `"depth":10`; both are put back as they were (format 2, no depth) before hashing.
-    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":34,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\}/g, '}')));
+    const fix = STEPS[sc.name];
+    const made = sc.make;
+    sc.make = () => { const s = made(); putBack = fix ?? null; return s; };
+    putBack = null;
+    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":35,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\}/g, '}')));
     assert.equal(got.length, REC[sc.name].length, "as many results");
     got.forEach((h, i) => assert.equal(h, REC[sc.name][i], `result ${i} of ${got.length} (the last is the state)`));
   });
