@@ -2814,7 +2814,8 @@ R.onTap = (raw0) => {
       if (lf && !mode.deliver) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500);
       const was = sp.name; return toast(TAP_WORDS.noCreature(was), true);
     }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
-    if (!mode.deliver && !spellTargets(e, sp).includes(id)) { const at = labelFoe(e, raw0, tapped) ?? tapped; return toast(sightSay(dry(castAct({ target: at.id }))) || `${sp.name} can't reach ${at.name}.`, false, 4500); }       // #1907       // #1837: the engine's own reason (a wall between), not only "can't reach"
+    if (!mode.deliver && !spellTargets(e, sp).includes(id)) { const lf = labelFoe(e, raw0, tapped); if (lf) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500); }       // #1907: a tap on a name that is refused speaks of the name's creature
+    if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(sightSay(dry(castAct({ target: id }))) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"       // #1837: the engine's own reason (a wall between), not only "can't reach"
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
     if (imbueOf(sp) && most <= 1 && mode.holder !== id && weaponsOf(S.entities[id], sp).length > 1) { mode.holder = id; mode.choice = null; mode.picked = [id]; return refresh(); }
