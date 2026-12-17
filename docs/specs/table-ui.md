@@ -2283,6 +2283,10 @@ The server withdraws a pending request when the socket that made it closes (`dis
 The words and the checks are pure in `startflow.js` (`stillLine`, `stillAfter`, `withdrawnWords`, `askAgain`, `seatGone`; test `lobby-wait.test.js`). Smoke pass `lobbywait` (bin g21): a phone at 390x844 with touch drops its socket and asks again in one tap and is let in; a desk at 1280x800 is cut off from the network until the DM's list has lost the request, wakes, and asks again; a wrong code and a decline are checked.
 Not done: a request the server withdrew because the DM's table was deleted or restarted says the same words (asking again then gets the server's own "No table has that code").
 
+### Reactions out of a fight (#1893)
+Standing instructions (Shield: Always, Ask, Never; Opportunity Attack; hit choices such as Divine Smite) are set up by a player before a fight, but the Reactions bar of the Character screen was drawn only in one. Now, out of a fight, the bar is there whenever the hero has anything to set (`toInstruct` in `actionpanel.js`: a row from `reactionRows` or `hitRows`), under the words "Standing instructions". It is the last bar before the sheet, so no other bar moves down. The panel is the same one a fight shows, without the "why not" line, which is about a turn. A hero with nothing to set has no bar, as before. What is chosen is kept when a fight starts.
+Files: `packages/client/actionpanel.js` (`GROUP_ORDER.free`, `groupsFor`, `reactionsPane`), test `packages/client/test/actionpanel.test.js`. Smoke: `actionpanel.mjs`, a step on a phone: a wizard with Shield, tap the menu, tap the Reactions bar, set Shield to Always; the bar is last, the choice is on the screen with no scroll of the sheet, and the setting is still Always when a fight starts.
+
 ## DM cards (#1721)
 
 The cards of the DM's to-do tray (`dm-todo.md`) are a cheat-sheet: one glance says what happened, what to ask the player and what to tap. Nothing about them reaches a player: the tray is still the DM's alone (`state.todo` is not in any view), and the facts below are read when a card is drawn and kept nowhere, so no saved state, action or event changed.
