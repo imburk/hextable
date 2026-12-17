@@ -106,6 +106,10 @@ What it enforces (the specs say how; `npm run content` says how much):
   so far are in each spec's status line).
 - Rests, the world clock, the chronicle and timeline, DM tools, undo and redo.
 - A monster AI, and a stand-in for a creature nobody commands, that play through `apply()`.
+  A monster with no attack to make from where it stands (a wall or a shut door between it and the foe beside it, total cover) and feet left looks among the places it can reach for
+  the cheapest one from which its own attack would reach a foe it knows of (a melee one within reach and unblocked, a ranged or area one by its own actions), goes there and attacks;
+  only if there is none does it come nearer as before, and where that gets it no nearer it walks as far along the way to the nearest such place as the turn allows. It knows no more than
+  before, never stops on a trap it knows of, and a companion plays as before (#1898).
 
 Content entered today (SRD 5.2.1, from the packs):
 <!-- count:spells -->339<!-- /count --> spells,

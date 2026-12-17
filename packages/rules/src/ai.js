@@ -332,15 +332,47 @@ function moveLeft(s, e, b) {
 
 // Move to the spot that brings it nearest to any foe, if that is nearer than where it stands. For a foe the party knows of, a space where only creatures the party
 // does not know of stand is a spot like any other (`moveOptions`, #1456): it may end there, and the DM is told.
-function approach(s, e, foes) {
+function approach(s, e, foes, reach = moveOptions(s, e)) {
   const near = (pos) => Math.min(...foes.map((f) => apartAt(s, e, pos, f, f.pos)));       // between the nearest parts of the two, whatever their size
   let best = null;
-  for (const [k, v] of moveOptions(s, e)) {
+  for (const [k, v] of reach) {
     if (!v.canStop) continue;
     const nd = near(v.h);
     if (!best || nd < best.nd || (nd === best.nd && v.cost < best.cost)) best = { k, nd, cost: v.cost, h: v.h };
   }
   return best && best.nd < near(e.pos) ? { type: 'move', actor: e.id, to: best.h } : null;
+}
+
+// ---------- a way to an attack (#1898; docs/DESIGN.md, "A monster that cannot attack from where it stands") ----------
+// A monster with no attack to make from where it stands (a wall or a shut door between it and the foe beside it) and feet left looks among the places it can reach for one from which it could
+// attack (`canFrom(h)`: the test its turn makes from where it stands, so that once there it does attack and does not go on), the cheapest first, in the order the engine lists them. Where there is none (`how`
+// 'walk', a melee monster): the same search with feet for a few turns of walking, and if a place to attack from lies within it, it goes as far along the cheapest way to it as the turn allows (or stays, if
+// the turn's feet take it no further: never back to the wall, so a long wall is walked round and not paced). Only where there is no way at all does it come nearer as it did (`approach`, by the crow's
+// flight; `how` 'near' too). No state is kept: every step asks the same of where the monster stands, and the cost of the cheapest way falls with every step. Only a monster of the DM's side and no
+// companion (it has a `bond`) plays so; `moveOptions` keeps a creature of that side off the traps it knows of, as it does everything this reads (the foes it was given, the true walls, the ways offered).
+const WALK_TURNS = 4;                                                       // the turns of walking the longer search reads
+const lone = (e) => !e.bond && e.side !== 'party';
+function closing(s, e, foes, canFrom, how) {
+  const reach = moveOptions(s, e), here = key(e.pos);
+  const goes = (cells) => { for (const [k, v] of cells) if (v.canStop && k !== here && v.cost > 0 && canFrom(v.h)) return { k, v }; return null; };
+  const byCost = (m) => [...m].sort((x, y) => x[1].cost - y[1].cost);
+  const to = goes(byCost(reach));
+  if (to) return { type: 'move', actor: e.id, to: to.v.h };
+  if (!how) return null;
+  if (how === 'walk') {
+    const b = s.encounter.budget, feet = Math.max(b.move, speedOf(s, e)) * WALK_TURNS;
+    // And only where the foe nearest by the crow's flight is behind something (total cover): where a line is clear, `approach` takes it nearer, as it did, and that never takes it from a way round.
+    const gaps = foes.map((f) => apartAt(s, e, e.pos, f, f.pos)), closest = Math.min(...gaps);
+    if (closest * FT <= feet + 3 * FT && foes.every((f, i) => gaps[i] > closest || !unblocked(s, e, f))) {
+      const wide = moveOptions({ ...s, encounter: { ...s.encounter, budget: { ...b, move: feet } } }, e);
+      const far = goes(byCost(wide));
+      if (far) {
+        const step = route(wide, far.k).filter((x) => reach.get(key(x.h))?.canStop).at(-1);
+        return step && key(step.h) !== here ? { type: 'move', actor: e.id, to: step.h } : null;
+      }
+    }
+  }
+  return approach(s, e, foes, reach);
 }
 
 // A creature that plays from its actions (one made from a pack monster).
@@ -372,18 +404,18 @@ function withActions(s, e, foes, lim = {}) {
     return null;
   };
   // Where to aim an area so that it catches the most foes and none of its own side (itself included). Who it would catch is read without the creatures that are not there for it (`there`, #1468).
-  const aim = (x) => {
+  const aim = (x, st = s, who = e) => {
     let best = null;
     const spots = x.p.area.shape === 'emanation' ? [null] : order.map((t) => t.pos);
     const most = x.def.target.area.choose;
     for (const hex of spots) {
-      let caught = areaTargets(s, e, x.def, hex)?.filter(there);
+      let caught = areaTargets(st, who, x.def, hex)?.filter(there);
       if (!caught) continue;
       // An area that lets it choose (`choose`): it picks up to that many of the foes caught, the nearest first and then the most hurt (the
       // order it strikes in), and no ally is hurt however many stand in it. Without `choose` every one caught is hit, so it aims where none is an ally.
       if (most) caught = order.filter((t) => caught.includes(t) && up(t) && inFight(s, t.id)).slice(0, most);
       else if (caught.some((t) => !hostile(t, e))) continue;
-      const n = caught.filter((t) => up(t) && inFight(s, t.id)).length;
+      const n = caught.filter((t) => up(t) && inFight(s, t.id) && order.some((o) => o.id === t.id)).length;      // only the foes it knows of count: one hiding from it is not one (#1898)
       if (n && (!best || n > best.n)) best = { n, extra: { ...(hex ? { hex: { q: hex.q, r: hex.r, z: hex.z } } : {}), ...(most ? { targets: caught.map((t) => t.id) } : {}) } };
     }
     return best;
@@ -436,7 +468,27 @@ function withActions(s, e, foes, lim = {}) {
   };
   const meleeIn = (list) => list.some((x) => x.p.roll === 'melee');
   // A creature with a melee attack that reaches nobody yet walks in before it shoots.
-  const closeIn = (list) => (meleeIn(list) && !stays() && moveLeft(s, e, b) >= FT && !order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t))) ? approach(s, e, foes) : null);
+  // #1898: with nothing at all to attack from where it stands (not by the list, not by an area), it first looks for a place to attack from (`closing`); a monster that has an attack here comes nearer as it did.
+  const reachesFrom = (x, t, h, from) => x.p.aim === 'creature' && apartAt(s, e, h, t, t.pos) * FT <= x.p.far && unblocked(s, from, t) && !barredDef(s, from, t, x.def) && !partRefusal(asked(s), from, x.def, [t]) && !(x.def.target.creature?.reach !== undefined && shelledReach(s, from, t, x.def.target.creature.reach));
+  // An area from another place counts only the foes it was given (a creature it does not know of, hiding, is not one: where it would stand says nothing of it) and none of its own side.
+  const areaFrom = (x, h, from) => {
+    const R = (x.p.range ?? 0) + (x.p.area.size ?? 0) + FT, most = x.def.target.area.choose;
+    if (!order.some((t) => apartAt(s, e, h, t, t.pos) * FT <= R)) return false;
+    const st = { ...s, entities: { ...s.entities, [id]: from } };
+    for (const hex of x.p.area.shape === 'emanation' ? [null] : order.map((t) => t.pos)) {
+      const caught = areaTargets(st, from, x.def, hex)?.filter(there);
+      if (!caught || (!most && caught.some((t) => !hostile(t, e)))) continue;
+      if (caught.some((t) => up(t) && inFight(s, t.id) && order.some((o) => o.id === t.id))) return true;
+    }
+    return false;
+  };
+  const attackFrom = (list) => (h) => { const from = { ...e, pos: h }; return order.some((t) => list.some((x) => reachesFrom(x, t, h, from))) || all.some((x) => x.p.aim === 'area' && x.p.time === 'action' && areaFrom(x, h, from)); };
+  const nothingHere = () => !strike(main(all).filter((x) => x.p.aim === 'creature')) && !areas.some((z) => z.x.p.time === 'action');
+  const closeIn = (list) => {
+    if (!(meleeIn(list) && !stays() && moveLeft(s, e, b) >= FT && !order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t))))) return null;
+    if (!lone(e) || !nothingHere()) return approach(s, e, foes);
+    return closing(s, e, foes, (h) => { const from = { ...e, pos: h }; return order.some((t) => list.some((x) => x.p.roll === 'melee' && reachesFrom(x, t, h, from))); }, 'walk');
+  };
 
   // In the middle of a Multiattack: make the next attack, moving first if nothing reaches.
   if (b.attacks) {
@@ -494,6 +546,11 @@ function withActions(s, e, foes, lim = {}) {
   const other = strike(main(all).filter((x) => x.p.aim === 'creature'));
   if (other) return other;
   if (meleeIn(weapons) && moveLeft(s, e, b) < FT) return dashing(s, e);
+  // #1898: nothing it has reaches a foe from here (a ranged attack behind a wall, say): a place within its feet from which something does.
+  if (lone(e) && !lim.noAttack && moveLeft(s, e, b) >= FT && !blocked(s, e, 'action', 'attack')) {
+    const mv = closing(s, e, foes, attackFrom(main(all).filter((x) => x.p.aim === 'creature')), null);
+    if (mv) return mv;
+  }
   return end;
 }
 
@@ -529,8 +586,16 @@ function withAttacks(s, e, foes, lim = {}) {
   // Attacks it has but may not make now (a Shield and nothing but a Two-Handed weapon): it takes the Dodge action rather than lose the turn.
   if (b.action > 0 && !b.attacks && !melee && !ranged && e.attacks.some((a) => !spare(a)) && !e.cond?.dodging) return { type: 'dodge', actor: id };
   if (can && melee && d <= 1 && open(target) && !shelledReach(s, e, target, melee.reach)) return { type: 'attack', actor: id, target: target.id, attack: melee.id };
-  if (melee && d > 1 && moveLeft(s, e, b) >= FT && !cast1) { const mv = approach(s, e, foes); if (mv) return mv; }
+  // #1898: what it would do from another place: against the foe nearest from there, as it chooses its target here.
+  const attackFrom = (h) => {
+    const from = { ...e, pos: h }, dh = (f) => apartAt(s, e, h, f, f.pos), t = foes.reduce((a, f) => (dh(f) < dh(a) || (dh(f) === dh(a) && (e.side === 'party' ? f.id < a.id : f.hp < a.hp)) ? f : a));
+    return (!!melee && dh(t) <= 1 && unblocked(s, from, t) && !shelledReach(s, from, t, melee.reach)) || (!!ranged && dh(t) * FT <= ranged.range[1] && unblocked(s, from, t) && !rangedBarred(s, from, t, ranged));
+  };
+  const free = lone(e) && can && !cast1 && moveLeft(s, e, b) >= FT;
+  const hereOk = () => (melee && d <= 1 && open(target) && !shelledReach(s, e, target, melee.reach)) || (ranged && d * FT <= ranged.range[1] && open(target));
+  if (melee && d > 1 && moveLeft(s, e, b) >= FT && !cast1) { const mv = free && !hereOk() ? closing(s, e, foes, attackFrom, 'walk') : approach(s, e, foes); if (mv) return mv; }
   if (can && ranged && d * FT <= ranged.range[1] && open(target)) return { type: 'attack', actor: id, target: target.id, attack: ranged.id };
+  if (free && (melee || ranged) && !(melee && d > 1) && !hereOk()) { const mv = closing(s, e, foes, attackFrom, melee ? 'walk' : null); if (mv) return mv; }
   if ((b.action > 0 || xDash) && melee && d > 1 && moveLeft(s, e, b) < FT && !cast1) return dashing(s, e);
   return end;
 }
