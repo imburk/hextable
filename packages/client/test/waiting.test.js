@@ -154,3 +154,14 @@ test('#1907: app.js hands the hurry to the waiting note, and the note is no butt
   assert.match(wait, /el\.disabled = !go;/);
   assert.doesNotMatch(wait, /if \(hurried\) \{[^}]*go = true/);
 });
+
+test('#1907: an effect that is spent or out of time reads as a plain sentence in the log; other reasons are told as they were', () => {
+  assert.equal(W.effectEndWords({ type: 'effectEnd', name: 'Shield', why: 'nothing is left of it' }), 'Shield has run out.');
+  assert.equal(W.effectEndWords({ type: 'effectEnd', name: 'Bless', why: 'its time ran out' }), 'Bless has run out.');
+  assert.equal(W.effectEndWords({ type: 'effectEnd', name: 'Web', why: 'the fight ended' }), 'Web ends: the fight ended.');
+  assert.equal(W.effectEndWords({ type: 'effectEnd', name: 'Fire Shield', why: 'Odessa left' }), 'Fire Shield ends: Odessa left.');
+  // The words are the engine's own (read only here): if the engine's reasons are reworded this test says so, rather than the log going back to "ends: nothing is left of it".
+  const dur = readFileSync(join(here, '../../rules/src/durations.js'), 'utf8');
+  for (const why of W.RUN_OUT) assert.ok(dur.includes(`'${why}'`), why);
+  assert.match(readFileSync(join(here, '../app.js'), 'utf8'), /case 'effectEnd': return \[effectEndWords\(ev\)\]/);
+});

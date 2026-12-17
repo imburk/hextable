@@ -61,6 +61,11 @@ export function skippingWords(S, who) {
   return { text, label: text };
 }
 
+// #1907: the log line of a lasting effect that ended (`effectEnd`, rules/durations.js `endEffect`; the engine's event is as it was). An effect that ended because it is spent or its time is up reads as a plain
+// sentence ("Shield has run out."), not "Shield ends: nothing is left of it."; any other reason is told as it was.
+export const RUN_OUT = new Set(['nothing is left of it', 'its time ran out']);
+export const effectEndWords = (ev) => (RUN_OUT.has(ev?.why) ? `${ev.name} has run out.` : `${ev?.name} ends: ${ev?.why}.`);
+
 // What the turn timer is, said the first time it shows on a device (#1819).
 export const TIMER_WHY = 'Counts up so the table can see who is thinking. Nothing happens when it gets long.';
 export const TIMER_PREF = 'hextable.turnTimer', TIMER_TOLD = 'hextable.turnTimerTold';
