@@ -1,4 +1,4 @@
-import { scenario, wait, state, shown, open, playSolo, sleep, waitShown, closeMenu, openTab, spotsFor } from './lib.mjs';
+import { scenario, wait, state, shown, open, playSolo, sleep, waitShown, closeMenu, openTab, spotsFor, setPace } from './lib.mjs';
 
 // ---------- the DM's monster finder (#673) ----------
 // Above the "Add ..." buttons: a search box (name or type), a CR filter and the last six monsters added at this table. Checked at 1280x800 with a
@@ -100,18 +100,20 @@ async function solo(browser, url, label, opts) {
         await page.evaluate((hex) => window.hextable.R.onTap({ hex, id: null }), spots[0]);
         await wait(page, (n) => Object.keys(window.hextable.state.entities).length > n, before);
       });
-      await run.do('#1902: a placing tap while the last beats still play skips them and adds the monster in that one tap, with no "Tap again to skip"', async () => {
+      await run.do('#1902: a placing tap while the last beats still play (a placed hero) skips them and adds the monster in that one tap, with no "Tap again to skip"', async () => {
         const { spots } = await spotsFor(page, 'ghoul', { near: 'fighter' });
         if (spots.length < 2) throw new Error('two hexes do not take a ghoul');
         const before = await state(page, (S) => Object.keys(S.entities).length);
+        await setPace(page, 'wait');       // the passes play at `instant`: this step is about the beats that play
         const r = await page.evaluate(([a, b]) => {
-          const h = window.hextable; h.R.onTap({ hex: a, id: null });
-          const busy = h.timeline.busy(); h.R.onTap({ hex: b, id: null });
-          return { busy, said: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent };
+          const h = window.hextable; h.act({ type: 'place', actor: 'fighter', to: a });       // the placed hero's beats play
+          const busy = h.timeline.busy(), pace = h.timeline.pace, enc = !!h.state.encounter, toast = document.getElementById('toast').textContent; h.R.onTap({ hex: b, id: null });
+          return { busy, pace, enc, toast, said: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent };
         }, [spots[0], spots[1]]);
-        if (!r.busy) throw new Error('nothing played after the first tap, so the second met no beats');
+        if (!r.busy) throw new Error(`nothing played after the placing, so the tap met no beats: ${JSON.stringify(r)}`);
+        await setPace(page, 'instant');
         if (/Tap again to skip/.test(r.said)) throw new Error(`the tap was told to tap again: ${r.said}`);
-        await wait(page, (n) => Object.keys(window.hextable.state.entities).length >= n + 2, before);
+        await wait(page, (n) => Object.keys(window.hextable.state.entities).length > n, before);
       });
       await run.do('the recent row has it, newest first, and a second monster goes in front', async () => {
         await openTab(page, 'dm'); await page.locator('.spawn-find').scrollIntoViewIfNeeded();
