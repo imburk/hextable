@@ -97,3 +97,13 @@ export function nameDoubt(raw, { may = () => true, aim = () => true, margin = tr
   const other = named.find((x) => x.id != null && x.id !== took && (x.exact || margin) && aim(x.id));
   return other ? { took, other: other.id } : null;
 }
+
+// #1897: a tap on a creature's height tag is for that creature (`took`), but the tag is drawn over a name, a bar and often another creature's body, and an attack goes on the tap itself. Is the tap in doubt? As `nameDoubt`:
+// where the pixel under the tag is also on another creature the armed action may be aimed at now: the body the ray met (`raw.id`), else another creature's label under it (a margin counts only where margins count). `raw` is the hit
+// the renderer reports for that point (`hitAt`), `may(id)` and `aim(id)` as in `nameDoubt`. Returns null (one tap is plain) or `{ took, other }`. Pure.
+export function tagDoubt(raw, took, { may = () => true, aim = () => true, margin = true } = {}) {
+  if (!raw || took == null || !aim(took)) return null;
+  if (raw.id != null && raw.id !== took && may(raw.id) && aim(raw.id)) return { took, other: raw.id };
+  const other = (raw.named ?? []).find((x) => x && x.id != null && x.id !== took && may(x.id) && (x.exact || margin) && aim(x.id));
+  return other ? { took, other: other.id } : null;
+}

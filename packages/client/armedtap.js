@@ -27,7 +27,8 @@ export function armedTap({ kind = 'move', creature = true, part = 'body', own = 
 }
 // What the badge (a button over the name and the bar: it takes the touch before the map does) does: 'aim', the creature is tapped as its body is; 'open', what it always did.
 export const tagTap = ({ kind, own = false } = {}) => (armedTap({ kind, part: 'badge', own }) === 'column' ? 'open' : 'aim');
-// The hit the map would report for a tap on the body of this creature (renderer.js `#pickAt`), for a tap that began on its badge. No `named`: the badge is one creature's, nothing is in doubt.
-export function tagHit(e, pointer = 'touch') {
-  return { id: e.id, hex: { ...e.pos }, along: [e.id], pointer };
+// The hit the map would report for a tap on the body of this creature (renderer.js `#pickAt`), for a tap that began on its badge. No `named`: the badge is one creature's. Where the point is also on another creature the armed
+// action may be aimed at, the caller says so (`doubt`, tilepick.js `tagDoubt`) and the tap is asked first, as #1884 asks it; the same tap again goes.
+export function tagHit(e, pointer = 'touch', doubt = null) {
+  return { id: e.id, hex: { ...e.pos }, along: [e.id], pointer, ...(doubt ? { tagDoubt: doubt } : {}) };
 }

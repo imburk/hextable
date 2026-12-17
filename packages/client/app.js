@@ -19,7 +19,7 @@ import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wal
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo } from './hints.js';       // #1750, #1820, #1884
 import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
-import { nameDoubt } from './tilepick.js';       // #1884
+import { nameDoubt, tagDoubt } from './tilepick.js';       // #1884
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { provokers } from './provokes.js';
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
@@ -2676,7 +2676,7 @@ function namesWanted(raw0) {
 R.onTap = (raw0) => {
   if (!S || !T || tapSkips()) return;
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
-  const doubt = raw.byName && names.aim ? nameDoubt(raw0, names) : null;       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
+  const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
   if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
@@ -2975,7 +2975,11 @@ $('hint-fly').onchange = (ev) => { if (mode.kind !== 'fly') return; mode.point =
 // #1897: with an aim armed (armedtap.js) the tag of another creature is a tap on that creature, as its body is: the tag is drawn over its name and its bar and takes their taps, and a selection put the armed attack away without a word.
 addEventListener('hextable-height-tag', (ev) => {
   const e = S?.entities[ev.detail?.id]; if (!e || skipping()) return;
-  if (tagTap({ kind: mode.kind, own: e.id === selId }) === 'aim' && e.pos) return R.onTap(tagHit(e, ev.detail?.pointer));
+  if (tagTap({ kind: mode.kind, own: e.id === selId }) === 'aim' && e.pos) {
+    // the tag lies over a name, a bar, often another creature's body: where the point is also on one the action may be aimed at, the tap is in doubt and asked first, as a name over a body is (#1884); a spell marks first and the die casts, so it is not asked
+    const at = ev.detail?.at, nm = at && R.hitAt ? namesWanted({}) : null, raw = nm?.aim ? R.hitAt(at[0], at[1], ev.detail?.pointer) : null;
+    return R.onTap(tagHit(e, ev.detail?.pointer, raw ? tagDoubt(raw, e.id, nm) : null));
+  }
   if (e.id !== selId) { select(e.id); refresh(); } if (mine(e) && mode.kind !== 'fly') flyOpen(e);
 });
 // #1761: the party walks together. The button arms the walk (or puts it down); a tap on a hex sends the engine's `partyFollow` if the others are not yet behind the leader, then the leader's `move`.

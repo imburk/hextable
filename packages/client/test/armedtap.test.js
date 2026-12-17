@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { armedTap, tagTap, tagHit, NO_AIM, PARTS } from '../armedtap.js';
 import { TAP_WORDS } from '../hints.js';
+import { tagDoubt } from '../tilepick.js';
 
 const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const ARMED = ['attack', 'action', 'spell', 'feature', 'follow'];
@@ -39,17 +40,18 @@ test('the tag of another creature is a tap on it while an aim is armed, and what
   for (const kind of ['move', 'fly', 'party', 'spawn', 'place', 'encounter', 'owed']) assert.equal(tagTap({ kind }), 'open', kind);
   assert.equal(tagTap({}), 'open');
 });
-test('the hit of a tag is the body of its creature, alone, and nothing is in doubt', () => {
+test('the hit of a tag is the body of its creature, alone, unless the caller says it is in doubt', () => {
   const h = tagHit({ id: 'm7', pos: { q: 2, r: -1, z: 5 } }, 'touch');
   assert.deepEqual(h, { id: 'm7', hex: { q: 2, r: -1, z: 5 }, along: ['m7'], pointer: 'touch' });
-  assert.equal(h.named, undefined);
+  assert.equal(h.named, undefined); assert.equal(h.tagDoubt, undefined);
+  assert.deepEqual(tagHit({ id: 'm7', pos: { q: 0, r: 0 } }, 'mouse', { took: 'm7', other: 'm8' }).tagDoubt, { took: 'm7', other: 'm8' });
   const pos = { q: 0, r: 0, z: 0 }; tagHit({ id: 'a', pos }).hex.q = 9; assert.equal(pos.q, 0, 'a copy of the place');
 });
 
 test('the app: the tag asks the rule, a tap on no creature leaves a spell, a feature and a follow armed, the selection keeps the aim it took away', () => {
   const a = src('app.js'), r = src('render-three.js');
-  assert.match(r, /detail: \{ id: e\.id, pointer: ev\.pointerType/);
-  assert.match(a, /tagTap\(\{ kind: mode\.kind, own: e\.id === selId \}\) === 'aim' && e\.pos\) return R\.onTap\(tagHit\(e, ev\.detail\?\.pointer\)\)/);
+  assert.match(r, /detail: \{ id: e\.id, at: \[ev\.clientX, ev\.clientY\], pointer: ev\.pointerType/);
+  assert.match(a, /tagTap\(\{ kind: mode\.kind, own: e\.id === selId \}\) === 'aim' && e\.pos\) \{/);
   assert.match(a, /if \(!tapped\) \{ const was = sp\.name; return toast\(TAP_WORDS\.noCreature\(was\), true\); \}/);
   assert.match(a, /if \(!tapped\) return toast\(TAP_WORDS\.noCreature\(mode0\.name \?\? 'The feature'\), true\);/);
   assert.doesNotMatch(a, /if \(!tapped\) \{ const was = sp\.name; setMode\(MOVE\)/);
@@ -64,4 +66,22 @@ test('the words of a tap that is no aim say what to tap, and that the aim is sti
   const w = TAP_WORDS.noCreature('Bless');
   assert.match(w, /^No creature there\./); assert.match(w, /Bless/); assert.match(w, /Cancel/); assert.doesNotMatch(w, /put away/);
   assert.ok(w.length < 80);
+});
+
+test('a tag tap is in doubt where its point is also on another creature the armed action may be aimed at, and only then', () => {
+  const may = () => true, aim = (id) => id !== 'far';
+  assert.equal(tagDoubt({ id: null, named: [{ id: 'a', exact: true }] }, 'a', { may, aim }), null, 'the tag\'s own label alone');
+  assert.equal(tagDoubt({ id: 'a', named: [{ id: 'a', exact: true }] }, 'a', { may, aim }), null, 'its own body under it');
+  assert.deepEqual(tagDoubt({ id: 'b', named: [{ id: 'a', exact: true }] }, 'a', { may, aim }), { took: 'a', other: 'b' }, 'another creature\'s body under the tag');
+  assert.deepEqual(tagDoubt({ id: null, named: [{ id: 'a', exact: true }, { id: 'c', exact: true }] }, 'a', { may, aim }), { took: 'a', other: 'c' }, 'another creature\'s label under it');
+  assert.deepEqual(tagDoubt({ id: 'b', named: [] }, 'a', { may, aim, margin: false }), { took: 'a', other: 'b' });
+  assert.equal(tagDoubt({ id: null, named: [{ id: 'a', exact: true }, { id: 'c', exact: false }] }, 'a', { may, aim, margin: false }), null, 'the margin of a label counts only where margins count');
+  assert.equal(tagDoubt({ id: 'far', named: [] }, 'a', { may, aim }), null, 'the other cannot be aimed at now: no doubt');
+  assert.equal(tagDoubt({ id: 'b', named: [] }, 'far', { may, aim }), null, 'the tag\'s creature cannot be aimed at: the engine\'s reason is said, nothing is asked');
+  assert.equal(tagDoubt({ id: 'b', named: [] }, 'a', { may: (id) => id !== 'b', aim }), null, 'a friend\'s body is no aim of an attack');
+  assert.equal(tagDoubt(null, 'a'), null);
+  const a = src('app.js');
+  assert.match(a, /const doubt = raw\.tagDoubt \?\? \(raw\.byName && names\.aim \? nameDoubt\(raw0, names\) : null\);/);
+  assert.match(a, /R\.onTap\(tagHit\(e, ev\.detail\?\.pointer, raw \? tagDoubt\(raw, e\.id, nm\) : null\)\)/);
+  assert.match(src('render-three.js'), /hitAt\(cx, cy, pointer = 'touch'\)/);
 });

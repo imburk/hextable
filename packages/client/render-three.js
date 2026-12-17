@@ -342,7 +342,7 @@ export class ThreeRenderer {
         const el = document.createElement('div');
         el.className = 'label'; el.innerHTML = '<span></span><small class="lvl" hidden></small><button type="button" class="alt" hidden></button><div class="bar"><i></i></div><div class="breath" hidden role="img"><i></i></div><em class="marks"></em>';
         // The height tag of a creature off the ground (fly-swim-control.md): a tap on it asks the app for the column of heights. The renderer only says which tag (a page event, as the arena flash is).
-        el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id, pointer: ev.pointerType || (ev.detail ? 'mouse' : 'keyboard') } })); });       // #1897: with the kind of pointer, for the app's choice between the column and a tap on the creature
+        el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id, at: [ev.clientX, ev.clientY], pointer: ev.pointerType || (ev.detail ? 'mouse' : 'keyboard') } })); });       // #1897: with the kind of pointer, for the app's choice between the column and a tap on the creature
         this.labels.append(el);
         a = { piece: new Piece(this, { order: 5, cast: true }), xray: new Piece(this, { order: 4, x: true, offset: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
         const walk = calm ? null : firstSeenStep(events, e.id);
@@ -652,11 +652,14 @@ export class ThreeRenderer {
     this.#tapped(p, pointer);
   }
   // What a tap reports (#1820: a tap that met nothing is reported as that, so the app can say so). #1881: with `named`, the labels under the tap, and `far`, the distance of the creature the ray met, for the app's choice between them (tilepick.js `takeName`).
-  #tapped(p, pointer) {
+  #tapped(p, pointer) { this.onTap(this.#hitOf(p, pointer)); }
+  #hitOf(p, pointer) {
     const hit = this.#pick(...p), named = this.#namesAt(...p), a = hit?.id ? this.actors.get(hit.id) : null, far = a && this.C ? this.#farOf(a, this.C) : null;
     const more = named.length ? { named, ...(far !== null ? { far } : {}) } : {};
-    this.onTap(hit ? { ...hit, ...more, pointer, at: p } : { none: true, hex: null, id: null, along: [], ...more, pointer, at: p });
+    return hit ? { ...hit, ...more, pointer, at: p } : { none: true, hex: null, id: null, along: [], ...more, pointer, at: p };
   }
+  // #1897: what a tap at a page point would report, sent nowhere: the app asks it for what lies under a height tag besides the tag's own creature.
+  hitAt(cx, cy, pointer = 'touch') { const r = this.canvas.getBoundingClientRect(); return this.#hitOf([cx - r.left, cy - r.top], pointer); }
   planeHex(px, py, feet = 0) { const p = this.#plane(px, py, feet); return p && this.G.fromWorld(p[0], p[1]); }
   // The cell of a level's tile that the ray through a pixel meets first, at the tile's drawn top (the map editor's tap, #738); the base plane's cell where it meets none.
   tileHex(px, py, level) {

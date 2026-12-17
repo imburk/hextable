@@ -80,7 +80,7 @@ test('the app asks first only for an attack, an action and a feature, through th
   assert.match(w, /aim: \(id\) => !!ids\?\.includes\(id\)/, 'an attack or an action: who it can be aimed at now');
   assert.match(w, /mode\.kind === 'feature' \? \{ aim:/, 'a feature goes on the tap');
   assert.doesNotMatch(w.slice(w.indexOf("if (mode.kind === 'follow')"), w.indexOf('if (!e ||')), /aim/, 'following is not asked');
-  assert.match(app, /const doubt = raw\.byName && names\.aim \? nameDoubt\(raw0, names\) : null/);
+  assert.match(app, /const doubt = raw\.tagDoubt \?\? \(raw\.byName && names\.aim \? nameDoubt\(raw0, names\) : null\)/);
   assert.equal((app.match(/, doubt\); \}/g) ?? []).length, 2, 'the attack and the action');
   assert.match(app, /friendGate\(e, tapped, send, doubt\)/, 'the feature');
   assert.match(app, /if \(friendAsk\?\.doubt\) \{ hint = doubtWords\(/);
