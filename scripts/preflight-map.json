@@ -1137,6 +1137,23 @@
     "when": [
       "packages/client/app.js",
       "packages/client/render-three.js",
+      "packages/client/tilepick.js",
+      "packages/client/labels.js"
+    ],
+    "tests": [
+      "packages/client/test/name-tap.test.js",
+      "packages/client/test/taps1820.test.js",
+      "packages/client/test/labels.test.js"
+    ],
+    "smoke": [
+      "nametap"
+    ],
+    "why": "#1881: a drawn name or bar is part of its creature for a tap (tilepick.js `takeName`, the boxes `#labels` of render-three.js measures after labels.js `keepNames` has judged the names, `namesWanted` in app.js): name-tap.test.js reads the three as text, taps1820.test.js pins that both ways a tap arrives report through `#tapped`, and the nametap pass taps a foe's name and bar, the ground under a name, and drags from a name, at 390x844 with touch and 1280x800"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/render-three.js",
       "packages/client/renderer.js",
       "packages/client/hints.js",
       "packages/client/tilepick.js",

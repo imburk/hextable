@@ -1,0 +1,187 @@
+import { sleep, scenario, wait, open, playSolo, tapAt, panelTab, closePanels, viewStill } from './lib.mjs';
+
+// ---------- #1881: a creature's name and bar are part of the creature for a tap ----------
+// At a low tilt the ray of a tap on a foe's name goes over its head and down to the ground behind it (or meets the foe behind). A name that is drawn counts as part of its creature, at that creature's distance from the eye
+// (packages/client/tilepick.js `takeName`), where a creature is what the tap is for. A meadow with a wizard (Ria: Magic Missile and a shortbow), a gnoll warrior (A) and a bugbear warrior (B) standing straight behind it along the view, the fight begun
+// and Ria's turn. At 390x844 with touch and at 1280x800: (1) with Magic Missile armed, a tap on A's name chooses A, where without the rule the same tap meets nothing of A; (2) a tap on A's bar likewise; (6) with the shortbow armed, a tap on A's name attacks A; (3) a tap on A's name at
+// the pixels where B's body is drawn goes to A, the nearer; (4) a tap on B's body where no name is stays B's; (5) with nothing armed, a tap on the ground drawn under A's name moves Ria there, and
+// a drag that starts on the name pans the map. (Where each case happens is found by asking the page: the labels' own boxes and the renderer's raw hit; the valley is a meadow laid for it.)
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+const DESK = { viewport: { width: 1280, height: 800 } };
+
+const boxOf = (page, name, part) => page.evaluate(([n, part]) => {
+  const el = [...document.querySelectorAll('#labels .label')].find((l) => l.querySelector('span')?.textContent.trim() === n);
+  const t = part === 'bar' ? el?.querySelector('.bar') : el?.querySelector('span');
+  if (!t || !t.getClientRects().length) return null;
+  const r = t.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height };
+}, [name, part]);
+// The hint bar of an armed aim grows over the top of the map, and on a phone the view is framed again for it: the gnoll's name is brought down, by moving the look-at point along the view, until it is clear of the bar.
+const lower = async (page, name) => {
+  for (let i = 0; i < 30; i++) {
+    const b = await boxOf(page, name, 'name'), hb = await page.evaluate(() => { const h = document.getElementById('hint'); return h && !h.hidden ? h.getBoundingClientRect().bottom : 0; });
+    if (b && b.y > hb + 24) return;
+    await page.evaluate(async () => { const I = window.hextable.R.inner ?? window.hextable.R, up = I.screenAxes().up; I.cam.goal = null; I.cam.distGoal = null; I.cam.x += up[0] * 0.4; I.cam.z += up[1] * 0.4; });
+    await viewStill(page).catch(() => {}); await sleep(120);
+  }
+};
+const arm = async (page, row, name) => {
+  const spell = row.startsWith('spell:');
+  await page.evaluate(() => window.hextable.select(Object.values(window.hextable.state.entities).find((e) => e.name === 'Ria').id)); await panelTab(page, spell ? 'spells' : 'attacks');
+  await page.click(`#ap-${spell ? 'spells' : 'attacks'} [data-row="${row}"]`); await wait(page, (k) => window.hextable.mode.kind === k, spell ? 'spell' : 'attack');
+  await closePanels(page); if (name) await lower(page, name);
+};
+const disarm = async (page) => { const c = await page.$('#hint-cancel'); if (c && (await c.isVisible())) await c.click(); await wait(page, () => window.hextable.mode.kind === 'move'); };
+const picked = (page) => page.evaluate(() => window.hextable.mode.picked ?? []);
+const strikes = (page, k) => page.evaluate((k) => window.hextable.state.timeline.slice(k).filter((e) => e.type === 'attack').map((e) => e.target), k);
+const mark = (page) => page.evaluate(() => window.hextable.state.timeline.length);
+// The raw hit of a tap at a point, as the renderer reports it, and whether the page under it is the map (the labels take no pointer events).
+const rawAt = (page, x, y) => page.evaluate(([x, y]) => {
+  const I = window.hextable.R.inner ?? window.hextable.R; let got = null; const old = I.onTap; I.onTap = (h) => { got = h; };
+  try { I.tapAt(x, y, 'touch'); } finally { I.onTap = old; }
+  return { map: document.elementFromPoint(x, y)?.id === 'gl', id: got?.id ?? null, none: !!got?.none, hex: got?.hex ?? null, named: (got?.named ?? []).map((n) => n.id) };
+}, [x, y]);
+const centre = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+async function run1(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, phone = opts.viewport.width <= 600, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      const ids = {}; let nameA, nameB, nameC, hero;
+      const idle = () => wait(page, () => window.hextable.waiting === 0 && !window.hextable.timeline.busy(), null, 20000);
+      await run.do('a meadow, Ria with Magic Missile and a shortbow, a gnoll warrior, a bugbear warrior straight behind it along the view and a goblin warrior to the side; the fight begun and Ria\'s turn', async () => {
+        await open(page, url); await playSolo(page); await sleep(1500);
+        await page.evaluate(async () => {
+          const h = window.hextable, o = {}, N = 14; document.getElementById('dm-auto').checked = false;
+          for (let q = -N; q <= N; q++) for (let r = Math.max(-N, -q - N); r <= Math.min(N, -q + N); r++) o[`${q},${r}`] = { t: 'grass' };
+          const { newMap } = await import('./shared/map.js'), D = await import('./shared/derive.js');
+          await h.act({ type: 'loadMap', map: newMap({ id: 'meadow', name: 'Meadow', starts: [{ q: 0, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] }) });
+          h.act({ type: 'addCharacter', record: D.derive({ name: 'Ria', class: 'wizard', level: 3, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: [], weapons: ['shortbow'], spells: ['magic-missile'] }).record, at: { q: 0, r: 8, z: 0 } });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'meadow' && Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
+        hero = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Ria').id);
+        await page.evaluate(async ([hero, phone]) => {
+          const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), I = h.R.inner ?? h.R, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          for (const e of Object.values(h.state.entities)) if (e.side === 'foe') h.act({ type: 'remove', actor: e.id });
+          Object.values(h.state.entities).filter((e) => e.side === 'party' && e.id !== hero).forEach((e, i) => h.act({ type: 'place', actor: e.id, to: { q: -12 + i, r: 10, z: 0 } }));
+          await wait(400);
+          // A is at the middle, B two hexes behind it along the screen's up (the way the camera looks), Ria four in front of it
+          const A = { q: 0, r: 0 }, aw = G.toWorld(A), w1 = G.toWorld({ q: 1, r: 0 }), step = Math.hypot(w1.x - aw.x, w1.z - aw.z), up = I.screenAxes().up;
+          const at = (k, side = 0) => G.fromWorld(aw.x + up[0] * k * step + I.screenAxes().right[0] * side * step, aw.z + up[1] * k * step + I.screenAxes().right[1] * side * step), b = at(2), me = at(-2), cc = at(0, phone ? 2 : 3);
+          h.act({ type: 'place', actor: hero, to: { q: me.q, r: me.r, z: 0 } }); await wait(300);
+          h.act({ type: 'spawn', monster: 'gnoll-warrior', at: { q: A.q, r: A.r, z: 0 } }); await wait(300);
+          h.act({ type: 'spawn', monster: 'bugbear-warrior', at: { q: b.q, r: b.r, z: 0 } }); await wait(300);
+          h.act({ type: 'spawn', monster: 'goblin-warrior', at: { q: cc.q, r: cc.r, z: 0 } }); await wait(300);
+        }, [hero, phone]);
+        await wait(page, () => Object.values(window.hextable.state.entities).filter((e) => e.side === 'foe').length === 3);
+        for (const [id, name] of await page.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'foe').map((e) => [e.id, e.name]))) { if (/Gnoll/.test(name)) { ids.a = id; nameA = name; } else if (/Bugbear/.test(name)) { ids.b = id; nameB = name; } else { ids.c = id; nameC = name; } }
+        await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0, z: 0 } }));
+        await wait(page, () => window.hextable.state.encounter, null, 8000);
+        for (let i = 0; i < 30; i++) {
+          const cur = await page.evaluate(() => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id; });
+          if (cur === hero) break;
+          await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await idle();
+        }
+        await idle();
+      });
+      await run.do('a low tilt, the view on the gnoll, Ria in front of it and the bugbear behind', async () => {
+        await page.evaluate(async ([phone, a]) => {
+          const h = window.hextable, I = h.R.inner ?? h.R, G = (await import('./shared/grid.js')).gridOf(h.state.map), w = G.toWorld(h.state.entities[a].pos), up = I.screenAxes().up, step = Math.hypot(G.toWorld({ q: 1, r: 0 }).x - G.toWorld({ q: 0, r: 0 }).x, G.toWorld({ q: 1, r: 0 }).z - G.toWorld({ q: 0, r: 0 }).z);
+          I.cam.x = w.x + up[0] * 2.5 * step; I.cam.z = w.z + up[1] * 2.5 * step; I.cam.goal = null; I.cam.distGoal = null; I.cam.yawGoal = null; I.cam.pitch = 0.55; I.cam.dist = phone ? 20 : 17;
+        }, [phone, ids.a]);
+        await viewStill(page).catch(() => {}); await sleep(900);
+        for (const n of [nameA, nameB]) if (!(await boxOf(page, n, 'name'))) throw new Error(`no name drawn for ${n}`);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-nametap-1.png` });
+      });
+      await run.do('Magic Missile armed: a tap on the gnoll\'s name chooses the gnoll, where the ray of the same tap met no body of its own', async () => {
+        await arm(page, 'spell:magic-missile', nameA);
+        const p = centre(await boxOf(page, nameA, 'name')), raw = await rawAt(page, p.x, p.y);
+        if (!raw.map) throw new Error(`the name is not over the map: ${JSON.stringify({ p, raw })}`);
+        if (raw.id === ids.a) throw new Error(`the scenario cannot show the rule: the ray met the gnoll anyway: ${JSON.stringify(raw)}`);
+        if (!raw.named.includes(ids.a)) throw new Error(`the renderer does not say the tap is on the gnoll's name: ${JSON.stringify({ raw, ids, p, boxes: await page.evaluate(() => { const R = window.hextable.R.inner ?? window.hextable.R; return [...R.actors].map(([id, a]) => [id, a.boxes, a.fade, a.above, a.unseen]); }) })}`);
+        await tapAt(page, touch, p.x, p.y);
+        await wait(page, (a) => (window.hextable.mode.picked ?? []).includes(a), ids.a, 5000).catch(async () => { throw new Error(`the name did not choose the gnoll: raw ${JSON.stringify(raw)}, picked ${JSON.stringify(await picked(page))}, toast "${await page.evaluate(() => document.getElementById('toast')?.textContent)}"`); });
+        const got = await picked(page); if (got.length !== 1) throw new Error(`picked ${JSON.stringify(got)}`);
+      });
+      await run.do('the same with the bar: a tap on the gnoll\'s Hit Point bar chooses the gnoll', async () => {
+        await disarm(page); await arm(page, 'spell:magic-missile', nameA);
+        const bar = await boxOf(page, nameA, 'bar'); if (!bar) throw new Error('the gnoll has no bar drawn');
+        const p = centre(bar), raw = await rawAt(page, p.x, p.y);
+        if (!raw.map || raw.id === ids.a || !raw.named.includes(ids.a)) throw new Error(`the scenario cannot show the rule: ${JSON.stringify(raw)}`);
+        await tapAt(page, touch, p.x, p.y);
+        await wait(page, (a) => (window.hextable.mode.picked ?? []).includes(a), ids.a, 5000).catch(async () => { throw new Error(`the bar did not choose the gnoll: raw ${JSON.stringify(raw)}, picked ${JSON.stringify(await picked(page))}`); });
+      });
+      await run.do('a tap on the gnoll\'s name where the bugbear\'s body is drawn behind it chooses the gnoll, the nearer', async () => {
+        await disarm(page); await arm(page, 'spell:magic-missile', nameA);
+        const b = await boxOf(page, nameA, 'name'); let found = null;
+        for (let y = Math.floor(b.y) + 1; y < b.y + b.h && !found; y += 2) for (let x = Math.floor(b.x) + 1; x < b.x + b.w; x += 2) {
+          const raw = await rawAt(page, x, y);
+          if (raw.map && raw.id === ids.b && raw.named[0] === ids.a) { found = { x, y, raw }; break; }
+        }
+        if (!found) throw new Error('no pixel of the gnoll\'s name has the bugbear\'s body under it: the scenario cannot show the rule');
+        await tapAt(page, touch, found.x, found.y);
+        await wait(page, () => (window.hextable.mode.picked ?? []).length === 1, null, 5000);
+        const got = await picked(page); if (got[0] !== ids.a) throw new Error(`the tap chose ${JSON.stringify(got)}, not the gnoll ${ids.a}: ${JSON.stringify(found)}`);
+      });
+      await run.do('a tap on the goblin\'s body, clear of every name, is still the goblin', async () => {
+        await disarm(page); await arm(page, 'spell:magic-missile', nameA);
+        const line = await page.evaluate((bid) => { const bd = (window.hextable.R.inner ?? window.hextable.R).bodyOf(bid); return bd ? [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map((t) => ({ x: bd.x + (bd.head.x - bd.x) * t, y: bd.y + (bd.head.y - bd.y) * t })) : []; }, ids.c);
+        let found = null; const tried = [];
+        for (const q of line) { const raw = await rawAt(page, q.x, q.y); tried.push([Math.round(q.x), Math.round(q.y), raw.map, raw.id, raw.named]); if (raw.map && raw.id === ids.c && !raw.named.length) { found = q; break; } }
+        if (!found) throw new Error(`no point of the goblin's body is clear of the names: ${JSON.stringify({ c: ids.c, tried })}`);
+        await tapAt(page, touch, found.x, found.y);
+        await wait(page, () => (window.hextable.mode.picked ?? []).length === 1, null, 5000);
+        const got = await picked(page); if (got[0] !== ids.c) throw new Error(`the tap chose ${JSON.stringify(got)}, the goblin is ${ids.c} (the gnoll ${ids.a}) at ${JSON.stringify(found)}`);
+      });
+      await run.do('nothing armed: a tap on the ground drawn under the goblin\'s name is a move\'s (it moves Ria, or asks as a move does); a name does not catch it', async () => {
+        await disarm(page);
+        const cur = await page.evaluate((h) => window.hextable.state.entities[h].pos, hero);
+        const b = await boxOf(page, nameC, 'name'); let found = null;
+        for (let y = Math.floor(b.y) + 1; y < b.y + b.h && !found; y += 2) for (let x = Math.floor(b.x) + 1; x < b.x + b.w; x += 3) {
+          const raw = await rawAt(page, x, y);
+          if (raw.map && !raw.id && raw.hex && raw.named.includes(ids.c)) { found = { x, y, hex: raw.hex }; break; }
+        }
+        if (!found) throw new Error('no pixel of the goblin\'s name has bare ground under it');
+        const k = await mark(page); await tapAt(page, touch, found.x, found.y);
+        // what a tap on bare ground does in a fight: Ria goes, or the table asks first (an Opportunity Attack, too far); what it never does is take the name for the goblin (select it, offer to attack it, choose it)
+        await wait(page, ([k]) => window.hextable.state.timeline.slice(k).some((e) => e.type === 'moved') || !!document.getElementById('toast')?.textContent && !document.getElementById('toast').hidden, [k], 6000).catch(() => {});
+        const seen = await page.evaluate(([k, hero]) => ({ toast: document.getElementById('toast')?.hidden ? '' : document.getElementById('toast')?.textContent ?? '', moved: window.hextable.state.timeline.slice(k).some((e) => e.type === 'moved' && e.id === hero), struck: window.hextable.state.timeline.slice(k).some((e) => e.type === 'attack' && e.actor === hero), selected: window.hextable.selected ?? null, kind: window.hextable.mode.kind }), [k, hero]);
+        if (seen.struck || seen.kind !== 'move' || /Selected |tap again to attack|ft away|Move closer/.test(seen.toast)) throw new Error(`the tap on the ground under the name was taken for the goblin: ${JSON.stringify({ found, seen })}`);
+        if (!seen.moved && !/Opportunity Attack|Tap again to go|reach|far|speed|Move|move/.test(seen.toast)) throw new Error(`the tap on the ground under the name did nothing a move does: ${JSON.stringify({ found, seen })}`);
+        await idle();
+      });
+      await run.do('a drag that starts on a name pans the map as a drag anywhere does', async () => {
+        const p = centre(await boxOf(page, nameA, 'name')), cam = () => page.evaluate(() => { const c = (window.hextable.R.inner ?? window.hextable.R).cam; return { x: c.x, z: c.z }; }), before = await cam();
+        if (touch) {
+          const cdp = await ctx.newCDPSession(page), pt = (x, y) => [{ x, y, id: 1 }];
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(p.x, p.y) });
+          for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(p.x - 12 * i, p.y + 6 * i) });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await page.mouse.move(p.x, p.y); await page.mouse.down();
+          for (let i = 1; i <= 6; i++) await page.mouse.move(p.x - 12 * i, p.y + 6 * i);
+          await page.mouse.up();
+        }
+        await sleep(300);
+        const after = await cam();
+        if (Math.hypot(after.x - before.x, after.z - before.z) < 0.5) throw new Error(`the map did not pan: ${JSON.stringify({ before, after })}`);
+      });
+      await run.do('the shortbow armed (the view put back on the gnoll): a tap on the gnoll\'s name attacks the gnoll', async () => {
+        await page.evaluate(async (a) => { const h = window.hextable, I = h.R.inner ?? h.R, G = (await import('./shared/grid.js')).gridOf(h.state.map), w = G.toWorld(h.state.entities[a].pos), up = I.screenAxes().up, step = Math.hypot(G.toWorld({ q: 1, r: 0 }).x - G.toWorld({ q: 0, r: 0 }).x, G.toWorld({ q: 1, r: 0 }).z - G.toWorld({ q: 0, r: 0 }).z); I.cam.x = w.x + up[0] * 2.5 * step; I.cam.z = w.z + up[1] * 2.5 * step; I.cam.goal = null; I.cam.pitch = 0.55; }, ids.a);
+        await viewStill(page).catch(() => {}); await sleep(700);
+        await arm(page, 'atk:shortbow', nameA);
+        const p = centre(await boxOf(page, nameA, 'name')), raw = await rawAt(page, p.x, p.y);
+        if (!raw.map || raw.id === ids.a || !raw.named.includes(ids.a)) throw new Error(`the scenario cannot show the rule: ${JSON.stringify(raw)}`);
+        const k = await mark(page); await tapAt(page, touch, p.x, p.y);
+        await wait(page, ([k]) => window.hextable.state.timeline.slice(k).some((e) => e.type === 'attack'), [k], 8000).catch(async () => { throw new Error(`no attack from a tap on the name: raw ${JSON.stringify(raw)}, toast "${await page.evaluate(() => document.getElementById('toast')?.textContent)}"`); });
+        const got = await strikes(page, k); if (got.length !== 1 || got[0] !== ids.a) throw new Error(`the attack went to ${JSON.stringify(got)}, the gnoll is ${ids.a}`);
+        await idle();
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
+export default async function nametap(browser, url) {
+  await run1(browser, url, 'a name and a bar are part of the creature for a tap, at 390x844 with touch', PHONE);
+  await run1(browser, url, 'a name and a bar are part of the creature for a tap, at 1280x800', DESK);
+}

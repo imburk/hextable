@@ -34,6 +34,7 @@ const REGISTRY = {
   walkup: ['walkup'],
   aimrange: ['aimrange'],
   cancelaim: ['cancelaim'],
+  nametap: ['nametap'],       // #1881
   tvsize: ['tvsize'],
   classfeatures: ['classfeatures'],
   objectaim: ['objectaim', 'objectstate'],
