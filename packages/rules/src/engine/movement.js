@@ -1,7 +1,7 @@
 // Movement actions (engine.js): move, dash, stand, disengage, and walking together (follow,
 // marchingOrder, partyFollow). Walking itself: Opportunity Attacks, noticing, traps, engaging.
 import { gridOf, col, key } from '../grid.js';
-import { apart, apartAt, concealed, footprint, FT, ground, inWater, landing, measure, overlapAt, STEP_MAX, unseenCreature } from '../space.js';
+import { apart, apartAt, concealed, footprint, FT, ground, inWater, landing, measure, overlapAt, shapeOf, STEP_MAX, unseenCreature } from '../space.js';
 import { areaCells, entered, holds, snapshot, stepped, zonesOf } from '../zones.js';
 import { canSee, hiddenFrom } from '../sight.js';
 import { seenName, sightRule, unknown } from '../vision.js';
@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { effectsOf, endEffect, movedSave } from '../durations.js';
@@ -450,11 +450,15 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   // The footing of the one in front, worked out once for each front and each set of creatures the follower does not know of (nearly
   // always none, so once a front: #736 item 2), on the game as the follower knows it (`without`): a creature it does not know of
   // bars no way, so where the follower stops never tells of one (#736 item 1; formation's places are judged the same way).
+  // The shortcuts (#1894, `SHORTCUTS`, world.js; the same walk without them gives the same events and state): the footing is asked only of places within KEEP_UP of the one in front (`near`, below), so it is searched only as far as
+  // they can be on it, and the columns of surfaces are read once for all the searches of this walk (`columns`; a map that changes under it starts it over).
+  const columns = SHORTCUTS.on ? columnCache() : null;
+  const searched = (o) => (columns ? { ...o, columns } : o);
   const footings = new Map();
-  const dropped = (x) => fellDown(s, ev, leader, walked, x);
+  const dropped = (x) => fellDown(s, ev, leader, walked, x, columns);
   const footingFor = (front, lurkers) => {
     const k = `${front.id}|${lurkers.map((o) => o.id).join(',')}`;
-    if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front));
+    if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front, columns ? { columns, ceiling: footingCeiling(s, G, front) } : {}));
     return footings.get(k);
   };
   // A follower that fell 10 feet or more (the falls that roll damage; a shorter drop, or a slowed one, is judged by feet alone) out of the column stops following (#1283, DEBT W95): the fall is not stored, so once it has stood nothing would
@@ -476,7 +480,7 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     const withFront = footingFor(front, lurkers);
     // In lockstep one that is kept up stays where it is, even in the very cell the one in front passes through (the end of the walk sorts out who must make room): it takes a cell only once the one in front is further than that (what it does then is judged as at the end of a walk).
     if (cap && up(f) && apartAt(s, front, front.pos, f, f.pos) <= KEEP_UP && withFront(f.pos)) { moved.add(f.id); front = f; continue; }
-    const reach = lurkers.length ? knownWays(s, f, lurkers, dropped(f)) : moveOptions(s, f, dropped(f));
+    const reach = lurkers.length ? knownWays(s, f, lurkers, searched(dropped(f))) : moveOptions(s, f, searched(dropped(f)));
     const frontI = along(trail, front.pos, G, s).i;
     // The places it could stop, and where it stands now (staying put costs nothing).
     const spots = [...(crowded ? [] : [{ k: key(f.pos), h: f.pos, cost: 0 }]), ...[...reach].filter(([, v]) => v.canStop).map(([k, v]) => ({ k, h: v.h, cost: v.cost }))];
@@ -508,7 +512,7 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     // alone (`only`, world.js `moveOptions`): the place if it can be reached that way, else the best place that can, if it keeps the follower as close to the one in front. Else it goes as before.
     let ways = reach;
     if (best && best.k !== key(f.pos) && !route(reach, best.k).every((st) => safe.has(key(st.h)))) {
-      const own = { ...dropped(f), only: new Set([...safe]) };
+      const own = searched({ ...dropped(f), only: new Set([...safe]) });
       const on = lurkers.length ? knownWays(s, f, lurkers, own) : moveOptions(s, f, own);
       if (on.get(best.k)?.canStop) ways = on;
       else {
@@ -538,6 +542,14 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   }
 }
 
+// How far (feet of cost) a search for the footing of `front` need go for `march`: it asks of a place only when a follower standing there is within KEEP_UP of it, and a place is on the footing only up to 2 x FT x (its distance
+// from `front` + KEEP_UP), so no place it asks of costs more than that of the farthest it can be. The distance of the anchors is at most KEEP_UP and what the two creatures reach from their anchors (their nearest parts are
+// KEEP_UP apart at most, and the grid's distance is never more than the measure `apartAt` takes); one more FT, because a square search clamps what it spends at its ceiling, and a clamped place must still cost more than the test allows.
+const footingCeiling = (s, G, front) => {
+  const reaches = (x) => Math.max(0, ...shapeOf(x, G).map(([dq, dr]) => G.dist({ q: 0, r: 0 }, { q: dq, r: dr })));
+  const span = Math.max(0, ...living(s).filter((x) => x.follow).map(reaches));
+  return 2 * FT * (KEEP_UP + reaches(front) + span + KEEP_UP) + FT;
+};
 // A creature the party does not know is there: one the DM hid, one hiding from this follower, and
 // under the los and light rules one nobody in the party can see. A formation is laid out as if it
 // were not there, so the shape the party takes never gives it away; a follower whose place it holds
@@ -674,7 +686,7 @@ const knownWays = (s, e, lurkers, opts = {}) => moveOptions(without(s, e, lurker
 // walk began lower than the follower and off the follower's footing (judged on the game as the follower knows it). So a leader who fell
 // earlier (pushed, a floor giving way, a spell, placed by the DM) and then walks is not followed down and up again; a follower with no way
 // to its level stops and stops following, as when a way is gone. A leader above its followers (a ledge, a ladder, stairs) is followed as before.
-const fellDown = (s, ev, leader, walked, x) => {
+const fellDown = (s, ev, leader, walked, x, columns = null) => {
   // Anyone in the formation who fell during this action (the leader, or a follower the one ahead of this one keys its place on) leaves the
   // level below to those who did not fall; and one who is Prone (a follower who fell on an earlier move, #1251) does not climb back up.
   // Known limits (DEBT W95): a follower that fell stops following (`lost`, in march), so a Stood one never climbs back; a Prone follower stops following where only a ladder, climb or swim reaches the leader (intended).
@@ -684,7 +696,7 @@ const fellDown = (s, ev, leader, walked, x) => {
   const from = walked[0];
   if (!from || from.z === undefined || !(from.z < x.pos.z) || !ground(s.map, x.pos) || !ground(s.map, from)) return {};
   const lk = living(s).filter((o) => o.id !== x.id && unseenBy(s, o, x) && hostile(o, x));
-  return footingOf(lk.length ? without(s, x, lk) : s, x)(from) ? {} : { footing: true };
+  return footingOf(lk.length ? without(s, x, lk) : s, x, columns ? { columns } : {})(from) ? {} : { footing: true };
 };
 // A party mover's move laid out on what the party knows (stage C7, review of #368, M2; the re-review, N1 to N3): the route
 // is the one the party can see, as if a creature it does not know of were not there. Refusing the move ("Too far"), or
