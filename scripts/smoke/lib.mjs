@@ -416,6 +416,49 @@ window.__still = async (a, ms = 20000) => {
 export const setPace = (p, v) => p.evaluate((x) => { localStorage.setItem('hextable.pace', JSON.stringify(x)); window.hextable.timeline.setPace(window.hextable.pace()); }, v);
 
 
+// A fight whose order is chosen, not waited for (#1892): `n` or more living foes take their turns one after another from the turn this leaves it on, a foe's. The old way started fights
+// until the dice happened to put three foes in a row, and said so when twenty-four fights did not. Here the party and the foes are made whole (setHp brings back the dead), the fight is
+// started beside a foe, the foes are made up to `n` by spawning goblins if the fight holds fewer (they join it), every hero is set aside to the end of the round with `endKeep` (the DM's
+// stepAway: the heroes' places in the order are at the end, for good), the foes' turns are ended one by one until the heroes are all there and a foe is up, and the heroes are brought
+// back (stepBack). The order is then the foes, then the heroes: the run is as long as the foes are many, and a hero's turn follows it. Leaves the page at pace `instant`; returns { pc, foe, run }.
+export async function foeRun(page, n) {
+  await setPace(page, 'instant');
+  const ids = await page.evaluate(() => {
+    const h = window.hextable, alive = (e) => e.hp > 0 && !e.dead;
+    document.getElementById('dm-auto').checked = false;
+    if (h.state.encounter) h.act({ type: 'endEncounter' });
+    for (const e of Object.values(h.state.entities)) if ((e.kind === 'pc' || e.side === 'foe') && (e.dead || e.hp < e.maxHp)) h.act({ type: 'setHp', actor: e.id, hp: e.maxHp });
+    const foe = Object.values(h.state.entities).find((e) => e.side === 'foe' && alive(e) && !e.hidden && (e.attacks?.length || e.actions?.length));
+    return { pc: Object.values(h.state.entities).find((e) => e.kind === 'pc' && alive(e)).id, foe: foe.id };
+  });
+  await placeBeside(page, ids.pc, ids.foe);
+  await page.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), ids.foe);
+  await calm(page);
+  const foesIn = () => page.evaluate(() => { const S = window.hextable.state; return S.encounter.order.filter((o) => S.entities[o.id].side === 'foe' && S.entities[o.id].hp > 0 && !S.entities[o.id].dead).length; });
+  for (let k = 0; k < n && (await foesIn()) < n; k++) {
+    await spawnNear(page, 'goblin-warrior', { near: ids.foe });
+    await calm(page);
+  }
+  if ((await foesIn()) < n) throw new Error(`fewer than ${n} foes in the fight`);
+  const heroes = await page.evaluate(() => window.hextable.state.encounter.order.map((o) => o.id).filter((id) => window.hextable.state.entities[id].side === 'party'));
+  for (const id of heroes) { await page.evaluate((i) => window.hextable.act({ type: 'stepAway', actor: i, how: 'endKeep' }), id); await calm(page); }
+  const look = () => page.evaluate(() => {
+    const S = window.hextable.state, E = S.encounter, o = E.order, up = (id) => S.entities[id].hp > 0 && !S.entities[id].dead;
+    let run = 0; for (let j = E.turn; j < o.length && S.entities[o[j].id].side === 'foe' && up(o[j].id); j++) run++;
+    const cur = o[E.turn].id, firstHero = o.findIndex((x) => S.entities[x.id].side === 'party');
+    return { cur, run, side: S.entities[cur].side, home: o.slice(firstHero).every((y) => S.entities[y.id].side === 'party'), round: E.round };
+  });
+  let at = await look();
+  for (let i = 0; i < 40 && !(at.side === 'foe' && at.run >= n && at.home); i++) {      // foes still to take a turn before the heroes are all at the end: end their turns, one at a time
+    if (at.side === 'foe') await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), at.cur);
+    await calm(page);
+    at = await look();
+  }
+  if (!(at.side === 'foe' && at.run >= n && at.home)) throw new Error(`the order could not be set: a run of ${at.run} foes at ${at.cur} (${at.side}), round ${at.round}`);
+  for (const id of heroes) if (await page.evaluate((i) => !!window.hextable.state.entities[i].away, id)) { await page.evaluate((i) => window.hextable.act({ type: 'stepBack', actor: i }), id); await calm(page); }
+  return { ...ids, foe: at.cur, run: at.run };
+}
+
 // ---------- the monsters' pause at pace `instant` (#1862) ----------
 // The smoke passes play every page at pace `instant`, and many of them were paced by the DM's screen waiting 800 ms after each monster step. The game now
 // waits 150 ms at `instant` (packages/client/pace.js: whoever picks Instant should not wait longest), which would make the passes race the monsters, the
