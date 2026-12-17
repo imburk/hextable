@@ -529,12 +529,30 @@ export async function edgeAndOverlap(browser, url, label, opts) {
           for (let i = 0; i < 600; i++) { const ps = g.map((e) => I.screenOf(e.pos)); if (ps.every((p) => p && p.x < 24)) break; I.cam.x += ax.right[0] * 0.15; I.cam.z += ax.right[1] * 0.15; }
         });
         await viewStill(page).catch(() => {}); await sleep(600);
-        const l = await litNow(); off = l.filter((x) => !x.whole);
+        // #1896: a goblin whose edge is within a pixel or two of the page's 6 px margin is a tie between two measures taken a moment apart (the button's own timer, 400 ms; the test's, now). Slide on a hair at a time until no lit creature
+        // is that close to a side of the map, so the count is the same however a frame lands; the goblins stay on the edge (the next check says they are cut with their feet on the screen).
+        const slack = () => page.evaluate(() => {
+          const h = window.hextable, I = h.R.inner ?? h.R, hl = I.hl, die = document.getElementById('btn-menu'), floor = die && !die.hidden && die.getClientRects().length ? die.getBoundingClientRect().top - 6 : innerHeight - 6;
+          return Math.min(...[...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].map((id) => { const b = I.bodyOf(id); if (!b) return 99; const r = b.r, x0 = Math.min(b.x, b.head.x) - r, x1 = Math.max(b.x, b.head.x) + r, y0 = Math.min(b.y, b.head.y), y1 = Math.max(b.y, b.head.y);
+            return Math.min(Math.abs(x0 - 6), Math.abs(x1 - (innerWidth - 6)), Math.abs(y0 - 6), Math.abs(y1 - Math.min(innerHeight - 6, floor))); }));
+        });
+        for (let i = 0; i < 12 && (await slack()) < 4; i++) {
+          await page.evaluate(() => { const I = window.hextable.R.inner ?? window.hextable.R, ax = I.screenAxes(); I.cam.x += ax.right[0] * 0.03; I.cam.z += ax.right[1] * 0.03; });
+          await sleep(100);
+        }
+        await viewStill(page).catch(() => {}); await sleep(600);
+        // the button follows the view on a timer: read the two together until they have stood still and agree, and only then call it a fault (what both say is in the message)
+        let l, b, prev = '';
+        for (let i = 0; i < 12; i++) {
+          l = await litNow(); off = l.filter((x) => !x.whole);
+          b = await page.evaluate(() => { const e = document.getElementById('hint-next'); return e.hidden ? '' : e.textContent; });
+          const now = JSON.stringify(l) + b;
+          if (now === prev && b === `Next target (${off.length} off the map)`) break;
+          prev = now; await sleep(500);
+        }
         const pointOff = await page.evaluate(() => { const h = window.hextable; return Object.values(h.state.entities).filter((e) => e.side === 'foe').filter((e) => { const p = h.R.screenOf(e.pos); return !p || p.x < 4 || p.y < 4 || p.x > innerWidth - 4 || p.y > innerHeight - 4; }).length; });
         if (off.length <= pointOff) throw new Error(`the scenario has no foe cut by the edge with its feet on the screen: ${off.length} not whole, ${pointOff} with feet off: ${JSON.stringify(l)}`);
-        await wait(page, () => !document.getElementById('hint-next').hidden, null, 3000);
-        const b = await page.evaluate(() => document.getElementById('hint-next').textContent);
-        if (b !== `Next target (${off.length} off the map)`) throw new Error(`the button says "${b}" with ${off.length} not whole: ${JSON.stringify(l)}`);
+        if (b !== `Next target (${off.length} off the map)`) throw new Error(`the button says "${b}" with ${off.length} not whole, after standing still: ${JSON.stringify(l)} slack ${await slack()}`);
         await shot('1-counted');
       });
       await run.do('a tap on it brings one where it is whole, clear of the hint bar, and a tap on its body picks it', async () => {
@@ -659,6 +677,10 @@ export default async function (browser, url) {
   await phoneTurnNoChange(browser, url, 'A turn with all in view moves nothing at 390x844 with touch', PHONE);
   await edgeAndOverlap(browser, url, 'Next target counts what the edge cuts, and a foe over a friend is the tap at 390x844 with touch', PHONE);
   await edgeAndOverlap(browser, url, 'Next target counts what the edge cuts, and a foe over a friend is the tap at 1280x800', DESK);
+}
+
+// #1896: the second half, a pass of its own (`nextaims`), so that the job's retry fits its limit.
+export async function aims(browser, url) {
   await nextTarget(browser, url, 'Next target at 1280x800', { viewport: { width: 1280, height: 800 } });
   await nextTarget(browser, url, 'Next target at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await nextTargetAims(browser, url, 'Next target for a weapon and Bless at 1280x800', { viewport: { width: 1280, height: 800 } });

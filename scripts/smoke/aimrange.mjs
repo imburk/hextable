@@ -106,5 +106,5 @@ async function aim(browser, url, label, opts) {
 export default async function (browser, url) {
   await aim(browser, url, 'aiming range and area at 1280x800', { viewport: { width: 1280, height: 800 } });
   await aim(browser, url, 'aiming range and area at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await nextTargetPass(browser, url);       // #1765: the same wizard's Magic Missile, with foes off the map
+  await nextTargetPass(browser, url);       // #1765: the first half of Next target (the half the pass `nextaims` does not run): turns and edges
 }
