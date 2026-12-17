@@ -43,7 +43,7 @@ test('the walk along the ray still comes first: a foe the ray passes through is 
 
 test('the app applies it only to an aim that prefers foes, and lets one finger on a friend through when no foe is under it', () => {
   const a = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  assert.match(a, /import \{ floorOfFriend, foeUnderFinger, takeName \} from '\.\/tilepick\.js'/);
+  assert.match(a, /import \{ floorOfFriend, foeUnderFinger, nameMay, takeName \} from '\.\/tilepick\.js'/);
   assert.match(a, /return side === 'foe' \? foeUnderFinger\(first, \{ under: hit\.under, valid, want \}\) : first;/, 'a spell that heals (side friend) takes the friend as it did');
   assert.match(a, /\(hit\.along\?\.length \?\? 0\) < 2 && !hit\.under\?\.length/, 'a lone friend with no foe body under the finger is returned as before');
   const r = readFileSync(new URL('../render-three.js', import.meta.url), 'utf8');

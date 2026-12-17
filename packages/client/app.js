@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords } from './hints.js';       // #1750, #1820
-import { floorOfFriend, foeUnderFinger, takeName } from './tilepick.js';       // #1820, #1823, #1881
+import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
 import { provokers } from './provokes.js';
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
@@ -2609,19 +2609,34 @@ function steady(hit) {
 }
 // #1881: a name or bar drawn over a creature is a tap on it where a creature is what the tap is for: an attack, an action, a spell or a feature aimed at one creature, and the choice of who to follow. In every other mode (a move, an area or a place aimed,
 // a destination, a wall, an object, nothing armed) a tap on a name is a tap on the ground it is drawn over, as it was: the hex under a name is the player's to choose.
-function namesWanted() {
-  if (mode.kind === 'follow') return true;
-  const e = S?.entities[selId];
-  if (!e || !['attack', 'action', 'spell', 'feature'].includes(mode.kind)) return false;
+// Returns null (no name counts), or `{ may(id), margin }`: which creatures' names count and whether the margin of a label does. The acting hero's own name never counts. An attack or an action takes the names of its foes only (a friend's name is ground, a tap on a
+// friend's body still asks first); a spell or a feature aimed at one creature, the names of the creatures it can be aimed at. Where the ground under a tap that met no body is a lit wall's (an attack's offer, #981), a foe's name wins only where the tap is inside the label.
+function namesWanted(raw0) {
+  const e = S?.entities[selId], known = (id) => !!S.entities[id];
+  if (mode.kind === 'follow') return { may: (id) => known(id) && nameMay(id, { self: selId }), margin: true };
+  if (!e || !['attack', 'action', 'spell', 'feature'].includes(mode.kind)) return null;
   const feature = mode.kind === 'feature' && !mode.area ? featureReading(e) : null;
-  if (!tapSide({ kind: mode.kind, spell: mode.kind === 'spell' ? SPELLS[mode.id] : null, feature })) return false;
-  if (mode.kind !== 'spell') return !mode.area;
-  const sp = aimOf();
-  return sp?.aim === 'creature' && !sp.area && !dirAgain() && !unaimed(sp) && !askNow(sp, mode.picked) && !isObjectAim(sp) && !isWallAim(sp) && !isPortalSpell(sp) && !isGlyphSpell(sp);
+  if (!tapSide({ kind: mode.kind, spell: mode.kind === 'spell' ? SPELLS[mode.id] : null, feature })) return null;
+  if (mode.kind === 'attack' || mode.kind === 'action') {
+    if (mode.area) return null;
+    let margin = true;
+    if (!raw0.id && raw0.hex) { const walls = hitOffers(e); margin = !(walls.length && wallTapped(S, walls, raw0.hex, strikeOf(e, mode.id), e, gridOf(S.map))); }
+    return { may: (id) => known(id) && nameMay(id, { self: selId, foe: (x) => hostile(S.entities[x], e) }), margin };
+  }
+  let ids;
+  if (mode.kind === 'spell') {
+    const sp = aimOf();
+    if (!(sp?.aim === 'creature' && !sp.area && !dirAgain() && !unaimed(sp) && !askNow(sp, mode.picked) && !isObjectAim(sp) && !isWallAim(sp) && !isPortalSpell(sp) && !isGlyphSpell(sp))) return null;
+    try { ids = spellTargets(e, sp); } catch { return null; }
+  } else {
+    if (mode.area) return null;
+    try { ids = targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }); } catch { return null; }
+  }
+  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true };
 }
 R.onTap = (raw0) => {
   if (!S || !T || tapSkips()) return;
-  const raw = raw0.named?.length && namesWanted() ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null)) : raw0;       // #1881
+  const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;

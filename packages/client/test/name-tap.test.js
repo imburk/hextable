@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { namesUnder, nameOrBody, takeName, NAME_PAD } from '../tilepick.js';
+import { namesUnder, nameOrBody, takeName, nameMay, NAME_PAD } from '../tilepick.js';
 import { foeUnderFinger } from '../tilepick.js';
 import { sideFirst } from '../pickui.js';
 
@@ -113,12 +113,13 @@ test('the labels still take no pointer events: a drag or a pinch that starts on 
   assert.doesNotMatch(css.replace(/\.label \.alt \{[^}]*\}/, ''), /\.label[^{]*\{[^}]*pointer-events: auto/);
 });
 test('the app takes a name only where an action is aimed at one creature (or a follow), and before the tap is read', () => {
-  const f = app.slice(app.indexOf('function namesWanted() {'), app.indexOf('R.onTap = (raw0)'));
+  const f = app.slice(app.indexOf('function namesWanted(raw0) {'), app.indexOf('R.onTap = (raw0)'));
   assert.match(f, /mode\.kind === 'follow'/);
   assert.match(f, /\['attack', 'action', 'spell', 'feature'\]\.includes\(mode\.kind\)/);
   for (const w of ['tapSide(', '!sp.area', 'unaimed(sp)', 'askNow(', 'isWallAim', 'isObjectAim', 'dirAgain()', '!mode.area']) assert.ok(f.includes(w), `namesWanted checks ${w}`);
   assert.doesNotMatch(f, /kind === 'move'/, 'a move is never caught by a name');
-  assert.match(app, /const raw = raw0\.named\?\.length && namesWanted\(\) \? takeName\(raw0,/);
+  assert.match(app, /const names = raw0\.named\?\.length \? namesWanted\(raw0\) : null, raw = names \? takeName\(raw0,/);
+  for (const w of ['nameMay(id, { self: selId }', 'foe: (x) => hostile(S.entities[x], e)', 'ids })', 'wallTapped(S, walls, raw0.hex']) assert.ok(f.includes(w), `namesWanted: ${w}`);
 });
 
 test('with no body under the tap the label it is inside of comes before a nearer creature\'s margin', () => {
@@ -127,4 +128,40 @@ test('with no body under the tap the label it is inside of comes before a nearer
   assert.deepEqual(named.map((n) => [n.id, n.exact]), [['foe', false], ['friend', true]]);
   assert.equal(nameOrBody({ named }), 'friend');
   assert.equal(nameOrBody({ named: named.slice(0, 1) }), 'foe');       // the margin counts when it is all there is
+});
+
+// Which names count for the armed action (the stonewall smoke, 17 Dec: with the Longsword armed beside a lit wall, a tap on the floor next to the hero fell on the hero's own name, took the hex for the hero's, and struck no wall).
+test('nameMay: the acting hero\'s own name never counts, for any action', () => {
+  assert.equal(nameMay('me', { self: 'me' }), false);
+  assert.equal(nameMay('me', { self: 'me', foe: () => true }), false);
+  assert.equal(nameMay('me', { self: 'me', ids: ['me', 'ogre'] }), false);
+  assert.equal(nameMay(null, {}), false);
+});
+test('nameMay: an attack or an action takes the names of its foes; a friend\'s name is left as ground', () => {
+  const foe = (id) => id === 'ogre';
+  assert.equal(nameMay('ogre', { self: 'me', foe }), true);
+  assert.equal(nameMay('pip', { self: 'me', foe }), false);
+});
+test('nameMay: a spell or feature aimed at one creature takes the names of the creatures it can be aimed at; follow takes any other', () => {
+  assert.equal(nameMay('pip', { self: 'me', ids: ['pip', 'ogre'] }), true);
+  assert.equal(nameMay('far', { self: 'me', ids: ['pip', 'ogre'] }), false);
+  assert.equal(nameMay('pip', { self: 'me' }), true);
+});
+test('takeName with `may`: the hero\'s own name over the ground beside a lit wall leaves the tap as the ground\'s', () => {
+  const raw = { hex: { q: 5, r: 0, z: 0 }, id: null, along: [], named: [{ id: 'brann', far: 20, exact: true }], pointer: 'touch', at: [105, 107] };
+  assert.equal(takeName(raw, () => ({ q: 1, r: 1, z: 0 })).id, 'brann', 'without the rule the hero\'s own name was taken');
+  const got = takeName(raw, () => ({ q: 1, r: 1, z: 0 }), { may: (id) => nameMay(id, { self: 'brann', foe: () => true }) });
+  assert.equal(got, raw);       // the same hit: the hex is the ground's, no creature
+  const foe = { ...raw, named: [{ id: 'brann', far: 19, exact: true }, { id: 'gob', far: 20, exact: true }] };
+  assert.equal(takeName(foe, () => ({ q: 2, r: 2, z: 0 }), { may: (id) => nameMay(id, { self: 'brann', foe: (x) => x === 'gob' }) }).id, 'gob');       // the nearer label is the hero's own: the foe's is still taken
+  assert.equal(takeName(foe, () => ({ q: 2, r: 2, z: 0 })).id, 'brann', 'without the rule the hero\'s own name was taken');
+});
+test('a foe\'s name beside a lit wall, with no body under the tap, wins only inside the label, not its margin', () => {
+  const margin = { hex: { q: 5, r: 0, z: 0 }, id: null, along: [], named: [{ id: 'gob', far: 20, exact: false }] };
+  assert.equal(takeName(margin, () => ({ q: 2, r: 2, z: 0 }), { margin: false }), margin, 'a tap in the margin is the wall\'s ground');
+  assert.equal(takeName(margin, () => ({ q: 2, r: 2, z: 0 })).id, 'gob', 'off a wall the margin counts, as before');
+  const inside = { ...margin, named: [{ id: 'gob', far: 20, exact: true }] };
+  assert.equal(takeName(inside, () => ({ q: 2, r: 2, z: 0 }), { margin: false }).id, 'gob');
+  assert.equal(nameOrBody({ named: [{ id: 'a', far: 1, exact: false }, { id: 'b', far: 2, exact: true }], margin: false }), 'b');
+  assert.equal(nameOrBody({ bodyId: 'x', bodyFar: 30, named: [{ id: 'a', far: 1, exact: false }], margin: false }), null);
 });

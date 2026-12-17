@@ -57,17 +57,27 @@ export function namesUnder(at, labels = [], pad = NAME_PAD) {
 }
 // The creature a tap on a label means, given the one its ray met (`bodyId` at `bodyFar`, or none): the creature of the nearest label the tap is inside of, or failing one the nearest whose margin it is in, when no body was met, or the nearest label the tap is inside of when it stands nearer the eye than the body met; else null (the body is the tap, nothing changes).
 // A label of the very creature the ray met is the body's own. `bodyFar` unknown counts as nearer (the body wins): a label never takes a tap from a body it cannot be compared with.
-export function nameOrBody({ bodyId = null, bodyFar = null, named = [] } = {}) {
-  if (bodyId == null) return ((named ?? []).find((x) => x?.exact) ?? (named ?? [])[0])?.id ?? null;       // a label the tap is inside of comes before another's margin, however near
+// `margin` false: the margin of a label counts for nothing (the tap's ground is a lit wall's, and a foe's name wins there only where the tap is inside the label itself).
+export function nameOrBody({ bodyId = null, bodyFar = null, named = [], margin = true } = {}) {
+  if (bodyId == null) return ((named ?? []).find((x) => x?.exact) ?? (margin ? (named ?? [])[0] : null))?.id ?? null;       // a label the tap is inside of comes before another's margin, however near
   const n = (named ?? []).find((x) => x?.id != null && x.exact);       // a body is under the tap: only the drawn label itself takes it from the body, not the margin around it that a finger is allowed
   return n && n.id !== bodyId && Number.isFinite(bodyFar) && n.far < bodyFar ? n.id : null;
 }
 // The hit the app reads (`raw` from the renderer: `id`, `hex`, `along`, `under`, `ground`, `far`, and `named`, the labels under the tap), where a name is taken for the creature it belongs to: that creature is the hit, standing where it stands, the only one the ray
 // met (`along`), and what was ground under the tap stays the ground (`ground`). `posOf(id)` is the creature's space, or null for one that is not on the map (then nothing is taken). A hit that is a fly column (`block`) or the plane of one is left as it was.
+// Whether the name of creature `id` counts for the armed action: never the acting hero's own (`self`); with `foe(id)`, only a foe of the one acting (an attack, an action: a friend's name is ground there); with `ids`, only a creature the action can be aimed at (a spell or
+// a feature aimed at one creature); with neither, any other creature (the choice of who to follow).
+export function nameMay(id, { self = null, foe = null, ids = null } = {}) {
+  if (id == null || id === self) return false;
+  if (foe && !foe(id)) return false;
+  return !ids || ids.includes(id);
+}
 // Where the name loses to a body, or no label is under the tap, `raw` comes back as it was.
-export function takeName(raw, posOf = () => null) {
+// Which names count is the app's to say (the creatures the armed action is for), `may(id)`: only those labels are looked at, the others are ground (`nameMay`; the acting hero's own name is never one: an attack armed beside a lit wall had the tap on the floor
+// next to the hero taken for the hero's own name, which made the hex the hero's and struck nothing); `margin`: see `nameOrBody`.
+export function takeName(raw, posOf = () => null, { may = () => true, margin = true } = {}) {
   if (!raw || raw.block !== undefined || raw.plane) return raw;
-  const id = nameOrBody({ bodyId: raw.id ?? null, bodyFar: raw.far ?? null, named: raw.named }), pos = id == null ? null : posOf(id);
+  const id = nameOrBody({ bodyId: raw.id ?? null, bodyFar: raw.far ?? null, named: (raw.named ?? []).filter((x) => x && may(x.id)), margin }), pos = id == null ? null : posOf(id);
   if (!pos) return raw;
   const ground = raw.ground ?? (!raw.id && raw.hex && !raw.hidden ? { q: raw.hex.q, r: raw.hex.r, z: raw.hex.z } : null);
   const { none, hidden, ghost, named, far, ...rest } = raw;
