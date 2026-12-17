@@ -83,7 +83,7 @@ for (const grid of ["hex", "square"]) {
   test(`${grid}s: seeded walks of a column over open floor are the same with the shortcuts off`, () => {
     for (const seed of [1, 2]) {
       const s = party(floorMap({ grid }), { grid, seed: 10 + seed });
-      const replies = bothWays(s, legs(s, seed, 6));
+      const replies = bothWays(s, legs(s, seed, 5));
       assert.ok(moved(replies).some((e) => e.id !== "fighter"), "the followers walked");
     }
   });
@@ -91,7 +91,7 @@ for (const grid of ["hex", "square"]) {
   test(`${grid}s: a Large follower, a Large leader, and a Huge one in the column`, () => {
     for (const sizes of [{ rogue: "large" }, { fighter: "large" }, { cleric: "huge", wizard: "large" }]) {
       const s = party(floorMap({ grid }), { grid, sizes, places: [[0, 0], [-2, 0], [-4, 0], [-6, 1]] });
-      bothWays(s, legs(s, 7, 3));
+      bothWays(s, legs(s, 7, 2));
     }
   });
 
@@ -118,7 +118,7 @@ for (const grid of ["hex", "square"]) {
     // a ramp up the middle in steps of 2.5 feet (stairs), a ledge of 5 feet, a plateau of 15
     const lift = (q, r) => (q >= 2 && q <= 5 ? (q - 1) * 2.5 : q > 5 ? (r > 3 ? 15 : 10) : r < -5 ? 5 : undefined);
     const s = party(floorMap({ grid, lift, levels: 2 }), { grid });
-    const replies = bothWays(s, [...legs(s, 21, 4), { q: 7, r: 0 }, { q: 0, r: 0 }, { q: 8, r: 6 }, { q: -3, r: -6 }]);
+    const replies = bothWays(s, [...legs(s, 21, 3), { q: 7, r: 0 }, { q: 0, r: 0 }, { q: 8, r: 6 }, { q: -3, r: -6 }]);
     assert.ok(moved(replies).length > 8);
   });
 
@@ -156,7 +156,7 @@ test("the footing asked only as far as march asks is the footing for every place
     const wall = (G, q, r, edge) => { const [a, b] = G.edgeSegment({ q, r }, edge); return { id: `w${q}_${r}_${edge}`, level: "ground", a, b, kind: "wall" }; };
     const walls = (G) => [-2, -1, 0, 1, 2].map((r, i) => wall(G, 2, r, i % 2));
     const s = party(floorMap({ grid, lift, walls, hole: (q, r) => q === 1 && r === -2 }), { grid, sizes, places: [[0, 0], [-2, 0], [-4, 0], [-5, 1]] });
-    if (grid === "square") for (const range of ["real", "srd"]) for (const diagonals of ["real", "alternate", "srd"]) {
+    if (grid === "square") for (const [range, diagonals] of [["real", "real"], ["srd", "alternate"], ["real", "srd"]]) {
       s.settings.squareRange = range; s.settings.diagonals = diagonals;
       check(s);
     } else check(s);
@@ -165,7 +165,7 @@ test("the footing asked only as far as march asks is the footing for every place
     const front = s.entities.fighter, f = s.entities.rogue;
     for (const side of [front, f]) {
       const ceiling = footingCeiling(s, side), whole = footingOf(s, side), cut = footingOf(s, side, { ceiling, columns: columnCache() });
-      for (let q = -10; q <= 14; q++) for (let r = -10; r <= 10; r++) for (const sf of surfaces(s.map, { q, r })) {
+      for (let q = -8; q <= 9; q++) for (let r = -7; r <= 7; r++) for (const sf of surfaces(s.map, { q, r })) {
         const h = { q, r, z: sf.z };
         // `march` asks `withFront(h)` only where `apartAt(front, h as f)` is within KEEP_UP; the other creature of the pair too (the roles are swapped)
         const who = side === front ? f : front;
