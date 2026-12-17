@@ -71,6 +71,7 @@ const sha = (x) => createHash("sha256").update(x).digest("hex");
 const RITUAL_NOW = "\"text\":\"Cast a Ritual spell from your spellbook as a Ritual without preparing it. The engine builds Ritual casts (10 minutes longer, no slot) but holds no spellbook, so it casts only the spells the Wizard has prepared; the DM checks the spellbook and makes the cast.\"";
 const RITUAL_MAIN = "\"text\":\"Cast any Ritual spell in your spellbook as a Ritual without preparing it. Ritual casting is not built.\"";
 
+const TRAIL = { "hex moves autoEngage false": 4, "square moves autoEngage false": 3 };      // #1890: the first result that is no longer main's (below)
 test("the recorded scenarios are all there", () => {
   assert.deepEqual(scenarios(kit(M)).map((x) => x.name), Object.keys(REC));
 });
@@ -82,8 +83,16 @@ for (const sf of ["off", "casts"]) for (const sc of scenarios(kit(M), sf)) {
     // #523 (addition F of homebrew-subclasses.md) adds `whit:<attacker>:<target>` to a fight's flags after a weapon hit: only those keys are taken out, so the pin still checks everything else is as on main.
     // #1325 (adventure modules, A2): a new game holds an empty campaign, `"campaign":{"order":[],"current":null,"modules":{}}`, taken out as `packs` is.
     // #836 (swimming): the map is format 3 and each water tile has `"depth":10`; both are put back as they were (format 2, no depth) before hashing.
-    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":34,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\}/g, '}')));
+    const raw = run(M, sc), got = raw.map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":34,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\}/g, '}')));
     assert.equal(got.length, REC[sc.name].length, "as many results");
-    got.forEach((h, i) => assert.equal(h, REC[sc.name][i], `result ${i} of ${got.length} (the last is the state)`));
+    // #1890 (the column walks the cells the column has stood on): in these two scripts the wizard, a follower already within KEEP_UP of the one in front, was stepped by main onto a cell nobody had stood on
+    // (beside the rogue's place, never walked) on the leader's third walk on hexes and second on squares; it now stays where it stood, still kept up (`march`, movement.js; follow-trail.test.js). That one follower's step is the
+    // whole difference, but it moves everything told or kept after it, so from that action on only that each action was accepted is checked, as the leader and the rogue still walk the same cells;
+    // the results before it are main's byte for byte, as ever.
+    const k = TRAIL[sc.name] ?? got.length;
+    got.forEach((h, i) => {
+      if (i < k) return assert.equal(h, REC[sc.name][i], `result ${i} of ${got.length} (the last is the state)`);
+      if (i < got.length - 1) assert.equal(JSON.parse(raw[i])[0], true, `result ${i} was accepted`);
+    });
   });
 }
