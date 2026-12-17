@@ -70,7 +70,7 @@ import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame
 import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
-import { initWater } from './water.js';
+import { initWater, tideWords } from './water.js';
 import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
@@ -740,8 +740,17 @@ function spellNobody(e, sp) {
 const strikeProbe = (e) => (id) => dry(mode.kind === 'action' ? { type: 'act', actor: e.id, action: mode.id, target: id } : { type: 'attack', actor: e.id, target: id, attack: mode.id, ...(mode.extra ?? {}) });
 const behind = (c) => (COVER_NAME[c] ? ` behind ${COVER_NAME[c]}` : '');
 
+// #1887: a tide that moved at the start of a round: the words of its log line and toast (water.js `tideWords`), made once for an event.
+const tideSaid = new WeakMap();
+const tideSay = (ev) => {
+  if (ev?.type !== 'water') return null;
+  if (!tideSaid.has(ev)) tideSaid.set(ev, tideWords(ev, { S, dm: isDM(), heroes: Object.values(S?.entities ?? {}).filter((e) => e.side === 'party' && e.kind === 'pc' && e.pos && !e.dead && mine(e)) }));
+  return tideSaid.get(ev);
+};
 // The log's line for an event: [text, class, kind], kind being what the log filters by (logview.js). null when the event says nothing.
 function describe(ev) {
+  const t = tideSay(ev);
+  if (t) return withLuck([t.line, '', kindOf(ev)], ev);
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
   const d = c ? [c, ''] : words(ev);
   return d ? withLuck([d[0], d[1] || '', kindOf(ev)], ev) : null;
@@ -947,6 +956,8 @@ function beat(ev, ctx) {
   const line = describe(ev);
   LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
+  const tide = tideSay(ev);
+  if (tide) toast(tide.toast, true, 3200);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one)
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
