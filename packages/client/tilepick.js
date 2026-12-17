@@ -158,3 +158,22 @@ export function rayMeets(eye, dir, arr, n, stride = 10, far = 200) {
   }
   return false;
 }
+
+// #1913 (replays KT28 and KT30, 17 Dec): the player taps the hex right in front of the selected hero and the tap is taken for him: his body is drawn over that hex (the hero's head and shoulders stand over the floor behind him), he is selected
+// already, so nothing happens, and a second tap opens his sheet. Measured on the flat valley (390x844 touch and 1280x800, camera 22 and 14 away, tilt 0.95 and 0.6, every yaw tried): 22 to 25% of the floor of the hex ahead answered with the hero
+// (28 to 36% at the low tilt), and all of that was the upper part of his body: the lower half of the body (foot to waist) is over his own hex at every tilt measured, the head over the next one. So the part of the selected hero's body that stands
+// over ANOTHER hex's floor goes to that hex, where it is empty and in reach (`floorOfFriend`); his feet and trunk (`SELF_CORE`, the lower half of the segment from foot to head, a finger wide), his own hex's floor and his drawn name stay his, and a tap on
+// his body that meets no other floor selects him as before (#1741, #1820). `t` is where the tap falls along the body, 0 at the foot and 1 at the head (the nearest point of the segment); `body`: { x, y, head: { x, y } } as the renderer's `bodyOf` says.
+export const SELF_CORE = 0.5;
+export function alongBody(at, body) {
+  const [x, y] = at ?? [], f = body, h = body?.head;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !f || !h) return null;
+  const dx = h.x - f.x, dy = h.y - f.y, len = dx * dx + dy * dy;
+  return len ? Math.max(0, Math.min(1, ((x - f.x) * dx + (y - f.y) * dy) / len)) : 0;
+}
+// Whether the tap on the selected hero's own body is on the part that gives way to the floor behind it: above the trunk, and not on his own drawn name (`named`: the labels under the tap, `self`: his id). Unknown geometry: no, the hero is the tap.
+export function headOverFloor(at, body, named = [], self = null) {
+  if ((named ?? []).some((n) => n?.id != null && n.id === self && n.exact)) return false;
+  const t = alongBody(at, body);
+  return t !== null && t > SELF_CORE;
+}
