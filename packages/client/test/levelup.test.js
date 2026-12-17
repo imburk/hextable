@@ -34,11 +34,11 @@ test('the DM can level up a ready starter; the reason is empty and the button is
   assert.doesNotMatch(html, /disabled|lu-why/);
 });
 
-test('a player sees the line and a button that is off, with the reason as text on the page', () => {
+test('a player sees the line and the reason as text on the page, and no button that does nothing (#1911)', () => {
   const s = newGame(5), f = s.entities.fighter; f.xp = 300;
   const html = levelUpHtml(s, f, { dm: false, tag: 'cc' });
   assert.match(html, /Brenna can reach level 2\./);
-  assert.match(html, /data-levelup="fighter" disabled aria-describedby="cc-why-fighter"/);
+  assert.doesNotMatch(html, /<button|data-levelup|disabled/, 'nothing to tap: the DM does it');
   assert.match(html, /<p class="lu-why" id="cc-why-fighter">Only the DM levels a character up at this table\. Ask your DM\.<\/p>/);
 });
 
@@ -55,7 +55,7 @@ test('it says why in the middle of a fight, for a character typed in by hand, an
   assert.match(levelUpWhy(t, r, { dm: true }), /typed in by hand and has no build sheet/);
   const w = newGame(5), g = w.entities.wizard; g.level = 20; g.xp = 355000;
   assert.match(levelUpWhy(w, g, { dm: true }), /level 20/);
-  assert.match(levelUpHtml(t, r, { dm: true }), /disabled/);
+  assert.match(levelUpHtml(t, r, { dm: true }), /disabled/, 'the DM keeps the button, off, for a reason the DM can mend');
 });
 
 test('a name with markup in it is escaped', () => {
@@ -71,7 +71,7 @@ test('the character card chip: a live button for the DM, an off one with the rea
   const dm = levelUpChip(s, f, { dm: true });
   assert.match(dm, /Level 2 is ready/); assert.match(dm, /aria-label="Level up Brenna"/); assert.doesNotMatch(dm, /disabled/);
   const pl = levelUpChip(s, f, { dm: false });
-  assert.match(pl, /disabled aria-describedby="chip-why-fighter"/); assert.match(pl, /id="chip-why-fighter">Only the DM levels a character up at this table\. Ask your DM\./);
+  assert.doesNotMatch(pl, /<button|data-levelup|disabled/, '#1911: no faded button for a player'); assert.match(pl, /Level 2 is ready/); assert.match(pl, /id="chip-why-fighter">Only the DM levels a character up at this table\. Ask your DM\./);
   apply(s, { type: 'startEncounter', center: s.entities.m1.pos, radius: 40 }, DM);
   assert.equal(levelUpChip(s, f, { dm: true }), '', 'nothing on the card in a fight');
 });
@@ -97,5 +97,5 @@ test('the level card html: one live button for the DM; off with the reason for a
   const dm = levelCardHtml(s, [f], { dm: true });
   assert.match(dm, /data-levelup="fighter" aria-label="Level up Brenna">Level up</); assert.match(dm, /data-lc="close"/); assert.doesNotMatch(dm, /disabled/);
   const pl = levelCardHtml(s, [f], { dm: false });
-  assert.match(pl, /disabled aria-describedby="lc-why-fighter"/); assert.match(pl, /Ask your DM\./);
+  assert.doesNotMatch(pl, /data-levelup|disabled/, '#1911: no faded button for a player'); assert.match(pl, /data-lc="close"/, 'the x stays'); assert.match(pl, /Brenna: level 2/); assert.match(pl, /Ask your DM\./);
 });

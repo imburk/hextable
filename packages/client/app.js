@@ -83,7 +83,7 @@ import { initReactionPrompt } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
-import { createTimeline, paceFor, settle, placingSkips } from './timeline.js';
+import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
@@ -1023,7 +1023,7 @@ function beat(ev, ctx) {
   if (ev.type === 'commandedTurn' && S.entities[ev.id] && (mine(S.entities[ev.id]) || !isDM())) { select(ev.id); R.focus(ev.id); toast(String(ev.text ?? 'Its turn is yours.'), true); }
   else if (['pocketed', 'recalled', 'mounted', 'dismounted'].includes(ev.type) && line && S.entities[ev.by ?? ev.id] && mine(S.entities[ev.by ?? ev.id])) toast(line[0], true);
   if (ev.type === 'claimed' && S.entities[ev.id] && S.entities[ev.id].owner === T.you?.userId && !isDM()) { select(ev.id); R.focus(ev.id, true); }       // #1731: a player who takes a hero is shown it, never a bare dark map
-  else if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc') select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id); } else if (followTurn() && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
+  else if (ev.type === 'turn' && ev.id) { if (mine(S.entities[ev.id]) && S.entities[ev.id].kind === 'pc' && !placingStays(mode, S, selId)) select(ev.id); if (!isDM()) { if (!turnFrame(ev.id)) R.focus(ev.id); } else if (followTurn() && !turnFrame(ev.id)) R.focus(ev.id, reducedMotion()); }      // #1802: the DM's view follows a turn change unless the setting is off (Go to active and G always work); a player's is as before
   else if (ev.type === 'moved' && ev.id === selId) R.focus(selId);
   else if (ev.type === 'map' || ev.type === 'begun') R.focus(partyFocus(S), true);     // a new place: look at the party
 }
@@ -1070,7 +1070,7 @@ function onUpdate(state, events, fresh) {
     selId = own?.id ?? null;
   }
   if (confirming) { confirming = 0; mode = MOVE; }       // #750: the table took the confirm
-  if (mode !== MOVE && mode.kind !== 'legendary' && (!S.entities[selId] || !up(S.entities[selId]))) mode = MOVE;      // #895: the DM's legendary aim is the window's, not the selected creature's (legendary.js puts it down when the window moves on)
+  if (mode !== MOVE && mode.kind !== 'legendary' && !placingStays(mode, S, selId) && (!S.entities[selId] || !up(S.entities[selId]))) mode = MOVE;      // #895: the DM's legendary aim is the window's, not the selected creature's (legendary.js puts it down when the window moves on)
   if (mode.kind === 'drift' && !drifters(S, S.entities[selId]).some((d) => d.id === mode.effect)) mode = MOVE;      // #1103: the drift is put down once it is made or no longer due
   if (mode.kind === 'owed' && !offerOf(S, S.entities[selId])) mode = MOVE;
   if (mode.kind === 'leap' && (!S.entities[selId] || leapState(S, S.entities[selId]).why || (mode.spell && !leapState(S, S.entities[selId]).spellFree))) mode = MOVE;      // #818: the leap is put down when it can't be made now
