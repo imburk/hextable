@@ -52,7 +52,7 @@ test('the bar says the engine\'s reason for the nearest foe, "nobody within" onl
   assert.equal(W.nobodyWords('Fire Bolt', 120, { name: 'Archmage 1', feet: 140 }), 'Fire Bolt: Archmage 1 is 140 ft away, and it reaches 120 ft');
   assert.match(app, /: spellNobody\(e, sp\);/, 'an armed creature spell with no one lit asks spellNobody');
   assert.match(app, /nearestFoe\(e, far, \(id\) => dry\(castAct\(\{ target: id \}\)\)\)/, 'which asks the engine on a copy, for the nearest foe');
-  assert.match(app, /toast\(dry\(castAct\(\{ target: id \}\)\) \|\| `\$\{sp\.name\} can't reach/, 'and a tap on a foe it cannot reach says the engine\'s reason first');
+  assert.match(app, /toast\((?:sightSay\()?dry\(castAct\(\{ target: id \}\)\)\)? \|\| `\$\{sp\.name\} can't reach/, 'and a tap on a foe it cannot reach says the engine\'s reason first (#1900: with what would do after it, where the reason is sight)');
 });
 
 test('the turn is framed with every foe in reach, and again when the hint bar grows, until the player takes the view', () => {
