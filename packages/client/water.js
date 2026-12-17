@@ -73,10 +73,10 @@ export const doneText = (a, n) => {
 };
 
 // ---- a tide moves at the start of a round (#1887): the words of its log line and its toast ----
-// A player is sent `{ type: 'water', by }` (view-events.js `tideStep`): only that the water they can see moved, and by how much (up is positive). The DM is sent the engine's own event: `{ tide, level, surface,
-// cells }` for a step (what it moved by is not in it, so it is read from the tide's record in `S.tides` while it runs; its last step, when the record is gone, is the rest of the way to `to`, worked out from
-// what `memo` keeps of the tide's setting: a Map made once by the page and told of the `set` events as they are described, and of the cells of the record as it runs). The words, "The water rises 5 ft.", are the same for both; the DM's add which tide and where it stands ("Sea cave water: now 5 ft deep
-// over the lowest ground"); and either is told which of the heroes the viewer plays are in the water now ("Jed is in the water."). -> { line, toast } or null for an event that is not a step.
+// A player is sent `{ type: 'water', by }` (view-events.js `tideStep`): only that the water they can see moved, and by how much (up is positive). The DM is sent the engine's own event for a step: `{ tide, level,
+// surface, by, keys, cells }`, `by` what the step really moved the water (a short last step too) and `keys` the cells it changed. The words, "The water rises 5 ft.", are the same for both; the DM's add
+// which tide and where it stands ("Sea cave water: now 5 ft deep over the lowest ground", read over the tide's cells while it runs, else over the cells the step changed); and either is told which of
+// the heroes the viewer plays are in the water now ("Jed is in the water."). -> { line, toast } or null for an event that is not a step.
 export const riseWords = (by) => (by > 0 ? `The water rises ${by} ft.` : by < 0 ? `The water falls ${-by} ft.` : 'The water moves.');
 export const heroWords = (names) => (!names.length ? '' : names.length === 1 ? `${names[0]} is in the water.` : `${names.slice(0, -1).join(', ')} and ${names.at(-1)} are in the water.`);
 // How deep the tide's water now stands over the lowest ground of its cells, or null where that cannot be read.
@@ -84,17 +84,15 @@ export function tideDepth(map, level, cells, surface) {
   const l = map?.levels?.find((x) => x.id === level), tiles = (cells ?? []).map((k) => l?.tiles?.[k]).filter(Boolean);
   return tiles.length ? surface - Math.min(...tiles.map((t) => floorOf(l, t))) : null;
 }
-export function tideWords(ev, { S, memo, heroes = [], dm = false }) {
-  if (ev?.type !== 'water' || ev.stop) return null;
-  if (ev.tide !== undefined && ev.set) { memo?.set(ev.tide, { at: ev.at, by: ev.by, to: ev.to, level: ev.level }); return null; }
-  let by = Number.isInteger(ev.by) ? ev.by : null, where = '';
+export function tideWords(ev, { S, heroes = [], dm = false }) {
+  if (ev?.type !== 'water' || ev.stop || ev.set) return null;
+  const by = Number.isInteger(ev.by) ? ev.by : null;
+  if (by === null) return null;
+  let where = '';
   if (dm && typeof ev.tide === 'string' && Number.isFinite(ev.surface)) {
-    const rec = (S?.tides ?? []).find((t) => t.id === ev.tide), was = memo?.get(ev.tide);
-    by = rec ? rec.by : Number.isInteger(was?.by) && Number.isFinite(was.to) ? (ev.surface === was.to && Number.isFinite(was.at) ? Math.sign(was.by) * ((Math.abs(was.to - was.at) % Math.abs(was.by)) || Math.abs(was.by)) : was.by) : null;
-    const cells = rec?.cells ?? was?.cells, name = S?.map?.levels?.find((l) => l.id === ev.level)?.name ?? ev.level, deep = tideDepth(S?.map, ev.level, cells, ev.surface);
-    memo?.set(ev.tide, { ...(was ?? {}), level: ev.level, cells });
+    const rec = (S?.tides ?? []).find((t) => t.id === ev.tide), name = S?.map?.levels?.find((l) => l.id === ev.level)?.name ?? ev.level, deep = tideDepth(S?.map, ev.level, rec?.cells ?? ev.keys, ev.surface);
     where = deep === null ? ` ${name} water: now at ${ev.surface} ft.` : deep > 0 ? ` ${name} water: now ${deep} ft deep over the lowest ground.` : ` ${name} water: no water over the lowest ground.`;
-  } else if (by === null) return null;
+  }
   const wet = heroWords(heroes.filter((e) => inWater(S, e)).map((e) => e.name)), say = riseWords(by);
   return { line: `${say}${where}${wet ? ` ${wet}` : ''}`, toast: wet ? `${say} ${wet}` : say };
 }

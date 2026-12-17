@@ -740,11 +740,11 @@ function spellNobody(e, sp) {
 const strikeProbe = (e) => (id) => dry(mode.kind === 'action' ? { type: 'act', actor: e.id, action: mode.id, target: id } : { type: 'attack', actor: e.id, target: id, attack: mode.id, ...(mode.extra ?? {}) });
 const behind = (c) => (COVER_NAME[c] ? ` behind ${COVER_NAME[c]}` : '');
 
-// #1887: a tide that moved at the start of a round: the words of its log line and toast (water.js `tideWords`), made once for an event (the DM's reading of a step depends on the steps before it).
-const tideMemo = new Map(), tideSaid = new WeakMap();
+// #1887: a tide that moved at the start of a round: the words of its log line and toast (water.js `tideWords`), made once for an event.
+const tideSaid = new WeakMap();
 const tideSay = (ev) => {
   if (ev?.type !== 'water') return null;
-  if (!tideSaid.has(ev)) tideSaid.set(ev, tideWords(ev, { S, memo: tideMemo, dm: isDM(), heroes: Object.values(S?.entities ?? {}).filter((e) => e.side === 'party' && e.kind === 'pc' && e.pos && !e.dead && mine(e)) }));
+  if (!tideSaid.has(ev)) tideSaid.set(ev, tideWords(ev, { S, dm: isDM(), heroes: Object.values(S?.entities ?? {}).filter((e) => e.side === 'party' && e.kind === 'pc' && e.pos && !e.dead && mine(e)) }));
   return tideSaid.get(ev);
 };
 // The log's line for an event: [text, class, kind], kind being what the log filters by (logview.js). null when the event says nothing.

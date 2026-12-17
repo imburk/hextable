@@ -68,22 +68,45 @@ test("a tide in a region the party has not been shown is not told of; a tide the
   assert.equal(waterOf(viewEvents(both, s, PAT)).length, 2, "once the room is shown, its water is told like the rest");
 });
 
-test("a tide's last step, the DM's setting and stopping of one, and a plain change of the water are not told to players", () => {
+test("a tide's last step is told, a full one and a short one; the DM's setting and stopping of a tide and a plain change of the water are not", () => {
   const s = scene();
-  const set = ok(apply(s, { type: "water", level: "g", cells: ["1,0", "2,0"], surface: -5, rise: { by: 5, to: 5 } }, DM));
+  const set = ok(apply(s, { type: "water", level: "g", cells: ["1,0", "2,0"], surface: -5, rise: { by: 10, to: 10 } }, DM));
   assert.deepEqual(waterOf(viewEvents(set.events, s, PAT)), [], "setting a tide");
   const flat = ok(apply(s, { type: "water", level: "g", cells: ["3,0"], surface: 5 }, DM));
   assert.equal(waterOf(flat.events).length, 1);
   assert.deepEqual(waterOf(viewEvents(flat.events, s, PAT)), [], "a change made at once");
   fight(s);
-  nextRound(s);                                                                       // 0
-  const last = nextRound(s);                                                          // 5: the tide ends here and its record is gone
+  const first = nextRound(s);                                                         // -5 to 5: a full step
+  assert.equal(s.tides.length, 1);
+  assert.deepEqual(waterOf(viewEvents(first, s, PAT)), [{ type: "water", by: 10 }]);
+  const last = nextRound(s);                                                          // 5 to 10: the tide ends, with a short step
   assert.equal(s.tides, undefined);
   assert.equal(waterOf(last).length, 1);
-  assert.deepEqual(waterOf(viewEvents(last, s, PAT)), [], "the engine's event holds no cell or step, and the record is gone");
-  const t2 = ok(apply(s, { type: "water", level: "g", cells: ["1,0"], surface: 5, rise: { by: 5, to: 20 } }, DM));
+  assert.equal(waterOf(last)[0].by, 5, "the engine's event says what this step really moved");
+  assert.deepEqual(waterOf(last)[0].keys.sort(), ["1,0", "2,0"]);
+  assert.deepEqual(waterOf(viewEvents(last, s, PAT)), [{ type: "water", by: 5 }], "the last step, short, is told as it was");
+  const t2 = ok(apply(s, { type: "water", level: "g", cells: ["1,0"], surface: 10, rise: { by: 5, to: 20 } }, DM));
   const stop = ok(apply(s, { type: "water", tide: "T1", stop: true }, DM));
   assert.deepEqual(waterOf(viewEvents([...t2.events, ...stop.events], s, PAT)), [], "stopping a tide");
+});
+
+test("the last step of a tide in a region the party has not been shown is not told", () => {
+  const s = scene();
+  ok(apply(s, { type: "water", level: "g", cells: ["5,0", "6,0"], surface: 0, rise: { by: 5, to: 5 } }, DM));
+  fight(s);
+  const last = nextRound(s);
+  assert.equal(s.tides, undefined);
+  assert.equal(waterOf(last).length, 1);
+  assert.deepEqual(waterOf(viewEvents(last, s, PAT)), []);
+});
+
+test("a step is judged by the cells it changed: a tide over one cell the party sees and one it does not is told, and over none it sees is not", () => {
+  const s = scene();
+  ok(apply(s, { type: "water", level: "g", cells: ["4,0", "5,0"], surface: 0, rise: { by: 5, to: 30 } }, DM));
+  fight(s);
+  assert.deepEqual(waterOf(viewEvents(nextRound(s), s, PAT)), [{ type: "water", by: 5 }]);
+  const ev = [{ type: "water", level: "g", cells: 1, tide: "T1", surface: 5, by: 5, keys: ["5,0"] }, { type: "water", level: "g", cells: 1, tide: "T1", surface: 5, by: 5 }, { type: "water", level: "g", cells: 1, tide: "T1", surface: 5, keys: ["4,0"] }];
+  assert.deepEqual(waterOf(viewEvents(ev, s, PAT)), [], "keys not sent; no keys; no step");
 });
 
 test("a dry cell above the water stays dry: a tide whose water is below every floor it covers is told of by no one", () => {

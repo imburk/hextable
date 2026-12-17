@@ -1330,6 +1330,6 @@
       "packages/server/test/twin-worlds.test.js"
     ],
     "smoke": [],
-    "why": "#1887: players are told that the water they can see moved, and by how much, from the tide's own record (view-events.js tideStep): a change of the `water` event or of the tide record (tides.js) changes what they are sent, and twin-worlds.test.js (the `tides:` twins) fails if a tide in a region they are not shown is told of; the words are water.js `tideWords`"
+    "why": "#1887: players are told that the water they can see moved, and by how much, from the water event's own `by` and `keys` (view-events.js tideStep): a change of the `water` event or of the tide record (tides.js) changes what they are sent, and twin-worlds.test.js (the `tides:` twins) fails if a tide in a region they are not shown is told of; the words are water.js `tideWords`"
   }
 ]

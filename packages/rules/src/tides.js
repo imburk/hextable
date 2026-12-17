@@ -138,7 +138,8 @@ function put(s, levelId, next, ev, extra = {}) {
   for (const k of changed) tiles[k] = next[k];
   const from = s.map;
   s.map = { ...from, levels: from.levels.map((l) => (l.id === levelId ? { ...l, tiles } : l)) };
-  ev.push({ type: 'water', level: levelId, cells: changed.size, ...extra });
+  // A tide's step also says which cells it changed (`keys`), for what players are sent of it (view-events.js `tideStep`, #1887); the rest of what changes water does not.
+  ev.push({ type: 'water', level: levelId, cells: changed.size, ...extra, ...(extra.tide !== undefined && extra.surface !== undefined ? { keys: [...changed] } : {}) });
   carry(s, from, s.map, levelId, changed, ev);
   // The DM alone is told (a `partial` manual line is for the DM only, view-events.js): what the party cannot step into is a place they cannot walk to, whatever the table sees of the water.
   const high = walls(from, s.map, levelId, changed);
@@ -286,7 +287,7 @@ export function waterChange(s, a, ev) {
   return null;
 }
 
-// A new round of a fight (engine/resolve.js): every tide moves by its step, to where it stops, and one that has reached its end is removed. A tide whose
+// A new round of a fight (engine/resolve.js): every tide moves by its step (its `water` event says what it really moved, `by`, signed, and the `keys` of the cells it changed), to where it stops, and one that has reached its end is removed. A tide whose
 // map is not the one in play waits (outside a fight nothing moves: DEBT). A tide that cannot go on (the water would be deeper than the deepest) stops.
 export function stepTides(s, ev) {
   refill(s, ev);
@@ -296,7 +297,7 @@ export function stepTides(s, ev) {
     const at = t.by > 0 ? Math.min(t.at + t.by, t.to) : Math.max(t.at + t.by, t.to);
     const to = Object.fromEntries(t.cells.map((k) => [k, at]));
     const tiles = s.map.levels.find((l) => l.id === t.level).tiles;
-    const r = t.cells.every((k) => tiles[k]) ? flood(s, t.level, to, t.bed, ev, { tide: t.id, surface: at }) : 'The tide has no map to run on.';
+    const r = t.cells.every((k) => tiles[k]) ? flood(s, t.level, to, t.bed, ev, { tide: t.id, surface: at, by: at - t.at }) : 'The tide has no map to run on.';
     const done = typeof r === 'string' || at === t.to;
     if (typeof r === 'string') ev.push({ type: 'water', tide: t.id, stop: true, level: t.level, why: r });
     t.at = at;

@@ -41,29 +41,24 @@ test('a player is told how far the water they can see moved, and which of their 
 });
 
 test('a player is told of no tide, level or place, and an event that says nothing is not worded', () => {
+  assert.equal(tideWords({ type: 'water', tide: 'T1', level: 'g', set: true, by: 5, to: 15, at: 0 }, { S: cave(5), dm: true }), null, 'setting a tide is the DM\'s own action');
   assert.equal(tideWords({ type: 'water' }, { S: cave(5) }), null);
   assert.equal(tideWords({ type: 'water', tide: 'T1', stop: true, level: 'g' }, { S: cave(5), dm: true }), null, 'a tide stopped');
   assert.equal(tideWords({ type: 'water', level: 'g', cells: 3 }, { S: cave(5), dm: true }), null, 'a change made at once names no tide');
   assert.equal(tideWords({ type: 'attack' }, { S: cave(5) }), null);
 });
 
-test('the DM is told which tide and where it stands, by the step read from the tide before it', () => {
-  const memo = new Map(), S = cave(5);
-  assert.equal(tideWords({ type: 'water', tide: 'T1', level: 'g', set: true, by: 10, to: 10, at: -5 }, { S, memo, dm: true }), null, 'setting a tide is the DM\'s own action');
+test('the DM is told which tide and where it stands, by the step the event says', () => {
+  const S = cave(5);
   S.tides = [{ id: 'T1', map: 'cave', level: 'g', cells: ['1,0', '2,0', '3,0'], by: 10, to: 10, at: 5 }];
-  const w = tideWords({ type: 'water', tide: 'T1', level: 'g', cells: 3, surface: 5 }, { S, memo, dm: true, heroes: heroes(S) });
+  const w = tideWords({ type: 'water', tide: 'T1', level: 'g', cells: 3, surface: 5, by: 10, keys: ['1,0', '2,0', '3,0'] }, { S, dm: true, heroes: heroes(S) });
   assert.equal(w.line, 'The water rises 10 ft. Sea cave water: now 5 ft deep over the lowest ground. Jed is in the water.');
   assert.equal(w.toast, 'The water rises 10 ft. Jed is in the water.', 'the toast is short');
-  // the last step: the tide's record is gone, its cells and place are remembered, and the step shorter than its `by` is the rest of the way to `to`, and an earlier step with no event (no cell was wet yet) does not throw it off
+  // the last step, short: the tide's record is gone, so the depth is read over the cells the step changed
   const S2 = cave(10); delete S2.tides;
-  assert.equal(tideWords({ type: 'water', tide: 'T1', level: 'g', cells: 3, surface: 10 }, { S: S2, memo, dm: true }).line, 'The water rises 5 ft. Sea cave water: now 10 ft deep over the lowest ground.');
-});
-
-test('the DM is told of a step with no memory of the tide: by the record, or not at all how far', () => {
-  const S = cave(5); S.tides = [{ id: 'T1', map: 'cave', level: 'g', cells: ['1,0', '2,0'], by: -5, to: 0, at: 5 }];
-  assert.match(tideWords({ type: 'water', tide: 'T1', level: 'g', cells: 2, surface: 5 }, { S, memo: new Map(), dm: true }).line, /^The water falls 5 ft\. Sea cave water: now 5 ft deep/);
-  delete S.tides;
-  assert.equal(tideWords({ type: 'water', tide: 'T9', level: 'g', cells: 2, surface: 5 }, { S, memo: new Map(), dm: true }).line, 'The water moves. Sea cave water: now at 5 ft.');
+  assert.equal(tideWords({ type: 'water', tide: 'T1', level: 'g', cells: 3, surface: 10, by: 5, keys: ['1,0', '2,0', '3,0'] }, { S: S2, dm: true }).line, 'The water rises 5 ft. Sea cave water: now 10 ft deep over the lowest ground.');
+  assert.equal(tideWords({ type: 'water', tide: 'T1', level: 'g', cells: 3, surface: 5, by: -5, keys: ['1,0'] }, { S, dm: true }).line.slice(0, 22), 'The water falls 5 ft. ');
+  assert.equal(tideWords({ type: 'water', tide: 'T1', level: 'g', cells: 3, surface: 5, by: 5 }, { S: S2, dm: true }).line, 'The water rises 5 ft. Sea cave water: now at 5 ft.', 'no record and no keys: where it stands');
 });
 
 test('depth over the lowest ground', () => {
