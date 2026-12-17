@@ -122,7 +122,7 @@ test("the whole weave, with a plate on every cell main's followers strayed onto:
   const { off } = lead(s, WEAVE);
   assert.deepEqual(off, []);
   for (const id of FOLLOWERS) assert.equal(s.entities[id].follow, "fighter", `${id} still follows`);
-  assert.ok(s.entities.fighter.trail.length <= 16 && s.entities.fighter.trail.at(-1) === "2,3", "the leader keeps its last cells, the last where it stands");
+  assert.ok(s.entities.fighter.trail.length <= 17 && s.entities.fighter.trail[0] === "@f|" && s.entities.fighter.trail.at(-1) === "2,3", "the leader keeps its last cells, the last where it stands");
 });
 
 // A seeded walk of six legs, forty times: where followers set foot on a cell the leader never stood on in the route, nor the column at its start. Main had 666 of them in 236 legs on this seed.
@@ -157,8 +157,8 @@ test("the leader's trail is dropped when it is moved other than by walking: a te
   for (const id of FOLLOWERS) ok(apply(s, { type: "place", actor: id, to: { q: -6 - FOLLOWERS.indexOf(id), r: 6 } }, DM));
   ok(apply(s, { type: "move", actor: "fighter", to: { q: -2, r: 5 } }, PAT));
   const now = s.entities.fighter.trail;
-  assert.ok(now.every((k) => !had.slice(0, -1).includes(k)), "none of the cells from before the teleport");
-  assert.equal(now[0], "-6,5");
+  assert.ok(now.every((k) => !had.slice(1, -1).includes(k)), "none of the cells from before the teleport");
+  assert.equal(now[1], "-6,5");
   assert.equal(now.at(-1), "-2,5");
 });
 
@@ -246,7 +246,7 @@ test("a state saved before version 35 has no trail and plays as it did; a trail 
   ok(apply(s, { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, PAT));
   const kept = migrate(structuredClone(s));
   assert.deepEqual(kept.entities.fighter.trail, s.entities.fighter.trail, "a whole one is kept");
-  for (const bad of [[], "4,0", [1, 2], ["a,b"], Array.from({ length: 17 }, (_, i) => `${i},0`)]) {
+  for (const bad of [[], "4,0", [1, 2], ["a,b"], ["@f|"], ["4,0"], ["@f|", "a,b"], ["@f|", ...Array.from({ length: 17 }, (_, i) => `${i},0`)]]) {
     const m = structuredClone(s); m.entities.fighter.trail = bad;
     assert.equal(migrate(m).entities.fighter.trail, undefined, JSON.stringify(bad));
   }
@@ -254,4 +254,35 @@ test("a state saved before version 35 has no trail and plays as it did; a trail 
   const m = migrate(old);
   assert.equal(m.version, 35);
   assert.equal(m.entities.fighter.trail, undefined);
+});
+
+// The trail is kept with the map and the place it was walked on: a leader that comes to another map, or another place of a world, on a cell with the key the old trail ended on takes none of the old cells as safe.
+test("a trail does not outlive a change of map or place: the same key on another map starts a trail of its own", () => {
+  const was = (s) => s.entities.fighter.trail;
+  for (const change of [(s) => { s.map.id = "elsewhere"; }, (s) => { s.place = "node-2"; }]) {
+    const s = floor();
+    ok(apply(s, { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, PAT));
+    const old = was(s).slice(1);
+    assert.equal(old.at(-1), "4,0");
+    change(s);                                           // the same cell, on another map: nobody moved
+    ok(apply(s, { type: "move", actor: "fighter", to: { q: 4, r: -3 } }, PAT));
+    const now = was(s);
+    assert.ok(now[0] !== "@f|", "tagged with the map it was walked on now");
+    assert.deepEqual(now.slice(1), ["4,0", "4,-1", "4,-2", "4,-3"], "only the cells of this walk");
+  }
+});
+
+test("a column that comes to another map with plates on the old trail's cells does not walk them", () => {
+  const s = floor();
+  ok(apply(s, { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, PAT));
+  const old = s.entities.fighter.trail.slice(1).map((k) => k.split(",").map(Number));
+  // The next map: the same floor, a plate on each cell of the old trail (but the one the leader stands on).
+  const tiles = {};
+  for (const [q, r] of cells) tiles[`${q},${r}`] = { t: "stone" };
+  ok(apply(s, { type: "loadMap", map: newMap({ id: "g", name: "Next", starts: [{ q: 4, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }],
+    objects: old.slice(0, -1).map(([q, r], i) => ({ id: `t${i}`, def: "pit-trap", level: "ground", at: { q, r }, state: "hidden" })) }) }, DM));
+  ok(apply(s, { type: "setting", key: "passiveFind", value: "off" }, DM));
+  ["fighter", "rogue", "cleric", "wizard"].forEach((id, i) => { s.entities[id].pos = { q: 4 + (i ? 1 : 0), r: i ? i - 1 : 0, z: 0 }; });
+  const { off } = lead(s, [[4, -4], [9, -4]]);
+  assert.deepEqual(off, []);
 });
