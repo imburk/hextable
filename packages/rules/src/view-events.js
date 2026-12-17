@@ -17,7 +17,7 @@ import { nodeIn, offWatcher, partyParked } from './view-places.js';
 // An action waiting for a reaction to be answered (reactions.js; engine.js, apply), as this viewer
 // may know of it. The player who controls the creature being asked gets the question:
 // { n, reactor, trigger, options: [{ reaction, name, slots?, ac? }], by?, attack?, total?, ac?,
-// crit?, spell? } (answer with { type: 'react', prompt: n, take, slot? }). `by` is left out where
+// crit?, spell?, feet? } (answer with { type: 'react', prompt: n, take, slot? }). `by` is left out where
 // the party cannot see who set it off. Every other player gets only { waiting: true }: the table
 // waits, but not on whom or for what, nor what action is waiting; and only when the party can
 // perceive what set it off (its creature and the waiting action's actor are known to the party),
@@ -35,6 +35,8 @@ export function viewPrompt(state, viewer) {
   // A choice after the creature's own hit (docs/specs/on-hit.md, Decision 6): the target only where the party knows of it.
   if (typeof q.target === 'string' && classify(state, q.target) !== 'hidden') out.target = q.target;
   if (q.moment !== undefined) out.moment = q.moment;
+  // How far a creature falls (#1910): said where the engine put it in the question (the faller itself or one that sees it fall, onto a floor players are sent), and not if the faller named is one the party does not know of.
+  if (q.trigger === 'fall' && Number.isInteger(q.feet) && q.feet > 0 && !(typeof q.by === 'string' && out.by === undefined)) out.feet = q.feet;
   // `dtype`: the damage type its own creature is taking (Superior Hunter's Defense).
   for (const k of ['attack', 'total', 'ac', 'crit', 'spell', 'dtype', 'left', ...(q.trigger === 'reroll' ? ['roll', 'rolled'] : []), ...(q.trigger === 'save' ? ['dc'] : [])]) if (q[k] !== undefined) out[k] = q[k];
   return structuredClone(out);

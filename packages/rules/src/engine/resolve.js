@@ -241,6 +241,8 @@ function featherFall(s, t, feet, ev, from) {
     if (from) t.pos = from;
     try { return apart(s, r, t) * FT <= (typeof sp.range === 'number' ? sp.range : 0) && (r.id === t.id || seesFor(s, r, t)); } finally { t.pos = at; }
   };
+  // Whether `r` sees the faller, as it began to fall (the creature stands on the floor below by now: `near` reads the same place).
+  const seen = (r) => { const at = t.pos; if (from) t.pos = from; try { return seesFor(s, r, t); } finally { t.pos = at; } };
   // A caster reacts for another creature only when the party knows of both or of neither. A known caster saving an unknown faller would
   // tell the players of the faller (its reaction and cast); an unknown caster saving a known faller would tell them of the caster (the fall
   // seen to do no harm, where a bare cell would hurt). A creature saving itself tells nothing more than its own fall.
@@ -261,7 +263,11 @@ function featherFall(s, t, feet, ev, from) {
     if (!slots.length || !near(r, sp)) continue;
     let slot = slots[0];
     if (w === 'ask') {
-      const a = ask(s, r, { trigger: 'fall', ...(r.id !== t.id && seesFor(s, r, t) ? { by: t.id } : {}) }, [spellOffer(rx, slots)]);
+      // How far (#1910): the asked is told the feet where it is the faller or sees it fall (`by`), and only where the floor it comes down on is one players are sent (the feet are then a distance between two floors they know:
+      // the number the `fell` event gives every viewer a moment later, whatever is answered). A creature of the party that falls to a floor not yet made out (a room not revealed) is asked without, so that the question does not tell the depth
+      // before the choice; nor is a caster that does not see the faller told, for the same reason as `by` is left out. The creature is already on the floor below (`from`: where it began).
+      const sees = r.id !== t.id && seen(r), floor = ground(s.map, t.pos), told = (r.id === t.id || sees) && floor && sentTile(s, floor.level.id, t.pos);
+      const a = ask(s, r, { trigger: 'fall', ...(sees ? { by: t.id } : {}), ...(told && Number.isInteger(feet) && feet > 0 ? { feet } : {}) }, [spellOffer(rx, slots)]);
       if (a === null) { tellDM(r, rx, `${t.name} falls ${feet} feet.`, ev); continue; }
       if (a.take !== rx.id) continue;
       slot = a.slot ?? slot;
