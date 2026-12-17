@@ -202,7 +202,7 @@ function viewEventsOf(events, state, viewer) {
           if (!targetOpen) delete e.ac;
           out.push(e);
         } else {
-          out.push(pick(ev, ['type', 'actor', 'target', 'name', 'hit', 'crit', 'mode', 'why', 'opportunity', 'cover', ...(targetOpen ? ['ac'] : [])]));
+          out.push(pick(ev, ['type', 'actor', 'target', 'name', 'hit', 'crit', 'mode', 'why', 'opportunity', 'cover', 'ward', ...(targetOpen ? ['ac'] : [])]));      // `ward`: the reaction that turned a hit (#1910), sent with the `reaction` event the same creature's is told as; the attack is not sent where either creature is hidden
         }
         break;
       }
