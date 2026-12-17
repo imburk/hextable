@@ -1316,5 +1316,20 @@
       "labelheap"
     ],
     "why": "#1845: which name labels keep their name in a heap is the pure labels.js (labels.test.js) and what render-three.js's label loop draws from it (the `nameless` and `pillless` classes, the sizes measured when a label's words change); the labelheap pass plays eight creatures in a heap at 390x844 with touch and 1280x800 and checks that no two drawn names meet, that a name that gave way keeps its words, and that its height tag is still tapped"
+  },
+  {
+    "when": [
+      "packages/rules/src/tides.js",
+      "packages/client/water.js"
+    ],
+    "tests": [
+      "packages/rules/test/tide-view.test.js",
+      "packages/rules/test/tides.test.js",
+      "packages/client/test/tide-words.test.js",
+      "packages/client/test/water.test.js",
+      "packages/server/test/twin-worlds.test.js"
+    ],
+    "smoke": [],
+    "why": "#1887: players are told that the water they can see moved, and by how much, from the tide's own record (view-events.js tideStep): a change of the `water` event or of the tide record (tides.js) changes what they are sent, and twin-worlds.test.js (the `tides:` twins) fails if a tide in a region they are not shown is told of; the words are water.js `tideWords`"
   }
 ]

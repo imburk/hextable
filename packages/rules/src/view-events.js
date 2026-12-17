@@ -13,6 +13,7 @@ import { classify, foeName, healthOf, isDM, pick, sorted, tiedOpen, turnBeforeUn
 import { shownMap } from './view-map.js';
 import { WHY_PLAIN, seenOn, viewZones, zoneLevel } from './view-zones.js';
 import { nodeIn, offWatcher, partyParked } from './view-places.js';
+import { floorOf } from './tides.js';
 
 // An action waiting for a reaction to be answered (reactions.js; engine.js, apply), as this viewer
 // may know of it. The player who controls the creature being asked gets the question:
@@ -75,6 +76,27 @@ export function viewEvents(events, state, viewer) {
 
 function viewEventsFor(events, state, viewer) {
   return inOrder(viewEventsOf(offWatcher(state, viewer) ? events.filter((ev) => (ev?.type === 'say' && (ev.as === null || (ev.far === true && Array.isArray(ev.to) && typeof viewer?.userId === 'string' && ev.to.includes(viewer.userId)))) || ev?.type === 'handoutShown') : events, state, viewer));
+}
+
+// A tide's step (tides.js `stepTides`: `{ type: 'water', tide, level, surface, cells }`) as a player may be told of it (#1887): only that the water they can see moved, and by how much, signed
+// in feet (up is positive): `{ type: 'water', by }`. Never which tide (its id counts the tides the party has not seen), which level, how many cells, or where it stands. It is judged by the cells of
+// the tide that are sent to the party and that it changed: a cell whose floor is under the higher of the two surfaces is one the water moved on (a dry cell above both stays dry). The step is
+// taken from the tide's record, which is gone once the tide has finished (`stepTides` keeps no cell or step in the event itself): the last step of a tide is not told, and neither is one read from a
+// record that no longer holds (DEBT: the event should carry its changed cells and its `from`). A step the record cannot account for is not told: the answer never rests on a cell the party is not sent.
+function tideStep(state, ev) {
+  if (ev.stop || ev.set || typeof ev.tide !== 'string' || !Number.isFinite(ev.surface)) return 0;
+  const t = (state.tides ?? []).find((x) => x.id === ev.tide);
+  if (!t || t.map !== state.map?.id || t.level !== ev.level || !Number.isInteger(t.by) || t.by === 0 || !Array.isArray(t.cells)) return 0;
+  const level = state.map.levels.find((l) => l.id === t.level);
+  if (!level) return 0;
+  const high = Math.max(ev.surface, ev.surface - t.by);
+  const moved = t.cells.some((k) => {
+    const tile = level.tiles[k];
+    if (!tile || floorOf(level, tile) >= high) return false;
+    const [q, r] = k.split(',').map(Number);
+    return seenOn(state, level.id, { q, r });
+  });
+  return moved ? t.by : 0;
 }
 
 const inOrder = (evs) => evs.map(sorted);
@@ -402,6 +424,11 @@ function viewEventsOf(events, state, viewer) {
         out.push({ ...pick(ev, ['type', 'id']), ...(cls(ev.id) === 'open' ? pick(ev, ['spell', 'name']) : {}),
           ...(ev.by !== undefined && cls(ev.by) !== 'hidden' ? { by: ev.by } : {}) });
         break;
+      case 'water': {                                  // a tide moved at the start of a round: told as a change of the water they can see, never its tide, level or place (tideStep)
+        const by = tideStep(state, ev);
+        if (by) out.push({ type: ev.type, by });
+        break;
+      }
       case 'manual':                                   // what the DM must apply by hand
         // Everyone sees what a spell does when the engine cannot apply it. Notes about what
         // the engine left out of a spell it did apply are for the DM alone.

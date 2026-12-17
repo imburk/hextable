@@ -6,6 +6,7 @@
 // says so, says where the chosen cells stand now (`levelOf`), and says what the tide as typed would do before it is sent (`planText`).
 import { key as cellKey, col as cellCol } from './shared/grid.js';
 import { topOf, floorOf } from './shared/tides.js';
+import { inWater } from './shared/space.js';
 import { WATER_DEPTH, depthOk } from './shared/content/terrain.js';
 
 // The level a tapped hex is on: the one whose tile there has its top at the hex's height, else the first level with a tile there.
@@ -70,6 +71,33 @@ export const doneText = (a, n) => {
   if (a.surface !== undefined) return `${cells[0].toUpperCase()}${cells.slice(1)} set to a surface of ${a.surface} ft.`;
   return 'Done.';
 };
+
+// ---- a tide moves at the start of a round (#1887): the words of its log line and its toast ----
+// A player is sent `{ type: 'water', by }` (view-events.js `tideStep`): only that the water they can see moved, and by how much (up is positive). The DM is sent the engine's own event: `{ tide, level, surface,
+// cells }` for a step (what it moved by is not in it, so it is read from the tide's record in `S.tides` while it runs, or from where the tide stood at its last step, which `memo` keeps: a Map made once
+// by the page and told of the `set` events as they are described). The words, "The water rises 5 ft.", are the same for both; the DM's add which tide and where it stands ("Sea cave water: now 5 ft deep
+// over the lowest ground"); and either is told which of the heroes the viewer plays are in the water now ("Jed is in the water."). -> { line, toast } or null for an event that is not a step.
+export const riseWords = (by) => (by > 0 ? `The water rises ${by} ft.` : by < 0 ? `The water falls ${-by} ft.` : 'The water moves.');
+export const heroWords = (names) => (!names.length ? '' : names.length === 1 ? `${names[0]} is in the water.` : `${names.slice(0, -1).join(', ')} and ${names.at(-1)} are in the water.`);
+// How deep the tide's water now stands over the lowest ground of its cells, or null where that cannot be read.
+export function tideDepth(map, level, cells, surface) {
+  const l = map?.levels?.find((x) => x.id === level), tiles = (cells ?? []).map((k) => l?.tiles?.[k]).filter(Boolean);
+  return tiles.length ? surface - Math.min(...tiles.map((t) => floorOf(l, t))) : null;
+}
+export function tideWords(ev, { S, memo, heroes = [], dm = false }) {
+  if (ev?.type !== 'water' || ev.stop) return null;
+  if (ev.tide !== undefined && ev.set) { memo?.set(ev.tide, { at: ev.at, level: ev.level }); return null; }
+  let by = Number.isInteger(ev.by) ? ev.by : null, where = '';
+  if (dm && typeof ev.tide === 'string' && Number.isFinite(ev.surface)) {
+    const rec = (S?.tides ?? []).find((t) => t.id === ev.tide), was = memo?.get(ev.tide);
+    by = Number.isFinite(was?.at) ? ev.surface - was.at : (rec?.by ?? null);
+    const cells = rec?.cells ?? was?.cells, name = S?.map?.levels?.find((l) => l.id === ev.level)?.name ?? ev.level, deep = tideDepth(S?.map, ev.level, cells, ev.surface);
+    memo?.set(ev.tide, { at: ev.surface, level: ev.level, cells });
+    where = deep === null ? ` ${name} water: now at ${ev.surface} ft.` : deep > 0 ? ` ${name} water: now ${deep} ft deep over the lowest ground.` : ` ${name} water: no water over the lowest ground.`;
+  } else if (by === null) return null;
+  const wet = heroWords(heroes.filter((e) => inWater(S, e)).map((e) => e.name)), say = riseWords(by);
+  return { line: `${say}${where}${wet ? ` ${wet}` : ''}`, toast: wet ? `${say} ${wet}` : say };
+}
 
 export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, dmLevel }) {
   let sel = { level: null, cells: [], region: '' }, picking = false, said = '', sentAt = 0;
