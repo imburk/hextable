@@ -2777,11 +2777,8 @@ R.onTap = (raw0) => {
   if (mode.kind === 'feature') {
     const f = mode.id, mode0 = mode, send = () => { setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }); };
     if (tapped && (doubt || friendAsk?.id === tapped.id)) return friendGate(e, tapped, send, doubt);       // #1884
-    if (!tapped) {
-      const lf = labelFoe(e, raw0, null);       // #1907: a tap on the name of a creature the feature cannot reach says so of that creature
-      if (lf) return toast(dry({ type: 'feature', actor: selId, feature: f, target: lf.id, ...(mode0.extra ?? {}) }) || `${lf.name} is out of reach of ${mode0.name}.`, false, 4500);
-      return toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true);       // #1820: said, not dropped; #1897: and the aim stays
-    }       // #1820: said, not dropped; #1897: and the aim stays
+    if (!tapped) { const lf = labelFoe(e, raw0, null); if (lf) return toast(dry({ type: 'feature', actor: selId, feature: f, target: lf.id, ...(mode0.extra ?? {}) }) || `${lf.name} is out of reach of ${mode0.name}.`, false, 4500); }       // #1907: a tap on the name of a creature the feature cannot reach says so of that creature
+    if (!tapped) return toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true);       // #1820: said, not dropped; #1897: and the aim stays       // #1820: said, not dropped; #1897: and the aim stays
     setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) });
   }
   if (mode.kind === 'action') {
@@ -2809,11 +2806,8 @@ R.onTap = (raw0) => {
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
     if (sp.area) return aimTap(hex);
     if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
-    if (!tapped) {
-      const lf = labelFoe(e, raw0, null);       // #1907: a tap on the name of a creature the spell cannot reach says so of that creature
-      if (lf && !mode.deliver) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500);
-      const was = sp.name; return toast(TAP_WORDS.noCreature(was), true);
-    }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
+    if (!tapped) { const lf = labelFoe(e, raw0, null); if (lf && !mode.deliver) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500); }       // #1907: a tap on the name of a creature the spell cannot reach says so of that creature
+    if (!tapped) { const was = sp.name; return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
     if (!mode.deliver && !spellTargets(e, sp).includes(id)) { const lf = labelFoe(e, raw0, tapped); if (lf) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500); }       // #1907: a tap on a name that is refused speaks of the name's creature
     if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(sightSay(dry(castAct({ target: id }))) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"       // #1837: the engine's own reason (a wall between), not only "can't reach"
     const most = spellMost(e, sp);
