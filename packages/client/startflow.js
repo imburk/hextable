@@ -219,3 +219,51 @@ export function savedRefusal(res) {
 }
 /** The lines to show once the table is open: the sentence, then what was left out. */
 export const savedNotes = (body) => [body?.notice, ...(Array.isArray(body?.notes) ? body.notes : [])].filter((x) => typeof x === 'string' && x);
+
+// ---------- asking to join a table and waiting to be let in (#1889) ----------
+// The server withdraws a request when the socket that made it closes, so a phone that slept or a connection that dropped comes back to a table that no longer
+// has the request. The lobby then says so, with the code and the name still filled in and one button that asks again; and a card that has waited a while
+// tells the player where the DM looks.
+export const STILL_MS = 30000;                         // how long "Waiting for the DM" stands alone before it adds a line
+/** `?stillms=1500` in the address shortens the wait for a smoke pass (as `?link=fast` does for the link dot). */
+export function stillAfter(search = '') {
+  let n = 0; try { n = Number(new URLSearchParams(search).get('stillms')); } catch { /* no address */ }
+  return Number.isFinite(n) && n >= 100 && n <= STILL_MS ? n : STILL_MS;
+}
+/** The line a waiting card adds once `waited` ms have passed (a number, else nothing is said). */
+export const stillLine = (waited, after = STILL_MS) => (Number.isFinite(waited) && waited >= after
+  ? 'Still waiting. Ask your DM to look for your name under Let in.' : '');
+/** The words of the card shown when the request was withdrawn: the sentence, who it was for, the line under it and the button's label. */
+export function withdrawnWords(ask) {
+  const code = String(ask?.code ?? '').trim().toUpperCase(), name = String(ask?.name ?? '').trim();
+  return {
+    title: 'Your request was withdrawn when the connection dropped.',
+    who: code ? `Table ${code}${name ? ` as ${name}` : ''}` : '',
+    note: 'The table may still be there. Tap Ask again to ask the DM to let you in.',
+    button: 'Ask again',
+  };
+}
+/** Is this the server's answer to a seat it no longer has (tables.js `resume`)? A declined request ("The DM declined your request to join.") is also `expired`, and is not this: it stays as it was. */
+export const seatGone = (msg) => /no longer available/i.test(String(msg ?? ''));
+/** The message that asks again, from what was asked (the same one the Join button sends), or null where there is no code. */
+export function askAgain(ask) {
+  const code = String(ask?.code ?? '').trim();
+  return code ? { t: 'join', code, name: String(ask?.name ?? '').trim() || 'Adventurer' } : null;
+}
+
+// A phone that slept is often thrown away and the page comes back by a reload, which keeps this window's seat (windowseat.js) but not what the page knew. So that
+// the reload can still say "withdrawn", the window notes, while a request waits to be let in, which seat it is (by its token): per window, in sessionStorage, like
+// the seat itself. A seat that was let in is never noted, and a note that does not match the seat being resumed is ignored.
+export const ASK_KEY = 'hextable.asking';
+const askStore = (storage) => { try { return storage ?? globalThis.sessionStorage ?? null; } catch { return null; } };
+export function keepAsk(ask, storage) {
+  const st = askStore(storage); if (!st || !ask?.code || !ask?.token) return false;
+  try { st.setItem(ASK_KEY, JSON.stringify({ code: String(ask.code), token: String(ask.token), name: String(ask.name ?? '') })); return true; } catch { return false; }
+}
+export function dropAsk(storage) { try { askStore(storage)?.removeItem(ASK_KEY); } catch { /* storage unavailable */ } }
+/** The request that was waiting under this seat ({ code, token } as the window remembers it): { code, name }, or null where none was noted for exactly this seat. */
+export function loadAsk(sess, storage) {
+  let o; try { o = JSON.parse(askStore(storage)?.getItem(ASK_KEY)); } catch { return null; }
+  if (!o || typeof o !== 'object' || !sess || typeof o.code !== 'string' || typeof o.token !== 'string' || o.code !== sess.code || o.token !== sess.token) return null;
+  return { code: o.code, name: typeof o.name === 'string' ? o.name : '' };
+}

@@ -22,7 +22,7 @@ import { lightAt } from './shared/sight.js';
 import { under, apart, waterAt, landing, STEP_MAX } from './shared/space.js';
 import { objectDef } from './shared/walls.js';
 import { key as cellKey } from './shared/grid.js';
-import { reactionsHtml, bindReactions, reactionRows } from './reactionsheet.js';
+import { reactionsHtml, bindReactions, reactionRows, hitRows } from './reactionsheet.js';
 import { noObjectWhy } from './objectaim.js';
 import { lightObjects } from './lightaim.js';
 import { studyOffers, studyRow } from './portalaim.js';
@@ -776,7 +776,7 @@ export function tabRows(S, e, id, { mode = null, fly = null } = {}) {
 // rows stay and say why. `groupsFor` is pure: a test walks it.
 export const GROUP_LABEL = { stone: 'In the stone', explore: 'Explore', attacks: 'Attack', spells: 'Cast', heal: 'Heal', move: 'Move', defend: 'Defend and hide', use: 'Use', features: 'Features', companions: 'Companions', reactions: 'Reactions', rest: 'Rest', items: 'Inventory' };
 // The order never changes within a state (Decision 4), so a hand learns it. Inventory ends the list in both.
-export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defend', 'use', 'features', 'companions', 'reactions', 'items'], free: ['explore', 'spells', 'heal', 'use', 'rest', 'features', 'companions', 'items'] };
+export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defend', 'use', 'features', 'companions', 'reactions', 'items'], free: ['explore', 'spells', 'heal', 'use', 'rest', 'features', 'companions', 'items', 'reactions'] };
 // What a turn-bar segment opens (Decision 4: the segment is the question): a screen of everything that costs that, or the group it stands for.
 export const COSTS = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', move: 'Move' };
 const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
@@ -878,6 +878,8 @@ const names = (rows, n = 2) => { const l = rows.map((r) => r.label); return l.sl
 
 // Everything the Character screen's action part needs: { situation, fight, groups, shown, empty }. A group is { id, label, rows (all), offered (what a fight shows), tip, why, shown }.
 // `ctx`: the `panelContext`; `o`: as `groupRows`, and `meta` (the Metamagic button of classes.js, or null), `react` (a `reactionState`).
+// #1893: whether `e` has any standing instruction or hit choice to set (what `reactionsHtml` would draw).
+export const toInstruct = (S, e) => reactionRows(S, e).length > 0 || hitRows(S, e).length > 0;
 export function groupsFor(S, e, ctx, o = {}) {
   const fight = !!S.encounter && inFight(S, e.id), mine = ctx.situation !== 'watch' && ctx.situation !== 'none' && ctx.situation !== 'down';
   if (!mine) return { situation: ctx.situation, fight, groups: [], shown: [], empty: '' };
@@ -888,8 +890,8 @@ export function groupsFor(S, e, ctx, o = {}) {
   for (const id of GROUP_ORDER[fight ? 'fight' : 'free']) {
     const g = { id, label: GROUP_LABEL[id], rows: [], offered: [], tip: '', why: '', shown: false };
     if (id === 'reactions') {
-      g.shown = fight && (react.ok || react.pending || react.free > 0);
-      g.tip = react.pending ? 'A question is waiting' : react.ok ? 'Ready' : react.free ? 'Standing instructions' : react.why; g.why = react.ok ? '' : react.why;
+      g.shown = fight ? (react.ok || react.pending || react.free > 0) : toInstruct(S, e);      // #1893: out of a fight, where a player sets these up, the bar is there when there is anything to instruct; last, so it pushes no free-play bar down
+      g.tip = !fight ? 'Standing instructions' : react.pending ? 'A question is waiting' : react.ok ? 'Ready' : react.free ? 'Standing instructions' : react.why; g.why = !fight || react.ok ? '' : react.why;
     } else if (id === 'items') {
       g.rows = groupRows(S, e, id, { ...o, inv });
       const acts = [...inv.gear.flatMap((x) => x.acts), ...inv.names.flatMap((x) => x.acts), ...inv.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : [])])];
@@ -1361,7 +1363,8 @@ export function initActionPanel(ctx) {
 
   function reactionsPane(S, e, r) {
     const el = panes.reactions;
-    const html = `${r.pending ? '<p class="ap-q" role="status">A question is waiting.</p>' : ''}${!r.ok ? `<p class="ap-why-line">${esc(r.why)}</p>` : ''}${reactionsHtml(S, e, { panel: true, dm: ctx.isDM() })}`;
+    el.classList.toggle('ap-free', !(S.encounter && inFight(S, e.id)));      // #1893: out of a fight the pane is short at Large text (actionpanel.css)
+    const html = `${r.pending ? '<p class="ap-q" role="status">A question is waiting.</p>' : ''}${!r.ok && S.encounter && inFight(S, e.id) ? `<p class="ap-why-line">${esc(r.why)}</p>` : ''}${reactionsHtml(S, e, { panel: true, dm: ctx.isDM() })}`;
     if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; bindReactions(el, e, ctx.act); }
   }
   function downPane(S, e) {

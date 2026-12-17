@@ -410,6 +410,14 @@
       <h2 id="lobby-waiting-title">Waiting for the DM to let you in</h2>
       <p id="lobby-waiting-code"></p>
       <p class="note">Stay on this page. The game opens by itself as soon as the DM lets you in. Use Back to give up and leave.</p>
+      <p id="lobby-waiting-still" class="note" hidden></p>
+    </div>
+    <!-- #1889: the request was withdrawn when the connection dropped. The code and the name are filled in below; one button asks again. -->
+    <div id="lobby-withdrawn" class="waiting-card" role="status" hidden>
+      <h2 id="lobby-withdrawn-title"></h2>
+      <p id="lobby-withdrawn-who"></p>
+      <p id="lobby-withdrawn-note" class="note"></p>
+      <button type="button" id="lobby-ask-again"></button>
     </div>
     <!-- #1235: three choices, one panel open at a time, nothing below them until one is picked (startscreen.js). Every id inside is the one it always had. -->
     <div id="start-choices">

@@ -505,6 +505,7 @@ aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), a
 #lobby-card:not(.start-open) #lobby-draft { display: none; }
 .waiting-card { display: grid; gap: 6px; border: 2px solid var(--accent); border-radius: var(--radius); padding: 16px; text-align: center; background: var(--panel-2); } .waiting-card[hidden], #start-choices[hidden] { display: none; }
 .waiting-card h2 { margin: 0; font-size: 20px; color: var(--accent); } .waiting-card p { margin: 0; } #lobby-waiting-code { font-size: 22px; font-weight: 700; color: var(--ink); letter-spacing: .1em; }
+#lobby-withdrawn-who { font-size: 18px; font-weight: 700; color: var(--ink); } #lobby-ask-again { min-height: 48px; font-size: 16px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; } #lobby-withdrawn-note, #lobby-waiting-still { color: var(--muted); } #lobby-waiting-still:not([hidden]) { color: var(--ink); font-weight: 600; }
 
 /* a finder's results with the keyboard up (#1735, spawnfind.js keepAboveKeyboard): the room from the list's top to the bottom of what is seen; it scrolls by itself */
 .kb-room.kb-room { max-height: var(--kb-room); overflow-y: auto; overscroll-behavior: contain; }
@@ -554,3 +555,7 @@ body:is([data-ui="large"], [data-ui="tv"]) .floater.dmg { font-size: calc(26px *
 @media (max-width: 480px) { body[data-ui="large"] #chips#chips { zoom: 1; } }
 /* The quick actions of the turn line, on a phone at Large: they wrap, two to a row, so their words are not cut to "Lon…" (at Normal three fit one row). */
 @media (max-width: 480px) { body[data-ui="large"] #turn-quick { flex-wrap: wrap; } body[data-ui="large"] #turn-quick .tq { flex: 1 1 calc(50% - 4px); max-width: none; } }
+
+/* #1893: out of a fight at Large or TV text the pinned Reactions pane has about 120 px (the bars above and below it are zoomed too): each instruction takes one line of words and a 44 px choice, which stays inside the pane's width. */
+body:is([data-ui="large"], [data-ui="tv"]) #ap-reactions.ap-free .rx { gap: 6px; margin-bottom: 4px; } body:is([data-ui="large"], [data-ui="tv"]) #ap-reactions.ap-free .rx > label { min-width: 0; flex: 1 1 0; }
+body:is([data-ui="large"], [data-ui="tv"]) #ap-reactions.ap-free .rx small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } body:is([data-ui="large"], [data-ui="tv"]) #ap-reactions.ap-free .rx select { flex: 0 1 50%; min-width: 0; max-width: 50%; }

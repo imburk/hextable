@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, onCanvas, closeMenu, openTab, calm, setPace, placeBeside, openMenu, spawnNear } from './lib.mjs';
+import { foeRun, sleep, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, onCanvas, closeMenu, openTab, calm, setPace, placeBeside, openMenu, spawnNear } from './lib.mjs';
 
 // ---------- timeline and pace ----------
 // At pace `wait` (the default of a table with no setting): a goblin's attack, damage and fall play in order and the player's
@@ -238,6 +238,17 @@ async function pacingTable(browser, url) {
 }
 
 // #1860: one Skip, pressed while a monster's turn plays, takes the run of foe turns to the next party turn: the later steps are shown at once (the log still tells them), and nothing is left playing.
+// #1892: the hero next after the foes in the order is brought down to 0 Hit Points, so the update that hands the table to a hero carries dice of its own (the hero's Death Saving Throw, thrown as usual: the
+// hurry ends at a hero's turn). A press must not be blamed for those dice, and must still be blamed for a foe's.
+async function downNextHero(page) {
+  const id = await page.evaluate(() => { const S = window.hextable.state, E = S.encounter; const o = E.order.slice(E.turn).find((x) => S.entities[x.id].side === 'party' && !S.entities[x.id].dead); return o?.id ?? null; });
+  if (!id) throw new Error('no hero after the foes in the order');
+  await page.evaluate((i) => window.hextable.act({ type: 'setHp', actor: i, hp: 0 }), id);
+  await calm(page);
+  if (await page.evaluate((i) => { const e = window.hextable.state.entities[i]; return e.hp !== 0 || e.dead; }, id)) throw new Error('the hero is not down');
+  return id;
+}
+
 async function skipRun(browser, url) {
   await scenario('timeline: one skip takes a run of monsters\' turns to the party', async (run) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }, { pace: 'wait' });
@@ -249,12 +260,7 @@ async function skipRun(browser, url) {
         await page.evaluate(() => { window.hextable.dice.show = 'off'; });
       });
       await run.do('three or more foe turns come one after another, with the DM\'s auto-play on', async () => {
-        for (let i = 0; i < 24; i++) {      // a random map: a run of three foes after the first is not in every fight (the pass failed on this alone, twice, with no change to the fights)
-          await foeTurn(page, null);
-          const n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
-          if (n >= 3) return;
-        }
-        throw new Error('no run of three foe turns in twenty-four fights');
+        await foeRun(page, 3);      // #1892: the order is set (the foes whole, the heroes at the end of it), not waited for
       });
       await run.do('a skip while the first plays: the rest is shown at once, and the party\'s turn comes with nothing playing', async () => {
         await setPace(page, 'wait');
@@ -292,23 +298,27 @@ async function skipDice(browser, url) {
       await run.do('play solo with the dice on', async () => { await open(page, url); await playSolo(page); await page.evaluate(() => { window.hextable.dice.show = 'full'; }); });
       for (const [pace, how] of [['wait', 'the "…" button'], ['flow', 'Escape'], ['instant', 'a tap on the dice']]) {
         await run.do(`${pace}: ${how} during the first foe's dice ends them and the rest of three foes' turns throws none`, async () => {
-          let n = 0;
-          for (let i = 0; i < 24 && n < 3; i++) {
-            await foeTurn(page, null);
-            n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
-          }
-          if (n < 3) throw new Error('no run of three foe turns in twenty-four fights');
+          await foeRun(page, 3);      // #1892: the order is set, not waited for
+          await downNextHero(page);
           await setPace(page, pace);
           await page.evaluate(() => {
-            const h = window.hextable, play = h.dice.play.bind(h.dice); h.diceSeen = { plays: 0, atSkip: -1 };
+            const h = window.hextable, play = h.dice.play.bind(h.dice), tl = h.timeline, push = tl.push.bind(tl); h.diceSeen = { plays: 0, atSkip: -1, since: 0, foe: 0, hero: 0 };
             h.dice.play = (g) => { h.diceSeen.plays++; return play(g); };
+            // The dice of an update are thrown before the update is shown (push). After the press, the dice since the last update belong to this one: a foe's turn (blamed on the press) or the update that hands
+            // the table to a hero (a death save and the like: thrown as usual, by design).
+            tl.push = (st, ev, meta) => { const d = h.diceSeen, n = d.plays - d.since; d.since = d.plays; if (d.atSkip >= 0 && n) { if (st.encounter && st.entities[st.encounter.order[st.encounter.turn]?.id]?.side === 'foe') d.foe += n; else d.hero += n; } return push(st, ev, meta); };
+            // #1892: the count is taken at the press itself, in the page, before the game's own handler sees it (capturing), not in a call of its own before the press is made: dice thrown in between
+            // would be counted as thrown after the skip. Only the first press counts.
+            const at = () => { if (h.diceSeen.atSkip < 0) { h.diceSeen.atSkip = h.diceSeen.plays; h.diceSeen.since = h.diceSeen.plays; } };
+            window.addEventListener('keydown', (e) => { if (e.key === 'Escape') at(); }, true);
+            document.getElementById('pace-wait').addEventListener('click', at, true);
+            document.getElementById('dice').addEventListener('pointerdown', at, true);
             const dm = document.getElementById('dm-auto'); dm.checked = true; dm.dispatchEvent(new Event('change'));
           });
           await wait(page, () => window.hextable.dice.busy, null, 30000);      // the first foe's attack: its dice are in the air
           const was = await page.evaluate(() => { const S = window.hextable.state, c = S.entities[S.encounter.order[S.encounter.turn].id]; return { side: c.side, busy: window.hextable.timeline.busy() }; });
           if (was.side !== 'foe') throw new Error(`the dice flew on a ${was.side}'s turn`);
           if (!(await shown(page, '#pace-wait'))) throw new Error(`"…" is not offered during a foe's dice at ${pace}`);
-          await page.evaluate(() => { window.hextable.diceSeen.atSkip = window.hextable.diceSeen.plays; });
           if (how === 'Escape') await page.keyboard.press('Escape');
           else if (how.startsWith('a tap')) await page.evaluate(() => document.getElementById('dice').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true })));
           else await page.evaluate(() => document.getElementById('pace-wait').click());
@@ -317,7 +327,9 @@ async function skipDice(browser, url) {
           await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
           await calm(page);
           const r = await page.evaluate(() => window.hextable.diceSeen);
-          if (r.plays !== r.atSkip) throw new Error(`${r.plays - r.atSkip} more dice were thrown after the skip`);
+          if (r.atSkip < 0) throw new Error('the press was not seen by the page');
+          console.log(`   ${pace}: dice after the press: ${r.plays - r.atSkip} (foe's turns ${r.foe}, the hero's update ${r.hero})`);
+          if (r.foe) throw new Error(`${r.foe} more dice were thrown after the skip, in a foe's turn`);
           if (await shown(page, '#pace-wait')) throw new Error('"…" is still showing');
         });
       }
@@ -336,17 +348,13 @@ async function skipBetween(browser, url, label, opts, how) {
       run.watch(page);
       await run.do('play solo with the dice on', async () => { await open(page, url); await playSolo(page); await page.evaluate(() => { window.hextable.dice.show = 'full'; }); });
       await run.do(`${how}, pressed when nothing moves between the first foe's steps, takes the run to the hero with no dice and no beats`, async () => {
-        let n = 0;
-        for (let i = 0; i < 20 && n < 2; i++) {
-          await foeTurn(page, null);
-          n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
-        }
-        if (n < 2) throw new Error('no run of two foe turns in twenty fights');
+        await foeRun(page, 2);      // #1892: the order is set, not waited for
+        await downNextHero(page);
         await setPace(page, 'wait');
         await page.evaluate((how0) => {
           const h = window.hextable, tl = h.timeline, btn = document.getElementById('pace-wait'), push = tl.push.bind(tl), play = h.dice.play.bind(h.dice);
-          const s = h.seen = { steps: 0, flips: 0, last: null, samples: 0, pressed: false, atPress: null, beatsAfter: 0, busyAfter: 0, shownAfter: 0, plays: 0, playsAtPress: -1, quiet: 0 };
-          tl.push = (st, ev, meta) => { const r = push(st, ev, meta); /* the update that hands the table to a hero plays as usual: not counted */ if (ev.length) { if (!s.pressed) s.steps++; else if (!meta?.instant && st.encounter && st.entities[st.encounter.order[st.encounter.turn]?.id]?.side === 'foe') s.beatsAfter++; } return r; };
+          const s = h.seen = { steps: 0, flips: 0, last: null, samples: 0, pressed: false, atPress: null, beatsAfter: 0, busyAfter: 0, shownAfter: 0, plays: 0, playsAtPress: -1, quiet: 0, since: 0, foeDice: 0, heroDice: 0 };
+          tl.push = (st, ev, meta) => { const n = s.plays - s.since; s.since = s.plays; if (s.pressed && n) { if (st.encounter && st.entities[st.encounter.order[st.encounter.turn]?.id]?.side === 'foe') s.foeDice += n; else s.heroDice += n; } const r = push(st, ev, meta); /* the update that hands the table to a hero plays as usual: not counted */ if (ev.length) { if (!s.pressed) s.steps++; else if (!meta?.instant && st.encounter && st.entities[st.encounter.order[st.encounter.turn]?.id]?.side === 'foe') s.beatsAfter++; } return r; };
           h.dice.play = (g) => { s.plays++; return play(g); };
           s.iv = setInterval(() => {
             const S = h.state, c = S?.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id];
@@ -356,7 +364,7 @@ async function skipBetween(browser, url, label, opts, how) {
             if (s.steps) { s.samples++; if (s.last !== null && s.last !== vis) s.flips++; s.last = vis; }
             if (s.steps && !tl.busy() && !h.dice.busy && !h.waiting) {          // the first foe's first step has been shown, and nothing moves: the pause before the next
               s.quiet++;
-              s.atPress = { shown: vis, steps: s.steps, out: [...document.querySelectorAll('#chips button')].filter((b) => b.offsetWidth && b.getBoundingClientRect().right > innerWidth).map((b) => b.id) }; s.pressed = true; s.playsAtPress = s.plays;
+              s.atPress = { shown: vis, steps: s.steps, out: [...document.querySelectorAll('#chips button')].filter((b) => b.offsetWidth && b.getBoundingClientRect().right > innerWidth).map((b) => b.id) }; s.pressed = true; s.playsAtPress = s.plays; s.since = s.plays;
               if (how0 === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); else btn.click();
             }
           }, 8);
@@ -369,7 +377,8 @@ async function skipBetween(browser, url, label, opts, how) {
         if (!r.atPress.shown) throw new Error(`"…" was not offered when nothing moved between the first foe's steps (${JSON.stringify(r.atPress)})`);
         if (r.atPress.out.length) throw new Error(`with "…" beside the die, off the screen: ${r.atPress.out.join(', ')}`);
         if (r.flips) throw new Error(`"…" came and went ${r.flips} times in ${r.samples} samples during the run`);
-        if (r.plays !== r.playsAtPress) throw new Error(`${r.plays - r.playsAtPress} dice were thrown after the press`);
+        console.log(`   dice after the press: ${r.plays - r.playsAtPress} (foe's turns ${r.foeDice}, the hero's update ${r.heroDice})`);
+        if (r.foeDice) throw new Error(`${r.foeDice} dice were thrown after the press, in a foe's turn`);
         if (r.beatsAfter) throw new Error(`${r.beatsAfter} updates played as beats after the press`);
         if (r.busyAfter) throw new Error(`the timeline was busy ${r.busyAfter} times after the press`);
         if (r.shownAfter) throw new Error(`"…" showed ${r.shownAfter} times after the press, with the hurry on`);

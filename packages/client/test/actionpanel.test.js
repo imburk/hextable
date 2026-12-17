@@ -1388,3 +1388,22 @@ test('the digit keys 1 to 9 choose the tabs in the order drawn, as many as there
   assert.equal(tabAt([], 0), null);
   assert.equal(tabAt(ids, -1), null);
 });
+
+// ---- #1893: the Reactions bar out of a fight ----
+test('Reactions out of a fight: last among the free bars, shown for a creature with something to instruct, absent for one with nothing; a standing answer is accepted and held', () => {
+  const s = hero(FIGHTER), e = s.entities.hero;
+  const G = groupsFor(s, e, panelContext(s, e, { mine: true }), {});
+  assert.equal(G.fight, false);
+  const g = G.groups.find((x) => x.id === 'reactions');
+  assert.equal(G.groups[G.groups.length - 1].id, 'reactions', 'last, so it pushes no free-play bar down');
+  assert.equal(g.shown, true); assert.equal(g.tip, 'Standing instructions'); assert.equal(g.why, '');
+  assert.match(reactionsHtml(s, e, { panel: true }), /data-rx-set="indomitable"/);
+  ok(apply(s, { type: 'reactions', actor: 'hero', set: { indomitable: 'always' } }, DM));
+  assert.match(reactionsHtml(s, e, { panel: true }), /<option value="always" selected>/);
+  // nothing to instruct: no bar, and the bars are those of free play
+  const m = ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 3, r: 0 } }, DM)).events[0].id, mo = s.entities[m];
+  mo.reactions = {}; mo.hitChoices = {};
+  const none = groupsFor(s, { ...mo, attacks: [], actions: undefined, traits: [] }, panelContext(s, mo, { mine: true, dm: true }), { dm: true });
+  assert.equal(none.groups.find((x) => x.id === 'reactions').shown, false);
+  assert.ok(!none.shown.some((x) => x.id === 'reactions'));
+});
