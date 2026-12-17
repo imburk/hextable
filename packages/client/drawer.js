@@ -164,10 +164,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
 
   // The places, in order: a symbol for each character this person plays (the app's rows, `#party .pr`), then the strip's own buttons that can be reached.
   // Each is { key, el (its button on the strip), char, name, sum (a line about it), badge, current, mark (its symbol's HTML) }.
+  // #1907: a character nobody plays yet reads "Play as Ventus" to a screen reader; the strip and the arc show the name first and whole, with "Play as" as the small line under it.
+  const preName = (st) => { const pre = st?.querySelector('.pr-pre')?.textContent ?? '', all = st?.textContent ?? ''; return { name: all.slice(pre.length), pre: pre.trim() }; };
   function places() {
     const out = [], leaf = leafOf(path);
     for (const b of $('party').querySelectorAll('.pr[data-id]')) {
-      out.push({ key: `c:${b.dataset.id}`, el: b, char: true, name: b.querySelector('strong')?.textContent ?? '', sum: [b.querySelector('small')?.textContent, b.querySelector('.pr-state')?.textContent].filter(Boolean).join(' \u00b7 '),
+      out.push({ key: `c:${b.dataset.id}`, el: b, char: true, ...preName(b.querySelector('strong')), sum: [b.querySelector('small')?.textContent, b.querySelector('.pr-state')?.textContent].filter(Boolean).join(' \u00b7 '),
         badge: 0, current: leaf === 'sheet' && b.classList.contains('sel'), mark: b.querySelector('.pr-sig')?.outerHTML ?? '' });
     }
     for (const b of rootList.querySelectorAll('.menu-row[data-go]')) {
@@ -215,7 +217,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const shape = arcShape({ w: innerWidth / k, h: innerHeight / k, x: cx / k });
     const lay = arcLayout(list.length, shape, (innerWidth / 2 - 30) / k);
     const items = lay.more ? [...list.slice(0, lay.slots.length - 1), { key: MORE, name: 'More', sum: 'Every place', badge: list.slice(lay.slots.length - 1).reduce((n, p) => n + p.badge, 0), mark: symbol('more') }] : list;
-    const html = items.map((p, i) => `${tile(p, `arc-b${p.char ? ' char' : ''}`, ` style="--x:${lay.slots[i].x}px;--y:${lay.slots[i].y}px;--i:${i}"`)}<span class="ab-mark" aria-hidden="true">${p.mark}</span><span class="ab-label">${esc(p.name)}</span>${p.sum ? `<span class="sr-only">, ${esc(p.sum)}</span>` : ''}${p.badge ? `<b class="ab-badge">${p.badge}<span class="sr-only"> waiting</span></b>` : ''}</button>`).join('');
+    const html = items.map((p, i) => `${tile(p, `arc-b${p.char ? ' char' : ''}`, ` style="--x:${lay.slots[i].x}px;--y:${lay.slots[i].y}px;--i:${i}"`)}<span class="ab-mark" aria-hidden="true">${p.mark}</span><span class="ab-label${p.pre ? ' pre' : ''}">${p.pre ? `<small class="ab-pre">${esc(p.pre)} </small>` : ''}${esc(p.name)}</span>${p.sum ? `<span class="sr-only">, ${esc(p.sum)}</span>` : ''}${p.badge ? `<b class="ab-badge">${p.badge}<span class="sr-only"> waiting</span></b>` : ''}</button>`).join('');
     if (arc.dataset.sig !== html) {
       const at = document.activeElement?.closest?.('#arc [data-place]')?.dataset.place;
       arc.dataset.sig = html; arc.innerHTML = html;
