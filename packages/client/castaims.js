@@ -105,23 +105,32 @@ export const spanOf = (area) => (area?.size > 0 ? Math.ceil(area.size / FT) : 12
 // `foes` are the creatures to catch (the viewer's own state: nothing hidden from them is in it), `span(f)` how far from a place `f` is still within the shape, `radius(f)` as `clearAim` has it, `ok(from, spot)` whether a spot may be aimed at from a place, `caughtFrom(from, spot)` the engine's own answer to who is caught.
 // `from` is a place; the caster there is `{ ...e, pos: from }`. Calls are counted, not timed, so every viewer of the same state gets the same answer. Returns the walk's `{ ok: true, hex, key, cost, provokers, aim, foes, calls }` or `{ ok: false, gaveUp, calls }`:
 // `gaveUp` is true when the budget or the cut of the spots could have hidden a place (so "none" is not said).
-export function chooseAimWalk({ options, G, e, foes, span, radius, ok, caughtFrom, hostile, provokes = () => [], budget = WALK_CALLS, perStop = WALK_SPOTS }) {
-  let calls = 0, incomplete = false;
-  const hits = new Map(), k = (h) => `${h.q},${h.r},${h.z ?? 0}`, within = (h) => foes.filter((f) => G.dist(h, f.pos) <= span(f));
+export function chooseAimWalk({ options, G, e, foes, span, radius, ok, caughtFrom, hostile, provokes = () => [], budget = WALK_CALLS, perStop = WALK_SPOTS, memo = newAimWalkMemo() }) {
+  let calls = 0;
+  const { hits, none } = memo, k = (h) => `${h.q},${h.r},${h.z ?? 0}`, within = (h) => foes.filter((f) => G.dist(h, f.pos) <= span(f));
   const near = (h) => within(h).length > 0;
   const probe = (h) => {
+    const key = k(h);
+    if (hits.has(key)) return '';       // #1882: a place an earlier step finished is not asked again
+    if (none.has(key)) return 'none';
     const who = { ...e, pos: h }, f = within(h), { spots, cut } = spotSearch(G, who, f, (s) => ok(h, s), { most: Infinity, radius, cap: perStop });
-    if (cut) incomplete = true;
-    const at = (s) => { if (calls >= budget) { incomplete = true; return []; } calls++; return caughtFrom(h, s); };
+    if (cut) memo.cut = true;
+    let spent = false;
+    const at = (s) => { if (calls >= budget) { spent = true; return []; } calls++; return caughtFrom(h, s); };
     const alt = safeAim(spots, at, hostile, who, G, null);
-    if (alt) { hits.set(k(h), alt); return ''; }
+    if (spent) return 'none';       // a place the budget cut short is asked again, whole, at the next step: a best aim chosen from some of its spots is not the best
+    if (alt) { hits.set(key, alt); return ''; }
+    none.add(key);
     return 'none';
   };
   const r = chooseWalk({ options, near, probe, provokes, maxProbes: Infinity, spent: () => calls, budget });
-  if (!r.ok) return { ok: false, gaveUp: r.gaveUp || incomplete, calls };
+  memo.steps++;
+  if (!r.ok) return { ok: false, gaveUp: r.gaveUp || memo.cut, more: r.gaveUp, calls };       // `more`: the budget stopped it, and a next step goes on from here (a cut of the spots does not mend)
   const alt = hits.get(k(r.hex));
   return { ok: true, hex: r.hex, key: r.key, cost: r.cost, provokers: r.provokers, aim: { q: alt.hex.q, r: alt.hex.r }, foes: alt.foes.map((x) => x.name), calls };
 }
+// #1882: what the search has settled for one state of the table, one caster and one spell: the places that give a clear aim, and those that do not. A step that ran out of calls goes on from it.
+export const newAimWalkMemo = () => ({ hits: new Map(), none: new Set(), cut: false, steps: 0 });
 // The line that offers it: "Walking catches Ghoul 2 and no friend". The distance is on the button ("Walk 15 ft"), not said again.
 export const aimWalkWords = ({ foes }) => `Walking catches ${list(foes)} and no friend`;
 // The line once the path and the hex are lit: what the next press does, and the question a walk like any other asks (`ask`).

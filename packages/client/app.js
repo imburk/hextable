@@ -20,7 +20,7 @@ import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // 
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords } from './hints.js';       // #1750, #1820
 import { floorOfFriend, foeUnderFinger, takeName } from './tilepick.js';       // #1820, #1823, #1881
 import { provokers } from './provokes.js';
-import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger } from './walkup.js';       // #1856
+import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
@@ -40,7 +40,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
-import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf } from './castaims.js';       // #1869: chooseAimWalk, spanOf
+import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -1338,23 +1338,27 @@ function friendHint(e, sp, caught, hl) {
 }
 // #1869: no hex from here spares the friends, the spell is aimed from the caster (a Cone, a Line, a Cube from Self) and the caster has movement left: the nearest place to stand from which one exists (castaims.js `chooseAimWalk`,
 // asked once for a state of the table, in `walkMemo` beside the walk to a foe). The first press of the bar's Walk lights the path and the place (`walkShow`, the one walk shown at a time), the next goes (`walkGo`); the aim is set when the walk's own result comes (`rearmWalk`). Never casts.
+const aimMemos = new WeakMap();       // #1882: the search's memo for each state of the table (keyed by the walk memo's plans, which a new state replaces)
 function aimWalkFor(e, sp, G, foes, reach, hl) {
   if (!walkOk(e) || mode.kind !== 'spell') return null;
-  const m = walkSync(e), id = `aim|${sp.id ?? sp.name}`;
+  const m = walkSync(e), id = `aim|${sp.id ?? sp.name}`, sig = m.sig;
   let plan = m.plans.get(id);
   if (!plan) {
+    const memos = aimMemos.get(m.plans) ?? aimMemos.set(m.plans, new Map()).get(m.plans), memo = memos.get(id) ?? memos.set(id, newAimWalkMemo()).get(id);
     try {
       m.opts ??= moveOptions(previewState(S, e), e);
       const view = (from) => { const who = { ...e, pos: from }; return [{ ...S, entities: { ...S.entities, [e.id]: who } }, who]; };       // the caster stands there; nothing else of the state is copied
       plan = chooseAimWalk({
-        options: m.opts, G, e, foes, hostile, span: (f) => spanOf(sp.area) + 1 + Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))),
+        options: m.opts, G, e, foes, hostile, memo, span: (f) => spanOf(sp.area) + 1 + Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))),
         radius: (f) => reach + (reach > 2 ? Math.max(0, ...footprint(f, f.pos, G).map((h) => G.dist(f.pos, h))) : 0),
         ok: (from, h) => hasColumn(S.map, h) && inReach(S, { ...e, pos: from }, h, sp.range),
         caughtFrom: (from, h) => { const [W, who] = view(from); return areaCaught(aimArea, W, who, sp, h); },
         provokes: (h) => provokers(S, e, [e.pos, ...pathTo(m.opts, cellKey(h))]).map((o) => name(o.id)),
       });
     } catch { plan = { ok: false, gaveUp: true, calls: 0 }; }
-    m.plans.set(id, plan);
+    // #1882: a step that ran out of calls is not the end: the next goes on from the places this one settled, each no longer than the first, a few times
+    if (plan.more && memo.steps <= WALK_TRIES) setTimeout(() => { if (S && walkMemo === m && m.sig === sig) refresh(); }, WALK_WAIT_MS);
+    else m.plans.set(id, plan);
   }
   if (!plan.ok) return plan.gaveUp ? null : { none: [...m.opts.values()].some((v) => v.canStop && v.cost > 0) };       // a search that ran out says nothing; a place to stand is not offered with no movement left
   const shown = walkShow?.aim && walkShow.key === plan.key ? walkShow : null, walk = { cost: plan.cost, foes: plan.foes, ...(shown ? { shown: true, ask: shown.ask } : {}) };
