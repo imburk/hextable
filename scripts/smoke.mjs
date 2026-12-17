@@ -33,6 +33,7 @@ const REGISTRY = {
   armed: ['armed'],
   walkup: ['walkup'],
   aimrange: ['aimrange'],
+  nextaims: ['nextaims'],
   cancelaim: ['cancelaim'],
   nametap: ['nametap'],       // #1881
   lobbywait: ['lobbywait'],       // #1889

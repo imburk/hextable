@@ -23,6 +23,7 @@ name: Smoke
 # nametap 6.5 (#1881, estimated: two runs of nine steps with a meadow, a fight and a few taps; measured in CI: it takes over 6, about 6.5 minutes, not 1.5; moved from g21 to the walkup job, which had the room)
 # lobbywait 1.5 (#1889, estimated: a phone and a desk, two waits of 2.5 s, one 4 s cut-off; measured locally on first run: 1 minute 20 s with the build; it never ran in g21, which ran over its 17 minutes; moved to the walkup job with nametap)
 # aimrange 9.7, keys 2.0 (run 49712900454, 16 Dec, job 153137552311: aimrange has grown from 1.2 with its Next target scenes, and g17 was cut off at 23 minutes in its retry): aimrange has a job of its own.
+# aimrange 5.8, nextaims 4.9 (#1896, run 50032366348, 17 Dec, job 154233301349: the one pass took 10.3 minutes, and in its retry on a slow runner it was cut off at its 22-minute limit twice; the pass is split in two jobs of about 5 minutes, so that a pass and its retry fit in the limit. Measured from that log: aimrange is the two aims, the phone turns and the edge counts, 10:32:42 to 10:38:18 and the edge step; nextaims is the Next target scenes after them, 10:38:18 to 10:43:02.)
 # The passes of bin g18 and `fissures` were added or drifted after that run, and are measured the same way from the log of run 48679402873 (the pull request of 1624-stable-hours,
 # 11 Dec, job 149626027258 for g18, 149626027750 for g19; every pass ok): adventure 4.9, controls 1.4, destaim 0.9, dmscreens 7.1 (with askroll), editorbar 1.8, fissures 3.5, followfight 1.2,
 # glyph 1.0, interface 0.4, newversion 0.5, overgrowth 0.5, strikefirst 0.5, symbol 0.9, waterdepth 0.4. These replace the 1 Dec figures for those names (the table above has the others).
@@ -164,7 +165,8 @@ jobs:
           - {group: g15, minutes: 12.4, timeout: 24, passes: 'speciesplay three defeat rewards three-parity menushift'}
           - {group: g16, minutes: 12.5, timeout: 24, passes: 'dieconfirm link bringchar water species swapstab portal'}
           - {group: g17, minutes: 11.0, timeout: 23, passes: 'rolledhp cubes placeaim keys windows fly import breath'}
-          - {group: aimrange, minutes: 10.2, timeout: 22, passes: 'aimrange'}
+          - {group: aimrange, minutes: 6.3, timeout: 14, passes: 'aimrange'}
+          - {group: nextaims, minutes: 5.5, timeout: 13, passes: 'nextaims'}
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
           - {group: g19, minutes: 9.8, timeout: 20, passes: 'fissures adventure pad labelheap'}
           - {group: g21, minutes: 11, timeout: 17, passes: 'modelhost cancelaim tvsize classfeatures'}

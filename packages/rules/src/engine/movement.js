@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { effectsOf, endEffect, movedSave } from '../durations.js';
@@ -414,6 +414,7 @@ const lockstep = (s, e, ev, fighting) => (fighting || e.side !== 'party' ? {} : 
     return stop || (s.encounter && !had) ? 'stop' : undefined;
   },
 });
+const TRAIL_KEEP = 16;                           // cells of the leader's walks kept on it (`trail`)
 const nextMarch = (s) => Math.max(-1, ...Object.values(s.entities).map((x) => x.march ?? -1)) + 1;
 
 // The leader has walked `walked` (from where it set off). Everyone following it, and everyone
@@ -434,6 +435,15 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   // The holders the column leaves behind: those whose leader walks (is the leader, or follows one who does).
   const walking = new Set([leader.id]);
   for (let grew = true; grew;) { grew = false; for (const x of pending) if (!walking.has(x.id) && walking.has(x.follow)) { walking.add(x.id); grew = true; } }
+  // The cells the column has stood on (#1890): where the leader walked, the last of its walks before this one (`leader.trail`: the cells of its earlier moves, kept while its last is where this one starts, so that a column
+  // whose leader walks in several moves still keeps to what the leader walked), where each one of the chain that follows it stands, and the cells each follower walks as it comes. A party member who does not follow it,
+  // or is dragged, has not walked the leader's way and does not count.
+  // The first of `trail` names the map and the place it was walked on (`@id|place`): a walk on another map, or in another place of a world, starts a trail of its own, whatever way the leader came there.
+  const tag = `@${s.map.id}|${s.place ?? ''}`;
+  const was = Array.isArray(leader.trail) && walked.length && leader.trail[0] === tag && leader.trail.at(-1) === key(walked[0]) ? leader.trail.slice(1) : [];
+  const safe = new Set([...was, ...walked.map(key), ...pending.filter((x) => walking.has(x.id)).map((x) => key(x.pos))]);
+  // The end of a walk keeps what it walked on the leader, the last TRAIL_KEEP cells; nobody who follows it means none kept. Never sent to players (view-fields.js).
+  if (!cap) { const t = [...was, ...walked.map(key)].filter((k, i, all) => i === 0 || k !== all[i - 1]).slice(-TRAIL_KEEP); if (walking.size > 1 && walked.length > 1) leader.trail = [tag, ...t]; else delete leader.trail; }
   for (const x of living(s)) {
     if (!x.follow || x.id === leader.id || !walking.has(x.follow) || !draggedBy(s, x).length || (s.encounter && inFight(s, x.id))) continue;
     const text = `${x.name} is holding ${draggedBy(s, x).map((d) => d.t.name).join(' and ')}, so it stays where it is while the party walks on.`;
@@ -442,11 +452,15 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   // The footing of the one in front, worked out once for each front and each set of creatures the follower does not know of (nearly
   // always none, so once a front: #736 item 2), on the game as the follower knows it (`without`): a creature it does not know of
   // bars no way, so where the follower stops never tells of one (#736 item 1; formation's places are judged the same way).
+  // The shortcuts (#1894, `SHORTCUTS`, world.js; the same walk without them gives the same events and state): the footing is asked only of places within KEEP_UP of the one in front (`near`, below), so it is searched only as far as
+  // they can be on it, and the columns of surfaces are read once for all the searches of this walk (`columns`; a map that changes under it starts it over).
+  const columns = SHORTCUTS.on ? columnCache() : null;
+  const searched = (o) => (columns ? { ...o, columns } : o);
   const footings = new Map();
-  const dropped = (x) => fellDown(s, ev, leader, walked, x);
+  const dropped = (x) => fellDown(s, ev, leader, walked, x, columns);
   const footingFor = (front, lurkers) => {
     const k = `${front.id}|${lurkers.map((o) => o.id).join(',')}`;
-    if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front));
+    if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front, columns ? { columns, ceiling: footingCeiling(s, front) } : {}));
     return footings.get(k);
   };
   // A follower that fell 10 feet or more (the falls that roll damage; a shorter drop, or a slowed one, is judged by feet alone) out of the column stops following (#1283, DEBT W95): the fall is not stored, so once it has stood nothing would
@@ -468,7 +482,7 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     const withFront = footingFor(front, lurkers);
     // In lockstep one that is kept up stays where it is, even in the very cell the one in front passes through (the end of the walk sorts out who must make room): it takes a cell only once the one in front is further than that (what it does then is judged as at the end of a walk).
     if (cap && up(f) && apartAt(s, front, front.pos, f, f.pos) <= KEEP_UP && withFront(f.pos)) { moved.add(f.id); front = f; continue; }
-    const reach = lurkers.length ? knownWays(s, f, lurkers, dropped(f)) : moveOptions(s, f, dropped(f));
+    const reach = lurkers.length ? knownWays(s, f, lurkers, searched(dropped(f))) : moveOptions(s, f, searched(dropped(f)));
     const frontI = along(trail, front.pos, G, s).i;
     // The places it could stop, and where it stands now (staying put costs nothing).
     const spots = [...(crowded ? [] : [{ k: key(f.pos), h: f.pos, cost: 0 }]), ...[...reach].filter(([, v]) => v.canStop).map(([k, v]) => ({ k, h: v.h, cost: v.cost }))];
@@ -478,17 +492,35 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     // one, though a walker may be sent onto one on purpose), and so does a follower's way, but the place a follower chose to stop at was picked from every place it could stop, the trap's own cell
     // among them, and a follower walked onto the pit its leader had gone round. Where it stands already is no choice (it is there). The best place is asked, not every place: `peril` reads every
     // object of the map.
-    let best = null, bestKey = null;
-    for (const barred = new Set(); ;) {
-      best = null; bestKey = null;
-      for (const sp of spots) {
-        if (barred.has(sp.k)) continue;
-        const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G, s);
-        const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
-        if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
+    // The best place among `list`, and its rank. Never one `peril` names (the barred are asked again without them).
+    const pick = (list) => {
+      let best = null, bestKey = null;
+      for (const barred = new Set(); ;) {
+        best = null; bestKey = null;
+        for (const sp of list) {
+          if (barred.has(sp.k)) continue;
+          const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G, s);
+          const rank = [near <= KEEP_UP && withFront(sp.h) ? 0 : 1, at.i > frontI ? 0 : 1, at.d, at.i, near, sp.cost];
+          if (!best || less(rank, bestKey)) { best = sp; bestKey = rank; }
+        }
+        if (!best || best.k === key(f.pos) || !peril(s, f, best.h)) break;
+        barred.add(best.k);
       }
-      if (!best || best.k === key(f.pos) || !peril(s, f, best.h)) break;
-      barred.add(best.k);
+      return { best, rank: bestKey };
+    };
+    let { best, rank: bestKey } = pick(spots);
+    // The way it walks (#1890): the leader's own trail. `reach` is the shortest way, which may cross a plate nobody has found that the leader went round, and a place picked on the line the trail
+    // is carried on along (`trailOf`) is a cell nobody stood on. If the shortest way to the place runs over cells the column has stood on, it is the way. If not, the way is laid out over those cells
+    // alone (`only`, world.js `moveOptions`): the place if it can be reached that way, else the best place that can, if it keeps the follower as close to the one in front. Else it goes as before.
+    let ways = reach;
+    if (best && best.k !== key(f.pos) && !route(reach, best.k).every((st) => safe.has(key(st.h)))) {
+      const own = searched({ ...dropped(f), only: new Set([...safe]) });
+      const on = lurkers.length ? knownWays(s, f, lurkers, own) : moveOptions(s, f, own);
+      if (on.get(best.k)?.canStop) ways = on;
+      else {
+        const there = pick(spots.filter((sp) => sp.k === key(f.pos) || (on.get(sp.k)?.canStop && safe.has(sp.k))));
+        if (there.best && there.best.k !== best.k && there.rank[0] <= bestKey[0]) { best = there.best; bestKey = there.rank; ways = on; }
+      }
     }
     // It can get through if some way it could walk comes up beside the one in front (others in the party do not bar the way).
     const through = [...reach.values()].some((v) => apartAt(s, front, front.pos, f, v.h) <= 1);
@@ -498,10 +530,11 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     if (best.k !== key(f.pos)) {
       const had = !!s.encounter;
       // One cell, but never a stop on a cell another creature stands on (an ally is passed through, not stood on): it goes on to the first place it can stop.
-      const stop = cap ? route(reach, best.k).findIndex((st) => reach.get(key(st.h))?.canStop) + 1 : 0;
+      const stop = cap ? route(ways, best.k).findIndex((st) => ways.get(key(st.h))?.canStop) + 1 : 0;
       const one = cap ? { max: Math.max(cap, stop || Infinity), tag: walked.length - 1 } : {};
-      const w = lurkers.length ? walkKnown(s, f, best.k, ev, false, null, (o) => unseenBy(s, o, f) && hostile(o, f), reach, lurkers, true, one)
-        : walk(s, f, reach, best.k, ev, false, undefined, null, one);
+      const w = lurkers.length ? walkKnown(s, f, best.k, ev, false, null, (o) => unseenBy(s, o, f) && hostile(o, f), ways, lurkers, true, one)
+        : walk(s, f, ways, best.k, ev, false, undefined, null, one);
+      for (const h of w ?? []) safe.add(key(h));
       lost(f);
       if (!had && s.encounter) return cap ? 'stop' : undefined;   // it walked into a fight: the rest were brought up when it started
       if (cap && (!w || w.halted)) return 'stop';       // its own step tripped, noticed or found something: the column halts here
@@ -647,7 +680,7 @@ const knownWays = (s, e, lurkers, opts = {}) => moveOptions(without(s, e, lurker
 // walk began lower than the follower and off the follower's footing (judged on the game as the follower knows it). So a leader who fell
 // earlier (pushed, a floor giving way, a spell, placed by the DM) and then walks is not followed down and up again; a follower with no way
 // to its level stops and stops following, as when a way is gone. A leader above its followers (a ledge, a ladder, stairs) is followed as before.
-const fellDown = (s, ev, leader, walked, x) => {
+const fellDown = (s, ev, leader, walked, x, columns = null) => {
   // Anyone in the formation who fell during this action (the leader, or a follower the one ahead of this one keys its place on) leaves the
   // level below to those who did not fall; and one who is Prone (a follower who fell on an earlier move, #1251) does not climb back up.
   // Known limits (DEBT W95): a follower that fell stops following (`lost`, in march), so a Stood one never climbs back; a Prone follower stops following where only a ladder, climb or swim reaches the leader (intended).
@@ -657,7 +690,7 @@ const fellDown = (s, ev, leader, walked, x) => {
   const from = walked[0];
   if (!from || from.z === undefined || !(from.z < x.pos.z) || !ground(s.map, x.pos) || !ground(s.map, from)) return {};
   const lk = living(s).filter((o) => o.id !== x.id && unseenBy(s, o, x) && hostile(o, x));
-  return footingOf(lk.length ? without(s, x, lk) : s, x)(from) ? {} : { footing: true };
+  return footingOf(lk.length ? without(s, x, lk) : s, x, columns ? { columns } : {})(from) ? {} : { footing: true };
 };
 // A party mover's move laid out on what the party knows (stage C7, review of #368, M2; the re-review, N1 to N3): the route
 // is the one the party can see, as if a creature it does not know of were not there. Refusing the move ("Too far"), or
