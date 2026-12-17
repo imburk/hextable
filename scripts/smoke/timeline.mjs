@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, onCanvas, closeMenu, openTab, calm, setPace, placeBeside, openMenu, spawnNear } from './lib.mjs';
+import { foeRun, sleep, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, onCanvas, closeMenu, openTab, calm, setPace, placeBeside, openMenu, spawnNear } from './lib.mjs';
 
 // ---------- timeline and pace ----------
 // At pace `wait` (the default of a table with no setting): a goblin's attack, damage and fall play in order and the player's
@@ -249,12 +249,7 @@ async function skipRun(browser, url) {
         await page.evaluate(() => { window.hextable.dice.show = 'off'; });
       });
       await run.do('three or more foe turns come one after another, with the DM\'s auto-play on', async () => {
-        for (let i = 0; i < 24; i++) {      // a random map: a run of three foes after the first is not in every fight (the pass failed on this alone, twice, with no change to the fights)
-          await foeTurn(page, null);
-          const n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
-          if (n >= 3) return;
-        }
-        throw new Error('no run of three foe turns in twenty-four fights');
+        await foeRun(page, 3);      // #1892: the order is set (the foes whole, the heroes at the end of it), not waited for
       });
       await run.do('a skip while the first plays: the rest is shown at once, and the party\'s turn comes with nothing playing', async () => {
         await setPace(page, 'wait');
@@ -292,23 +287,23 @@ async function skipDice(browser, url) {
       await run.do('play solo with the dice on', async () => { await open(page, url); await playSolo(page); await page.evaluate(() => { window.hextable.dice.show = 'full'; }); });
       for (const [pace, how] of [['wait', 'the "…" button'], ['flow', 'Escape'], ['instant', 'a tap on the dice']]) {
         await run.do(`${pace}: ${how} during the first foe's dice ends them and the rest of three foes' turns throws none`, async () => {
-          let n = 0;
-          for (let i = 0; i < 24 && n < 3; i++) {
-            await foeTurn(page, null);
-            n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
-          }
-          if (n < 3) throw new Error('no run of three foe turns in twenty-four fights');
+          await foeRun(page, 3);      // #1892: the order is set, not waited for
           await setPace(page, pace);
           await page.evaluate(() => {
             const h = window.hextable, play = h.dice.play.bind(h.dice); h.diceSeen = { plays: 0, atSkip: -1 };
             h.dice.play = (g) => { h.diceSeen.plays++; return play(g); };
+            // #1892: the count is taken at the press itself, in the page, before the game's own handler sees it (capturing), not in a call of its own before the press is made: dice thrown in between
+            // would be counted as thrown after the skip. Only the first press counts.
+            const at = () => { if (h.diceSeen.atSkip < 0) h.diceSeen.atSkip = h.diceSeen.plays; };
+            window.addEventListener('keydown', (e) => { if (e.key === 'Escape') at(); }, true);
+            document.getElementById('pace-wait').addEventListener('click', at, true);
+            document.getElementById('dice').addEventListener('pointerdown', at, true);
             const dm = document.getElementById('dm-auto'); dm.checked = true; dm.dispatchEvent(new Event('change'));
           });
           await wait(page, () => window.hextable.dice.busy, null, 30000);      // the first foe's attack: its dice are in the air
           const was = await page.evaluate(() => { const S = window.hextable.state, c = S.entities[S.encounter.order[S.encounter.turn].id]; return { side: c.side, busy: window.hextable.timeline.busy() }; });
           if (was.side !== 'foe') throw new Error(`the dice flew on a ${was.side}'s turn`);
           if (!(await shown(page, '#pace-wait'))) throw new Error(`"…" is not offered during a foe's dice at ${pace}`);
-          await page.evaluate(() => { window.hextable.diceSeen.atSkip = window.hextable.diceSeen.plays; });
           if (how === 'Escape') await page.keyboard.press('Escape');
           else if (how.startsWith('a tap')) await page.evaluate(() => document.getElementById('dice').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true })));
           else await page.evaluate(() => document.getElementById('pace-wait').click());
@@ -317,6 +312,7 @@ async function skipDice(browser, url) {
           await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
           await calm(page);
           const r = await page.evaluate(() => window.hextable.diceSeen);
+          if (r.atSkip < 0) throw new Error('the press was not seen by the page');
           if (r.plays !== r.atSkip) throw new Error(`${r.plays - r.atSkip} more dice were thrown after the skip`);
           if (await shown(page, '#pace-wait')) throw new Error('"…" is still showing');
         });
@@ -336,12 +332,7 @@ async function skipBetween(browser, url, label, opts, how) {
       run.watch(page);
       await run.do('play solo with the dice on', async () => { await open(page, url); await playSolo(page); await page.evaluate(() => { window.hextable.dice.show = 'full'; }); });
       await run.do(`${how}, pressed when nothing moves between the first foe's steps, takes the run to the hero with no dice and no beats`, async () => {
-        let n = 0;
-        for (let i = 0; i < 20 && n < 2; i++) {
-          await foeTurn(page, null);
-          n = await page.evaluate(() => { const S = window.hextable.state, o = S.encounter.order; let k = 0; for (let j = S.encounter.turn; j < o.length && S.entities[o[j].id].side === 'foe' && S.entities[o[j].id].hp > 0; j++) k++; return k; });
-        }
-        if (n < 2) throw new Error('no run of two foe turns in twenty fights');
+        await foeRun(page, 2);      // #1892: the order is set, not waited for
         await setPace(page, 'wait');
         await page.evaluate((how0) => {
           const h = window.hextable, tl = h.timeline, btn = document.getElementById('pace-wait'), push = tl.push.bind(tl), play = h.dice.play.bind(h.dice);
