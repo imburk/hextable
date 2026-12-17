@@ -200,7 +200,7 @@ async function run1(browser, url, label, opts) {
         const want = new RegExp(`^Attack ${nameA}, not ${nameB}\\? ${touch ? 'Tap again\\.' : 'Click again, or press Enter\\.'}$`);
         if (!want.test(said)) throw new Error(`the question reads "${said}", not ${want}`);
         if (!marked.includes(nameA)) throw new Error(`the gnoll is not marked: ${JSON.stringify(marked)}`);
-        const box = await page.evaluate(() => { const h = document.getElementById('hint-text'), r = h.getBoundingClientRect(), lh = parseFloat(getComputedStyle(h).lineHeight) || parseFloat(getComputedStyle(h).fontSize) * 1.3; return { lines: Math.round(r.height / lh), h: r.height, w: r.width }; });
+        const box = await page.evaluate(() => { const h = document.getElementById('hint-text'), r = document.createRange(); r.selectNodeContents(h); const tops = [...new Set([...r.getClientRects()].map((x) => Math.round(x.top)))]; return { lines: tops.length, tops, w: h.getBoundingClientRect().width }; });       // the rows the text is drawn on (the bar is zoomed at Large, so a height over a line height misleads)
         if (phone && box.lines > 2) throw new Error(`the question takes ${box.lines} lines at 390 wide: ${JSON.stringify(box)}`);
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? (opts.large ? 'phone-large' : 'phone') : 'desktop'}-nametap-doubt.png` });
       });
