@@ -1058,6 +1058,7 @@
     ],
     "smoke": [
       "aimrange",
+      "nextaims",
       "followfight"
     ],
     "why": "#1823: followfight.mjs checks where the camera goes at a turn (the framing is in nexttarget.js). #1799: nexttarget.mjs is no registry entry of its own; aimrange.mjs runs it, so a change to Next target (the control or its smoke steps) is played there"
@@ -1142,7 +1143,8 @@
       "packages/client/test/render-three.test.js"
     ],
     "smoke": [
-      "aimrange"
+      "aimrange",
+      "nextaims"
     ],
     "why": "#1823: foe-under-finger.test.js reads app.js and render-three.js as text (the foe under the finger, `under` on a hit), render-three.test.js copies nexttarget.js beside the renderer that imports it, and the aimrange pass (which runs nexttarget.mjs) plays the turn framing on a phone, the edge count of Next target and the tap on a foe over a friend, at 390x844 with touch and 1280x800"
   },
@@ -1344,5 +1346,17 @@
     ],
     "smoke": [],
     "why": "#1887: players are told that the water they can see moved, and by how much, from the water event's own `by` and `keys` (view-events.js tideStep): a change of the `water` event or of the tide record (tides.js) changes what they are sent, and twin-worlds.test.js (the `tides:` twins) fails if a tide in a region they are not shown is told of; the words are water.js `tideWords`"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js",
+      "packages/rules/src/space.js"
+    ],
+    "tests": [
+      "packages/rules/test/march-shortcuts.test.js"
+    ],
+    "smoke": [],
+    "why": "#1894: a column's walk (`march`) asks the footing only as far as it needs (`footingCeiling`) and reads each column of surfaces once (`columnCache`); march-shortcuts.test.js plays seeded walks with `SHORTCUTS.on` off and on and needs the same events and state, and checks the ceiling place by place: a change to what `march` asks of the footing, to `moveOptions`' budget, or to `surfaces` must keep it so"
   }
 ]
