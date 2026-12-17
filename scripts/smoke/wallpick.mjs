@@ -296,6 +296,53 @@ async function deadFoe(browser, url, label, opts) {
   });
 }
 
+// ---------- a tap on what is not drawn (#1908, replay KT28) ----------
+// Two islands of floor with a gap of nothing between them (what a player sees of a passage the party has not seen: the tiles are not sent, so nothing is drawn). A tap on the gap is no tap on the island behind it
+// (the pick used to sink through the empty columns into the side of the far island): it meets nothing, and the page says so in the words of a tap past the map's edge. A tap on the island is still that hex.
+async function dark(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      await run.do('load two islands of floor with nothing between them', async () => {
+        await open(page, url); await playSolo(page); await closePanels(page);
+        await page.evaluate(async () => {
+          const rows = (a, b) => { const o = {}; for (let r = a; r <= b; r++) for (let q = -4; q <= 4; q++) o[`${q},${r}`] = { t: 'stone' }; return o; };
+          const { newMap } = await import('./shared/map.js');
+          await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'dk', name: 'Dark gap', starts: [{ q: 0, r: -6 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: { ...rows(-9, -4), ...rows(4, 9) } }] }) });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'dk');
+        await sleep(600);
+      });
+      const look = (h, mid = { q: 0, r: 0 }) => page.evaluate(async ([t, m]) => {
+        const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(m);
+        R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 30;
+        await new Promise((r) => setTimeout(r, 700));
+        const p = R.screenOf(t); return p && { x: p.x, y: p.y, top: document.elementFromPoint(p.x, p.y)?.id };
+      }, [h, mid]);
+      const tapGot = async (pt) => {
+        await page.evaluate(() => { const R = window.hextable.R; window.__dk = { old: R.onTap, got: [] }; R.onTap = (raw) => { window.__dk.got.push({ none: !!raw?.none, id: raw?.id ?? null, hex: raw?.hex ?? null }); window.__dk.old(raw); }; });
+        await tapAt(page, touch, pt.x, pt.y); await sleep(500);
+        return page.evaluate(() => { const d = window.__dk; window.hextable.R.onTap = d.old; return { got: d.got, toast: document.getElementById('toast')?.hidden ? '' : document.getElementById('toast')?.textContent ?? '' }; });
+      };
+      await run.do('a tap on the gap meets nothing and says so', async () => {
+        const pt = await look({ q: 0, r: 0, z: 0 });
+        if (!pt || pt.top !== 'gl') throw new Error(`the gap is not on the map canvas: ${JSON.stringify(pt)}`);
+        const r = await tapGot(pt);
+        if (r.got.length !== 1 || !r.got[0].none || r.got[0].hex) throw new Error(`the tap on the gap met ${JSON.stringify(r.got)}`);
+        if (!/Nothing there/.test(r.toast)) throw new Error(`toast ${JSON.stringify(r.toast)}`);
+      });
+      await run.do('a tap on the floor beyond is still that hex', async () => {
+        const pt = await look({ q: 0, r: 6, z: 0 }, { q: 0, r: 5 });
+        if (!pt || pt.top !== 'gl') throw new Error(`the island is not on the map canvas: ${JSON.stringify(pt)}`);
+        const r = await tapGot(pt);
+        if (r.got.length !== 1 || r.got[0].none || !r.got[0].hex || r.got[0].hex.r !== 6) throw new Error(`the tap on 0,6 met ${JSON.stringify(r.got)}`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=wallpick.
 export default async function (browser, url) {
   await aim(browser, url, 'aiming Stone Shape at a wall at 1280x800', { viewport: { width: 1280, height: 800 } });
@@ -304,4 +351,6 @@ export default async function (browser, url) {
   await pitFoe(browser, url, 'a foe under the rim of its pit beside a wall at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await deadFoe(browser, url, 'the space of a foe that fell beside a wall at 1280x800', { viewport: { width: 1280, height: 800 } });
   await deadFoe(browser, url, 'the space of a foe that fell beside a wall at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await dark(browser, url, 'a tap on nothing drawn at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await dark(browser, url, 'a tap on nothing drawn at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }
