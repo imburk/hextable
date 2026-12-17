@@ -1,4 +1,4 @@
-import { scenario, wait, state, shown, open, playSolo, sleep, waitShown, closeMenu, openTab, spotsFor, setPace } from './lib.mjs';
+import { scenario, wait, state, shown, open, playSolo, sleep, waitShown, closeMenu, openTab, spotsFor, setPace, calm } from './lib.mjs';
 
 // ---------- the DM's monster finder (#673) ----------
 // Above the "Add ..." buttons: a search box (name or type), a CR filter and the last six monsters added at this table. Checked at 1280x800 with a
@@ -136,6 +136,43 @@ async function solo(browser, url, label, opts) {
         await page.keyboard.press('Escape');
         const saved = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('hextable.recent.monsters.')).map(([, v]) => JSON.parse(v)));
         if (saved.length !== 1 || saved[0].join() !== 'goblin-warrior,ghoul') throw new Error(`saved: ${JSON.stringify(saved)}`);
+      });
+      // #1911: the monster in hand stays on over the turn changes of a fight (the mode used to go back to moving, and the next taps moved a hero).
+      await run.do('#1911: in a fight a monster in hand stays armed over turn changes, the hint names it, and a tap after them adds it, not a move', async () => {
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; const h = window.hextable; if (!h.state.encounter) h.act({ type: 'startEncounter', center: h.state.entities.fighter.pos, radius: 14 }); });
+        await wait(page, () => !!window.hextable.state.encounter);
+        await calm(page);
+        await openTab(page, 'dm'); await page.locator('.spawn-find').scrollIntoViewIfNeeded();
+        await typeIn(page, 'goblin warrior');
+        for (let t = 0; t < 3 && (await page.evaluate(() => window.hextable.mode.kind)) !== 'spawn'; t++) {       // the fight's banner moves the page for a moment: a tap that lands as it moves is made again
+          await sleep(500); await page.locator('#dm-spawn [data-monster="goblin-warrior"]').scrollIntoViewIfNeeded();
+          await press(page, touch, '#dm-spawn [data-monster="goblin-warrior"]'); await sleep(300);
+        }
+        await waitShown(page, '#drawer', false);
+        await wait(page, () => window.hextable.mode.kind === 'spawn' && window.hextable.mode.monster === 'goblin-warrior');
+        const cur = () => page.evaluate(async () => (await import('./shared/engine.js')).current(window.hextable.state));
+        const turns = new Set([await cur()]);
+        for (let i = 0; i < 4; i++) {
+          const was = await cur();
+          await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), was);
+          await wait(page, (w) => window.hextable.state.encounter && !window.hextable.timeline.busy() && window.hextable.state.encounter.order[window.hextable.state.encounter.turn]?.id !== w, was).catch(() => null);
+          turns.add(await cur());
+          const m = await page.evaluate(() => window.hextable.mode);
+          if (m.kind !== 'spawn' || m.monster !== 'goblin-warrior') throw new Error(`after the turn of ${was} the mode is ${JSON.stringify(m)}`);
+        }
+        if (turns.size < 2) throw new Error(`the turn never changed: ${[...turns]}`);
+        const hint = await page.textContent('#hint');
+        if (!/Goblin Warrior/.test(hint)) throw new Error(`the hint does not name what is in hand: "${hint}"`);
+        const { spots } = await spotsFor(page, 'goblin-warrior', { near: 'fighter' });
+        const before = await state(page, (S) => Object.keys(S.entities).length);
+        await setPace(page, 'instant'); await calm(page);
+        await page.evaluate((hex) => window.hextable.R.onTap({ hex, id: null }), spots[0]);
+        await wait(page, (n) => Object.keys(window.hextable.state.entities).length > n, before);
+        if ((await page.evaluate(() => window.hextable.mode.kind)) !== 'spawn') throw new Error('the mode went after a tap');
+        await page.keyboard.press('Escape');
+        await wait(page, () => window.hextable.mode.kind === 'move');
+        await page.evaluate(() => { window.hextable.act({ type: 'endEncounter' }); document.getElementById('dm-auto').checked = true; });
+        await wait(page, () => !window.hextable.state.encounter);
       });
       await run.do('with storage refusing every read and write the finder still works and nothing errors', async () => {
         await page.evaluate(() => { const no = () => { throw new Error('storage is off'); }; Storage.prototype.getItem = no; Storage.prototype.setItem = no; Storage.prototype.removeItem = no; });

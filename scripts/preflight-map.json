@@ -1221,6 +1221,19 @@
   },
   {
     "when": [
+      "packages/client/app.js",
+      "packages/client/timeline.js"
+    ],
+    "tests": [
+      "packages/client/test/placingmode.test.js"
+    ],
+    "smoke": [
+      "spawnfind"
+    ],
+    "why": "#1911: placingmode.test.js reads app.js as text (onUpdate's reset line and the turn event's select() must let the DM's spawn and place modes stand over a turn change) and imports timeline.js `placingStays`; the spawnfind pass arms a monster in a fight, ends turns and taps."
+  },
+  {
+    "when": [
       "packages/client/pace.js",
       "packages/client/waiting.js"
     ],

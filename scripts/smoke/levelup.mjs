@@ -156,7 +156,7 @@ async function levelCard(browser, url, label, opts, touch) {
 }
 
 async function player(browser, url) {
-  await scenario('level up for a phone player at a table: the line and a button that is off, with the reason on the page', async (run) => {
+  await scenario('level up for a phone player at a table: the line and the reason on the page, no button', async (run) => {
     const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     try {
@@ -188,12 +188,12 @@ async function player(browser, url) {
         await calm(host); await calm(phone);
         await waitShown(phone, '#cc .lu');
       });
-      await run.do('the phone card says the character can reach level 2 and why the button is off, in text; nothing is cut off', async () => {
+      await run.do('the phone card says the character can reach level 2 and why only the DM does it, in text, with no button; nothing is cut off', async () => {
         const mine = await phone.evaluate((i) => window.hextable.state.entities[i].name, id);
         const text = await phone.textContent(`#cc .lu[data-lu="${id}"]`);
         if (!new RegExp(`${mine} can reach level 2\\.`).test(text)) throw new Error(`the line says "${text}"`);
-        const live = await phone.$$eval('#cc .lu-go', (b) => b.filter((x) => !x.disabled).length);
-        if (live) throw new Error(`${live} live Level up buttons for a player`);
+        const live = await phone.$$eval('#cc .lu-go', (b) => b.length);
+        if (live) throw new Error(`${live} Level up buttons for a player (#1911: the words stay, the button goes)`);
         const why = await phone.textContent('#cc .lu-why');
         if (!/Only the DM levels a character up at this table\. Ask your DM\./.test(why)) throw new Error(`the reason says "${why}"`);
         if (!(await shown(phone, '#cc .lu-why'))) throw new Error('the reason is not on screen');
@@ -207,7 +207,7 @@ async function player(browser, url) {
         await openMenu(phone, 'sheet');                      // M3: the level chip is in the Character screen
         await waitShown(phone, '#c-level .lu-why');
         if (!/Ask your DM/.test(await phone.textContent('#c-level .lu-why'))) throw new Error('no reason on the card');
-        if (!(await phone.$eval('#c-level .lu-go', (b) => b.disabled))) throw new Error('the chip is live for a player');
+        if (await phone.$('#c-level .lu-go') || await phone.$('#level-card .lu-go')) throw new Error('a player has a Level up button that does nothing (#1911)');
         const m = await box(phone, '#c-level');
         if (m.r > m.vw || m.l < 0) throw new Error(`the chip is cut off: ${JSON.stringify(m)}`);
         await shot(phone, 'levelup-phone-7-player-card');
