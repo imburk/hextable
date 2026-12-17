@@ -1,0 +1,87 @@
+// #1897: with an aim armed, a tap on a creature is the aim whichever part was touched (the "up 5 ft" badge of a flier lay over its name and bar and took their taps), and a tap on anything else never puts the aim away.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { armedTap, tagTap, tagHit, NO_AIM, PARTS } from '../armedtap.js';
+import { TAP_WORDS } from '../hints.js';
+import { tagDoubt } from '../tilepick.js';
+
+const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+const ARMED = ['attack', 'action', 'spell', 'feature', 'follow'];
+
+test('armed x part touched x may be aimed at: a creature aim takes every part, and what cannot be aimed at says so and leaves the aim', () => {
+  for (const kind of ARMED) for (const part of PARTS) {
+    assert.equal(armedTap({ kind, part, may: true }), 'aim', `${kind} ${part}`);
+    assert.equal(armedTap({ kind, part, may: false }), 'say', `${kind} ${part} that cannot be aimed at`);
+  }
+});
+test('no part of any creature puts an armed aim away, whatever the creature is', () => {
+  const gone = [];
+  for (const kind of [...ARMED, 'summon', 'drift', 'roll', 'leap']) for (const part of PARTS) for (const creature of [true, false]) for (const may of [true, false]) for (const own of [false, true]) {
+    const r = armedTap({ kind, part, creature, may, own });
+    if (r === 'select' || (r === 'column' && !own)) gone.push({ kind, part, creature, may, own, r });
+  }
+  assert.deepEqual(gone, [], 'only the hero\'s own tag, the way to the column of heights, may leave the aim');
+});
+test('an aim that is a hex, an area or a place takes a name, a bar, a mark and a tag as the ground drawn under it', () => {
+  for (const kind of ['spell', 'drift', 'roll']) for (const part of PARTS) assert.equal(armedTap({ kind, creature: false, part }), 'ground', `${kind} ${part}`);
+});
+test('with nothing armed a body selects, a name, bar or mark is the ground under it (#1881), a tag opens the column', () => {
+  assert.equal(armedTap({ kind: 'move', part: 'body' }), 'select');
+  for (const part of ['name', 'bar', 'mark']) assert.equal(armedTap({ kind: 'move', part }), 'ground');
+  for (const kind of NO_AIM) assert.equal(armedTap({ kind, part: 'badge' }), 'column', kind);
+});
+test('the hero\'s own tag is the way to the column of heights, armed or not', () => {
+  for (const kind of [...ARMED, 'move']) assert.equal(armedTap({ kind, part: 'badge', own: true }), 'column');
+  assert.equal(tagTap({ kind: 'attack', own: true }), 'open');
+});
+test('the tag of another creature is a tap on it while an aim is armed, and what it always was otherwise', () => {
+  for (const kind of [...ARMED, 'summon', 'drift', 'roll', 'leap', 'cmdTp', 'recall']) assert.equal(tagTap({ kind }), 'aim', kind);
+  for (const kind of ['move', 'fly', 'party', 'spawn', 'place', 'encounter', 'owed']) assert.equal(tagTap({ kind }), 'open', kind);
+  assert.equal(tagTap({}), 'open');
+});
+test('the hit of a tag is the body of its creature, alone, unless the caller says it is in doubt', () => {
+  const h = tagHit({ id: 'm7', pos: { q: 2, r: -1, z: 5 } }, 'touch');
+  assert.deepEqual(h, { id: 'm7', hex: { q: 2, r: -1, z: 5 }, along: ['m7'], pointer: 'touch' });
+  assert.equal(h.named, undefined); assert.equal(h.tagDoubt, undefined);
+  assert.deepEqual(tagHit({ id: 'm7', pos: { q: 0, r: 0 } }, 'mouse', { took: 'm7', other: 'm8' }).tagDoubt, { took: 'm7', other: 'm8' });
+  const pos = { q: 0, r: 0, z: 0 }; tagHit({ id: 'a', pos }).hex.q = 9; assert.equal(pos.q, 0, 'a copy of the place');
+});
+
+test('the app: the tag asks the rule, a tap on no creature leaves a spell, a feature and a follow armed, the selection keeps the aim it took away', () => {
+  const a = src('app.js'), r = src('render-three.js');
+  assert.match(r, /detail: \{ id: e\.id, at: \[ev\.clientX, ev\.clientY\], pointer: ev\.pointerType/);
+  assert.match(a, /tagTap\(\{ kind: mode\.kind, own: e\.id === selId \}\) === 'aim' && e\.pos\) \{/);
+  assert.match(a, /if \(!tapped\) \{ const was = sp\.name; return toast\(TAP_WORDS\.noCreature\(was\), true\); \}/);
+  assert.match(a, /if \(!tapped\) return toast\(TAP_WORDS\.noCreature\(mode0\.name \?\? 'The feature'\), true\);/);
+  assert.doesNotMatch(a, /if \(!tapped\) \{ const was = sp\.name; setMode\(MOVE\)/);
+  assert.match(a, /if \(tapped && tapped\.id !== selId && tapped\.side === 'party'\) \{ setMode\(MOVE\); return act\(\{ type: 'follow'/);
+  assert.match(a, /function select\(id\) \{ if \(id !== selId\) \{ keepAim\(\);/);
+  assert.match(a, /\$\('turn-go'\)\.hidden = !\(\(isDM\(\) && now\) \|\| back\);/);
+  assert.match(a, /if \(!isDM\(\) && !\(mine\(e\) && plays\(e\)\)\) return false;/);
+  assert.match(a, /const l = lostAimNow\(e\); lostAim = null;/);
+  assert.match(a, /setMode\(\{ \.\.\.m, \.\.\.\(Array\.isArray\(m\.picked\) \? \{ picked: \[\] \} : \{\}\) \}\)/);
+});
+test('the words of a tap that is no aim say what to tap, and that the aim is still there', () => {
+  const w = TAP_WORDS.noCreature('Bless');
+  assert.match(w, /^No creature there\./); assert.match(w, /Bless/); assert.match(w, /Cancel/); assert.doesNotMatch(w, /put away/);
+  assert.ok(w.length < 80);
+});
+
+test('a tag tap is in doubt where its point is also on another creature the armed action may be aimed at, and only then', () => {
+  const may = () => true, aim = (id) => id !== 'far';
+  assert.equal(tagDoubt({ id: null, named: [{ id: 'a', exact: true }] }, 'a', { may, aim }), null, 'the tag\'s own label alone');
+  assert.equal(tagDoubt({ id: 'a', named: [{ id: 'a', exact: true }] }, 'a', { may, aim }), null, 'its own body under it');
+  assert.deepEqual(tagDoubt({ id: 'b', named: [{ id: 'a', exact: true }] }, 'a', { may, aim }), { took: 'a', other: 'b' }, 'another creature\'s body under the tag');
+  assert.deepEqual(tagDoubt({ id: null, named: [{ id: 'a', exact: true }, { id: 'c', exact: true }] }, 'a', { may, aim }), { took: 'a', other: 'c' }, 'another creature\'s label under it');
+  assert.deepEqual(tagDoubt({ id: 'b', named: [] }, 'a', { may, aim, margin: false }), { took: 'a', other: 'b' });
+  assert.equal(tagDoubt({ id: null, named: [{ id: 'a', exact: true }, { id: 'c', exact: false }] }, 'a', { may, aim, margin: false }), null, 'the margin of a label counts only where margins count');
+  assert.equal(tagDoubt({ id: 'far', named: [] }, 'a', { may, aim }), null, 'the other cannot be aimed at now: no doubt');
+  assert.equal(tagDoubt({ id: 'b', named: [] }, 'far', { may, aim }), null, 'the tag\'s creature cannot be aimed at: the engine\'s reason is said, nothing is asked');
+  assert.equal(tagDoubt({ id: 'b', named: [] }, 'a', { may: (id) => id !== 'b', aim }), null, 'a friend\'s body is no aim of an attack');
+  assert.equal(tagDoubt(null, 'a'), null);
+  const a = src('app.js');
+  assert.match(a, /const doubt = raw\.tagDoubt \?\? \(raw\.byName && names\.aim \? nameDoubt\(raw0, names\) : null\);/);
+  assert.match(a, /R\.onTap\(tagHit\(e, ev\.detail\?\.pointer, raw \? tagDoubt\(raw, e\.id, nm\) : null\)\)/);
+  assert.match(src('render-three.js'), /hitAt\(cx, cy, pointer = 'touch'\)/);
+});

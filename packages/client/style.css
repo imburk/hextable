@@ -559,3 +559,6 @@ body:is([data-ui="large"], [data-ui="tv"]) .floater.dmg { font-size: calc(26px *
 /* #1893: out of a fight at Large or TV text the pinned Reactions pane has about 120 px (the bars above and below it are zoomed too): each instruction takes one line of words and a 44 px choice, which stays inside the pane's width. */
 body:is([data-ui="large"], [data-ui="tv"]) #ap-reactions.ap-free .rx { gap: 6px; margin-bottom: 4px; } body:is([data-ui="large"], [data-ui="tv"]) #ap-reactions.ap-free .rx > label { min-width: 0; flex: 1 1 0; }
 body:is([data-ui="large"], [data-ui="tv"]) #ap-reactions.ap-free .rx small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } body:is([data-ui="large"], [data-ui="tv"]) #ap-reactions.ap-free .rx select { flex: 0 1 50%; min-width: 0; max-width: 50%; }
+/* #1897: the turn line's "Back to <hero>" (a player whose hero is up and not selected), with the aim it brings back on a second line */
+#turn-go span, #turn-go small { display: block; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#turn-go small { font-size: 11px; font-weight: 600; opacity: .85; }

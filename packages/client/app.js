@@ -19,7 +19,8 @@ import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wal
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo } from './hints.js';       // #1750, #1820, #1884
 import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
-import { nameDoubt } from './tilepick.js';       // #1884
+import { nameDoubt, tagDoubt } from './tilepick.js';       // #1884
+import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { provokers } from './provokes.js';
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
@@ -580,7 +581,15 @@ function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.te
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
-function select(id) { if (id !== selId) { liftAsk(); moveAsk = null; friendAsk = null; const rm = document.getElementById('dm-remove-sure'); if (rm) rm.hidden = true; } selId = id; mode = MOVE; }
+// #1897: the aim of the hero whose turn it is, when the selection leaves that hero: `Back to <hero>` (the turn line) brings the selection back and arms it again, on the same turn only.
+let lostAim = null;       // { id, mode, stamp }
+const turnStamp = () => (S?.encounter ? `${S.encounter.round}:${S.encounter.turn}:${current(S)}` : '');
+function keepAim() {
+  const e = S && selId ? S.entities[selId] : null;
+  if (e && S.encounter && current(S) === e.id && mine(e) && ['attack', 'action', 'spell', 'feature'].includes(mode.kind)) lostAim = { id: e.id, mode, stamp: turnStamp() };
+}
+const lostAimNow = (now) => (lostAim && now && lostAim.id === now.id && lostAim.stamp === turnStamp() ? lostAim : null);
+function select(id) { if (id !== selId) { keepAim(); liftAsk(); moveAsk = null; friendAsk = null; const rm = document.getElementById('dm-remove-sure'); if (rm) rm.hidden = true; } selId = id; mode = MOVE; }
 
 // ---------- events -> log lines and floating numbers ----------
 // For the hint line: which of these targets the attacker would find behind cover.
@@ -1470,16 +1479,25 @@ function showTurnLine() {
   const endWords = theirTurn ? (askedSkip ? `Skip ${shownName(S, now)}'s turn? Tap again` : `Skip ${shownName(S, now)}'s turn`) : 'End turn';
   if ($('btn-end').textContent !== endWords) $('btn-end').textContent = endWords;
   $('btn-end').classList.toggle('skip', theirTurn);
-  $('turn-go').hidden = !(isDM() && now);      // #1802: the DM's one-tap way to the creature whose turn it is (the camera never follows by itself)
+  // #1802: the DM's one-tap way to the creature whose turn it is (the camera never follows by itself). #1897: a player's too, when the hero up is theirs and the selection is elsewhere: "Back to Zaarth", and the aim that was lost with it, if any.
+  const back = !!now && now.id !== selId && mine(now) && plays(now) && up(now) && !T.readOnly && !S.encounter.between, lost = back ? lostAimNow(now) : null;
+  $('turn-go').hidden = !((isDM() && now) || back);
+  { const words = back ? `Back to ${shownName(S, now)}` : 'Go to active', sub = lost ? aimName(now, lost.mode) : '', g = $('turn-go'), sig = `${words}|${sub}`;
+    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.innerHTML = `<span>${esc(words)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`; g.setAttribute('aria-label', sub ? `${words}, ${sub} armed again` : words); } }
 }
 // Go to active (#1802): select the creature up and frame it as a tap on it in Turns does (its level is the one shown, as the selected creature's always is). Nothing if it is gone.
 function goToActive() {
-  if (!isDM() || !S?.encounter) return false;
+  if (!S?.encounter) return false;
   const e = S.entities[current(S)]; if (!e) return false;
+  if (!isDM() && !(mine(e) && plays(e))) return false;
   if (e.id !== selId) select(e.id);
+  const l = lostAimNow(e); lostAim = null;
+  if (l && mode === MOVE && !S.encounter.between) { const m = l.mode; setMode({ ...m, ...(Array.isArray(m.picked) ? { picked: [] } : {}) }); }       // #1897: the attack still to be made is armed again, with nothing chosen yet
   refresh(); R.focus(e.id, reducedMotion());
   return true;
 }
+// The name of what an aim does, for the turn line's second line: the weapon, the spell, the feature.
+function aimName(e, m) { return m.name ?? m.label ?? (m.kind === 'spell' ? SPELLS[m.id]?.name : (strikeOf(e, m.id)?.name ?? e.feats?.find((f) => f.id === m.id)?.name)) ?? ''; }
 // ---------- M6: the states of Decision 7 (docs/specs/one-token-menu.md) ----------
 // Offline: the link to the table is lost (linkquality.js). A bar across the top, the token greyed and crossed, the rows greyed with the sentence, and nothing is sent.
 const OFFLINE_WHY = 'Nothing you do is sent until the table is back.';
@@ -2658,7 +2676,7 @@ function namesWanted(raw0) {
 R.onTap = (raw0) => {
   if (!S || !T || tapSkips()) return;
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
-  const doubt = raw.byName && names.aim ? nameDoubt(raw0, names) : null;       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
+  const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
   if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
@@ -2684,9 +2702,8 @@ R.onTap = (raw0) => {
   if (mode.kind === 'place') { act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
   if (mode.kind === 'encounter') { act({ type: 'startEncounter', center: hex }); return setMode(MOVE); }
   if (mode.kind === 'follow') {
-    setMode(MOVE);
-    if (tapped && tapped.id !== selId && tapped.side === 'party') return act({ type: 'follow', actor: selId, leader: tapped.id });
-    return toast(tapped ? 'Only another member of the party can be followed.' : TAP_WORDS.follow);       // #1820: a tap on no one says what to tap
+    if (tapped && tapped.id !== selId && tapped.side === 'party') { setMode(MOVE); return act({ type: 'follow', actor: selId, leader: tapped.id }); }
+    return toast(tapped ? 'Only another member of the party can be followed.' : TAP_WORDS.follow);       // #1820: a tap on no one says what to tap; #1897: and the aim stays
   }
   if (mode.kind === 'fly' && e) return flyTap(e, hit);
   if (mode.kind === 'leap' && e) { const m = mode; setMode(MOVE); return hex ? act({ type: 'leap', actor: selId, to: hex, ...(m.spell ? { spell: true } : {}) }) : undefined; }      // #818
@@ -2711,8 +2728,9 @@ R.onTap = (raw0) => {
   if (mode.kind === 'feature') {
     const f = mode.id, mode0 = mode, send = () => { setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }); };
     if (tapped && (doubt || friendAsk?.id === tapped.id)) return friendGate(e, tapped, send, doubt);       // #1884
-    setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true);
-  }       // #1820: said, not dropped
+    if (!tapped) return toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true);       // #1820: said, not dropped; #1897: and the aim stays
+    setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) });
+  }
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);
     if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750
@@ -2738,7 +2756,7 @@ R.onTap = (raw0) => {
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
     if (sp.area) return aimTap(hex);
     if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
-    if (!tapped) { const was = sp.name; setMode(MOVE); return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, is put away: said
+    if (!tapped) { const was = sp.name; return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
     if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(dry(castAct({ target: id })) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
@@ -2954,7 +2972,16 @@ $('hint-up').onclick = () => { const e = S?.entities[selId]; if (e && mode.kind 
 $('hint-down').onclick = () => { const e = S?.entities[selId]; if (e && mode.kind === 'fly') flyStep(e, -1); };
 $('hint-fly').onchange = (ev) => { if (mode.kind !== 'fly') return; mode.point = ev.target.value || null; mode.marked = !!mode.point; refresh(); };
 // A tap on a creature's height tag (the renderer says which): its own opens the column, another's selects it as a tap on the token does.
-addEventListener('hextable-height-tag', (ev) => { const e = S?.entities[ev.detail?.id]; if (!e || skipping()) return; if (e.id !== selId) { select(e.id); refresh(); } if (mine(e) && mode.kind !== 'fly') flyOpen(e); });
+// #1897: with an aim armed (armedtap.js) the tag of another creature is a tap on that creature, as its body is: the tag is drawn over its name and its bar and takes their taps, and a selection put the armed attack away without a word.
+addEventListener('hextable-height-tag', (ev) => {
+  const e = S?.entities[ev.detail?.id]; if (!e || skipping()) return;
+  if (tagTap({ kind: mode.kind, own: e.id === selId }) === 'aim' && e.pos) {
+    // the tag lies over a name, a bar, often another creature's body: where the point is also on one the action may be aimed at, the tap is in doubt and asked first, as a name over a body is (#1884); a spell marks first and the die casts, so it is not asked
+    const at = ev.detail?.at, nm = at && R.hitAt ? namesWanted({}) : null, raw = nm?.aim ? R.hitAt(at[0], at[1], ev.detail?.pointer) : null;
+    return R.onTap(tagHit(e, ev.detail?.pointer, raw ? tagDoubt(raw, e.id, nm) : null));
+  }
+  if (e.id !== selId) { select(e.id); refresh(); } if (mine(e) && mode.kind !== 'fly') flyOpen(e);
+});
 // #1761: the party walks together. The button arms the walk (or puts it down); a tap on a hex sends the engine's `partyFollow` if the others are not yet behind the leader, then the leader's `move`.
 $('cam-party').onclick = () => {
   if (!S || skipping()) return;
