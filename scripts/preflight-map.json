@@ -1188,6 +1188,7 @@
       "packages/client/test/name-tap.test.js",
       "packages/client/test/name-doubt.test.js",
       "packages/client/test/taps1820.test.js",
+      "packages/client/test/self-floor.test.js",
       "packages/client/test/labels.test.js",
       "packages/client/test/armedtap.test.js"
     ],
