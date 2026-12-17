@@ -64,6 +64,7 @@ input { background: var(--panel-2); border: 1px solid var(--line); border-radius
 .floater.miss { color: #d5d5d5; }
 
 #hint, #join { position: fixed; left: 50%; transform: translateX(-50%); width: max-content; top: calc(max(10px, var(--safe-t)) + 10px); max-width: calc(100% - 24px); background: var(--accent); color: var(--accent-ink); border-radius: var(--radius); padding: 6px 6px 6px 12px; display: flex; gap: 8px; align-items: center; font-weight: 600; }
+@media (pointer: coarse) { #hint { row-gap: 4px; } }       /* #1879: a thumb's buttons wrapped under a two-line hint: 4 px between them, not 8 */
 #hint button, #join button { min-height: 32px; padding: 4px 10px; background: #0003; border-color: #0004; color: inherit; }
 #hint #hint-tap { max-width: 60vw; white-space: normal; text-align: left; } @media (pointer: coarse) { #hint #hint-tap { min-height: 44px; } }
 #hint #hint-next { white-space: normal; text-align: left; } #hint #hint-next[hidden] { display: none; } @media (pointer: coarse) { #hint #hint-next { min-height: 44px; } }       /* #1765: brings the next creature that is off the map to its middle */

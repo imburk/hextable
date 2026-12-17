@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { whyNot, rearmStep, chooseWalk, orderByWalk, keyOrder, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk } from '../walkup.js';
+import { whyNot, rearmStep, chooseWalk, orderByWalk, keyOrder, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES } from '../walkup.js';
 
 const opt = (q, r, cost, canStop = true) => [`${q},${r},0`, { cost, canStop, h: { q, r, z: 0 } }];
 const never = () => 'There is a wall between Sanator and Animated Flying Sword 2.';
@@ -124,7 +124,8 @@ test('V and C: the foes that can be struck, then those that can be walked to (ch
 
 test('the search has one budget, V keeps its order, a refused move puts the re-arming away (read in app.js)', () => {
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  assert.match(app, /until: m\.until/, 'every plan of a refresh is cut by the one deadline');
+  assert.match(readFileSync(new URL('../walkup.js', import.meta.url), 'utf8'), /until: memo\.until/, 'every plan of a refresh is cut by the one deadline');
+  assert.match(app, /planWalk\(\{ memo: m, foe: foeId/, 'the plan is made by the one function that keeps the answers between tries');
   assert.doesNotMatch(app, /until: performance\.now\(\) \+/);
   assert.match(app, /m\.keys = \{ k, order \}/, 'the key order is worked out once for a state of the table');
   assert.match(app, /walkRearm = null; lastMove = null; \};/, 'T.on.error puts it away');
@@ -135,7 +136,7 @@ test('the search has one budget, V keeps its order, a refused move puts the re-a
 test('app.js reads the choice from walkup.js, probes on a copy of the state, and has the walk never strike', () => {
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(app, /from '\.\/walkup\.js'/);
-  assert.match(app, /chooseWalk\(\{ options: m\.opts/, 'the engine\'s own move options (the preview\'s) are the candidates');
+  assert.match(app, /planWalk\(\{ memo: m, foe: foeId, options: m\.opts/, 'the engine\'s own move options (the preview\'s) are the candidates');
   assert.match(app, /act\(\{ type: 'move', actor: e\.id, to: w\.hex \}\)/);
   assert.doesNotMatch(app.slice(app.indexOf('function walkGo'), app.indexOf('function rearmWalk')), /type: 'attack'/, 'the walk sends a move and no attack');
   assert.match(app, /if \(walkShow && \(walkShow\.mode !== mode \|\| walkShow\.stamp !== stamp/, 'a shown walk is put away when the state or the aim changes');
@@ -172,4 +173,95 @@ test('an aimed spell\'s walk is armed again by the same step: waits for the echo
   assert.doesNotMatch(tap.slice(0, tap.indexOf('walkShow = {')), /type: 'cast'|confirmDie|mode\.aim =/, 'pressing never casts nor aims before the walk is done');
   const arm = src.slice(src.indexOf('function rearmWalk()'), src.indexOf('// #1837: an armed spell with no creature lit'));
   assert.ok(arm.indexOf('rearmStep(w') < arm.indexOf('w.mode.aim = '), 'the aim is set only after the step says arm');
+});
+
+// ---------- #1874: the replay's desk was not offered the walk ----------
+test('a search the clock cut short is taken up again where it stopped, and ends in the offer (the clock of a slow machine)', () => {
+  // Seven places to stand, the first six refused, the seventh does; each ask costs 50 ms and a try has 120 ms (moveOptions had taken 30 of it): one try asks two or three.
+  const options = new Map(Array.from({ length: 7 }, (_, i) => opt(i + 1, 0, 5 * (i + 1))));
+  const memo = newWalkMemo(), asked = [];
+  let clock = 0;
+  const probe = (h) => { clock += 50; asked.push(h.q); return h.q === 7 ? '' : 'no'; };
+  const tries = [];
+  for (let k = 0; k < 20; k++) {
+    clock += 60;                                                    // the wait between tries (and the page's own work)
+    memo.until = clock + walkBudgetMs(120, memo.retries) - 30;      // moveOptions took 30 ms of it
+    const plan = planWalk({ memo, foe: 'ogre', options, near: () => true, probe, now: () => clock });
+    tries.push(plan);
+    if (!plan.timedOut) break;
+    assert.equal(typeof walkTakeUp(memo), 'number', 'the page is told to draw again by itself');
+  }
+  assert.ok(tries.length > 1 && tries[0].timedOut && tries[0].gaveUp, 'the first try ran out of time and said so');
+  const last = tries.at(-1);
+  assert.deepEqual([last.ok, last.cost, last.hex.q], [true, 35, 7], 'and a later try ends in the offer');
+  assert.deepEqual([...asked].sort(), [...new Set(asked)].sort(), 'no place is asked twice: a try goes on where the last stopped');
+  assert.equal(asked.length, 7);
+});
+
+test('the time of a try doubles up to a cap, and the tries are counted and end', () => {
+  assert.deepEqual([0, 1, 2, 3, 9].map((n) => walkBudgetMs(120, n)), [120, 240, 480, 800, 800]);
+  assert.equal(walkBudgetMs(1200, 0), 1200, 'a budget asked for beyond the cap is never cut');
+  const memo = newWalkMemo();
+  let waits = 0; while (walkTakeUp(memo) !== null) waits++;
+  assert.equal(waits, WALK_TRIES);
+});
+
+test('a search that has run out of time says it is looking, never that there is no way', () => {
+  assert.equal(lookingWords('Ogre 1'), 'Looking for a way to Ogre 1');
+  assert.doesNotMatch(lookingWords('Ogre 1'), /cannot|no way|out of reach/);
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /nobodyRow\?\.plan\?\.timedOut && nobodyRow\.kind !== 'other' \? lookingWords\(nearF\.name\)/, 'the bar');
+  assert.match(app, /if \(r\.plan\?\.timedOut\) return toast\(`\$\{lookingWords\(tapped\.name\)\}/, 'a tap on the foe');
+});
+
+test('the words for a finger and for a key: a finger has no Enter', () => {
+  const plan = { ok: true, cost: 15 };
+  assert.equal(markWalkWords({ name: 'Ogre 1', feet: 20, plan, kind: 'far' }), 'Marked: Ogre 1, 20 ft. Enter shows the walk (15 ft), Enter again walks');
+  assert.equal(markWalkWords({ name: 'Ogre 1', feet: 20, plan, kind: 'far', touch: true }), 'Marked: Ogre 1, 20 ft. Tap it, or press Walk, to see the walk (15 ft). Tap again to walk');
+  const none = markWalkWords({ name: 'Ogre 1', feet: 90, plan: { ok: false }, kind: 'far', why: 'Out of reach.', touch: true });
+  assert.match(none, /cannot be reached this turn\. A tap would say: Out of reach$/);
+  assert.doesNotMatch(none, /Enter/);
+  assert.doesNotMatch(markWalkWords({ name: 'Orc', feet: 5, plan: { ok: false }, kind: 'other', why: 'No.', touch: true }), /Enter/);
+  assert.equal(byFinger('touch'), true); assert.equal(byFinger('pen'), true);
+  assert.equal(byFinger('mouse', true), false, 'a mouse on a screen that can also be touched');
+  assert.equal(byFinger('keyboard', true), false, 'the last thing used was a key');
+  assert.equal(byFinger(null, true), true, 'nothing used yet: the screen\'s own pointer says');
+  assert.equal(byFinger(null, false), false);
+});
+
+test('the DM who armed the attack of a hero a player holds is offered the walk (the seat was #1227\'s tap rule, not the walk\'s)', () => {
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const fn = app.slice(app.indexOf('function walkAtk()'), app.indexOf('// The walk to a foe, asked once for each state'));
+  assert.doesNotMatch(fn, /tapsFoes/, 'tapsFoes keeps the DM from attacking by a bare tap with a hero another player holds; an armed attack is the DM\'s own aim');
+  assert.match(fn, /walkOk\(e\)/, 'the hero must still be the DM\'s to move');
+  assert.match(fn, /current\(S\) !== e\.id/, 'and it is its turn');
+});
+
+// #1874: the hosted smoke step failed on CI with "Goblin Warrior 1 cannot be reached this turn". The words were true: the valley is random, its forest costs 10 ft a hex, and on a map with forest all round the hero a goblin beside her
+// behind a short wall has no hex beside it that 30 ft reach (7 maps in 100). This test asks the engine as app.js's `walkPlan` does, on that map and on the same map with grass laid round the hero (what the smoke step now does).
+test('a goblin behind a wall in a forest no walk reaches is honestly "cannot be reached"; on grass the walk is offered (#1874)', async () => {
+  const { apply, moveOptions } = await import('../../rules/src/engine.js'), { newGame } = await import('../../rules/src/scenario.js'), { derive } = await import('../../rules/src/derive.js'), { gridOf } = await import('../../rules/src/grid.js');
+  const DM = { role: 'dm', userId: 'dm' };
+  const set = (seed, grass) => {
+    const s = newGame(seed), G = gridOf(s.map), lv = s.map.levels[0];
+    const rec = derive({ name: 'Wen', class: 'fighter', level: 5, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 12, cha: 10 }, skills: ['athletics'], weapons: ['longsword'] }).record;
+    assert.ok(apply(s, { type: 'addCharacter', record: rec, at: { q: 0, r: 0, z: 0 } }, DM).ok);
+    for (const e of Object.values(s.entities)) if (e.side === 'foe') apply(s, { type: 'remove', actor: e.id }, DM);
+    if (grass) for (const h of G.range({ q: 0, r: 0 }, 4)) if (lv.tiles[`${h.q},${h.r}`]) lv.tiles[`${h.q},${h.r}`] = { t: 'grass', lift: 0.6 };
+    assert.ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: -1, z: 0 } }, DM).ok);
+    const hero = Object.values(s.entities).find((e) => e.name === 'Wen'), gob = Object.values(s.entities).find((e) => e.tpl === 'goblin-warrior');
+    const p = G.center(hero.pos), c = G.center(gob.pos), side = Math.hypot(G.center({ q: 1, r: 0 })[0] - p[0], G.center({ q: 1, r: 0 })[1] - p[1]), m = [(p[0] + c[0]) / 2, (p[1] + c[1]) / 2];
+    const len = Math.hypot(c[0] - p[0], c[1] - p[1]), n = [-(c[1] - p[1]) / len, (c[0] - p[0]) / len], k = side * 1.1;       // the smoke's wall across the line
+    assert.ok(apply(s, { type: 'mapEdit', ops: [{ op: 'wall', wall: { id: 'walk-wall', kind: 'wall', level: lv.id, a: [m[0] + n[0] * k, m[1] + n[1] * k], b: [m[0] - n[0] * k, m[1] - n[1] * k] } }] }, DM).ok);
+    assert.ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0, z: 0 } }, DM).ok);
+    for (let i = 0; i < 30 && s.encounter.order[s.encounter.turn].id !== hero.id; i++) apply(s, { type: 'endTurn', actor: s.encounter.order[s.encounter.turn].id }, DM);
+    const options = moveOptions(s, s.entities[hero.id]), near = (h) => G.dist(h, gob.pos) <= 1;
+    const probe = (h) => { const w = structuredClone(s); w.entities[hero.id].pos = { ...h }; const r = apply(w, { type: 'attack', actor: hero.id, target: gob.id, attack: 'longsword' }, DM); return r.ok ? '' : r.error; };
+    return chooseWalk({ options, near, probe });
+  };
+  const forest = set(9, false), grass = set(9, true);
+  assert.equal(forest.ok, false, 'forest all round: no hex beside the goblin within 30 ft');
+  assert.equal(forest.gaveUp, false, 'a search that finished, not one that ran out');
+  assert.equal(grass.ok, true, 'the same map with grass: the walk is offered');
+  assert.ok(grass.cost > 0 && grass.cost <= 30);
 });
