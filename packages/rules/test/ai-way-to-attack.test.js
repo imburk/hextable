@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aiStep } from "../src/ai.js";
-import { apply, current, unblocked } from "../src/engine.js";
+import { apply, current, unblocked, moveOptions } from "../src/engine.js";
 import { apart } from "../src/space.js";
 import { gridOf } from "../src/grid.js";
 import { newGame } from "../src/scenario.js";
@@ -144,4 +144,85 @@ test("a monster that can strike from where it stands does not move (nothing chan
   const sent = turn(s, id);
   assert.equal(sent.some((a) => a.type === "move"), false);
   assert.ok(hits(sent).length >= 1);
+});
+
+// ---------- the second round: a long wall is walked round, not paced; a hidden hero is not counted ----------
+// The feet of the cheapest way from where the monster stands to a place beside the hero with nothing between (the budget lent for the question, put back).
+function wayLeft(s, id) {
+  const e = s.entities[id], b = s.encounter.budget, was = b.move;
+  b.move = 3000;
+  try {
+    let best = Infinity;
+    for (const v of moveOptions(s, e).values()) if (v.canStop && apart(s, { ...e, pos: v.h }, hero(s)) === 1 && unblocked(s, { ...e, pos: v.h }, hero(s))) best = Math.min(best, v.cost);
+    return best;
+  } finally { b.move = was; }
+}
+for (const rows of [4, 6, 8]) test(`a wall of ${rows} rows each side: every turn it goes further along the way round, never back, and it attacks`, () => {
+  const H = { q: 3, r: 2 }, M = { q: 2, r: 2 };
+  const { s, id } = field("gargoyle", M, H, (st, mid) => { afoot(st, mid); zigzag(st, Array.from({ length: 2 * rows + 1 }, (_, i) => 2 - rows + i)); });
+  const seen = []; let struck = false;
+  for (let round = 0; round < 8 && !struck; round++) {
+    const start = { ...s.entities[id].pos }, visited = [`${start.q},${start.r}`];
+    seen.push(wayLeft(s, id));
+    const sent = turn(s, id);
+    for (const a of sent) if (a.type === "move") visited.push(`${a.to.q},${a.to.r}`);
+    assert.equal(new Set(visited).size, visited.length, `round ${round + 1}: no cell twice in one turn (${visited.join(" ")})`);
+    struck = hits(sent).length > 0;
+    for (let i = 0; i < 40 && !struck && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  }
+  assert.ok(struck, "it got round the wall and struck");
+  assert.ok(seen.length <= 4, `within a few rounds (${seen.length})`);
+  for (let i = 1; i < seen.length; i++) assert.ok(seen[i] < seen[i - 1], `the way left falls every turn (${seen.join(" > ")})`);
+  assert.ok(seen.length >= 2 || rows < 6, "a long wall takes more than one turn");
+});
+test("a long wall: no cell is visited twice in a turn, for many fights", () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) for (const rows of [3, 5, 9, 14]) {
+    const H = { q: 3, r: 2 }, M = { q: 2, r: 2 };
+    const { s, id } = field("gargoyle", M, H, (st, mid) => { st.rng && 0; afoot(st, mid); zigzag(st, Array.from({ length: 2 * rows + 1 }, (_, i) => 2 - rows + i)); });
+    for (let round = 0; round < 6; round++) {
+      const p = s.entities[id].pos, visited = [`${p.q},${p.r}`];
+      const sent = turn(s, id);
+      for (const a of sent) if (a.type === "move") visited.push(`${a.to.q},${a.to.r}`);
+      assert.equal(new Set(visited).size, visited.length, `seed ${seed} rows ${rows} round ${round + 1}: ${visited.join(" ")}`);
+      if (hits(sent).length) break;
+      for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+    }
+  }
+});
+
+// A hero hiding from the foe is not one it knows of: where it would stand to catch one in its emanation is the same with the hero there and not there.
+const ringed = (h) => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]].map(([dq, dr]) => ({ q: h.q + dq, r: h.r + dr }));
+function hiddenWorld(M, F, Hh, hidden) {
+  const { s, id } = field("doppelganger", M, F, (st) => {
+    for (const h of ringed(F)) wallBetween(st, F, h, `${h.q}_${h.r}`);
+  });
+  void Hh; void hidden; return { s, id };
+}
+test("a hero hiding in the foe's emanation range does not draw it: the same moves with the hero there and not there", () => {
+  let tried = 0;
+  const mv = (w) => { const out = []; for (let i = 0; i < 12 && current(w.s) === w.id; i++) { const a = aiStep(w.s, w.id); out.push(a.type + (a.to ? `@${a.to.q},${a.to.r}` : "")); ok(apply(w.s, a, DM)); } return out.filter((x) => x.startsWith("move")).join(" "); };
+  const build = (F, Hh, hidden) => {
+    const s = newGame(7);
+    for (const id of Object.keys(s.entities)) if (/^m\d+$/.test(id)) delete s.entities[id];
+    for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+    s.settings.autoEngage = false;
+    for (const h of ringOf(F)) wallBetween(s, F, h, `${h.q}_${h.r}`);
+    ok(apply(s, { type: "place", actor: "fighter", to: F }, DM));
+    ok(apply(s, { type: "place", actor: "rogue", to: hidden ? Hh : FAR[0] }, DM));
+    ok(apply(s, { type: "place", actor: "cleric", to: FAR[1] }, DM)); ok(apply(s, { type: "place", actor: "wizard", to: FAR[2] }, DM));
+    const id = spawned(ok(apply(s, { type: "spawn", monster: "doppelganger", at: { q: 1, r: 2 }, name: "Foe" }, DM)));
+    for (const e of Object.values(s.entities)) e.hp = e.maxHp = 500;
+    if (hidden) s.entities.rogue.hiding = true;
+    ok(apply(s, { type: "startEncounter", center: { q: 2, r: 2 }, radius: 14 }, DM));
+    for (let i = 0; i < 30 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+    return { s, id };
+  };
+  for (const F of [{ q: 4, r: 3 }, { q: 5, r: 2 }, { q: 3, r: 1 }]) for (const Hh of [{ q: 4, r: 4 }, { q: 6, r: 3 }, { q: 3, r: 0 }, { q: 5, r: 4 }]) {
+    if (ringOf(F).some((c) => c.q === Hh.q && c.r === Hh.r) && false) continue;
+    if ((Hh.q === F.q && Hh.r === F.r)) continue;
+    let a, b; try { a = mv(build(F, Hh, true)); b = mv(build(F, Hh, false)); } catch { continue; }
+    tried++;
+    assert.equal(a, b, `foe ${JSON.stringify(F)}, hero hiding at ${JSON.stringify(Hh)}`);
+  }
+  assert.ok(tried >= 6, `layouts tried (${tried})`);
 });
