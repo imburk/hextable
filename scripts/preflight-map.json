@@ -1206,7 +1206,9 @@
       "packages/client/floors.js"
     ],
     "tests": [
-      "packages/client/test/taps1820.test.js"
+      "packages/client/test/taps1820.test.js",
+      "packages/client/test/hints1750.test.js",
+      "packages/client/test/placingtap.test.js"
     ],
     "smoke": [
       "armed",
@@ -1215,7 +1217,7 @@
       "paneltabs",
       "cancelaim"
     ],
-    "why": "#1820: taps1820.test.js reads app.js and render-three.js as text (the floor or the friend, the tap that met nothing, the first tap while beats play, the second tap's sheet) and copies the client to a temp folder, so preflight's import scan misses it; the armed, drawer and timeline passes tap a crowd of five heroes, the selected hero's body and the map during beats, at 1280x800 and on a phone"
+    "why": "#1907: hints1750.test.js and placingtap.test.js pin the source of the tap code in app.js (the refusals of a tap out of reach, a tap that places) and did not run on a change to it. #1820: taps1820.test.js reads app.js and render-three.js as text (the floor or the friend, the tap that met nothing, the first tap while beats play, the second tap's sheet) and copies the client to a temp folder, so preflight's import scan misses it; the armed, drawer and timeline passes tap a crowd of five heroes, the selected hero's body and the map during beats, at 1280x800 and on a phone"
   },
   {
     "when": [

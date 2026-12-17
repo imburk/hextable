@@ -42,5 +42,5 @@ test('app.js asks it only at a refusal and sends nothing from it', () => {
   const fn = /function labelFoe\([\s\S]*?\n}\n/.exec(app)?.[0] ?? '';
   assert.ok(fn.includes('labelBehind(') && !/\bact\(/.test(fn), 'labelFoe only reads');
   assert.equal((app.match(/labelFoe\(e, raw0,/g) ?? []).length, 7, 'its definition and six refusals: attack, action, feature (two), spell (two)');
-  assert.match(app, /refuseReach\(e, lf, strikeOf\(e, mode\.id\), strikeProbe\(e\)\) : walkTap\(e, tapped, wasWalk\)/);
+  assert.match(app, /const lf = labelFoe\(e, raw0, tapped\); if \(lf\) return refuseReach\(e, lf, strikeOf\(e, mode\.id\), strikeProbe\(e\)\); \}/);
 });
