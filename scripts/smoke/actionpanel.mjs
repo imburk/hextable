@@ -248,10 +248,24 @@ async function solo(browser, url, label, opts) {
         await closeMenu(page);
       });
 
+    } finally { await ctx.close(); }
+  });
+}
+
+// #1893: out of a fight the Reactions bar is on the Character screen; Shield is set to Always from it, at the text size `size` ('normal' or 'large'). Its own scenario so that Large text costs one short run.
+async function freeReactions(browser, url, label, opts, size) {
+  await scenario(label, async (run) => {
+    const phone = opts.viewport.width <= 600;
+    const ctx = await browser.newContext(opts);
+    try {
+      await ctx.addInitScript((z) => { try { localStorage.setItem('hextable.uiSize', JSON.stringify(z)); } catch { /* none */ } }, size);
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = (n) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/actionpanel-${n}-${phone ? 'phone' : 'wide'}.png` }).catch(() => {}) : null);
+      await open(page, url); await playSolo(page);
       // #1893: out of a fight, where a player sets these up, the Reactions bar is on the Character screen (last of the free bars): Shield to Always in the open menu, a tap on the bar and a choice, no scroll of the sheet,
       // and the answer is still there when a fight starts. A hero with nothing else is as before: Opportunity Attack is a reaction for any creature that can strike, so the bar is for every attacker.
       await run.do('out of a fight Shield is set to Always from the Reactions bar: the bar is last, the choice is on screen without scrolling the sheet, and it holds when a fight starts (#1893)', async () => {
-        await closeMenu(page);
         await page.evaluate(() => { const h = window.hextable; document.getElementById('dm-auto').checked = false; h.act({ type: 'setting', key: 'autoEngage', value: false }); if (h.state.encounter) h.act({ type: 'endEncounter' }); });      // free play again, and no fight starts by itself while the step runs
         await wait(page, () => !window.hextable.state.encounter && window.hextable.waiting === 0, null, 15000);
         await page.evaluate(async () => {
@@ -270,9 +284,10 @@ async function solo(browser, url, label, opts) {
         const sc0 = await page.evaluate(() => document.getElementById('drawer-body').scrollTop);
         await page.click('#ap-bar-reactions');                                                       // tap 2: the bar
         await waitShown(page, '#ap-reactions select[data-rx-set="shield"]');
-        const at = await page.$eval('#ap-reactions select[data-rx-set="shield"]', (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; });
-        if (at.top < 0 || at.bottom > at.h) throw new Error(`the Shield choice is off the screen: ${JSON.stringify(at)}`);
-        await shot('reactions-free');
+        await shot(`reactions-free-${size}`);
+        // the select is really there: its middle is the select itself (not under the dock or a bar) and it lies inside the screen, at every text size (#1893, round 2)
+        const at = await page.$eval('#ap-reactions select[data-rx-set="shield"]', (el) => { const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), w: innerWidth, h: innerHeight, hit: !!hit && (hit === el || el.contains(hit)), what: hit ? (hit.id || hit.className || hit.tagName) : null }; });
+        if (!at.hit || at.top < 0 || at.bottom > at.h || at.left < 0 || at.right > at.w) throw new Error(`the Shield choice is not visible and tappable: ${JSON.stringify(at)}`);
         await page.selectOption('#ap-reactions select[data-rx-set="shield"]', 'always');            // tap 3: the choice
         await wait(page, (i) => window.hextable.state.entities[i].reactions?.shield === 'always' || window.hextable.state.reactions?.[i]?.shield === 'always', ria);
         if ((await page.evaluate(() => document.getElementById('drawer-body').scrollTop)) !== sc0) throw new Error('the sheet scrolled to reach the choice');
@@ -655,6 +670,9 @@ export default async function (browser, url) {
   await knockItem(browser, url, 'a Knock scroll on a locked door at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await solo(browser, url, 'action panel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'action panel at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await freeReactions(browser, url, 'free Reactions bar at 1280x800', { viewport: { width: 1280, height: 800 } }, 'normal');
+  await freeReactions(browser, url, 'free Reactions bar at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, 'normal');
+  await freeReactions(browser, url, 'free Reactions bar at 390x844 with touch, Large text', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, 'large');
   await table(browser, url);
   await aimFold(browser, url, 'a drag on the map folds the sheet at 1280x800', { viewport: { width: 1280, height: 800 } });
   await aimFold(browser, url, 'a drag on the map folds the sheet at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

@@ -17,11 +17,11 @@ name: Smoke
 # 5.7, spawnfind 2.5, species 1.7, speciesplay 2.3, spellcard 0.6, square 2.5, standin 5.0, stonewall 5.2, strikefirst 0.6, swapstab 1.6, symbol 0.9,
 # three 2.2, three-parity 2.0, timeline 2.4, todo 2.5, undobar 2.3, upcast 3.6, wallpick 1.0, walls 2.2, wallshape 2.6, water 1.7, waterdepth 0.6,
 # windows 1.2
-# walkup 7.0 (#1856, measured locally on a shared two-core machine: the phone and desk runs 4.3 minutes, the far foe and the hosted table about 2.5 more; a short bin of its own, g21 would pass 12 with it)
+# walkup 4.0 (#1856, measured: the phone and desk runs 4.3 minutes locally on a shared two-core machine; the far foe and the hosted table were counted at 7.0 once, the bin's own CI minutes are about 4); it also holds nametap and lobbywait since #1893: 4.0 + 6.5 + 1.5 + 0.5 = 12.5 of its 23-minute timeout
 # classfeatures 2.5 (#1863, estimated from the druid's three runs: desk, phone and phone at Large text; measured locally on first run; added to g21, which has the room: 6.5 + 2.5 = 9.0)
 # labelheap 0.6 (#1845, one run at both sizes: 25 s; added to g19, the bin with the fewest planned minutes)
-# nametap 1.5 (#1881, estimated: two runs of nine steps with a meadow, a fight and a few taps; measured locally on first run; added to g21: 9.0 + 1.5 = 10.5 of its 17-minute timeout)
-# lobbywait 1.5 (#1889, estimated: a phone and a desk, two waits of 2.5 s, one 4 s cut-off; measured locally on first run: 1 minute 20 s with the build; added to g21: 10.5 + 1.5 = 12.0 of its 17-minute timeout)
+# nametap 6.5 (#1881, estimated: two runs of nine steps with a meadow, a fight and a few taps; measured in CI: it takes over 6, about 6.5 minutes, not 1.5; moved from g21 to the walkup job, which had the room)
+# lobbywait 1.5 (#1889, estimated: a phone and a desk, two waits of 2.5 s, one 4 s cut-off; measured locally on first run: 1 minute 20 s with the build; it never ran in g21, which ran over its 17 minutes; moved to the walkup job with nametap)
 # aimrange 9.7, keys 2.0 (run 49712900454, 16 Dec, job 153137552311: aimrange has grown from 1.2 with its Next target scenes, and g17 was cut off at 23 minutes in its retry): aimrange has a job of its own.
 # The passes of bin g18 and `fissures` were added or drifted after that run, and are measured the same way from the log of run 48679402873 (the pull request of 1624-stable-hours,
 # 11 Dec, job 149626027258 for g18, 149626027750 for g19; every pass ok): adventure 4.9, controls 1.4, destaim 0.9, dmscreens 7.1 (with askroll), editorbar 1.8, fissures 3.5, followfight 1.2,
@@ -167,8 +167,8 @@ jobs:
           - {group: aimrange, minutes: 10.2, timeout: 22, passes: 'aimrange'}
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
           - {group: g19, minutes: 9.8, timeout: 20, passes: 'fissures adventure pad labelheap'}
-          - {group: g21, minutes: 12, timeout: 17, passes: 'modelhost cancelaim tvsize classfeatures nametap lobbywait'}
-          - {group: walkup, minutes: 7.5, timeout: 17, passes: 'walkup'}
+          - {group: g21, minutes: 11, timeout: 17, passes: 'modelhost cancelaim tvsize classfeatures'}
+          - {group: walkup, minutes: 12.5, timeout: 23, passes: 'walkup nametap lobbywait'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
