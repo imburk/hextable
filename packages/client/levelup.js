@@ -20,12 +20,15 @@ export function levelUpWhy(S, e, { dm = false } = {}) {
   return '';
 }
 
+// #1911: where the reason is that only the DM levels up (`!dm`), the player gets the words and no button: a faded one that does nothing and says nothing was a trap on a phone.
+const goBtn = (e, why, id, { dm, label = 'Level up', aria = true }) => (why && !dm ? '' : `<button type="button" class="lu-go" data-levelup="${esc(e.id)}"${aria ? ` aria-label="Level up ${esc(e.name)}"` : ''}${why ? ` disabled aria-describedby="${esc(id)}"` : ''}>${label}</button>`);
+
 // The line and the button. `tag` is a prefix for the ids of the reason, so two on one page do not share one.
 export function levelUpHtml(S, e, { dm = false, tag = 'lu' } = {}) {
   if (!levelReady(e)) return '';
   const why = levelUpWhy(S, e, { dm }), id = `${tag}-why-${e.id}`;
   return `<div class="lu" data-lu="${esc(e.id)}"><p class="lu-line">${esc(e.name)} can reach level ${levelNext(e)}.</p>`
-    + `<button type="button" class="lu-go" data-levelup="${esc(e.id)}"${why ? ` disabled aria-describedby="${esc(id)}"` : ''}>Level up ${esc(e.name)}</button>`
+    + goBtn(e, why, id, { dm, label: `Level up ${esc(e.name)}`, aria: false })
     + (why ? `<p class="lu-why" id="${esc(id)}">${esc(why)}</p>` : '') + '</div>';
 }
 
@@ -35,7 +38,7 @@ export function levelUpChip(S, e, { dm = false } = {}) {
   if (!levelReady(e) || (S?.encounter?.order ?? []).some((o) => o.id === e.id)) return '';
   const why = levelUpWhy(S, e, { dm }), id = `chip-why-${e.id}`;
   return `<div class="lu lu-chip"><span class="lu-line">Level ${levelNext(e)} is ready</span>`
-    + `<button type="button" class="lu-go" data-levelup="${esc(e.id)}" aria-label="Level up ${esc(e.name)}"${why ? ` disabled aria-describedby="${esc(id)}"` : ''}>Level up</button>`
+    + goBtn(e, why, id, { dm })
     + (why ? `<span class="lu-why" id="${esc(id)}">${esc(why)}</span>` : '') + '</div>';
 }
 
@@ -52,7 +55,7 @@ export function levelCardHtml(S, list, { dm = false } = {}) {
   return `<div class="lc-head"><b>${list.length === 1 ? 'Ready to level up' : `${list.length} ready to level up`}</b><button type="button" class="lc-x" data-lc="close" aria-label="Dismiss">&times;</button></div>`
     + list.map((e) => { const why = levelUpWhy(S, e, { dm }), id = `lc-why-${e.id}`;
       return `<div class="lc-row"><span class="lu-line">${esc(e.name)}: level ${levelNext(e)}</span>`
-        + `<button type="button" class="lu-go" data-levelup="${esc(e.id)}" aria-label="Level up ${esc(e.name)}"${why ? ` disabled aria-describedby="${esc(id)}"` : ''}>Level up</button>`
+        + goBtn(e, why, id, { dm })
         + (why ? `<span class="lu-why" id="${esc(id)}">${esc(why)}</span>` : '') + '</div>'; }).join('');
 }
 
