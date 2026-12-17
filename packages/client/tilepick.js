@@ -83,3 +83,17 @@ export function takeName(raw, posOf = () => null, { may = () => true, margin = t
   const { none, hidden, ghost, named, far, ...rest } = raw;
   return { ...rest, id, hex: pos, along: [id], under: (raw.under ?? []).filter((x) => x !== id), ground, byName: true };
 }
+
+// #1884 (replay KT24, 17 Dec): where a name takes a tap, is the tap in doubt? An attack goes on the tap itself, and a name drawn over another creature's body took two of five taps meant for that body. The tap is in doubt where the creature
+// `takeName` would take it for is not the only one the tap could be for, and the action armed could be aimed at both: the body the ray met (`raw.id`) is another creature the action may take, or, where no body was met, another creature's label is under the
+// tap too (the margin of one name against another's, or two names over each other). `raw` is the hit as the renderer made it, before `takeName`; `may(id)`: the name of that creature counts for the armed action (`nameMay`); `aim(id)`: the action can be aimed at it now
+// (in reach, not behind a wall); `margin`: as `takeName`. Returns null where one tap is plain, else `{ took, other }`: the creature the tap is taken for and the one it may have been meant for. Pure.
+export function nameDoubt(raw, { may = () => true, aim = () => true, margin = true } = {}) {
+  if (!raw || raw.block !== undefined || raw.plane) return null;
+  const named = (raw.named ?? []).filter((x) => x && may(x.id));
+  const took = nameOrBody({ bodyId: raw.id ?? null, bodyFar: raw.far ?? null, named, margin });
+  if (took == null || !aim(took)) return null;
+  if (raw.id != null) return raw.id !== took && may(raw.id) && aim(raw.id) ? { took, other: raw.id } : null;
+  const other = named.find((x) => x.id != null && x.id !== took && (x.exact || margin) && aim(x.id));
+  return other ? { took, other: other.id } : null;
+}

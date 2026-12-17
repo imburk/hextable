@@ -17,8 +17,9 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords } from './hints.js';       // #1750, #1820
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo } from './hints.js';       // #1750, #1820, #1884
 import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
+import { nameDoubt } from './tilepick.js';       // #1884
 import { provokers } from './provokes.js';
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
@@ -1432,7 +1433,7 @@ function hintWords(offer, waits) {
   cancel.textContent = owedUi === 'offer' ? forgoLabel : 'Cancel';
   go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi || fissureUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
   if (exceptUi || bringUi || fissureUi) go.hidden = false;
-  if (friendUi) { go.hidden = false; go.textContent = `Attack ${name(friendAsk.id)}`; }
+  if (friendUi) { go.hidden = false; go.textContent = friendAsk.doubt ? doubtGo(doubtVerb(), name(friendAsk.id)) : `Attack ${name(friendAsk.id)}`; }
   if (walkUi && walkNow) { go.hidden = false; go.textContent = `Walk ${Math.round(walkNow.cost)} ft`; go.style.minHeight = cancel.style.minHeight = '44px'; }       // #1856
   aimUi = !!clearNow && !(walkUi || friendUi || exceptUi || bringUi || fissureUi || owedUi || questionUp());       // #1864: the clear aim, when nothing else has the button
   go.removeAttribute('aria-label');
@@ -1981,8 +1982,10 @@ function refresh() {
   else if (!dieTold) { dieTold = true; try { prefs.set('hextable.dieTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(DIE_HELP, true, 6000); }       // #1750: what the die is for, said the first time one waits on this device
   { const note = targetNote(waitFor?.most, waitFor?.n, aimRefusal), n = $('aim-note');
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
-  if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action'))) friendAsk = null;
-  if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
+  if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action' || (mode.kind === 'feature' && friendAsk.doubt)))) friendAsk = null;
+  if (keyMark?.doubt && !friendAsk?.doubt) keyMark = null;       // #1884: the mark the question set goes with it
+  if (friendAsk?.doubt) { hint = doubtWords({ took: name(friendAsk.id), other: name(friendAsk.doubt.other), verb: doubtVerb(), touch: fingerNow() }); friendUi = true; waitFor = null; }       // #1884
+  else if (friendAsk) { hint = `${name(friendAsk.id)} is not your enemy. Attack them anyway? (tap them again to confirm)`; friendUi = true; waitFor = null; }       // #1659
   tapLitIds = ED.on ? [] : tapLit ? [...new Set([...(hl.targets ?? []), ...(hl.allies ?? [])])].sort() : [...new Set([...spotLit, ...featLit, ...auxLit])].sort();       // #1839: before the hint, which names the marked one
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
@@ -2565,11 +2568,16 @@ function foeUnderTap(e, hit) {
 }
 // #1659 (T323 (2)): a tap that would attack a creature that is no foe of the attacker asks first (a line and two buttons in the hint bar, as the Opportunity Attack offer does); a foe is sent at once.
 // A second tap on the same creature confirms; Esc, Cancel or a tap elsewhere takes it back.
-function friendGate(e, tapped, send) {
-  if (!needsConfirm({ kind: mode.kind, foe: !e || hostile(tapped, e) })) return send();
+// #1884: a tap a name took from another creature's body or name (`doubt`, tilepick.js `nameDoubt`) asks the same way: the creature it is taken for is marked (the ring of the V key's mark; Enter takes it) and named with the other, and the same tap again sends.
+function friendGate(e, tapped, send, doubt = null) {
   if (friendAsk?.id === tapped.id) { friendAsk = null; return send(); }
-  friendAsk = { id: tapped.id, send }; refresh();
+  if (!doubt && !needsConfirm({ kind: mode.kind, foe: !e || hostile(tapped, e) })) return send();
+  friendAsk = { id: tapped.id, send, ...(doubt ? { doubt } : {}) };
+  if (doubt) keyMark = { id: tapped.id, aim: aimKey(mode), turn: turnKeyNow(), sel: selId, taken: false, doubt: true };
+  refresh();
 }
+// What the armed aim does, for the words of a tap in doubt: "attack", or "use Shove on".
+const doubtVerb = () => mode.kind === 'attack' ? 'attack' : `use ${mode.name ?? S.entities[selId]?.actions?.find((x) => x.id === mode.id)?.name ?? 'it'} on`;
 // #1750: a step that leaves a foe's reach on the hero's own turn can draw an Opportunity Attack (the V103 playtest had no word of it before): asked first, as a drop is (the same tap again goes).
 function oaAsk(e, to) {
   if (!S.encounter || e.side !== 'party' || current(S) !== e.id) return null;
@@ -2621,7 +2629,8 @@ function namesWanted(raw0) {
     if (mode.area) return null;
     let margin = true;
     if (!raw0.id && raw0.hex) { const walls = hitOffers(e); margin = !(walls.length && wallTapped(S, walls, raw0.hex, strikeOf(e, mode.id), e, gridOf(S.map))); }
-    return { may: (id) => known(id) && nameMay(id, { self: selId, foe: (x) => hostile(S.entities[x], e) }), margin };
+    let ids = null; try { ids = targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : { action: mode.id }); } catch { /* none can be aimed at: no doubt */ }
+    return { may: (id) => known(id) && nameMay(id, { self: selId, foe: (x) => hostile(S.entities[x], e) }), margin, aim: (id) => !!ids?.includes(id) };       // #1884: `aim`: the action can be aimed at it now
   }
   let ids;
   if (mode.kind === 'spell') {
@@ -2632,11 +2641,12 @@ function namesWanted(raw0) {
     if (mode.area) return null;
     try { ids = targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }); } catch { return null; }
   }
-  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true };
+  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : {}) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts
 }
 R.onTap = (raw0) => {
   if (!S || !T || tapSkips()) return;
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
+  const doubt = raw.byName && names.aim ? nameDoubt(raw0, names) : null;       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
   if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
@@ -2650,7 +2660,7 @@ R.onTap = (raw0) => {
     return;
   }
   const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
-  if (friendAsk && friendAsk.id !== id) friendAsk = null;       // #1659: a tap elsewhere takes the question back
+  if (friendAsk && friendAsk.id !== id) { const was = friendAsk; friendAsk = null; if (was.doubt) queueMicrotask(refresh); }       // #1659: a tap elsewhere takes the question back; #1884: and the mark and the words of a doubt
   const inZone = [...new Set(R.zonesAt(hex))];
   if (inZone.length && mode.kind === 'move') toast(inZone.join(', '), true);      // a lasting zone's name, for a tap (hover shows it on a mouse)
   if (WT.tap(hex)) return;
@@ -2676,7 +2686,7 @@ R.onTap = (raw0) => {
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
   if (mode.kind === 'attack') {
     if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { attack: mode.id }).includes(tapped.id)) return walkTap(e, tapped, wasWalk) || refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750: out of reach or behind a wall: said, and the aim stays; #1856: the walk to it is offered first
-    if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'attack', actor: selId, target: id, attack: m.id, ...(m.extra ?? {}) })); }
+    if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'attack', actor: selId, target: id, attack: m.id, ...(m.extra ?? {}) }), doubt); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #981: a tap beside a lit wall attacks it
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
     return toast(strayWords(mode.name ?? strikeOf(e, mode.id)?.name ?? 'Attack', walls), true, 3200);       // #1812: a tap on no foe and no wall (the space of one that fell, open floor) spends nothing; it says what can be tapped, and the aim stays
@@ -2686,11 +2696,15 @@ R.onTap = (raw0) => {
     const why = dry({ type: 'feature', actor: selId, feature: mode.id, target: id, ...(mode.extra ?? {}) });
     return toast(why || `${tapped.name} is out of reach of ${mode.name}.`, false, 4500);
   }
-  if (mode.kind === 'feature') { const f = mode.id, mode0 = mode; setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true); }       // #1820: said, not dropped
+  if (mode.kind === 'feature') {
+    const f = mode.id, mode0 = mode, send = () => { setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }); };
+    if (tapped && (doubt || friendAsk?.id === tapped.id)) return friendGate(e, tapped, send, doubt);       // #1884
+    setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true);
+  }       // #1820: said, not dropped
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);
     if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750
-    if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'act', actor: selId, action: m.id, target: id })); }
+    if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'act', actor: selId, action: m.id, target: id }), doubt); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #986: a tap beside a lit wall attacks it with this action
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
     return toast(strayWords(mode.name ?? strikeOf(e, mode.id)?.name ?? 'Attack', walls), true, 3200);       // #1812: as above
