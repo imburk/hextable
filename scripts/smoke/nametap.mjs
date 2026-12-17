@@ -243,6 +243,47 @@ async function run1(browser, url, label, opts) {
         const got = await strikes(page, k); if (got.length !== 1 || got[0] !== ids.a) throw new Error(`the attack went to ${JSON.stringify(got)}, the gnoll is ${ids.a}`);
         await idle();
       });
+      // #1897 (replay KT25): the "up 5 ft" tag of a flying foe is a button drawn over its name and its bar, and a tap on it used to select the foe, which put the armed attack away without a word. The bugbear is lifted 5 ft.
+      const tagOf = (name) => page.evaluate((nm) => {
+        const l = [...document.querySelectorAll('#labels .label')].find((x) => x.querySelector('span')?.textContent.trim() === nm), a = l?.querySelector('.alt'); if (!a || a.hidden || !a.getClientRects().length) return null;
+        const r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, hb = document.getElementById('hint'), hbot = hb && !hb.hidden ? hb.getBoundingClientRect().bottom : 0;
+        return { x, y, on: document.elementFromPoint(x, y) === a, clear: y > hbot + 6 && x > 4 && x < innerWidth - 4, text: a.textContent };
+      }, name);
+      const lift = () => page.evaluate(() => { const S = window.hextable.state; for (const e of Object.values(S.entities)) if (e.side === 'foe' && e.hp > 0 && !e.dead) e.pos = { ...e.pos, z: 5 }; window.hextable.act({ type: 'advanceTime', minutes: 0.1 }); });       // the foes are 5 ft up (the tag shows "up 5 ft")
+      const flier = async () => { for (const [id, nm] of [[ids.b, nameB], [ids.a, nameA], [ids.c, nameC]]) { const t = await page.evaluate((i) => !!window.hextable.state.entities[i] && window.hextable.state.entities[i].hp > 0, id) && await tagOf(nm); if (t?.on && t.clear) return { id, nm, ...t }; } return null; };
+      const keptAim = (kind) => page.evaluate(([hero, kind]) => ({ sel: document.getElementById('c-name')?.textContent.trim(), kind: window.hextable.mode.kind, hero: window.hextable.state.entities[hero].name, toast: document.getElementById('toast')?.hidden ? '' : document.getElementById('toast')?.textContent ?? '' }), [hero, kind]);
+      await run.do('foes 5 ft up, the shortbow armed: a tap on the height tag of a flier attacks it (the tag lies over its name and bar), and Ria stays selected', async () => {
+        await newTurn(); await view(); await lift();
+        await arm(page, 'atk:shortbow', nameA); await sleep(500);
+        const tag = await flier();
+        if (!tag) throw new Error(`no height tag can be tapped in this view: ${JSON.stringify(await Promise.all([nameA, nameB, nameC].map(tagOf)))}`);
+        const k = await mark(page); await tapAt(page, touch, tag.x, tag.y);
+        await wait(page, ([k]) => window.hextable.state.timeline.slice(k).some((e) => e.type === 'attack'), [k], 8000).catch(async () => { throw new Error(`a tap on the tag did not attack: ${JSON.stringify({ tag, now: await keptAim(), hint: await hint() })}`); });
+        const got = await strikes(page, k); if (got.length !== 1 || got[0] !== tag.id) throw new Error(`the attack went to ${JSON.stringify(got)}, the tag is ${tag.nm}'s (${tag.id})`);
+        await idle(); const now = await keptAim(); if (now.sel !== now.hero) throw new Error(`the selection left Ria: ${JSON.stringify(now)}`);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? (opts.large ? 'phone-large' : 'phone') : 'desktop'}-nametap-tag.png` });
+      });
+      await run.do('a new turn, Magic Missile armed: a tap on the flier\'s tag chooses it, the aim stays and Ria stays selected; a tap on no creature says so and the aim still stays; a selection that leaves Ria is one tap from Back to Ria with Magic Missile armed again', async () => {
+        await newTurn(); await view(); await lift(); await arm(page, 'spell:magic-missile', nameA); await sleep(500);
+        const tag = await flier(); if (!tag) throw new Error(`no height tag can be tapped in this view: ${JSON.stringify(await Promise.all([nameA, nameB, nameC].map(tagOf)))}`);
+        await tapAt(page, touch, tag.x, tag.y);
+        await wait(page, (b) => (window.hextable.mode.picked ?? []).includes(b), tag.id, 5000).catch(async () => { throw new Error(`the tag did not choose ${tag.nm}: ${JSON.stringify({ tag, picked: await picked(page), now: await keptAim() })}`); });
+        let now = await keptAim(); if (now.kind !== 'spell' || now.sel !== now.hero) throw new Error(`after the tag: ${JSON.stringify(now)}`);
+        const g = await scan(Array.from({ length: 30 }, (_, i) => ({ x: 20 + (i % 6) * 12, y: 300 + Math.floor(i / 6) * 50 })), (raw) => !raw.id && !raw.named.length && !!raw.hex);
+        if (!g) throw new Error('no bare ground to tap');
+        await tapAt(page, touch, g.x, g.y); await sleep(600); now = await keptAim();
+        if (now.kind !== 'spell') throw new Error(`a tap on the ground put Magic Missile away: ${JSON.stringify(now)}`);
+        // the selection leaves Ria (the Turns list, a symbol on the arc): the turn line offers one control back, with the aim that was lost
+        await page.evaluate((f) => window.hextable.select(f), tag.id); await sleep(400);
+        const back = () => page.evaluate(() => { const g = document.getElementById('turn-go'); return g && !g.hidden && g.getClientRects().length ? { text: g.textContent.trim(), label: g.getAttribute('aria-label'), h: g.getBoundingClientRect().height, w: g.getBoundingClientRect().width, kind: window.hextable.mode.kind, sel: document.getElementById('c-name')?.textContent.trim() } : null; });
+        const off = await back(); if (!off || !/^Back to Ria/.test(off.text) || !/Magic Missile/.test(off.text)) throw new Error(`no way back to Ria with Magic Missile: ${JSON.stringify(off)}`);
+        if (touch && (off.h < 44 || off.w < 44)) throw new Error(`the way back is ${off.w}x${off.h}`);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? (opts.large ? 'phone-large' : 'phone') : 'desktop'}-nametap-back.png` });
+        if (touch) await page.locator('#turn-go').tap({ timeout: 5000 }); else await page.click('#turn-go');
+        await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.state.entities[window.hextable.state.encounter.order[window.hextable.state.encounter.turn].id].name === 'Ria', null, 5000).catch(async () => { throw new Error(`the way back did not arm Magic Missile for Ria: ${JSON.stringify(await back())} ${JSON.stringify(await keptAim())}`); });
+        now = await keptAim(); if (now.sel !== now.hero || (now.picked?.length ?? 0)) throw new Error(`after the way back: ${JSON.stringify(now)}`);
+        await disarm(page);
+      });
     } finally { await ctx.close(); }
   });
 }

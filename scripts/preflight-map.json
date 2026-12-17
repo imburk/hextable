@@ -1139,18 +1139,20 @@
       "packages/client/render-three.js",
       "packages/client/tilepick.js",
       "packages/client/hints.js",
-      "packages/client/labels.js"
+      "packages/client/labels.js",
+      "packages/client/armedtap.js"
     ],
     "tests": [
       "packages/client/test/name-tap.test.js",
       "packages/client/test/name-doubt.test.js",
       "packages/client/test/taps1820.test.js",
-      "packages/client/test/labels.test.js"
+      "packages/client/test/labels.test.js",
+      "packages/client/test/armedtap.test.js"
     ],
     "smoke": [
       "nametap"
     ],
-    "why": "#1881: a drawn name or bar is part of its creature for a tap (tilepick.js `takeName`, the boxes `#labels` of render-three.js measures after labels.js `keepNames` has judged the names, `namesWanted` in app.js): name-tap.test.js reads the three as text, taps1820.test.js pins that both ways a tap arrives report through `#tapped`, and the nametap pass taps a foe's name and bar, the ground under a name, and drags from a name, at 390x844 with touch and 1280x800. #1884: name-doubt.test.js pins when a tap a name took is in doubt (tilepick.js `nameDoubt`) and its words (hints.js `doubtWords`), and the nametap pass asks, takes back and confirms it"
+    "why": "#1881: a drawn name or bar is part of its creature for a tap (tilepick.js `takeName`, the boxes `#labels` of render-three.js measures after labels.js `keepNames` has judged the names, `namesWanted` in app.js): name-tap.test.js reads the three as text, taps1820.test.js pins that both ways a tap arrives report through `#tapped`, and the nametap pass taps a foe's name and bar, the ground under a name, and drags from a name, at 390x844 with touch and 1280x800. #1884: name-doubt.test.js pins when a tap a name took is in doubt (tilepick.js `nameDoubt`) and its words (hints.js `doubtWords`), and the nametap pass asks, takes back and confirms it #1897: armedtap.js is the rule for what a tap on any part of a creature does while an aim is armed (the height tag over a flier's name and bar took the tap and put the aim away); armedtap.test.js pins it and reads app.js and render-three.js as text, and nametap taps a flier's tag at 390x844 and 1280x800."
   },
   {
     "when": [
