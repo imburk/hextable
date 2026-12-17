@@ -438,10 +438,12 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   // The cells the column has stood on (#1890): where the leader walked, the last of its walks before this one (`leader.trail`: the cells of its earlier moves, kept while its last is where this one starts, so that a column
   // whose leader walks in several moves still keeps to what the leader walked), where each one of the chain that follows it stands, and the cells each follower walks as it comes. A party member who does not follow it,
   // or is dragged, has not walked the leader's way and does not count.
-  const was = Array.isArray(leader.trail) && walked.length && leader.trail.at(-1) === key(walked[0]) ? leader.trail : [];
+  // The first of `trail` names the map and the place it was walked on (`@id|place`): a walk on another map, or in another place of a world, starts a trail of its own, whatever way the leader came there.
+  const tag = `@${s.map.id}|${s.place ?? ''}`;
+  const was = Array.isArray(leader.trail) && walked.length && leader.trail[0] === tag && leader.trail.at(-1) === key(walked[0]) ? leader.trail.slice(1) : [];
   const safe = new Set([...was, ...walked.map(key), ...pending.filter((x) => walking.has(x.id)).map((x) => key(x.pos))]);
   // The end of a walk keeps what it walked on the leader, the last TRAIL_KEEP cells; nobody who follows it means none kept. Never sent to players (view-fields.js).
-  if (!cap) { const t = [...was, ...walked.map(key)].filter((k, i, all) => i === 0 || k !== all[i - 1]).slice(-TRAIL_KEEP); if (walking.size > 1 && walked.length > 1) leader.trail = t; else delete leader.trail; }
+  if (!cap) { const t = [...was, ...walked.map(key)].filter((k, i, all) => i === 0 || k !== all[i - 1]).slice(-TRAIL_KEEP); if (walking.size > 1 && walked.length > 1) leader.trail = [tag, ...t]; else delete leader.trail; }
   for (const x of living(s)) {
     if (!x.follow || x.id === leader.id || !walking.has(x.follow) || !draggedBy(s, x).length || (s.encounter && inFight(s, x.id))) continue;
     const text = `${x.name} is holding ${draggedBy(s, x).map((d) => d.t.name).join(' and ')}, so it stays where it is while the party walks on.`;
