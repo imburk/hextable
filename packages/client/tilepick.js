@@ -84,6 +84,15 @@ export function takeName(raw, posOf = () => null, { may = () => true, margin = t
   return { ...rest, id, hex: pos, along: [id], under: (raw.under ?? []).filter((x) => x !== id), ground, byName: true };
 }
 
+// #1907 (replay KT27, 17 Dec): a tap on the drawn name of a creature the action cannot be aimed at (two flyers over one hex, both out of reach) met the body of the other, and the refusal spoke of that body: Sword 3's name
+// and distance for a tap on Sword 2's name. Where the tap ends in a refusal and it was inside a label (`exact`), the refusal speaks of the label's creature: the nearest label the tap is inside of whose creature `ok(id)` counts
+// (alive, on the map, a foe where the action is for foes) and `aim(id)` says cannot be aimed at (so the words are true of it), and which is not the creature the refusal would name (`tapped`) nor the acting hero's own (`self`).
+// WORDS ONLY (#1881, settled): this never decides where a tap goes, only whom a refusal that comes anyway is about. Returns the creature's id, or null (the refusal stands as it was).
+export function labelBehind(raw, { tapped = null, self = null, ok = () => true, aim = () => false } = {}) {
+  if (!raw || raw.block !== undefined || raw.plane) return null;
+  return (raw.named ?? []).find((x) => x?.id != null && x.exact && x.id !== tapped && x.id !== self && ok(x.id) && !aim(x.id))?.id ?? null;
+}
+
 // #1884 (replay KT24, 17 Dec): where a name takes a tap, is the tap in doubt? An attack goes on the tap itself, and a name drawn over another creature's body took two of five taps meant for that body. The tap is in doubt where the creature
 // `takeName` would take it for is not the only one the tap could be for, and the action armed could be aimed at both: the body the ray met (`raw.id`) is another creature the action may take, or, where no body was met, another creature's label is under the
 // tap too (the margin of one name against another's, or two names over each other). `raw` is the hit as the renderer made it, before `takeName`; `may(id)`: the name of that creature counts for the armed action (`nameMay`); `aim(id)`: the action can be aimed at it now

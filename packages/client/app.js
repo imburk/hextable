@@ -19,7 +19,7 @@ import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wal
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo } from './hints.js';       // #1750, #1820, #1884
 import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
-import { nameDoubt, tagDoubt } from './tilepick.js';       // #1884
+import { nameDoubt, tagDoubt, labelBehind } from './tilepick.js';       // #1884
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
@@ -490,7 +490,16 @@ const NT = initNextTarget({
 });
 // #1839: the same, for the creature a key marked (kept apart from the line above, which phone-turns-1837.test.js pins by its text).
 function bringIn(id, rect = clearMap()) { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); }
-let friendAsk = null, friendUi = false;       // #1659 (T323 (2)): a tap that would attack a creature that is no foe waits here for its confirm ({ id, send }); friendUi: the hint bar shows it
+let friendAsk = null, friendUi = false;       // #1907: a tap that ends in a refusal and was on a drawn name speaks of the name's creature (tilepick.js `labelBehind`): the entity of a label the tap is inside of whose creature the armed action cannot be aimed at, or null. Words only: where the tap goes is
+// decided before this is asked, and nothing here sends anything.
+function labelFoe(e, raw0, tapped) {
+  if (!e || !raw0?.named?.length || !['attack', 'action', 'spell', 'feature'].includes(mode.kind) || mode.area) return null;
+  let ids; try { ids = mode.kind === 'spell' ? spellTargets(e, aimOf()) : targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : mode.kind === 'feature' ? { feature: mode.id, mode: mode.extra?.mode } : { action: mode.id }); } catch { return null; }
+  const foes = mode.kind === 'attack' || mode.kind === 'action';
+  const id = labelBehind(raw0, { tapped: tapped?.id ?? null, self: e.id, ok: (x) => { const f = S.entities[x]; return !!f && !f.dead && !f.melded && !!f.pos && !f.hidden && (!foes || hostile(f, e)); }, aim: (x) => ids.includes(x) });
+  return id ? S.entities[id] : null;
+}
+// #1659 (T323 (2)): a tap that would attack a creature that is no foe waits here for its confirm ({ id, send }); friendUi: the hint bar shows it
 let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
 let fissureUi = false;       // #1408: Earthquake's centre is marked and its fissures are being named (fissureaim.js; hintWords: Done, with Undo last and Skip beside it)
 let exceptUi = false;       // #934: Plant Growth's aim is marked and waits for its Done (hintWords)
@@ -2753,7 +2762,7 @@ R.onTap = (raw0) => {
   }
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
   if (mode.kind === 'attack') {
-    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { attack: mode.id }).includes(tapped.id)) return walkTap(e, tapped, wasWalk) || refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750: out of reach or behind a wall: said, and the aim stays; #1856: the walk to it is offered first
+    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { attack: mode.id }).includes(tapped.id)) { const lf = labelFoe(e, raw0, tapped); return lf ? refuseReach(e, lf, strikeOf(e, mode.id), strikeProbe(e)) : walkTap(e, tapped, wasWalk) || refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e)); }       // #1907: a tap on a name that is refused speaks of the name's creature       // #1750: out of reach or behind a wall: said, and the aim stays; #1856: the walk to it is offered first
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'attack', actor: selId, target: id, attack: m.id, ...(m.extra ?? {}) }), doubt); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #981: a tap beside a lit wall attacks it
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
@@ -2761,18 +2770,23 @@ R.onTap = (raw0) => {
   }
   if (mode.kind === 'feature' && mode.area) return aimTap(hex);       // T121 (1): an area aimed at a hex; the second tap on it (or the die) sends
   if (mode.kind === 'feature' && tapped && e && tapped.id !== selId && !targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }).includes(tapped.id)) {       // #1750: a creature the feature cannot reach: the engine's words, and the aim stays (Divine Spark dropped out of it)
-    const why = dry({ type: 'feature', actor: selId, feature: mode.id, target: id, ...(mode.extra ?? {}) });
-    return toast(why || `${tapped.name} is out of reach of ${mode.name}.`, false, 4500);
+    const lf = labelFoe(e, raw0, tapped), at = lf ?? tapped;       // #1907
+    const why = dry({ type: 'feature', actor: selId, feature: mode.id, target: at.id, ...(mode.extra ?? {}) });
+    return toast(why || `${at.name} is out of reach of ${mode.name}.`, false, 4500);
   }
   if (mode.kind === 'feature') {
     const f = mode.id, mode0 = mode, send = () => { setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }); };
     if (tapped && (doubt || friendAsk?.id === tapped.id)) return friendGate(e, tapped, send, doubt);       // #1884
-    if (!tapped) return toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true);       // #1820: said, not dropped; #1897: and the aim stays
+    if (!tapped) {
+      const lf = labelFoe(e, raw0, null);       // #1907: a tap on the name of a creature the feature cannot reach says so of that creature
+      if (lf) return toast(dry({ type: 'feature', actor: selId, feature: f, target: lf.id, ...(mode0.extra ?? {}) }) || `${lf.name} is out of reach of ${mode0.name}.`, false, 4500);
+      return toast(TAP_WORDS.noCreature(mode0.name ?? 'The feature'), true);       // #1820: said, not dropped; #1897: and the aim stays
+    }       // #1820: said, not dropped; #1897: and the aim stays
     setMode(MOVE); return act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) });
   }
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);
-    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1750
+    if (tapped && tapped.id !== selId && e && hostile(tapped, e) && !targetsFor(S, e, { action: mode.id }).includes(tapped.id)) return refuseReach(e, labelFoe(e, raw0, tapped) ?? tapped, strikeOf(e, mode.id), strikeProbe(e));       // #1907       // #1750
     if (tapped && tapped.id !== selId) { const m = mode; return friendGate(e, tapped, () => act({ type: 'act', actor: selId, action: m.id, target: id }), doubt); }
     const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map)) : null;       // #986: a tap beside a lit wall attacks it with this action
     if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
@@ -2795,8 +2809,12 @@ R.onTap = (raw0) => {
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
     if (sp.area) return aimTap(hex);
     if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
-    if (!tapped) { const was = sp.name; return toast(TAP_WORDS.noCreature(was), true); }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
-    if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(sightSay(dry(castAct({ target: id }))) || `${sp.name} can't reach ${tapped.name}.`, false, 4500);       // #1837: the engine's own reason (a wall between), not only "can't reach"
+    if (!tapped) {
+      const lf = labelFoe(e, raw0, null);       // #1907: a tap on the name of a creature the spell cannot reach says so of that creature
+      if (lf && !mode.deliver) return toast(sightSay(dry(castAct({ target: lf.id }))) || `${sp.name} can't reach ${lf.name}.`, false, 4500);
+      const was = sp.name; return toast(TAP_WORDS.noCreature(was), true);
+    }       // #1820: a spell aimed at one creature, tapped on none, says so; #1897: and stays armed (Cancel, Escape and the chip's second tap put it away)
+    if (!mode.deliver && !spellTargets(e, sp).includes(id)) { const at = labelFoe(e, raw0, tapped) ?? tapped; return toast(sightSay(dry(castAct({ target: at.id }))) || `${sp.name} can't reach ${at.name}.`, false, 4500); }       // #1907       // #1837: the engine's own reason (a wall between), not only "can't reach"
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
     if (imbueOf(sp) && most <= 1 && mode.holder !== id && weaponsOf(S.entities[id], sp).length > 1) { mode.holder = id; mode.choice = null; mode.picked = [id]; return refresh(); }
