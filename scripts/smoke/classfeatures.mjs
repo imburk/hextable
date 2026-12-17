@@ -138,6 +138,9 @@ async function pass(browser, url, label, opts, size) {
         await tap(page, '#turn-quick .tq-feat >> nth=0');
         await waitShown(page, '#cp .cp-card');
         await shot(`${tag}-form-card`);
+        // #1900: reached from the End form chip, the main (gold) button is "Leave the form" and "Change form" is the plain one beside it
+        const btns = await page.evaluate(() => [...document.querySelectorAll('#cp .cp-card button')].filter((b) => b.id === 'cp-leave' || b.id === 'cp-use').map((b) => ({ id: b.id, text: b.textContent.trim(), primary: b.classList.contains('cp-primary') })));
+        if (btns.length !== 2 || btns[0].id !== 'cp-leave' || !btns[0].primary || btns[0].text !== 'Leave the form' || btns[1].id !== 'cp-use' || btns[1].primary || btns[1].text !== 'Change form') throw new Error(`the End form card's buttons: ${JSON.stringify(btns)}`);
         await tap(page, '#cp-leave');
         await wait(page, (i) => !window.hextable.state.entities[i].form, hero);
         const after = await state(page, (S, i) => S.entities[i].uses['wild-shape'], hero);

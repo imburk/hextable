@@ -16,6 +16,7 @@ import { conditionName, modifiers } from './shared/modifiers.js';
 import { mod } from './shared/derive.js';
 import { armed } from './shared/imbue.js';
 import { turnKey } from './shared/durations.js';
+import { formButtons } from './formbuttons.js';       // #1900
 
 const TIME = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', free: 'No action' };
 export const crText = (cr) => ({ 0.125: '1/8', 0.25: '1/4', 0.5: '1/2' })[cr] ?? String(cr);
@@ -545,7 +546,7 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
   }
 
   // ---------- Wild Shape: choose a form, or leave it ----------
-  function formPanel(e, f) {
+  function formPanel(e, f, o = {}) {       // #1900: `o.leave`: opened from the "End form" chip, whose main button is "Leave the form"
     const F = f.action.form, now = formOf(e), forms = formsFor(f), st = mem(`${e.id}:${f.id}`, () => ({ form: null }));
     // A subclass may price some forms in another pool (`F.cost`, DEBT T86): then each form says what it costs and how many are left, and one the creature cannot pay is
     // marked not available (still chosen to read why; its button is off). With no price the card is what it was: the engine says no to a feature with no uses left.
@@ -572,9 +573,8 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
       note: `${usesLeft(e, f)} of ${f.uses.max} uses left. ${TIME[f.action.time]}. A form of Challenge ${crText(F.maxCr)} or lower${Object.entries(F.typeMaxCr ?? {}).map(([t, n]) => `, a ${t} up to ${crText(n)}`).join('')}${F.forms?.length ? `, or one of the ${F.forms.length} the DM named` : ''}${F.fly ? '' : ', with no Fly Speed'}, for up to ${hrs}${F.tempHp ? `, with ${F.tempHp} Temporary Hit Points` : ''}.`,
       body: [now ? h('p', { class: 'cp-form-now', id: 'cp-form-now', text: `${e.name} is in the form of a ${formName(e)}.` }) : null,
         h('label', { class: 'cp-f' }, h('span', { text: now ? 'Change to' : 'Take the form of' }), sel), info, cost],
-      buttons: [{ label: now ? 'Change form' : 'Take the form', primary: true, id: 'cp-use', disabled: off, send: () => (st.form ? { type: 'feature', actor: e.id, feature: f.id, form: st.form } : null) },
-        ...(now ? [{ label: 'Leave the form', id: 'cp-leave', send: { type: 'feature', actor: e.id, feature: f.id } }] : [])],
-      reopen: () => formPanel(e, f),
+      buttons: formButtons({ now, leave: !!o.leave, off, change: () => (st.form ? { type: 'feature', actor: e.id, feature: f.id, form: st.form } : null), leaveSend: { type: 'feature', actor: e.id, feature: f.id } }),
+      reopen: () => formPanel(e, f, o),
     };
   }
 
@@ -957,7 +957,7 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
   };
 
   // ---------- the buttons of the action bar ----------
-  const panelOf = (e, f) => ({ modes: modesPanel, choice: choicePanel, form: formPanel, pool: poolPanel, targets: targetsPanel, exchange: exchangePanel, swap: swapPanel, free: freePanel, evoker: evokerPanel, repel: repelPanel, prey: preyPanel, hurl: hurlPanel, slot: slotPanel })[kindOf(f)](e, f);
+  const panelOf = (e, f, o) => ({ modes: modesPanel, choice: choicePanel, form: formPanel, pool: poolPanel, targets: targetsPanel, exchange: exchangePanel, swap: swapPanel, free: freePanel, evoker: evokerPanel, repel: repelPanel, prey: preyPanel, hurl: hurlPanel, slot: slotPanel })[kindOf(f)](e, f, o);
   function buttons(e) {
     const out = chooserButtons(S(), e).map(({ label, sub, cls, why, feature, f }) => ({ label, sub, cls, why, feature, onClick: () => show(panelOf(e, f)) }));
     if (metamagicKnown(e).length && spellsToCast(e).length) {
@@ -993,7 +993,7 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
     // Self-Restoration: at the end of a turn with more than one of its conditions, ask which ends. Returns true if it asked (the turn is not ended yet).
     askCure(e) { const c = e && e.abil && mine(e) && curable(e); if (!c || c.list.length < 2) return false; show(curePanel(e)); return true; },
     // Opens the chooser of a feature (the panel's Features row, and the sheet's Use button).
-    openFeature(e, id) { const f = (e.feats ?? []).find((x) => x.id === id); if (f && needsChoice(f)) show(panelOf(e, f)); }, sheetBanner, pickable, chosenFor,
+    openFeature(e, id, o) { const f = (e.feats ?? []).find((x) => x.id === id); if (f && needsChoice(f)) show(panelOf(e, f, o)); }, sheetBanner, pickable, chosenFor,
     // A spell armed with Metamagic that needs more targets (Twinned): the most it may take now, one more than the chosen slot gives
     // (the engine's own count, casting.js: `Math.max(slot, sp.level) + 1`; #624).
     most(e, sp, n, slot = null) { return chosenFor(e, sp.id)?.twinned ? twinnedMost(sp, e.level, slot) : n; },
