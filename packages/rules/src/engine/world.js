@@ -2776,6 +2776,15 @@ export function footingOf(s, e, ask = {}) {
   return Object.assign(test, { reach });
 }
 
+// How far (feet of cost) a search for the footing of `front` need go for `march`: it asks of a place only when a follower standing there is within KEEP_UP of it, and a place is on the footing only up to 2 x FT x (its distance
+// from `front` + KEEP_UP), so no place it asks of costs more than that of the farthest it can be. The distance of the anchors is at most KEEP_UP and what the two creatures reach from their anchors (their nearest parts are
+// KEEP_UP apart at most, and the grid's distance is never more than the measure `apartAt` takes); one more FT, because a square search clamps what it spends at its ceiling, and a clamped place must still cost more than the test allows.
+export const footingCeiling = (s, front) => {
+  const G = gridOf(s.map);
+  const reaches = (x) => Math.max(0, ...shapeOf(x, G).map(([dq, dr]) => G.dist({ q: 0, r: 0 }, { q: dq, r: dr })));
+  const span = Math.max(0, ...living(s).filter((x) => x.follow).map(reaches));
+  return 2 * FT * (KEEP_UP + reaches(front) + span + KEEP_UP) + FT;
+};
 export function unfollow(s, e, ev, why = null, extra = null) {
   const leader = e.follow;
   delete e.follow;

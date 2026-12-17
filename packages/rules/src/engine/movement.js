@@ -1,7 +1,7 @@
 // Movement actions (engine.js): move, dash, stand, disengage, and walking together (follow,
 // marchingOrder, partyFollow). Walking itself: Opportunity Attacks, noticing, traps, engaging.
 import { gridOf, col, key } from '../grid.js';
-import { apart, apartAt, concealed, footprint, FT, ground, inWater, landing, measure, overlapAt, shapeOf, STEP_MAX, unseenCreature } from '../space.js';
+import { apart, apartAt, concealed, footprint, FT, ground, inWater, landing, measure, overlapAt, STEP_MAX, unseenCreature } from '../space.js';
 import { areaCells, entered, holds, snapshot, stepped, zonesOf } from '../zones.js';
 import { canSee, hiddenFrom } from '../sight.js';
 import { seenName, sightRule, unknown } from '../vision.js';
@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { effectsOf, endEffect, movedSave } from '../durations.js';
@@ -458,7 +458,7 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   const dropped = (x) => fellDown(s, ev, leader, walked, x, columns);
   const footingFor = (front, lurkers) => {
     const k = `${front.id}|${lurkers.map((o) => o.id).join(',')}`;
-    if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front, columns ? { columns, ceiling: footingCeiling(s, G, front) } : {}));
+    if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front, columns ? { columns, ceiling: footingCeiling(s, front) } : {}));
     return footings.get(k);
   };
   // A follower that fell 10 feet or more (the falls that roll damage; a shorter drop, or a slowed one, is judged by feet alone) out of the column stops following (#1283, DEBT W95): the fall is not stored, so once it has stood nothing would
@@ -542,14 +542,6 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   }
 }
 
-// How far (feet of cost) a search for the footing of `front` need go for `march`: it asks of a place only when a follower standing there is within KEEP_UP of it, and a place is on the footing only up to 2 x FT x (its distance
-// from `front` + KEEP_UP), so no place it asks of costs more than that of the farthest it can be. The distance of the anchors is at most KEEP_UP and what the two creatures reach from their anchors (their nearest parts are
-// KEEP_UP apart at most, and the grid's distance is never more than the measure `apartAt` takes); one more FT, because a square search clamps what it spends at its ceiling, and a clamped place must still cost more than the test allows.
-const footingCeiling = (s, G, front) => {
-  const reaches = (x) => Math.max(0, ...shapeOf(x, G).map(([dq, dr]) => G.dist({ q: 0, r: 0 }, { q: dq, r: dr })));
-  const span = Math.max(0, ...living(s).filter((x) => x.follow).map(reaches));
-  return 2 * FT * (KEEP_UP + reaches(front) + span + KEEP_UP) + FT;
-};
 // A creature the party does not know is there: one the DM hid, one hiding from this follower, and
 // under the los and light rules one nobody in the party can see. A formation is laid out as if it
 // were not there, so the shape the party takes never gives it away; a follower whose place it holds
