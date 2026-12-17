@@ -1137,6 +1137,22 @@
   },
   {
     "when": [
+      "packages/client/formbuttons.js",
+      "packages/client/sightwords.js",
+      "packages/client/classes.js",
+      "packages/client/water.js"
+    ],
+    "tests": [
+      "packages/client/test/replay1900.test.js",
+      "packages/client/test/tide-words.test.js"
+    ],
+    "smoke": [
+      "classfeatures"
+    ],
+    "why": "#1900: the Wild Shape card's buttons (formbuttons.js: Leave the form leads when the End form chip opened it), the tide's toast and log line for a player (water.js, app.js) and the words that tell a healer who cannot see what would do (sightwords.js); replay1900.test.js pins the three and reads app.js, actionpanel.js and classes.js as text; classfeatures taps the End form chip on a phone."
+  },
+  {
+    "when": [
       "packages/client/app.js",
       "packages/client/render-three.js",
       "packages/client/tilepick.js",
