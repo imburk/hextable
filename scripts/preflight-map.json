@@ -1137,6 +1137,17 @@
   },
   {
     "when": [
+      "packages/client/app.js",
+      "packages/client/sightwords.js"
+    ],
+    "tests": [
+      "packages/client/test/phone-turns-1837.test.js",
+      "packages/client/test/replay1900.test.js"
+    ],
+    "why": "#1900: the refusal of a tap on a foe a spell cannot reach is wrapped in `sightSay` (sightwords.js) in app.js; phone-turns-1837.test.js reads that line as text (the engine's reason first), replay1900.test.js reads the same line and the error handler's. A change to either tripped the one and the preflight did not pick it."
+  },
+  {
+    "when": [
       "packages/client/formbuttons.js",
       "packages/client/sightwords.js",
       "packages/client/classes.js",
