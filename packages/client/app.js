@@ -70,7 +70,7 @@ import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame
 import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
-import { initWater } from './water.js';
+import { initWater, tideWords } from './water.js';
 import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
@@ -82,7 +82,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { aiPause, hurryHolds, diceThrown, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, hurryHolds, hurryAtRest, hurrying, diceThrown, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -259,7 +259,7 @@ const turnSoundOn = () => prefs.get('hextable.turnSound') === true;        // an
 const followTurn = () => prefs.get('hextable.followTurn') !== false;      // #1802: the DM's camera follows whose turn it is (Settings, default on)
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const pace = () => paceFor({ table: S?.settings?.pace, mine: prefs.get('hextable.pace'), reduced: reducedMotion() });
-let hurry = false;          // #1860 (pace.js): a skip pressed while a foe's turn plays shows the rest of the run of foe turns at once, until a person has something to do
+let hurry = false;          // #1860 (pace.js): a skip pressed while a foe's turn plays shows the rest of the run of foe turns at once, until a hero's turn or the end of the fight. #1886: false, true, or 'held' (a question waits: nothing is hurried, and the hurry goes on once it is answered)
 let dicing = null;          // #1870: the state of the update whose dice are flying now (set in `received`), else null
 let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 };      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
 const played = [];          // the last beats played on this device with their times, for tests: window.hextable.played
@@ -292,7 +292,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) TL.s
 // #1860: a skip during a foe's turn hurries the foes' turns that follow. #1870: also during the dice of a foe's attack: they end, and the hurry starts. `dicing` is the state of the update whose dice
 // fly, and that is the one that says whose turn it is: `S` is the state BEFORE that update (onUpdate has not run for it yet), so it can still be the previous turn. With no dice in the air `S` is current.
 // #1873: a press between two steps hurries too: the step that waits for its pause is sent after the short one.
-const skipRun = () => { const was = hurry; hurry = skipHurries(S, dicing); DICE.skip(); const r = TL.skip(); if (hurry && !was && aiDue) autoStep(); syncPlaying(); return r; };
+const skipRun = () => { const was = hurry; hurry = skipHurries(S, dicing); DICE.skip(); const r = TL.skip(); if (hurrying(hurry) && !hurrying(was) && aiDue) autoStep(); syncPlaying(); return r; };
 const skipping = () => TL.pace === 'wait' && TL.busy() && skipRun();
 // #1784: a tap or button that only skipped the beats, or that the engine refuses because a question waits, says so: the question is drawn at once (the beats are finished) and the words are told.
 const askedWords = () => (S ? questionWords(S, isDM()) : '');
@@ -539,7 +539,7 @@ function received(state, events, fresh) {
   flick = null;
   if (!groups.length && !waiting) return onUpdate(state, events, fresh);
   waiting++;
-  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => (diceThrown(state, hurry) ? throwFor(state, groups) : null)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
+  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => (diceThrown(state, hurry, { broken: fresh || events.some((e) => e.type === 'undone' || e.type === 'redone') }) ? throwFor(state, groups) : null)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
     waiting--;
     try { onUpdate(state, events, fresh); } catch (e) { setTimeout(() => { throw e; }); }
   });
@@ -740,8 +740,17 @@ function spellNobody(e, sp) {
 const strikeProbe = (e) => (id) => dry(mode.kind === 'action' ? { type: 'act', actor: e.id, action: mode.id, target: id } : { type: 'attack', actor: e.id, target: id, attack: mode.id, ...(mode.extra ?? {}) });
 const behind = (c) => (COVER_NAME[c] ? ` behind ${COVER_NAME[c]}` : '');
 
+// #1887: a tide that moved at the start of a round: the words of its log line and toast (water.js `tideWords`), made once for an event.
+const tideSaid = new WeakMap();
+const tideSay = (ev) => {
+  if (ev?.type !== 'water') return null;
+  if (!tideSaid.has(ev)) tideSaid.set(ev, tideWords(ev, { S, dm: isDM(), heroes: Object.values(S?.entities ?? {}).filter((e) => e.side === 'party' && e.kind === 'pc' && e.pos && !e.dead && mine(e)) }));
+  return tideSaid.get(ev);
+};
 // The log's line for an event: [text, class, kind], kind being what the log filters by (logview.js). null when the event says nothing.
 function describe(ev) {
+  const t = tideSay(ev);
+  if (t) return withLuck([t.line, '', kindOf(ev)], ev);
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
   const d = c ? [c, ''] : words(ev);
   return d ? withLuck([d[0], d[1] || '', kindOf(ev)], ev) : null;
@@ -947,6 +956,8 @@ function beat(ev, ctx) {
   const line = describe(ev);
   LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
+  const tide = tideSay(ev);
+  if (tide) toast(tide.toast, true, 3200);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one)
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
@@ -1018,12 +1029,12 @@ function onUpdate(state, events, fresh) {
   tookBack = events.some((e) => e.type === 'undone' || e.type === 'redone');     // a monster would only do the same again
   // Undo and redo take the table back, and a question waiting for an answer must not sit behind queued beats: both show at once.
   const urgent = !!(S.prompt || S.pending);
-  hurry = hurryHolds(S, hurry);      // #1860
-  snapping = first || tookBack || urgent || hurry;
+  hurry = hurryHolds(S, hurry, { broken: first || tookBack });      // #1860; #1886: a question holds it, an undo, a redo or a table sent anew (a reconnect) ends it
+  snapping = first || tookBack || urgent || hurrying(hurry);
   // A companion that vanished fades like a creature removed: the renderer reads that event (the engine sends `vanished` for it).
   // A creature summoned appears as one spawned does: the renderer reads `spawned` (the `quiet` one has no log line of its own).
   const beats = events.flatMap((ev) => (ev.type === 'vanished' ? [ev, { type: 'removed', id: ev.id }] : ev.type === 'summoned' ? [ev, { type: 'spawned', id: ev.id, quiet: true }] : [ev]));
-  TL.push(S, beats, { first, fresh: first, flush: tookBack || urgent, instant: tookBack || urgent || hurry });
+  TL.push(S, beats, { first, fresh: first, flush: tookBack || urgent, instant: tookBack || urgent || hurrying(hurry) });
   KB.update((id) => events.some((ev) => ev.id === id || ev.actor === id), urgent);      // the keys' step waits for this (keyboard.md)
   snapping = false;
   syncPlaying();
@@ -1082,7 +1093,7 @@ function idled() {
   // character set aside under the table rule `standIn`; otherwise it waits for its player or the DM. This screen is the DM's alone (`isDM()`), so a
   // stand-in is never played from two screens; what it does is only an action sent to the table, which the engine answers as for anyone.
   const plays = cur && autoPlays(S, cur.id, { offline: offlineOf });
-  if (isDM() && !(plays && $('dm-auto').checked)) hurry = false;      // #1860: the DM has something to do
+  hurry = hurryAtRest(hurry, { dm: isDM(), plays, auto: $('dm-auto').checked });      // #1860: the DM has something to do (#1886: held by a question or not)
   // It also waits while a party creature holds movement from an Opportunity Attack (DEBT T93 4b): ending the mover's turn would lapse it before its player can act.
   // The DM's screen says who it waits for and can give the movement up for them (refresh, below).
   // Legendary actions that play by themselves (legendary.md, Decision 8): between two turns, when every creature still to choose is set to "By themselves", the pick (or the skip)
@@ -1107,7 +1118,7 @@ function autoStep() {
     aiDue = false;
     if (how === 'window') { const p = selfPlay(S, $('dm-auto').checked); if (p) { toast(p.text); act(p.action, true); } return; }
     const a = aiAction(S, cur, { offline }, PK.store.installed()); if (a) { aiSent = cur; act(a, true); }
-  }, aiPause({ pace: TL.pace, hurry, instantMs: prefs.get(AI_PAUSE_PREF) }));
+  }, aiPause({ pace: TL.pace, hurry: hurrying(hurry), instantMs: prefs.get(AI_PAUSE_PREF) }));
 }
 
 // ---------- companions (companions.js): what the engine would answer ----------

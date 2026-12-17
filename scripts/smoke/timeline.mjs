@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, onCanvas, closeMenu, openTab, calm, setPace, placeBeside, openMenu } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, onCanvas, closeMenu, openTab, calm, setPace, placeBeside, openMenu, spawnNear } from './lib.mjs';
 
 // ---------- timeline and pace ----------
 // At pace `wait` (the default of a table with no setting): a goblin's attack, damage and fall play in order and the player's
@@ -379,6 +379,128 @@ async function skipBetween(browser, url, label, opts, how) {
   });
 }
 
+// #1886 (the replay KT24): a question to a player in the middle of a hurried run pauses the hurry; it does not end it. The DM presses "…" at the start of a run of foes' turns, a wizard's player on the
+// phone is asked whether to cast Shield and answers, and the rest of the run is hurried with no second press: no dice, no beats on the DM's screen, "…" never offered while the question waits or afterwards,
+// the hero's turn at the end. The phone, which pressed nothing, plays what followed the answer at its own pace. The seconds from the press to the hero are printed (the question's own wait is the phone's).
+async function skipQuestion(browser, url) {
+  await scenario('timeline: a question answered on the phone in the middle of a hurried run', async (run) => {
+    const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } }, { pace: 'wait' });
+    const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, { pace: 'wait' });
+    try {
+      const host = await hostCtx.newPage(), phone = await phoneCtx.newPage();
+      run.watch(host, ' (DM)'); run.watch(phone, ' (phone)');
+      let wren;
+      await run.do('the DM hosts, the phone joins; a level 5 wizard who knows Shield (set to Ask, AC 15) is the phone\'s only hero, with the foe and three goblins beside her', async () => {
+        await open(host, url); await host.fill('#lobby-name', 'Smoke DM'); await host.click('#lobby-host');
+        await wait(host, () => document.querySelector('#dm-table code')?.textContent.length === 6, null, 20000);
+        const code = await host.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await open(phone, url); await phone.fill('#lobby-name', 'Smoke Player'); await phone.fill('#lobby-code', code); await phone.click('#lobby-join');
+        await wait(phone, () => /waiting for the DM/i.test(document.querySelector('#lobby-msg').textContent));
+        await openTab(host, 'dm'); await waitShown(host, '#dm');
+        await host.click('#dm-table button:has-text("Let in")');
+        await wait(phone, () => window.hextable.state?.entities?.fighter);
+        await closeMenu(host);
+        await openMenu(phone, []); const b = phone.locator('#arc .arc-b:has-text("Play as")').first();
+        const name = (await b.locator('.ab-label').textContent()).replace('Play as ', '').trim();
+        const first = await phone.evaluate((n) => Object.values(window.hextable.state.entities).find((e) => e.name === n).id, name);
+        await b.click(); await closeMenu(phone);
+        await wait(host, (i) => !!window.hextable.state.entities[i].owner, first);
+        await host.evaluate(async (f) => {
+          const D = await import('./shared/derive.js'), h = window.hextable, owner = h.state.entities[f].owner, ownerName = h.state.entities[f].ownerName ?? 'Smoke Player';
+          h.act({ type: 'addCharacter', record: D.derive({ name: 'Wren', class: 'wizard', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 16, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['shield'] }).record, at: { q: 0, r: 0, z: 0 } });
+          await new Promise((ok) => { const t = setInterval(() => { if (Object.values(h.state.entities).some((e) => e.name === 'Wren')) { clearInterval(t); ok(); } }, 30); });
+          const w = Object.values(h.state.entities).find((e) => e.name === 'Wren');
+          h.act({ type: 'claim', entity: w.id, user: owner, userName: ownerName });
+        }, first);
+        wren = await host.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Wren').id);
+        await host.evaluate(([w]) => {
+          const h = window.hextable;
+          for (const e of Object.values(h.state.entities)) if (e.kind === 'pc' && e.id !== w) h.act({ type: 'remove', actor: e.id });
+          h.act({ type: 'reactions', actor: w, set: { shield: 'ask' } }); h.act({ type: 'setAc', actor: w, ac: 15 });
+          document.getElementById('dm-auto').checked = false;
+        }, [wren]);
+        await wait(host, (w) => { const e = window.hextable.state.entities[w]; return e.ac === 15 && e.reactions?.shield === 'ask' && Object.values(window.hextable.state.entities).filter((x) => x.kind === 'pc').length === 1; }, wren);
+        const foe0 = await host.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.side === 'foe' && e.hp > 0 && !e.dead && !e.hidden && e.actions?.length).id);
+        await host.evaluate((f) => { const h = window.hextable; for (const e of Object.values(h.state.entities)) if (e.side === 'foe' && e.id !== f) h.act({ type: 'remove', actor: e.id }); }, foe0);
+        await wait(host, (f) => Object.values(window.hextable.state.entities).filter((e) => e.side === 'foe').length === 1, foe0);
+        await placeBeside(host, wren, foe0);
+        for (let i = 0; i < 3; i++) await spawnNear(host, 'goblin-warrior', { near: wren, radius: 4, min: 1, name: `Gob ${i}` });
+        await setPace(host, 'instant'); await setPace(phone, 'instant');
+        await host.evaluate(() => { window.hextable.dice.show = 'full'; });
+        await host.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), foe0);
+        await wait(phone, () => !!window.hextable.state.encounter);
+        await calm(host); await calm(phone);
+      });
+      let out = null;
+      await run.do('"…" pressed at the start of a run: the question comes to the phone, is answered there, and the DM\'s screen takes the rest of the run to Wren with no second press', async () => {
+        await setPace(host, 'wait'); await setPace(phone, 'wait');
+        for (let round = 0; round < 8 && !out; round++) {
+          // Wren's turn, well again, and the foes run when she ends it.
+          for (let k = 0; k < 24; k++) {
+            const cur = await host.evaluate(() => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id; });
+            if (!cur) throw new Error('the fight ended');
+            if (cur === wren) break;
+            await host.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await calm(host);
+          }
+          await setPace(host, 'instant');
+          await host.evaluate((w) => { window.hextable.act({ type: 'setHp', actor: w, hp: 999 }); window.hextable.act({ type: 'reactions', actor: w, set: { shield: 'ask' } }); }, wren); await calm(host);
+          await setPace(host, 'wait');
+          await host.evaluate(() => {
+            const h = window.hextable, tl = h.timeline, btn = document.getElementById('pace-wait'), push = tl.push.bind(tl), play = h.dice.play.bind(h.dice);
+            const s = h.seen = { pressed: 0, qs: [], hero: 0, shown: 0, plays: 0, beatsAfter: 0, busyAfter: 0, lastAnswer: 0 };
+            tl.push = (st, ev, meta) => { const r = push(st, ev, meta); if (s.qs.length && s.qs.every((q) => q.answered) && !s.hero && ev.length && !st.pending && st.encounter && st.entities[st.encounter.order[st.encounter.turn]?.id]?.side === 'foe' && !meta?.instant) s.beatsAfter++; return r; };
+            h.dice.play = (g) => { s.plays++; return play(g); };
+            s.iv = setInterval(() => {
+              const S = h.state, now = performance.now(), q = s.qs[s.qs.length - 1];
+              if (S.pending && (!q || q.n !== S.pending.n)) s.qs.push({ n: S.pending.n, asked: now, answered: 0, playsAtAsk: s.plays, playsAtAnswer: -1 });
+              else if (!S.pending && q && !q.answered) { q.answered = now; q.playsAtAnswer = s.plays; }
+              const c = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id];
+              if (s.pressed && !s.hero && c?.side === 'foe' && !btn.hidden) { s.shown++; (s.why ??= []).push({ pend: !!S.pending, prompt: !!S.prompt, busy: tl.busy(), dice: h.dice.busy, waiting: h.waiting, turn: S.encounter?.order[S.encounter.turn]?.id, nq: s.qs.length, answered: !!q?.answered, t: Math.round(now - s.pressed) }); }
+              if (q?.answered && !S.pending && !s.hero && c?.side === 'foe' && tl.busy()) s.busyAfter++;
+              if (s.pressed && c?.id === h.wren && !s.hero && !tl.busy()) s.hero = now;
+            }, 8);
+          });
+          await host.evaluate((w) => { window.hextable.wren = w; document.getElementById('dm-auto').checked = true; document.getElementById('dm-auto').dispatchEvent(new Event('change')); window.hextable.act({ type: 'endTurn', actor: w }); }, wren);
+          await wait(host, () => !document.getElementById('pace-wait').hidden, null, 15000);
+          await host.evaluate(() => { window.hextable.seen.pressed = performance.now(); document.getElementById('pace-wait').click(); });
+          // Whoever the question comes to answers it on the phone, each one that comes; the run ends at Wren's turn.
+          await phone.evaluate(() => { const h = window.hextable, p = h.timeline.push.bind(h.timeline); h.phoneSeen = { instant: [], on: false }; h.timeline.push = (st, ev, meta) => { if (h.phoneSeen.on && ev.length) h.phoneSeen.instant.push(!!meta?.instant); return p(st, ev, meta); }; });
+          let last = null;
+          for (const t0 = Date.now(); Date.now() - t0 < 90000;) {
+            const st = await host.evaluate(() => ({ hero: window.hextable.seen.hero, n: window.hextable.state.pending?.n ?? null }));
+            if (st.hero) break;
+            if (st.n !== null && st.n !== last) {
+              last = st.n;
+              await waitShown(phone, '#rp .rp-card'); await phone.waitForTimeout(900);
+              if (await shown(host, '#pace-wait')) throw new Error('"…" is offered while the question waits');
+              await ((await phone.locator('#rp [data-stand="never"]').count()) ? phone.locator('#rp [data-stand="never"]') : phone.locator('#rp .rp-no')).first().tap();      // "Never use Shield" answers this one and the rest of the run asks nothing more: one question
+              await wait(host, (n) => window.hextable.state.pending?.n !== n, st.n, 15000);
+              await phone.evaluate(() => { window.hextable.phoneSeen.on = true; });
+            }
+            await sleep(60);
+          }
+          await wait(host, () => !!window.hextable.seen.hero, null, 5000).catch(async (e) => { console.log('DBG', JSON.stringify(await host.evaluate(() => { const S = window.hextable.state; return { pending: S.pending, turn: S.encounter?.order[S.encounter.turn]?.id, seen: window.hextable.seen }; })).slice(0, 1500)); throw e; });
+          await host.evaluate(() => { document.getElementById('dm-auto').checked = false; clearInterval(window.hextable.seen.iv); });
+          await calm(host); await calm(phone);
+          const r = await host.evaluate(() => window.hextable.seen);
+          if (r.qs.length) out = { ...r, phone: await phone.evaluate(() => window.hextable.phoneSeen) };
+        }
+        if (!out) throw new Error('no goblin hit Wren by a margin Shield would turn in eight rounds, so no question was asked');
+        const q = out.qs, took = (out.hero - out.pressed) / 1000, waited = q.reduce((n, x) => n + (x.answered - x.asked), 0) / 1000;
+        console.log(`  hurry with ${q.length} question${q.length === 1 ? '' : 's'}: ${took.toFixed(1)} s from the press to Wren's turn, of which ${waited.toFixed(1)} s the questions waited`);
+        if (out.shown) throw new Error(`"…" was offered ${out.shown} times after the press (while a question waited, or once it was answered): ${JSON.stringify(out.why)}`);
+        const dicedAfter = out.plays - q[q.length - 1].playsAtAnswer;
+        if (dicedAfter) throw new Error(`${dicedAfter} dice were thrown on the DM's screen after the last answer`);
+        q.slice(0, -1).forEach((x, i) => { if (q[i + 1].playsAtAsk - x.playsAtAnswer > 1) throw new Error(`${q[i + 1].playsAtAsk - x.playsAtAnswer} dice were thrown between the answer and the next question (one throw, of the attack that led to it, is the most)`); });
+        if (out.beatsAfter) throw new Error(`${out.beatsAfter} updates after the last answer were played as beats on the DM's screen`);
+        if (out.busyAfter) throw new Error(`the DM's timeline was busy ${out.busyAfter} times after an answer`);
+        if (out.phone.instant.length > 3 && out.phone.instant.every((x) => x)) throw new Error('every update after the answer was skipped on the phone, which pressed nothing');
+        if (await shown(host, '#pace-wait')) throw new Error('"…" is showing at Wren\'s turn');
+      });
+    } finally { await hostCtx.close(); await phoneCtx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=timeline.
 export default async function (browser, url) {
   await pacing(browser, url, 'timeline at 1280x800', { viewport: { width: 1280, height: 800 } });
@@ -386,6 +508,7 @@ export default async function (browser, url) {
   await pacingTable(browser, url);
   await skipRun(browser, url);
   await skipDice(browser, url);
+  await skipQuestion(browser, url);
   await skipBetween(browser, url, 'timeline at 1280x800: a skip between two steps of a run', { viewport: { width: 1280, height: 800 } }, 'Escape');
   await skipBetween(browser, url, 'timeline at 390x844 with touch: a skip between two steps of a run', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, 'the "…" button');
 }
