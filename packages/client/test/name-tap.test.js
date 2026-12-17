@@ -120,3 +120,11 @@ test('the app takes a name only where an action is aimed at one creature (or a f
   assert.doesNotMatch(f, /kind === 'move'/, 'a move is never caught by a name');
   assert.match(app, /const raw = raw0\.named\?\.length && namesWanted\(\) \? takeName\(raw0,/);
 });
+
+test('with no body under the tap the label it is inside of comes before a nearer creature\'s margin', () => {
+  const bars = [{ id: 'foe', far: 10, boxes: [box(100, 100, 44, 6)] }, { id: 'friend', far: 14, boxes: [box(100, 109, 44, 6)] }];
+  const named = namesUnder([110, 110], bars);       // inside the friend's bar, 4 px under the foe's
+  assert.deepEqual(named.map((n) => [n.id, n.exact]), [['foe', false], ['friend', true]]);
+  assert.equal(nameOrBody({ named }), 'friend');
+  assert.equal(nameOrBody({ named: named.slice(0, 1) }), 'foe');       // the margin counts when it is all there is
+});

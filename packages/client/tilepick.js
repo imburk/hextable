@@ -55,10 +55,10 @@ export function namesUnder(at, labels = [], pad = NAME_PAD) {
     .sort((p, q) => p.far - q.far)
     .map((l) => ({ id: l.id, far: l.far, exact: l.boxes.some((b) => within(b, 0)) }));
 }
-// The creature a tap on a label means, given the one its ray met (`bodyId` at `bodyFar`, or none): the nearest label's creature (margin included) when no body was met, or the nearest label the tap is inside of when it stands nearer the eye than the body met; else null (the body is the tap, nothing changes).
+// The creature a tap on a label means, given the one its ray met (`bodyId` at `bodyFar`, or none): the creature of the nearest label the tap is inside of, or failing one the nearest whose margin it is in, when no body was met, or the nearest label the tap is inside of when it stands nearer the eye than the body met; else null (the body is the tap, nothing changes).
 // A label of the very creature the ray met is the body's own. `bodyFar` unknown counts as nearer (the body wins): a label never takes a tap from a body it cannot be compared with.
 export function nameOrBody({ bodyId = null, bodyFar = null, named = [] } = {}) {
-  if (bodyId == null) return (named ?? [])[0]?.id ?? null;
+  if (bodyId == null) return ((named ?? []).find((x) => x?.exact) ?? (named ?? [])[0])?.id ?? null;       // a label the tap is inside of comes before another's margin, however near
   const n = (named ?? []).find((x) => x?.id != null && x.exact);       // a body is under the tap: only the drawn label itself takes it from the body, not the margin around it that a finger is allowed
   return n && n.id !== bodyId && Number.isFinite(bodyFar) && n.far < bodyFar ? n.id : null;
 }
