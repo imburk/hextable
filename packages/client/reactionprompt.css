@@ -9,6 +9,7 @@
 .rp-opt { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin-bottom: 10px; background: var(--panel); }
 .rp-name { font: 600 18px var(--display); } .rp-cost { color: var(--muted); font-size: 14px; margin: 2px 0 8px; }
 .rp-slots { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.rp-more { min-height: 44px; margin-top: 2px; padding: 0 12px; background: transparent; border: 0; color: var(--muted); font-size: 14px; text-decoration: underline; }
 .rp-slots button { flex: 1 1 64px; min-height: 44px; } .rp-slots button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 .rp-card .rp-take { width: 100%; min-height: 52px; font-size: 17px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .rp-card .rp-no { width: 100%; min-height: 52px; font-size: 16px; }
@@ -27,6 +28,7 @@ body.rp-open #gl { touch-action: none; }
 #rp.rp-low .note { margin: 0 0 6px; font-size: 12px; }
 #rp.rp-low .rp-opt { padding: 6px 8px; margin-bottom: 6px; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name take" "cost take" "slots slots"; align-items: center; column-gap: 8px; }
 #rp.rp-low .rp-name { grid-area: name; font-size: 16px; } #rp.rp-low .rp-cost { grid-area: cost; font-size: 12px; margin: 0; }
+#rp.rp-low .rp-more { grid-area: slots; justify-self: start; margin: 0; min-height: 44px; }
 #rp.rp-low .rp-slots { grid-area: slots; margin: 6px 0 0; } #rp.rp-low .rp-slots button { min-height: 44px; }
 #rp.rp-low .rp-opt .rp-take { grid-area: take; width: auto; min-width: 7.5em; min-height: 44px; font-size: 15px; }
 #rp.rp-low .rp-body > .rp-take { min-height: 44px; font-size: 15px; margin-bottom: 6px; }
@@ -40,3 +42,5 @@ body.rp-open #gl { touch-action: none; }
 /* The choices that are not a reaction (Legendary Resistance, a reroll, a light) keep their large answers: a card of one or two buttons has the room. */
 #rp.rp-low .rp-lr .rp-take, #rp.rp-low .rp-lr .rp-no, #rp.rp-low .rp-reroll .rp-take, #rp.rp-low .rp-reroll .rp-no, #rp.rp-low .rp-light .rp-take, #rp.rp-low .rp-light .rp-no { min-height: 56px; font-size: 16px; }
 body.rp-open.rp-compact #gl { touch-action: auto; }
+/* A short window (a phone on its side): 54vh leaves the body a few lines, and the choice itself (Shield's one button, a Smite's slots) scrolls out of sight under the words. The card may take what the screen has; the map is a strip there anyway (#1902). */
+@media (max-height: 500px) { #rp.rp-low .rp-card { max-height: calc((100vh - 24px) / var(--ui)); padding-top: 6px; padding-bottom: 6px; } #rp.rp-low p.rp-dm.note { display: none; } #rp.rp-low .rp-why { margin-bottom: 4px; } #rp.rp-low .rp-stand-note { margin: 4px 0 2px; } }

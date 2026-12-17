@@ -10,6 +10,7 @@ import { resistMax, RESISTANCE } from './legendary.js';
 import { hitRows, reactionRows } from './reactionsheet.js';
 import { reactionsOf } from './shared/reactions.js';
 import { esc } from './esc.js';
+import { gainsFromSlot } from './upcast.js';
 
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
 
@@ -99,7 +100,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   bar.id = 'rp-wait'; bar.hidden = true; bar.setAttribute('role', 'status');
   document.body.append(modal, bar);
 
-  let key = '', broughtFor = '', armedAt = 0, sent = false, slotPick = {}, error = '';
+  let key = '', broughtFor = '', armedAt = 0, sent = false, slotPick = {}, slotMore = {}, error = '';
   const quiet = new Set();      // "Not this turn" (turnKey): kept on this device only, in memory
   let autoTries = 0, autoKey = '', instr = null;      // a question answered No by itself, tries made; a standing instruction waiting to be sent after the answer: { actor, type: 'hitChoices' | 'reactions', set }
   const S = () => state();
@@ -166,7 +167,10 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     if (q.trigger === 'light') return lightCard(q, who, dm);
     const opts = q.options.map((o, i) => {
       const slots = o.slots ?? [], pick = slots.includes(slotPick[`${q.n}:${o.reaction}`]) ? slotPick[`${q.n}:${o.reaction}`] : slots[0];
-      const pickers = slots.length > 1 ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>` : '';
+      // A higher slot that gives the spell nothing more (Shield: +5 AC at any level) is not a choice: one button uses the lowest slot, and "Another slot" opens the row for a player who wants to spare the low ones.
+      const own = `${q.n}:${o.reaction}`, gains = gainsFromSlot(SPELLS[String(o.reaction).split('@')[0]], S()?.entities[q.reactor], slots);
+      const pickers = slots.length < 2 ? '' : gains || slotMore[own] ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>`
+        : `<button type="button" class="rp-more" data-more="${esc(o.reaction)}"${sent ? ' disabled' : ''}>Another slot</button>`;
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${pickers}
         <button type="button" class="rp-take" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
@@ -223,7 +227,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     const waiting = !dm && q?.waiting;
     const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target]);
     if (!again && k === key) return;
-    if (k !== key) { key = k; sent = false; error = ''; slotPick = {}; armedAt = performance.now() + (q && !waiting ? ARM_MS : 0); }
+    if (k !== key) { key = k; sent = false; error = ''; slotPick = {}; slotMore = {}; armedAt = performance.now() + (q && !waiting ? ARM_MS : 0); }
     if (q && !waiting && autoDecline(st, q, dm)) { modal.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); return; }
     bar.hidden = !waiting;
     if (waiting) bar.textContent = 'The table is waiting for a reaction to be answered…';       // the others are not told what is asked, so the words stay the same for a light question
@@ -248,6 +252,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     if (!b || b.disabled) return;
     const st = S(), q = isDM() ? (st?.pending ? { n: st.pending.n } : null) : st?.prompt;
     if (!q || q.waiting) return;
+    if (b.dataset.more) { slotMore[`${q.n}:${b.dataset.more}`] = true; draw(true); return; }
     if (b.dataset.slot) { slotPick[`${q.n}:${b.dataset.for}`] = +b.dataset.slot; draw(true); return; }
     if (b.dataset.quiet === 'turn' || b.dataset.crit) {
       const full = isDM() ? { ...st.pending.ask, n: st.pending.n } : st.prompt;

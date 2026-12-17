@@ -100,7 +100,7 @@ test('while beats play the first tap on the map says what plays, the next skips'
   assert.equal(playingTapWords('Odessa'), "Playing Odessa's turn. Tap again to skip.");
   assert.equal(playingTapWords(''), 'Playing the last turn. Tap again to skip.');
   const a = src('app.js');
-  assert.match(a, /if \(!S \|\| !T \|\| tapSkips\(\)\) return;/);
+  assert.match(a, /if \(!S \|\| !T\) return;\n  if \(placingSkips\(S, isDM\(\), mode\.kind\) && !askedWords\(\)\) skipping\(\);[^\n]*\n  else if \(tapSkips\(\)\) return;/);       // #1902: the DM's placing tap out of a fight skips and goes on; every other tap is told first
   assert.match(a, /if \(askedWords\(\) \|\| Date\.now\(\) - playingSaid < MOVE_ASK_MS\) \{ playingSaid = 0; return skippedBy\(\); \}/);
   assert.match(a, /toast\(playingTapWords\(who && !who\.unseen \? who\.name : ''\), true, 3200\)/);
   assert.match(a, /if \(byAI \? skipping\(\) : skippedBy\(\)\) return;/, 'an action sent while beats play still skips on its first tap: only the map\'s tap is two-step');

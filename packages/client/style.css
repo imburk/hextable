@@ -168,6 +168,9 @@ button.quiet { background: transparent; }
 @media (max-width: 480px) { #cam { top: 38%; } }
 @media (prefers-reduced-motion: reduce) { .bar i, .label .breath i { transition: none; } }
 #toast.info { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); bottom: auto; top: 30%; }
+/* #1902: over "Pick who you play" a toast stands clear of its title and buttons (app.js `toastClear`, which sets --pick-gap). */
+#toast.clear-pick, #toast.info.clear-pick { top: auto; bottom: var(--pick-gap); }
+#toast.clear-pick-below, #toast.info.clear-pick-below { bottom: auto; top: var(--pick-gap); }
 
 /* who plays whom, leaving */
 .assign { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

@@ -169,6 +169,10 @@ export default async function seating(browser, url) {
         let toastSaid = false;
         for (let n = 0; n < 4 && JSON.stringify(await armedOf(b)) !== JSON.stringify([mineId]); n++) { await tapPick(b, mineId); await wait(b, sure, mineId).catch(() => {}); }
         toastSaid = /Tap again to play as/.test(await b.textContent('#toast'));
+        // #1902: the toast stands clear of the list's title and every "Play as" button (app.js `toastClear`).
+        const over = await b.evaluate(() => { const t = document.getElementById('toast'); if (t.hidden) return null; const r = (e) => e.getBoundingClientRect(), x = r(t);
+          return [document.getElementById('pick-title'), ...document.querySelectorAll('#pick-list button')].filter((e) => { const y = r(e); return x.left < y.right && x.right > y.left && x.top < y.bottom && x.bottom > y.top; }).map((e) => e.textContent.trim().slice(0, 24)); });
+        if (over?.length) throw new Error(`the toast stands over: ${over.join(' | ')}`);
         before = await rowsOf(b);
         await a.evaluate((i) => { const btn = () => document.querySelector(`#pick-list button[data-pick="${i}"]`); btn().click(); btn().click(); }, theirId);
         if (!toastSaid) throw new Error('no "Tap again to play as" toast after the first tap');

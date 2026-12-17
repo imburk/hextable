@@ -64,7 +64,7 @@ import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, follo
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
 import { initSettings } from './settings.js';
-import { initUiScale, pageRect, currentK } from './uiscale.js';       // #1848: size of text and panels, the edge margin, and rectangles in page pixels
+import { initUiScale, pageRect, currentK, inRoot, edgeNow } from './uiscale.js';       // #1848: size of text and panels, the edge margin, and rectangles in page pixels
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
@@ -83,8 +83,8 @@ import { initReactionPrompt } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
-import { createTimeline, paceFor, settle } from './timeline.js';
-import { aiPause, hurryHolds, hurryAtRest, hurrying, diceThrown, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { createTimeline, paceFor, settle, placingSkips } from './timeline.js';
+import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
@@ -362,6 +362,20 @@ function toast(msg, info = false, ms = info ? 1600 : 3200) {
   const el = $('toast');
   el.textContent = msg; el.classList.toggle('info', info); el.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), ms);
+  toastClear(); setTimeout(toastClear, 400);       // #1902: the menu may still be sliding open
+}
+// #1902: while "Pick who you play" is open a toast stands clear of its title and buttons: above the box (its foot 8 px over the box's top), or under it where there is no room above. A toast that does not reach the box
+// (a menu in a column at the side) stays where it is. Measured in page pixels and given to the toast in its own, as `inRoot` says (it is a zoomed root at Large and TV).
+function toastClear() {
+  const el = $('toast'), box = $('menu-pick');
+  if (!el || el.hidden) return;
+  el.classList.remove('clear-pick', 'clear-pick-below');
+  if (!document.body.classList.contains('drawer-open') || box.hidden || !box.getClientRects().length) return;
+  const t = pageRect(el), b = pageRect(box);
+  if (!(t.left < b.right && t.right > b.left)) return;
+  const k = currentK(), room = b.top - 8 - Math.max(8, edgeNow().t) >= t.height;
+  el.style.setProperty('--pick-gap', `${inRoot(room ? innerHeight - b.top + 8 : b.bottom + 8, k)}px`);
+  el.classList.add(room ? 'clear-pick' : 'clear-pick-below');
 }
 let foldMenu = () => {};      // set once the menu exists: an armed action is aimed on the map, so the menu folds away (one overlay at a time)
 // #1244: a tap on a foe attacks on its tap-er's own turn (`tapsFoes`), a foe being one the tap may attack (`tapsAt`). The hint bar says which attack the tap makes (`tapNow`).
@@ -489,13 +503,15 @@ function act(action, byAI = false) {
 // What a viewer's events throw: one group a roll, in order. The dice are the faces the events
 // carry, so nothing is shown that this viewer was not sent. Rolls made inside someone else's
 // action (a save, an opportunity attack) are thrown on the roller's behalf and say whose they are.
-function throwsOf(state, events) {
+// `from` (#1905, pace.js `diceFrom`): the events before this index are read for what they say (who acts, what a roll answers) but their dice are not thrown.
+function throwsOf(state, events, from = 0) {
   const nm = (id) => state.entities[id]?.name ?? 'Someone', groups = [];
   let actor = null, src = null;                 // src: the attack, spell or action under way, for titles (dice.js)
   const behalf = (who) => (state.settings?.diceThrow === 'throw' && who && who !== actor && state.entities[who]?.side === 'party' ? ' (thrown for them)' : '');
-  for (const ev of events) {
+  for (const [i, ev] of events.entries()) {
     const was = src; src = nextSource(src, ev);
     if (ev.type === 'attack' && !ev.opportunity || ev.type === 'cast' || ev.type === 'act') actor = ev.actor ?? actor;
+    if (i < from) continue;
     if (ev.type === 'encounterStart') {
       const ds = ev.order.filter((o) => o.dice).flatMap((o) => o.dice.map((d) => ({ ...d, color: colorOf(state, o.id) })));
       if (ds.length) groups.push({ type: 'initiative', ids: ev.order.filter((o) => o.dice).map((o) => o.id), dice: ds, label: 'Initiative', sub: ev.order.filter((o) => o.init !== undefined).map((o) => `${nm(o.id)} ${o.init}`).join(', '), from: 'bottom' });
@@ -542,7 +558,12 @@ function received(state, events, fresh) {
   flick = null;
   if (!groups.length && !waiting) return onUpdate(state, events, fresh);
   waiting++;
-  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => (diceThrown(state, hurry, { broken: fresh || events.some((e) => e.type === 'undone' || e.type === 'redone') }) ? throwFor(state, groups) : null)) : null)).then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
+  const broken = fresh || events.some((e) => e.type === 'undone' || e.type === 'redone');
+  chain = chain.then(() => (groups.length ? TL.whenIdle().then(() => {      // the dice of an update are thrown once the beats before it are done, but not in a run of foe turns that a skip hurries (#1867: they took 3.8 s a foe attack after the skip; the rolls are in the log)
+    const from = diceFrom(state, hurry, events, { broken });      // judged now, with the hurry as it is now (a Skip pressed while earlier dice flew counts), not when the update arrived; #1905: in the update that ends the run, only the hero's own dice are thrown
+    const mine = from ? throwsOf(state, events, from) : groups;
+    return mine.length ? throwFor(state, mine) : null;
+  }) : null)).then(() => {
     waiting--;
     try { onUpdate(state, events, fresh); } catch (e) { setTimeout(() => { throw e; }); }
   });
@@ -2678,7 +2699,9 @@ function namesWanted(raw0) {
   return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : {}) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts
 }
 R.onTap = (raw0) => {
-  if (!S || !T || tapSkips()) return;
+  if (!S || !T) return;
+  if (placingSkips(S, isDM(), mode.kind) && !askedWords()) skipping();       // #1902: the DM's placing tap skips what plays and is then done (timeline.js); a question that waits is told as before (`tapSkips`)
+  else if (tapSkips()) return;
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
   if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it

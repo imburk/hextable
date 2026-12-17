@@ -916,7 +916,7 @@
       "packages/rules/test/brain-dash-moves.test.js"
     ],
     "smoke": [],
-    "why": "#1898: a monster with no attack from where it stands looks for a place to attack from (`closing` in ai.js, over the ways `moveOptions` offers); a change to the brain's walking, `approach` or the ways moveOptions lays out moves where idle monsters go"
+    "why": "#1898: a monster with no attack from where it stands looks for a place to attack from (`closing` in ai.js, over the ways `moveOptions` offers); a change to the brain's walking, `approach` or the ways moveOptions lays out moves where idle monsters go. #1904: the same search when the nearest foe is in the open but cannot be reached (a moat)"
   },
   {
     "when": [

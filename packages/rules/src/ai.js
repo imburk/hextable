@@ -354,21 +354,26 @@ const WALK_TURNS = 4;                                                       // t
 const lone = (e) => !e.bond && e.side !== 'party';
 function closing(s, e, foes, canFrom, how) {
   const reach = moveOptions(s, e), here = key(e.pos);
-  const goes = (cells) => { for (const [k, v] of cells) if (v.canStop && k !== here && v.cost > 0 && canFrom(v.h)) return { k, v }; return null; };
+  const goes = (cells, only) => { for (const [k, v] of cells) if (v.canStop && k !== here && v.cost > 0 && canFrom(v.h, only)) return { k, v }; return null; };
   const byCost = (m) => [...m].sort((x, y) => x[1].cost - y[1].cost);
   const to = goes(byCost(reach));
   if (to) return { type: 'move', actor: e.id, to: to.v.h };
   if (!how) return null;
   if (how === 'walk') {
     const b = s.encounter.budget, feet = Math.max(b.move, speedOf(s, e)) * WALK_TURNS;
-    // And only where the foe nearest by the crow's flight is behind something (total cover): where a line is clear, `approach` takes it nearer, as it did, and that never takes it from a way round.
+    // Where the foe nearest by the crow's flight is behind something (total cover) it goes round (#1898); where a line is clear `approach` takes it nearer, as it did, and that never takes it from a way round.
+    // Unless no place it can walk to (within the same feet) is one to attack that nearest foe from (a moat, a chasm, a ledge it cannot climb: #1904): then it turns to a foe it can reach, the cheapest way, and
+    // does not come back to the edge the next turn (the same question is asked of every place it stands). One search for it, the one the cover case makes; only the foes it was given count.
     const gaps = foes.map((f) => apartAt(s, e, e.pos, f, f.pos)), closest = Math.min(...gaps);
-    if (closest * FT <= feet + 3 * FT && foes.every((f, i) => gaps[i] > closest || !unblocked(s, e, f))) {
-      const wide = moveOptions({ ...s, encounter: { ...s.encounter, budget: { ...b, move: feet } } }, e);
-      const far = goes(byCost(wide));
-      if (far) {
-        const step = route(wide, far.k).filter((x) => reach.get(key(x.h))?.canStop).at(-1);
-        return step && key(step.h) !== here ? { type: 'move', actor: e.id, to: step.h } : null;
+    if (closest * FT <= feet + 3 * FT) {
+      const covered = foes.every((f, i) => gaps[i] > closest || !unblocked(s, e, f));
+      const wide = moveOptions({ ...s, encounter: { ...s.encounter, budget: { ...b, move: feet } } }, e), cells = byCost(wide);
+      if (covered || !foes.some((f, i) => gaps[i] === closest && goes(cells, f))) {
+        const far = goes(cells);
+        if (far) {
+          const step = route(wide, far.k).filter((x) => reach.get(key(x.h))?.canStop).at(-1);
+          return step && key(step.h) !== here ? { type: 'move', actor: e.id, to: step.h } : null;
+        }
       }
     }
   }
@@ -482,12 +487,12 @@ function withActions(s, e, foes, lim = {}) {
     }
     return false;
   };
-  const attackFrom = (list) => (h) => { const from = { ...e, pos: h }; return order.some((t) => list.some((x) => reachesFrom(x, t, h, from))) || all.some((x) => x.p.aim === 'area' && x.p.time === 'action' && areaFrom(x, h, from)); };
+  const attackFrom = (list) => (h, only) => { const from = { ...e, pos: h }; return (only ? [only] : order).some((t) => list.some((x) => reachesFrom(x, t, h, from))) || (!only && all.some((x) => x.p.aim === 'area' && x.p.time === 'action' && areaFrom(x, h, from))); };
   const nothingHere = () => !strike(main(all).filter((x) => x.p.aim === 'creature')) && !areas.some((z) => z.x.p.time === 'action');
   const closeIn = (list) => {
     if (!(meleeIn(list) && !stays() && moveLeft(s, e, b) >= FT && !order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t))))) return null;
     if (!lone(e) || !nothingHere()) return approach(s, e, foes);
-    return closing(s, e, foes, (h) => { const from = { ...e, pos: h }; return order.some((t) => list.some((x) => x.p.roll === 'melee' && reachesFrom(x, t, h, from))); }, 'walk');
+    return closing(s, e, foes, (h, only) => { const from = { ...e, pos: h }; return (only ? [only] : order).some((t) => list.some((x) => x.p.roll === 'melee' && reachesFrom(x, t, h, from))); }, 'walk');
   };
 
   // In the middle of a Multiattack: make the next attack, moving first if nothing reaches.
@@ -587,8 +592,8 @@ function withAttacks(s, e, foes, lim = {}) {
   if (b.action > 0 && !b.attacks && !melee && !ranged && e.attacks.some((a) => !spare(a)) && !e.cond?.dodging) return { type: 'dodge', actor: id };
   if (can && melee && d <= 1 && open(target) && !shelledReach(s, e, target, melee.reach)) return { type: 'attack', actor: id, target: target.id, attack: melee.id };
   // #1898: what it would do from another place: against the foe nearest from there, as it chooses its target here.
-  const attackFrom = (h) => {
-    const from = { ...e, pos: h }, dh = (f) => apartAt(s, e, h, f, f.pos), t = foes.reduce((a, f) => (dh(f) < dh(a) || (dh(f) === dh(a) && (e.side === 'party' ? f.id < a.id : f.hp < a.hp)) ? f : a));
+  const attackFrom = (h, only) => {
+    const from = { ...e, pos: h }, dh = (f) => apartAt(s, e, h, f, f.pos), t = only ?? foes.reduce((a, f) => (dh(f) < dh(a) || (dh(f) === dh(a) && (e.side === 'party' ? f.id < a.id : f.hp < a.hp)) ? f : a));
     return (!!melee && dh(t) <= 1 && unblocked(s, from, t) && !shelledReach(s, from, t, melee.reach)) || (!!ranged && dh(t) * FT <= ranged.range[1] && unblocked(s, from, t) && !rangedBarred(s, from, t, ranged));
   };
   const free = lone(e) && can && !cast1 && moveLeft(s, e, b) >= FT;

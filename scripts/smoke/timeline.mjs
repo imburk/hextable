@@ -330,6 +330,7 @@ async function skipDice(browser, url) {
           if (r.atSkip < 0) throw new Error('the press was not seen by the page');
           console.log(`   ${pace}: dice after the press: ${r.plays - r.atSkip} (foe's turns ${r.foe}, the hero's update ${r.hero})`);
           if (r.foe) throw new Error(`${r.foe} more dice were thrown after the skip, in a foe's turn`);
+          if (!r.hero) throw new Error('the dying hero\'s Death Saving Throw was not thrown: #1892 and #1905 want the hero\'s own dice thrown as usual, the foes\' before them not');      // #1905: the update that ends the run is cut where the hero's own rolls begin (pace.js `diceFrom`)
           if (await shown(page, '#pace-wait')) throw new Error('"…" is still showing');
         });
       }
