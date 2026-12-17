@@ -61,10 +61,10 @@ test('a fly column and the plane of one are never in doubt', () => {
   assert.equal(nameDoubt(null, { aim: all }), null);
 });
 
-test('the words: the one the tap is taken for, the one it may have been, and what the next tap does', () => {
-  assert.equal(doubtWords({ took: 'Gargoyle 2', other: 'Imp 1', touch: true }), 'Gargoyle 2, not Imp 1? Tap again to attack Gargoyle 2');
-  assert.equal(doubtWords({ took: 'Gargoyle 2', other: 'Imp 1' }), 'Gargoyle 2, not Imp 1? Click again, or press Enter, to attack Gargoyle 2');
-  assert.equal(doubtWords({ took: 'Ogre', other: 'Imp', verb: 'use Shove on', touch: true }), 'Ogre, not Imp? Tap again to use Shove on Ogre');
+test('the words: what the tap is taken for, the one it may have been, and what the next tap does', () => {
+  assert.equal(doubtWords({ took: 'Gargoyle 2', other: 'Imp 1', touch: true }), 'Attack Gargoyle 2, not Imp 1? Tap again.');
+  assert.equal(doubtWords({ took: 'Gargoyle 2', other: 'Imp 1' }), 'Attack Gargoyle 2, not Imp 1? Click again, or press Enter.');
+  assert.equal(doubtWords({ took: 'Ogre', other: 'Imp', verb: 'use Shove on', touch: true }), 'Use Shove on Ogre, not Imp? Tap again.');
   assert.doesNotMatch(doubtWords({ took: 'A', other: 'B', touch: true }), /click|Enter/i);
   assert.equal(doubtGo('attack', 'Gargoyle 2'), 'Attack Gargoyle 2');
   assert.equal(doubtGo('use Shove on', 'Ogre'), 'Use Shove on Ogre');

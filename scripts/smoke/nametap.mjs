@@ -5,7 +5,7 @@ import { sleep, scenario, wait, open, playSolo, tapAt, panelTab, closePanels, vi
 // (packages/client/tilepick.js `takeName`), where a creature is what the tap is for. A meadow with a wizard (Ria: Magic Missile and a shortbow), a gnoll warrior (A) and a bugbear warrior (B) standing straight behind it along the view, the fight begun
 // and Ria's turn. At 390x844 with touch and at 1280x800: (1) with Magic Missile armed, a tap on A's name chooses A, where without the rule the same tap meets nothing of A; (2) a tap on A's bar likewise; (6) with the shortbow armed, a tap on A's name attacks A; (3) a tap on A's name at
 // the pixels where B's body is drawn goes to A, the nearer; (4) a tap on B's body where no name is stays B's; (5) with nothing armed, a tap on the ground drawn under A's name moves Ria there, and
-// a drag that starts on the name pans the map; (7, #1884) with the shortbow armed, a tap on A's name at the pixels where B's body is drawn sends nothing, marks A and asks ("A, not B? Tap again to attack"), a tap on bare ground takes it back, the same tap twice attacks A; a tap on a foe's body clear of every name, and on A's name with no other body or label under it, attack at once. (Where each case happens is found by asking the page: the labels' own boxes and the renderer's raw hit; the valley is a meadow laid for it.)
+// a drag that starts on the name pans the map; (7, #1884) with the shortbow armed, a tap on A's name at the pixels where B's body is drawn sends nothing, marks A and asks ("Attack A, not B? Tap again."), a tap on bare ground takes it back, the same tap twice attacks A; a tap on a foe's body clear of every name, and on A's name with no other body or label under it, attack at once. (Where each case happens is found by asking the page: the labels' own boxes and the renderer's raw hit; the valley is a meadow laid for it.)
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 const DESK = { viewport: { width: 1280, height: 800 } };
 
@@ -188,7 +188,7 @@ async function run1(browser, url, label, opts) {
         return null;
       };
       let doubtAt = null;
-      await run.do('the shortbow armed (the view put back on the gnoll): a tap on the gnoll\'s name where the bugbear\'s body is drawn behind it sends nothing, marks the gnoll and says "Gnoll, not Bugbear? Tap again to attack"', async () => {
+      await run.do('the shortbow armed (the view put back on the gnoll): a tap on the gnoll\'s name where the bugbear\'s body is drawn behind it sends nothing, marks the gnoll and says "Attack Gnoll, not Bugbear? Tap again."', async () => {
         await view(); await arm(page, 'atk:shortbow', nameA);
         doubtAt = await scan(await boxOf(page, nameA, 'name'), (raw) => raw.id === ids.b && raw.named[0] === ids.a);
         if (!doubtAt) throw new Error('no pixel of the gnoll\'s name has the bugbear\'s body under it: the scenario cannot show the doubt');
@@ -197,7 +197,7 @@ async function run1(browser, url, label, opts) {
         await sleep(600);
         const said = await hint(), sent = await strikes(page, k), marked = await page.evaluate(() => [...document.querySelectorAll('#labels .label.keymark span')].map((x) => x.textContent.trim()));
         if (sent.length) throw new Error(`the first tap sent an attack: ${JSON.stringify(sent)}`);
-        const want = new RegExp(`^${nameA}, not ${nameB}\\? ${touch ? 'Tap again to' : 'Click again, or press Enter, to'} attack ${nameA}$`);
+        const want = new RegExp(`^Attack ${nameA}, not ${nameB}\\? ${touch ? 'Tap again\\.' : 'Click again, or press Enter\\.'}$`);
         if (!want.test(said)) throw new Error(`the question reads "${said}", not ${want}`);
         if (!marked.includes(nameA)) throw new Error(`the gnoll is not marked: ${JSON.stringify(marked)}`);
         const box = await page.evaluate(() => { const h = document.getElementById('hint-text'), r = h.getBoundingClientRect(), lh = parseFloat(getComputedStyle(h).lineHeight) || parseFloat(getComputedStyle(h).fontSize) * 1.3; return { lines: Math.round(r.height / lh), h: r.height, w: r.width }; });

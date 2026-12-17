@@ -67,9 +67,10 @@ export const TAP_WORDS = {
 export const playingTapWords = (who) => `Playing ${who ? `${who}'s turn` : 'the last turn'}. Tap again to skip.`;
 
 // #1884: a tap that a name took from another creature's body, or from another name, is not sent: the creature it is taken for is marked and asked, the same tap again goes (a tap elsewhere takes it back).
-// "Gargoyle 2, not Imp 1? Tap again to attack Gargoyle 2". `verb` is what the aim does ("attack", or "use Shove on"); `touch`: the last thing used was a finger, which taps; anything else clicks, or presses Enter, as the mark's words do.
+// "Attack Gargoyle 2, not Imp 1? Tap again." The name is said once and the verb first, so that two long names still fit two lines at 390 wide with Large text. `verb` is what the aim does ("attack", or "use Shove on");
+// `touch`: the last thing used was a finger, which taps; anything else clicks, or presses Enter, as the mark's words do.
 export function doubtWords({ took, other, verb = 'attack', touch = false }) {
-  return `${took}, not ${other}? ${touch ? 'Tap again' : 'Click again, or press Enter,'} to ${verb} ${took}`;
+  return `${verb[0].toUpperCase()}${verb.slice(1)} ${took}, not ${other}? ${touch ? 'Tap again.' : 'Click again, or press Enter.'}`;
 }
 // The hint bar's button for that question: what it sends, at a thumb's size.
 export const doubtGo = (verb, took) => `${verb[0].toUpperCase()}${verb.slice(1)} ${took}`;
