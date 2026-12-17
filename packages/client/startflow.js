@@ -250,3 +250,20 @@ export function askAgain(ask) {
   const code = String(ask?.code ?? '').trim();
   return code ? { t: 'join', code, name: String(ask?.name ?? '').trim() || 'Adventurer' } : null;
 }
+
+// A phone that slept is often thrown away and the page comes back by a reload, which keeps this window's seat (windowseat.js) but not what the page knew. So that
+// the reload can still say "withdrawn", the window notes, while a request waits to be let in, which seat it is (by its token): per window, in sessionStorage, like
+// the seat itself. A seat that was let in is never noted, and a note that does not match the seat being resumed is ignored.
+export const ASK_KEY = 'hextable.asking';
+const askStore = (storage) => { try { return storage ?? globalThis.sessionStorage ?? null; } catch { return null; } };
+export function keepAsk(ask, storage) {
+  const st = askStore(storage); if (!st || !ask?.code || !ask?.token) return false;
+  try { st.setItem(ASK_KEY, JSON.stringify({ code: String(ask.code), token: String(ask.token), name: String(ask.name ?? '') })); return true; } catch { return false; }
+}
+export function dropAsk(storage) { try { askStore(storage)?.removeItem(ASK_KEY); } catch { /* storage unavailable */ } }
+/** The request that was waiting under this seat ({ code, token } as the window remembers it): { code, name }, or null where none was noted for exactly this seat. */
+export function loadAsk(sess, storage) {
+  let o; try { o = JSON.parse(askStore(storage)?.getItem(ASK_KEY)); } catch { return null; }
+  if (!o || typeof o !== 'object' || !sess || typeof o.code !== 'string' || typeof o.token !== 'string' || o.code !== sess.code || o.token !== sess.token) return null;
+  return { code: o.code, name: typeof o.name === 'string' ? o.name : '' };
+}

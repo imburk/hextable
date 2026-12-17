@@ -56,6 +56,25 @@ export default async function lobbywait(browser, url) {
         await wait(host, () => [...document.querySelectorAll('.host-req b')].some((b) => b.textContent === 'Phone Player'));
       });
 
+      await run.do('phone: the page is thrown away and comes back by a reload: the same card, with the code and the name, and one tap asks again', async () => {
+        await phone.reload();                                   // the socket closes with the page: the server withdraws the request; the window still holds its seat
+        await waitShown(phone, '#lobby-withdrawn', true, 15000);
+        const l = await look(phone);
+        if (l.who !== `Table ${code} as Phone Player` || l.code !== code || l.name !== 'Phone Player') throw new Error(`after a reload: ${JSON.stringify(l)}`);
+        if (/no longer available/i.test(l.msg)) throw new Error(`the old message is up after a reload: ${l.msg}`);
+        if (!l.button || l.button.h < 44 || l.sw > l.vw) throw new Error(`the card is wrong at phone width: ${JSON.stringify(l)}`);
+        await shot(phone, 'phone-2b-reloaded');
+        await phone.locator('#lobby-ask-again').tap();
+        await waitShown(phone, '#lobby-waiting');
+        await wait(host, () => [...document.querySelectorAll('.host-req b')].some((b) => b.textContent === 'Phone Player'));
+        await phone.reload();                                   // waiting again, and thrown away again: the card again, from the request just made
+        await waitShown(phone, '#lobby-withdrawn', true, 15000);
+        if ((await look(phone)).who !== `Table ${code} as Phone Player`) throw new Error('the second reload did not say the same');
+        await phone.locator('#lobby-ask-again').tap();
+        await waitShown(phone, '#lobby-waiting');
+        await wait(host, () => [...document.querySelectorAll('.host-req b')].some((b) => b.textContent === 'Phone Player'));
+      });
+
       await run.do('phone: a dropped socket withdraws the request; the lobby says so, with the code and the name filled in', async () => {
         await phone.evaluate(() => window.hextable.dropSocket());
         await waitShown(phone, '#lobby-withdrawn');
@@ -77,6 +96,14 @@ export default async function lobbywait(browser, url) {
         await host.locator('.host-req:has(b:text-is("Phone Player")) .host-in').click();
         await waitShown(phone, '#lobby', false);
         await wait(phone, () => window.hextable.state?.entities?.fighter);
+      });
+
+      await run.do('phone: let in, a reload takes the seat back, and nothing is said of a request', async () => {
+        await phone.reload();
+        await wait(phone, () => window.hextable.state?.entities?.fighter, null, 15000);
+        const l = await look(phone);
+        if (l.withdrawn || l.waiting || !l.lobbyHidden) throw new Error(`a seat that was let in: ${JSON.stringify(l)}`);
+        if (await phone.evaluate(() => sessionStorage.getItem('hextable.asking'))) throw new Error('the note of a waiting request is still kept');
       });
 
       await run.do('desk: asks, and is cut off from the network until the server has withdrawn the request', async () => {

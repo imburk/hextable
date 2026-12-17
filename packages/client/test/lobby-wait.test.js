@@ -55,6 +55,37 @@ test('only the answer to a seat the server no longer has is a withdrawn request;
   assert.equal(F.seatGone('No table has that code. Check it with your DM.'), false);
   assert.equal(F.seatGone(undefined), false);
 });
+const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, String(v)), removeItem: (k) => void m.delete(k), m }; };
+test('a reload finds the request that was waiting under the seat it resumes, and only that seat', () => {
+  const st = mem(), seat = { code: 'ABC123', token: 'tok-1' };
+  assert.equal(F.loadAsk(seat, st), null);                                              // nothing noted: a seat that was let in, or never asked
+  assert.equal(F.keepAsk({ ...seat, name: 'Sam' }, st), true);
+  assert.deepEqual(F.loadAsk(seat, st), { code: 'ABC123', name: 'Sam' });
+  assert.equal(F.loadAsk({ code: 'ABC123', token: 'tok-2' }, st), null);                // another seat of the same table
+  assert.equal(F.loadAsk({ code: 'XYZ789', token: 'tok-1' }, st), null);                // another table
+  assert.equal(F.loadAsk(null, st), null);
+  F.dropAsk(st);                                                                        // let in, declined, shown, or given up
+  assert.equal(F.loadAsk(seat, st), null);
+});
+test('the note survives storage that is missing, full or broken, and is never made without a seat', () => {
+  const full = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('full'); }, removeItem() { throw new Error('blocked'); } };
+  assert.equal(F.keepAsk({ code: 'A', token: 'b', name: 'S' }, full), false);
+  assert.equal(F.loadAsk({ code: 'A', token: 'b' }, full), null);
+  assert.doesNotThrow(() => F.dropAsk(full));
+  const st = mem();
+  assert.equal(F.keepAsk({ code: 'A' }, st), false);                                    // no token: nothing to match, nothing kept
+  assert.equal(st.m.size, 0);
+  st.setItem(F.ASK_KEY, '{not json'); assert.equal(F.loadAsk({ code: 'A', token: 'b' }, st), null);
+  st.setItem(F.ASK_KEY, JSON.stringify({ code: 'A', token: 'b' })); assert.deepEqual(F.loadAsk({ code: 'A', token: 'b' }, st), { code: 'A', name: '' });
+});
+test('the app notes a waiting request, drops the note when it ends, and starts every table with no request', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /pendingMap = map; asked = null;/);                                // an unrelated start (host, another seat) never inherits an old request
+  assert.match(app, /if \(you\.approved\) \{ asked = null; dropAsk\(\); \} else \{ asked \?\?= .*keepAsk\(/);
+  assert.match(app, /function askedBefore\(sess\)/);
+  assert.match(app, /else \{ asked = null; dropAsk\(\); \} \}/);                      // a decline or any other refusal ends it
+  assert.match(app, /function leaveWaiting\(\) \{ asked = null; dropAsk\(\);/);
+});
 test('the page has the card, its button and the line, and the app wires them', () => {
   const html = readFileSync(join(here, '../index.html'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
   for (const id of ['lobby-withdrawn', 'lobby-withdrawn-title', 'lobby-withdrawn-who', 'lobby-withdrawn-note', 'lobby-ask-again', 'lobby-waiting-still']) assert.match(html, new RegExp(`id="${id}"`), id);
