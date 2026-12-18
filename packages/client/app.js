@@ -21,6 +21,7 @@ import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
+import { inTheFight } from './objectuse.js';       // #1939
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
 import { initObjectCard } from './objectcard.js';       // #1918
@@ -1457,7 +1458,7 @@ const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.na
 function actionAim(e, hl) {
   const def = e.actions.find((x) => x.id === mode.id), p = actionProfile(def);
   if (!p.area) {
-    hl.targets = targetsFor(S, e, { action: def.id }).filter((id) => hostile(S.entities[id], e));
+    hl.targets = inTheFight(S, targetsFor(S, e, { action: def.id })).filter((id) => hostile(S.entities[id], e));       // #1939: not a creature outside the fight's order
     const walls = hitOffers(e), over = hitHover(walls, hl);       // #986 (hitwall.js): a single weapon attack of its own may be aimed at a wall too
     if (over) return { hint: hoverWords(over), go: false };
     const cover = coverOnly(e, hl.targets), near = hl.targets.length ? null : nearestFoe(e, p.far, strikeProbe(e));       // #1750
@@ -1821,7 +1822,7 @@ function refresh() {
       if (mode.kind === 'attack' && !e.attacks?.some((x) => x.id === mode.id)) { const gone = mode.name ?? mode.label ?? 'That attack'; mode = MOVE; toast(`${gone} is no longer in hand.`, true); }
       if (mode.kind === 'attack') {
         const a = e.attacks.find((x) => x.id === mode.id);
-        hl.targets = targetsFor(S, e, { attack: mode.id }).filter((id) => hostile(S.entities[id], e)); tapLit = true;
+        hl.targets = inTheFight(S, targetsFor(S, e, { attack: mode.id })).filter((id) => hostile(S.entities[id], e)); tapLit = true;       // #1939
         // Grapple, Shove and Punch and Grab: a target the engine would refuse (too big, no hand free) is not offered, and the hint says why (grapple.js).
         const bad = targetRefusals(S, e, mode.id, mode.extra, hl.targets, dry);
         if (bad.length) hl.targets = hl.targets.filter((id) => !bad.some((b) => b.id === id));
@@ -1985,7 +1986,7 @@ function refresh() {
           if (!far && hasExcept(sp) && aimed && mode.pinned) { hint = gridWords(exceptWords(sp.name, mode.except.length), gridOf(S.map)); exceptUi = go; }
           if (hasExcept(sp) && aimed && mode.pinned && mode.except?.length) hl.range = [...(hl.range ?? []), ...mode.except];       // the cells left out, outlined where they sit
         } else {
-          const ids = spellTargets(e, sp); tapLit = true;
+          const ids = inTheFight(S, spellTargets(e, sp)); tapLit = true;       // #1939
           { const far = rangeAt(sp.def, e.level); if (Number.isFinite(far) && far > 5 && !mode.again && !hl.range) hl.range = reachEdge(S, e, far); }       // #1750: the reach, drawn before a target is chosen
           if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
           else hl.targets = ids.filter((id) => hostile(S.entities[id], e));
@@ -3446,7 +3447,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) KB.re
 setInterval(() => KB.tick(), 30);
 
 const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu: () => closeDM(), refresh: () => refresh(), tileHex: (x, y, l) => R.tileHex(x, y, l), dmLevel: () => dmLevel() });      // the DM's water and tides (water.js)
-const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, toast, skipping, screen: (p) => R.screenOf(p), moved: (hex) => { lastMove = { hex, at: Date.now() }; }, retap: (raw) => R.onTap({ ...raw, noObject: true }),       // #1918: the card at a map object, and the walk to use it
+const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, toast, skipping, screen: (p) => R.screenOf(p), moved: (hex) => { lastMove = { hex, at: Date.now() }; }, retap: (raw) => R.onTap({ ...raw, noObject: true }), armChanged: () => refresh(),       // #1918; #1939: the Use list's row shows the ask the card keeps: the card at a map object, and the walk to use it
   options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
   drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
   question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });

@@ -3,7 +3,7 @@
 //   objectUses(S, e, id)         what the hero may do to an object wherever it stands: [{ verb, label, time, why, here }]; `here`: within reach where it stands now
 //   reachPlan(S, e, id, o)       'here' (within reach), 'walk' (the cheapest cell the walk reaches from which the engine's reach holds) or 'none' (and why)
 //   objectsTapped(S, e, tap)     the objects a tap on the map meant, if the hero could use them (a thing on its own cell, a door near the finger)
-//   farUseRows(S, e)             the Use list's rows for what is in sight and out of reach
+//   farUseRows(S, e)             the Use list's rows for what is in sight and out of reach (the one whose press only asked is armed)
 //   afterWalk(w, v)              once the walk was sent: 'wait', 'go' (send the use) or 'drop'
 import { col as cellCol, key as cellKey, gridOf } from './shared/grid.js';
 import { usesFor, nearObject, objectName, objectShown, inFight, up } from './shared/engine.js';
@@ -66,8 +66,21 @@ export function askStep({ say, key, mem = null, now, ttl = 6000 }) {
   return { ask: /again/i.test(say) ? say : `${say} Press again to walk.`, mem: { key, at: now } };
 }
 
+// The words of a walk that asked first, whoever shows them (the object card's button, the Use list's row, the toast): "Tap again: Player Two plays Zaarth." `askSay` is the question without the closing words askStep
+// and the page add ("Press again to walk.", "Tap again to move them."), which the row's own state says instead (#1939).
+export const askSay = (ask) => String(ask ?? '').replace(/\s*(Press again to walk\.|Tap again to move them\.)$/, '').trim();
+export const armedWords = (say) => (say ? `Tap again: ${say}` : 'Tap again');
+// The one press that only asked, as the object card keeps it: { actor, object, verb, say, until } or null. The Use list's row for that use shows it armed until `until` (#1939); the card sets and clears it (`armUse`).
+let useArm = null;
+export const armUse = (a) => { useArm = a ?? null; };
+
 // The distance in feet from the hero to the object: the nearest of its cells (objectaim.js measures it the same way for a spell).
 export const feetTo = (S, e, id) => objectsWhere(S, e, 1e6, (o) => o.id === id)[0]?.feet ?? null;
+
+// ---------- aiming in a fight (#1939) ----------
+// `targetsFor` lists who is in reach, whoever stands outside the fight; the engine then refuses a creature that is not in the order ("X is outside the battle", `targetable`: `inFight`, or a creature of no turn
+// of its own bound to one in it). The names an aim hint gives and the Next target cycle leave out whom it would refuse. Out of a fight every id stays.
+export const inTheFight = (S, ids) => (S?.encounter ? ids.filter((id) => { const t = S.entities[id]; return inFight(S, id) || (t?.bond?.turn === 'none' && !t.bond.thing && inFight(S, t.bond.to)); }) : ids);
 
 // ---------- the tap ----------
 // The usable objects a tap may mean, nearest first, each `{ id, name, how }`: 'cell' (a thing whose own cell was tapped) or 'door' (a thing on an edge, the finger near where it is drawn; `at` is the
@@ -95,13 +108,14 @@ export function objectsTapped(S, e, { hex, at = null, screen = () => null }) {  
 // ---------- the Use list ----------
 // A row for each use of each object in sight (a clear line, within SIGHT_FT) that is out of reach: greyed, with how far, and a tap walks and uses (kind 'walkuse'). A use the engine would refuse whoever the hero walked to
 // (not its turn, no key) carries that reason as `why`, as the rows in reach do. Objects in reach are the ordinary rows.
-export function farUseRows(S, e) {
+export function farUseRows(S, e, { arm = useArm, now = Date.now() } = {}) {
   if (!e?.pos || !up(e)) return [];
   const near = new Set(usesFor(S, e).map((u) => u.object));
   const seen = objectsWhere(S, e, SIGHT_FT, (o) => usable(S, o) && !near.has(o.id));
   const fight = !!S.encounter && inFight(S, e.id), rows = [];
   for (const s of seen) for (const u of objectUses(S, e, s.id)) {
-    rows.push({ id: `usefar:${s.id}:${u.verb}`, kind: 'walkuse', far: true, label: u.label, sub: `${s.name}, ${Math.round(s.feet)} ft: walk and ${u.label.toLowerCase()}${fight ? (u.time === 'free' ? ' · free once a turn' : ' · Action') : ''}`,
+    const on = !u.why && !!arm && arm.actor === e.id && arm.object === s.id && arm.verb === u.verb && now < arm.until;       // #1939: the press that only asked (another player's hero) shows it waits for the second, as the object card's row does
+    rows.push({ id: `usefar:${s.id}:${u.verb}`, kind: 'walkuse', far: true, label: on ? armedWords(arm.say) : u.label, ...(on ? { armed: true } : {}), sub: `${s.name}, ${Math.round(s.feet)} ft: walk and ${u.label.toLowerCase()}${fight ? (u.time === 'free' ? ' · free once a turn' : ' · Action') : ''}`,
       why: u.why, walk: { object: s.id, verb: u.verb }, chip: '', std: false });
   }
   return rows;

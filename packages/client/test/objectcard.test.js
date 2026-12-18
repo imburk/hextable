@@ -17,14 +17,15 @@ globalThis.requestAnimationFrame = () => 0; globalThis.cancelAnimationFrame = ()
 const { initObjectCard } = await import(pathToFileURL(join(tmp, 'objectcard.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { moveOptions } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
+const { farUseRows } = await import(pathToFileURL(join(tmp, 'objectuse.js')));
 
-function setup(options, question = () => null, ttl = 6000, acts = []) {
+function setup(options, question = () => null, ttl = 6000, acts = [], toasts = [], changes = []) {
   const S = newGame(7), pcs = Object.values(S.entities).filter((x) => x.kind === 'pc'), e = pcs[0], level = S.map.levels[0];
   S.map.objects = [{ id: 'lever', def: 'lever', level: level.id, at: { ...e.pos, q: e.pos.q + 1 }, state: 'up' }];
   level.tiles[`${e.pos.q + 1},${e.pos.r}`] ??= { t: 'grass', h: 0 };
   S.encounter = null;
   let sel = e.id;
-  const card = initObjectCard({ state: () => S, selected: () => sel, mine: () => true, act: (a) => acts.push(a), toast() {}, skipping: () => false, options: options ?? ((x) => moveOptions(S, x)), provokes: () => [], drop: () => null,
+  const card = initObjectCard({ state: () => S, selected: () => sel, mine: () => true, act: (a) => acts.push(a), toast: (m) => toasts.push(m), armChanged: () => changes.push(Date.now()), skipping: () => false, options: options ?? ((x) => moveOptions(S, x)), provokes: () => [], drop: () => null,
     question, ttl, gate: () => null, screen: () => ({ x: 100, y: 300 }), moved() {}, retap() {} });
   const open = () => card.tap({ at: [100, 300] }, { hex: { ...S.map.objects[0].at } }, null);
   return { S, e, pcs, card, open, host: () => document.last, select: (id) => { sel = id; } };
@@ -81,4 +82,22 @@ test('#1926: a hero the viewer plays asks nothing, and the row is never armed', 
   const acts = [], { S, e, card, open, host } = setup(undefined, () => '', 6000, acts);
   S.map.objects[0].at = { q: e.pos.q + 3, r: e.pos.r }; S.map.levels[0].tiles[`${e.pos.q + 3},${e.pos.r}`] ??= { t: 'grass', h: 0 };
   open(); assert.equal(card.go(e, 'lever', 'pull'), 'sent'); assert.doesNotMatch(host().innerHTML, /armed/);
+});
+
+test('#1939: a press on the Use list row that only asked arms that row with the card\'s words, the toast reads "Tap again: <player> plays <hero>.", the second press goes, and the row is plain again when it lapses', async () => {
+  const acts = [], toasts = [], changes = [], { S, e, card } = setup(undefined, () => 'Player Two plays Zaarth. Tap again to move them.', 150, acts, toasts, changes);
+  S.map.objects[0].at = { q: e.pos.q + 3, r: e.pos.r }; S.map.levels[0].tiles[`${e.pos.q + 3},${e.pos.r}`] ??= { t: 'grass', h: 0 };
+  const row = () => farUseRows(S, e).find((r) => r.id === 'usefar:lever:pull');
+  assert.equal(row().armed, undefined);
+  assert.equal(card.go(e, 'lever', 'pull'), 'asked');       // the Use list's press: no card is open
+  assert.equal(acts.length, 0); assert.deepEqual(toasts, ['Tap again: Player Two plays Zaarth.']);
+  assert.equal(row().armed, true); assert.equal(row().label, 'Tap again: Player Two plays Zaarth.'); assert.equal(changes.length, 1, 'the page is told to draw the list again');
+  assert.equal(card.go(e, 'lever', 'pull'), 'sent'); assert.equal(acts.at(-1).type, 'move');
+  assert.equal(row().armed, undefined, 'sent: no longer waiting');
+  card.refused(); toasts.length = 0;
+  assert.equal(card.go(e, 'lever', 'pull'), 'asked'); assert.equal(row().armed, true);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(row().armed, undefined, 'lapsed'); assert.ok(changes.length >= 4, 'and the page is told again');
+  assert.equal(card.go(e, 'lever', null), 'asked'); assert.equal(toasts.at(-1), 'Player Two plays Zaarth. Tap again to move them.', 'a walk with no use keeps its words');
+  card.close();
 });
