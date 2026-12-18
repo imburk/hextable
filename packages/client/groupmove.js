@@ -74,3 +74,13 @@ export const STOPPED_WORDS = 'Your party has stopped following: you are too far 
 export function stoppedWords(events, mine = () => false) {
   return (events ?? []).some((ev) => ev?.type === 'follow' && !ev.leader && ev.why === 'too far to keep up' && ev.was !== undefined && mine(ev.was)) ? STOPPED_WORDS : '';
 }
+
+// #1919 (replay KT32, 18 Dec): the Party button lies over the map's upper right, where far cells of a ramp are drawn. A finger that comes down on the map a few pixels from the button is
+// handed to the button by the phone's touch adjustment (the press starts on the button, its click is moved onto it), and a tap meant to walk armed the party's walk instead. `down` is where
+// the press began (pointerdown's own point, not the click's, which is the adjusted one) and `rect` the button's box: where the press began outside it, the point, else null (a press on
+// the button, a key, a call from code: no `down`, or one inside).
+export function strayPress(down, rect) {
+  if (!down || !rect) return null;
+  const inside = down.x >= rect.left && down.x <= rect.right && down.y >= rect.top && down.y <= rect.bottom;
+  return inside ? null : { x: down.x, y: down.y };
+}
