@@ -3046,7 +3046,11 @@ addEventListener('hextable-height-tag', (ev) => {
   if (e.id !== selId) { select(e.id); refresh(); } if (mine(e) && mode.kind !== 'fly') flyOpen(e);
 });
 // #1761: the party walks together. The button arms the walk (or puts it down); a tap on a hex sends the engine's `partyFollow` if the others are not yet behind the leader, then the leader's `move`.
+let partyDown = null;       // #1919: where the press on the button began (the touch adjustment moves a tap near the button onto it: it was a tap on the map)
+$('cam-party').addEventListener('pointerdown', (ev) => { partyDown = { x: ev.clientX, y: ev.clientY }; });
 $('cam-party').onclick = () => {
+  const stray = GM.strayPress(partyDown, $('cam-party').getBoundingClientRect()); partyDown = null;
+  if (stray) return void (document.elementFromPoint(stray.x, stray.y)?.id === 'gl' && R.tapAt(stray.x, stray.y));       // #1919: it goes where it was aimed, as a tap on the map; it never arms the walk
   if (!S || skipping()) return;
   if (mode.kind === 'party') return setMode(MOVE);
   const lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);
