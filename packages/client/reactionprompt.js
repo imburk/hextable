@@ -96,6 +96,10 @@ export const critNote = (o, q) => (o.ac !== undefined && q?.trigger === 'hit' &&
 export const critCard = (q) => q?.trigger === 'hit' && !!q.crit && (q.options ?? []).length > 0 && q.options.every((o) => critNote(o, q));
 export const critWords = (q) => (critCard(q) ? `${q.options.map((o) => o.name).join(' and ')} will not turn this hit: it is a critical hit, and a critical hit always hits. What it adds still lasts as long as it says.` : '');
 
+// #1927: the question after a hit has ONE way to pick the slot level: a button for each level, and the tap on one answers with it (no level row and a second "Use" button beside it). Where a higher slot adds nothing,
+// or only one level is open, there is a single "Use" button (and "Another slot" where several are open), as for every other question.
+export const levelButtons = (q, slots, gains) => q?.trigger === 'ownHit' && slots.length >= 2 && !!gains;
+
 // The creature a question speaks of, to bring into the clear part of the map: the one that acted (`by`) or is acted on (`target`). Only an id the viewer's own state has, with a place;
 // a creature the viewer does not know of is never named, so nothing is brought (the question carries no `by` or `target` then).
 export const askedAbout = (q, st) => [q?.by, q?.target].find((id) => id !== undefined && st?.entities?.[id]?.pos);
@@ -179,6 +183,9 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       const own = `${q.n}:${o.reaction}`, gains = gainsFromSlot(SPELLS[String(o.reaction).split('@')[0]], S()?.entities[q.reactor], slots);
       const pickers = slots.length < 2 ? '' : gains || slotMore[own] ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>`
         : `<button type="button" class="rp-more" data-more="${esc(o.reaction)}"${sent ? ' disabled' : ''}>Another slot</button>`;
+      // The question after a hit: the level buttons are the answers (#1927), one tap, one way to choose the level.
+      if (levelButtons(q, slots, gains)) return `<div class="rp-opt rp-lv${slots.length > 3 ? ' rp-lv-many' : ''}" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>
+        <div class="rp-levels" role="group" aria-label="Use ${esc(o.name)} with a spell slot of level">${slots.map((l) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}" data-slot-now="${l}" aria-label="Use ${esc(o.name)} (${l === 0 ? 'free use' : `level ${l}`})"${sent ? ' disabled' : ''}>${lv(l)}</button>`).join('')}</div></div>`;
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${pickers}
         <button type="button" class="rp-take${critNote(o, q) ? ' rp-plain' : ''}" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}${critNote(o, q) ? ' anyway' : ''}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
@@ -189,7 +196,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
       ${dmLine}`, opts,
       `<div class="rp-row"><button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Not now</button><button type="button" class="rp-no" data-quiet="turn"${sent ? ' disabled' : ''}>Not this turn</button></div>
-      <button type="button" class="rp-crit" data-crit="1"${sent ? ' disabled' : ''} title="Sets your standing instruction for ${esc(hitIds(q).map((id) => SPELLS[id]?.name ?? id).join(' and '))}: taken by itself on a critical hit, never asked otherwise. You can change it on your sheet.">Only on a critical hit</button>`);
+      <div class="rp-instr"><span class="rp-instr-lead" id="rp-instr-lead">From now on:</span><button type="button" class="rp-crit" data-crit="1" aria-describedby="rp-instr-lead"${sent ? ' disabled' : ''} title="Sets your standing instruction for ${esc(hitIds(q).map((id) => SPELLS[id]?.name ?? id).join(' and '))}: taken by itself on a critical hit, never asked otherwise. You can change it on your sheet.">Only on a critical hit</button></div>`);
     return sheet('', `<h2 id="rp-title">${dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
       ${critCard(q) ? `<p class="rp-turn">${esc(critWords(q))}</p>` : ''}${dmLine}`, opts,
@@ -243,6 +250,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     const compact = !!q;      // every question is the compact card at the foot of the screen, the map left in view (reactionprompt.css)
     modal.classList.toggle('rp-dm', dm);
     modal.classList.toggle('rp-low', compact);
+    modal.classList.toggle('rp-side', !!q && q.trigger === 'ownHit');      // #1927: on a desk the question after a hit stands at the right-hand edge, clear of the foes beside the one struck
     document.body.classList.toggle('rp-open', !modal.hidden && !dm);
     document.body.classList.toggle('rp-compact', !modal.hidden && !dm && compact);
     if (modal.hidden) { modal.textContent = ''; if (broughtFor) { broughtFor = ''; bring(null); } return; }
