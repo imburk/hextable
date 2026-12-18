@@ -2687,6 +2687,7 @@ function floorProbe(e, tapped) {
     canStop: (h) => { try { reach ??= moveOptions(previewState(S, e), e); } catch { reach = new Map(); } return !!reach.get(cellKey(h))?.canStop; },
   };
 }
+const OTHER_LEVEL = 'That is on another level.';
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 const MOVE_ASK_MS = 6000;
 const SHEET_AFTER_MS = 350;       // #1820: the sheet a second tap opens comes up after the click a touch screen sends once the finger lifts (the dimmed map shuts the menu on a click)
@@ -2749,6 +2750,7 @@ R.onTap = (raw0) => {
     if (mode.kind === 'party' || mode.kind === 'move') toast(HIDDEN_FLOOR, true);       // #1820: a plain tap on it says so too
     return;
   }
+  if (hit.over != null && (mode.kind === 'party' || mode.kind === 'move') && !hit.id) return toast(OTHER_LEVEL, true);       // #1920: the ray came down through another level (a yard above the cellar the hero is in): no walk, a word
   const e = S.entities[selId], id = foeUnderTap(e, hit), seen = id ? S.entities[id] : null, tapped = seen?.melded && mode.kind !== 'move' ? null : seen;       // a creature merged with stone (Meld into Stone) is no target: a tap on its marker only selects it
   if (friendAsk && friendAsk.id !== id) { const was = friendAsk; friendAsk = null; if (was.doubt) queueMicrotask(refresh); }       // #1659: a tap elsewhere takes the question back; #1884: and the mark and the words of a doubt
   const inZone = [...new Set(R.zonesAt(hex))];

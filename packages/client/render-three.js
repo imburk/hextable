@@ -220,6 +220,13 @@ export const liftedFloor = (map, h, y, ceiling = Infinity) => {
   for (let i = all.length - 1; i >= 0; i--) { const top = surfY(all[i].z, all[i].tile); if (y <= top && y >= top - SLAB) return { q: h.q, r: h.r, z: all[i].z }; }
   return null;
 };
+// #1920: the level (z) of a floor the ceiling lifts out of the drawing that a ray at height y is inside, in a column that may have floors drawn too, else null: the ray came down through another level on its way to the floor it lands on.
+export const liftedOver = (map, h, y, ceiling = Infinity) => {
+  if (ceiling === Infinity) return null;
+  const all = surfaces(map, h);
+  for (let i = all.length - 1; i >= 0; i--) { if (all[i].level.z <= ceiling) break; const top = surfY(all[i].z, all[i].tile); if (y <= top && y >= top - SLAB) return all[i].z; }
+  return null;
+};
 // Whether the ceiling lifts the floor a creature stands on out of the drawing (the same test as a floor's: its level above the ceiling): it is then not drawn, not named and not tapped. A flyer is judged by the floor under it; a creature over no floor is kept.
 export const aboveCeiling = (map, e, ceiling = Infinity) => {
   if (ceiling === Infinity || !e?.pos) return false;
@@ -1300,14 +1307,14 @@ export class ThreeRenderer {
     const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), minR = widen ? (a) => 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : () => 0;
     // `along` is every creature the ray meets on its way to the ground, nearest first (#1387): the one met first is the hit as before, but an attack or a hostile spell that
     // aims at one creature may prefer a foe further along the ray to a friend drawn in front of it (app.js, pickui.js `foeFirst`).
-    const along = []; let first = null, lifted = null, deepAt = null;       // `lifted`: the first column the ray met whose only floors are lifted out of the drawing by the ceiling (#1711)
+    const along = []; let first = null, lifted = null, deepAt = null, over = null;       // `lifted`: the first column the ray met whose only floors are lifted out of the drawing by the ceiling (#1711)
     const meet = (id) => { if (id && !along.includes(id)) along.push(id); };
     const land = (h, column, i) => {
       const hex = { q: h.q, r: h.r, z: column[i].z };
       const here = Object.values(this.state.entities).filter((e) => !e.dead && !e.melded && e.pos.z === hex.z && footprint(e, e.pos, this.G).some((f) => f.q === hex.q && f.r === hex.r));
       const occ = here.find((e) => !e.riding) ?? here[0];       // on the ground of a ridden pair: the mount (the rider is on top of it)
       meet(occ?.id);
-      return first ? { id: first, hex: this.state.entities[first].pos, along } : { hex, id: occ?.id ?? null, along };
+      return first ? { id: first, hex: this.state.entities[first].pos, along } : { hex, id: occ?.id ?? null, along, ...(over === null ? {} : { over }) };
     };
     for (let t = 1; t < 140; t += 0.08) {
       const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t;
@@ -1321,6 +1328,7 @@ export class ThreeRenderer {
       const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling);
       const tops = column.map((sf) => surfY(sf.z, sf.tile)), i = floorHit(tops, y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top
       if (i >= 0) return land(h, column, i);
+      if (over === null && column.length) over = liftedOver(this.state.map, h, y, this.ceiling);       // #1920: the ray came down through a lifted floor (another level) before the floor it lands on
       if (!deepAt) { const j = floorHit(tops, y, true); if (j >= 0) deepAt = { h, column, j }; }       // where the old rule would have landed: used only if something is drawn along the ray (below)
       if (!lifted && !column.length) lifted = liftedFloor(this.state.map, h, y, this.ceiling);
       if (y < -60) break;

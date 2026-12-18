@@ -35,7 +35,7 @@ test('the renderer marches over pickable(), with its own ceiling', () => {
 
 // #1711 (T407 (1)): a tap on a floor lifted out of the drawing is reported, not dropped.
 const { surfaces } = await import(pathToFileURL(join(tmp, 'shared/space.js')));
-const { liftedFloor } = await import(pathToFileURL(join(tmp, 'render-three.js')));
+const { liftedFloor, liftedOver } = await import(pathToFileURL(join(tmp, 'render-three.js')));
 const only = { id: 'm', levels: [{ id: 'r', z: 60, tiles: { '0,0': { t: 'stone' } } }] };
 const topY = surfaces(only, { q: 0, r: 0 })[0], { surfY } = await import(pathToFileURL(join(tmp, 'three-build.js')));
 test('a column with only a lifted floor reports it as hidden, with its hex, where the ray is inside the floor', () => {
@@ -53,4 +53,20 @@ test('app.js tells a DM placing something, and the renderer interface documents 
   assert.match(app, /if \(hit\.hidden\) \{[^}]*\['spawn', 'place', 'encounter'\]\.includes\(mode\.kind\)\) toast\(HIDDEN_FLOOR\)/s);
   assert.match(app, /HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view\.'/);
   assert.match(readFileSync(new URL('../renderer.js', import.meta.url), 'utf8'), /hidden: true/);
+});
+
+// #1920: a ray that comes down through a lifted floor on its way to a drawn one is `over` that level.
+test('liftedOver names the level a ray passes through above a drawn floor, and nothing without a ceiling', () => {
+  const y = surfY(60, map.levels[1].tiles['1,0']) - 0.1;
+  assert.equal(liftedOver(map, { q: 1, r: 0 }, y, 9), 60);
+  assert.equal(liftedOver(map, { q: 1, r: 0 }, y, 60 + 9), null, 'raised, nothing is lifted');
+  assert.equal(liftedOver(map, { q: 1, r: 0 }, y), null, 'a DM with no ceiling');
+  assert.equal(liftedOver(map, { q: 1, r: 0 }, y + 5, 9), null, 'a ray above the floor is not in it');
+  assert.equal(liftedOver(map, { q: 0, r: 0 }, 0, 9), null, 'a column with no lifted floor');
+});
+test('the march puts over on a hit, and app.js says so in move and party mode without walking', () => {
+  assert.match(readFileSync(new URL('../render-three.js', import.meta.url), 'utf8'), /\.\.\.\(over === null \? \{\} : \{ over \}\)[\s\S]*over = liftedOver\(this\.state\.map, h, y, this\.ceiling\)/);
+  assert.match(readFileSync(new URL('../app.js', import.meta.url), 'utf8'), /hit\.over != null && \(mode\.kind === 'party' \|\| mode\.kind === 'move'\)[^\n]*toast\(OTHER_LEVEL, true\)/);
+  assert.match(readFileSync(new URL('../app.js', import.meta.url), 'utf8'), /OTHER_LEVEL = 'That is on another level\.'/);
+  assert.match(readFileSync(new URL('../renderer.js', import.meta.url), 'utf8'), /over: <that level/);
 });

@@ -356,6 +356,19 @@ async function levelTokens(browser, url, name, opts) {
         const at = await page.evaluate((i) => window.hextable.state.entities[i].pos, ids[1]);
         if (at.z !== 0 || (at.q === -3 && at.r === 2)) throw new Error(`placed at ${JSON.stringify(at)}: the silhouette's own hex was used`);
       });
+      await run.do('#1920: with the cellar hero selected in move mode, a tap on the ground floor above says it is on another level and walks nowhere', async () => {
+        await page.evaluate((i) => window.hextable.select(i), ids[2]);
+        await sleep(600);
+        const before = await page.evaluate((i) => JSON.stringify(window.hextable.state.entities[i].pos), ids[2]);
+        const pt = await page.evaluate(() => window.hextable.R.screenOf({ q: -4, r: 0, z: 0 }, 0));
+        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the yard hex is not on the canvas: ${JSON.stringify(pt)}`);
+        await tapAt(page, touch, pt.x, pt.y);
+        await wait(page, () => /on another level/i.test(document.getElementById('toast')?.textContent ?? ''), null, 4000)
+          .catch(async (err) => { throw new Error(`${String(err.message).split(';')[0].slice(0, 60)}; the toast says "${await page.textContent('#toast')}", tapped ${JSON.stringify(pt)}`); });
+        await sleep(500);
+        const after = await page.evaluate((i) => JSON.stringify(window.hextable.state.entities[i].pos), ids[2]);
+        if (after !== before) throw new Error(`the hero walked: ${before} -> ${after}`);
+      });
     } finally { await ctx.close(); }
   });
 }

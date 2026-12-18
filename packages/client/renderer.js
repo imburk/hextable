@@ -12,6 +12,7 @@ export const METHODS = ['setState', 'settle', 'setTheme', 'setCeiling', 'setHigh
 export const PROPS = ['inset', 'onTap', 'onHover', 'onPoint', 'onDrag', 'onPicture', 'assetUrl'];
 // onTap(hit) is called with { hex, id, along?, under?, pointer, at } (`under`, #1823: the creatures whose drawn bodies are under the finger, nearest first). A tap that lands only on a floor the ceiling lifts out of the drawing (#1711) is reported
 // as { hidden: true, hex (the lifted floor's column and level), id: null }: the app says the floor is hidden and does nothing else with it. A tap that meets nothing drawn at all (past the edge of the map)
+// A tap that lands on a drawn floor after passing through a lifted floor (another level) carries `over: <that level's z>` (#1920): the app says it is on another level and walks nowhere. A tap that meets nothing drawn at all (past the edge of the map)
 // is reported as { none: true, hex: null, id: null, along: [], pointer, at } (#1820): the app says so, and nothing else is done with it.
 export const MEMBERS = [...METHODS, ...PROPS];
 export const KINDS = ['none', 'three'];
