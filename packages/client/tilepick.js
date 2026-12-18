@@ -84,6 +84,22 @@ export function takeName(raw, posOf = () => null, { may = () => true, margin = t
   return { ...rest, id, hex: pos, along: [id], under: (raw.under ?? []).filter((x) => x !== id), ground, byName: true };
 }
 
+// #1929 (playtest KT38, probe PICK3): a spell marks first and the die casts (#1884's doubt ask runs only for an attack or a feature), so a name drawn over another creature's body took every tap on that body for the name's creature, and tapping the
+// marked creature's name again marked it again: four swords close together, sword 3 nearer the eye, its name over sword 1's body, left sword 1 reachable by its lowest part only. #1881's first-tap rule stays: a nearer label the tap is inside of wins a FIRST tap. A SECOND tap
+// on the creature a name took (`taken` is `takeName`'s result: `byName`, `id`) that is already marked (`marked`) is for what the finger is on: the body the ray met (`raw0.id`), else the nearest other body drawn under the finger (`raw0.under`), where `may(id)` says the
+// spell can be aimed at it (the same test the names pass). Returns the hit to use instead (the renderer's own, with no name taking it), or null (nothing changes: a first tap, no other body under the finger, or one the spell cannot take).
+// `posOf(id)`: as `takeName` (a creature that is not on the map is not taken). Pure; the app calls it only for a spell's marking.
+export function markBehind(raw0, taken, { marked = [], may = () => true, posOf = () => null } = {}) {
+  if (!raw0 || !taken?.byName || taken.id == null || !(marked ?? []).includes(taken.id)) return null;
+  if (raw0.block !== undefined || raw0.plane) return null;
+  const mine = (id) => id != null && id !== taken.id && may(id) && !!posOf(id);
+  if (mine(raw0.id)) return raw0;
+  const id = (raw0.under ?? []).find(mine);
+  if (id == null) return null;
+  const { none, hidden, ghost, named, far, ...rest } = raw0;
+  return { ...rest, id, hex: posOf(id), along: [id], under: (raw0.under ?? []).filter((x) => x !== id), ground: taken.ground ?? raw0.ground ?? null };
+}
+
 // #1907 (replay KT27, 17 Dec): a tap on the drawn name of a creature the action cannot be aimed at (two flyers over one hex, both out of reach) met the body of the other, and the refusal spoke of that body: Sword 3's name
 // and distance for a tap on Sword 2's name. Where the tap ends in a refusal and it was inside a label (`exact`), the refusal speaks of the label's creature: the nearest label the tap is inside of whose creature `ok(id)` counts
 // (alive, on the map, a foe where the action is for foes) and `aim(id)` says cannot be aimed at (so the words are true of it), and which is not the creature the refusal would name (`tapped`) nor the acting hero's own (`self`).
