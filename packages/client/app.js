@@ -19,7 +19,7 @@ import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wal
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
-import { nameDoubt, tagDoubt, labelBehind } from './tilepick.js';       // #1884
+import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
@@ -88,7 +88,7 @@ import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, auto
 import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
-import { refreshReport, refreshNote } from './refresh.js';
+import { refreshReport, refreshNote, refreshBlockNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
 import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
@@ -2172,11 +2172,12 @@ function renderSheet() {
     ${e.gear.length ? `<section><h3>Gear</h3><div class="facts">${e.gear.map((g) => `<span>${esc(g)}</span>`).join('')}</div></section>` : ''}
     ${sigilsHtml(e)}
     ${isDM() && e.side === 'party' ? `<section id="sheet-inspire-box"><h3>Heroic Inspiration</h3><div class="row"><button type="button" id="sheet-inspire" data-inspire="${e.inspired ? 'off' : 'on'}">${e.inspired ? 'Take Heroic Inspiration' : 'Give Heroic Inspiration'}</button></div></section>` : ''}
-    ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
+    ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}
+    ${isDM() && e.kind === 'npc' ? `<section id="sheet-refresh-box"><h3>Stat block</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from stat block</button></div><p class="note" id="sheet-refresh-note">${esc(refreshBlockNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
   bindReactions($('sheet-body'), e, act); CLS.bindSheet($('sheet-body'), e);
   for (const b of $('sheet-body').querySelectorAll('[data-levelup]')) b.onclick = () => { QE.levelUp(b.dataset.levelup); };
   for (const b of $('sheet-body').querySelectorAll('[data-sigil]')) b.onclick = () => { const r = sigilRows[Number(b.dataset.sigil)]; if (r) act(r.send); };
-  if ($('sheet-refresh')) $('sheet-refresh').onclick = () => { refreshAsk = { party: false, at: Date.now() }; act({ type: 'refresh', actor: e.id }); };
+  if ($('sheet-refresh')) $('sheet-refresh').onclick = () => { refreshAsk = { party: false, block: e.kind === 'npc', at: Date.now() }; act({ type: 'refresh', actor: e.id }); };
   for (const b of $('sheet-body').querySelectorAll('[data-hb]')) b.onclick = () => PK.reading(b.dataset.hb);
   for (const b of $('sheet-body').querySelectorAll('[data-inspire]')) b.onclick = () => act({ type: 'inspire', actor: e.id, on: b.dataset.inspire === 'on' });
   for (const b of $('sheet-body').querySelectorAll('[data-skill]')) b.onclick = () => act({ type: 'check', actor: e.id, skill: b.dataset.skill });
@@ -2843,7 +2844,7 @@ R.onTap = (raw0) => {
   }
   // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
   // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
-  if (tapped?.id === selId) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over
+  if (tapped?.id === selId && !(mode.kind === 'move' && headOverFloor(hit.at, R.bodyOf(selId), raw0.named, selId))) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over; #1913: but its head and shoulders, drawn over the next hex's floor, are that hex's where it is empty and in reach (the stray test below)
   // #1820 (playtest ben6): the floor is the tap's only where that hex is empty and in reach of a move (tilepick.js `floorOfFriend`); a friend's picture over a hex that is full, or out of reach, is the friend's, and selects.
   const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !tapped.melded && !aloft(S, tapped) ? floorOfFriend(hit.ground, floorProbe(e, tapped)) : null;
   if (tapped && !stray) {

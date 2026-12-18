@@ -46,7 +46,7 @@ test('the app asks the engine\'s reach for the ground hex, with the creatures th
   assert.match(a, /filled: \(h\) => Object\.values\(S\.entities\)\.some\(\(o\) => o\.pos && !o\.dead && !o\.melded && \(o\.pos\.z \?\? 0\) === \(h\.z \?\? 0\) && within\(o, h\)\)/);
   assert.match(a, /reach \?\?= moveOptions\(previewState\(S, e\), e\)/);
   assert.match(a, /\? floorOfFriend\(hit\.ground, floorProbe\(e, tapped\)\) : null/);
-  assert.match(a, /if \(tapped\?\.id === selId\) hit\.ground = null;/, '#1741 stays: a tap on the selected hero\'s own body is a tap on the hero');
+  assert.match(a, /if \(tapped\?\.id === selId && !\(mode\.kind === 'move' && headOverFloor\(hit\.at, R\.bodyOf\(selId\), raw0\.named, selId\)\)\) hit\.ground = null;/, '#1741 stays (#1913 lets the head and shoulders go to the floor behind them): a tap on the selected hero\'s own body is a tap on the hero');
 });
 
 // ---------- item 2: a tap speaks only of the level it was made on ----------

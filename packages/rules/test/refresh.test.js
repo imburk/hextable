@@ -76,12 +76,11 @@ test("a hand-typed character has no sheet: refused with a sentence, nothing chan
   assert.equal(json(s), before);
 });
 
-test("a character in a form is refused, and so is a monster or a missing creature; nothing changes", () => {
+test("a character in a form is refused, and so is a missing creature; nothing changes (a monster is made again from its stat block now: refresh-monster.test.js)", () => {
   const s = oldDruid();
   s.entities.pc1.form = { name: "Cat" };
   let before = json(s);
   assert.match(apply(s, { type: "refresh", actor: "pc1" }, DM).error, /in the form of a Cat\. Leave the form first/);
-  assert.match(apply(s, { type: "refresh", actor: "m1" }, DM).error, /not a character/);
   assert.ok(apply(s, { type: "refresh", actor: "nobody" }, DM).error);
   assert.equal(json(s), before);
   // Refresh-all skips it with a note and goes on to the others.
