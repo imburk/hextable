@@ -17,9 +17,9 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
   const host = document.createElement('div');
   host.id = 'use-card'; host.hidden = true; host.setAttribute('role', 'dialog'); host.setAttribute('aria-label', 'Use an object');
   document.body.append(host);
-  let card = null, pending = null, raf = 0, asked = null;
+  let card = null, openAt = null, openHero = null, pending = null, raf = 0, asked = null;
 
-  const close = () => { if (!card) return; card = null; host.hidden = true; host.replaceChildren(); cancelAnimationFrame(raf); };
+  const close = () => { if (!card) return; card = null; openAt = openHero = null; host.hidden = true; host.replaceChildren(); cancelAnimationFrame(raf); };
   const place = () => {
     if (!card) return;
     const S = state(), o = S?.map.objects.find((x) => x.id === card.object), p = (o && standOf(S, o) && screen(standOf(S, o))) || (card.at ? { x: card.at[0], y: card.at[1] } : null);
@@ -96,6 +96,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       if (!found.length) { close(); return false; }
       const first = found[0].id, many = found.length > 1;
       card = tapped ? { pick: found.map((f) => f.id), raw, at: raw.at ?? null, object: first } : many ? { pick: found.map((f) => f.id), raw, at: raw.at ?? null, object: first } : { object: first, raw, at: raw.at ?? null };
+      openHero = e.id; openAt = { ...e.pos };
       render();
       return true;
     },
@@ -109,6 +110,12 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
           if (step === 'go') { if (u.why) toast(u.why); else queueMicrotask(() => act({ type: 'use', actor: p.actor, object: p.object, verb: p.verb })); }       // not inside the update that carries the walk (solo nests it)
           else if (e?.pos && (e.pos.q !== p.from.q || e.pos.r !== p.from.r)) toast(`${e.name} stopped short of the ${(S.map.objects.find((x) => x.id === p.object) ? objectName(S.map.objects.find((x) => x.id === p.object)) : 'object').toLowerCase()}.`);
         }
+      }
+      if (card) {       // a card left open closes when the hero is moved by anyone but the card's own walk, or another is selected (#1922)
+        const e = S.entities[selected()], at = e?.pos, sameAt = at && openAt && at.q === openAt.q && at.r === openAt.r && (at.z ?? 0) === (openAt.z ?? 0);
+        if (!e || e.id !== openHero) return close();
+        if (!sameAt && !pending) return close();
+        if (!sameAt) openAt = { ...at };       // the card's own walk moved it: the card is for where it stands now
       }
       if (card) render();
     },
