@@ -86,6 +86,21 @@ async function rewards(browser, url) {
         if (!/reason/i.test(await host.textContent('#cc-err'))) throw new Error(`refusal: ${await host.textContent('#cc-err')}`);
         await host.fill('[data-nb-amt]', '');
       });
+      await run.do('a thing a dead foe carries is listed under "Carried by the foes", one tap adds it as loot and it shows added; the phone is told nothing (#1914)', async () => {
+        await host.evaluate(() => { const S = window.hextable.state, f = S.conclusion.foes.find((x) => S.entities[x.id]?.hp <= 0); window.hextable.act({ type: 'give', actor: f.id, item: 'Rusty key' }); });
+        await wait(host, () => !!document.querySelector('#cc [data-carry]'));
+        const n0 = await state(host, (S) => S.conclusion.loot.length);
+        await host.click('#cc [data-carry]');
+        await wait(host, (n) => window.hextable.state.conclusion.loot.length === n + 1 && /Added/.test(document.querySelector('#cc .cc-carry')?.textContent ?? ''), n0);
+        if (!(await state(host, (S) => S.conclusion.loot.some((l) => l.name === 'Rusty key' && l.from === undefined)))) throw new Error('the key was not added as a plain loot line');
+        if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/rewards-carried-desktop.png` });
+        await sleep(400);
+        const leak = await phone.evaluate(() => JSON.stringify(window.hextable.state.conclusion) + document.body.innerText);
+        if (/Rusty key/.test(leak)) throw new Error('the phone was told of the foe\'s key');
+        const lid = await state(host, (S) => S.conclusion.loot.find((l) => l.name === 'Rusty key').id);
+        await host.click(`#cc [data-lrm="${lid}"]`);
+        await wait(host, (n) => window.hextable.state.conclusion.loot.length === n, n0);
+      });
       await run.do('publishing shows the phone the card with its XP, the bonus line and the loot', async () => {
         await openTab(phone, 'log');          // M2: the menu is open when the card comes, and the card folds it
         await host.click('#cc [data-cc="publish"]');

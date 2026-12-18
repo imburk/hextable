@@ -517,6 +517,20 @@
   },
   {
     "when": [
+      "packages/client/conclusion.js",
+      "packages/rules/src/rewards.js"
+    ],
+    "tests": [
+      "packages/client/test/conclusion.test.js",
+      "packages/rules/test/rewards.test.js"
+    ],
+    "smoke": [
+      "rewards"
+    ],
+    "why": "the rewards card and the conclusion record it is drawn from (#1914: Carried by the foes is the DM's card only; the rewards pass checks the phone is sent none of it)"
+  },
+  {
+    "when": [
       "packages/client/levelup.js",
       "packages/client/conclusion.css"
     ],

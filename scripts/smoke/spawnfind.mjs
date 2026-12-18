@@ -1,4 +1,4 @@
-import { scenario, wait, state, shown, open, playSolo, sleep, waitShown, closeMenu, openTab, spotsFor, setPace, calm } from './lib.mjs';
+import { scenario, wait, state, shown, open, playSolo, sleep, waitShown, closeMenu, openTab, spotsFor, setPace, calm, foeRun } from './lib.mjs';
 
 // ---------- the DM's monster finder (#673) ----------
 // Above the "Add ..." buttons: a search box (name or type), a CR filter and the last six monsters added at this table. Checked at 1280x800 with a
@@ -169,6 +169,50 @@ async function solo(browser, url, label, opts) {
         await page.evaluate((hex) => window.hextable.R.onTap({ hex, id: null }), spots[0]);
         await wait(page, (n) => Object.keys(window.hextable.state.entities).length > n, before);
         if ((await page.evaluate(() => window.hextable.mode.kind)) !== 'spawn') throw new Error('the mode went after a tap');
+        await page.keyboard.press('Escape');
+        await wait(page, () => window.hextable.mode.kind === 'move');
+        await page.evaluate(() => { window.hextable.act({ type: 'endEncounter' }); document.getElementById('dm-auto').checked = true; });
+        await wait(page, () => !window.hextable.state.encounter);
+      });
+      // #1915 (the replay KT31: 4 of 10 taps were eaten by "Playing X's turn. Tap again to skip."): a DM who has a monster in hand places it with the first tap even in a fight, while a foe's turn plays
+      // (the beats are hurried as a Skip hurries them; the monster is made after them). Ten taps 150 ms apart from inside the page, a run of foes' turns playing at pace `wait`, the monsters made are counted.
+      await run.do('#1915: in a fight at pace wait, ten taps with a monster in hand while foes\' turns play make ten monsters, and none says "Tap again to skip"', async () => {
+        const hs = await foeRun(page, 6);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        const { spots } = await spotsFor(page, 'goblin-warrior', { near: hs.pc, radius: 9, min: 2 });
+        if (spots.length < 10) throw new Error(`only ${spots.length} hexes take a goblin`);
+        await openTab(page, 'dm'); await page.locator('.spawn-find').scrollIntoViewIfNeeded();
+        await typeIn(page, 'goblin warrior');
+        for (let t = 0; t < 3 && (await page.evaluate(() => window.hextable.mode.kind)) !== 'spawn'; t++) {
+          await sleep(500); await page.locator('#dm-spawn [data-monster="goblin-warrior"]').scrollIntoViewIfNeeded();
+          await press(page, touch, '#dm-spawn [data-monster="goblin-warrior"]'); await sleep(300);
+        }
+        await waitShown(page, '#drawer', false);
+        await wait(page, () => window.hextable.mode.kind === 'spawn');
+        await setPace(page, 'wait'); await calm(page);
+        const hexes = spots.filter((h, i) => i % 2 === 0).slice(0, 10);
+        if (hexes.length < 10) throw new Error(`only ${hexes.length} spread hexes`);
+        // the first foe's turn is ended by the engine: the next foes' beats play (the DM's screen plays the monsters), and the taps start at the first beat
+        const r = await page.evaluate(async ([hexes]) => {
+          const h = window.hextable, sl = (ms) => new Promise((x) => setTimeout(x, ms)), n0 = Object.keys(h.state.entities).length, out = { busyAtTap: 0, told: [], mode: [] };
+          document.getElementById('dm-auto').checked = true;
+          const E = h.state.encounter; h.act({ type: 'endTurn', actor: E.order[E.turn].id });
+          for (let w = 0; w < 400 && !h.timeline.busy(); w++) await sl(25);
+          for (const hex of hexes) {
+            if (h.timeline.busy()) out.busyAtTap++;
+            document.getElementById('toast').hidden = true;
+            h.R.onTap({ hex, id: null, pointer: 'touch' }); await sl(120);
+            const t = document.getElementById('toast'); if (!t.hidden && /Tap again to skip/.test(t.textContent)) out.told.push(t.textContent);
+            out.mode.push(h.mode.kind);
+          }
+          await sl(1500);
+          out.made = Object.keys(h.state.entities).length - n0; out.fight = !!h.state.encounter;
+          return out;
+        }, [hexes]);
+        await setPace(page, 'instant');
+        console.log(`    #1915 ${tag}: made ${r.made} of 10, beats playing at ${r.busyAtTap} taps, told ${r.told.length}`);
+        if (!r.fight || r.busyAtTap < 1) throw new Error(`the taps did not meet a fight's beats: ${JSON.stringify(r)}`);
+        if (r.told.length || r.made !== 10 || r.mode.some((m) => m !== 'spawn')) throw new Error(`taps with a monster in hand in a fight: ${JSON.stringify(r)}`);
         await page.keyboard.press('Escape');
         await wait(page, () => window.hextable.mode.kind === 'move');
         await page.evaluate(() => { window.hextable.act({ type: 'endEncounter' }); document.getElementById('dm-auto').checked = true; });

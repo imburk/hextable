@@ -381,7 +381,7 @@ function toast(msg, info = false, ms = info ? 1600 : 3200) {
 function toastClear() {
   const el = $('toast'), box = $('menu-pick');
   if (!el || el.hidden) return;
-  el.classList.remove('clear-pick', 'clear-pick-below');
+  if (el.classList.contains('clear-pick') || el.classList.contains('clear-pick-below')) el.classList.remove('clear-pick', 'clear-pick-below');       // #1915: no write when there is nothing to take off (it rewrote the class attribute: one toast looked like two)
   if (!document.body.classList.contains('drawer-open') || box.hidden || !box.getClientRects().length) return;
   const t = pageRect(el), b = pageRect(box);
   if (!(t.left < b.right && t.right > b.left)) return;

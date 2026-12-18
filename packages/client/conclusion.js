@@ -10,7 +10,7 @@
 //
 // The client decides nothing: totals, shares, who counts and the refusals are the engine's. A number typed in the form is sent as typed;
 // the engine says whether it is a whole number of XP. What is not a rule here (grouping "Goblin x3", thousands commas) is presentation.
-import { xpFor, levelForXp } from './shared/rewards.js';
+import { xpFor, levelForXp, foeCarry } from './shared/rewards.js';
 import { levelUpHtml, levelReady } from './levelup.js';
 import { CONTENT } from './shared/content/index.js';
 import { esc } from './esc.js';
@@ -30,6 +30,10 @@ export function foeLine(foes) {
   for (const f of foes ?? []) if (f.counts) { const k = f.name.replace(/ \d+$/, ''); n.set(k, (n.get(k) ?? 0) + 1); }      // the engine numbers copies ("Wolf 1"); the card counts them
   return [...n].map(([name, k]) => (k > 1 ? `${name} x${k}` : name)).join(', ');
 }
+// "Carried by the foes" (#1914): one row per thing a defeated foe has on it, from the engine's `foeCarry`. The DM's card only. What is left to add of a line, and the
+// loot line one tap on it sends (a pack item as that item, else by name; no `from`, so nothing of the foe reaches the players).
+export const carryLeft = (l) => Math.max(0, l.qty - l.added);
+export const carryEdit = (l) => ({ loot: { add: [{ name: l.name, qty: carryLeft(l), ...(l.item ? { item: l.item } : {}) }] } });
 export const lootText = (l) => (l.qty > 1 ? `${l.name} x${l.qty}` : l.name);
 // The shares: one figure for all, or one per character. `nameOf(id)` gives a character's name.
 // `diedOf(id)` (optional): whether a hero died, so its row can say why it got nothing (#1824). A hero who is only down gets a share, as the standing one is made (rewards.js `share`).
@@ -150,6 +154,7 @@ export function initConclusion(ctx) {
     const holder = (sel) => `<option value="">The party (nobody yet)</option>${party.map((e) => `<option value="${esc(e.id)}"${sel === e.id ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}`;
     const loot = c.loot.map((l) => `<li class="cc-loot"><span class="cc-lname">${esc(lootText(l))}${l.from ? `<small> from ${esc(l.from)}</small>` : ''}</span>
       <select data-assign="${esc(l.id)}" aria-label="Who holds ${esc(l.name)}">${holder(l.to)}</select><button type="button" data-lrm="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">&times;</button></li>`).join('');
+    const carried = foeCarry(S(), c), carry = !carried.length ? '' : `<h3>Carried by the foes</h3><ul class="cc-list cc-carry">${carried.map((f, fi) => f.lines.map((l, li) => `<li class="cc-loot cc-carried"><span class="cc-lname">${esc(lootText(l))}<small> on ${esc(f.name)}</small></span>${carryLeft(l) ? `<button type="button" data-carry="${fi}:${li}" aria-label="Add ${esc(lootText({ ...l, qty: carryLeft(l) }))} from ${esc(f.name)} to the loot">Add</button>` : '<span class="cc-added" role="status">Added</span>'}</li>`).join('')).join('')}</ul>`;
     return `<div class="cc-card cc-dm" role="dialog" aria-modal="false" aria-labelledby="cc-title">
       <div class="cc-head"><h2 id="cc-title" tabindex="-1">${resultLine(c)}</h2><button type="button" class="cc-x" data-cc="later" aria-label="Decide later and look at the map">&times;</button></div>
       <p class="cc-sub">${c.rounds} round${c.rounds === 1 ? '' : 's'}${c.where ? ` &middot; ${esc(c.where)}` : ''}</p>
@@ -162,6 +167,7 @@ export function initConclusion(ctx) {
       <h3>Each character gets</h3><p class="note">${esc(SHARE_NOTE[S().settings.xpShare ?? 'split'] ?? '')}</p><ul class="cc-list">${mine}</ul>
       <h3>Loot</h3><ul class="cc-list">${loot}
         <li class="cc-loot cc-new"><input type="text" list="cc-names" data-nl-name maxlength="60" placeholder="Shortbow, 35 gp..." value="${esc(draft.loot.name)}" aria-label="New loot"><input type="text" inputmode="numeric" class="cc-qty" data-nl-qty value="${esc(draft.loot.qty)}" aria-label="Quantity"><select data-nl-to aria-label="Who holds it">${holder(draft.loot.to)}</select><button type="button" data-ladd>Add</button></li></ul>
+      ${carry}
       <datalist id="cc-names">${gear.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
       <p class="cc-err" id="cc-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p>
       <div class="cc-actions"><button type="button" class="cc-go" data-cc="publish">${solo ? 'Done' : 'Show to the players'}</button><button type="button" data-cc="skip">No rewards</button><button type="button" data-cc="later">Decide later</button></div>
@@ -203,7 +209,7 @@ export function initConclusion(ctx) {
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);
     if (!show) { wrap.textContent = ''; key = ''; return; }
-    const k = JSON.stringify([c, error, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, !!e.inspired])]);
+    const k = JSON.stringify([c, error, pendingDM ? foeCarry(St, c) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, !!e.inspired])]);
     if (k === key) return;
     if (adding && JSON.stringify(c) !== last) { draft[adding] = adding === 'bonus' ? { amount: '', reason: '' } : { name: '', qty: '1', to: '' }; }
     if (JSON.stringify(c) !== last) adding = null;
@@ -251,6 +257,7 @@ export function initConclusion(ctx) {
     else if (d.brm !== undefined) send({ bonus: bonusList().filter((_, i) => i !== +d.brm) });
     else if (d.badd !== undefined) { adding = 'bonus'; send({ bonus: [...bonusList(), { amount: cleaned(draft.bonus.amount === '' ? 0 : draft.bonus.amount), reason: draft.bonus.reason }] }); }
     else if (d.reset) send({ per: { [d.reset]: null } });
+    else if (d.carry !== undefined) { const [fi, li] = d.carry.split(':').map(Number), l = foeCarry(S(), c)[fi]?.lines[li]; if (l && carryLeft(l)) send(carryEdit(l)); }
     else if (d.lrm) send({ loot: { remove: [d.lrm] } });
     else if (d.ladd !== undefined) { adding = 'loot'; send({ loot: { add: [{ name: draft.loot.name, qty: cleaned(draft.loot.qty), ...(draft.loot.to ? { to: draft.loot.to } : {}) }] } }); }
   });

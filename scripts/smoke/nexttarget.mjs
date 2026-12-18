@@ -611,7 +611,7 @@ export async function edgeAndOverlap(browser, url, label, opts) {
             const y0 = Math.max(120, Math.min(...bs.map((b) => Math.min(b.y, b.head.y))) - pad), y1 = Math.min(innerHeight - 160, Math.max(...bs.map((b) => Math.max(b.y, b.head.y))) + pad);
             for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) {
               cap = null; I.tapAt(x, y, 'touch');
-              if (!cap?.id || S.entities[cap.id].side !== 'party') continue;
+              if (!cap?.id || S.entities[cap.id].side !== 'party' || S.entities[cap.id].name === 'Ria') continue;       // the friend is not the caster: the wall's words rightly name Ria
               const foe = (cap.under ?? []).find((u) => (want ? u === want : lit.has(u)) && S.entities[u].side === 'foe' && !(cap.along ?? []).includes(u));
               if (foe && document.elementFromPoint(x, y)?.id === 'gl') return { x, y, friend: cap.id, foe };
             }
