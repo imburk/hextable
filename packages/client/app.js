@@ -1078,7 +1078,7 @@ function onUpdate(state, events, fresh) {
   // A player is shown the movement an Opportunity Attack gave as soon as it comes: their creature is selected and looked at (the DM keeps their own choice; solo is both).
   if (!isDM() || T.solo) { const o = offers(S).find((x) => !hadOffer.has(x.id) && mine(S.entities[x.id])); if (o) { select(o.id); R.focus(o.id); } }
   if (mode.kind === 'attack' || mode.kind === 'famAttack' || (mode.kind === 'feature' && !mode.area) || (mode.kind === 'action' && !mode.area) || (mode.kind === 'spell' && !mode.keep)) mode = MOVE;
-  UC.updated(S);       // #1918: the walk for a use is followed by the use; an open card is drawn again
+  UC.updated(S, events);       // #1918: the walk for a use is followed by the use; an open card is drawn again
   { const back = rearmWalk(); if (back && (mode === MOVE || mode === back)) mode = back; }       // #1856: the attack the walk was for is armed again
   // Attacks a feature granted (Flurry of Blows) are armed for the player at once, and again after each strike, so a tap on a foe makes them (flurry.js).
   { const me = S.entities[selId], fl = me && mine(me) && up(me) ? rearm(S, me, events) : null; if (fl && mode === MOVE) mode = fl; }
@@ -3442,7 +3442,9 @@ setInterval(() => KB.tick(), 30);
 
 const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu: () => closeDM(), refresh: () => refresh(), tileHex: (x, y, l) => R.tileHex(x, y, l), dmLevel: () => dmLevel() });      // the DM's water and tides (water.js)
 const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, toast, skipping, screen: (p) => R.screenOf(p), moved: (hex) => { lastMove = { hex, at: Date.now() }; }, retap: (raw) => R.onTap({ ...raw, noObject: true }),       // #1918: the card at a map object, and the walk to use it
-  options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)) });
+  options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
+  drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
+  question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });
 const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh() });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.

@@ -3,7 +3,7 @@
 // first asks which was meant. What decides is objectuse.js (pure, tested); this is the screen and the memory of the walk. Nothing new is sent to players: only objects the view already sends are read.
 import { usesFor, objectName } from './shared/engine.js';
 import { objectDef } from './shared/walls.js';
-import { objectUses, reachPlan, objectsTapped, afterWalk, standOf } from './objectuse.js';
+import { objectUses, reachPlan, objectsTapped, afterWalk, askStep, standOf } from './objectuse.js';
 
 const turnOf = (S) => (S?.encounter ? `${S.encounter.id ?? 0}:${S.encounter.round}:${S.encounter.turn}` : 'none');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -11,11 +11,13 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // The words under a use's button: what it takes to get there.
 export const reachWords = (plan) => (plan.kind === 'walk' ? `walk ${plan.cost} ft first${plan.provokers?.length ? `, ${plan.provokers.join(' and ')} may strike as you go` : ''}` : plan.kind === 'none' ? plan.words : '');
 
-export function initObjectCard({ state, selected, mine, act, toast, skipping, options, provokes, screen, moved, retap }) {
+// The page lends what the ordinary tap-to-move asks: `drop(e, h, opts)` the question of a way down or a pit, `question(e, h)` the whole of it (that, or an Opportunity Attack's, and whose hero it is), `gate(e)` the words
+// that refuse a move while one an Opportunity Attack gave is unspent (null if none), `ttl` how long the same press again answers.
+export function initObjectCard({ state, selected, mine, act, toast, skipping, options, provokes, drop, question, gate, ttl, screen, moved, retap }) {
   const host = document.createElement('div');
   host.id = 'use-card'; host.hidden = true; host.setAttribute('role', 'dialog'); host.setAttribute('aria-label', 'Use an object');
   document.body.append(host);
-  let card = null, pending = null, raf = 0;
+  let card = null, pending = null, raf = 0, asked = null;
 
   const close = () => { if (!card) return; card = null; host.hidden = true; host.replaceChildren(); cancelAnimationFrame(raf); };
   const place = () => {
@@ -39,25 +41,33 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       if (!o) return close();
       const uses = objectUses(S, e, o.id);
       if (!uses.length) return close();
-      const opts = options(e), plan = reachPlan(S, e, o.id, opts, (h) => provokes(e, h, opts));
+      const opts = options(e), plan = reachPlan(S, e, o.id, opts, plans(e, opts));
       const state_ = objectDef(o).states[o.state]?.name ?? o.state;
       host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => btn(`uc-use${u.why ? ' off' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${u.why ? 'true' : 'false'}" data-why="${esc(u.why)}"`, u.label, u.why || reachWords(plan))).join('')}${plan.kind === 'walk' ? btn('uc-walk', 'data-walk', 'Walk there first', `${plan.cost} ft`) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
     }
     host.hidden = false; place(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
 
-  // Send the use, or walk first. A plan with no way says why and sends nothing.
+  const plans = (e, opts) => ({ provokes: (h) => provokes(e, h, opts), drop: (h) => drop(e, h, opts) });
+  // Send the use, or walk first. Returns 'sent' (the use or the walk went), 'asked' (the walk's question was put; the same press again goes) or 'refused' (said why, nothing sent).
+  // The walk asks what a tap on its last cell would ask (a way down, a pit, an Opportunity Attack, another player's hero) and refuses while movement an Opportunity Attack gave is unspent.
   function go(e, object, verb) {
     const S = state();
-    if (!S || !e || skipping()) return;
+    if (!S || !e || skipping()) return 'refused';
     const o = S.map.objects.find((x) => x.id === object);
-    if (!o) return;
-    const opts = options(e), plan = reachPlan(S, e, object, opts, (h) => provokes(e, h, opts));
-    if (plan.kind === 'none') return void toast(plan.words, false, 4500);
-    if (plan.kind === 'here') { pending = null; return void act({ type: 'use', actor: e.id, object, verb }); }
+    if (!o) return 'refused';
+    const opts = options(e), plan = reachPlan(S, e, object, opts, plans(e, opts));
+    if (plan.kind === 'none') { toast(plan.words, false, 4500); return 'refused'; }
+    if (plan.kind === 'here') { pending = null; act({ type: 'use', actor: e.id, object, verb }); return 'sent'; }
+    const stop = gate(e);
+    if (stop) { toast(stop); return 'refused'; }
+    const key = `${e.id}|${object}|${verb ?? ''}|${plan.hex.q},${plan.hex.r},${plan.hex.z ?? 0}`, step = askStep({ say: question(e, plan.hex) ?? '', key, mem: asked, now: Date.now(), ttl });
+    if (!step.go) { asked = step.mem; toast(step.ask, true, 4500); return 'asked'; }
+    asked = null;
     pending = verb ? { actor: e.id, object, verb, from: { ...e.pos }, hex: { ...plan.hex }, at: Date.now(), turn: turnOf(S) } : null;
     moved(plan.hex);
     act({ type: 'move', actor: e.id, to: plan.hex });
+    return 'sent';
   }
 
   host.addEventListener('click', (ev) => {
@@ -67,10 +77,10 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
     if (!card || !e) return;
     if (b.hasAttribute('data-hero')) { const raw = card.raw; close(); return retap(raw); }
     if (b.dataset.pick) { card = { object: b.dataset.pick, raw: card.raw, at: card.at }; return render(); }
-    if (b.hasAttribute('data-walk')) { const o = card.object; close(); return go(e, o, null); }
+    if (b.hasAttribute('data-walk')) { const o = card.object; if (go(e, o, null) === 'sent') close(); return; }
     if (b.dataset.verb) {
       if (b.getAttribute('aria-disabled') === 'true') return toast(b.dataset.why);
-      const o = card.object; close(); go(e, o, b.dataset.verb);
+      const o = card.object; if (go(e, o, b.dataset.verb) === 'sent') close();
     }
   });
   addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && card) close(); });
@@ -90,18 +100,18 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       return true;
     },
     // After each update: the walk that was sent for a use is taken up once it is done; an open card is drawn again.
-    updated(S) {
+    updated(S, events = []) {
       if (pending) {
         const p = pending, e = S.entities[p.actor], u = e ? usesFor(S, e).find((x) => x.object === p.object && x.verb === p.verb) : null;
-        const step = afterWalk(p, { now: Date.now(), hero: e, turn: turnOf(S), pending: !!(S.prompt || S.pending), can: !!u });
+        const step = afterWalk(p, { now: Date.now(), hero: e, turn: turnOf(S), pending: !!(S.prompt || S.pending), can: !!u, echo: events.some((x) => x.type === 'moved' && x.id === p.actor) });
         if (step !== 'wait') {
           pending = null;
-          if (step === 'go') { if (u.why) toast(u.why); else act({ type: 'use', actor: p.actor, object: p.object, verb: p.verb }); }
+          if (step === 'go') { if (u.why) toast(u.why); else queueMicrotask(() => act({ type: 'use', actor: p.actor, object: p.object, verb: p.verb })); }       // not inside the update that carries the walk (solo nests it)
           else if (e?.pos && (e.pos.q !== p.from.q || e.pos.r !== p.from.r)) toast(`${e.name} stopped short of the ${(S.map.objects.find((x) => x.id === p.object) ? objectName(S.map.objects.find((x) => x.id === p.object)) : 'object').toLowerCase()}.`);
         }
       }
       if (card) render();
     },
-    refused() { pending = null; },
+    refused() { pending = null; asked = null; },
   };
 }

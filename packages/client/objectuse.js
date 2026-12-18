@@ -10,6 +10,7 @@ import { usesFor, nearObject, objectName, objectShown, inFight, up } from './sha
 import { objectDef, objectHexes, objectSegment } from './shared/walls.js';
 import { chooseWalk } from './walkup.js';
 import { objectsWhere } from './objectaim.js';
+import { STEP_MAX } from './shared/space.js';
 
 export const SIGHT_FT = 60;       // how far the Use list looks for objects out of reach
 export const DOOR_PX = 40;        // a finger this near a door's drawn place (page pixels) is a tap on the door
@@ -34,18 +35,29 @@ export function objectUses(S, e, id) {
   return usesFor(W, he).filter((u) => u.object === id).map((u) => ({ verb: u.verb, label: u.label, time: u.time, why: u.why, here: now.has(u.verb), name: u.name }));
 }
 
-// How the hero comes within reach of an object: `options` is the engine's `moveOptions` for the hero (a Map or a list of [key, { cost, canStop, h }]; in a fight only what this turn's movement reaches), `provokes(h)` names who
-// may strike as the hero goes. { kind: 'here' } | { kind: 'walk', hex, key, cost, provokers } | { kind: 'none', fight, words }.
-export function reachPlan(S, e, id, options, provokes = () => []) {
+// How the hero comes within reach of an object: `options` is the engine's `moveOptions` for the hero (a Map or a list of [key, { cost, canStop, h }]; in a fight only what this turn's movement reaches). `provokes(h)` names who
+// may strike as the hero goes (a cell that draws fewer is preferred); `drop(h)` is the words of a question the tap on that cell would ask first (a way down, a pit): a cell that asks none is preferred over a cheaper one that
+// does, and one that asks is taken only when no other reaches (#1918 review). { kind: 'here' } | { kind: 'walk', hex, key, cost, provokers, asks } | { kind: 'none', fight, words }.
+export function reachPlan(S, e, id, options, { provokes = () => [], drop = () => null } = {}) {
   const o = objectOf(S, id);
   if (!o || !e?.pos) return { kind: 'none', fight: false, words: 'There is nothing to reach.' };
   if (nearObject(S, e, o)) return { kind: 'here' };
   const { W, he } = hereCopy(S, e, e.pos);
   const near = (h) => { he.pos = h; return nearObject(W, he, o); };
-  const got = chooseWalk({ options, near, probe: () => '', provokes });
-  if (got.ok) return { kind: 'walk', hex: got.hex, key: got.key, cost: got.cost, provokers: got.provokers };
+  let got = chooseWalk({ options, near, probe: (h) => (drop(h) ? 'asks' : ''), provokes });
+  let asks = false;
+  if (!got.ok) { got = chooseWalk({ options, near, probe: () => '', provokes }); asks = got.ok; }
+  if (got.ok) return { kind: 'walk', hex: got.hex, key: got.key, cost: got.cost, provokers: got.provokers, asks };
   const fight = !!S.encounter && inFight(S, e.id), name = objectName(o);
   return { kind: 'none', fight, words: fight ? `The ${name.toLowerCase()} is too far to reach this turn.` : `There is no way to the ${name.toLowerCase()}.` };
+}
+
+// The question before a walk, as the ordinary tap-to-move asks it (app.js): `say` is the words of what the walk would risk or who plays the hero ('' for none), `key` names this walk, `mem` is the last question asked
+// ({ key, at } or null). { ask: words, mem } the first time (the press only asks), { go: true } for the same press again within `ttl` ms, or when nothing was to be asked.
+export function askStep({ say, key, mem = null, now, ttl = 6000 }) {
+  if (!say) return { go: true };
+  if (mem && mem.key === key && now - mem.at < ttl) return { go: true };
+  return { ask: /again/i.test(say) ? say : `${say} Press again to walk.`, mem: { key, at: now } };
 }
 
 // The distance in feet from the hero to the object: the nearest of its cells (objectaim.js measures it the same way for a spell).
@@ -55,11 +67,12 @@ export const feetTo = (S, e, id) => objectsWhere(S, e, 1e6, (o) => o.id === id)[
 // The usable objects a tap may mean, nearest first, each `{ id, name, how }`: 'cell' (a thing whose own cell was tapped) or 'door' (a thing on an edge, the finger near where it is drawn; `at` is the
 // finger's page point and `screen(h)` the page point of a hex). A door's flanking hexes are ordinary floor to walk to: only a finger on the door itself is a tap on the door.
 // A hero standing on a thing's cell, or over a door's edge, is under the finger of a tap on either: the caller offers the object beside the hero (#1918, 3).
-export function objectsTapped(S, e, { hex, at = null, screen = () => null }) {
+export function objectsTapped(S, e, { hex, at = null, screen = () => null }) {       // `hex.z`, where the renderer gives it, is the floor the tap met: an object on another level of the same column is not meant
   if (!hex || !e?.pos) return [];
   const G = gridOf(S.map), out = [];
   for (const o of S.map.objects ?? []) {
-    if (!usable(S, o) || (o.level && e.pos.level && o.level !== e.pos.level)) continue;
+    if (!usable(S, o)) continue;
+    if (hex.z !== undefined && Math.abs(hex.z - (standOf(S, o)?.z ?? hex.z)) > STEP_MAX) continue;
     if (!objectUses(S, e, o.id).length) continue;
     const seg = objectSegment(o, G), cells = objectHexes(o, G).map(cellKey);
     if (!seg) { if (o.at.q === hex.q && o.at.r === hex.r) out.push({ id: o.id, name: objectName(o), how: 'cell', d: 0 }); continue; }
@@ -89,13 +102,13 @@ export function farUseRows(S, e) {
 }
 
 // ---------- after the walk ----------
-// The walk was sent for a use. `w`: { actor, object, verb, from, hex, at, turn }; `v`: { now, hero (the creature, or null), turn, pending (a question waits), can (the use is offered from where it stands) }.
+// The walk was sent for a use. `w`: { actor, object, verb, from, hex, at, turn }; `v`: { now, hero (the creature, or null), turn, pending (a question waits), can (the use is offered from where it stands), echo (an update came that carried the hero's own move) }.
 // 'wait': the update was not the walk's own, or a question is on the way. 'go': the hero stands on the hex asked for, or has stopped elsewhere where the use is in reach. 'drop': the turn changed, the hero is gone,
 // the time is up, or it stopped short with the object out of reach.
 export function afterWalk(w, v) {
   if (!v.hero?.pos || v.turn !== w.turn || v.now - w.at > (v.ttl ?? 30000)) return 'drop';
   const same = (a, b) => a.q === b.q && a.r === b.r && (a.z ?? 0) === (b.z ?? 0), at = v.hero.pos;
-  if (same(at, w.from)) return 'wait';
+  if (same(at, w.from)) return v.echo && !v.pending ? 'drop' : 'wait';       // the move was taken and the hero did not leave: nothing more is coming
   if (same(at, w.hex)) return v.can ? 'go' : 'drop';
   if (v.pending) return 'wait';
   return v.can ? 'go' : 'drop';
