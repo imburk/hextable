@@ -37,7 +37,15 @@ body.rp-open #gl { touch-action: none; }
 #rp.rp-low .rp-opt .rp-take { grid-area: take; width: auto; min-width: 7.5em; min-height: 44px; font-size: 15px; }
 #rp.rp-low .rp-body > .rp-take { min-height: 44px; font-size: 15px; margin-bottom: 6px; }
 #rp.rp-low .rp-foot .rp-no { flex: 1 1 0; min-height: 44px; font-size: 15px; }
-#rp.rp-low .rp-crit { width: 100%; min-height: 40px; margin-top: 6px; font-size: 13px; background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+/* #1927: the question after a hit. One way to pick the slot level: each level is a button and answers (`.rp-levels`). The standing instruction is a choice in a row of its own ("From now on:" and a button with a solid edge, not a dashed one that reads as disabled). */
+#rp.rp-low .rp-lv { grid-template-areas: "name levels" "cost cost"; }
+#rp.rp-low .rp-lv .rp-cost { margin-top: 2px; }
+#rp.rp-low .rp-levels { grid-area: levels; display: flex; gap: 6px; justify-content: flex-end; }
+#rp.rp-low .rp-levels .rp-take { flex: 0 0 auto; width: auto; min-width: 5.2em; padding: 0 10px; }
+#rp.rp-low .rp-lv-many { grid-template-areas: "name" "levels" "cost"; } #rp.rp-low .rp-lv-many .rp-levels { justify-content: stretch; margin-top: 4px; } #rp.rp-low .rp-lv-many .rp-levels .rp-take { flex: 1 1 0; min-width: 0; }
+#rp.rp-low .rp-instr { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+#rp.rp-low .rp-instr-lead { flex: none; font-size: 13px; color: var(--muted); }
+#rp.rp-low .rp-crit { flex: 1 1 auto; min-height: 44px; font-size: 14px; font-weight: 600; background: var(--panel); color: inherit; border: 1px solid var(--accent); }
 #rp.rp-low .rp-stand-note { margin: 8px 0 4px; color: var(--muted); }
 #rp.rp-low .rp-stand { flex: 1 1 0; min-height: 44px; padding: 4px 8px; font-size: 13px; line-height: 1.25; background: transparent; border: 1px dashed var(--line); }
 #rp.rp-low .rp-row.rp-stack { flex-direction: column; gap: 4px; }
@@ -48,3 +56,13 @@ body.rp-open #gl { touch-action: none; }
 body.rp-open.rp-compact #gl { touch-action: auto; }
 /* A short window (a phone on its side): 54vh leaves the body a few lines, and the choice itself (Shield's one button, a Smite's slots) scrolls out of sight under the words. The card may take what the screen has; the map is a strip there anyway (#1902). */
 @media (max-height: 500px) { #rp.rp-low .rp-card { max-height: calc((100vh - 24px) / var(--ui)); padding-top: 6px; padding-bottom: 6px; } #rp.rp-low p.rp-dm.note { display: none; } #rp.rp-low .rp-why { margin-bottom: 4px; } #rp.rp-low .rp-stand-note { margin: 4px 0 2px; } }
+/* #1927: a phone: the card after a hit is tighter (the words and answers are the same, the answers keep 44 px) so it takes well under half of the screen. */
+@media (max-width: 600px) {
+  #rp.rp-low.rp-side .rp-card { padding: 8px 10px; } #rp.rp-low.rp-side h2 { font-size: 16px; } #rp.rp-low.rp-side .rp-why { margin-bottom: 4px; font-size: 13px; line-height: 1.3; }
+  #rp.rp-low.rp-side p.note { margin-bottom: 4px; font-size: 11px; }
+  #rp.rp-low.rp-side .rp-opt { padding: 3px 8px; margin-bottom: 4px; grid-template-areas: "name take" "cost cost"; } #rp.rp-low.rp-side .rp-lv { grid-template-areas: "name levels" "cost cost"; }
+  #rp.rp-low.rp-side .rp-name { font-size: 15px; line-height: 1.2; } #rp.rp-low.rp-side .rp-cost { font-size: 11px; line-height: 1.25; margin-top: 0; }
+  #rp.rp-low.rp-side .rp-row .rp-no { min-height: 44px; } #rp.rp-low.rp-side .rp-foot { padding-top: 0; } #rp.rp-low.rp-side .rp-instr { margin-top: 4px; }
+}
+/* #1927: a desk or a tablet on its side: the card after a hit stands at the right-hand edge, a fixed place, not in the middle of the map where the foes beside the one struck are. */
+@media (min-width: 900px) and (min-height: 560px) { #rp.rp-low.rp-side { place-items: end end; padding-right: max(16px, var(--safe-r, 0px)); padding-bottom: max(16px, var(--safe-b)); } #rp.rp-low.rp-side .rp-card { width: min(380px, 100%); max-height: min(calc((100vh - 32px) / var(--ui, 1)), 560px); } }
