@@ -39,6 +39,14 @@ export function foeUnderFinger(picked, { under = [], valid = () => true, want = 
   return want(picked) ? picked : (under ?? []).find((id) => id !== picked && want(id)) ?? picked;
 }
 
+// #1935 (playtest KT39): a spell's marking for one creature, a second tap on the body of a creature already marked, with another body drawn under the same finger (Sword 3 behind Gargoyle 1, in the hit's `under`, which the ray never met):
+// the tap is for that other creature, as #1929's `markBehind` makes it where a name took the tap. `picked` is the creature the tap came to (`foeUnderTap`'s result), `marked` the creatures marked so far, `under` as `foeUnderFinger`
+// (nearest the eye first), `valid(id)` the spell may be aimed at it. Returns the nearest creature in `under` that is not `picked` and is valid, or `picked` as it was (a first tap, a creature not marked, none other under the finger). Pure.
+export function markUnder(picked, { marked = [], under = [], valid = () => true } = {}) {
+  if (picked == null || !(marked ?? []).includes(picked)) return picked;
+  return (under ?? []).find((id) => id != null && id !== picked && valid(id)) ?? picked;
+}
+
 // #1881 (survey of 16 Dec, KT19 finding 3 and KT20 finding 4): a creature's name, its Hit Point bar and the marks beside them are drawn over it and take no taps (the labels have no pointer events, so drags and pinches
 // that start on one reach the map), and the pick is a ray against a cylinder: at a low tilt the name floats over ground behind the creature, so a tap on it met nothing or the creature standing behind. A name that is drawn counts as part of
 // its creature, at that creature's distance from the eye. Pure; the renderer measures the boxes (render-three.js `#labels`, after labels.js has judged which names are kept) and the app asks only where a creature is what the armed action takes.

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { foeUnderFinger } from '../tilepick.js';
+import { foeUnderFinger, markUnder } from '../tilepick.js';
 import { sideFirst } from '../pickui.js';
 
 const foes = new Set(['gob', 'wolf']), lit = new Set(['gob', 'wolf', 'pip']);       // the action may take Pip too (a friend in reach), and the foes
@@ -43,9 +43,28 @@ test('the walk along the ray still comes first: a foe the ray passes through is 
 
 test('the app applies it only to an aim that prefers foes, and lets one finger on a friend through when no foe is under it', () => {
   const a = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  assert.match(a, /import \{ floorOfFriend, foeUnderFinger, nameMay, takeName \} from '\.\/tilepick\.js'/);
-  assert.match(a, /return side === 'foe' \? foeUnderFinger\(first, \{ under: hit\.under, valid, want \}\) : first;/, 'a spell that heals (side friend) takes the friend as it did');
+  assert.match(a, /import \{ floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName \} from '\.\/tilepick\.js'/);
+  assert.match(a, /const picked = side === 'foe' \? foeUnderFinger\(first, \{ under: hit\.under, valid, want \}\) : first;/, 'a spell that heals (side friend) takes the friend as it did');
+  assert.match(a, /return mode\.kind === 'spell' && spellMost\(e, SPELLS\[mode\.id\]\) <= 1 \? markUnder\(picked, \{ marked: mode\.picked \?\? \[\], under: hit\.under, valid \}\) : picked;/, '#1935: only a spell that marks one creature asks what is under the finger of a creature already marked');
   assert.match(a, /\(hit\.along\?\.length \?\? 0\) < 2 && !hit\.under\?\.length/, 'a lone friend with no foe body under the finger is returned as before');
   const r = readFileSync(new URL('../render-three.js', import.meta.url), 'utf8');
   assert.match(r, /if \(hit\?\.id && !hit\.hidden\) \{ const under = this\.#bodiesUnder\(px, py\); if \(under\.length\) hit\.under = under; \}/);
+});
+
+// #1935 (playtest KT39): Healing Word marked Gargoyle 1; a second tap meant for Sword 3, drawn behind it, met Gargoyle's own body with Sword 3 only in `under`. The rule is pure (tilepick.js `markUnder`).
+const may = (id) => ['garg', 'sw3', 'sw4'].includes(id);
+test('#1935: a second tap on the creature already marked, another under the finger: the nearest other one is marked', () => {
+  assert.equal(markUnder('garg', { marked: ['garg'], under: ['garg', 'sw3', 'sw4'], valid: may }), 'sw3');
+  assert.equal(markUnder('garg', { marked: ['garg'], under: ['sw4', 'garg', 'sw3'], valid: may }), 'sw4', 'nearest the eye first, as the renderer lists them');
+});
+test('#1935: a first tap, a creature not marked, or no other lit creature under the finger stays as it was', () => {
+  assert.equal(markUnder('garg', { marked: [], under: ['garg', 'sw3'], valid: may }), 'garg', 'a first tap');
+  assert.equal(markUnder('garg', { marked: ['sw3'], under: ['garg', 'sw3'], valid: may }), 'garg', 'another is marked, this one is not');
+  assert.equal(markUnder('garg', { marked: ['garg'], under: ['garg'], valid: may }), 'garg');
+  assert.equal(markUnder('garg', { marked: ['garg'], under: [], valid: may }), 'garg');
+  assert.equal(markUnder('garg', { marked: ['garg'], valid: may }), 'garg');
+  assert.equal(markUnder('garg', { marked: ['garg'], under: null, valid: may }), 'garg');
+  assert.equal(markUnder('garg', { marked: ['garg'], under: ['garg', 'ogre'], valid: may }), 'garg', 'a creature the spell cannot be aimed at is passed over');
+  assert.equal(markUnder('garg', { marked: ['garg'], under: ['ogre', 'sw3'], valid: may }), 'sw3');
+  assert.equal(markUnder(null, { marked: ['garg'], under: ['sw3'], valid: may }), null, 'no creature met at all: this rule has no say');
 });
