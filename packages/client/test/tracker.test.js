@@ -197,6 +197,19 @@ test('the clean screen\'s turn line: nothing out of a fight, "Your turn" on mine
   assert.ok(!out.some((t) => t.mine && /you/.test(t.text.replace('Your turn', ''))), 'my turn has no countdown');
 });
 
+// #1924 (5): the DM at a shared table has no turn of its own, so its line never counts turns to it ("you in 3"); a player, and a solo table (`youIn` left on), keep the count.
+test('#1924 (5): the DM\'s turn line drops "you in N" and "you next"; the default and a player keep them', () => {
+  const { s } = fight();
+  const mineOnly = (e) => e.id === 'fighter';
+  let said = 0, dropped = 0;
+  for (let i = 0; i < s.encounter.order.length * 2 + 2; i++) {
+    const withCount = screenTurnLine(s, mineOnly, { dm: true }), without = screenTurnLine(s, mineOnly, { dm: true, youIn: false });
+    if (/you (next|in \d+)$/.test(withCount.text)) { said++; assert.doesNotMatch(without.text, /you (next|in \d+)/); assert.equal(without.text, withCount.text.replace(/ \u00b7 you (next|in \d+)$/, '')); dropped++; }
+    ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  }
+  assert.ok(said > 0 && dropped === said, 'the count was there to drop');
+});
+
 // M6 of docs/specs/one-token-menu.md (Decision 7).
 test('"you in N" counts the turns the player can know of before their own: a dead creature\'s is none, and an unseen creature\'s is never given away', () => {
   const { s, ghost } = fight();
