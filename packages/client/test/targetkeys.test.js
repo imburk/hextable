@@ -76,6 +76,14 @@ test('every preset binds N, V, C and Enter to the turn keys, and nothing else ta
   }
 });
 
+// #1924 (2): a mark behind a wall says that V goes on to the next foe; a touch has no V, and any other refusal reads as it did.
+test('a marked foe behind a wall says V goes on (keys only)', () => {
+  const why = 'There is a wall between Sanator and Wolf.';
+  assert.equal(markWords({ name: 'Wolf', feet: 10, why }), 'Marked: Wolf, 10 ft. Enter would say: There is a wall between Sanator and Wolf. V for the next foe.');
+  assert.equal(markWords({ name: 'Wolf', feet: 10, why, touch: true }), 'Marked: Wolf, 10 ft. A tap would say: There is a wall between Sanator and Wolf.');
+  assert.equal(markWords({ name: 'Wolf', feet: 40, why: 'Out of reach.' }), 'Marked: Wolf, 40 ft. Enter would say: Out of reach.');
+});
+
 test('a marked creature that is chosen says that the next Enter casts, whatever a tap on it would say now', () => {
   assert.match(markWords({ name: 'Goblin', feet: 10, taken: true, why: 'No.' }), /^Marked: Goblin, 10 ft\. Enter casts, V or C mark another\.$/);
 });
