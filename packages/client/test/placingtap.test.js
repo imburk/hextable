@@ -1,4 +1,4 @@
-// The DM's placing tap while the last turn plays (#1902): out of a fight it skips the beats and is then done, in one tap; in a fight's turn the two taps stay.
+// The DM's placing tap while the last turn plays (#1902): it skips the beats and is then done, in one tap. #1915: in a fight too (a monster in hand places at once while a turn's beats play; the beats are hurried as a Skip hurries them).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,14 +8,16 @@ import { placingSkips, settle } from '../timeline.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-test('a DM placing a monster or a creature out of a fight: the tap skips and goes through', () => {
+test('a DM placing a monster or a creature, in a fight or out of one: the tap skips and goes through', () => {
   assert.equal(placingSkips({}, true, 'spawn'), true);
   assert.equal(placingSkips({ encounter: null }, true, 'place'), true);
+  for (const kind of ['spawn', 'place']) for (const S of [{ encounter: { round: 1, turn: 0 } }, { encounter: { round: 3, turn: 4 }, pending: null }]) assert.equal(placingSkips(S, true, kind), true, `${kind} in a fight (#1915): no "Tap again to skip"`);
 });
 
-test('not in a fight\'s turn, not for a player, not for any other mode', () => {
-  assert.equal(placingSkips({ encounter: { round: 1 } }, true, 'spawn'), false, 'a skip in a fight hurries the foes\' turns: two taps stay');
+test('not for a player, not for any other mode (those keep #1820: the first tap says, the next skips)', () => {
+  assert.equal(placingSkips({ encounter: { round: 1 } }, false, 'spawn'), false, 'a player has no placing mode');
   assert.equal(placingSkips({}, false, 'spawn'), false);
+  for (const kind of ['move', 'party', 'encounter', 'feature', 'spell', 'follow']) assert.equal(placingSkips({ encounter: { round: 1 } }, true, kind), false, `${kind} in a fight`);
   for (const kind of ['move', 'party', 'encounter', 'feature', 'spell', 'follow']) assert.equal(placingSkips({}, true, kind), false, kind);
   assert.equal(placingSkips(null, true, 'spawn'), true, 'no state yet is no fight');
 });
