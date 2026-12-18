@@ -27,12 +27,18 @@ export function standOf(S, o) {
 // A copy of the table with the hero somewhere else (the entity is copied, the rest shared), and the copy's hero.
 const hereCopy = (S, e, pos) => { const he = { ...e, pos }, W = { ...S, entities: { ...S.entities, [e.id]: he } }; return { W, he }; };
 
+// What the engine's `use` asks of a hero's kit that `usesFor` does not say: the tool a use's check needs (`hasTool`, `toolName` in engine/features.js, read the same way: the gear's slug is the tool's id). A missing tool does not
+// depend on where the hero stands, so the card says it before any walk (#1922). Client side only: the engine still refuses it on arrival.
+const slug = (x) => String(x).toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const toolName = (t) => (t === 'thieves-tools' ? "Thieves' Tools" : t.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' '));
+const toolWhy = (o, e, verb) => { const t = objectDef(o).use.find((x) => x.id === verb)?.check?.tool; return t && !(e.gear ?? []).some((g) => slug(g) === t) ? `${e.name} needs ${toolName(t)} for that.` : ''; };
+
 // What the hero may do to one object, wherever it stands now: the engine's own list (`usesFor`) with the hero on the object's cell, and for each use whether it is in reach from where the hero is.
 export function objectUses(S, e, id) {
   const o = objectOf(S, id), at = o && e?.pos && up(e) ? standOf(S, o) : null;
   if (!at || !usable(S, o)) return [];
   const { W, he } = hereCopy(S, e, at), now = new Set(usesFor(S, e).filter((u) => u.object === id).map((u) => u.verb));
-  return usesFor(W, he).filter((u) => u.object === id).map((u) => ({ verb: u.verb, label: u.label, time: u.time, why: u.why, here: now.has(u.verb), name: u.name }));
+  return usesFor(W, he).filter((u) => u.object === id).map((u) => ({ verb: u.verb, label: u.label, time: u.time, why: u.why || toolWhy(o, e, u.verb), here: now.has(u.verb), name: u.name }));
 }
 
 // How the hero comes within reach of an object: `options` is the engine's `moveOptions` for the hero (a Map or a list of [key, { cost, canStop, h }]; in a fight only what this turn's movement reaches). `provokes(h)` names who

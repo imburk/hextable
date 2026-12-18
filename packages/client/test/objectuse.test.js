@@ -159,3 +159,14 @@ test('the walk asks what a tap would ask on the first press, and goes on the sam
   assert.deepEqual(askStep({ say: '', key: k, now: 1 }), { go: true });
   assert.deepEqual(askStep({ say: null, key: k, now: 1 }), { go: true });
 });
+
+test('#1922: a use that needs a tool the hero lacks is greyed with its reason before any walk, and not once the hero carries the tool', () => {
+  const { s, e } = world([['chest', 'chest', 3, 'locked']]);
+  e.gear = (e.gear ?? []).filter((g) => !/thieves/i.test(g));
+  const pick = (S, he) => objectUses(S, he, 'chest').find((u) => u.verb === 'pick');
+  assert.equal(pick(s, e).why, `${e.name} needs Thieves' Tools for that.`);
+  assert.equal(pick(s, e).here, false);
+  assert.ok(farUseRows(s, e).find((r) => r.id === 'usefar:chest:pick')?.why, 'the Use list row is greyed too');
+  e.gear.push("Thieves' Tools");
+  assert.equal(pick(s, e).why, '');
+});

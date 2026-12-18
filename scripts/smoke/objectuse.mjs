@@ -118,6 +118,16 @@ async function pass(browser, url, label, opts) {
         if (after.q !== before.q || after.r !== before.r) throw new Error('the hero moved though no cell reaches it');
         await shot('4-too-far');
       });
+
+      await run.do('#1922: the card left open closes when the DM moves the hero', async () => {
+        if (await page.evaluate(() => document.getElementById('use-card').hidden)) throw new Error('the card was not left open');
+        await page.evaluate(async () => {
+          const h = window.hextable, s = h.state, e = s.entities.fighter, { gridOf } = await import('./shared/grid.js'), G = gridOf(s.map);
+          const at = G.neighbors(e.pos).find((c) => s.map.levels[0].tiles[`${c.q},${c.r}`] && !Object.values(s.entities).some((x) => x.pos && x.pos.q === c.q && x.pos.r === c.r));
+          h.act({ type: 'place', actor: 'fighter', to: { q: at.q, r: at.r, z: e.pos.z } });
+        });
+        await wait(page, () => document.getElementById('use-card').hidden);
+      });
     } finally { await ctx.close(); }
   });
 }
