@@ -71,6 +71,19 @@ test('the card stays inside the screen and clear of the die', () => {
   assert.ok(q.top >= 150 && q.top + 200 <= die.top, 'below a row high on the screen, still clear');
   assert.deepEqual(placeClear(row, 340, 100, vw, vh, null), placeClear(row, 340, 100, vw, vh));
 });
+// #1924 (4): the card of a desk's hover stands beside the list, not over its foot; above the row when there is no room beside; a phone passes no list and is placed as before.
+test('a desk hover card goes beside the list it explains, else above the row', () => {
+  const vw = 1280, vh = 800, list = { left: 20, right: 420, top: 100, bottom: 780 }, row = { left: 30, right: 410, top: 300, bottom: 340 };
+  const p = placeClear(row, 340, 400, vw, vh, null, 10, 12, null, list);
+  assert.ok(p.left >= list.right, 'to the right of the list'); assert.equal(p.top, 300, 'level with the row'); assert.equal(p.width, 340);
+  const low = placeClear({ ...row, top: 700, bottom: 740 }, 340, 400, vw, vh, null, 10, 12, null, list);
+  assert.ok(low.top + 400 <= vh - 12, 'pulled up inside the screen');
+  const right = { left: 900, right: 1270, top: 100, bottom: 780 };
+  assert.ok(placeClear({ ...row, left: 910, right: 1260 }, 340, 400, vw, vh, null, 10, 12, null, right).left + 340 <= right.left, 'left of a list on the right edge');
+  const wide = { left: 12, right: 1268, top: 100, bottom: 780 }, above = placeClear({ left: 30, right: 400, top: 500, bottom: 540 }, 340, 200, vw, vh, null, 10, 12, null, wide);
+  assert.equal(above.top, 500 - 10 - 200, 'above the row when no side has room');
+  assert.deepEqual(placeClear(row, 340, 400, vw, vh, null, 10, 12, null, null), placeClear(row, 340, 400, vw, vh));
+});
 test('markup for callers', () => {
   assert.equal(spellAttrs('fireball'), ' data-spellcard="fireball"');
   assert.equal(spellAttrs('a"b'), ' data-spellcard="a&quot;b"');

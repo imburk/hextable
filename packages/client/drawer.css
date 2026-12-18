@@ -249,6 +249,8 @@ body[data-menu-motion="appear"] .acc-chev, body[data-menu-motion="appear"] .ap-c
 #drawer-body > .tabpanel.pin:not([hidden]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
 #drawer-body > .tabpanel.pin > * { flex: none; }
 #drawer-body > .tabpanel.acc.pin > .acc-sec.open { flex: 1 0 164px; min-height: 0; display: flex; flex-direction: column; }
+/* #1924 (3): at Large and TV the bars are taller, and 164 px left the open section a body of two rows (Setup at 390x844: 120 px, its header over the first row half cut); it asks for 240 px there and the page scrolls for the rest, as it does on any short screen */
+body:is([data-ui="large"], [data-ui="tv"]) #drawer-body > .tabpanel.acc.pin > .acc-sec.open { flex-basis: 240px; }
 #drawer-body > .tabpanel.acc.pin > .acc-sec.open > .acc-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* DM tools stays pinned like every page of sections (M10): the bars before the open section stay above it, those after it below, and the open section scrolls by itself, so what is typed in it never moves when a seat row or a badge arrives above (#1725 first unpinned it, which broke M10). */
 /* The adventure box is read through the whole panel (#1814): while the section that holds it is open, the other sections' bars, the row under them and the table's seats give way (they sat above and below it and left it a slit of 125 px). The open section's own bar stays at the top, and a tap on it shuts the section and brings every bar back. */
