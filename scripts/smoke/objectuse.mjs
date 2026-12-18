@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closeMenu, panelTab } from './lib.mjs';
+import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closeMenu, panelTab, openTab, waitShown, chipPick } from './lib.mjs';
 
 // ---------- using a map object from a distance (issue #1918) ----------
 // A lever three hexes from the fighter, free roaming. One tap on it shows a card with "Pull"; one tap on that walks the hero to the nearest cell from which the engine lets it pull, and pulls: two taps in all
@@ -132,7 +132,70 @@ async function pass(browser, url, label, opts) {
   });
 }
 
+// ---------- the row that asks waits visibly for its second tap (#1926) ----------
+// A hosted table: the DM selects the hero a player plays and taps Pull on a lever's card. The first tap only asks ("<player> plays <hero>"); the row itself says "Tap again: ..." (armed) and nothing moves; the same row again walks and pulls.
+async function hosted(browser, url, label, dmOpts, plOpts) {
+  await scenario(label, async (run) => {
+    const touch = !!dmOpts.hasTouch, tag = touch ? 'phone' : 'wide', dmCtx = await browser.newContext(dmOpts), plCtx = await browser.newContext(plOpts);
+    try {
+      const dm = await dmCtx.newPage(), pl = await plCtx.newPage();
+      run.watch(dm, ' (DM)'); run.watch(pl, ' (player)');
+      const shot = (n) => (process.env.SMOKE_SHOTS ? dm.screenshot({ path: `${process.env.SMOKE_SHOTS}/${tag}-objectuse-${n}.png` }) : null);
+      let hero, cell;
+      await run.do('the DM hosts, a player joins and plays the first hero', async () => {
+        await open(dm, url); await dm.fill('#lobby-name', 'Screen DM'); await dm.click('#lobby-host');
+        await wait(dm, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        const code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await open(pl, url); await pl.fill('#lobby-name', 'Cal'); await pl.fill('#lobby-code', code); await pl.click('#lobby-join');
+        await wait(pl, () => /waiting for the DM/i.test(document.querySelector('#lobby-msg').textContent));
+        await openTab(dm, 'dm'); await waitShown(dm, '#dm');
+        await dm.locator('#dm-table button:has-text("Let in")').click();
+        await waitShown(pl, '#lobby', false);
+        await wait(pl, () => window.hextable.state?.entities?.fighter);
+        await closeMenu(dm);
+        const first = await state(dm, (S) => Object.values(S.entities).find((e) => e.kind === 'pc').name);
+        hero = await state(dm, (S) => Object.values(S.entities).find((e) => e.kind === 'pc').id);
+        await chipPick(pl, `Play as ${first}`, plOpts.hasTouch ? 'tap' : 'click');
+        await wait(dm, (h) => !!window.hextable.state.entities[h].owner, hero);
+      });
+      await run.do('a lever three hexes from the player\'s hero; the DM selects the hero and taps the lever: its card opens', async () => {
+        cell = await dm.evaluate(async (h) => {
+          const w = await import('./shared/engine/world.js'), { gridOf } = await import('./shared/grid.js'), x = window.hextable, s = x.state, e = s.entities[h], G = gridOf(s.map);
+          const occ = Object.values(s.entities).filter((y) => y.pos).map((y) => `${y.pos.q},${y.pos.r}`);
+          const c = [...w.moveOptions(s, e, {}).values()].filter((r) => r.canStop !== false).map((r) => r.h).filter((c) => G.dist(c, e.pos) === 3 && !occ.includes(`${c.q},${c.r}`)).sort((a, b) => (a.q - b.q) || (a.r - b.r))[0];
+          x.act({ type: 'mapEdit', ops: [{ op: 'object', object: { id: 'lev1', def: 'lever', level: s.map.levels[0].id, at: { q: c.q, r: c.r }, state: 'up', name: 'Lever 1' } }] });
+          x.select(h);
+          return { q: c.q, r: c.r, z: c.z };
+        }, hero);
+        await wait(dm, () => window.hextable.state.map.objects.some((o) => o.id === 'lev1'));
+        await closeMenu(dm);
+        await dm.evaluate((c) => window.hextable.R.onTap({ hex: c, id: null, pointer: 'mouse' }), cell);
+        await wait(dm, () => !document.getElementById('use-card').hidden && /Pull/.test(document.getElementById('use-card').textContent));
+      });
+      await run.do('the first tap on Pull only asks: the row turns to "Tap again: Cal plays ...", armed, and the hero has not moved', async () => {
+        const from = await state(dm, (S, h) => S.entities[h].pos, hero);
+        await (touch ? dm.locator('#use-card [data-verb="pull"]').tap() : dm.locator('#use-card [data-verb="pull"]').click());
+        await wait(dm, () => /^Tap again: Cal plays /.test(document.querySelector('#use-card [data-verb="pull"] span')?.textContent ?? ''));
+        const row = await dm.evaluate(() => { const b = document.querySelector('#use-card [data-verb="pull"]'), r = b.getBoundingClientRect(), c = document.getElementById('use-card').getBoundingClientRect(); return { armed: b.classList.contains('armed') && b.getAttribute('aria-pressed') === 'true', h: r.height, inView: c.left >= 0 && c.right <= innerWidth && c.top >= 0 && c.bottom <= innerHeight }; });
+        if (!row.armed || row.h < 40 || !row.inView) throw new Error(`the row: ${JSON.stringify(row)}`);
+        await sleep(400);
+        const now = await state(dm, (S, h) => S.entities[h].pos, hero);
+        if (now.q !== from.q || now.r !== from.r) throw new Error('the first tap moved the hero');
+        await shot('5-armed');
+      });
+      await run.do('the same row again walks the hero and pulls the lever', async () => {
+        await (touch ? dm.locator('#use-card [data-verb="pull"]').tap() : dm.locator('#use-card [data-verb="pull"]').click());
+        await wait(dm, () => window.hextable.state.map.objects.find((o) => o.id === 'lev1').state === 'down', null, 15000);
+        if (!(await dm.evaluate(() => document.getElementById('use-card').hidden))) throw new Error('the card is still open');
+      });
+    } finally { await dmCtx.close(); await plCtx.close(); }
+  });
+}
+
 export default async function (browser, url) {
   await pass(browser, url, 'a lever three hexes away is used in two taps at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pass(browser, url, 'a lever three hexes away is used in two taps at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  await hosted(browser, url, 'a use row that asks shows it waits for the second tap at 1280x800', DESK, DESK);
+  await hosted(browser, url, 'a use row that asks shows it waits for the second tap at 390x844 with touch', PHONE, PHONE);
 }
