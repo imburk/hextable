@@ -43,7 +43,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       if (!uses.length) return close();
       const opts = options(e), plan = reachPlan(S, e, o.id, opts, plans(e, opts));
       const state_ = objectDef(o).states[o.state]?.name ?? o.state;
-      host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => btn(`uc-use${u.why ? ' off' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${u.why ? 'true' : 'false'}" data-why="${esc(u.why)}"`, u.label, u.why || reachWords(plan))).join('')}${plan.kind === 'walk' ? btn('uc-walk', 'data-walk', 'Walk there first', `${plan.cost} ft`) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
+      host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => { const why = u.why || (plan.kind === 'none' ? plan.words : ''); return btn(`uc-use${why ? ' off' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${why ? 'true' : 'false'}" data-why="${esc(why)}"`, u.label, why || reachWords(plan)); }).join('')}${plan.kind === 'walk' ? btn('uc-walk', 'data-walk', 'Walk there first', `${plan.cost} ft`) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
     }
     host.hidden = false; place(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
