@@ -74,14 +74,31 @@ export function nameMay(id, { self = null, foe = null, ids = null } = {}) {
 }
 // Where the name loses to a body, or no label is under the tap, `raw` comes back as it was.
 // Which names count is the app's to say (the creatures the armed action is for), `may(id)`: only those labels are looked at, the others are ground (`nameMay`; the acting hero's own name is never one: an attack armed beside a lit wall had the tap on the floor
-// next to the hero taken for the hero's own name, which made the hex the hero's and struck nothing); `margin`: see `nameOrBody`.
-export function takeName(raw, posOf = () => null, { may = () => true, margin = true } = {}) {
+// next to the hero taken for the hero's own name, which made the hex the hero's and struck nothing); `margin`: see `nameOrBody`; `marked` (#1929): the creatures a spell has marked so far, see `markBehind`.
+export function takeName(raw, posOf = () => null, { may = () => true, margin = true, marked = null } = {}) {
   if (!raw || raw.block !== undefined || raw.plane) return raw;
   const id = nameOrBody({ bodyId: raw.id ?? null, bodyFar: raw.far ?? null, named: (raw.named ?? []).filter((x) => x && may(x.id)), margin }), pos = id == null ? null : posOf(id);
   if (!pos) return raw;
+  const behind = marked ? markBehind(raw, id, { marked, may, posOf }) : null;       // #1929
+  if (behind) return behind;
   const ground = raw.ground ?? (!raw.id && raw.hex && !raw.hidden ? { q: raw.hex.q, r: raw.hex.r, z: raw.hex.z } : null);
   const { none, hidden, ghost, named, far, ...rest } = raw;
   return { ...rest, id, hex: pos, along: [id], under: (raw.under ?? []).filter((x) => x !== id), ground, byName: true };
+}
+
+// #1929 (playtest KT38, probe PICK3): a spell marks first and the die casts (#1884's doubt ask runs only for an attack or a feature), so a name drawn over another creature's body took every tap on that body for the name's creature, and tapping the
+// marked creature's name again marked it again: four swords close together, sword 3 nearer the eye, its name over sword 1's body, left sword 1 reachable by its lowest part only. #1881's first-tap rule stays: a nearer label the tap is inside of wins a FIRST tap.
+// A SECOND tap, where the creature `id` the name took is already marked (`marked`), is for what the finger is on: the body the ray met (`raw0.id`), else the nearest other body drawn under the finger (`raw0.under`), where `may(id)` says the spell can be
+// aimed at it (the test the names pass). Returns the hit to use instead (the renderer's own, no name in it), or null: nothing changes (a first tap, no other body under the finger, or one the spell cannot take). `takeName` asks it where `marked` is given
+// (the app gives it for a spell's marking only). `posOf(id)`: as `takeName` (a creature that is not on the map is not taken). Pure.
+export function markBehind(raw0, id, { marked = [], may = () => true, posOf = () => null } = {}) {
+  if (!raw0 || id == null || !(marked ?? []).includes(id) || raw0.block !== undefined || raw0.plane) return null;
+  const other = (x) => x != null && x !== id && may(x) && !!posOf(x);
+  if (other(raw0.id)) return { ...raw0, named: [] };
+  const to = (raw0.under ?? []).find(other);
+  if (to == null) return null;
+  const { none, hidden, ghost, far, ...rest } = raw0;
+  return { ...rest, id: to, hex: posOf(to), along: [to], under: (raw0.under ?? []).filter((x) => x !== to), ground: raw0.ground ?? null, named: [] };
 }
 
 // #1907 (replay KT27, 17 Dec): a tap on the drawn name of a creature the action cannot be aimed at (two flyers over one hex, both out of reach) met the body of the other, and the refusal spoke of that body: Sword 3's name

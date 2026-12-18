@@ -2729,7 +2729,7 @@ function namesWanted(raw0) {
     if (mode.area) return null;
     try { ids = targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }); } catch { return null; }
   }
-  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : {}) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts
+  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [] }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
 }
 R.onTap = (raw0) => {
   if (!S || !T) return;
