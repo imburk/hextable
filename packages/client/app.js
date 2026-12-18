@@ -2644,7 +2644,7 @@ function foeUnderTap(e, hit) {
   const valid = (x) => ids.includes(x) && !!S.entities[x] && !S.entities[x].melded;
   const want = (x) => hostile(S.entities[x], e) === (side === 'foe'), first = sideFirst(hit.along, hit.id, { valid, want });
   const picked = side === 'foe' ? foeUnderFinger(first, { under: hit.under, valid, want }) : first;       // #1823: a foe's body under the finger, where the ray went by it and met a friend, is meant
-  return mode.kind === 'spell' && spellMost(e, SPELLS[mode.id]) <= 1 ? markUnder(picked, { marked: mode.picked ?? [], under: hit.under, valid }) : picked;       // #1935: a second tap on the creature already marked is for another body under the finger
+  return mode.kind === 'spell' && spellMost(e, SPELLS[mode.id]) <= 1 ? markUnder(picked, { marked: mode.picked ?? [], under: hit.under, valid, want }) : picked;       // #1935: a second tap on the creature already marked is for another body under the finger
 }
 // #1907: a tap that ends in a refusal and was on a drawn name speaks of the name's creature (tilepick.js `labelBehind`): the entity of a label the tap is inside of whose creature the armed action cannot be aimed at, or null.
 // Words only: where the tap goes is decided before this is asked, and nothing here sends anything.
@@ -2730,7 +2730,7 @@ function namesWanted(raw0) {
     if (mode.area) return null;
     try { ids = targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }); } catch { return null; }
   }
-  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [] }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
+  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [], bodyWins: spellMost(e, SPELLS[mode.id]) <= 1 }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1938: a spell that marks one creature lets the body under the finger beat a nearer name (`bodyWins`); #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
 }
 R.onTap = (raw0) => {
   if (!S || !T) return;

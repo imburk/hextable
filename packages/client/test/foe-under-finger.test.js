@@ -45,7 +45,7 @@ test('the app applies it only to an aim that prefers foes, and lets one finger o
   const a = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(a, /import \{ floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName \} from '\.\/tilepick\.js'/);
   assert.match(a, /const picked = side === 'foe' \? foeUnderFinger\(first, \{ under: hit\.under, valid, want \}\) : first;/, 'a spell that heals (side friend) takes the friend as it did');
-  assert.match(a, /return mode\.kind === 'spell' && spellMost\(e, SPELLS\[mode\.id\]\) <= 1 \? markUnder\(picked, \{ marked: mode\.picked \?\? \[\], under: hit\.under, valid \}\) : picked;/, '#1935: only a spell that marks one creature asks what is under the finger of a creature already marked');
+  assert.match(a, /return mode\.kind === 'spell' && spellMost\(e, SPELLS\[mode\.id\]\) <= 1 \? markUnder\(picked, \{ marked: mode\.picked \?\? \[\], under: hit\.under, valid, want \}\) : picked;/, '#1935: only a spell that marks one creature asks what is under the finger of a creature already marked');
   assert.match(a, /\(hit\.along\?\.length \?\? 0\) < 2 && !hit\.under\?\.length/, 'a lone friend with no foe body under the finger is returned as before');
   const r = readFileSync(new URL('../render-three.js', import.meta.url), 'utf8');
   assert.match(r, /if \(hit\?\.id && !hit\.hidden\) \{ const under = this\.#bodiesUnder\(px, py\); if \(under\.length\) hit\.under = under; \}/);
@@ -67,4 +67,18 @@ test('#1935: a first tap, a creature not marked, or no other lit creature under 
   assert.equal(markUnder('garg', { marked: ['garg'], under: ['garg', 'ogre'], valid: may }), 'garg', 'a creature the spell cannot be aimed at is passed over');
   assert.equal(markUnder('garg', { marked: ['garg'], under: ['ogre', 'sw3'], valid: may }), 'sw3');
   assert.equal(markUnder(null, { marked: ['garg'], under: ['sw3'], valid: may }), null, 'no creature met at all: this rule has no say');
+});
+
+// #1938 (KT40): markUnder moves the mark only to a creature on the side the spell wants.
+test('#1938: a second tap on a marked friend with a foe behind it stays on the friend (Healing Word), and goes on to a friend behind', () => {
+  const friends = new Set(['garg', 'sw3']), all = (id) => ['garg', 'sw3', 'ogre'].includes(id), want = (id) => friends.has(id);
+  assert.equal(markUnder('garg', { marked: ['garg'], under: ['garg', 'ogre'], valid: all, want }), 'garg', 'the foe behind is not the one a healing spell wants');
+  assert.equal(markUnder('garg', { marked: ['garg'], under: ['garg', 'ogre', 'sw3'], valid: all, want }), 'sw3', 'the foe is passed over for the friend behind it');
+  assert.equal(markUnder('ogre', { marked: ['ogre'], under: ['ogre', 'garg'], valid: all, want: (id) => !friends.has(id) }), 'ogre', 'and the mirror: a harmful spell does not move on to a friend');
+  assert.equal(markUnder('garg', { marked: ['garg'], under: ['garg', 'ogre'], valid: all }), 'ogre', 'no side given: as before (#1935)');
+});
+test('#1938: the app gives markUnder the side and lets the body beat a name for a spell aimed at one creature', () => {
+  const a = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(a, /markUnder\(picked, \{[^}]*\bwant \}\)/);
+  assert.match(a, /marked: mode\.picked \?\? \[\], bodyWins: spellMost\(e, SPELLS\[mode\.id\]\) <= 1/, 'only a spell that marks one creature; a multi-target spell and a feature keep the name');
 });
