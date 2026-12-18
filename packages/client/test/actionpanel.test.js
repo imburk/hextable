@@ -1056,6 +1056,21 @@ test('a caster in armour worn without training has every spell row (and ritual) 
   assert.ok(spellRows(s, e).every((r) => !/without training/.test(r.why)), 'in a form the armour is not worn');
 });
 
+// #1934: a creature in a form casts nothing (engine/casting.js); the rows say so in its words before any aiming.
+test('#1934 a caster in a form has every spell row greyed with the engine\'s words; out of the form the rows are back', () => {
+  const s = newGame(7), e = cleric(s);
+  const open = spellRows(s, e).filter((r) => !r.why).length;
+  assert.ok(open > 0);
+  e.form = { id: 'baboon', name: 'Baboon' };
+  const rows = spellRows(s, e);
+  assert.ok(rows.length > 0);
+  for (const r of rows) assert.equal(r.why, `${e.name} can't cast spells in the form of a Baboon.`);
+  e.form = { id: 'frog', name: 'Frog', whole: true };
+  for (const r of spellRows(s, e)) assert.match(r.why, new RegExp(`^${e.name} can't speak or cast spells in the form of a Frog(, and .* has a Verbal component)?\\.$`));
+  delete e.form;
+  assert.equal(spellRows(s, e).filter((r) => !r.why).length, open);
+});
+
 test('#1223 Ready: pins first, then up to three recent casts, moved out of the rest; nothing when empty', () => {
   const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((spell) => ({ spell, id: `spell:${spell}`, label: spell, why: spell === 'c' ? 'No slot' : '' }));
   const none = readyRows(rows, [], []);

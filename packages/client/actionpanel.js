@@ -153,6 +153,8 @@ const TURN_TIMES = ['action', 'bonus', 'reaction', 'free'];      // the casting 
 export function spellWhy(S, e, sp) {
   const unfit = untrainedLine(e);      // armour worn without training bars every spell (SRD Armor Training): said before any aiming
   if (unfit) return unfit;
+  // A creature in a form (Wild Shape, Polymorph) casts nothing: the engine's own words (engine/casting.js), said before any aiming. A whole form (Polymorph) also cannot speak.
+  if (e.form) return e.form.whole ? `${e.name} can't speak or cast spells in the form of a ${e.form.name}${(sp.def.components ?? []).includes('v') ? `, and ${sp.name} has a Verbal component` : ''}.` : `${e.name} can't cast spells in the form of a ${e.form.name}.`;
   const ritual = sp.def.ritual === true && !S.encounter && !!e.spells?.includes(sp.id);      // #1726: out of a fight a prepared Ritual needs no slot
   // A casting time longer than a turn (1 minute, 1 hour...) is refused in a fight (engine/casting.js): the row says so here, so it is not offered as a quick action nor left as noise (#1751).
   if (S.encounter && !TURN_TIMES.includes(sp.time)) return `${sp.name} takes longer than a turn to cast, so it can't be cast during a fight.`;
