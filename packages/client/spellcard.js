@@ -97,8 +97,18 @@ export function cardModel(id) {
 // ---------- where it goes (pure) ----------
 // placeCard keeps the card inside the screen. `avoid` is a rect the card must not cover (the die at the bottom: its confirm is a tap on it, #750): when the card would
 // touch it, the card sits above it, and shrinks (it scrolls inside) when there is not room.
-export function placeClear(a, w, h, vw, vh, avoid = null, gap = 10, margin = 12, edge = null) {
-  const p = placeCard(a, w, h, vw, vh, gap, margin, edge), ch = Math.min(h, p.maxH), top0 = (edge?.t ?? 0) + margin;
+// #1924 (4): `list` (a desk's hover card) is the rect of the list the spell stands in. Below the row the card covered the foot of that list, which it explains, so it goes beside the list (the side with room for its width, level with the row),
+// else above the row when that fits, else where placeCard puts it. A phone's long press passes no list and is placed as before.
+export function placeClear(a, w, h, vw, vh, avoid = null, gap = 10, margin = 12, edge = null, list = null) {
+  const e = edge ?? { t: 0, r: 0, b: 0, l: 0 };
+  let p = placeCard(a, w, h, vw, vh, gap, margin, edge);
+  if (list && list.right > list.left) {
+    const ch0 = Math.min(h, p.maxH), top = Math.max(e.t + margin, Math.min(a.top, vh - e.b - margin - ch0));
+    if (vw - e.r - margin - (list.right + gap) >= w) p = { left: list.right + gap, width: w, maxH: p.maxH, top };
+    else if (list.left - gap - (e.l + margin) >= w) p = { left: list.left - gap - w, width: w, maxH: p.maxH, top };
+    else if (a.top - gap - ch0 >= e.t + margin) p = { ...p, top: a.top - gap - ch0 };
+  }
+  const ch = Math.min(h, p.maxH), top0 = (edge?.t ?? 0) + margin;
   if (!avoid || !(avoid.right > avoid.left) || !(avoid.bottom > avoid.top)) return p;
   const hit = p.left < avoid.right && p.left + p.width > avoid.left && p.top < avoid.bottom && p.top + ch > avoid.top;
   if (!hit) return p;
@@ -169,7 +179,7 @@ export function openSpellCard(anchor, id, via = 'key') {
   const k = currentK(), e = edgeNow(), vw = document.documentElement.clientWidth, vh = window.innerHeight, r = pageRect(anchor);
   card.style.visibility = 'hidden'; card.style.width = `${Math.min(340 * k, vw - e.l - e.r - 24) / k}px`; card.style.maxHeight = `${Math.max(80, vh - e.t - e.b - 24) / k}px`; document.body.append(card);
   const die = document.getElementById('btn-menu'), dr = die && die.getClientRects().length ? pageRect(die) : null;
-  const p = placeClear(r, 340 * k, card.offsetHeight * k, vw, vh, dr, 10, 12, e);
+  const lr = via === 'hover' ? anchor.closest('#drawer') : null, p = placeClear(r, 340 * k, card.offsetHeight * k, vw, vh, dr, 10, 12, e, lr && lr.getClientRects().length ? pageRect(lr) : null);
   card.style.left = `${p.left / k}px`; card.style.top = `${p.top / k}px`; card.style.maxHeight = `${p.maxH / k}px`; card.style.visibility = '';
   anchor.setAttribute('aria-describedby', ID);
   card.addEventListener('pointerleave', (e) => { if (how === 'hover' && e.pointerType === 'mouse') closeSpellCard(); });
