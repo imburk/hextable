@@ -118,3 +118,22 @@ test('initConclusion draws the wait line with the ctx\'s owns, so the dying hero
     assert.doesNotMatch(lineFor(() => false), /You are dying/);
   } finally { delete globalThis.document; }
 });
+
+test('carried by the foes: one edit per row, a pack item as that item, and the DM sees it added after the tap (#1914)', async () => {
+  const { carryEdit, carryLeft } = await import(pathToFileURL(join(tmp, 'conclusion.js')));
+  const { foeCarry } = await import(pathToFileURL(join(tmp, 'shared/rewards.js')));
+  const s = won();
+  const dead = Object.values(s.entities).filter((e) => e.side === 'foe' && e.hp <= 0);
+  ok(apply(s, { type: 'give', actor: dead[0].id, item: 'Rusty key' }, DM));
+  ok(apply(s, { type: 'give', actor: dead[0].id, item: 'Defender' }, DM));
+  const rows = foeCarry(s, s.conclusion).find((f) => f.id === dead[0].id).lines;
+  assert.deepEqual(rows.map(carryLeft), [1, 1]);
+  assert.deepEqual(carryEdit(rows[0]), { loot: { add: [{ name: 'Rusty key', qty: 1 }] } });
+  assert.deepEqual(carryEdit(rows[1]), { loot: { add: [{ name: 'Defender', qty: 1, item: 'defender' }] } });
+  ok(apply(s, { type: 'conclusion', edit: carryEdit(rows[1]) }, DM));
+  const after = foeCarry(s, s.conclusion).find((f) => f.id === dead[0].id).lines;
+  assert.deepEqual(after.map(carryLeft), [1, 0], 'the Defender shows as added, the key does not');
+  assert.equal(s.conclusion.loot[0].from, undefined, 'no foe is named on the line: the players are not told of one');
+  ok(apply(s, { type: 'conclusion', publish: true }, DM));
+  assert.ok(!JSON.stringify(view(s, PAT).conclusion).includes('Rusty key'), 'a key nobody added is nobody\'s news');
+});

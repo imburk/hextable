@@ -6,7 +6,7 @@ import { lintPack } from "../src/content/schema.js";
 import { apply, up } from "../src/engine.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { migrate, VERSION } from "../src/migrate.js";
-import { levelForXp, xpFor } from "../src/rewards.js";
+import { foeCarry, levelForXp, xpFor } from "../src/rewards.js";
 import { newGame } from "../src/scenario.js";
 import { diff, snapshot } from "../src/patch.js";
 import { playerView, view, viewEvents } from "../src/view.js";
@@ -281,4 +281,45 @@ test("migration 18 to 19: XP from each character's level, no conclusion, the two
   migrate(t);
   assert.equal(t.conclusion, null);
   assert.ok(pcs(t).every((e) => up(e) || e.dead || e.hp === 0));
+});
+
+test("foeCarry lists what the defeated foes had on them; a tap's loot line marks it added; publishing takes nothing off the foe, and players are sent none of it (#1914)", () => {
+  const carried = (hide) => {
+    const s = newGame(5);
+    ok(apply(s, { type: "startEncounter", center: s.entities.m1.pos, radius: 30 }, DM));
+    const ids = foesIn(s).map((f) => f.id);
+    if (hide) {
+      ok(apply(s, { type: "give", actor: ids[0], item: "Rusty key" }, DM));
+      ok(apply(s, { type: "give", actor: ids[0], item: "Defender" }, DM));
+      ok(apply(s, { type: "give", actor: ids[1], item: "Rusty key" }, DM));
+      ok(apply(s, { type: "give", actor: ids[1], item: "Rusty key" }, DM));
+      ok(apply(s, { type: "give", actor: ids[1], coins: { gp: 35, sp: 5 } }, DM));
+    }
+    for (const id of ids) ok(apply(s, { type: "harm", actor: id, amount: s.entities[id].hp }, DM));
+    return { s, ids };
+  };
+  const { s, ids } = carried(true);
+  assert.equal(s.encounter, null);
+  let list = foeCarry(s, s.conclusion);
+  assert.deepEqual(list.map((f) => f.id), [ids[0], ids[1]], "only foes that carry something");
+  assert.deepEqual(list[0].lines, [{ name: "Rusty key", qty: 1, added: 0 }, { name: "Defender", qty: 1, item: "defender", added: 0 }]);
+  assert.deepEqual(list[1].lines, [{ name: "Rusty key", qty: 2, added: 0 }, { name: "5 sp, 35 gp", qty: 1, coins: true, added: 0 }], "coins from the smallest kind up");
+  // One tap: a line by name, a pack item as that item. It then shows as added; the other foe's key is still to add.
+  ok(apply(s, { type: "conclusion", edit: { loot: { add: [{ name: "Defender", qty: 1, item: "defender" }, { name: "Rusty key", qty: 1 }] } } }, DM));
+  list = foeCarry(s, s.conclusion);
+  assert.equal(s.conclusion.loot[0].item, "defender");
+  assert.deepEqual(list[0].lines.map((l) => l.added), [1, 1], "the first foe's key and its Defender are the ones added");
+  assert.deepEqual(list[1].lines.map((l) => l.added), [0, 0], "the second foe's two keys are still to add");
+  // Publishing takes nothing off a foe, and the foe is no longer named by a loot line.
+  const before = structuredClone([s.entities[ids[0]].gear, s.entities[ids[1]].gear, s.entities[ids[1]].coins]);
+  ok(apply(s, { type: "conclusion", publish: true }, DM));
+  assert.deepEqual([s.entities[ids[0]].gear, s.entities[ids[1]].gear, s.entities[ids[1]].coins], before);
+  // What players are sent of the record is the same whether the foes carried anything or not.
+  const plain = carried(false).s, line = (st) => JSON.stringify(playerView(st).conclusion.loot.map(({ name, qty }) => [name, qty]));
+  ok(apply(plain, { type: "conclusion", edit: { loot: { add: [{ name: "Defender", qty: 1, item: "defender" }, { name: "Rusty key", qty: 1 }] } } }, DM));
+  ok(apply(plain, { type: "conclusion", publish: true }, DM));
+  assert.equal(line(s), line(plain));
+  const shape = (st) => JSON.stringify(playerView(st).conclusion, (k, v) => (k === "id" || k === "fight" || k === "rounds" ? undefined : v));
+  assert.equal(shape(s).replace(/"(name|id|from)":"[^"]*"/g, ""), shape(plain).replace(/"(name|id|from)":"[^"]*"/g, ""), "same record to a player, foe gear or none");
+  assert.ok(!JSON.stringify(playerView(s).conclusion).includes("35 gp"), "the foe's coins are not in the players' record");
 });
