@@ -80,7 +80,7 @@ export const feetTo = (S, e, id) => objectsWhere(S, e, 1e6, (o) => o.id === id)[
 // ---------- aiming in a fight (#1939) ----------
 // `targetsFor` lists who is in reach, whoever stands outside the fight; the engine then refuses a creature that is not in the order ("X is outside the battle", `targetable`: `inFight`, or a creature of no turn
 // of its own bound to one in it). The names an aim hint gives and the Next target cycle leave out whom it would refuse. Out of a fight every id stays.
-export const inTheFight = (S, ids) => (S?.encounter ? ids.filter((id) => { const t = S.entities[id]; return inFight(S, id) || (t?.bond?.turn === 'none' && !t.bond.thing && inFight(S, t.bond.to)); }) : ids);
+export const aimableIn = (S, ids) => (S?.encounter ? ids.filter((id) => { const t = S.entities[id]; return inFight(S, id) || (t?.bond?.turn === 'none' && !t.bond.thing && inFight(S, t.bond.to)); }) : ids);
 
 // ---------- the tap ----------
 // The usable objects a tap may mean, nearest first, each `{ id, name, how }`: 'cell' (a thing whose own cell was tapped) or 'door' (a thing on an edge, the finger near where it is drawn; `at` is the

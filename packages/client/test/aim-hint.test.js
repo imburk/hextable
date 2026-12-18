@@ -1,5 +1,5 @@
 // #1939: while a fight runs, the names an attack or spell aim hint gives, and the Next target cycle that follows them, leave out a creature the engine would refuse as outside the battle (`inFight`, or a creature of no turn
-// of its own bound to one in the order). `inTheFight` (objectuse.js) is the filter the page puts on `targetsFor`; out of a fight every creature stays.
+// of its own bound to one in the order). `aimableIn` (objectuse.js; tracker.js `inTheFight` is the plain `inFight` filter, without the bound creature the engine also allows) is the filter the page puts on `targetsFor`; out of a fight every creature stays.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, rmSync } from 'node:fs';
@@ -13,7 +13,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 imp.content = await imp('shared/content/index.js');
-const { inTheFight } = await imp('objectuse.js');
+const { aimableIn } = await imp('objectuse.js');
 const { newGame } = await imp('shared/scenario.js');
 const { targetsFor, hostile } = await imp('shared/engine.js');
 
@@ -23,19 +23,19 @@ test('a creature outside the fight\'s order is left out of the names and of the 
   assert.ok(foes.length >= 3);
   const ids = foes.map((x) => x.id);
   s.encounter = null;
-  assert.deepEqual(inTheFight(s, ids), ids, 'no fight: all stay');
+  assert.deepEqual(aimableIn(s, ids), ids, 'no fight: all stay');
   s.encounter = { id: 1, round: 1, turn: 0, order: [{ id: pc.id }, { id: ids[0] }, { id: ids[1] }], arena: {}, flags: {} };
-  assert.deepEqual(inTheFight(s, ids), [ids[0], ids[1]], 'the third stands outside the order');
-  assert.deepEqual(inTheFight(s, []), []);
+  assert.deepEqual(aimableIn(s, ids), [ids[0], ids[1]], 'the third stands outside the order');
+  assert.deepEqual(aimableIn(s, []), []);
 });
 
 test('a creature with no turn of its own bound to one in the fight stays, as the engine allows it; one bound to a creature outside it does not', () => {
   const s = newGame(7), [a, b, c] = Object.values(s.entities).filter((x) => x.side !== 'party' && x.pos);
   s.encounter = { id: 1, round: 1, turn: 0, order: [{ id: a.id }], arena: {}, flags: {} };
   b.bond = { to: a.id, turn: 'none' }; c.bond = { to: b.id, turn: 'none' };
-  assert.deepEqual(inTheFight(s, [a.id, b.id, c.id]), [a.id, b.id]);
+  assert.deepEqual(aimableIn(s, [a.id, b.id, c.id]), [a.id, b.id]);
   b.bond = { to: a.id, turn: 'none', thing: true };
-  assert.deepEqual(inTheFight(s, [a.id, b.id]), [a.id], 'a bound thing is not a creature to aim at');
+  assert.deepEqual(aimableIn(s, [a.id, b.id]), [a.id], 'a bound thing is not a creature to aim at');
 });
 
 test('the names an armed attack would give: both foes in reach are lit by `targetsFor`, and the one outside the order is not named', () => {
@@ -49,6 +49,6 @@ test('the names an armed attack would give: both foes in reach are lit by `targe
   const lit = targetsFor(s, pc, { attack: atk.id }).filter((id) => hostile(s.entities[id], pc));
   assert.ok(lit.includes(a.id), 'a foe in the order and in reach is lit');
   assert.ok(lit.includes(b.id), 'the engine lists the foe outside the order too');
-  assert.ok(!inTheFight(s, lit).includes(b.id), 'the hint does not name it');
-  assert.ok(inTheFight(s, lit).includes(a.id));
+  assert.ok(!aimableIn(s, lit).includes(b.id), 'the hint does not name it');
+  assert.ok(aimableIn(s, lit).includes(a.id));
 });

@@ -21,7 +21,7 @@ import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
-import { inTheFight } from './objectuse.js';       // #1939
+import { aimableIn } from './objectuse.js';       // #1939
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
 import { initObjectCard } from './objectcard.js';       // #1918
@@ -1458,7 +1458,7 @@ const areaCaught = (aim, S, e, sp, at, toward) => { try { return aim(S, e, sp.na
 function actionAim(e, hl) {
   const def = e.actions.find((x) => x.id === mode.id), p = actionProfile(def);
   if (!p.area) {
-    hl.targets = inTheFight(S, targetsFor(S, e, { action: def.id })).filter((id) => hostile(S.entities[id], e));       // #1939: not a creature outside the fight's order
+    hl.targets = aimableIn(S, targetsFor(S, e, { action: def.id })).filter((id) => hostile(S.entities[id], e));       // #1939: not a creature outside the fight's order
     const walls = hitOffers(e), over = hitHover(walls, hl);       // #986 (hitwall.js): a single weapon attack of its own may be aimed at a wall too
     if (over) return { hint: hoverWords(over), go: false };
     const cover = coverOnly(e, hl.targets), near = hl.targets.length ? null : nearestFoe(e, p.far, strikeProbe(e));       // #1750
@@ -1822,7 +1822,7 @@ function refresh() {
       if (mode.kind === 'attack' && !e.attacks?.some((x) => x.id === mode.id)) { const gone = mode.name ?? mode.label ?? 'That attack'; mode = MOVE; toast(`${gone} is no longer in hand.`, true); }
       if (mode.kind === 'attack') {
         const a = e.attacks.find((x) => x.id === mode.id);
-        hl.targets = inTheFight(S, targetsFor(S, e, { attack: mode.id })).filter((id) => hostile(S.entities[id], e)); tapLit = true;       // #1939
+        hl.targets = aimableIn(S, targetsFor(S, e, { attack: mode.id })).filter((id) => hostile(S.entities[id], e)); tapLit = true;       // #1939
         // Grapple, Shove and Punch and Grab: a target the engine would refuse (too big, no hand free) is not offered, and the hint says why (grapple.js).
         const bad = targetRefusals(S, e, mode.id, mode.extra, hl.targets, dry);
         if (bad.length) hl.targets = hl.targets.filter((id) => !bad.some((b) => b.id === id));
@@ -1986,7 +1986,7 @@ function refresh() {
           if (!far && hasExcept(sp) && aimed && mode.pinned) { hint = gridWords(exceptWords(sp.name, mode.except.length), gridOf(S.map)); exceptUi = go; }
           if (hasExcept(sp) && aimed && mode.pinned && mode.except?.length) hl.range = [...(hl.range ?? []), ...mode.except];       // the cells left out, outlined where they sit
         } else {
-          const ids = inTheFight(S, spellTargets(e, sp)); tapLit = true;       // #1939
+          const ids = aimableIn(S, spellTargets(e, sp)); tapLit = true;       // #1939
           { const far = rangeAt(sp.def, e.level); if (Number.isFinite(far) && far > 5 && !mode.again && !hl.range) hl.range = reachEdge(S, e, far); }       // #1750: the reach, drawn before a target is chosen
           if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
           else hl.targets = ids.filter((id) => hostile(S.entities[id], e));
