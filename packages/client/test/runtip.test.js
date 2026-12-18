@@ -49,9 +49,17 @@ test('the line uses the true names, and app.js says it once, keeping it in wrapp
   const html = readFileSync(join(here, '../index.html'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
   for (const name of ['DM tools', 'Undo and the fight', 'How fast the table plays out what happens']) { assert.ok(html.includes(name), name); assert.ok(RUN_TIP.includes(name), name); }
   assert.ok(html.includes('id="pace-wait" hidden aria-label="Playing: tap to skip">…</button>'), 'the button is the one called "…"');
-  assert.match(RUN_TIP, /Tap the … button beside the die to skip them \(top right of a phone held sideways\)/);
+  assert.match(RUN_TIP, /Tap the three dots \(…\) beside the die to skip them \(top right of a phone held sideways\)/);
   assert.match(RUN_TIP, /the die, DM tools, Undo and the fight, "How fast/);
   assert.match(app, /prefs\.set\(RUN_TIP_PREF, true\)/);
   assert.match(app, /if \(prefs\.get\(RUN_TIP_PREF\) === true\) return;/);
   assert.equal(RUN_TIP_PREF, 'hextable.skipTipTold');
+});
+
+// #1915 (the replay KT31 saw the line "twice, 0.6 s apart"): it was one toast. `toast()` runs `toastClear` 400 ms later, and that rewrote the toast's class attribute even with nothing to take off, which a watcher of the element counts as a second showing.
+test('the line is toasted once, and toastClear writes nothing when it has nothing to take off', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.equal(app.match(/toast\(RUN_TIP,/g).length, 1, 'one place says it');
+  assert.match(app, /if \(el\.classList\.contains\('clear-pick'\) \|\| el\.classList\.contains\('clear-pick-below'\)\) el\.classList\.remove\('clear-pick', 'clear-pick-below'\);/);
+  assert.doesNotMatch(app, /^  el\.classList\.remove\('clear-pick', 'clear-pick-below'\);/m, 'no unconditional rewrite of the class');
 });
