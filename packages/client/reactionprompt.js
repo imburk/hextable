@@ -100,6 +100,9 @@ export const critWords = (q) => (critCard(q) ? `${q.options.map((o) => o.name).j
 // or only one level is open, there is a single "Use" button (and "Another slot" where several are open), as for every other question.
 export const levelButtons = (q, slots, gains) => q?.trigger === 'ownHit' && slots.length >= 2 && !!gains;
 
+// #1932: how many level buttons stand in a row where there are many (more than three): at most four, each whole at the card's narrowest (a 336 px phone card, a 380 px desk card); the rows come out even (6 as 3 and 3, 9 as 3, 3 and 3).
+export const levelColumns = (n) => (n <= 4 ? n : n <= 6 || n === 9 ? 3 : 4);
+
 // The creature a question speaks of, to bring into the clear part of the map: the one that acted (`by`) or is acted on (`target`). Only an id the viewer's own state has, with a place;
 // a creature the viewer does not know of is never named, so nothing is brought (the question carries no `by` or `target` then).
 export const askedAbout = (q, st) => [q?.by, q?.target].find((id) => id !== undefined && st?.entities?.[id]?.pos);
@@ -184,7 +187,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       const pickers = slots.length < 2 ? '' : gains || slotMore[own] ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>`
         : `<button type="button" class="rp-more" data-more="${esc(o.reaction)}"${sent ? ' disabled' : ''}>Another slot</button>`;
       // The question after a hit: the level buttons are the answers (#1927), one tap, one way to choose the level.
-      if (levelButtons(q, slots, gains)) return `<div class="rp-opt rp-lv${slots.length > 3 ? ' rp-lv-many' : ''}" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>
+      if (levelButtons(q, slots, gains)) return `<div class="rp-opt rp-lv${slots.length > 3 ? ` rp-lv-many rp-cols-${levelColumns(slots.length)}` : ''}" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>
         <div class="rp-levels" role="group" aria-label="Use ${esc(o.name)} with a spell slot of level">${slots.map((l) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}" data-slot-now="${l}" aria-label="Use ${esc(o.name)} (${l === 0 ? 'free use' : `level ${l}`})"${sent ? ' disabled' : ''}>${lv(l)}</button>`).join('')}</div></div>`;
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${pickers}
         <button type="button" class="rp-take${critNote(o, q) ? ' rp-plain' : ''}" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}${critNote(o, q) ? ' anyway' : ''}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
