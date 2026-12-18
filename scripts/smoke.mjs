@@ -39,7 +39,7 @@ const REGISTRY = {
   lobbywait: ['lobbywait'],       // #1889
   tvsize: ['tvsize'],
   classfeatures: ['classfeatures'],
-  objectaim: ['objectaim', 'objectstate'],
+  objectaim: ['objectaim', 'objectstate', 'objectuse'],       // #1918: objectuse
   placeaim: ['placeaim'],
   walls: ['walls'],
   circle: ['circle'],
