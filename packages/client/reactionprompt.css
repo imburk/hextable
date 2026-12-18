@@ -42,7 +42,11 @@ body.rp-open #gl { touch-action: none; }
 #rp.rp-low .rp-lv .rp-cost { margin-top: 2px; }
 #rp.rp-low .rp-levels { grid-area: levels; display: flex; gap: 6px; justify-content: flex-end; }
 #rp.rp-low .rp-levels .rp-take { flex: 0 0 auto; width: auto; min-width: 5.2em; padding: 0 10px; }
-#rp.rp-low .rp-lv-many { grid-template-areas: "name" "levels" "cost"; } #rp.rp-low .rp-lv-many .rp-levels { justify-content: stretch; margin-top: 4px; } #rp.rp-low .rp-lv-many .rp-levels .rp-take { flex: 1 1 0; min-width: 0; }
+#rp.rp-low .rp-lv-many { grid-template-areas: "name" "levels" "cost"; }
+/* #1932: many levels (more than three) are a grid of at most four columns that wraps to more rows, so no button is wider than the card (six in a row were 378 px in a 350 px body and "Level 6" was cut off). Each stays 44 px tall. */
+#rp.rp-low .rp-lv-many .rp-levels { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); margin-top: 4px; }
+#rp.rp-low .rp-lv-many .rp-levels .rp-take { grid-area: auto; min-width: 0; width: 100%; padding: 0 4px; font-size: 15px; white-space: nowrap; }
+#rp.rp-low .rp-cols-3 { --cols: 3; } #rp.rp-low .rp-cols-4 { --cols: 4; }
 #rp.rp-low .rp-instr { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 #rp.rp-low .rp-instr-lead { flex: none; font-size: 13px; color: var(--muted); }
 #rp.rp-low .rp-crit { flex: 1 1 auto; min-height: 44px; font-size: 14px; font-weight: 600; background: var(--panel); color: inherit; border: 1px solid var(--accent); }

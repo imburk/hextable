@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { askedAbout, levelButtons } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+const { askedAbout, levelButtons, levelColumns } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
 
 const st = { entities: { gob: { pos: { q: 1, r: 2 } }, nopos: {} } };
 
@@ -66,4 +66,41 @@ test('on a desk the card after a hit stands at the right-hand edge; on a phone i
   assert.match(js, /classList\.toggle\('rp-side', !!q && q\.trigger === 'ownHit'\)/);
   assert.match(css, /@media \(min-width: 900px\) and \(min-height: 560px\) \{ #rp\.rp-low\.rp-side \{ place-items: end end;/);
   assert.match(css, /@media \(max-width: 600px\) \{[^@]*#rp\.rp-low\.rp-side \.rp-opt \{ padding: 3px 8px/);
+});
+
+test('many level buttons wrap in a grid of at most four columns, so none is wider than the card (#1932)', () => {
+  const js = readFileSync(join(here, '../reactionprompt.js'), 'utf8'), css = readFileSync(join(here, '../reactionprompt.css'), 'utf8');
+  for (let n = 1; n <= 9; n++) {
+    const c = levelColumns(n);
+    assert.ok(c >= 1 && c <= 4, `${n} levels in ${c} columns`);
+    if (n > 3) assert.ok([3, 4].includes(c) || c === n, `${n} levels: rows come out even or the whole row`);
+    assert.ok(Math.ceil(n / c) <= 3, `${n} levels take at most three rows`);
+  }
+  assert.equal(levelColumns(6), 3); assert.equal(levelColumns(9), 3);
+  assert.match(js, /rp-lv-many rp-cols-\$\{levelColumns\(slots\.length\)\}/, 'the card names the columns');
+  const rule = css.match(/#rp\.rp-low \.rp-lv-many \.rp-levels \{[^}]*\}/)?.[0] ?? '';
+  assert.match(rule, /display: grid/); assert.match(rule, /repeat\(var\(--cols, 4\), minmax\(0, 1fr\)\)/);
+  const btn = css.match(/#rp\.rp-low \.rp-lv-many \.rp-levels \.rp-take \{[^}]*\}/)?.[0] ?? '';
+  assert.match(btn, /grid-area: auto/, 'the answer button is not put in the card\'s own `take` area'); assert.match(btn, /min-width: 0/);
+  assert.ok(!/\.rp-lv-many \.rp-levels \.rp-take \{[^}]*flex: 1 1 0/.test(css), 'the one-row flex of the levels is gone');
+});
+
+// The rendered check (needs Playwright, which is not a dependency: skipped where it is not installed): at 1280x800 and 390x844, with 6 and 9 levels, every level button lies inside the card's body and is 44 px tall.
+test('no level button is clipped at 6 or 9 levels on a desk or a phone (#1932), rendered', async (t) => {
+  const { createRequire } = await import('node:module'), { execSync } = await import('node:child_process');
+  let chromium;
+  try { chromium = createRequire(execSync('npm root -g', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() + '/')('playwright').chromium; } catch { return t.skip('Playwright is not installed'); }
+  const browser = await chromium.launch().catch(() => null);
+  if (!browser) return t.skip('no browser');
+  try {
+    const css = readFileSync(join(here, '../reactionprompt.css'), 'utf8'), base = readFileSync(join(here, '../style.css'), 'utf8').match(/:root \{[^}]*\}/)?.[0] ?? '';
+    for (const [w, h] of [[1280, 800], [390, 844]]) for (const n of [6, 9]) {
+      const page = await browser.newPage({ viewport: { width: w, height: h } });
+      await page.setContent(`<style>${base} body { margin: 0; background: #222; --ui: 1; } ${css}</style><div id="rp" class="rp-low rp-side rp-dm"><div class="rp-card"><div class="rp-body"><div class="rp-opt rp-lv rp-lv-many rp-cols-${levelColumns(n)}"><div class="rp-name">Divine Smite</div><div class="rp-cost">x</div><div class="rp-levels">${Array.from({ length: n }, (_, i) => `<button class="rp-take">Level ${i + 1}</button>`).join('')}</div></div></div></div></div>`);
+      const r = await page.evaluate(() => { const body = document.querySelector('.rp-body').getBoundingClientRect(); return [...document.querySelectorAll('.rp-levels .rp-take')].map((b) => { const q = b.getBoundingClientRect(); return { h: q.height, ok: q.left >= body.left - 0.5 && q.right <= body.right + 0.5 && b.scrollWidth <= b.clientWidth }; }); });
+      assert.equal(r.length, n);
+      assert.ok(r.every((b) => b.ok && b.h >= 44), `${n} levels at ${w}x${h}: ${JSON.stringify(r)}`);
+      await page.close();
+    }
+  } finally { await browser.close(); }
 });
