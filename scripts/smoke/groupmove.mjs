@@ -37,7 +37,7 @@ async function pass(browser, url, label, opts) {
       // #1919 (replay KT32): a finger that comes down on the map a few pixels from the button is handed to it by the phone's touch adjustment; the tap was for the map and must not arm the walk.
       if (touch) await run.do('a tap on the map just beside the button goes to the map and does not arm the walk', async () => {
         const b = await page.evaluate(() => { const r = document.getElementById('cam-party').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
-        await page.evaluate(() => { window.__mapTaps = 0; const R = window.hextable.R, o = R.onTap; R.onTap = (h) => { window.__mapTaps++; return o(h); }; });
+        await page.evaluate(() => { window.__mapTaps = 0; const R = window.hextable.R; window.__onTap = R.onTap; R.onTap = () => { window.__mapTaps++; }; });       // the map's tap is counted and not played: nobody walks or is picked here
         for (const [dx, dy] of [[-7, b.h - 1], [-3, b.h + 3], [b.w / 2, b.h + 6]]) {
           const x = Math.round(b.x + dx), y = Math.round(b.y + dy);
           if (!(await onCanvas(page, x, y))) throw new Error(`${x},${y} is not on the map`);
@@ -45,7 +45,7 @@ async function pass(browser, url, label, opts) {
           if ((await page.evaluate(() => window.hextable.mode.kind)) === 'party') throw new Error(`a tap on the map at ${x},${y} armed the party walk`);
         }
         if ((await page.evaluate(() => window.__mapTaps)) < 3) throw new Error('the taps beside the button did not reach the map');
-        await calm(page);
+        await page.evaluate(() => { window.hextable.R.onTap = window.__onTap; });
       });
 
       await run.do('it arms the walk: the hint names the leader', async () => {
