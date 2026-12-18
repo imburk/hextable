@@ -17,9 +17,19 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
   const host = document.createElement('div');
   host.id = 'use-card'; host.hidden = true; host.setAttribute('role', 'dialog'); host.setAttribute('aria-label', 'Use an object');
   document.body.append(host);
-  let card = null, openAt = null, openHero = null, pending = null, raf = 0, asked = null;
+  let card = null, openAt = null, openHero = null, pending = null, raf = 0, asked = null, armed = null, armTimer = 0;
+  // #1926: a row whose press only asked waits for the second one: it says so until the ask lapses (`ttl`), the card changes or closes.
+  const disarm = () => { armed = null; clearTimeout(armTimer); };
+  const isArmed = (verb) => !!armed && armed.object === card?.object && armed.verb === (verb ?? '') && Date.now() < armed.until;
+  const arm = (object, verb, ask) => {
+    clearTimeout(armTimer);
+    const say = String(ask).replace(/\s*(Press again to walk\.|Tap again to move them\.)$/, '').trim();
+    armed = { object, verb: verb ?? '', say, until: Date.now() + (ttl ?? 6000) };
+    armTimer = setTimeout(() => { armed = null; if (card) render(); }, ttl ?? 6000); armTimer.unref?.();
+    if (card) render();
+  };
 
-  const close = () => { if (!card) return; card = null; openAt = openHero = null; host.hidden = true; host.replaceChildren(); cancelAnimationFrame(raf); };
+  const close = () => { disarm(); if (!card) return; card = null; openAt = openHero = null; host.hidden = true; host.replaceChildren(); cancelAnimationFrame(raf); };
   const place = () => {
     if (!card) return;
     const S = state(), o = S?.map.objects.find((x) => x.id === card.object), p = (o && standOf(S, o) && screen(standOf(S, o))) || (card.at ? { x: card.at[0], y: card.at[1] } : null);
@@ -43,7 +53,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       if (!uses.length) return close();
       const opts = options(e), plan = reachPlan(S, e, o.id, opts, plans(e, opts));
       const state_ = objectDef(o).states[o.state]?.name ?? o.state;
-      host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => { const why = u.why || (plan.kind === 'none' ? plan.words : ''); return btn(`uc-use${why ? ' off' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${why ? 'true' : 'false'}" data-why="${esc(why)}"`, u.label, why || reachWords(plan)); }).join('')}${plan.kind === 'walk' ? btn('uc-walk', 'data-walk', 'Walk there first', `${plan.cost} ft`) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
+      host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => { const why = u.why || (plan.kind === 'none' ? plan.words : ''); const on = !why && isArmed(u.verb); return btn(`uc-use${why ? ' off' : ''}${on ? ' armed' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${why ? 'true' : 'false'}" data-why="${esc(why)}"${on ? ' data-armed="true" aria-pressed="true"' : ''}`, on ? `Tap again${armed.say ? `: ${armed.say}` : ''}` : u.label, on ? u.label : why || reachWords(plan)); }).join('')}${plan.kind === 'walk' ? (isArmed(null) ? btn('uc-walk armed', 'data-walk data-armed="true" aria-pressed="true"', `Tap again${armed.say ? `: ${armed.say}` : ''}`, 'Walk there first') : btn('uc-walk', 'data-walk', 'Walk there first', `${plan.cost} ft`)) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
     }
     host.hidden = false; place(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
@@ -62,8 +72,8 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
     const stop = gate(e);
     if (stop) { toast(stop); return 'refused'; }
     const key = `${e.id}|${object}|${verb ?? ''}|${plan.hex.q},${plan.hex.r},${plan.hex.z ?? 0}`, step = askStep({ say: question(e, plan.hex) ?? '', key, mem: asked, now: Date.now(), ttl });
-    if (!step.go) { asked = step.mem; toast(step.ask, true, 4500); return 'asked'; }
-    asked = null;
+    if (!step.go) { asked = step.mem; toast(step.ask, true, 4500); arm(object, verb, step.ask); return 'asked'; }
+    asked = null; disarm();
     pending = verb ? { actor: e.id, object, verb, from: { ...e.pos }, hex: { ...plan.hex }, at: Date.now(), turn: turnOf(S) } : null;
     moved(plan.hex);
     act({ type: 'move', actor: e.id, to: plan.hex });
@@ -76,7 +86,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
     if (b.hasAttribute('data-close')) return close();
     if (!card || !e) return;
     if (b.hasAttribute('data-hero')) { const raw = card.raw; close(); return retap(raw); }
-    if (b.dataset.pick) { card = { object: b.dataset.pick, raw: card.raw, at: card.at }; return render(); }
+    if (b.dataset.pick) { disarm(); card = { object: b.dataset.pick, raw: card.raw, at: card.at }; return render(); }
     if (b.hasAttribute('data-walk')) { const o = card.object; if (go(e, o, null) === 'sent') close(); return; }
     if (b.dataset.verb) {
       if (b.getAttribute('aria-disabled') === 'true') return toast(b.dataset.why);
@@ -95,6 +105,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       const found = objectsTapped(S, e, { hex: hit.hex, at: raw.at ?? null, screen });
       if (!found.length) { close(); return false; }
       const first = found[0].id, many = found.length > 1;
+      disarm();
       card = tapped ? { pick: found.map((f) => f.id), raw, at: raw.at ?? null, object: first } : many ? { pick: found.map((f) => f.id), raw, at: raw.at ?? null, object: first } : { object: first, raw, at: raw.at ?? null };
       openHero = e.id; openAt = { ...e.pos };
       render();
@@ -119,6 +130,6 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       }
       if (card) render();
     },
-    refused() { pending = null; asked = null; },
+    refused() { pending = null; asked = null; disarm(); if (card) render(); },
   };
 }
