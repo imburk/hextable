@@ -35,7 +35,7 @@ export function markWords({ name, feet, cover, why, friend, taken, touch = false
   const far = Number.isFinite(feet) ? `, ${feet} ft` : '';
   const head = `Marked: ${name}${far}${cover ? `, ${cover}` : ''}`, says = String(why ?? '').replace(/\.$/, '');
   if (taken) return touch ? `${head}. Tap the die to cast it.` : `${head}. Enter casts, V or C mark another.`;
-  if (why) return touch ? `${head}. A tap would say: ${says}.` : `${head}. Enter would say: ${says}.${/\bwall between\b/i.test(says) ? ' V for the next foe.' : ''}`;       // #1924 (2): the first V can mark a foe behind a wall, and Enter then only repeats that: the words say V goes on (words only; the order of V is as it was)
+  if (why) return touch ? `${head}. A tap would say: ${says}.` : `${head}. Enter would say: ${says}.`;
   if (friend) return touch ? `${head}. Not an enemy: a tap asks first.` : `${head}. Not an enemy: Enter asks first.`;
   return touch ? `${head}. Tap it to take it.` : `${head}. Enter takes it.`;
 }
