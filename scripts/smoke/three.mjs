@@ -370,6 +370,28 @@ async function levelTokens(browser, url, name, opts) {
         const after = await page.evaluate((i) => JSON.stringify(window.hextable.state.entities[i].pos), ids[2]);
         if (after !== before) throw new Error(`the hero walked: ${before} -> ${after}`);
       });
+      await run.do('#1920: a tap on a drawn cellar cell 2-3 hexes away walks the cellar hero there, with no "another level" toast', async () => {
+        await page.evaluate((i) => window.hextable.select(i), ids[2]);
+        await sleep(600);
+        const found = await page.evaluate((i) => {
+          const h = window.hextable, R = h.R, me = h.state.entities[i].pos, out = [];
+          for (let q = -6; q <= 6; q++) for (let r = -6; r <= 6; r++) {
+            if (Math.abs(q + r) > 6) continue;
+            const d = (Math.abs(q - me.q) + Math.abs(r - me.r) + Math.abs(q + r - me.q - me.r)) / 2;
+            if (d < 2 || d > 3) continue;
+            const p = R.screenOf({ q, r, z: -30 }, 0); if (!p || p.x < 20 || p.y < 20 || p.x > innerWidth - 20 || p.y > innerHeight - 20) continue;
+            const hit = R.hitAt(p.x, p.y); if (hit?.hex && hit.hex.q === q && hit.hex.r === r && hit.hex.z === -30 && !hit.id) out.push({ q, r, x: p.x, y: p.y, over: hit.over ?? null });
+          }
+          return out;
+        }, ids[2]);
+        if (!found.length) throw new Error('no cellar cell 2-3 hexes away is picked as itself');
+        const c = found[0]; console.log(`       note: ${found.length} cellar cells picked as themselves, ${found.filter((f) => f.over !== null).length} of them with over set; tapping ${c.q},${c.r} (over ${c.over})`);
+        await page.evaluate(() => { const el = document.getElementById('toast'); window.__lv = []; new MutationObserver(() => { if (!el.hidden) window.__lv.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true, attributes: true }); });
+        await tapAt(page, touch, c.x, c.y);
+        await wait(page, ([i, c]) => { const p = window.hextable.state.entities[i].pos; return p.q === c.q && p.r === c.r; }, [ids[2], c], 6000)
+          .catch(async (err) => { throw new Error(`${String(err.message).split(';')[0].slice(0, 60)}; tapped cell ${c.q},${c.r} (over ${c.over}), toasts ${JSON.stringify(await page.evaluate(() => window.__lv))}`); });
+        if (await page.evaluate(() => window.__lv.some((x) => /another level/i.test(x)))) throw new Error('the walk was told it is on another level');
+      });
     } finally { await ctx.close(); }
   });
 }
