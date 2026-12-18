@@ -23,6 +23,7 @@ import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
+import { initObjectCard } from './objectcard.js';       // #1918
 import { whyNot, orderByWalk, keyOrder, rearmStep, walkOfferWords, noWalkWords, shownWords, markWalkWords, walkAsk, newWalkMemo, walkBudgetMs, walkTakeUp, planWalk, lookingWords, byFinger, WALK_TRIES, WALK_WAIT_MS } from './walkup.js';       // #1856
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct, isDirection, directionAct, directionWhy, directionWords } from './againaim.js';
 import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
@@ -1077,6 +1078,7 @@ function onUpdate(state, events, fresh) {
   // A player is shown the movement an Opportunity Attack gave as soon as it comes: their creature is selected and looked at (the DM keeps their own choice; solo is both).
   if (!isDM() || T.solo) { const o = offers(S).find((x) => !hadOffer.has(x.id) && mine(S.entities[x.id])); if (o) { select(o.id); R.focus(o.id); } }
   if (mode.kind === 'attack' || mode.kind === 'famAttack' || (mode.kind === 'feature' && !mode.area) || (mode.kind === 'action' && !mode.area) || (mode.kind === 'spell' && !mode.keep)) mode = MOVE;
+  UC.updated(S, events);       // #1918: the walk for a use is followed by the use; an open card is drawn again
   { const back = rearmWalk(); if (back && (mode === MOVE || mode === back)) mode = back; }       // #1856: the attack the walk was for is armed again
   // Attacks a feature granted (Flurry of Blows) are armed for the player at once, and again after each strike, so a tap on a foe makes them (flurry.js).
   { const me = S.entities[selId], fl = me && mine(me) && up(me) ? rearm(S, me, events) : null; if (fl && mode === MOVE) mode = fl; }
@@ -2842,6 +2844,7 @@ R.onTap = (raw0) => {
     }
     return refresh();
   }
+  if (mode.kind === 'move' && UC.tap(raw0, hit, tapped)) return;       // #1918: a tap on a lever, chest or door the hero could use offers its uses (objectcard.js)
   // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
   // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
   if (tapped?.id === selId && !(mode.kind === 'move' && headOverFloor(hit.at, R.bodyOf(selId), raw0.named, selId))) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over; #1913: but its head and shoulders, drawn over the next hex's floor, are that hex's where it is empty and in reach (the stray test below)
@@ -3046,7 +3049,11 @@ addEventListener('hextable-height-tag', (ev) => {
   if (e.id !== selId) { select(e.id); refresh(); } if (mine(e) && mode.kind !== 'fly') flyOpen(e);
 });
 // #1761: the party walks together. The button arms the walk (or puts it down); a tap on a hex sends the engine's `partyFollow` if the others are not yet behind the leader, then the leader's `move`.
+let partyDown = null;       // #1919: where the press on the button began (the touch adjustment moves a tap near the button onto it: it was a tap on the map)
+$('cam-party').addEventListener('pointerdown', (ev) => { partyDown = { x: ev.clientX, y: ev.clientY }; });
 $('cam-party').onclick = () => {
+  const stray = GM.strayPress(partyDown, $('cam-party').getBoundingClientRect()); partyDown = null;
+  if (stray) return void (document.elementFromPoint(stray.x, stray.y)?.id === 'gl' && R.tapAt(stray.x, stray.y));       // #1919: it goes where it was aimed, as a tap on the map; it never arms the walk
   if (!S || skipping()) return;
   if (mode.kind === 'party') return setMode(MOVE);
   const lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);
@@ -3438,6 +3445,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) KB.re
 setInterval(() => KB.tick(), 30);
 
 const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu: () => closeDM(), refresh: () => refresh(), tileHex: (x, y, l) => R.tileHex(x, y, l), dmLevel: () => dmLevel() });      // the DM's water and tides (water.js)
+const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, toast, skipping, screen: (p) => R.screenOf(p), moved: (hex) => { lastMove = { hex, at: Date.now() }; }, retap: (raw) => R.onTap({ ...raw, noObject: true }),       // #1918: the card at a map object, and the walk to use it
+  options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
+  drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
+  question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });
 const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh() });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
@@ -3527,7 +3538,7 @@ $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[d
 // The Items tab arms a spell from an item that is aimed (a Light with an object in reach is one: `needsAim` in actionpanel.js `itemRows`, #1562); the hint bar asks where it shines as it does for the spell itself.
 const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); };
 const AP = initActionPanel({ comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
-  castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); showSkills($('ap-bar-sheet'), $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
+  castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); showSkills($('ap-bar-sheet'), $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
   budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }),
   openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem,
@@ -3686,7 +3697,7 @@ function start(transport, map = null) {
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
     if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
-    WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg);
+    WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg); UC.refused();
     if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
       showLobby(msg); return;

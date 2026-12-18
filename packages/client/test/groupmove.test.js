@@ -134,3 +134,21 @@ test('app.js says it once per update, to a player who leads (the DM only at a so
   const { readFileSync } = await import('node:fs');
   assert.match(readFileSync(new URL('../app.js', import.meta.url), 'utf8'), /const say = GM\.stoppedWords\(events, \(id\) => \(T\.solo \|\| !isDM\(\)\) && mine\(S\.entities\[id\]\)\); if \(say\) toast\(say, true\);/);
 });
+// #1919 (replay KT32): a press that began on the map beside the Party button, handed to the button by the phone's touch adjustment, is a tap on the map and never arms the walk.
+test('strayPress: a press that began outside the button is the map\'s; one inside, or none, is the button\'s', async () => {
+  const G = await import(pathToFileURL(join(tmp, 'groupmove.js')).href);
+  const rect = { left: 304, top: 117, right: 378, bottom: 161 };
+  assert.deepEqual(G.strayPress({ x: 297, y: 160 }, rect), { x: 297, y: 160 }, 'seven pixels left of the button: the map');
+  assert.deepEqual(G.strayPress({ x: 340, y: 166 }, rect), { x: 340, y: 166 }, 'below it');
+  assert.equal(G.strayPress({ x: 304, y: 161 }, rect), null, 'the corner pixel is the button');
+  assert.equal(G.strayPress({ x: 340, y: 140 }, rect), null, 'on it');
+  assert.equal(G.strayPress(null, rect), null, 'a key or a call from code has no press');
+});
+test('app.js: the Party button sends a press that began outside it to the map, before it arms anything', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8'), at = src.indexOf("$('cam-party').onclick");
+  const body = src.slice(at, src.indexOf('\nfunction partyTap', at));
+  assert.match(src, /\$\('cam-party'\)\.addEventListener\('pointerdown'/);
+  assert.ok(body.indexOf('GM.strayPress') > 0 && body.indexOf('GM.strayPress') < body.indexOf("setMode({ kind: 'party'"), 'the stray press is answered first');
+  assert.match(body, /R\.tapAt\(stray\.x, stray\.y\)/);
+});

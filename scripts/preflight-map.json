@@ -1097,6 +1097,24 @@
   },
   {
     "when": [
+      "packages/client/objectuse.js",
+      "packages/client/objectcard.js",
+      "packages/client/objectcard.css"
+    ],
+    "tests": [
+      "packages/client/test/objectuse.test.js",
+      "packages/client/test/actionpanel.test.js"
+    ],
+    "smoke": [
+      "objectaim",
+      "actionpanel",
+      "nametap",
+      "drawer"
+    ],
+    "why": "#1918: a tap on a usable map object offers its uses, walks to the cell the engine's reach holds from and uses (objectcard.js, objectuse.js; app.js's tap handler calls it before a tap selects or walks). The objectaim entry's objectuse pass counts the taps; actionpanel pins the Use list that now holds objects out of reach; nametap and drawer pin the tap handler and the overlays"
+  },
+  {
+    "when": [
       "packages/client/castaims.js",
       "scripts/smoke/castaims.mjs"
     ],
