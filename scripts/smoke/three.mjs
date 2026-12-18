@@ -360,8 +360,9 @@ async function levelTokens(browser, url, name, opts) {
         await page.evaluate((i) => window.hextable.select(i), ids[2]);
         await sleep(600);
         const before = await page.evaluate((i) => JSON.stringify(window.hextable.state.entities[i].pos), ids[2]);
-        const pt = await page.evaluate(() => window.hextable.R.screenOf({ q: -4, r: 0, z: 0 }, 0));
-        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the yard hex is not on the canvas: ${JSON.stringify(pt)}`);
+        // a yard hex whose ray comes down through the yard and lands on the cellar floor beneath (the renderer's own pick says which: `over`)
+        const pt = await page.evaluate(() => { const R = window.hextable.R; for (let q = -6; q <= 6; q++) for (let r = -6; r <= 6; r++) { if (Math.abs(q + r) > 6 || (q === -3 && r === 2)) continue; const p = R.screenOf({ q, r, z: 0 }, 0); if (p && p.x > 20 && p.y > 20 && p.x < innerWidth - 20 && p.y < innerHeight - 20 && R.hitAt(p.x, p.y)?.over === 0) return p; } return null; });
+        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`no yard hex gives a pick over the yard: ${JSON.stringify(pt)}`);
         await tapAt(page, touch, pt.x, pt.y);
         await wait(page, () => /on another level/i.test(document.getElementById('toast')?.textContent ?? ''), null, 4000)
           .catch(async (err) => { throw new Error(`${String(err.message).split(';')[0].slice(0, 60)}; the toast says "${await page.textContent('#toast')}", tapped ${JSON.stringify(pt)}`); });
