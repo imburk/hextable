@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../tilepick.js'), join(tmp, 'tilepick.js'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { tileAlongRay, takeName, markBehind } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
+const { tileAlongRay, takeName, markBehind, markUnder } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
 const { HEX } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
 
 const UNIT = Math.sqrt(3) / 5, topOf = (t) => (t.h ?? 0) * UNIT + 0.6, planeAt = 0.6 + 0.035;
@@ -105,4 +105,18 @@ test('#1929: the same spot tapped again reaches each creature in turn, so every 
   assert.equal(tap(onS1()), 's3');
   assert.equal(tap(onS1()), 's1');
   assert.equal(tap(onS1()), 's3', 'a third tap is a first tap again');
+});
+
+// #1935 (KT39): the body path, where no name took the tap: Healing Word marked Gargoyle 1, the next tap is on its body with Sword 3 only under the finger (`under`). `markUnder` is what the app asks after `foeUnderTap`'s own choice.
+test('#1935: the same spot tapped again, on a body, reaches each creature in turn', () => {
+  const may = (id) => ['garg', 'sw3'].includes(id), marked = [];
+  const tap = () => { const id = markUnder('garg', { marked, under: ['garg', 'sw3'], valid: may }); marked.splice(0, marked.length, id); return id; };
+  assert.equal(tap(), 'garg', 'a first tap marks the creature the ray met');
+  assert.equal(tap(), 'sw3', 'the second is for the body under the finger');
+  assert.equal(tap(), 'garg', 'a third is a first tap again');
+});
+test('#1935: where a name took the tap, markBehind and markUnder agree on the next creature', () => {
+  const raw = { id: 's1', far: 5, under: ['s1', 's3'], named: [{ id: 's3', far: 4, exact: true }] };
+  assert.equal(markBehind(raw, 's3', { marked: ['s3'], posOf }).id, 's1');
+  assert.equal(markUnder('s3', { marked: ['s3'], under: ['s3', 's1'] }), 's1');
 });
