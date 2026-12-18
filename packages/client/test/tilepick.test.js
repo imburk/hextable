@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../tilepick.js'), join(tmp, 'tilepick.js'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { tileAlongRay, takeName, markBehind, markUnder } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
+const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
 const { HEX } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
 
 const UNIT = Math.sqrt(3) / 5, topOf = (t) => (t.h ?? 0) * UNIT + 0.6, planeAt = 0.6 + 0.035;
@@ -119,4 +119,32 @@ test('#1935: where a name took the tap, markBehind and markUnder agree on the ne
   const raw = { id: 's1', far: 5, under: ['s1', 's3'], named: [{ id: 's3', far: 4, exact: true }] };
   assert.equal(markBehind(raw, 's3', { marked: ['s3'], posOf }).id, 's1');
   assert.equal(markUnder('s3', { marked: ['s3'], under: ['s3', 's1'] }), 's1');
+});
+
+// #1938 (KT40, probe PICK4): a spell aimed at one creature (`bodyWins`): a nearer name drawn over another creature's body no longer takes a FIRST tap from that body.
+const wins = (raw0, opts = {}) => takeName(raw0, posOf, { marked: [], bodyWins: true, ...opts });
+test('#1938: a name over another valid body: the body the ray met wins, on a first tap', () => {
+  const t = wins(onS1());
+  assert.equal(t.id, 's1'); assert.deepEqual(t.hex, POS.s1); assert.equal(t.byName, undefined); assert.deepEqual(t.named, []);
+  assert.equal(takeName(onS1(), posOf, { marked: [] }).id, 's3', 'without bodyWins (an attack, a feature, a multi-target spell) the name still wins');
+  assert.equal(wins(onS1(), { marked: ['s3'] }).id, 's1', 'and a second tap is the same');
+});
+test('#1938: a body the spell cannot take does not beat the name', () => {
+  assert.equal(wins(onS1(), { may: (id) => id !== 's1' }).id, 's3');
+  assert.equal(wins(onS1(), { may: (id) => id !== 's1' }).byName, true);
+});
+test('#1938: no body met: the nearest other valid body under the finger wins, unless the name\'s own creature is under it', () => {
+  const raw0 = (under) => ({ id: null, hex: POS.s3, far: null, under, named: [{ id: 's3', far: 20, exact: true }] });
+  const t = wins(raw0(['s1', 's2']));
+  assert.equal(t.id, 's1'); assert.deepEqual(t.along, ['s1']); assert.deepEqual(t.under, ['s2']);
+  assert.equal(wins(raw0(['s3', 's1'])).id, 's3', 'its label over its own body');
+  assert.equal(wins(raw0(['s3', 's1'])).byName, true);
+  assert.equal(wins(raw0([])).id, 's3', 'nothing under the finger: the name');
+  assert.equal(wins(raw0(['dead'])).id, 's3', 'a creature that is not on the map is not taken');
+});
+test('#1938: its own name over its own body, a fly column and a plane are left as they were', () => {
+  const own = { id: 's3', hex: POS.s3, far: 20, under: ['s3'], named: [{ id: 's3', far: 20, exact: true }] };
+  assert.equal(wins(own), own);
+  assert.equal(wins(onS1({ block: 1 })).block, 1);
+  assert.equal(bodyBehind(onS1({ plane: true }), 's3', { posOf }), null);
 });
