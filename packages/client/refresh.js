@@ -17,4 +17,4 @@ export function refreshReport(events, names, { party = false, block = false } = 
 // The note under the sheet's button: the engine's own refusal if it would refuse now, else what the button does.
 export const refreshNote = (why) => why || 'Makes this character again from its saved sheet, so it picks up what the content has gained since. Hit points, slots and conditions stay.';
 // The same for a monster, from its stat block (the pack's, or the table's own homebrew).
-export const refreshBlockNote = (why) => why || 'Makes this monster again from its current stat block, so it picks up what the block has gained since it was added. Its name, place, hit points taken, conditions, what it has used and whether it is hidden stay.';
+export const refreshBlockNote = (why) => why || 'Makes this monster again from its current stat block, so it picks up what the block has gained since it was added. Its name, place, hit points taken, conditions, what it has used and whether it is hidden stay. An Armor Class set by hand is not kept: the block\'s comes back.';

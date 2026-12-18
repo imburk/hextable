@@ -110,7 +110,7 @@ export function refreshOne(s, e, ev) {
 //   Kept here: who it is (id, `tpl`, name, kind, side, owner, place and height, `enc`), and what the block adds to its Hit Point maximum: Hit Point maximum gained from a lasting effect (Aid, Heroes' Feast)
 //     is read back from the effect's parts, so it is not lost and not given twice when the effect ends.
 //   Not touched: the fight (its place in the order and what it has used this turn live in `s.encounter`, by id), lasting effects, zones and bonds, which name it by id.
-// Refused, nothing changes: no stat block (typed in by hand, or the block's pack is not loaded), a creature a spell made (a summon, a familiar: its numbers came from its caster), a creature in another form,
+// Refused, nothing changes: no stat block (typed in by hand, or the block's pack is not loaded), a creature a spell made (a summon, a familiar: its numbers came from its caster; a pet or mount the DM bonded is not one), a creature in another form,
 // one with an ability score lowered (the lowered score, and the saves and skills worked from it, would be lost: restore it first), and no room for a changed size.
 // A Hit Point maximum has no way to be set by hand for a monster, and none is rolled (`hp` is the block's number): the block's, plus what is gained, less what is drained.
 const FROM_BLOCK = new Set(['level', 'size', 'ac', 'hp', 'maxHp', 'speed', 'speeds', 'hover', 'senses', 'abil', 'prof', 'initBonus', 'saveProf', 'saveBonus', 'skills', 'expertise', 'tools', 'skillBonus',
@@ -121,7 +121,10 @@ export const MONSTER_FIELDS = { remade: [...FROM_BLOCK], settled: [...SETTLED] }
 const hpGained = (s, e) => effectsOf(s).reduce((n, fx) => n + fx.parts.reduce((m, p) => m + (!p.ended && p.target === e.id && Number.isInteger(p.hpMax) ? p.hpMax : 0), 0), 0);
 export function refreshMonster(s, e, ev) {
   typeof e.tpl === 'string' || fail(`${e.name} was typed in by hand and has no stat block to refresh from.`);
-  (!e.bond && !Object.hasOwn(CONTENT.summons, e.tpl)) || fail(`${e.name} was made by a spell, and its numbers came from its caster, so a stat block cannot make it again.`);
+  // A bond the DM made (`bond`, companions.js: a pet, a hired mount) changes nothing about the creature's numbers, so it is made again like any monster and keeps its bond (bonds name it by id).
+  // A bond a spell made carries `source` (the spell) or `fx` (its lasting effect): that creature's numbers came from its caster.
+  const byDm = e.bond && e.bond.source == null && e.bond.fx == null && e.bond.dominated !== true;
+  ((!e.bond || byDm) && !Object.hasOwn(CONTENT.summons, e.tpl)) || fail(`${e.name} was made by a spell, and its numbers came from its caster, so a stat block cannot make it again.`);
   !e.form || fail(`${e.name} is in the form of a ${e.form.name ?? 'another creature'}. Leave the form first.`);
   Object.hasOwn(MONSTERS, e.tpl) || fail(`${e.name}'s stat block "${e.tpl.slice(0, 60)}" is not in this table's rules${hbId(e.tpl) ? ' (its homebrew pack is not loaded)' : ''}, so there is nothing to refresh from.`);
   const lowered = Object.keys(e.abilLost ?? {});

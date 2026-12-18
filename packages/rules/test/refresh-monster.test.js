@@ -179,6 +179,11 @@ test("refusals, each with a plain reason, and nothing changes", () => {
   // A summon from a block, with its caster's numbers.
   const fam = spawn(s, "wolf", { name: "Familiar" });
   ok(apply(s, { type: "bond", actor: fam, to: "wizard", kind: "familiar" }, DM));
+  s.entities[fam].bond.source = "find-familiar";          // what a spell's summon step writes on its bond (a bond the DM made has no source)
+  refused(s, fam, /made by a spell, and its numbers came from its caster/);
+  s.entities[fam].bond.source = null; s.entities[fam].bond.fx = "fx1";
+  refused(s, fam, /made by a spell, and its numbers came from its caster/);
+  s.entities[fam].bond.fx = null; s.entities[fam].bond.source = "dominate-beast"; s.entities[fam].bond.dominated = true;
   refused(s, fam, /made by a spell, and its numbers came from its caster/);
   const block = Object.keys(CONTENT.summons)[0];
   if (block) {
@@ -266,4 +271,17 @@ test("refreshing everyone (no actor) still means the party's characters: a monst
   assert.equal(s.entities.m1.ac, 3);
   assert.ok(!r.events.some((e) => e.id === "m1"));
   assert.notEqual(was, "");
+});
+
+test("a pet or mount the DM bonded is made again from its block and stays bonded", () => {
+  const s = newGame(5);
+  const pet = spawn(s, "wolf", { name: "Pet" });
+  ok(apply(s, { type: "bond", actor: pet, to: "wizard", kind: "pet" }, DM));
+  const e = s.entities[pet], bond = json(e.bond), side = e.side;
+  e.hp = Math.max(1, e.hp - 3); e.ac += 5; const hp = e.hp;
+  ok(refresh(s, pet));
+  assert.equal(json(s.entities[pet].bond), bond, "its bond is as it was");
+  assert.equal(s.entities[pet].side, side);
+  assert.equal(s.entities[pet].hp, hp, "the damage it had taken stays");
+  assert.equal(s.entities[pet].ac, MONSTERS.wolf.ac, "its Armor Class is the block's again");
 });
