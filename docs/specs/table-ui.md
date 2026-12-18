@@ -533,6 +533,19 @@ knew of at that moment (`classify`), the same rule `viewEvents` uses.
   revealed region the fight is in, else the map's name); `encounterEnd`
   gains `fight` (that id). These feed Decision 5.
 
+**Carried by the foes (#1914).** Loot stays the DM's word: nothing is rolled
+and nothing is given by itself. The DM's form (never the players' card) has a
+section under the loot lines, "Carried by the foes": each foe of the fight that
+is down and still has a body, with what is in its `gear` and its coins as one
+line ("35 gp, 5 sp"). One tap adds it as a loot line, by name, or as that item
+when the name is a pack item, and the row then reads "Added". `foeCarry` in
+`rewards.js` is the pure list (rows are matched to loot lines by name, so two
+daggers and one Dagger line show one added). A loot line made so carries no
+`from`: players are sent the same record as for a line typed by hand, and
+nothing of a foe they never knew of. Publishing does not take the thing off the
+foe: the line is a copy, and the foe's `gear` and purse stay as they were.
+Coins are a text line, as when typed by hand; they land in `gear`, not in a purse.
+
 ### Decision 5: the log by combat
 
 **Question.** One collapsible entry per fight, with a summary and the
