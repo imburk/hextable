@@ -48,63 +48,61 @@ test('a sunken tile is picked on its own top', () => {
 });
 
 // #1929: a spell's marking, second tap. Four swords: sword 3 is nearer the eye and its name is drawn over sword 1's body, so a tap on sword 1's body is taken for sword 3 (#1881's first-tap rule); the tap on the
-// creature a name took that is already marked is for the body under the finger.
+// creature a name took that is already marked is for the body under the finger. `takeName` asks `markBehind` where it is given `marked` (the creatures marked so far: the app gives it for a spell only).
 const POS = { s1: { q: 2, r: 0, z: 0 }, s2: { q: 3, r: -1, z: 0 }, s3: { q: 2, r: -1, z: 0 }, s4: { q: 4, r: -1, z: 0 }, dead: { q: 5, r: 5, z: 0 } };
 const posOf = (id) => POS[id] && id !== 'dead' ? POS[id] : null;
 // the ray met sword 1's body (far 30); sword 3's name, nearer (far 20), is under the finger
 const onS1 = (extra = {}) => ({ id: 's1', hex: POS.s1, far: 30, along: ['s1'], under: ['s1'], named: [{ id: 's3', far: 20, exact: true }], ...extra });
-const mark = (raw0, marked, opts = {}) => markBehind(raw0, takeName(raw0, posOf, opts.names ?? {}), { marked, posOf, ...opts });
+const tapped = (raw0, marked, opts = {}) => takeName(raw0, posOf, { marked, ...opts });
 
 test('#1929: a first tap on a body under a nearer name still marks the name\'s creature (#1881)', () => {
-  const raw0 = onS1(), t = takeName(raw0, posOf);
-  assert.equal(t.id, 's3'); assert.equal(t.byName, true);
-  assert.equal(markBehind(raw0, t, { marked: [], posOf }), null);
-  assert.equal(markBehind(raw0, t, { marked: undefined, posOf }), null);
-  assert.equal(markBehind(raw0, t, { marked: ['s2'], posOf }), null, 'another creature is marked, not the one the name took');
+  for (const marked of [undefined, null, [], ['s2'], ['s1']]) {
+    const t = tapped(onS1(), marked);
+    assert.equal(t.id, 's3', JSON.stringify(marked)); assert.equal(t.byName, true);
+  }
 });
 
 test('#1929: the second tap, with the name\'s creature already marked, marks the body the ray met', () => {
-  const raw0 = onS1(), got = mark(raw0, ['s3']);
+  const got = tapped(onS1(), ['s3']);
   assert.equal(got.id, 's1'); assert.deepEqual(got.hex, POS.s1); assert.equal(got.byName, undefined);
-  assert.equal(got, raw0, 'the renderer\'s own hit, no name in the way');
+  assert.deepEqual(got.named, [], 'no name is left to take it again');
+  assert.equal(markBehind(onS1(), 's3', { marked: ['s3'], posOf }).id, 's1');
+  assert.equal(markBehind(onS1(), 's3', { marked: [], posOf }), null);
 });
 
 test('#1929: a body the spell cannot be aimed at is not marked in place of the name\'s creature', () => {
-  assert.equal(mark(onS1(), ['s3'], { may: (id) => id !== 's1' }), null);
-  assert.equal(mark(onS1({ id: 's1', under: ['s1'] }), ['s3'], { may: (id) => id === 's3' }), null);
+  assert.deepEqual(tapped(onS1(), ['s3'], { may: (id) => id !== 's1' }), takeName(onS1(), posOf, { may: (id) => id !== 's1' }), 'as a first tap');
+  assert.equal(tapped(onS1(), ['s3'], { may: (id) => id !== 's1' }).id, 's3');
+  assert.equal(markBehind(onS1(), 's3', { marked: ['s3'], may: (id) => id !== 's1', posOf }), null);
 });
 
 test('#1929: with no other body under the finger nothing changes', () => {
   const raw0 = { id: null, hex: POS.s3, far: null, under: [], named: [{ id: 's3', far: 20, exact: true }] };
-  assert.equal(takeName(raw0, posOf).byName, true);
-  assert.equal(mark(raw0, ['s3']), null);
+  assert.equal(tapped(raw0, ['s3']).byName, true); assert.equal(tapped(raw0, ['s3']).id, 's3');
   const own = { id: 's3', hex: POS.s3, far: 20, under: ['s3'], named: [{ id: 's3', far: 20, exact: true }] };
-  assert.equal(markBehind(own, takeName(own, posOf), { marked: ['s3'], posOf }), null, 'the body of the very creature is its own');
+  assert.equal(markBehind(own, 's3', { marked: ['s3'], posOf }), null, 'the body of the very creature is its own');
+  assert.equal(tapped(own, ['s3']), own, 'its own name over its own body is the body\'s tap, as before');
 });
 
 test('#1929: the nearest other body under the finger is taken where the ray went by it', () => {
   const raw0 = { id: null, hex: POS.s3, far: null, under: ['s3', 's1', 's2'], named: [{ id: 's3', far: 20, exact: true }] };
-  const got = mark(raw0, ['s3']);
+  const got = tapped(raw0, ['s3']);
   assert.equal(got.id, 's1'); assert.deepEqual(got.hex, POS.s1); assert.deepEqual(got.along, ['s1']); assert.deepEqual(got.under, ['s3', 's2']);
   assert.equal(got.byName, undefined);
-  const skip = mark(raw0, ['s3'], { may: (id) => id !== 's1' });
-  assert.equal(skip.id, 's2', 'a body the spell cannot take is passed over for the next');
-  assert.equal(mark({ ...raw0, under: ['s3', 'dead'] }, ['s3']), null, 'a creature that is not on the map is not taken');
+  assert.equal(tapped(raw0, ['s3'], { may: (id) => id !== 's1' }).id, 's2', 'a body the spell cannot take is passed over for the next');
+  assert.equal(tapped({ ...raw0, under: ['s3', 'dead'] }, ['s3']).id, 's3', 'a creature that is not on the map is not taken');
 });
 
-test('#1929: a tap that is not a name\'s, or is on a fly column or a plane, is left alone', () => {
-  const plain = { id: 's1', hex: POS.s1, far: 30, under: ['s1'], named: [] };
-  assert.equal(markBehind(plain, plain, { marked: ['s1', 's3'], posOf }), null);
-  assert.equal(markBehind(onS1({ block: 1 }), { ...takeName(onS1(), posOf) }, { marked: ['s3'], posOf }), null);
-  assert.equal(markBehind(onS1({ plane: true }), { ...takeName(onS1(), posOf) }, { marked: ['s3'], posOf }), null);
-  assert.equal(markBehind(null, null, { marked: ['s3'], posOf }), null);
+test('#1929: a fly column or a plane is left alone', () => {
+  assert.equal(markBehind(onS1({ block: 1 }), 's3', { marked: ['s3'], posOf }), null);
+  assert.equal(markBehind(onS1({ plane: true }), 's3', { marked: ['s3'], posOf }), null);
+  assert.equal(markBehind(null, 's3', { marked: ['s3'], posOf }), null);
+  assert.equal(markBehind(onS1(), null, { marked: ['s3'], posOf }), null);
 });
 
-test('#1929: the same spot tapped again and again reaches each creature in turn, so every sword is markable within two taps', () => {
-  const picked = []; let hits = 0;
-  const tap = (raw0) => { const t = takeName(raw0, posOf), raw = markBehind(raw0, t, { marked: picked, posOf }) ?? t; picked.splice(0, picked.length, raw.id); hits++; return raw.id; };
+test('#1929: the same spot tapped again reaches each creature in turn, so every sword is markable within two taps', () => {
+  const picked = []; const tap = (raw0) => { const raw = takeName(raw0, posOf, { marked: picked }); picked.splice(0, picked.length, raw.id); return raw.id; };
   assert.equal(tap(onS1()), 's3');
   assert.equal(tap(onS1()), 's1');
-  assert.equal(hits, 2);
-  assert.equal(tap(onS1()), 's3', 'the choice goes back to the name\'s creature: a third tap is a first tap again');
+  assert.equal(tap(onS1()), 's3', 'a third tap is a first tap again');
 });

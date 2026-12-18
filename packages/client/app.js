@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
-import { floorOfFriend, foeUnderFinger, nameMay, takeName, markBehind } from './tilepick.js';       // #1820, #1823, #1881, #1929
+import { floorOfFriend, foeUnderFinger, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { sightHelp } from './sightwords.js';       // #1900
@@ -2729,15 +2729,13 @@ function namesWanted(raw0) {
     if (mode.area) return null;
     try { ids = targetsFor(S, e, { feature: mode.id, mode: mode.extra?.mode }); } catch { return null; }
   }
-  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : {}) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts
+  return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [] }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
 }
 R.onTap = (raw0) => {
   if (!S || !T) return;
   if (placingSkips(S, isDM(), mode.kind) && !askedWords()) skipping();       // #1902: the DM's placing tap skips what plays and is then done (timeline.js); a question that waits is told as before (`tapSkips`)
   else if (tapSkips()) return;
-  const livePos = (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null);
-  const names = raw0.named?.length ? namesWanted(raw0) : null, named = names ? takeName(raw0, livePos, names) : raw0;       // #1881
-  const raw = (mode.kind === 'spell' && named.byName ? markBehind(raw0, named, { marked: mode.picked, may: names.may, posOf: livePos }) : null) ?? named;       // #1929: a second tap on the creature a name took for the spell's mark is for the body under the finger
+  const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
   if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
