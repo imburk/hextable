@@ -108,8 +108,19 @@ test('the words: "Tor takes the lead."', () => assert.equal(T.takesLeadWords('To
 
 test('app.js wires them: the log line, the toast to the old leader only, the chip', () => {
   const src = readFileSync(join(here, '../app.js'), 'utf8');
-  assert.match(src, /takesLead\.has\(ev\) \? `\$\{takesLeadWords\(n\(ev\.leader\)\)\}/, 'the follow line says who takes the lead');
+  assert.match(src, /takesLead\.has\(ev\)\) return withLuck\(\[`\$\{takesLeadWords\(name\(ev\.leader\)\)\}/, 'the follow line says who takes the lead');
   assert.match(src, /leadChange\(before, S, events\)/);
   assert.match(src, /!mine\(l\) && ch\.left\.some\(\(id\) => S\.entities\[id\] && mine\(S\.entities\[id\]\)\)\) toast\(takesLeadWords/, 'told: the old leader\'s player, never the one who took it');
   assert.match(src, /class="pr\$\{leads \? ' lead' : ''\}/, 'the chip carries the mark');
+});
+
+test('the log line of the follow that puts the party behind a new leader (read out of app.js)', () => {
+  const src = readFileSync(join(here, '../app.js'), 'utf8');
+  const line = src.split('\n').find((l) => l.startsWith("  if (ev.type === 'follow' && ev.leader && takesLead.has(ev))")) ?? assert.fail('describe has the line');
+  const names = { rogue: 'Rogue', fighter: 'Fighter' }, tagged = new WeakSet();
+  const f = new Function('takesLead', 'takesLeadWords', 'name', 'withLuck', 'kindOf', `return (ev) => { ${line}\n return null; };`)(tagged, T.takesLeadWords, (id) => names[id], (d) => d, () => 'x');
+  const ev = { type: 'follow', id: 'rogue', leader: 'fighter' };
+  assert.equal(f(ev), null, 'an ordinary follow keeps its own line');
+  tagged.add(ev);
+  assert.deepEqual(f(ev), ['Fighter takes the lead. Rogue follows Fighter.', '', 'x']);
 });

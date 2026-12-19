@@ -810,6 +810,7 @@ const takesLead = new WeakSet();
 function describe(ev) {
   const t = tideSay(ev);
   if (t) return withLuck([t.line, '', kindOf(ev)], ev);
+  if (ev.type === 'follow' && ev.leader && takesLead.has(ev)) return withLuck([`${takesLeadWords(name(ev.leader))} ${name(ev.id)} follows ${name(ev.leader)}.`, '', kindOf(ev)], ev);       // the follow that put somebody behind a new leader (kept out of `words`: follow-line.test.js reads that case alone)
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
   const d = c ? [c, ''] : words(ev);
   return d ? withLuck([d[0], d[1] || '', kindOf(ev)], ev) : null;
@@ -939,7 +940,7 @@ function words(ev) {
     case 'attuning': return [ev.cleared ? `${n(ev.id)} no longer means to attune to anything.` : ev.end ? `${n(ev.id)} will end their Attunement to ${ev.item} at the next Short Rest.` : `${n(ev.id)} will attune to ${ev.item} at the next Short Rest.`];
     case 'attuned': return [ev.failed ? `${n(ev.id)} couldn't ${ev.end ? 'end the Attunement to' : 'attune to'} ${ev.item}: ${ev.failed}` : `${n(ev.id)} ${ev.end ? 'is no longer attuned to' : 'is now attuned to'} ${ev.item}.`];
     case 'light': return [ev.bright || ev.dim ? `${n(ev.id)} carries ${ev.name ? `a ${ev.name.toLowerCase()}` : 'a light'}.` : `${n(ev.id)}'s light goes out.`];
-    case 'follow': return [ev.leader ? (takesLead.has(ev) ? `${takesLeadWords(n(ev.leader))} ${n(ev.id)} follows ${n(ev.leader)}.` : `${n(ev.id)} follows ${n(ev.leader)}.`) : ev.why === 'fell' ? `${n(ev.id)} fell and stops following ${n(ev.was)}.` : ev.why ? `${n(ev.id)} stops following ${n(ev.was)}: ${ev.why}${ev.hazard ? ` (${ev.hazard})` : ''}.` : `${n(ev.id)} stops following ${n(ev.was)}.`];
+    case 'follow': return [ev.leader ? `${n(ev.id)} follows ${n(ev.leader)}.` : ev.why === 'fell' ? `${n(ev.id)} fell and stops following ${n(ev.was)}.` : ev.why ? `${n(ev.id)} stops following ${n(ev.was)}: ${ev.why}${ev.hazard ? ` (${ev.hazard})` : ''}.` : `${n(ev.id)} stops following ${n(ev.was)}.`];
     case 'formation': return [ev.shape === 'custom' ? `Places behind ${n(ev.id)} were changed.` : `The party walks behind ${n(ev.id)} ${SHAPE_WORDS[ev.shape] ?? 'in a formation'}.`];
     case 'marchingOrder': return [`Marching order: ${ev.order.map(n).join(', ')}.`];
     case 'rewound': return [`The DM took the table back to ${ev.to === 'rest' ? 'the last rest' : 'the start of the fight'}.`, 'head'];
