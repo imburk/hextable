@@ -2149,7 +2149,7 @@ function renderSheet() {
   $('sheet-body').innerHTML = `
     <h2 class="sr-only">${esc(e.name)}</h2>
     ${isDM() ? importLine(T.solo ? soloRecall(['chronicle']) : chron, e) : ''}
-    ${levelUpHtml(S, e, { dm: isDM(), tag: 'sheet' })}
+    ${levelUpHtml(S, e, { dm: isDM(), tag: 'sheet', me: T?.you?.userId ?? null })}
     ${isDM() && missingText(e) ? `<p class="note" id="sheet-subclass-missing">${esc(missingText(e))}</p>` : ''}
     ${CLS.sheetBanner(e)}
     ${sec('abilities', 'Abilities and skills', `
@@ -3516,7 +3516,7 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM,
 const LG = initLegendary({ mount: document.body.appendChild(document.createElement('div')), skip: () => skipping(), auto: () => $('dm-auto').checked, state: () => S, isDM, act: (a) => act(a), toast: (m) => toast(m), dry, mode: () => mode, setMode: (m) => setMode(m), move: MOVE, render: () => refresh() });      // the DM's legendary window (legendary.js)
 // The cards that come after a fight: the party has fallen (defeat.js). Drawn from the state once the beats that led to it have played.
 const DF = initDefeat({ state: () => S, isDM, solo: () => !!T?.solo, info: () => T?.undoInfo ?? {}, rewind: (to) => T.rewind?.(to) });
-const CC = initConclusion({ act, state: () => S, isDM, owns: (e) => !isDM() && ownerOf(S, e) === T?.you?.userId, solo: () => !!T?.solo, code: () => T?.you?.code ?? 'solo', prefs, levelUp: (id) => QE.levelUp(id) });
+const CC = initConclusion({ act, state: () => S, isDM, userId: () => T?.you?.userId ?? null, owns: (e) => !isDM() && ownerOf(S, e) === T?.you?.userId, solo: () => !!T?.solo, code: () => T?.you?.code ?? 'solo', prefs, levelUp: (id) => QE.levelUp(id) });
 // Decision 2 (one overlay at a time): a card (rewards, defeat) folds the menu as a prompt does, once, as it comes, and the menu does not come back by itself.
 // The cards show and hide themselves (a chip, a button of the DM's tools, a sync), so what is watched is the page: the class each puts on the body.
 { let up = false;

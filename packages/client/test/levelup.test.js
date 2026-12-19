@@ -2,7 +2,7 @@
 // button is off. The engine's `levelUp` is the DM's alone; these words come from what the page is given and name no rule of their own.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -157,4 +157,22 @@ test('who is offered the button: not the DM, not in a fight, and, when told who 
 test('the level card of a player carries the ask button with the id of the character', () => {
   const s = newGame(5), g = s.entities.fighter; g.xp = 300;
   assert.match(levelCardHtml(s, [g], { dm: false, me: 'p1' }), /class="lu-ask" data-asklevel="fighter"/);
+});
+
+test('the rewards card offers the ask only for the hero its player owns (#1944)', () => {
+  const s = newGame(5), f = s.entities.fighter, r = s.entities.rogue; f.owner = 'p1'; r.owner = 'p2';
+  for (const e of [f, r]) { e.level = 3; e.xp = 2700; }      // level 4 is ready: no other test asks for it (what was asked is kept for the tab, by character and level)
+  const card = (e, me) => levelUpHtml(s, e, { dm: false, tag: 'cc', me });      // what conclusion.js draws for a row of the card
+  assert.match(card(f, 'p1'), /data-asklevel="fighter"/, 'their own hero: the ask');
+  assert.doesNotMatch(card(r, 'p1'), /data-asklevel/, 'a hero another player owns: no ask');
+  assert.match(card(r, 'p1'), /Only the DM levels/, 'the words of why stay');
+  assert.match(card(r, 'p2'), /data-asklevel="rogue"/);
+  assert.doesNotMatch(levelUpHtml(s, f, { dm: true, tag: 'cc', me: 'p1' }), /data-asklevel/, 'the DM never asks');
+});
+
+test('conclusion.js hands levelUpHtml the viewer, and app.js gives conclusion.js and the sheet theirs (read out of the files)', () => {
+  const con = readFileSync(join(here, '../conclusion.js'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(con, /levelUpHtml\(st, e, \{ dm: ctx\.isDM\(\), tag: 'cc', me: ctx\.userId\?\.\(\) \?\? null \}\)/);
+  assert.match(app, /initConclusion\(\{ act, state: \(\) => S, isDM, userId: \(\) => T\?\.you\?\.userId \?\? null,/);
+  assert.match(app, /levelUpHtml\(S, e, \{ dm: isDM\(\), tag: 'sheet', me: T\?\.you\?\.userId \?\? null \}\)/);
 });
