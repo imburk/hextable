@@ -5,11 +5,11 @@ import { conditionDef } from './modifiers.js';
 import { barBy, glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
 import { surfaces } from './space.js';
-import { seenOn, zoneLevel, zoneSent } from './vision.js';
-import { ZONE_AREA_FIELDS, ZONE_FIELDS } from './view-fields.js';
+import { seenOn, terrainSent, zoneLevel, zoneSent } from './vision.js';
+import { TERRAIN_FIELDS, ZONE_AREA_FIELDS, ZONE_FIELDS } from './view-fields.js';
 import { classify, hiddenIds, scrub } from './view-seen.js';
 
-export { WHY_PLAIN, seenOn, viewEffects, viewZones, zoneAliases, zoneLevel };
+export { WHY_PLAIN, seenOn, viewEffects, viewTerrains, viewZones, zoneAliases, zoneLevel };
 
 // The Difficulty Class a part carries as its own: `dc` (a repeated save's), `cdc` (a cure's), `noCast.dc`, `ward.dc`, `ends.dc` and any other `dc` or `cdc` inside it (DEBT T342).
 const dropDc = (o) => {
@@ -24,14 +24,14 @@ const dcOwner = (fx, p) => (p.noCast ? barBy(fx, p) : Object.hasOwn(p, 'dcBy') ?
 // it does they see everything on their own characters and, on other creatures, only the
 // conditions they could see by looking.
 function viewEffects(state) {
-  const out = [], hidden = hiddenIds(state), zones = viewZones(state), alias = zoneAliases(state);
+  const out = [], hidden = hiddenIds(state), zones = viewZones(state), terrains = viewTerrains(state), alias = zoneAliases(state);
   for (const fx of state.effects ?? []) {
     // A glyph's effect (Glyph of Warding) is told only when the party knows of one of its objects: otherwise it would say a glyph is there (docs/specs/rules-expansion.md, C3, decision 13b).
     if (fx.parts.some((p) => p.glyph) && !glyphKnown(state, fx)) continue;
-    const src = classify(state, fx.source), zone = zones.get(fx.id);
-    // An effect that is not theirs is sent only for its zone, if it has one they can see (below): as a zone and nothing else.
+    const src = classify(state, fx.source), zone = zones.get(fx.id), terrain = terrains.get(fx.id);
+    // An effect that is not theirs is sent only for its zone and its ground, if it has them in view (below): as a zone and nothing else.
     if (src !== 'open' && !fx.parts.some((p) => classify(state, p.target) === 'open')) {
-      if (zone) out.push({ id: zone.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? { conc: false, lasts: null, until: null } : { source: fx.source, conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts: [], zone: zone.zone });
+      if (zone || terrain) out.push({ id: (zone ?? terrain).id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? { conc: false, lasts: null, until: null } : { source: fx.source, conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts: [], ...(zone ? { zone: zone.zone } : {}), ...(terrain ? { terrain: terrain.terrain } : {}) });
       continue;
     }
     const parts = [];
@@ -70,7 +70,7 @@ function viewEffects(state) {
     // What a Symbol's Sphere put on a creature (engine/rolls.js `kid`) is told only where the party knows of the creature: with no part of it to send, the effect is not.
     if (fx.kid && !parts.length) continue;
     // A zone of a caster they do not know of is told as such whatever it holds of theirs: no concentration, no end, an id of its own.
-    out.push({ id: alias.get(fx.id) ?? fx.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? {} : { source: fx.source }), ...(alias.has(fx.id) ? { conc: false, lasts: null, until: null } : { conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts, ...(zone ? { zone: zone.zone } : {}) });
+    out.push({ id: alias.get(fx.id) ?? fx.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? {} : { source: fx.source }), ...(alias.has(fx.id) ? { conc: false, lasts: null, until: null } : { conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts, ...(zone ? { zone: zone.zone } : {}), ...(terrain ? { terrain: terrain.terrain } : {}) });
   }
   return out;
 }
@@ -103,23 +103,28 @@ function zoneLook(steps) {
 
 // The level a zone is on (#1306) is vision.js `zoneLevel`, re-exported for view-events.js.
 
+// The shape of an area as players are sent it (view-fields.js, ZONE_AREA_FIELDS): how big it is (`size`, `height`, `width`) only when every cell of it is sent, else two areas that differ only in a part nobody has seen would be told apart by them.
+const areaOf = (area, whole) => structuredClone(Object.fromEntries(ZONE_AREA_FIELDS.filter((f) => area[f] !== undefined && (whole || !['size', 'height', 'width'].includes(f))).map((f) => [f, area[f]])));
+// Its point: the place where its cell is sent; else only a height, the lowest surface of a cell of it that is sent (the client draws from the cells), never the origin's own.
+const originOf = (state, { origin, level, hexes }) => (origin ? (seenOn(state, level, origin) ? { q: origin.q, r: origin.r, z: origin.z ?? 0 } : { z: surfaces(state.map, parse(hexes[0]))[0]?.z ?? 0 }) : null);
+
 // The record a player is sent of a zone, or null where none is. Its cells are cut to those sent of the map on the zone's own level (`seenOn`). A zone that spans levels (a tall cylinder or sphere across a floor) keeps only the cells seen on the level of its origin (or creature): conservative, it may send less than the party sees of it, never more (DEBT T162).
 function zoneRecord(state, fx) {
   // A Magic Circle of a caster the party does not know of is not enforced against their creatures (engine/world.js, `circlesFor`: a refusal would tell them something stands
   // there), so it is not drawn either (vision.js `zoneSent`): runes that bar nobody would be a lie. The DM holds it by hand (the cast told them so).
   const sent = zoneSent(state, fx);
   if (!sent) return null;
-  const z = fx.zone, { cells, origin, level, hexes } = sent, whole = hexes.length === cells.length;
+  const z = fx.zone, { cells, level, hexes } = sent, whole = hexes.length === cells.length;
   const seen = { has: (k) => seenOn(state, level, parse(k)) };
   const rec = {};
   for (const k of Object.keys(ZONE_FIELDS)) {
     if (ZONE_FIELDS[k] === 'withheld' || k === 'follows') continue;
     // How big it is (`size`, `height`, `width`) only when every cell of it is sent: else two zones that differ only in a part nobody has seen would be told apart by them.
-    if (k === 'area') rec.area = structuredClone(Object.fromEntries(ZONE_AREA_FIELDS.filter((f) => z.area[f] !== undefined && (whole || !['size', 'height', 'width'].includes(f))).map((f) => [f, z.area[f]])));
+    if (k === 'area') rec.area = areaOf(z.area, whole);
     else if (k === 'hexes') rec.hexes = hexes;
     else if (k === 'origin') {
-      // The place where its cell is sent; else only a height, the lowest surface of a cell of it that is sent (the client draws from the cells), never the origin's own.
-      if (origin) rec.origin = seenOn(state, level, origin) ? { q: origin.q, r: origin.r, z: origin.z ?? 0 } : { z: surfaces(state.map, parse(hexes[0]))[0]?.z ?? 0 };
+      const o = originOf(state, sent);
+      if (o) rec.origin = o;
     }
     else if (k === 'body') { if (z.body) rec.body = z.body.filter((x) => seenOn(state, level, parse(x))); }
     // Wall of Fire's burning side (#1360): the band's cells kept in the area (`area.band`), cut as `hexes` are, on the zone's level. Only here, where the zone itself is sent (a wall
@@ -141,6 +146,23 @@ const WHY_PLAIN = new Set(['its time ran out', 'the fight ended', 'a fight began
   'a creature broke free', 'nothing is left of it', 'a creature it held took damage', 'it was used', 'triggered', 'landed', 'the wave has spent itself', 'it took no hold',
   'the weapon is no longer held', 'the DM ended it']);
 
+// The record a player is sent of an effect's ground and air (#1946), or null where none is: the cells that are sent of the map (vision.js `terrainSent`, the rule of a zone's), its shape and point as a zone's, what anyone looking would see of it, and nothing of how it works.
+function terrainRecord(state, fx) {
+  const sent = terrainSent(state, fx);
+  if (!sent) return null;
+  const t = fx.terrain, { cells, hexes } = sent, whole = hexes.length === cells.length, rec = {};
+  for (const k of Object.keys(TERRAIN_FIELDS)) {
+    if (TERRAIN_FIELDS[k] === 'withheld' || k === 'follows') continue;
+    if (k === 'area') rec.area = areaOf(t.area, whole);
+    else if (k === 'hexes') rec.hexes = hexes;
+    else if (k === 'origin') { const o = originOf(state, sent); if (o) rec.origin = o; }
+    else if (k === 'difficult') { if (t.difficult) rec.difficult = true; }
+    else if (k === 'silence') { if (t.silence && state.entities[fx.source]?.side === 'party') rec.silence = true; }
+    else if (t[k] !== undefined) rec[k] = structuredClone(t[k]);
+  }
+  return rec;
+}
+
 // The effects of a zone of a caster the party does not know of, that a player is sent in any way (its zone, or a part on one of theirs), by an id of their own
 // (`z1`, `z2`, in the order of the state): the effect's own number comes from the counter creatures share (T11). Map(effect id -> alias). The alias goes wherever
 // players are told of the effect: its entry in `effects`, a condition's `effect`, and the events `effectStart`, `effectEnd` and `zoneMoved`.
@@ -148,8 +170,8 @@ function zoneAliases(state) {
   const out = new Map();
   let n = 0;
   for (const fx of state.effects ?? []) {
-    if (!fx.zone || classify(state, fx.source) !== 'hidden') continue;
-    if (zoneRecord(state, fx) || fx.parts.some((p) => classify(state, p.target) === 'open')) out.set(fx.id, `z${++n}`);
+    if (!(fx.zone || fx.terrain) || classify(state, fx.source) !== 'hidden') continue;
+    if (zoneRecord(state, fx) || terrainRecord(state, fx) || fx.parts.some((p) => classify(state, p.target) === 'open')) out.set(fx.id, `z${++n}`);
   }
   return out;
 }
@@ -161,6 +183,17 @@ function viewZones(state) {
     if (!fx.zone) continue;
     const zone = zoneRecord(state, fx);
     if (zone) out.set(fx.id, { id: alias.get(fx.id) ?? fx.id, zone });
+  }
+  return out;
+}
+
+// Every effect's ground and air a player is sent: Map(effect id -> { id, terrain }), `id` as `effects` names the effect.
+function viewTerrains(state) {
+  const out = new Map(), alias = zoneAliases(state);
+  for (const fx of state.effects ?? []) {
+    if (!fx.terrain) continue;
+    const terrain = terrainRecord(state, fx);
+    if (terrain) out.set(fx.id, { id: alias.get(fx.id) ?? fx.id, terrain });
   }
   return out;
 }

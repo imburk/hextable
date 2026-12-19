@@ -327,11 +327,14 @@ test("Ice Storm: auto; its cylinder is Difficult Terrain until the end of the ca
   assert.ok(end.events.some((e) => e.type === "effectEnd" && e.fx === fx.id));
   turnOf(s, g.id);
   assert.equal(stepCost(s, g, { q: 9, r: 0 }), 5, "the ground is ordinary again");
-  // Players are not sent where the terrain is (the client has nothing to draw it with yet).
+  // Players are sent where the party's own terrain is (#1946: view-zones.js `terrainRecord`): the cells and that the ground is difficult.
   s.entities.wizard.owner = "pat";
   ok(apply(s, { type: "endTurn", actor: g.id }, DM)); turnOf(s, "wizard");
   ok(apply(s, { type: "cast", actor: "wizard", spell: "ice-storm", hex: { q: 8, r: 0 }, slot: 5 }, DM));
-  for (const x of view(s, PAT).effects) assert.equal("terrain" in x, false);
+  const sent = view(s, PAT).effects.filter((x) => x.spell === "ice-storm" && x.terrain);
+  assert.equal(sent.length, 1, "the party's Ice Storm carries its terrain");
+  assert.equal(sent[0].terrain.difficult, true);
+  assert.ok(sent[0].terrain.hexes.includes("9,0"));
 });
 
 test("Grease: auto; Difficult Terrain for its minute, with the zone's saves as before", () => {
