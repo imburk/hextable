@@ -1,0 +1,275 @@
+// Stage O3 of docs/specs/on-hit.md: feature and item riders at a hit (Decision 4), `react`'s `n` and `mode` (Decision 6). hitchoices.js; engine/hitspells.js `riderWays`
+// and `hitNamed`; engine/resolve.js `hitStage`, `useOnHit`.
+//
+// Stunning Strike is still used by hand in the pack (its tests, the client's Features row and the `armed` smoke pass are outside this stage's files: see the build notes). A feature
+// is copied on to a creature by derive.js, so the tests here give the monk's own copy the key the spec's table gives it (`hit: { with: 'monk', once: 'turn' }`, aimed at the creature
+// hit) and play it; the engine reads nothing else. Staff of Striking's use is still the DM's in the pack too (an item use's keys are pinned by reader-items.test.js, outside this
+// stage's files): the tests lend the pack's entry the use the spec's table gives it while this file runs (each test file is its own process), and put it back.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { apply, current, makeEntity } from "../src/engine.js";
+import { derive } from "../src/derive.js";
+import { newGame } from "../src/scenario.js";
+import { viewPrompt } from "../src/view.js";
+import { ACTION_HIT_WITH } from "../src/content/schema.js";
+import { CONTENT } from "../src/content/index.js";
+import { fitsHit, hitChoicesOf } from "../src/hitchoices.js";
+
+const DM = { role: "dm", userId: "dm" };
+const PAT = { role: "player", userId: "pat" }, KIM = { role: "player", userId: "kim" };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+const no = (r, re) => { assert.equal(r.ok, false, "should have been refused"); if (re) assert.match(r.error, re); };
+const monk = (level = 5) => ({ name: "Lo", class: "monk", level, ...(level >= 3 ? { subclass: "open-hand" } : {}), abilities: { str: 10, dex: 16, con: 14, int: 10, wis: 16, cha: 8 }, skills: ["acrobatics", "insight"], weapons: ["quarterstaff", "longbow"] });
+const STAFF = [{ id: "st", item: "staff-of-striking", equipped: true, attuned: true }];
+const paladin = (items = STAFF) => ({ name: "Ka", class: "paladin", level: 5, subclass: "devotion", abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 12, cha: 16 }, skills: ["athletics", "religion"],
+  choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["quarterstaff"], items });
+const fighter = (items = STAFF) => ({ name: "Bo", class: "fighter", level: 5, subclass: "champion", abilities: { str: 16, dex: 12, con: 14, int: 8, wis: 12, cha: 10 }, skills: ["athletics", "perception"],
+  choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["quarterstaff"], items });
+
+const STAFF_USE = { name: "Force strike", time: "free", cost: 1, upTo: 3, hit: { with: "this", melee: true }, effects: [{ damage: "1d6", type: "force", withHit: true }] };
+const STAFF_DEF = CONTENT.items["staff-of-striking"], PACK_USE = STAFF_DEF.activate;
+before(() => { STAFF_DEF.activate = [STAFF_USE]; });
+after(() => { STAFF_DEF.activate = PACK_USE; });
+
+// A hero (Pat's) beside a goblin it cannot miss: Armor Class 1, and a Critical Hit on any roll but a 1 when `crit`.
+function field({ sheet, seed = 7, crit = false, hp = 500, stun = false } = {}) {
+  const s = newGame(seed);
+  for (const id of Object.keys(s.entities)) if (!["rogue", "m1"].includes(id)) delete s.entities[id];
+  for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+  s.settings.autoEngage = false;
+  s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 }, owner: "pat" });
+  s.entities.hero.sheet = structuredClone(sheet);      // as `addCharacter` keeps it: the items a creature holds are on its sheet
+  if (crit) s.entities.hero.critOn = 2;
+  if (stun) { const f = s.entities.hero.feats.find((x) => x.id === "stunning-strike"); Object.assign(f.action, { hit: { with: "monk", once: "turn" }, target: { creature: {} } }); }
+  ok(apply(s, { type: "place", actor: "rogue", to: { q: -3, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
+  Object.assign(s.entities.m1, { hp, maxHp: 500, ac: 1 });
+  return s;
+}
+const fight = (s) => ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
+const turnOf = (s, id) => { for (let i = 0; i < 20 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(current(s), id); };
+const ready = (o) => { const s = field(o); fight(s); turnOf(s, "hero"); return s; };
+const hit = (s, attack, more = {}, ctx = PAT) => apply(s, { type: "attack", actor: "hero", target: "m1", attack, ...more }, ctx);
+const answer = (s, take, more = {}, ctx = PAT) => apply(s, { type: "react", prompt: s.pending.n, take, ...more }, ctx);
+const force = (ev) => ev.filter((e) => e.type === "damage" && e.dtype === "force");
+const focus = (s) => s.entities.hero.uses["monks-focus"];
+const staffLeft = (s) => s.entities.hero.sheet.items.find((x) => x.id === "st").charges ?? 10;
+
+// ---------- Stunning Strike (the spec's key on the monk's own copy) ----------
+
+test("Stunning Strike is asked after the damage, spends a Focus Point, and is once a turn", () => {
+  const s = ready({ sheet: monk(), stun: true });
+  const before = focus(s);
+  ok(hit(s, "quarterstaff"));
+  assert.equal(s.pending.ask.trigger, "ownHit");
+  assert.equal(s.pending.ask.moment, "damaged", "it has no damage of the hit's, so it is the second moment");
+  assert.deepEqual(s.pending.ask.options, [{ reaction: "stunning-strike", name: "Stunning Strike", kind: "feature" }]);
+  assert.equal(s.entities.m1.hp, 500, "nothing changed while it waits");
+  const r = ok(answer(s, "stunning-strike"));
+  assert.equal(focus(s), before - 1);
+  assert.ok(s.entities.m1.hp < 500, "the hit's damage was dealt");
+  const save = r.events.find((e) => e.type === "save" && e.id === "m1");
+  assert.equal(save.abil, "con");
+  assert.equal(save.dc, 8 + 3 + 3, "the Focus save DC: 8 + Wisdom + Proficiency");
+  assert.equal(!!s.entities.m1.cond.stunned, !save.success);
+  assert.ok(r.events.findIndex((e) => e.type === "damage") < r.events.findIndex((e) => e.type === "save"), "the save follows the damage");
+  assert.equal(s.encounter.flags["struck:stunning-strike:hero"], true);
+  // The second attack of the Attack action hits too: once a turn, so nothing is asked.
+  ok(hit(s, "quarterstaff"));
+  assert.equal(s.pending, undefined);
+  assert.equal(focus(s), before - 1);
+  // Named ahead on that turn: refused before anything is spent.
+  const t = ready({ sheet: monk(), stun: true });
+  ok(hit(t, "quarterstaff", { onHit: [{ feature: "stunning-strike" }] }));
+  assert.equal(t.pending, undefined, "named ahead: nothing is asked");
+  assert.equal(focus(t), before - 1);
+  no(hit(t, "quarterstaff", { onHit: [{ feature: "stunning-strike" }] }), /already used Stunning Strike this turn/);
+  // The next turn it is offered again.
+  ok(apply(t, { type: "endTurn", actor: "hero" }, PAT));
+  turnOf(t, "hero");
+  ok(hit(t, "quarterstaff"));
+  assert.equal(t.pending?.ask.options[0].reaction, "stunning-strike");
+});
+
+test("Stunning Strike goes with a Monk weapon or an Unarmed Strike, not a longbow; declining spends nothing; by hand it is refused", () => {
+  const s = ready({ sheet: monk(), stun: true });
+  const e = s.entities.hero, atk = (id) => e.attacks.find((a) => a.id === id);
+  assert.equal(fitsHit("monk", atk("quarterstaff"), e), true);
+  assert.equal(fitsHit("monk", atk("unarmed-strike"), e), true);
+  assert.equal(fitsHit("monk", atk("longbow"), e), false);
+  no(apply(s, { type: "feature", actor: "hero", feature: "stunning-strike", target: "m1" }, PAT), /right after a hit/);
+  no(hit(s, "longbow", { onHit: [{ feature: "stunning-strike" }] }), /Monk weapon or an Unarmed Strike/);
+  const before = focus(s);
+  ok(hit(s, "unarmed-strike"));
+  assert.equal(s.pending.ask.moment, "damaged");
+  ok(answer(s, null));
+  assert.equal(focus(s), before);
+  assert.equal(s.encounter.flags["struck:stunning-strike:hero"], undefined, "a hit it was not used on does not use up the turn's one");
+});
+
+test("Stunning Strike is offered on an Opportunity Attack's hit too", () => {
+  const s = ready({ sheet: monk(), stun: true });
+  s.entities.hero.reactions = { "opportunity-attack": "always" };
+  ok(apply(s, { type: "endTurn", actor: "hero" }, PAT));
+  turnOf(s, "m1");
+  Object.assign(s.entities.m1, { actions: undefined });
+  const before = focus(s);
+  ok(apply(s, { type: "move", actor: "m1", to: { q: 3, r: 0 } }, DM));
+  assert.equal(s.pending?.ask.trigger, "ownHit", "the monk's player is asked on the goblin's turn");
+  assert.equal(s.pending.ask.reactor, "hero");
+  const r = ok(answer(s, "stunning-strike"));
+  assert.equal(focus(s), before - 1);
+  assert.ok(r.events.some((e) => e.type === "save" && e.id === "m1" && e.abil === "con"));
+});
+
+test("Stunning Strike is not asked when the hit dropped the target", () => {
+  const s = ready({ sheet: monk(), stun: true, hp: 1 });
+  const before = focus(s);
+  ok(hit(s, "quarterstaff"));
+  assert.equal(s.pending, undefined);
+  assert.equal(focus(s), before);
+  // Named ahead, it is not paid for either.
+  const t = ready({ sheet: monk(), stun: true, hp: 1 });
+  ok(hit(t, "quarterstaff", { onHit: [{ feature: "stunning-strike" }] }));
+  assert.equal(focus(t), before);
+  assert.ok(!t.encounter?.flags["struck:stunning-strike:hero"]);
+});
+
+// ---------- Open Hand Technique (the pack's entry) ----------
+
+test("Open Hand Technique is data: a hit action for a Flurry of Blows attack, with three modes, assist", () => {
+  const f = derive(monk()).record.feats.find((x) => x.id === "open-hand-technique");
+  assert.equal(f.tier, "assist");
+  assert.deepEqual(f.action.hit, { with: "flurry" });
+  assert.deepEqual(f.action.modes.map((m) => m.id), ["addle", "push", "topple"]);
+  assert.deepEqual(hitChoicesOf({ feats: [f] }).map((c) => [c.id, c.kind, c.options]), [["open-hand-technique", "feature", ["ask", "never"]]]);
+});
+
+test("Open Hand Topple only on a Flurry attack: a mode is chosen with the answer", () => {
+  const s = ready({ sheet: monk() });
+  // An Unarmed Strike of the Attack action: nothing is offered.
+  ok(hit(s, "unarmed-strike"));
+  assert.equal(s.pending, undefined);
+  no(hit(s, "unarmed-strike", { onHit: [{ feature: "open-hand-technique", mode: "topple" }] }), /attack of Flurry of Blows/);
+  ok(apply(s, { type: "feature", actor: "hero", feature: "flurry-of-blows" }, PAT));
+  ok(hit(s, "unarmed-strike"));
+  assert.equal(s.pending.ask.moment, "damaged");
+  assert.deepEqual(s.pending.ask.options, [{ reaction: "open-hand-technique", name: "Open Hand Technique", kind: "feature", modes: [{ id: "addle", name: "Addle" }, { id: "push", name: "Push" }, { id: "topple", name: "Topple" }] }]);
+  // The asked player is sent the modes; another player only that the table waits.
+  assert.deepEqual(viewPrompt(s, PAT).options[0].modes.map((m) => m.id), ["addle", "push", "topple"]);
+  assert.deepEqual(viewPrompt(s, KIM), { waiting: true });
+  no(answer(s, "open-hand-technique"), /Choose what Open Hand Technique does/);
+  no(answer(s, "open-hand-technique", { mode: "trip" }), /Choose what Open Hand Technique does/);
+  no(answer(s, "open-hand-technique", { mode: "topple", n: 2 }), /taken once/);
+  no(answer(s, null, { mode: "topple" }), /only with something to take/);
+  assert.ok(s.pending, "a refused answer leaves the question waiting");
+  const r = ok(answer(s, "open-hand-technique", { mode: "topple" }));
+  const save = r.events.find((e) => e.type === "save" && e.id === "m1");
+  assert.equal(save.abil, "dex");
+  assert.equal(!!s.entities.m1.cond.prone, !save.success);
+  assert.ok(r.events.some((e) => e.type === "std" && e.action === "Open Hand Technique: Topple"));
+  // The second Flurry attack: named ahead with its mode, so nothing is asked; Addle is the DM's.
+  const r2 = ok(hit(s, "unarmed-strike", { onHit: [{ feature: "open-hand-technique", mode: "addle" }] }));
+  assert.equal(s.pending, undefined);
+  assert.ok(r2.events.some((e) => e.type === "manual" && /Addle/.test(e.text)));
+  // It cannot be set to be taken without asking (nobody would have said which mode), and is never used by hand.
+  no(apply(s, { type: "hitChoices", actor: "hero", set: { "open-hand-technique": "always" } }, PAT), /ask, never/);
+  ok(apply(s, { type: "hitChoices", actor: "hero", set: { "open-hand-technique": "never" } }, PAT));
+  no(apply(s, { type: "feature", actor: "hero", feature: "open-hand-technique", mode: "topple", target: "m1" }, PAT), /right after a hit/);
+});
+
+// ---------- Staff of Striking (the pack's entry) ----------
+
+test("the vocabulary: a feature's action with `hit` goes with one of five attacks; the pack's staff and Stunning Strike are still as they were", () => {
+  assert.deepEqual(ACTION_HIT_WITH, ["melee", "weapon", "monk", "flurry", "pact"]);
+  assert.equal(PACK_USE[0].hit, undefined, "the pack's Staff of Striking has no `hit` yet (build notes: O3)");
+  assert.equal(STAFF_DEF.tier, "assist");
+  assert.equal(derive(monk()).record.feats.find((x) => x.id === "stunning-strike").action.hit, undefined, "the pack's Stunning Strike has no `hit` yet (build notes: O3)");
+  const e = { attacks: [{ id: "unarmed-strike-bonus" }] }, staff = { id: "item-st-two-handed", weapon: "quarterstaff", type: "melee" };
+  assert.equal(fitsHit("this", staff, e, { item: "st", melee: true }), true, "two hands on the staff is still the staff");
+  assert.equal(fitsHit("this", { ...staff, id: "quarterstaff" }, e, { item: "st" }), false);
+  assert.equal(fitsHit("flurry", staff, e, {}), false);
+  assert.equal(fitsHit("pact", staff, e, {}), false, "nothing fits the pact weapon until it is built");
+});
+
+test("Staff of Striking: 3 charges for 3d6 Force with the hit's damage, and not with another quarterstaff", () => {
+  const s = ready({ sheet: fighter() });
+  ok(hit(s, "item-st"));
+  assert.equal(s.pending.ask.moment, "hit", "its damage joins the hit's: asked before the damage");
+  assert.deepEqual(s.pending.ask.options, [{ reaction: "item:st", name: "Staff of Striking", kind: "item", counts: [1, 2, 3] }]);
+  assert.deepEqual(viewPrompt(s, PAT).options[0].counts, [1, 2, 3]);
+  no(answer(s, "item:st", { n: 4 }), /takes 1, 2, 3/);
+  no(answer(s, "item:st", { n: "3" }), /takes 1, 2, 3/);
+  const r = ok(answer(s, "item:st", { n: 3 }));
+  assert.equal(s.pending, undefined, "taken once a hit: it is not offered again");
+  assert.equal(force(r.events).length, 1);
+  assert.equal(force(r.events)[0].dice.length, 3);
+  assert.equal(force(r.events)[0].from, "Staff of Striking");
+  assert.equal(staffLeft(s), 7);
+  const used = r.events.find((e) => e.type === "item");
+  assert.deepEqual([used.key, used.use, used.charges, used.max], ["st", "Force strike (3 charges)", 7, 10]);
+  // The second attack, with the plain quarterstaff also carried: nothing is offered, and naming the staff is refused.
+  ok(hit(s, "quarterstaff"));
+  assert.equal(s.pending, undefined);
+  const t = ready({ sheet: fighter() });
+  no(hit(t, "quarterstaff", { onHit: [{ item: "st", n: 1 }] }), /attack with the item itself/);
+  no(hit(t, "item-st", { onHit: [{ item: "st", n: 4 }] }), /takes 1, 2, 3/);
+  // Named ahead: two charges, no question. With no `n`, one.
+  const r2 = ok(hit(t, "item-st", { onHit: [{ item: "st", n: 2 }] }));
+  assert.equal(t.pending, undefined);
+  assert.equal(force(r2.events)[0].dice.length, 2);
+  assert.equal(staffLeft(t), 8);
+  // By hand it is refused, and the charges that are left bound the count.
+  no(apply(t, { type: "use", actor: "hero", item: "st" }, PAT), /right after a hit/);
+  t.entities.hero.sheet.items[0].charges = 2;
+  ok(hit(t, "item-st"));
+  assert.deepEqual(t.pending.ask.options[0].counts, [1, 2]);
+  const r3 = ok(answer(t, "item:st", { n: 2 }));
+  assert.equal(staffLeft(t), 0);
+  assert.ok(r3.events.some((e) => e.type === "manual" && /no charges left/.test(e.text)), "the last charge's d20 is the DM's");
+});
+
+test("Staff of Striking's dice are doubled on a Critical Hit; `always` takes one charge without asking", () => {
+  let seen = false;
+  for (let seed = 1; seed < 40 && !seen; seed++) {
+    const s = ready({ sheet: fighter(), crit: true, seed });
+    ok(hit(s, "item-st"));
+    if (!s.pending?.ask.crit) continue;
+    seen = true;
+    const r = ok(answer(s, "item:st", { n: 3 }));
+    assert.equal(force(r.events)[0].dice.length, 6, "3d6 rolled twice");
+  }
+  assert.ok(seen);
+  const s = ready({ sheet: fighter() });
+  ok(apply(s, { type: "hitChoices", actor: "hero", set: { "item:st": "always" } }, PAT));
+  const r = ok(hit(s, "item-st"));
+  assert.equal(s.pending, undefined);
+  assert.equal(force(r.events)[0].dice.length, 1);
+  assert.equal(staffLeft(s), 9);
+});
+
+test("a smite and the staff on one hit: asked again with what is left", () => {
+  const s = ready({ sheet: paladin() });
+  ok(hit(s, "item-st"));
+  assert.deepEqual(s.pending.ask.options.map((o) => o.reaction), ["divine-smite", "divine-smite@paladins-smite", "item:st"]);
+  ok(answer(s, "divine-smite", { slot: 1 }));
+  assert.deepEqual(s.pending.ask.options.map((o) => o.reaction), ["item:st"], "the Bonus Action is spent: only the staff is left");
+  const r = ok(answer(s, "item:st", { n: 2 }));
+  assert.equal(s.pending, undefined);
+  const smite = r.events.filter((e) => e.type === "damage" && e.from === "Divine Smite");
+  assert.equal(smite.reduce((n, e) => n + e.dice.length, 0), 2);
+  assert.equal(force(r.events)[0].dice.length, 2);
+  assert.equal(s.entities.hero.slots[1], 3);
+  assert.equal(staffLeft(s), 8);
+  // Both named ahead on one attack.
+  const t = ready({ sheet: paladin() });
+  const r2 = ok(hit(t, "item-st", { onHit: [{ spell: "divine-smite" }, { item: "st", n: 1 }] }));
+  assert.equal(t.pending, undefined);
+  assert.ok(r2.events.some((e) => e.type === "damage" && e.from === "Divine Smite"));
+  assert.equal(force(r2.events)[0].dice.length, 1);
+});
+
+test("replaying the answer gives the same dice", () => {
+  const run = () => { const s = ready({ sheet: fighter() }); ok(hit(s, "item-st")); const r = ok(answer(s, "item:st", { n: 3 })); return JSON.stringify([r.events, s.entities.m1.hp, s.rng]); };
+  assert.equal(run(), run());
+});

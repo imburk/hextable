@@ -16,7 +16,7 @@ import { nodeIn, offWatcher, partyParked } from './view-places.js';
 
 // An action waiting for a reaction to be answered (reactions.js; engine.js, apply), as this viewer
 // may know of it. The player who controls the creature being asked gets the question:
-// { n, reactor, trigger, options: [{ reaction, name, slots?, ac? }], by?, attack?, total?, ac?,
+// { n, reactor, trigger, options: [{ reaction, name, slots?, ac?, counts?, modes? }], by?, attack?, total?, ac?,
 // crit?, spell?, feet? } (answer with { type: 'react', prompt: n, take, slot? }). `by` is left out where
 // the party cannot see who set it off. Every other player gets only { waiting: true }: the table
 // waits, but not on whom or for what, nor what action is waiting; and only when the party can
@@ -30,7 +30,7 @@ export function viewPrompt(state, viewer) {
   if (isDM(viewer)) return { n: p.n, ...structuredClone(p.ask), action: structuredClone(p.action) };
   const t = state.entities[p.ask.reactor];
   if (!t || typeof viewer?.userId !== 'string' || ownerOf(state, t) !== viewer.userId) return !offWatcher(state, viewer) && !p.ask?.hush && perceived(state, p) ? { waiting: true } : null;
-  const q = p.ask, out = { n: p.n, reactor: t.id, trigger: q.trigger, options: q.options.map((o) => ({ ...pick(o, ['reaction', 'name', 'slots', 'ac', 'kind', 'ends', 'free']), ...(typeof o.against === 'string' && classify(state, o.against) !== 'hidden' ? { against: o.against } : {}) })) };
+  const q = p.ask, out = { n: p.n, reactor: t.id, trigger: q.trigger, options: q.options.map((o) => ({ ...pick(o, ['reaction', 'name', 'slots', 'ac', 'kind', 'ends', 'free', 'counts', 'modes']), ...(typeof o.against === 'string' && classify(state, o.against) !== 'hidden' ? { against: o.against } : {}) })) };
   if (typeof q.by === 'string' && classify(state, q.by) !== 'hidden') out.by = q.by;
   // A choice after the creature's own hit (docs/specs/on-hit.md, Decision 6): the target only where the party knows of it.
   if (typeof q.target === 'string' && classify(state, q.target) !== 'hidden') out.target = q.target;

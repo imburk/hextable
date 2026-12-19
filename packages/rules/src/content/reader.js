@@ -19,7 +19,7 @@
 // Pure and bounded: no I/O, no clock, no randomness; a hostile entry (huge, deep, odd keys, wrong types, a getter that
 // throws) gets a short plain answer and never a throw. Every kind of entry a pack can hold is read: spells, monsters, items, feats,
 // weapons, armour, objects and subclasses (task B13, three parts; docs/specs/homebrew-subclasses.md, stage B3).
-import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, SLEEPS, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
+import { ACTION_HIT_WITH, SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, SLEEPS, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
   GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, PRIES, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
   TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice, diceWhy, MONSTER_CAST_KEYS, MONSTER_CAST_GROUP_KEYS } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
@@ -2866,6 +2866,8 @@ export const FEAT_FIELDS = {
   id: 'skip', name: 'skip', source: 'skip', text: 'skip', category: 'header', prerequisite: 'fPrerequisite', repeatable: 'fRepeatable', increase: 'fIncrease', proficiencies: 'fProficiencies',
   spellPick: 'fSpellPick', grants: 'fGrants', tier: 'fTier', checked: 'fChecked',
 };
+// What a feature's action with `hit` goes with, as words (schema.js ACTION_HIT_WITH).
+const HIT_WITH_WORDS = { melee: 'a Melee weapon or an Unarmed Strike', weapon: 'a weapon (not an Unarmed Strike)', monk: 'a Monk weapon or an Unarmed Strike', flurry: 'an attack that Flurry of Blows gave', pact: 'the pact weapon' };
 export const ACTIVATE_FIELDS = { name: 'head', time: 'head', cost: 'charges', consumed: 'gone', spell: 'spell', level: 'spell', upTo: 'spell', self: 'spell', dc: 'spell', effects: 'steps' };
 export const ATTUNE_FIELDS = ['by', 'spellcaster'];
 export const BASE_FIELDS = ['armour', 'weapon'];
@@ -3388,7 +3390,7 @@ class GrantReading extends Reading {
   // `action`: a use the feature gives (engine/features.js, `feature`).
   actionLines(v, at) {
     if (!isObj(v)) return this.bad(`${at} is not an action.`);
-    this.odd(v, ['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack', 'largest'], 'The action');
+    this.odd(v, ['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack', 'largest', 'hit'], 'The action');
     if (v.largest !== undefined && v.after !== 'damagingHit') this.bad(`${at}.largest is only for a rider on a hit.`);
     if (!ACTION_TIMES.includes(v.time)) this.bad(`${at}.time is not one the engine knows.`);
     // A rider on a hit that deals damage (docs/specs/species.md, S9; engine/resolve.js `hitRiders`, reactions.js): never used by hand.
@@ -3405,6 +3407,13 @@ class GrantReading extends Reading {
       if (v.cost.slot !== undefined) this.slotCost(v, at);
     }
     if (v.withAttack === true) this.line('It is used when the holder takes the Attack action: it is named on the attack, which it changes the weapon of.', 2);
+    // `hit` (docs/specs/on-hit.md, Decision 4; engine/resolve.js `hitStage`): a choice made right after a hit.
+    if (v.hit !== undefined) {
+      if (isObj(v.hit) && ACTION_HIT_WITH.includes(v.hit.with) && (v.hit.once === undefined || v.hit.once === 'turn')) {
+        this.line(`It is not used by hand: it is a choice made right after the holder hits with ${HIT_WITH_WORDS[v.hit.with]}, in a fight, on any turn (an Opportunity Attack's hit too)${v.hit.once === 'turn' ? ', at most once a turn' : ''}. The holder's instruction for it decides (ask, only on a Critical Hit, always, never${Array.isArray(v.modes) ? '; with modes to choose from it is ask or never' : ''}), or it is named on the attack. Its steps run on the creature hit; one whose damage is rolled with the hit's is offered before the damage, any other after it and only while that creature is up.`, 2);
+        if (v.hit.with === 'pact') this.line('The pact weapon is not built, so no attack fits it yet: it is never offered.', 2);
+      } else this.bad(`${at}.hit is not { with, once? } with an attack the engine knows.`);
+    }
     // `inAttack` (docs/specs/species.md, S6; engine/features.js and attacks.js, `attackSeat`).
     if (v.inAttack !== undefined) {
       if (v.inAttack === true && v.time === 'action') this.line('In a fight it takes the place of one attack of the Attack action, on the holder\'s own turn: it spends one of the attacks the Attack action has left this turn, or, with none left, the action itself, as a first attack does (the Attack action\'s other attacks are then left to make). Off the holder\'s turn, or with no action and no such attack left, it is refused.', 2);

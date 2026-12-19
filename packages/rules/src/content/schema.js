@@ -19,6 +19,9 @@ export const SIZES = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
 export const SCHOOLS = ['abjuration', 'conjuration', 'divination', 'enchantment', 'evocation', 'illusion', 'necromancy', 'transmutation'];
 // What a spell's `hit.with` may be (docs/specs/on-hit.md, Decision 2; the other kinds of the spec come with their stages): the attack it follows.
 export const SPELL_HIT_WITH = ['melee', 'weapon'];
+// What a feature's action with `hit` goes with (docs/specs/on-hit.md, Decision 4; stage O3): a spell's two, a Monk weapon or an Unarmed Strike (`monk`: Stunning Strike), an attack
+// Flurry of Blows gave (`flurry`: Open Hand Technique) and the pact weapon (`pact`: it fits nothing until the pact weapon is built).
+export const ACTION_HIT_WITH = ['melee', 'weapon', 'monk', 'flurry', 'pact'];
 export const CAST_TIMES = ['action', 'bonus', 'reaction', 'minute', '10 minutes', 'hour', '8 hours', '12 hours', '24 hours'];
 export const MOVE_MODES = ['walk', 'climb', 'swim', 'fly', 'burrow'];
 export const AREA_SHAPES = ['cone', 'sphere', 'line', 'cube', 'cylinder', 'emanation'];
@@ -1002,7 +1005,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       // `withHit: true` (docs/specs/on-hit.md, Decision 2): rolled with the damage of the attack that was just hit, and doubled on a Critical Hit.
       if (step.withHit !== undefined) {
         if (step.withHit !== true) say('`withHit` is true or left out');
-        else if (!seen.hitOk) say('`withHit` is for a damage step of a spell with `hit` (cast right after a hit)');
+        else if (!seen.hitOk) say('`withHit` is for a damage step of a spell or a feature\'s action with `hit` (taken right after a hit)');
         if (step.times !== undefined || step.onZero !== undefined || step.onKill !== undefined || step.type === 'chosen') say('a `withHit` damage step has no `times`, `onZero`, `onKill` or chosen type: it is one more part of the attack\'s damage');
       }
     }
@@ -1566,6 +1569,14 @@ function lintSelfSave(e, say) {
   if (exempt && !selfSave) say('is in SELF_SAVE_EXCEPTIONS but is no longer a self-targeted spell with a save; remove it from the list');
 }
 
+// A `withHit` damage step is one of the list's own steps (not inside a branch), so it is one more part of the attack's damage: said of a feature's action with `hit`
+// (stage O3) as `lintHit` says it of a spell.
+function lintWithHitOwn(steps, say, what) {
+  if (!Array.isArray(steps)) return;
+  const inside = [];
+  walkSteps(steps, (st) => { if (st && 'damage' in st && st.withHit !== undefined && !steps.includes(st)) inside.push(st); });
+  if (inside.length) say(`a \`withHit\` damage step is one of ${what}'s own steps, not inside a branch`);
+}
 // A spell cast right after its caster hits (docs/specs/on-hit.md, Decision 2): `hit: { with }`. A Bonus Action aimed at its caster, whose damage steps may
 // be `withHit`. Those are the spell's own steps (not inside a branch), so they are one more part of the attack's damage.
 function lintHit(e, say) {
@@ -2662,7 +2673,19 @@ function lintGrants(g, cls, say, owner = null) {
   if (g.action !== undefined && !(g.action && typeof g.action === 'object' && !Array.isArray(g.action))) say('action is { time, target, effects, ... }');
   else if (g.action !== undefined) {
     const a = g.action;
-    for (const k of Object.keys(a ?? {})) if (!['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack', 'largest'].includes(k)) say(`action: "${k}" is not something a feature's action has`);
+    for (const k of Object.keys(a ?? {})) if (!['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack', 'largest', 'hit'].includes(k)) say(`action: "${k}" is not something a feature's action has`);
+    // `hit: { with, once? }` (docs/specs/on-hit.md, Decision 4): the action is a choice made right after its creature hits with the attack `with` names (Stunning Strike), offered and
+    // paid for at the hit and never used by hand; `once: "turn"` holds it to one hit a turn. It is free, aimed at the creature hit (`{ creature: {} }`, with nothing to aim by), has
+    // `effects` or `modes` (a mode with no price or aim of its own), and its price is the action's own `cost` or its feature's uses. A `withHit` damage step is one of its own steps.
+    if (a?.hit !== undefined) {
+      const h = a.hit;
+      if (!(h && typeof h === 'object' && !Array.isArray(h) && Object.keys(h).every((k) => ['with', 'once'].includes(k)) && ACTION_HIT_WITH.includes(h.with) && (h.once === undefined || h.once === 'turn'))) say(`action hit is { with: ${ACTION_HIT_WITH.map((x) => `"${x}"`).join(' | ')}, once?: "turn" }`);
+      if (!(a.time === 'free' && (Array.isArray(a.effects) || Array.isArray(a.modes)) && ['gain', 'pool', 'form', 'renew', 'orSlot', 'orCost', 'zone', 'duration', 'acts', 'firstAttack', 'withAttack', 'inAttack', 'choice', 'inForm', 'after', 'largest', 'cure', 'noSpells', 'unless', 'endsWhenIncapacitated'].every((k) => a[k] === undefined) && a.cost?.slot === undefined)) say('an action with `hit` is free, with `effects` or `modes` and nothing else but a `cost` of uses and its target: it is taken right after a hit');
+      const c = a.target?.creature;
+      if (!(c && typeof c === 'object' && !Object.keys(c).length && Object.keys(a.target).length === 1)) say('an action with `hit` is aimed at the creature hit: its target is `{ creature: {} }`, with no reach or range to aim by');
+      for (const m of Array.isArray(a.modes) ? a.modes : []) if (m && (m.cost !== undefined || m.free !== undefined || m.target !== undefined)) say('a mode of an action with `hit` has no price or target of its own');
+      for (const list of Array.isArray(a.modes) ? a.modes.map((m) => m?.effects) : [a.effects]) lintWithHitOwn(list, say, 'the action');
+    }
     // `inAttack` (docs/specs/species.md, S6): the action takes the place of one attack of the Attack action on its creature's turn (a Breath Weapon): it spends one of the
     // attacks the Attack action has left, or, as its first attack, the action itself. Its time is `action`; it has steps to run (`effects` or `modes`).
     if (a?.inAttack !== undefined && !(a.inAttack === true && a.time === 'action' && (Array.isArray(a.effects) || Array.isArray(a.modes)) && ['gain', 'pool', 'form', 'renew', 'withAttack', 'firstAttack', 'zone', 'acts'].every((k) => a[k] === undefined))) say('action inAttack is true, on an action of time "action" with effects or modes (and no gain, pool, form, renew, withAttack, firstAttack, zone or acts): it takes the place of one attack of the Attack action');
@@ -2743,10 +2766,10 @@ function lintGrants(g, cls, say, owner = null) {
         else for (const m of a.modes) {
           if (!(m && ID.test(m.id ?? '') && isText(m.name) && Object.keys(m).every((k) => MODE_KEYS.includes(k)))) say('a mode is { id, name, effects, target?, cost?, free? }');
           lintModeOwn(m, a, say);
-          if (lintSteps(bakeValues(m?.effects, cls, say), say, { manual: false, rolledOk: cls !== FEAT_CLASS }).counter) say('a `counter` step is for a spell cast as a Reaction to a spell being cast');
+          if (lintSteps(bakeValues(m?.effects, cls, say), say, { manual: false, rolledOk: cls !== FEAT_CLASS, hitOk: a.hit !== undefined }).counter) say('a `counter` step is for a spell cast as a Reaction to a spell being cast');
         }
       } else {
-        const seen = Array.isArray(a.effects) || a.zone === undefined ? lintSteps(bakeValues(a.effects, cls, say), say, { manual: false, rolledOk: cls !== FEAT_CLASS }) : {};      // a zone's missing `effects` is said below
+        const seen = Array.isArray(a.effects) || a.zone === undefined ? lintSteps(bakeValues(a.effects, cls, say), say, { manual: false, rolledOk: cls !== FEAT_CLASS, hitOk: a.hit !== undefined }) : {};      // a zone's missing `effects` is said below
         if (seen.counter) say('a `counter` step is for a spell cast as a Reaction to a spell being cast');
         // A zone's steps go off on one creature at a time, whenever it enters or starts or ends its turn there: not a creature made or moved by the holder.
         if (a.zone !== undefined && (seen.summons || seen.teleport)) say('the steps of a zone run on each creature that enters it: a summon or teleport step cannot be one of them');
@@ -4040,9 +4063,9 @@ function lintFeat(f, say) {
       lintTarget(a.target, sub, true);
       if (a.largest !== undefined && !(a.after === 'damagingHit' && SIZES.includes(a.largest))) sub('its action\'s `largest` is a size, on an action after "damagingHit".');
       // An action that takes other actions may have no steps left for this character (Patient Defense below level 10).
-      if (a.modes === undefined) { if (!(a.acts && Array.isArray(a.effects) && !a.effects.length)) lintSteps(a.effects, sub, { manual: false, rolledOk: true }); }
+      if (a.modes === undefined) { if (!(a.acts && Array.isArray(a.effects) && !a.effects.length)) lintSteps(a.effects, sub, { manual: false, rolledOk: true, hitOk: a.hit !== undefined }); }
       else if (!(Array.isArray(a.modes) && a.modes.length >= 2 && a.modes.length <= 10 && a.modes.every((m) => m && ID.test(m.id ?? '') && isText(m.name)))) sub('its modes are a list of { id, name, effects, target?, cost?, free? }.');
-      else for (const m of a.modes) { lintModeOwn(m, a, sub); lintSteps(m.effects, sub, { manual: false, rolledOk: true }); }
+      else for (const m of a.modes) { lintModeOwn(m, a, sub); lintSteps(m.effects, sub, { manual: false, rolledOk: true, hitOk: a.hit !== undefined }); }
     }
     if (a?.cost !== undefined) lintActionCost(a, (m) => sub(`${m}.`));
     // A record's `near` is held to what the gate holds a pack's to (the record may have been made by another build): a creature to be the first, one target, 5 to 60 feet, and damage to begin with.

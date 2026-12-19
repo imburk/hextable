@@ -279,6 +279,8 @@ export const handlers = {
     act || fail(`${f.name} is always on; there is nothing to use.`);
     up(e) || fail(`${e.name} is down.`);
     able(e);
+    // `hit` (docs/specs/on-hit.md, Decision 4): a choice made right after a hit (Stunning Strike), offered and paid for at the hit (engine/resolve.js `hitStage`), never used by hand.
+    !act.hit || fail(`${f.name} is used right after a hit: answer the question, or name it in \`onHit\` on the attack.`);
     // `withAttack` (docs/specs/on-hit.md, Decision 8): used when its creature takes the Attack action, by naming it on the attack (`use`), never by itself.
     !act.withAttack || via?.withAttack || fail(`${f.name} is used when ${e.name} takes the Attack action: name it on the attack (use: "${f.id}").`);
     !via || act.withAttack || fail(`${f.name} is not used with the Attack action.`);
@@ -968,6 +970,8 @@ function planItem(s, e, a) {
   const which = a.which ?? 0;
   (Number.isInteger(which) && which >= 0 && which < def.activate.length) || fail(`${name} has ${def.activate.length === 1 ? 'one use' : `uses 0 to ${def.activate.length - 1}`}.`);
   const u = def.activate[which], label = useLabel(def, u, x);
+  // A use that goes with a hit (`hit`: Staff of Striking; docs/specs/on-hit.md, Decision 4) is offered and paid for at the hit, never used by hand.
+  !u.hit || fail(`${label} is used right after a hit with ${name}: answer the question, or name it in \`onHit\` on the attack.`);
   up(e) || fail(`${e.name} is down.`);
   able(e);
   if (def.variant === 'spell' || u.spell) magicBar(s, e, true); else if (u.time === 'action') magicBar(s, e);      // Befuddlement: a Magic action, or a spell cast from an item

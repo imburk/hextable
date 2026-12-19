@@ -580,9 +580,62 @@ export const monk = {
         "id": "open-hand-technique",
         "name": "Open Hand Technique",
         "level": 3,
-        "tier": "manual",
+        "tier": "assist",
         "checked": true,
-        "text": "When you hit with a Flurry of Blows attack, impose Addle, Push (Strength save or pushed 15 feet) or Topple (Dexterity save or Prone). The DM applies it."
+        "text": "When you hit with a Flurry of Blows attack, impose Addle (no Opportunity Attacks until the start of its next turn), Push (Strength save or pushed 15 feet) or Topple (Dexterity save or Prone). It is offered right after such a hit (your instruction for it: ask or never), or named on the attack with its mode. The engine applies Push and Topple; the DM applies Addle.",
+        "grants": {
+          "action": {
+            "time": "free",
+            "hit": {
+              "with": "flurry"
+            },
+            "target": {
+              "creature": {}
+            },
+            "modes": [
+              {
+                "id": "addle",
+                "name": "Addle",
+                "effects": [
+                  {
+                    "manual": "Open Hand Technique, Addle: the target can't make Opportunity Attacks until the start of its next turn. The DM applies this."
+                  }
+                ]
+              },
+              {
+                "id": "push",
+                "name": "Push",
+                "effects": [
+                  {
+                    "save": "str",
+                    "dc": "wis",
+                    "onFail": [
+                      {
+                        "move": 15,
+                        "dir": "away"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "topple",
+                "name": "Topple",
+                "effects": [
+                  {
+                    "save": "dex",
+                    "dc": "wis",
+                    "onFail": [
+                      {
+                        "condition": "prone"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
       },
       {
         "id": "wholeness-of-body",
