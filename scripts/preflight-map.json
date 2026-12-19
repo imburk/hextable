@@ -1435,5 +1435,17 @@
     ],
     "smoke": [],
     "why": "#1894: a column's walk (`march`) asks the footing only as far as it needs (`footingCeiling`) and reads each column of surfaces once (`columnCache`); march-shortcuts.test.js plays seeded walks with `SHORTCUTS.on` off and on and needs the same events and state, and checks the ceiling place by place: a change to what `march` asks of the footing, to `moveOptions`' budget, or to `surfaces` must keep it so"
+  },
+  {
+    "when": [
+      "packages/client/reactionsheet.js",
+      "packages/client/actionpanel.js"
+    ],
+    "tests": [
+      "packages/client/test/species-play.test.js",
+      "packages/client/test/reactions-summary.test.js"
+    ],
+    "smoke": [],
+    "why": "#1954: the panel's Reactions are a summary (one line each and a Change button) until Change opens the selects; a test that reads a Reaction's select from `reactionsHtml(..., { panel: true })` needs `edit: true` (species-play.test.js, the Goliath's Stone's Endurance)"
   }
 ]
