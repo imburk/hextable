@@ -548,7 +548,7 @@ Three things were the DM's; each is now the engine's, and the entry has steps in
    the game, so a reload brings the questions back.
 
 
-## Build notes: O3 (#1951), the engine built, three entries held back
+## Build notes: O3 (#1951), the engine built, the entries held back
 
 Feature and item riders (Decision 4) and `react`'s `n` and `mode` (Decision 6) are built on the path of O1: one `hitStage`, one question, one `hitNamed`. What the build settled, and what it could not land:
 
@@ -562,11 +562,11 @@ Feature and item riders (Decision 4) and `react`'s `n` and `mode` (Decision 6) a
 8. **Instructions.** `always` and `crit` take a feature or an item once at its price paid once (`n` 1). A feature with modes can only be `ask` or `never`: nobody said which mode. A DM's creature, a stand-in and a party character nobody has claimed are handled as for a smite, with the words "uses" and "what it costs".
 9. **By hand.** `feature` refuses an action with `hit`, and `use` an item use with `hit`, naming the question and `onHit`.
 10. **Vocabulary landed.** Feature action key `hit: { with: melee | weapon | monk | flurry | pact, once?: 'turn' }` (schema.js `ACTION_HIT_WITH`): a free action aimed at the creature hit (`target: { creature: {} }`), with `effects` or `modes` (a mode has no price or target of its own), a `cost` of uses, and `withHit` allowed on its own damage steps. The reader says it.
-11. **Open Hand Technique** is `assist`: `hit: { with: 'flurry' }`, modes Addle (a `manual`: the state "can't make Opportunity Attacks" does not exist), Push (Strength save against the Focus save DC or pushed 15 feet away) and Topple (Dexterity save or Prone).
-12. **Not landed, and why.** Each needs a file outside the issue's list; the engine side is built and played by `hit-features.test.js`, which lends the entry the key.
+11. **Not landed, and why: no pack entry changed.** Each needs a file outside the issue's list; the engine side is built and played by `hit-features.test.js`, which lends each entry its key.
+    - **Open Hand Technique** is still `manual`. Its action would be `{ time: 'free', hit: { with: 'flurry' }, target: { creature: {} }, modes: [...] }` with Addle (a `manual`: the state "can't make Opportunity Attacks" does not exist), Push (`save: 'str', dc: 'wis'`, `move: 15, dir: 'away'`) and Topple (`save: 'dex', dc: 'wis'`, Prone), tier `assist`; it passes `npm run content`. Entered, an Open Hand monk's Flurry attack stops to ask (its default is `ask`, and a solo hero's question is the DM's), which `packages/client/test/flurry.test.js` plays straight through.
     - **Stunning Strike** is still used by hand (`assist`). Giving it `hit: { with: 'monk', once: 'turn' }` and `target: { creature: {} }` is all the data needs, but `classes-5-6.test.js` and `feature-profile.test.js` pin its use by hand and its reach, and the client's Features row, `tappick`, `hints1750` and the `armed` smoke pass arm it at a target (stage O7).
     - **Staff of Striking** is still the DM's strike (`assist`). Its use would be `{ time: 'free', cost: 1, upTo: 3, hit: { with: 'this', melee: true }, effects: [{ damage: '1d6', type: 'force', withHit: true }] }`; an item use's keys are pinned three ways by `reader-items.test.js` (the linter's list, the reader's `ACTIVATE_FIELDS`, `HOMEBREW_TYPES.activate` and a golden item that uses each), so the key `hit` and `upTo` without a spell need that file.
     - **`nextHit` and Dagger of Venom** (Decision 7) are not built. A new step kind must have a golden reading in `reader.test.js`, an exemption in `reader-kinds.test.js` and one in `dryrun.test.js`.
     - **Eldritch Smite and Lifedrinker** are unchanged (`manual`): Q9 leaves them to the pact weapon's job.
     - **A `twin()` scenario** for the rider's question (`packages/server/test/twin-hitfeatures.test.js`) is not written. The question goes through the smite's `ask`, `hush` and `viewPrompt`.
-13. **Client.** Unchanged (O7). The hit card shows a feature or item option as it shows a smite; it sends no `n` (so one charge) and no `mode`, so Open Hand Technique can be declined at the card but not taken until the card offers its modes. A player who is not to be asked sets it to `never`.
+12. **Client.** Unchanged (O7). The hit card shows a feature or item option as it shows a smite; it sends no `n` (so one charge) and no `mode`, so Open Hand Technique can be declined at the card but not taken until the card offers its modes. A player who is not to be asked sets it to `never`.

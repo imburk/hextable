@@ -3,7 +3,8 @@
 //
 // Stunning Strike is still used by hand in the pack (its tests, the client's Features row and the `armed` smoke pass are outside this stage's files: see the build notes). A feature
 // is copied on to a creature by derive.js, so the tests here give the monk's own copy the key the spec's table gives it (`hit: { with: 'monk', once: 'turn' }`, aimed at the creature
-// hit) and play it; the engine reads nothing else. Staff of Striking's use is still the DM's in the pack too (an item use's keys are pinned by reader-items.test.js, outside this
+// hit) and play it; the engine reads nothing else. Open Hand Technique is still `manual` in the pack as well (entered, its question stops the Flurry attacks that
+// packages/client/test/flurry.test.js plays through): its tests give the monk's copy the action the build notes give. Staff of Striking's use is still the DM's in the pack too (an item use's keys are pinned by reader-items.test.js, outside this
 // stage's files): the tests lend the pack's entry the use the spec's table gives it while this file runs (each test file is its own process), and put it back.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -26,13 +27,18 @@ const paladin = (items = STAFF) => ({ name: "Ka", class: "paladin", level: 5, su
 const fighter = (items = STAFF) => ({ name: "Bo", class: "fighter", level: 5, subclass: "champion", abilities: { str: 16, dex: 12, con: 14, int: 8, wis: 12, cha: 10 }, skills: ["athletics", "perception"],
   choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["quarterstaff"], items });
 
+// Open Hand Technique as the build notes enter it, baked as derive.js bakes a level 5 monk's with Wisdom 16 (the Focus save DC: 8 + 3 + 3).
+const OPEN_HAND = { time: "free", hit: { with: "flurry" }, target: { creature: {} }, modes: [
+  { id: "addle", name: "Addle", effects: [{ manual: "Open Hand Technique, Addle: the target can't make Opportunity Attacks until the start of its next turn. The DM applies this." }] },
+  { id: "push", name: "Push", effects: [{ save: "str", dc: 14, onFail: [{ move: 15, dir: "away" }] }] },
+  { id: "topple", name: "Topple", effects: [{ save: "dex", dc: 14, onFail: [{ condition: "prone" }] }] }] };
 const STAFF_USE = { name: "Force strike", time: "free", cost: 1, upTo: 3, hit: { with: "this", melee: true }, effects: [{ damage: "1d6", type: "force", withHit: true }] };
 const STAFF_DEF = CONTENT.items["staff-of-striking"], PACK_USE = STAFF_DEF.activate;
 before(() => { STAFF_DEF.activate = [STAFF_USE]; });
 after(() => { STAFF_DEF.activate = PACK_USE; });
 
 // A hero (Pat's) beside a goblin it cannot miss: Armor Class 1, and a Critical Hit on any roll but a 1 when `crit`.
-function field({ sheet, seed = 7, crit = false, hp = 500, stun = false } = {}) {
+function field({ sheet, seed = 7, crit = false, hp = 500, stun = false, open = false } = {}) {
   const s = newGame(seed);
   for (const id of Object.keys(s.entities)) if (!["rogue", "m1"].includes(id)) delete s.entities[id];
   for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
@@ -41,6 +47,7 @@ function field({ sheet, seed = 7, crit = false, hp = 500, stun = false } = {}) {
   s.entities.hero.sheet = structuredClone(sheet);      // as `addCharacter` keeps it: the items a creature holds are on its sheet
   if (crit) s.entities.hero.critOn = 2;
   if (stun) { const f = s.entities.hero.feats.find((x) => x.id === "stunning-strike"); Object.assign(f.action, { hit: { with: "monk", once: "turn" }, target: { creature: {} } }); }
+  if (open) s.entities.hero.feats.find((x) => x.id === "open-hand-technique").action = structuredClone(OPEN_HAND);
   ok(apply(s, { type: "place", actor: "rogue", to: { q: -3, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
   Object.assign(s.entities.m1, { hp, maxHp: 500, ac: 1 });
@@ -135,18 +142,20 @@ test("Stunning Strike is not asked when the hit dropped the target", () => {
   assert.ok(!t.encounter?.flags["struck:stunning-strike:hero"]);
 });
 
-// ---------- Open Hand Technique (the pack's entry) ----------
+// ---------- Open Hand Technique (the build notes' action on the monk's own copy) ----------
 
-test("Open Hand Technique is data: a hit action for a Flurry of Blows attack, with three modes, assist", () => {
-  const f = derive(monk()).record.feats.find((x) => x.id === "open-hand-technique");
-  assert.equal(f.tier, "assist");
-  assert.deepEqual(f.action.hit, { with: "flurry" });
-  assert.deepEqual(f.action.modes.map((m) => m.id), ["addle", "push", "topple"]);
-  assert.deepEqual(hitChoicesOf({ feats: [f] }).map((c) => [c.id, c.kind, c.options]), [["open-hand-technique", "feature", ["ask", "never"]]]);
+test("Open Hand Technique with modes is asked or never, and a monk whose copy has no `hit` is asked nothing", () => {
+  const s = ready({ sheet: monk(), open: true });
+  assert.deepEqual(hitChoicesOf(s.entities.hero).map((c) => [c.id, c.kind, c.options]), [["open-hand-technique", "feature", ["ask", "never"]]]);
+  const t = ready({ sheet: monk() });
+  assert.deepEqual(hitChoicesOf(t.entities.hero), []);
+  ok(apply(t, { type: "feature", actor: "hero", feature: "flurry-of-blows" }, PAT));
+  ok(hit(t, "unarmed-strike"));
+  assert.equal(t.pending, undefined, "the pack's monk plays as before");
 });
 
 test("Open Hand Topple only on a Flurry attack: a mode is chosen with the answer", () => {
-  const s = ready({ sheet: monk() });
+  const s = ready({ sheet: monk(), open: true });
   // An Unarmed Strike of the Attack action: nothing is offered.
   ok(hit(s, "unarmed-strike"));
   assert.equal(s.pending, undefined);
@@ -185,6 +194,7 @@ test("the vocabulary: a feature's action with `hit` goes with one of five attack
   assert.equal(PACK_USE[0].hit, undefined, "the pack's Staff of Striking has no `hit` yet (build notes: O3)");
   assert.equal(STAFF_DEF.tier, "assist");
   assert.equal(derive(monk()).record.feats.find((x) => x.id === "stunning-strike").action.hit, undefined, "the pack's Stunning Strike has no `hit` yet (build notes: O3)");
+  assert.equal(derive(monk()).record.feats.find((x) => x.id === "open-hand-technique").action, undefined, "nor has Open Hand Technique an action yet");
   const e = { attacks: [{ id: "unarmed-strike-bonus" }] }, staff = { id: "item-st-two-handed", weapon: "quarterstaff", type: "melee" };
   assert.equal(fitsHit("this", staff, e, { item: "st", melee: true }), true, "two hands on the staff is still the staff");
   assert.equal(fitsHit("this", { ...staff, id: "quarterstaff" }, e, { item: "st" }), false);
