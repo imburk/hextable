@@ -772,7 +772,7 @@ export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bar
       const o = at(k), y = top(k) + 0.006, p = sh[i], q = sh[(i + 1) % sh.length], [nx, nz] = sideAt(sh, i), len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / len, uz = (q[1] - p[1]) / len;
       const pt = (s0, t) => [o.x + s0[0] - nx * (d + t * w), y, o.z + s0[1] - nz * (d + t * w)];
       const a = [p[0] - ux * w, p[1] - uz * w], z = [q[0] + ux * w, q[1] + uz * w];
-      b.rim.quad(pt(a, -1), pt(z, -1), pt(z, 1), pt(a, 1), col);
+      b.rim.quad(pt(z, -1), pt(a, -1), pt(a, 1), pt(z, 1), col);       // the way round a flat hex is drawn: the outer corner of the later side first, so the face is up
     }
   }
   // The path to the place under the pointer: a dot in the middle of each place along it and one between each pair, the last one a ring.
@@ -782,7 +782,7 @@ export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bar
       const k = hl.path[j], o = at(k), y = top(k) + 0.02;
       if (j === hl.path.length - 1) { b.rim.flatHex(o.x, o.z, y, 0.4, 0.58, dot); continue; }
       const o2 = at(hl.path[j + 1]), y2 = top(hl.path[j + 1]) + 0.02;
-      b.rim.flatHex(o.x, o.z, y, 0, 0.13, dot); b.rim.flatHex((o.x + o2.x) / 2, (o.z + o2.z) / 2, (y + y2) / 2, 0, 0.1, dot);
+      b.rim.flatHex(o.x, o.z, y, 0, 0.19, dot); b.rim.flatHex((o.x + o2.x) / 2, (o.z + o2.z) / 2, (y + y2) / 2, 0, 0.15, dot);
     }
   }
   // The edge of a spell's reach while it is aimed (issue #600) as a thin band; a theme without its own colour gets one made from its area colour.
