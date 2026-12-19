@@ -20,7 +20,7 @@
 // carried on through the hex too, so the hex falls apart into convex wedges; the wedges the wall does not
 // separate are joined again into one patch. A wall that ends in the open inside a hex (a dead end) does not cut.
 import { HEX, gridOf, col as cellCol, parse as cellParse } from './shared/grid.js';
-import { FT, surfaces, regionAt } from './shared/space.js';
+import { FT, surfaces, regionAt, under } from './shared/space.js';
 import { WALL_KINDS, objectSegment } from './shared/walls.js';
 
 const S3 = Math.sqrt(3);
@@ -506,4 +506,22 @@ function sideOf(h, a, b, G) {
   let best = 0, bd = -Infinity;
   G.neighbors(h).slice(0, G.EDGES).forEach((n, i) => { const cn = G.center(n), d = dot2([cn[0] - c[0], cn[1] - c[1]], m); if (d > bd) { bd = d; best = i; } });      // across a side: not the diagonal squares, which tie with a side's middle
   return best;
+}
+
+// ---------- the level a creature stands on, in words (#1792) ----------
+// A creature on another level than the one in view is named with it: { id, z, words } for the level under a position ("Cellars (-30 ft)": the level's own name,
+// with its height added when the name does not already carry one), or null over no floor (in the air above nothing). The renderer tags a label with it and the app says it when a creature is picked.
+export function levelOfPos(map, pos) {
+  const sf = pos ? under(map, pos) : null, lv = sf?.level;
+  if (!lv) return null;
+  const name = String(lv.name ?? lv.id), z = lv.z ?? 0;
+  return { id: lv.id, z, words: /\bft\b/.test(name) ? name : `${name} (${z > 0 ? '+' : ''}${z} ft)` };
+}
+
+// #1820: what a tap may speak of is what is on the level it was made on. The game as the tap's words are read from it: its map's objects cut to those of the level under the tapped hex (else under the creature's own feet).
+// A cellar door 30 ft below is no answer to a tap on the grass above it. An object with no level, or a map of one level, is left in; the game itself is returned as it was where nothing is cut.
+export function onLevelShown(S, e, hex) {
+  const lv = (hex && levelOfPos(S?.map, hex)?.id) || (e?.pos && levelOfPos(S?.map, e.pos)?.id) || null;
+  if (!lv || !S?.map?.objects || (S.map.levels?.length ?? 0) < 2) return S;
+  return { ...S, map: { ...S.map, objects: S.map.objects.filter((o) => !o.level || o.level === lv) } };
 }

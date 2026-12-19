@@ -1149,6 +1149,8 @@ function exec(s, ev, kit, f, step, at) {
       ? `${f.src.name} changes a number, but nothing in it says when that ends, and the engine keeps only what ends by itself. The DM applies it and ends it.`
       : `${f.src.name} changes a number for a while, but it has no duration for the engine to hang that on. The DM applies it.`);
   }
+  // `nextHit` (docs/specs/on-hit.md, Decision 7): armed for the next hit with the item whose use this is; the part sits on that use's lasting effect (engine/resolve.js `nextHitArm`, `nextHits`).
+  if (kind === 'nextHit') return kit.nextHit(s, t, step, f, ev) || handOver(`${f.src.name} is armed for the next hit with its item, but there is no lasting effect or item to hang that on. The DM applies it.`);
   if (kind === 'imbue') return kit.imbue(s, t, step, f, ev) || handOver(`${f.src.name} changes what a weapon does for a while, but no weapon of ${t.name}'s was named for it (or it has no lasting effect to hang that on). The DM applies it.`);
   if (kind === 'grant') return kit.grant(s, t, step, f, ev) || handOver(`${f.src.name} puts ${step.grant.count} ${step.grant.item} in ${t.name}'s hands for as long as it lasts, which the engine cannot do here (no lasting effect to hang it on, no such item at this table, or no character sheet to carry it). The DM hands them out and takes the rest back when it ends.`);
   if (kind === 'fall') {

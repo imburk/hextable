@@ -351,6 +351,30 @@ async function part4(browser, url, label, opts) {
         await toastHas(/Made again from their sheets: Gru\./);
         await shot('refresh-party');
       });
+
+      await run.do('a monster\'s sheet has Refresh from stat block (#613): it makes the monster again, keeps the damage and the name, and says so', async () => {
+        // A monster as an older game made it: another Armor Class and no bow.
+        const m = await page.evaluate(() => {
+          const E = window.hextable.state.entities, id = Object.keys(E).find((k) => E[k].kind === 'npc' && E[k].tpl === 'goblin-warrior');
+          return id;
+        });
+        if (!m) throw new Error('no goblin to refresh');
+        await page.evaluate((i) => { const e = window.hextable.state.entities[i]; e.ac = 11; e.actions = e.actions.filter((a) => a.id !== 'shortbow'); }, m);
+        await page.evaluate((i) => window.hextable.act({ type: 'setHp', actor: i, hp: 4 }), m);
+        await wait(page, (i) => window.hextable.state.entities[i].hp === 4, m);
+        const name = await state(page, (S, i) => S.entities[i].name, m);
+        await sheetOf(m);
+        if ((await text(page, '#sheet-refresh')) !== 'Refresh from stat block') throw new Error('the button should say stat block');
+        const note = await text(page, '#sheet-refresh-note');
+        if (!/current stat block/.test(note)) throw new Error(`a monster's note should say what the button does: ${note}`);
+        await page.locator('#sheet-refresh').scrollIntoViewIfNeeded();
+        await shot('refresh-monster');
+        await tap('#sheet-refresh');
+        await toastHas(new RegExp(`${name} was made again from its stat block`));
+        await wait(page, (i) => window.hextable.state.entities[i].actions.some((a) => a.id === 'shortbow'), m);
+        const after = await state(page, (S, i) => ({ hp: S.entities[i].hp, ac: S.entities[i].ac, name: S.entities[i].name }), m);
+        if (after.hp !== 4 || after.name !== name || after.ac !== 15) throw new Error(`the refresh should keep the damage and the name and give the block's Armor Class: ${JSON.stringify(after)}`);
+      });
     } finally { await ctx.close(); }
   });
 }

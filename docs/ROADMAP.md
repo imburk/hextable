@@ -30,7 +30,7 @@ Alongside: the first release tag `v0.1.0` (Three.js is the default; the lead tag
 
 ## Later
 
-- 3D character models, then animation ([renderer spec](specs/renderer.md)).
+- 3D character models, then animation ([renderer spec](specs/renderer.md)); the DM's own models as a private pack per table ([model packs](specs/model-packs.md), designed, not built).
 - Persistent world across sessions; AI DM and AI characters reading the timeline.
 - Rest of travel, shops and modules: stages after those above, in their specs.
 - Portable characters ([spec](specs/portable-characters.md)); outside dice ([spec](specs/outside-dice.md)); the homebrew builder ([spec](specs/homebrew.md)).

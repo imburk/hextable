@@ -403,6 +403,10 @@ Each has the default the jobs above are written to.
   with no escape DC. Default: no migration; the DM adds the creature again to get the new data. The alternative is
   a migration that refreshes the actions of every creature made from a pack monster, which would also bring in every
   other content fix since it was made.
+  **Amended (#613):** the DM can now refresh one monster: `refresh { actor }` on a placed monster makes it again from its current stat block (the
+  pack's, or the table's homebrew), keeping its id, name, place, side, Hit Points taken, conditions, lasting effects, what it has spent and whether it is
+  hidden; "Refresh from stat block" on its sheet. Still no migration: the DM chooses which monster, and a summon (its numbers came from its caster) or
+  a creature in another form is refused. What is kept and what is remade is the list above `refreshMonster` (`engine/sheets.js`).
 - **Q8. Shove's choice.** Default: Push or Prone is chosen when the Shove is declared, not after the save fails.
 
 ## Build notes

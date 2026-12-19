@@ -163,16 +163,16 @@ export async function playSolo(page) {
   await page.click('#lobby-solo');
   await wait(page, () => window.hextable?.state?.entities);
 }
-// The view is still: the camera has no goal left to ease to (follow, turn), and for 8 frames in a row (waited for in the page, on the renderer's own frames, so a slow machine
+// The view is still: the camera has no goal left to ease to (follow, turn, the pull back of a turn's framing: `distGoal`), and for 8 frames in a row (waited for in the page, on the renderer's own frames, so a slow machine
 // counts frames, not milliseconds) the dock's height, the canvas and where the map's origin is on the screen have not changed. The dock's height moves the picture (the renderer's `inset`
 // follows it, app.js sizeDock) and a layout in progress or a camera still easing is what makes a tap land on another cell than the one that was looked up.
 export const viewStill = (page, ms = 20000) => page.evaluate((limit) => new Promise((resolve, reject) => {
   const h = window.hextable, R = h.R, c = (R.inner ?? R).cam ?? {}, t0 = performance.now();
-  const sig = () => { const p = R.screenOf({ q: 0, r: 0, z: 0 }); return JSON.stringify([c.goal ? 1 : 0, c.yawGoal != null ? 1 : 0, document.getElementById('dock')?.offsetHeight, innerWidth, innerHeight, p && [Math.round(p.x * 10), Math.round(p.y * 10)]]); };
+  const sig = () => { const p = R.screenOf({ q: 0, r: 0, z: 0 }); return JSON.stringify([c.goal ? 1 : 0, c.yawGoal != null ? 1 : 0, c.distGoal != null ? 1 : 0, document.getElementById('dock')?.offsetHeight, innerWidth, innerHeight, p && [Math.round(p.x * 10), Math.round(p.y * 10)]]); };
   let last = '', same = 0;
   const frame = () => {
     const now = sig();
-    same = now === last && !c.goal && c.yawGoal == null ? same + 1 : 0; last = now;
+    same = now === last && !c.goal && c.yawGoal == null && c.distGoal == null ? same + 1 : 0; last = now;
     if (same >= 8) return resolve(true);
     if (performance.now() - t0 > limit) return reject(new Error(`viewStill: the view never stilled in ${limit} ms: ${now}`));
     requestAnimationFrame(frame);
@@ -205,6 +205,7 @@ export const menuPath = (p = []) => {
   const segs = (Array.isArray(p) ? p : String(p).split('/')).filter(Boolean).map((k) => ({ character: 'sheet', party: 'turns', root: '' })[k] ?? k).filter(Boolean);
   if (segs[0] === 'table') return segs.length > 1 ? segs.slice(1) : ['settings'];
   if (segs[0] === 'handouts') return ['log', 'handouts'];
+  if (segs.length === 1 && segs[0] === 'log') return ['log', 'log'];       // #1816: Log and chat opens on Talk; a pass that asks for 'log' alone wants the log itself
   return segs;
 };
 // M5: DM tools is a list of seven screens ('dm/creatures', 'dm/rules', ...) and a last row, "All tools on one page". A pass that asks for 'dm' alone
@@ -295,8 +296,22 @@ export const openFold = async (page, key) => {
   if ((await page.getAttribute(bar, 'aria-expanded')) !== 'true') await page.click(bar);
   await page.waitForFunction((k) => document.getElementById(`dm-fold-${k}`).getAttribute('aria-expanded') === 'true' && document.getElementById(document.getElementById(`dm-fold-${k}`).getAttribute('aria-controls')).getClientRects().length > 0, key, { timeout: 5000 });
 };
+// #1885: a tap on the die toggles. The arc can fold by itself between the look and the tap (a character claimed on a slow machine closes the menu the pick opened,
+// app.js renderPick), and then the tap opens it again and waiting for "gone" never ends. So: look, tap, wait a short while for it to be gone, and if it is not,
+// look again and tap again, a few times; the failure says what each look saw. `look` gives `{ arc }`, `tap` taps the die, `gone` waits for the arc to be hidden.
+export const foldArc = async ({ look, tap, gone }, tries = 4) => {
+  const seen = [];
+  for (let i = 0; i < tries; i++) {
+    const at = await look().catch(() => ({}));
+    seen.push(!!at.arc);
+    if (!at.arc) return i > 0;                                    // not up (any more): nothing to tap
+    await tap();
+    try { await gone(); return true; } catch { /* still up, or up again: look again */ }
+  }
+  throw new Error(`closeMenu: the arc was still up after ${tries} taps on the die (looks saw arc up: ${seen.join(', ')})`);
+};
 export const closeMenu = async (page) => {
-  if ((await menuIs(page).catch(() => ({}))).arc) { await page.click('#btn-menu'); await waitShown(page, '#menu-arc', false); return; }      // the arc folds on a tap on the die
+  if (await foldArc({ look: () => menuIs(page), tap: () => page.click('#btn-menu'), gone: () => waitShown(page, '#menu-arc', false, 2500) })) return;      // the arc folds on a tap on the die
   if (!(await shown(page, '#drawer'))) return;
   await page.waitForFunction(() => document.getElementById('dice')?.hidden !== false, null, { timeout: 8000 }).catch(() => {});      // dice in flight sit over everything and take the tap
   const clicked = await page.click('#drawer-close:visible, #drawer-handle:visible', { timeout: 8000 }).then(() => 'clicked', (e) => `not clicked: ${String(e.message).split('\n')[0]}`);
@@ -400,6 +415,58 @@ window.__still = async (a, ms = 20000) => {
 };`;
 export const setPace = (p, v) => p.evaluate((x) => { localStorage.setItem('hextable.pace', JSON.stringify(x)); window.hextable.timeline.setPace(window.hextable.pace()); }, v);
 
+
+// A fight whose order is chosen, not waited for (#1892): `n` or more living foes take their turns one after another from the turn this leaves it on, a foe's. The old way started fights
+// until the dice happened to put three foes in a row, and said so when twenty-four fights did not. Here the party and the foes are made whole (setHp brings back the dead), the fight is
+// started beside a foe, the foes are made up to `n` by spawning goblins if the fight holds fewer (they join it), every hero is set aside to the end of the round with `endKeep` (the DM's
+// stepAway: the heroes' places in the order are at the end, for good), the foes' turns are ended one by one until the heroes are all there and a foe is up, and the heroes are brought
+// back (stepBack). The order is then the foes, then the heroes: the run is as long as the foes are many, and a hero's turn follows it. Leaves the page at pace `instant`; returns { pc, foe, run }.
+export async function foeRun(page, n) {
+  await setPace(page, 'instant');
+  const ids = await page.evaluate(() => {
+    const h = window.hextable, alive = (e) => e.hp > 0 && !e.dead;
+    document.getElementById('dm-auto').checked = false;
+    if (h.state.encounter) h.act({ type: 'endEncounter' });
+    for (const e of Object.values(h.state.entities)) if ((e.kind === 'pc' || e.side === 'foe') && (e.dead || e.hp < e.maxHp)) h.act({ type: 'setHp', actor: e.id, hp: e.maxHp });
+    const foe = Object.values(h.state.entities).find((e) => e.side === 'foe' && alive(e) && !e.hidden && (e.attacks?.length || e.actions?.length));
+    return { pc: Object.values(h.state.entities).find((e) => e.kind === 'pc' && alive(e)).id, foe: foe.id };
+  });
+  await placeBeside(page, ids.pc, ids.foe);
+  await page.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), ids.foe);
+  await calm(page);
+  const foesIn = () => page.evaluate(() => { const S = window.hextable.state; return S.encounter.order.filter((o) => S.entities[o.id].side === 'foe' && S.entities[o.id].hp > 0 && !S.entities[o.id].dead).length; });
+  for (let k = 0; k < n && (await foesIn()) < n; k++) {
+    await spawnNear(page, 'goblin-warrior', { near: ids.foe });
+    await calm(page);
+  }
+  if ((await foesIn()) < n) throw new Error(`fewer than ${n} foes in the fight`);
+  const heroes = await page.evaluate(() => window.hextable.state.encounter.order.map((o) => o.id).filter((id) => window.hextable.state.entities[id].side === 'party'));
+  for (const id of heroes) { await page.evaluate((i) => window.hextable.act({ type: 'stepAway', actor: i, how: 'endKeep' }), id); await calm(page); }
+  const look = () => page.evaluate(() => {
+    const S = window.hextable.state, E = S.encounter, o = E.order, up = (id) => S.entities[id].hp > 0 && !S.entities[id].dead;
+    let run = 0; for (let j = E.turn; j < o.length && S.entities[o[j].id].side === 'foe' && up(o[j].id); j++) run++;
+    const cur = o[E.turn].id, firstHero = o.findIndex((x) => S.entities[x.id].side === 'party');
+    return { cur, run, side: S.entities[cur].side, home: o.slice(firstHero).every((y) => S.entities[y.id].side === 'party'), round: E.round };
+  });
+  let at = await look();
+  for (let i = 0; i < 40 && !(at.side === 'foe' && at.run >= n && at.home); i++) {      // foes still to take a turn before the heroes are all at the end: end their turns, one at a time
+    if (at.side === 'foe') await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), at.cur);
+    await calm(page);
+    at = await look();
+  }
+  if (!(at.side === 'foe' && at.run >= n && at.home)) throw new Error(`the order could not be set: a run of ${at.run} foes at ${at.cur} (${at.side}), round ${at.round}`);
+  for (const id of heroes) if (await page.evaluate((i) => !!window.hextable.state.entities[i].away, id)) { await page.evaluate((i) => window.hextable.act({ type: 'stepBack', actor: i }), id); await calm(page); }
+  return { ...ids, foe: at.cur, run: at.run };
+}
+
+// ---------- the monsters' pause at pace `instant` (#1862) ----------
+// The smoke passes play every page at pace `instant`, and many of them were paced by the DM's screen waiting 800 ms after each monster step. The game now
+// waits 150 ms at `instant` (packages/client/pace.js: whoever picks Instant should not wait longest), which would make the passes race the monsters, the
+// ones that let monsters act by themselves most of all. So every context the runner makes asks for the old pause by a device preference only the smoke
+// passes set: `hextable.aiPauseInstant` (pace.js `AI_PAUSE_PREF`), in ms, read at pace `instant` and nowhere else. A pass about pacing that plays at
+// `wait` is not touched by it. Change the number here, once, and nowhere in a pass; CI's timing stays what it was.
+export const SMOKE_AI_PAUSE_INSTANT = 800;
+export const slowAi = (ctx) => ctx.addInitScript(([k, ms]) => { try { localStorage.setItem(k, JSON.stringify(ms)); } catch { /* storage unavailable */ } }, ['hextable.aiPauseInstant', SMOKE_AI_PAUSE_INSTANT]);
 
 // ---------- seeds and places ----------
 // SMOKE_SEED=<n> plays the valley of seed n in every context the runner makes (scripts/smoke.mjs calls this from its newContext): the game takes

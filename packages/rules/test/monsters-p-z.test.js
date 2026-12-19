@@ -73,7 +73,10 @@ test("honest tiers: simple animals are auto, anything the engine cannot run is n
   for (const m of batch) if (m.tier === "auto") {
     // A text-only "Condition Immunities" trait only repeats the `conditionImmune` field, which the engine applies.
     // A `flyby: true` trait is run by the engine too: the walk offers no Opportunity Attack for a flight and the brain takes the way (#1521, #1633).
-    assert.equal(m.traits.every((t) => t.modifiers.length > 0 || t.flyby === true || (t.name === "Condition Immunities" && m.conditionImmune?.length > 0)), true, `${m.id} is auto but has a text-only trait`);
+    // So are the traits whose id the engine reads by name (#1825): `nimble-escape` gives the creature a Bonus Action Disengage or Hide (content/index.js, LEGACY_FEATURES), and
+    // `hold-breath`, `amphibious` and `water-breathing` are what `breathOf` reads (modifiers.js). monster-help-1825.test.js shows each of them at work.
+    const READ_BY_ID = ["nimble-escape", "hold-breath", "amphibious"];
+    assert.equal(m.traits.every((t) => t.modifiers.length > 0 || t.flyby === true || READ_BY_ID.includes(t.id) || (t.name === "Condition Immunities" && m.conditionImmune?.length > 0)), true, `${m.id} is auto but has a text-only trait`);
     assert.equal(JSON.stringify(m.actions).includes('"manual"'), false, `${m.id} is auto but has a manual step`);
   }
   for (const m of batch) if (m.tier === "manual") assert.equal(m.actions.every((a) => a.effects.every((s) => "manual" in s)), true, m.id);

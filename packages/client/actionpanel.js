@@ -9,6 +9,7 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
+import { farUseRows } from './objectuse.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed } from './shared/imbue.js';
@@ -22,14 +23,14 @@ import { lightAt } from './shared/sight.js';
 import { under, apart, waterAt, landing, STEP_MAX } from './shared/space.js';
 import { objectDef } from './shared/walls.js';
 import { key as cellKey } from './shared/grid.js';
-import { reactionsHtml, bindReactions, reactionRows } from './reactionsheet.js';
+import { reactionsHtml, bindReactions, reactionRows, hitRows } from './reactionsheet.js';
 import { noObjectWhy } from './objectaim.js';
 import { lightObjects } from './lightaim.js';
 import { studyOffers, studyRow } from './portalaim.js';
 import { noWallWhy } from './wallpick.js';
 import { gridPlan } from './accordion.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
-import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft } from './classes.js';
+import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft, leaveFeat } from './classes.js';
 import { slotChoices } from './upcast.js';
 import { shownName } from './tracker.js';
 import { levelUpChip } from './levelup.js';
@@ -45,6 +46,11 @@ import { strikeRows, holdRows, heldText, howHeldEnds } from './grapple.js';
 import { esc } from './esc.js';
 
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
+
+// #1840 (keyboard.md): the keys 1 to 9 choose the panel's tabs in the order they are drawn. The place of a digit key among them (0 to 8), or -1 for any other key.
+export const digitIndex = (code) => { const m = /^Digit([1-9])$/.exec(code ?? ''); return m ? +m[1] - 1 : -1; };
+// The tab a digit chooses: the one at that place among `ids` (the tabs drawn, in drawn order), or null when there are not that many.
+export const tabAt = (ids, i) => (i >= 0 && i < ids.length ? ids[i] : null);
 
 // ---------- which tabs, when ----------
 export const TAB_LABEL = { explore: 'Explore', attacks: 'Attacks', spells: 'Spells', bonus: 'Bonus', move: 'Move', features: 'Features', items: 'Items', reactions: 'Reactions', down: 'Down' };
@@ -147,6 +153,8 @@ const TURN_TIMES = ['action', 'bonus', 'reaction', 'free'];      // the casting 
 export function spellWhy(S, e, sp) {
   const unfit = untrainedLine(e);      // armour worn without training bars every spell (SRD Armor Training): said before any aiming
   if (unfit) return unfit;
+  // A creature in a form (Wild Shape, Polymorph) casts nothing: the engine's own words (engine/casting.js), said before any aiming. A whole form (Polymorph) also cannot speak.
+  if (e.form) return e.form.whole ? `${e.name} can't speak or cast spells in the form of a ${e.form.name}${(sp.def.components ?? []).includes('v') ? `, and ${sp.name} has a Verbal component` : ''}.` : `${e.name} can't cast spells in the form of a ${e.form.name}.`;
   const ritual = sp.def.ritual === true && !S.encounter && !!e.spells?.includes(sp.id);      // #1726: out of a fight a prepared Ritual needs no slot
   // A casting time longer than a turn (1 minute, 1 hour...) is refused in a fight (engine/casting.js): the row says so here, so it is not offered as a quick action nor left as noise (#1751).
   if (S.encounter && !TURN_TIMES.includes(sp.time)) return `${sp.name} takes longer than a turn to cast, so it can't be cast during a fight.`;
@@ -231,7 +239,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
     if (!enc) {
       const why = formationWhy(S, e, { dm: true, mine: true });
       if (leads(S, e)) follows.push(formationRow = row({ id: 'formation', kind: 'formation', label: 'Formation…', sub: `Now: ${shapeLabel(currentShape(e))}`, why }));
-      follows.push(row({ id: 'lead', kind: 'lead', label: 'Lead the party', sub: 'Everyone follows; then pick how', why, send: { type: 'partyFollow', leader: e.id } }));
+      follows.push(row({ id: 'lead', kind: 'lead', label: 'Lead the party', sub: 'Everyone follows, in the shape you used last', why, send: { type: 'partyFollow', leader: e.id } }));
     }
   }
   // 3. Hurt: the healing this creature can do now, as shortcuts to its rows in Spells and Features, and the DM's rests.
@@ -368,7 +376,7 @@ export function attackRows(S, e, { mode = null } = {}) {
     const reach = a.type === 'melee' ? `reach ${a.reach ?? 5} ft` : a.range ? `range ${a.range[0]}/${a.range[1]} ft` : '';
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
     const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, sub: [`${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
-      chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && !mode.extra, arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id } };
+      chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && !mode.extra, arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id }, ranged: a.type === 'ranged' };
     rows.push(row);
     const strike = strikeRow(S, e, a, row, mode);
     if (strike) rows.push(strike);
@@ -513,6 +521,15 @@ export function moveBudget(S, e) {
   return { left: feetShown(S, b.move), max: feetShown(S, max), prone: !!e.cond?.prone };
 }
 
+// The words at a space the pointer is over (player-screen.md, Decision 3): what the walk there costs and what is left after it, "15 ft · 15 left"; a space past the Speed left says how far it is, "Too far: 40 ft".
+// `cost` is the engine's cost of the walk (null when there is no walk the creature can stop at), `most` the feet it has, `ft` the straight distance. A space within the feet but with no way to stop there says so.
+export function reachWords(S, { cost, most, ft }) {
+  if (cost !== null && cost !== undefined) return `${feetShown(S, cost)} ft · ${Math.max(0, feetShown(S, most - cost))} left`;
+  return ft > most + 1e-6 ? `Too far: ${Math.round(ft)} ft` : "Can't stop there";
+}
+// The line under the Move tab's meter: what the solid edge on the map is (no Dash wording until the Dash edge is drawn, player-screen.md E-P1).
+export const REACH_LEGEND = 'Solid edge: where you can walk this turn.';
+
 // ---------- the Spells tab (T4b) ----------
 // A spell as a row. `why` is the engine's own reason it cannot be cast now (`spellWhy`), then the range: a spell aimed at a creature with nobody within its range says so
 // (`targetsFor`, the engine's own list of who it could be aimed at). The Bonus tab lists the spells that cost a Bonus Action; the Spells tab lists them all.
@@ -566,6 +583,21 @@ export const SPELL_KIND_CHIPS = ['damage', 'healing', 'control', 'utility'];
 export const SPELL_CASTS = ['Action', 'Bonus', 'Reaction', 'Longer'];
 export const noFilters = () => ({ cast: [], conc: false, ritual: false, level: [], can: false, kind: [] });
 export const filtersOn = (f) => f.cast.length + f.level.length + f.kind.length + (f.conc ? 1 : 0) + (f.ritual ? 1 : 0) + (f.can ? 1 : 0);
+// The Sort and filter button and its sheet as markup (pure, so a test can read it). `bar` is the one button, with the count of filters on; `sheet` is '' while it is shut.
+const sfChip = (f, label, on) => `<button type="button" class="ap-fchip" data-f="${esc(f)}" aria-pressed="${on}">${esc(label)}</button>`;
+export function sortFilterHtml({ sort, filters, open }) {
+  const n = filtersOn(filters);
+  const bar = `<div class="ap-tools"><button type="button" id="ap-sortfilter" data-filters aria-haspopup="dialog" aria-expanded="${!!open}">Sort and filter${n ? ` (${n})` : ''}</button></div>`;
+  const sheet = !open ? '' : `<div class="ap-sheet" id="ap-sf-sheet" role="dialog" aria-label="Sort and filter">
+    <label class="ap-sort">Sort <select data-sort>${Object.entries(SPELL_SORTS).map(([k, v]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+    <div class="ap-filters">
+      <span class="ap-fgroup" role="group" aria-label="Casting time">${SPELL_CASTS.map((c) => sfChip(`cast:${c}`, c, filters.cast.includes(c))).join('')}</span>
+      <span class="ap-fgroup" role="group" aria-label="Level">${sfChip('level:cantrip', 'Cantrips', filters.level.includes('cantrip'))}${sfChip('level:prepared', 'Prepared', filters.level.includes('prepared'))}</span>
+      <span class="ap-fgroup" role="group" aria-label="Kind">${SPELL_KIND_CHIPS.map((k) => sfChip(`kind:${k}`, k[0].toUpperCase() + k.slice(1), filters.kind.includes(k))).join('')}</span>
+      <span class="ap-fgroup" role="group" aria-label="Other">${sfChip('conc', 'Concentration', filters.conc)}${sfChip('ritual', 'Ritual', filters.ritual)}${sfChip('can', 'Can cast now', filters.can)}</span></div>
+    <div class="ap-sf-end">${n ? '<button type="button" data-clear>Clear</button>' : ''}<button type="button" data-filters>Done</button></div></div>`;
+  return { bar, sheet };
+}
 
 // The rows of the Spells tab: every spell of `e`, then Metamagic for a sorcerer (`meta`: the button classes.js builds, or null).
 export function spellRows(S, e, { mode = null } = {}) {
@@ -771,7 +803,7 @@ export function tabRows(S, e, id, { mode = null, fly = null } = {}) {
 // rows stay and say why. `groupsFor` is pure: a test walks it.
 export const GROUP_LABEL = { stone: 'In the stone', explore: 'Explore', attacks: 'Attack', spells: 'Cast', heal: 'Heal', move: 'Move', defend: 'Defend and hide', use: 'Use', features: 'Features', companions: 'Companions', reactions: 'Reactions', rest: 'Rest', items: 'Inventory' };
 // The order never changes within a state (Decision 4), so a hand learns it. Inventory ends the list in both.
-export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defend', 'use', 'features', 'companions', 'reactions', 'items'], free: ['explore', 'spells', 'heal', 'use', 'rest', 'features', 'companions', 'items'] };
+export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defend', 'use', 'features', 'companions', 'reactions', 'items'], free: ['explore', 'spells', 'heal', 'use', 'rest', 'features', 'companions', 'items', 'reactions'] };
 // What a turn-bar segment opens (Decision 4: the segment is the question): a screen of everything that costs that, or the group it stands for.
 export const COSTS = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', move: 'Move' };
 const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
@@ -795,7 +827,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)];
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
-    case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
+    case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...farUseRows(S, e), ...items().uses.filter((r) => !healsRow(r))];       // #1918: and what is in sight but out of reach, greyed
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
@@ -873,6 +905,8 @@ const names = (rows, n = 2) => { const l = rows.map((r) => r.label); return l.sl
 
 // Everything the Character screen's action part needs: { situation, fight, groups, shown, empty }. A group is { id, label, rows (all), offered (what a fight shows), tip, why, shown }.
 // `ctx`: the `panelContext`; `o`: as `groupRows`, and `meta` (the Metamagic button of classes.js, or null), `react` (a `reactionState`).
+// #1893: whether `e` has any standing instruction or hit choice to set (what `reactionsHtml` would draw).
+export const toInstruct = (S, e) => reactionRows(S, e).length > 0 || hitRows(S, e).length > 0;
 export function groupsFor(S, e, ctx, o = {}) {
   const fight = !!S.encounter && inFight(S, e.id), mine = ctx.situation !== 'watch' && ctx.situation !== 'none' && ctx.situation !== 'down';
   if (!mine) return { situation: ctx.situation, fight, groups: [], shown: [], empty: '' };
@@ -883,8 +917,8 @@ export function groupsFor(S, e, ctx, o = {}) {
   for (const id of GROUP_ORDER[fight ? 'fight' : 'free']) {
     const g = { id, label: GROUP_LABEL[id], rows: [], offered: [], tip: '', why: '', shown: false };
     if (id === 'reactions') {
-      g.shown = fight && (react.ok || react.pending || react.free > 0);
-      g.tip = react.pending ? 'A question is waiting' : react.ok ? 'Ready' : react.free ? 'Standing instructions' : react.why; g.why = react.ok ? '' : react.why;
+      g.shown = fight ? (react.ok || react.pending || react.free > 0) : toInstruct(S, e);      // #1893: out of a fight, where a player sets these up, the bar is there when there is anything to instruct; last, so it pushes no free-play bar down
+      g.tip = !fight ? 'Standing instructions' : react.pending ? 'A question is waiting' : react.ok ? 'Ready' : react.free ? 'Standing instructions' : react.why; g.why = !fight || react.ok ? '' : react.why;
     } else if (id === 'items') {
       g.rows = groupRows(S, e, id, { ...o, inv });
       const acts = [...inv.gear.flatMap((x) => x.acts), ...inv.names.flatMap((x) => x.acts), ...inv.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : [])])];
@@ -912,18 +946,80 @@ export function groupsFor(S, e, ctx, o = {}) {
 }
 
 // The quick actions of the turn line (#717, docs/specs/one-token-menu.md "#717 build notes"): on the creature's own turn, up to `max` rows that need the map next (an attack to
-// aim, a spell), so a fight action is the quick action and then the target. The row used last (`last`, a row id) comes first if it can be used again, then the first usable
-// row of Attack, of Cast, the next of each; no row twice. `G` is `groupsFor`'s answer, so only what the Character screen offers now is here. Pure.
+// aim, a spell), so a fight action is the quick action and then the target. #1815: the order is the creature's own for the whole fight and what was used last does not move it: the first
+// usable row of Attack, of Cast, the next of each; no row twice. A melee weapon comes before its thrown form; the first thrown or ranged form goes ahead, and the main melee weapon second among the attacks, only when `afar` (no foe in melee reach,
+// read once when the turn starts, so the order never changes within a turn). `G` is `groupsFor`'s answer, so only what the Character screen offers now is here. Pure.
+export const QUICK_MORE = 'quick-more';
 export const QUICK_KINDS = new Set(['arm', 'strike', 'spell']);
-export function quickRows(G, { last = null, max = 3 } = {}) {
+export function quickRows(G, { afar = false, max = 3 } = {}) {
   if (!G || !G.fight || G.situation !== 'turn') return [];
   const of = (id) => (G.groups.find((g) => g.id === id && g.shown)?.offered ?? []).filter((r) => QUICK_KINDS.has(r.kind) && (!r.why || r.armed));
   const a = of('attacks'), c = of('spells'), out = [];
   const add = (r) => { if (r && out.length < max && !out.some((x) => x.id === r.id)) out.push(r); };
-  add([...a, ...c].find((r) => r.id === last));
-  for (let i = 0; i < Math.max(a.length, c.length) && out.length < max; i++) { add(a[i]); add(c[i]); }
+  // #1807: a row that can be used as this turn's action or bonus action or free comes before one that is a reaction (Shield on your own turn is noise); within each kind the order above holds.
+  const mine = (r) => r.time !== 'reaction';
+  const order = [];
+  const put = (r) => { if (r && !order.some((x) => x.id === r.id)) order.push(r); };
+  // #1875: with no foe in reach, one ranged attack (the first) leads and the creature's main melee weapon is next among the attacks (the walk to a foe is offered, so the weapon it fights with is again the likeliest);
+  // the rest keep their order. The main melee weapon is the first melee weapon row that is not Unarmed Strike, Grapple or Shove, or Unarmed Strike when there is no other (a monk). Always, not only when a foe can be walked to: no guess at the walk.
+  const unarmed = (r) => /^atk:unarmed-strike/.test(r.id), mainMelee = a.find((r) => r.kind === 'arm' && /^atk:/.test(r.id) && !r.ranged && !unarmed(r)) ?? a.find((r) => r.kind === 'arm' && unarmed(r));
+  const far = a.filter((r) => r.ranged), atks = afar ? [...far.slice(0, 1), ...(mainMelee ? [mainMelee] : []), ...far.slice(1), ...a.filter((r) => !r.ranged && r !== mainMelee)] : a;
+  for (let i = 0; i < Math.max(atks.length, c.length); i++) { put(atks[i]); put(c[i]); }
+  for (const r of [...order.filter(mine), ...order.filter((r) => !mine(r))]) add(r);
   return out;
 }
+// Whether no foe stands within melee reach of `e` (a living creature of the other side within 5 ft): the one thing that may put a ranged form ahead of a melee one, read at the start of a turn.
+export function noFoeInReach(S, e) {
+  const G = gridOf(S.map);
+  return !Object.values(S.entities).some((x) => x.id !== e.id && x.side !== e.side && !x.dead && x.hp > 0 && x.pos && G.dist(x.pos, e.pos) <= 1 && Math.abs((x.pos.z ?? 0) - (e.pos.z ?? 0)) <= 1);
+}
+// #1807: the quick rows and how many more the Cast or Actions list holds: { rows, more, group } (`group` is the section that holds the first of them).
+export function quickPlan(G, { afar = false, max = 3 } = {}) {
+  const rows = quickRows(G, { afar, max }), all = quickRows(G, { afar, max: Infinity }), rest = all.filter((r) => !rows.some((x) => x.id === r.id));
+  return { rows, more: rest.length, group: rest.length ? (G.groups.some((g) => g.id === 'spells' && g.offered.includes(rest[0])) ? 'spells' : 'attacks') : null };
+}
+
+// #1863: a class's main limited features, two taps from the turn line or the first screen of the Character screen. Chosen from the data, not from a list for each class:
+// the rows of the Features and Heal groups that have a count of uses (`pips`: its own uses or the pool it spends) and a button (send, arm or chooser, not "works by itself"), that can be
+// used now (a greyed one stays in its group and says why). A chip is a feature that costs a Bonus Action, an Action or nothing but its use (`time`): one with no cost of its own (Favored Enemy, Font of Magic,
+// Wild Resurgence) is done inside another action and is only counted under "+N more". One chip for each pool (Divine Spark and Preserve Life both spend Channel Divinity: the first of them stands for it; Flurry of
+// Blows, Patient Defense and Step of the Wind spend Focus Points). The order is the order the creature was given them (`e.feats` is level order, so the feature a class is known for, Rage, Wild Shape,
+// Channel Divinity, Second Wind, Bardic Inspiration, Lay On Hands, comes before its subclass's). The first `max` are chips; every other usable one is counted for "+N more", which opens the group that
+// holds the first of them. `G` is `groupsFor`'s answer. Pure.
+export const FEAT_MORE = 'feat-more';
+export const FEAT_KINDS = new Set(['send', 'arm', 'chooser']);
+// #1878: while a creature is in a form it can leave (Wild Shape), the way back is the first chip, ahead of the others and in place of the feature's own: it opens the same card ("Leave the form",
+// "Change form"). It does not need a use (leaving costs none), so it stays with none left; it costs what the feature's time says, in a fight, and says so ("End form (Bonus)"). Offered only when
+// the engine would allow it now (`dry`, the engine's answer on a copy; with none, the budget check): a spent Bonus Action, a creature that is down, leave no chip. Null when there is nothing to leave.
+// `armed` is false: the feature's own row is lit while in a form, which would make the way back look already chosen.
+export function leaveChip(S, e, dry = null) {
+  const f = S && e.form ? leaveFeat(S, e) : null;
+  if (!f) return null;
+  const time = f.action.time === 'free' ? null : f.action.time, cost = time && S.encounter && inFight(S, e.id) ? time : null;
+  const why = typeof dry === 'function' ? dry({ type: 'feature', actor: e.id, feature: f.id }) : (cost && blocked(S, e, cost)) || '';
+  if (why) return null;
+  return { id: `feat:${f.id}`, kind: 'chooser', feature: f.id, label: `End form${cost ? ` (${CHIP[cost] ?? cost})` : ''}`, why: '', time: cost, chip: cost ? CHIP[cost] : '', leave: true, armed: false, pips: null };
+}
+export function featurePlan(e, G, { max = 2, S = null, dry = null } = {}) {
+  if (!G || !G.groups?.length) return { rows: [], more: 0, group: null };
+  const leave = leaveChip(S, e, dry);
+  const feats = e.feats ?? [], order = (r) => { const i = feats.findIndex((f) => `feat:${f.id}` === r.id); return i < 0 ? feats.length : i; };
+  const pool = (r) => { const f = feats.find((x) => `feat:${x.id}` === r.id); return f?.action?.cost?.resource ?? f?.id ?? r.id; };
+  const seen = new Set(), all = [];
+  for (const g of G.groups.filter((x) => x.id === 'features' || x.id === 'heal')) for (const r of g.rows) {
+    if (!/^feat:/.test(r.id) || seen.has(r.id)) continue;
+    seen.add(r.id);
+    if (r.pips && FEAT_KINDS.has(r.kind) && !r.why) all.push({ r, g: g.id });
+  }
+  all.sort((a, b) => order(a.r) - order(b.r));
+  const pools = new Set(), one = [];
+  if (leave) { pools.add(pool(leave)); one.push({ r: leave, g: 'features' }); }
+  for (const x of all.filter((y) => y.r.time && y.r.id !== leave?.id)) { const p = pool(x.r); if (!pools.has(p)) { pools.add(p); one.push(x); } }
+  const also = all.filter((x) => x.r.id !== leave?.id && !one.slice(0, max).includes(x));      // "+N more" counts every usable feature the chips do not show, even one that shares a pool
+  return { rows: one.slice(0, max).map((x) => x.r), more: also.length, group: also.length ? (also[0].g) : null };
+}
+// What a chip says of the uses left: "2/2", "25/25 HP".
+export const usesChip = (r) => (r.pips ? `${r.pips.left}/${r.pips.max}${r.pips.unit ? ` ${r.pips.unit}` : ''}` : '');
 
 // Everything that costs `cost` ('action', 'bonus', 'reaction'), from every group, once each (Decision 4: the turn bar filters). `G` is `groupsFor`'s answer.
 export function costRows(S, e, cost, G, { mode = null, fly = null } = {}) {
@@ -1018,18 +1114,27 @@ export function initActionPanel(ctx) {
   initSpellCards();                                      // hover, long press or the I key on any node with data-spellcard (#787)
   const { prefs } = ctx;
   const card = $('card'), body = $('ap-body'), how = $('ap-how');
-  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], lastRun = { enc: null, ids: {} }, quickNow = [], quickLast = null;
+  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], quickNow = [], quickAfar = false, quickMore = null, featNow = [], featMore = null, featTurn = false;
   const pref = () => (prefs.get('hextable.panelTab') === 'remember' ? 'remember' : 'auto');
   const last = () => prefs.get('hextable.panelLast') ?? {};
   // One section for each group, then the screen of a turn-bar segment (`cost`) and the note of a creature that is down. Each is a bar (a button) and the pane it opens.
   const secs = {}, panes = {}, bars = {};
   const mk = (tag, props = {}, ...kids) => { const x = document.createElement(tag); for (const [k, v] of Object.entries(props)) x.setAttribute(k, v); x.append(...kids); return x; };
+  // #1863: the class features strip, at the top of the Character screen's action part: the chips of `featurePlan` and "+N more". The same chips stand in the turn line on the creature's own turn.
+  const featEl = mk('div', { id: 'ap-feats', class: 'ap-feats', role: 'group', 'aria-label': 'Class features' }); featEl.hidden = true;
+  card.insertBefore(featEl, body);
+  featEl.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-fc]'); if (!b || ctx.skipping()) return;
+    if (b.dataset.fc === FEAT_MORE) { if (featMore) choose(featMore.group); return; }
+    const r = featNow.find((x) => x.id === b.dataset.fc); if (r) run(r);
+  });
   const noteEl = mk('p', { id: 'ap-empty', class: 'ap-why-line', role: 'status' }); noteEl.hidden = true;
   panes.down = mk('div', { id: 'ap-down', class: 'ap-down', role: 'status' }); panes.down.hidden = true;
   body.append(noteEl, panes.down);
   // #750 part 2: the choices an armed action waits for (a spell's slot level, its weapon or skill), at the top of the open section. One element, moved into the pane that is open.
   const choicesEl = mk('div', { id: 'ap-choices', class: 'ap-choices', role: 'group' }); choicesEl.hidden = true;
   let choiceSeen = '';
+  let sfSeen = '';                                       // what the Sort and filter sheet was opened over: the creature, the armed action and the tab; a change shuts it (a sheet left open over the list on a phone hides the rows and the tab bar)
   choicesEl.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-ch]'); if (!b || ctx.skipping()) return;
     if (b.getAttribute('aria-disabled') === 'true') return ctx.toast(b.dataset.why);
@@ -1100,7 +1205,6 @@ export function initActionPanel(ctx) {
     const S = ctx.state(), e = S.entities[ctx.selected()];
     if (!e || ctx.skipping()) return;
     if (r.why) return ctx.toast(r.why);
-    if (QUICK_KINDS.has(r.kind) && !r.armed && S.encounter) lastRun = { enc: S.encounter.id ?? null, ids: { ...(lastRun.enc === (S.encounter.id ?? null) ? lastRun.ids : {}), [e.id]: r.id } };      // what this creature used last in this fight (#717)
     switch (r.kind) {
       case 'send': case 'use': return ctx.act(r.send);
       case 'lead': return ctx.lead ? ctx.lead(e) : ctx.act(r.send);
@@ -1116,8 +1220,9 @@ export function initActionPanel(ctx) {
       case 'strike': return ctx.openAttack(e, r.attack);
       case 'spell': return r.via && !r.armed ? castVia(e, r.via, r.spell) : ctx.castSpell(e, r.spell, r.armed);
       case 'meta': return ctx.metamagic?.(e)?.onClick();
-      case 'chooser': return ctx.openFeature(e, r.feature);
+      case 'chooser': return ctx.openFeature(e, r.feature, r.leave ? { leave: true } : undefined);       // #1900: the End form chip opens the card with "Leave the form" as its main button
       case 'comp': return ctx.comp?.run(e, r);
+      case 'walkuse': return ctx.walkUse?.(e, r.walk);       // #1918
       case 'fly': return ctx.fly(e, r.delta);
       case 'flyOpen': return ctx.flyOpen?.(e, r.armed, !!r.list);
       case 'follow': if (r.armed) { ctx.setMode(ctx.move); return ctx.act(r.send); } return ctx.setMode({ kind: 'follow' });
@@ -1187,6 +1292,7 @@ export function initActionPanel(ctx) {
     else filters[g] = filters[g].includes(v) ? filters[g].filter((x) => x !== v) : [...filters[g], v];
     keep(`[data-f="${CSS.escape(c.dataset.f)}"]`);
   });
+  panes.spells.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && filtersOpen && ev.target.closest('.ap-sheet')) { ev.stopPropagation(); filtersOpen = false; keep('#ap-sortfilter'); } });
   findIn.addEventListener('input', () => { findText = findIn.value; ctx.render(); });
   panes.spells.addEventListener('change', (ev) => { if (ev.target.matches('[data-sort]')) { prefs.set('hextable.spellSort', ev.target.value); keep('[data-sort]'); } });
   panes.explore.addEventListener('toggle', (ev) => { if (ev.target.matches('details.ap-more')) moreOpen = ev.target.open; }, true);
@@ -1197,7 +1303,7 @@ export function initActionPanel(ctx) {
   const rollTagHtml = (roll) => (rollLabel(roll) ? `<span class="ap-roll" data-roll="${roll === 'attack' || roll === 'none' ? roll : 'save'}">${esc(rollLabel(roll))}</span> ` : '');
   const rowHtml = (r) => {
     const wid = `ap-w-${esc(r.id).replace(/[^\w-]/g, '_')}`, tag = r.kind === 'none' && !r.why ? 'div' : 'button';
-    return `<${tag}${tag === 'button' ? ' type="button"' : ''} class="ap-row${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}${tag === 'div' ? ' info' : ''}" data-row="${esc(r.id)}"${r.spell && SPELLS[r.spell] ? spellAttrs(r.spell) : ''}${tag === 'button' ? ` aria-disabled="${r.why ? 'true' : 'false'}"` : ''}${r.why ? ` aria-describedby="${wid}"` : ''}>
+    return `<${tag}${tag === 'button' ? ' type="button"' : ''} class="ap-row${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}${r.far ? ' far' : ''}${tag === 'div' ? ' info' : ''}" data-row="${esc(r.id)}"${r.spell && SPELLS[r.spell] ? spellAttrs(r.spell) : ''}${tag === 'button' ? ` aria-disabled="${r.why ? 'true' : 'false'}"` : ''}${r.why ? ` aria-describedby="${wid}"` : ''}>
     <span class="ap-top"><span class="ap-t">${esc(r.label)}</span>${r.chip ? `<span class="ap-chip">${esc(r.chip)}</span>` : ''}</span>${r.sub || rollLabel(r.roll) ? `<small class="ap-s">${rollTagHtml(r.roll)}${esc(r.sub ?? '')}</small>` : ''}${pipsHtml(r.pips)}${r.why ? `<small class="ap-why" id="${wid}">${esc(r.why)}</small>` : ''}</${tag}>`;
   };
   const rowsHtml = (list) => list.map((r) => { const on = r.kind === 'item' && picking?.id === r.id; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, curE) : ''); }).join('');
@@ -1205,7 +1311,7 @@ export function initActionPanel(ctx) {
   // The Move tab's meter: the Speed left this turn.
   const moveHead = (S, e) => {
     const m = moveBudget(S, e); if (!m) return '';
-    return `<div class="ap-speed"><span>Speed left <b>${m.left} ft</b>${m.max > m.left ? ` of ${m.max}` : ''}</span><span class="ap-meter" role="presentation"><i style="width:${m.max ? Math.round((m.left / m.max) * 100) : 0}%"></i></span></div>${m.prone ? '<p class="ap-why-line">Prone. You stand at the start of your turn, using half your Speed.</p>' : ''}`;
+    return `<div class="ap-speed"><span>Speed left <b>${m.left} ft</b>${m.max > m.left ? ` of ${m.max}` : ''}</span><span class="ap-meter" role="presentation"><i style="width:${m.max ? Math.round((m.left / m.max) * 100) : 0}%"></i></span></div><p class="ap-legend">${REACH_LEGEND}</p>${m.prone ? '<p class="ap-why-line">Prone. You stand at the start of your turn, using half your Speed.</p>' : ''}`;
   };
   const levels = (r) => `<div class="ap-pick" role="group" aria-label="Cast at which level?"><span>Cast at level</span>${Array.from({ length: r.upTo - r.level + 1 }, (_, i) => r.level + i).map((l) =>
       `<button type="button" data-lvl="${l}">${l}${l > r.level ? ` (${r.cost + l - r.level} charges)` : ''}</button>`).join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;
@@ -1218,17 +1324,10 @@ export function initActionPanel(ctx) {
     const strip = slotStrip(e);
     return strip.length ? `<div class="ap-slots" role="group" aria-label="Spell slots">${strip.map((t) => `<span class="ap-slot${t.left ? '' : ' spent'}"><b>${esc(t.label)}</b> <span class="pips" aria-hidden="true">${'●'.repeat(Math.max(0, Math.min(t.left, t.max)))}${'○'.repeat(Math.max(0, t.max - t.left))}</span><span class="sr-only"> ${t.left} of ${t.max} left</span></span>`).join('')}</div>` : '';
   };
-  const chip = (f, label, on) => `<button type="button" class="ap-fchip" data-f="${esc(f)}" aria-pressed="${on}">${esc(label)}</button>`;
+  // The Spells tab's one "Sort and filter" button and the small sheet it opens (docs/specs/player-screen.md, Decision 9): the sort, the filter chips, Clear and Done. The sorting and filtering are unchanged.
   const toolbarHtml = () => {
-    const n = filtersOn(filters), sort = sortNow();
-    const panel = !filtersOpen ? '' : `<div class="ap-filters">
-      <span class="ap-fgroup" role="group" aria-label="Casting time">${SPELL_CASTS.map((c) => chip(`cast:${c}`, c, filters.cast.includes(c))).join('')}</span>
-      <span class="ap-fgroup" role="group" aria-label="Level">${chip('level:cantrip', 'Cantrips', filters.level.includes('cantrip'))}${chip('level:prepared', 'Prepared', filters.level.includes('prepared'))}</span>
-      <span class="ap-fgroup" role="group" aria-label="Kind">${SPELL_KIND_CHIPS.map((k) => chip(`kind:${k}`, k[0].toUpperCase() + k.slice(1), filters.kind.includes(k))).join('')}</span>
-      <span class="ap-fgroup" role="group" aria-label="Other">${chip('conc', 'Concentration', filters.conc)}${chip('ritual', 'Ritual', filters.ritual)}${chip('can', 'Can cast now', filters.can)}</span></div>`;
-    const bar = `<div class="ap-tools"><label>Sort <select data-sort>${Object.entries(SPELL_SORTS).map(([k, v]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      <button type="button" data-filters aria-expanded="${filtersOpen}">Filters${n ? ` (${n})` : ''} ${filtersOpen ? '▴' : '▾'}</button>${n ? '<button type="button" data-clear>Clear</button>' : ''}</div>`;
-    return { bar, panel };
+    const html = sortFilterHtml({ sort: sortNow(), filters, open: filtersOpen });
+    return { bar: html.bar, panel: html.sheet };
   };
   function spellsPane(S, e, mode, fight) {
     if (findFor !== e.id) { findFor = e.id; findText = ''; findIn.value = ''; }
@@ -1285,10 +1384,15 @@ export function initActionPanel(ctx) {
       lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${!it.any ? `<p class="ap-why-line">${fight ? 'Nothing to do with what you carry now.' : 'Nothing carried.'}</p>` : ''}`);
   }
 
+  let rxEdit = null;       // #1954: the creature whose Reactions summary is open as selects (the Change button)
   function reactionsPane(S, e, r) {
     const el = panes.reactions;
-    const html = `${r.pending ? '<p class="ap-q" role="status">A question is waiting.</p>' : ''}${!r.ok ? `<p class="ap-why-line">${esc(r.why)}</p>` : ''}${reactionsHtml(S, e, { panel: true, dm: ctx.isDM() })}`;
-    if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; bindReactions(el, e, ctx.act); }
+    el.classList.toggle('ap-free', !(S.encounter && inFight(S, e.id)));      // #1893: out of a fight the pane is short at Large text (actionpanel.css)
+    const html = `${r.pending ? '<p class="ap-q" role="status">A question is waiting.</p>' : ''}${!r.ok && S.encounter && inFight(S, e.id) ? `<p class="ap-why-line">${esc(r.why)}</p>` : ''}${reactionsHtml(S, e, { panel: true, dm: ctx.isDM(), edit: rxEdit === e.id })}`;
+    if (el.dataset.sig !== html) {
+      el.dataset.sig = html; el.innerHTML = html; bindReactions(el, e, ctx.act);
+      for (const b of el.querySelectorAll('[data-rx-change]')) b.onclick = () => { rxEdit = b.dataset.rxChange === 'open' ? e.id : null; reactionsPane(S, e, r); (el.querySelector('[data-rx-change]') ?? el).focus?.(); };      // #1954: Change opens the selects in place; Done folds them back to the summary
+    }
   }
   function downPane(S, e) {
     const k = e.dead ? null : howItEnds(S, e, 'dying');
@@ -1328,6 +1432,21 @@ export function initActionPanel(ctx) {
     ctx.comp?.after(panes[id]);
   }
 
+  // #1840: the tabs drawn now, in drawn order (the cost bar of a turn-bar segment is no tab; the Sheet bar is the last), and the digit keys that choose them.
+  const drawn = () => Object.keys(secs).filter((id) => id !== 'cost' && !secs[id].hidden).sort((a, b) => (+secs[a].style.order || 0) - (+secs[b].style.order || 0));
+  addEventListener('keydown', (ev) => {
+    const i = digitIndex(ev.code);
+    // keys.js `leaveAlone` would refuse every key in the menu (the drawer is a dialog), and the panel lives there: so the same rules without the dialog ones.
+    const t = ev.target?.closest ? ev.target : null, shown = (el) => !el.hidden && el.getClientRects().length > 0;
+    if (i < 0 || ev.shiftKey || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || body.hidden || !body.getClientRects().length) return;
+    if (t && (t.isContentEditable || t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
+    if (document.body.classList.contains('rp-open') || [...document.querySelectorAll('[aria-modal="true"]')].some((m) => m.id !== 'drawer' && shown(m))) return;
+    const id = tabAt(drawn(), i);
+    if (!id) return;       // a digit past the last tab does nothing, and the browser keeps the key
+    ev.preventDefault();
+    choose(id);
+    bars[id].focus({ preventScroll: true });       // focus goes into the tab: the arrows and Tab go on from there
+  });
   return {
     // Events of an update: a `noticed` or `triggered` one moves Search up for the next two updates.
     updated(events) {
@@ -1335,15 +1454,21 @@ export function initActionPanel(ctx) {
       for (const ev of events) if (ev.type === 'cast' && ev.actor && ev.spell && !ev.via && !ev.item) recentCasts.set(ev.actor, noteCast(recentCasts.get(ev.actor) ?? [], ev.spell));      // #1223: a spell from an item or a feature is not one the creature has to find again
       found = [events.some((ev) => ev.type === 'noticed' || ev.type === 'triggered'), found[0]]; },
     // The quick actions of the turn line (#717): the rows for the selected creature as last drawn, and a tap on one.
-    quick: () => quickNow.map((r) => ({ id: r.id, label: r.label, sub: r.sub ?? '', armed: !!r.armed })),
-    runQuick(id) { const r = quickNow.find((x) => x.id === id); if (r) run(r); },
+    quick: () => [...quickNow.map((r) => ({ id: r.id, label: r.label, sub: r.sub ?? '', armed: !!r.armed })), ...(quickMore ? [{ id: QUICK_MORE, label: `+${quickMore.more} more`, sub: 'Open the full list', armed: false }] : [])],
+    // #1863: the class feature chips of the turn line (the creature's own turn in a fight): the same chips as the strip of the Character screen.
+    feats: () => (featTurn ? [...featNow.map((r) => ({ id: r.id, label: r.label, uses: usesChip(r), armed: !!r.armed })), ...(featMore ? [{ id: FEAT_MORE, label: `+${featMore.more} ${featMore.more === 1 ? 'feature' : 'features'}`, uses: '', armed: false }] : [])] : []),
+    runQuick(id) {
+      if (id === QUICK_MORE) { if (quickMore) { ctx.openSheet(); choose(quickMore.group); } return; }
+      if (id === FEAT_MORE) { if (featMore) { ctx.openSheet(); choose(featMore.group); } return; }
+      const r = quickNow.find((x) => x.id === id) ?? featNow.find((x) => x.id === id); if (r) run(r);
+    },
     // Opens a group of the Character screen (the Rest chip's tap, #1255).
     openGroup(id) { choose(id); },
-    fresh() { lastRun = { enc: null, ids: {} }; quickNow = []; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
+    fresh() { quickNow = []; quickMore = null; featNow = []; featMore = null; featTurn = false; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
     // Draws the status block and the groups for `e` (or hides them). `mode` is app.js's current mode. Returns the open group.
     render(e, mode, { my, full }) {
       const S = ctx.state(), enc = S.encounter, cur = current(S);
-      card.hidden = !e; $('status-block').hidden = !e; quickNow = [];
+      card.hidden = !e; $('status-block').hidden = !e; quickNow = []; quickMore = null; featNow = []; featMore = null; featTurn = false;
       // The sheet is the page's last section while a creature is selected; with none, its words ("Select one of the characters") stand alone on the page.
       const page = $('sheet'), sheetBody = $('sheet-body');
       if (!e) { if (sheetBody.parentElement !== page) page.append(sheetBody); page.classList.remove('pin'); return null; }
@@ -1359,7 +1484,7 @@ export function initActionPanel(ctx) {
       $('c-hp-text').textContent = showNumbers ? `${e.hp} / ${e.maxHp} HP${e.tempHp > 0 ? ` +${e.tempHp} temp` : ''}` : { dead: 'Dead', down: 'Down', bloodied: 'Bloodied', healthy: 'Healthy' }[looks];
       if (noHealth) $('c-hp-text').textContent = '';
       $('c-ac').textContent = showNumbers ? `AC ${acShown(S, e, ctx.isDM()).ac}` : '';
-      setHtml($('c-level'), showNumbers && e.kind === 'pc' ? levelUpChip(S, e, { dm: ctx.isDM() }) : '');      // XP reached the next level: Level up (the DM), or why not (#672)
+      setHtml($('c-level'), showNumbers && e.kind === 'pc' ? levelUpChip(S, e, { dm: ctx.isDM(), me: ctx.userId?.() ?? null }) : '');      // XP reached the next level: Level up (the DM), or why not (#672)
       $('c-end').hidden = !(my && enc && cur === e.id);      // the turn line's own End turn (`#btn-end`, app.js) follows the same rule
       // A companion's player may hand its turns to the engine's companion brain (companions.md, Decision 9): { type: 'companion', actor, auto }.
       let letIt = $('btn-let');
@@ -1382,9 +1507,12 @@ export function initActionPanel(ctx) {
       const G = groupsFor(S, e, ctxNow, { mode, fly, dm, found: found[0] || found[1], comp, inv, meta, react, dry: ctx.dry, wallDry: ctx.canDry?.() ? ctx.dry : null });
       groupsNow = G.shown;
       const key = `${e.id}|${ctxNow.situation}|${enc ? `${enc.round}:${enc.turn}` : ''}|${react.pending ? 'q' : ''}`;
-      // The quick actions (#717). Their order is settled when the turn starts (what was used last comes first) and holds for the turn: a row does not move from under the finger when it arms.
-      if (sel.key !== key) quickLast = enc && lastRun.enc === (enc.id ?? null) ? lastRun.ids[e.id] ?? null : null;
-      quickNow = my && enc && cur === e.id ? quickRows(G, { last: quickLast }) : [];
+      // The quick actions (#717). Their order is the creature's own for the fight (#1815): only whether a foe is in reach is read, once when the turn starts, and it holds for the turn.
+      if (sel.key !== key) quickAfar = !!enc && noFoeInReach(S, e);
+      { const qp = my && enc && cur === e.id ? quickPlan(G, { afar: quickAfar }) : null; quickNow = qp ? qp.rows : []; quickMore = qp?.more ? qp : null; }
+      { const fp = my && ctxNow.situation !== 'wait' ? featurePlan(e, G, { S, dry: ctx.canDry?.() ? ctx.dry : null }) : null; featNow = fp ? fp.rows : []; featMore = fp?.more ? fp : null; featTurn = !!fp && !!enc && cur === e.id; }
+      { const html = featNow.map((r) => `<button type="button" class="ap-fc${r.armed ? ' armed' : ''}" data-fc="${esc(r.id)}" aria-pressed="${!!r.armed}" aria-label="${esc(r.label)}${usesChip(r) ? `, ${esc(usesChip(r))} left` : ''}"><span class="ap-fc-n">${esc(r.label)}</span>${usesChip(r) ? `<small>${esc(usesChip(r))}</small>` : ''}</button>`).join('') + (featMore ? `<button type="button" class="ap-fc ap-fc-more" data-fc="${FEAT_MORE}"><span class="ap-fc-n">+${featMore.more} more</span></button>` : '');
+        featEl.hidden = !html; setHtml(featEl, html); }
       if (sel.key !== key) sel = { key, tab: null };
       // #750 part 2: the choices an armed action waits for. When they first appear the section that holds the armed row opens (the one already open if it holds it); they are drawn at its top.
       const ch = my ? ctx.choices?.() ?? null : null;
@@ -1397,6 +1525,7 @@ export function initActionPanel(ctx) {
       let tab = wanted ?? (!kinds.length && !G.empty && ctxNow.situation !== 'down' ? 'sheet' : ctxNow.situation === 'wait' && kinds.some((g) => g.id === 'reactions') ? 'reactions' : defaultTab(ctxNow, kinds, { pref: pref(), last: last() })) ?? '';
       if (ch && !tab) tab = armedId ?? kinds[0]?.id ?? 'sheet';      // the choices need a section to sit in: closing every section does not hide them
       openNow = tab;
+      { const k = `${e.id}|${mode ? `${mode.kind}:${mode.id ?? ''}` : ''}|${tab}`; if (k !== sfSeen) { sfSeen = k; filtersOpen = false; } }
       if (ctxNow.situation === 'turn' && tab && sel.tab === null) sel.tab = tab;       // the group a turn opens on stays for the turn: spending the last slot does not move it (opensOnSpells, from main)
       // the status block's turn bar says which segment is open
       setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null, open: openNow }));

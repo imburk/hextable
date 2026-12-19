@@ -1,5 +1,5 @@
 /* The reaction question (reactionprompt.js). Above every panel and the dice, under the toast. */
-#rp { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: #000b; overflow-y: auto; overscroll-behavior: contain; }
+#rp { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; padding: max(12px, var(--safe-t)) 12px max(12px, var(--safe-b)); background: #000b; overflow-y: auto; overscroll-behavior: contain; }
 #rp.rp-dm { background: transparent; pointer-events: none; place-items: end center; }
 #rp.rp-dm .rp-card { pointer-events: auto; }
 .rp-card { width: min(460px, 100%); max-height: 100%; overflow-y: auto; background: var(--panel-2); border: 2px solid var(--accent); border-radius: var(--radius); padding: 16px; box-shadow: 0 8px 40px #000a; animation: rp-in .18s ease-out; }
@@ -9,9 +9,64 @@
 .rp-opt { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin-bottom: 10px; background: var(--panel); }
 .rp-name { font: 600 18px var(--display); } .rp-cost { color: var(--muted); font-size: 14px; margin: 2px 0 8px; }
 .rp-slots { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.rp-more { min-height: 44px; margin-top: 2px; padding: 0 12px; background: transparent; border: 0; color: var(--muted); font-size: 14px; text-decoration: underline; }
 .rp-slots button { flex: 1 1 64px; min-height: 44px; } .rp-slots button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 .rp-card .rp-take { width: 100%; min-height: 52px; font-size: 17px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .rp-card .rp-no { width: 100%; min-height: 52px; font-size: 16px; }
+/* #1908: where no option can turn the hit (a critical hit), "Do not react" is the main button and the option a plain one. */
+.rp-card .rp-take.rp-plain { background: transparent; color: inherit; border-color: var(--line); font-weight: 500; }
+.rp-card .rp-no.rp-main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.rp-turn { margin: 0 0 12px; font-size: 15px; } #rp.rp-low .rp-turn { margin: 0 0 8px; font-size: 14px; }
 .rp-err { margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius); background: var(--bad); color: #fff; font-weight: 600; }
-#rp-wait { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 96px); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--accent); font-weight: 600; text-align: center; box-shadow: 0 4px 20px #0006; }
+#rp-wait { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); top: calc(max(10px, var(--safe-t)) + 96px); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--accent); font-weight: 600; text-align: center; box-shadow: 0 4px 20px #0006; }
 body.rp-open #gl { touch-action: none; }
+/* Every question (#1819 began it with the question after a hit; #1824 made it all of them): a compact card at the foot of the screen, the map left in view and still to be turned and zoomed.
+   The card is a column: `.rp-body` (the words and the choices) scrolls when the choices are many; `.rp-foot` (the refusal, the third answer, the engine's refusal of an answer) never does. */
+#rp.rp-low, #rp.rp-low.rp-dm { background: transparent; pointer-events: none; place-items: end center; overflow: visible; padding-bottom: max(8px, var(--safe-b)); }
+#rp.rp-low .rp-card { pointer-events: auto; display: flex; flex-direction: column; padding: 10px 12px; border-width: 1px; max-height: min(54vh, 460px); overflow: hidden; box-shadow: 0 4px 22px #0009; }
+#rp.rp-low .rp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#rp.rp-low .rp-foot { flex: none; padding-top: 4px; }
+#rp.rp-low .rp-row { display: flex; gap: 8px; }
+#rp.rp-low h2 { margin: 0 0 2px; font-size: 17px; }
+#rp.rp-low .rp-why { margin: 0 0 8px; font-size: 14px; font-weight: 500; }
+#rp.rp-low .note { margin: 0 0 6px; font-size: 12px; }
+#rp.rp-low .rp-opt { padding: 6px 8px; margin-bottom: 6px; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name take" "cost take" "slots slots"; align-items: center; column-gap: 8px; }
+#rp.rp-low .rp-name { grid-area: name; font-size: 16px; } #rp.rp-low .rp-cost { grid-area: cost; font-size: 12px; margin: 0; }
+#rp.rp-low .rp-more { grid-area: slots; justify-self: start; margin: 0; min-height: 44px; }
+#rp.rp-low .rp-slots { grid-area: slots; margin: 6px 0 0; } #rp.rp-low .rp-slots button { min-height: 44px; }
+#rp.rp-low .rp-opt .rp-take { grid-area: take; width: auto; min-width: 7.5em; min-height: 44px; font-size: 15px; }
+#rp.rp-low .rp-body > .rp-take { min-height: 44px; font-size: 15px; margin-bottom: 6px; }
+#rp.rp-low .rp-foot .rp-no { flex: 1 1 0; min-height: 44px; font-size: 15px; }
+/* #1927: the question after a hit. One way to pick the slot level: each level is a button and answers (`.rp-levels`). The standing instruction is a choice in a row of its own ("From now on:" and a button with a solid edge, not a dashed one that reads as disabled). */
+#rp.rp-low .rp-lv { grid-template-areas: "name levels" "cost cost"; }
+#rp.rp-low .rp-lv .rp-cost { margin-top: 2px; }
+#rp.rp-low .rp-levels { grid-area: levels; display: flex; gap: 6px; justify-content: flex-end; }
+#rp.rp-low .rp-levels .rp-take { flex: 0 0 auto; width: auto; min-width: 5.2em; padding: 0 10px; }
+#rp.rp-low .rp-lv-many { grid-template-areas: "name" "levels" "cost"; }
+/* #1932: many levels (more than three) are a grid of at most four columns that wraps to more rows, so no button is wider than the card (six in a row were 378 px in a 350 px body and "Level 6" was cut off). Each stays 44 px tall. */
+#rp.rp-low .rp-lv-many .rp-levels { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); margin-top: 4px; }
+#rp.rp-low .rp-lv-many .rp-levels .rp-take { grid-area: auto; min-width: 0; width: 100%; padding: 0 4px; font-size: 15px; white-space: nowrap; }
+#rp.rp-low .rp-cols-3 { --cols: 3; } #rp.rp-low .rp-cols-4 { --cols: 4; }
+#rp.rp-low .rp-instr { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+#rp.rp-low .rp-instr-lead { flex: none; font-size: 13px; color: var(--muted); }
+#rp.rp-low .rp-crit { flex: 1 1 auto; min-height: 44px; font-size: 14px; font-weight: 600; background: var(--panel); color: inherit; border: 1px solid var(--accent); }
+#rp.rp-low .rp-stand-note { margin: 8px 0 4px; color: var(--muted); }
+#rp.rp-low .rp-stand { flex: 1 1 0; min-height: 44px; padding: 4px 8px; font-size: 13px; line-height: 1.25; background: transparent; border: 1px dashed var(--line); }
+#rp.rp-low .rp-row.rp-stack { flex-direction: column; gap: 4px; }
+#rp.rp-low .rp-stack .rp-stand { flex: none; text-align: left; }
+#rp.rp-low .rp-err { margin: 6px 0 0; font-size: 14px; }
+/* The choices that are not a reaction (Legendary Resistance, a reroll, a light) keep their large answers: a card of one or two buttons has the room. */
+#rp.rp-low .rp-lr .rp-take, #rp.rp-low .rp-lr .rp-no, #rp.rp-low .rp-reroll .rp-take, #rp.rp-low .rp-reroll .rp-no, #rp.rp-low .rp-light .rp-take, #rp.rp-low .rp-light .rp-no { min-height: 56px; font-size: 16px; }
+body.rp-open.rp-compact #gl { touch-action: auto; }
+/* A short window (a phone on its side): 54vh leaves the body a few lines, and the choice itself (Shield's one button, a Smite's slots) scrolls out of sight under the words. The card may take what the screen has; the map is a strip there anyway (#1902). */
+@media (max-height: 500px) { #rp.rp-low .rp-card { max-height: calc((100vh - 24px) / var(--ui)); padding-top: 6px; padding-bottom: 6px; } #rp.rp-low p.rp-dm.note { display: none; } #rp.rp-low .rp-why { margin-bottom: 4px; } #rp.rp-low .rp-stand-note { margin: 4px 0 2px; } }
+/* #1927: a phone: the card after a hit is tighter (the words and answers are the same, the answers keep 44 px) so it takes well under half of the screen. */
+@media (max-width: 600px) {
+  #rp.rp-low.rp-side .rp-card { padding: 8px 10px; } #rp.rp-low.rp-side h2 { font-size: 16px; } #rp.rp-low.rp-side .rp-why { margin-bottom: 4px; font-size: 13px; line-height: 1.3; }
+  #rp.rp-low.rp-side p.note { margin-bottom: 4px; font-size: 11px; }
+  #rp.rp-low.rp-side .rp-opt { padding: 3px 8px; margin-bottom: 4px; grid-template-areas: "name take" "cost cost"; } #rp.rp-low.rp-side .rp-lv { grid-template-areas: "name levels" "cost cost"; }
+  #rp.rp-low.rp-side .rp-name { font-size: 15px; line-height: 1.2; } #rp.rp-low.rp-side .rp-cost { font-size: 11px; line-height: 1.25; margin-top: 0; }
+  #rp.rp-low.rp-side .rp-row .rp-no { min-height: 44px; } #rp.rp-low.rp-side .rp-foot { padding-top: 0; } #rp.rp-low.rp-side .rp-instr { margin-top: 4px; }
+}
+/* #1927: a desk or a tablet on its side: the card after a hit stands at the right-hand edge, a fixed place, not in the middle of the map where the foes beside the one struck are. */
+@media (min-width: 900px) and (min-height: 560px) { #rp.rp-low.rp-side { place-items: end end; padding-right: max(16px, var(--safe-r, 0px)); padding-bottom: max(16px, var(--safe-b)); } #rp.rp-low.rp-side .rp-card { width: min(380px, 100%); max-height: min(calc((100vh - 32px) / var(--ui, 1)), 560px); } }

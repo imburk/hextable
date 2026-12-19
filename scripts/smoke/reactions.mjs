@@ -1,5 +1,8 @@
 
-import { scenario, wait, state, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu } from './lib.mjs';
+import hitcard from './hitcard.mjs';
+import shieldcard from './shieldcard.mjs';
+import counterspellcard from './counterspellcard.mjs';
+import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu, panelTab } from './lib.mjs';
 
 // ---------- reactions on the sheet ----------
 // A wizard who knows Shield stands beside a goblin. Her sheet lists her reactions (and only those she has),
@@ -55,6 +58,21 @@ async function reactions(browser, url, label, opts) {
         await wait(page, () => document.getElementById('rx-shield')?.value === 'always');
       });
 
+      // #1954 (player-screen.md, Decision 2)
+      await run.do('out of a fight the Reactions tab is one line to a reaction and a Change button; Change opens the selects in place and Done folds them back', async () => {
+        await chip(page, 'Wren');
+        await panelTab(page, 'reactions');
+        await waitShown(page, '#ap-reactions [data-rx-sum]');
+        const lines = await page.$$eval('#ap-reactions [data-rx-line]', (els) => els.map((x) => x.textContent));
+        if (lines.join('|') !== 'Opportunity Attack \u00b7 always|Shield \u00b7 always') throw new Error(`the summary: ${lines.join('|')}`);
+        if (await page.$('#ap-reactions .rx select')) throw new Error('the selects are shown before Change');
+        if (touch) await page.locator('#ap-reactions [data-rx-change="open"]').tap(); else await page.locator('#ap-reactions [data-rx-change="open"]').click();
+        await waitShown(page, '#ap-reactions #ap-rx-shield');
+        if (touch) await page.locator('#ap-reactions [data-rx-change="close"]').tap(); else await page.locator('#ap-reactions [data-rx-change="close"]').click();
+        await waitShown(page, '#ap-reactions [data-rx-sum]');
+        await waitShown(page, '#ap-reactions .rx select', false);
+        await closePanels(page);
+      });
       await run.do('the goblin attacks until it hits her, and Shield is used', async () => {
         await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[Object.keys(window.hextable.state.entities)[0]].pos }));
         await idle();
@@ -68,6 +86,7 @@ async function reactions(browser, url, label, opts) {
           const before = await state(page, (S) => S.timeline.length);
           await page.evaluate(([f, w]) => {
             const S = window.hextable.state, def = S.entities[f].actions.find((a) => a.effects?.[0]?.attack === 'melee');
+            const t = document.getElementById('toast'); t.textContent = 'Tap Animated Flying Sword 1: a hint left over from an aim'; t.className = 'info'; t.hidden = false;      // #1824: a stale toast must not stand over the question
             window.hextable.act({ type: 'act', actor: f, action: def.id, target: w });
           }, [foe, wren]);
           await idle();
@@ -80,6 +99,16 @@ async function reactions(browser, url, label, opts) {
       await run.do('the sheet shows her Reaction spent', async () => {
         await openSheet();
         await wait(page, () => document.querySelector('[data-rx-status]')?.dataset.rxStatus === 'spent');
+      });
+      // #1954 (player-screen.md, Decision 2): the order strip is 30 px at the top in a fight, my chip says You, a tap opens Turns; the Reactions tab is a summary with a Change button.
+      await run.do('the order strip shows the fight at the top with her chip saying You, and a tap on a chip opens Turns', async () => {
+        await closePanels(page);
+        const strip = await page.evaluate(() => { const o = document.getElementById('order'), r = o.getBoundingClientRect(); return { shown: !o.hidden && r.height > 0, h: Math.round(r.height), top: Math.round(r.top), you: [...o.querySelectorAll('.ord.you')].map((c) => c.textContent), now: o.querySelectorAll('.ord.now').length, n: o.children.length }; });
+        if (!strip.shown || strip.h !== 30 || strip.top !== 0) throw new Error(`the strip is not 30 px at the top: ${JSON.stringify(strip)}`);
+        if (strip.you.join() !== 'WrenYou' || strip.now !== 1) throw new Error(`the strip's chips: ${JSON.stringify(strip)}`);
+        if (touch) await page.locator('#order .ord').first().tap(); else await page.locator('#order .ord').first().click();
+        await wait(page, () => window.hextable.drawer.isOpen && document.getElementById('drawer').dataset.path.split('/')[0] === 'turns');
+        await closePanels(page);
       });
       // M2 (Decision 2, one overlay at a time): a question that comes while the menu is open folds it; after the answer the screen is clean; one tap on the die returns to the same screen.
       await run.do('a reaction question with the menu open folds the menu, and after the answer the screen is clean until the die is tapped', async () => {
@@ -107,6 +136,22 @@ async function reactions(browser, url, label, opts) {
         }
         if (!asked) throw new Error('the goblin never hit her, so no question was asked');
         await waitShown(page, '#rp .rp-card');
+        await page.waitForTimeout(400);                                           // the card's own entrance is over
+        // #1824: the question is the compact card at the foot of the screen (the map in view above it, the refusal in reach), no toast over it, and on a phone the creature it speaks of is in the clear part of the map.
+        const card = await page.evaluate(({ f }) => {
+          const rp = document.getElementById('rp'), c = rp.querySelector('.rp-card'), r = c.getBoundingClientRect(), no = rp.querySelector('.rp-foot .rp-no')?.getBoundingClientRect();
+          const probe = document.elementFromPoint(innerWidth / 2, Math.max(8, r.top / 2)), t = document.getElementById('toast');
+          const at = window.hextable.R.screenOf(window.hextable.state.entities[f].pos);
+          return { low: rp.classList.contains('rp-low'), top: r.top, h: r.height, vh: innerHeight, probe: probe?.id ?? probe?.tagName, bg: getComputedStyle(rp).backgroundColor, toast: !t.hidden && t.getClientRects().length > 0 ? t.textContent : '',
+            no: no ? { top: no.top, bottom: no.bottom, h: no.height } : null, at: at ? { x: at.x, y: at.y } : null, vw: innerWidth };
+        }, { f: foe });
+        if (!card.low) throw new Error('the question is not the compact card');
+        if (card.h > card.vh * 0.55) throw new Error(`the card covers ${Math.round(100 * card.h / card.vh)}% of the screen`);
+        if (card.probe !== 'gl') throw new Error(`the map is not in view above the card: ${card.probe}`);
+        if (!/^rgba\(0, 0, 0, 0\)|transparent/.test(card.bg)) throw new Error(`the screen is dimmed behind the card: ${card.bg}`);
+        if (card.toast) throw new Error(`a toast stands over the question: ${card.toast}`);
+        if (!card.no || card.no.bottom > card.vh + 1 || card.no.h < 44) throw new Error(`the refusal is not whole on the screen: ${JSON.stringify(card.no)}`);
+        if (touch && !(card.at && card.at.y < card.top - 4 && card.at.y > 0 && card.at.x > 0 && card.at.x < card.vw)) throw new Error(`the creature the question speaks of is not in the clear part of the map: ${JSON.stringify(card.at)} against a card from ${card.top}`);
         const seen = () => page.evaluate(() => { const d = document.getElementById('drawer'); return { open: window.hextable.drawer.isOpen, cls: document.body.classList.contains('drawer-open'), drawer: !d.hidden && d.getClientRects().length > 0, scrim: !document.getElementById('drawer-scrim').hidden, rp: !document.getElementById('rp').hidden }; });
         const up = await seen();
         if (!up.rp || up.open || up.cls || up.drawer || up.scrim) throw new Error(`the menu did not fold under the question: ${JSON.stringify(up)}`);
@@ -123,6 +168,38 @@ async function reactions(browser, url, label, opts) {
         const back = await page.evaluate(() => ({ path: document.getElementById('drawer').dataset.path, arc: window.hextable.drawer.arc }));
         if (back.arc || back.path.split('/')[0] !== 'sheet') throw new Error(`one tap on the die did not return to the same screen: ${JSON.stringify(back)} (was ${before.path})`);
         await waitShown(page, '#sheet');
+      });
+      // #1837: an aim's hint bar does not stand over the question. The creature selected is the goblin (up on its own turn) and the DM's Place is armed on it; its attack on Wren asks her; the bar goes while the card waits and is back, the aim still on, after the answer.
+      await run.do('an armed aim\'s hint bar goes while a question waits and comes back after the answer', async () => {
+        let asked = false;
+        for (let i = 0; i < 16 && !asked; i++) {
+          for (let k = 0; k < 40; k++) {
+            const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
+            if (cur === foe) break;
+            await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await idle();
+          }
+          await closePanels(page);
+          await page.evaluate((f) => { window.hextable.select(f); document.getElementById('dm-place').click(); }, foe);
+          await wait(page, () => window.hextable.mode.kind === 'place' && !document.getElementById('hint').hidden, null, 5000);
+          await page.evaluate(([f, w]) => {
+            const S = window.hextable.state, def = S.entities[f].actions.find((a) => a.effects?.[0]?.attack === 'melee');
+            window.hextable.act({ type: 'act', actor: f, action: def.id, target: w });
+          }, [foe, wren]);
+          await idle();
+          asked = await state(page, (S) => !!S.pending);
+          if (!asked) { await page.evaluate((f) => window.hextable.act({ type: 'endTurn', actor: f }), foe); await idle(); }
+        }
+        if (!asked) throw new Error('the goblin never hit her, so no question was asked');
+        await waitShown(page, '#rp .rp-card');
+        if (await shown(page, '#hint')) throw new Error(`the aim's hint bar stands over the question: ${await page.textContent('#hint-text')}`);
+        await page.waitForTimeout(800);
+        if (touch) await page.locator('#rp .rp-no').tap(); else await page.locator('#rp .rp-no').click();
+        await waitShown(page, '#rp', false);
+        await idle();
+        await waitShown(page, '#hint', true, 5000);
+        if (!/place/i.test(await page.textContent('#hint-text')) || (await page.evaluate(() => window.hextable.mode.kind)) !== 'place') throw new Error('the aim is not on after the answer');
+        await page.click('#hint-cancel');
+        await wait(page, () => window.hextable.mode.kind === 'move');
       });
       // Heroic Inspiration (#1312): the DM gives it; her sheet lists its instruction (default Ask); a save she cannot make asks her to reroll; keeping the roll keeps it, rerolling spends it.
       await run.do('with Heroic Inspiration her sheet lists its instruction, a failed save asks to reroll, Keep the roll keeps it and a reroll spends it', async () => {
@@ -161,4 +238,7 @@ async function reactions(browser, url, label, opts) {
 export default async function (browser, url) {
   await reactions(browser, url, 'reactions on the sheet at 1280x800', { viewport: { width: 1280, height: 800 } });
   await reactions(browser, url, 'reactions on the sheet at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await shieldcard(browser, url);      // the Shield question's standing answers (#1850; its own file, as hitcard is)
+  await counterspellcard(browser, url);      // the Counterspell question's standing answers (#1857; its own file)
+  await hitcard(browser, url);      // the question after a hit and the DM's card for a lasting area (#1819; its own file, run with this pass: scripts/smoke.mjs is not in that issue's files)
 }

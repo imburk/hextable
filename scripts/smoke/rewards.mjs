@@ -86,6 +86,21 @@ async function rewards(browser, url) {
         if (!/reason/i.test(await host.textContent('#cc-err'))) throw new Error(`refusal: ${await host.textContent('#cc-err')}`);
         await host.fill('[data-nb-amt]', '');
       });
+      await run.do('a thing a dead foe carries is listed under "Carried by the foes", one tap adds it as loot and it shows added; the phone is told nothing (#1914)', async () => {
+        await host.evaluate(() => { const S = window.hextable.state, f = S.conclusion.foes.find((x) => S.entities[x.id]?.hp <= 0); window.hextable.act({ type: 'give', actor: f.id, item: 'Rusty key' }); });
+        await wait(host, () => !!document.querySelector('#cc [data-carry]'));
+        const n0 = await state(host, (S) => S.conclusion.loot.length);
+        await host.click('#cc [data-carry]');
+        await wait(host, (n) => window.hextable.state.conclusion.loot.length === n + 1 && /Added/.test(document.querySelector('#cc .cc-carry')?.textContent ?? ''), n0);
+        if (!(await state(host, (S) => S.conclusion.loot.some((l) => l.name === 'Rusty key' && l.from === undefined)))) throw new Error('the key was not added as a plain loot line');
+        if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/rewards-carried-desktop.png` });
+        await sleep(400);
+        const leak = await phone.evaluate(() => JSON.stringify(window.hextable.state.conclusion) + document.body.innerText);
+        if (/Rusty key/.test(leak)) throw new Error('the phone was told of the foe\'s key');
+        const lid = await state(host, (S) => S.conclusion.loot.find((l) => l.name === 'Rusty key').id);
+        await host.click(`#cc [data-lrm="${lid}"]`);
+        await wait(host, (n) => window.hextable.state.conclusion.loot.length === n, n0);
+      });
       await run.do('publishing shows the phone the card with its XP, the bonus line and the loot', async () => {
         await openTab(phone, 'log');          // M2: the menu is open when the card comes, and the card folds it
         await host.click('#cc [data-cc="publish"]');
@@ -182,7 +197,55 @@ async function rewards(browser, url) {
   });
 }
 
+// #1796 (hosted: a solo game has no card after Done): a fight won with a hero at 0 HP: on a phone the XP and the loot are in view without scrolling, Continue is reachable, the Dying block follows.
+async function dyingCard(browser, url) {
+  for (const [label, vp, touch, shot] of [['phone 390x844', { width: 390, height: 844 }, true, 'rewards-dying-phone'], ['desk 1280x800', { width: 1280, height: 800 }, false, 'rewards-dying-desk']]) {
+    await scenario(`rewards: a won fight with a hero dying, ${label}`, async (run) => {
+      const ctx = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch });
+      try {
+        const page = await ctx.newPage(); run.watch(page, '');
+        await run.do('a hosted table: a foe is beaten, a hero is at 0 HP, an item is found', async () => {
+          await open(page, url);
+          await page.fill('#lobby-name', 'Smoke DM'); await page.click('#lobby-host');
+          await wait(page, () => window.hextable?.state?.entities?.fighter);
+          await wait(page, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+          await closeMenu(page);
+          if (await shown(page, '#host-card')) await page.click('#host-card [data-hc="close"]');
+          await waitShown(page, '#host-card', false);
+          await page.evaluate(() => {
+            const h = window.hextable; document.getElementById('dm-auto').checked = false;
+            const foe = Object.values(h.state.entities).find((e) => e.side === 'foe' && e.hp > 0 && !e.hidden);
+            h.act({ type: 'startEncounter', center: foe.pos, radius: 40 });
+            for (const e of Object.values(h.state.entities)) if (e.side === 'foe' && e.hp > 0) h.act({ type: 'harm', actor: e.id, amount: 999 });
+          });
+          await waitShown(page, '#cc-chip'); await calm(page); await page.evaluate(() => document.getElementById('cc-chip').click()); await waitShown(page, '#cc');
+          await page.fill('[data-nl-name]', 'Shortbow'); await page.click('[data-ladd]');
+          await wait(page, () => window.hextable.state.conclusion?.loot.length === 1);
+          await page.evaluate(() => { const h = window.hextable, p = Object.values(h.state.entities).find((e) => e.side === 'party' && e.kind === 'pc' && !e.dead); h.act({ type: 'setHp', actor: p.id, hp: 0 }); });
+          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.side === 'party' && e.kind === 'pc' && e.hp <= 0 && !e.dead));
+          await page.click('#cc [data-cc="publish"]');
+          await calm(page);
+          await wait(page, () => document.querySelector('#cc .cc-dying') && document.querySelector('#cc [data-cc="continue"]'));
+        });
+        await run.do('the XP and the loot are in view, Continue is reachable, and the Dying block follows them', async () => {
+          const m = await page.evaluate(() => {
+            const card = document.querySelector('.cc-card'), cr = card.getBoundingClientRect(), box = (el) => el.getBoundingClientRect();
+            const found = [...card.querySelectorAll('h3')].find((h) => /Found/.test(h.textContent)), xp = [...card.querySelectorAll('h3')].find((h) => /Experience/.test(h.textContent)), dying = card.querySelector('.cc-dying'), go = card.querySelector('[data-cc="continue"]');
+            const inView = (el) => box(el).top >= cr.top && box(el).bottom <= cr.bottom && box(el).bottom <= innerHeight;
+            return { found: !!found && inView(found), loot: (() => { const l = [...card.querySelectorAll('li')].find((x) => /Shortbow/.test(x.textContent)); return !!l && inView(l); })(), xp: !!xp && inView(xp), after: !!found && !!dying && !!(found.compareDocumentPosition(dying) & Node.DOCUMENT_POSITION_FOLLOWING), go: box(go).bottom <= innerHeight && box(go).top >= 0, scrollTop: card.scrollTop };
+          });
+          if (!m.xp || !m.found || !m.loot || !m.after || !m.go) throw new Error(`the card: ${JSON.stringify(m)}`);
+          if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${shot}.png` });
+          await (touch ? page.locator('#cc [data-cc="continue"]').tap() : page.click('#cc [data-cc="continue"]'));
+          await waitShown(page, '#cc', false);
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=rewards.
 export default async function (browser, url) {
   await rewards(browser, url);
+  await dyingCard(browser, url);
 }

@@ -55,8 +55,9 @@ test("nobody walks through a wall or a shut door", () => {
   const reach = [...moveOptions(s, e).values()].map((n) => n.h);
   assert.ok(reach.length > 20);
   assert.ok(reach.every(west), "something east of the wall was in reach");
-  assert.equal(apply(s, { type: "move", actor: "fighter", to: { q: 1, r: 0 } }, PAT).error, "Can't get there.");
-  assert.equal(apply(s, { type: "move", actor: "fighter", to: { q: 3, r: -2 } }, PAT).error, "Can't get there.");
+  // #1820: outside a fight the refusal names what bars the way (the wall, or the door in it), as the fight's does (packages/rules/test/movement-reason-free.test.js).
+  assert.equal(apply(s, { type: "move", actor: "fighter", to: { q: 1, r: 0 } }, PAT).error, "Can't get there. The wooden door is in the way.");
+  assert.equal(apply(s, { type: "move", actor: "fighter", to: { q: 3, r: -2 } }, PAT).error, "Can't get there. The wooden door is in the way.");
 });
 
 test("opening a door lets everyone through, and closing it shuts them out again", () => {

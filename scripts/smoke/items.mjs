@@ -112,7 +112,7 @@ async function items(browser, url, label, opts, tag) {
       });
 
       await run.do('the log tells of the potion, the wand, the wielding and the attuning', async () => {
-        await page.evaluate(() => window.hextable.drawer.open('log'));
+        await page.evaluate(() => window.hextable.drawer.open('log/log'));
         await waitShown(page, '#log-list');
         const log = await page.textContent('#log-list');
         await closePanels(page);
@@ -145,7 +145,7 @@ async function items(browser, url, label, opts, tag) {
       });
 
       await run.do('the log tells of the drop, the pile and the pick up', async () => {
-        await page.evaluate(() => window.hextable.drawer.open('log'));
+        await page.evaluate(() => window.hextable.drawer.open('log/log'));
         await waitShown(page, '#log-list');
         const log = await page.textContent('#log-list');
         await closePanels(page);
@@ -238,7 +238,7 @@ async function items(browser, url, label, opts, tag) {
         const left = await sheetOf();
         if (left.items.some((x) => x.item === 'staff-of-striking')) throw new Error('the staff is still on her sheet');
         await wait(page, () => !document.querySelector('#ap-items [data-gact^="give:"]'));
-        await page.evaluate(() => window.hextable.drawer.open('log'));
+        await page.evaluate(() => window.hextable.drawer.open('log/log'));
         await waitShown(page, '#log-list');
         const log = await page.textContent('#log-list');
         await closePanels(page);

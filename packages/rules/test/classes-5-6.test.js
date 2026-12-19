@@ -38,22 +38,32 @@ test("Extra Attack at level 5 for Barbarian, Fighter, Monk, Paladin and Ranger, 
     assert.equal(derive({ name: "X", class: cls, level: 6, abilities: A, skills: [] }).record.features?.extraAttack, undefined, cls);
 });
 
+// Stunning Strike is a choice right after a hit (docs/specs/on-hit.md, Decision 4, stage O3): `hit: { with: "monk", once: "turn" }` on its action, aimed at the creature hit.
+// It is named on the attack here (`onHit`); the question a player is asked, the Opportunity Attack and the rest are in hit-features.test.js.
+const strike = (s, foe, more = {}) => apply(s, { type: "attack", actor: "hero", target: foe, attack: "unarmed-strike", onHit: [{ feature: "stunning-strike" }], ...more }, DM);
+
 test("Stunning Strike: 1 Focus Point, a Constitution save against 8 + Proficiency + Wisdom, Stunned to the monk's next turn", () => {
   const { record } = derive(monk(5));
-  const step = record.feats.find((f) => f.id === "stunning-strike").action.effects[0];
+  const act = record.feats.find((f) => f.id === "stunning-strike").action, step = act.effects[0];
+  assert.deepEqual(act.hit, { with: "monk", once: "turn" }, "it is a choice made right after a hit with a Monk weapon or an Unarmed Strike, once a turn");
+  assert.deepEqual(act.target, { creature: {} }, "aimed at the creature hit");
+  assert.equal(act.time, "free");
   assert.equal(step.dc, 8 + 3 + 2, "Focus save DC at level 5 with Wisdom 14");
   let failed = false, saved = false;
-  for (let seed = 1; seed < 40 && !(failed && saved); seed++) {
+  for (let seed = 1; seed < 80 && !(failed && saved); seed++) {
     const s = field(monk(5)), e = s.entities.hero, foe = s.foe;
+    s.entities[foe].ac = 1;
     s.rng = seed * 7919;
     fight(s); turnOf(s, "hero");
     const focus = e.uses["monks-focus"];
     assert.equal(focus, 5);
-    const r = ok(use(s, "stunning-strike", { target: foe }));
+    const r = ok(strike(s, foe));
+    const sv = r.events.find((x) => x.type === "save" && x.id === foe);
+    if (!sv) { assert.equal(e.uses["monks-focus"], focus, "a miss spends nothing"); continue; }
     assert.equal(e.uses["monks-focus"], focus - 1);
     assert.equal(s.encounter.budget.bonus, 1, "it costs no action");
-    const sv = r.events.find((x) => x.type === "save");
     assert.equal(sv.dc, 13); assert.equal(sv.abil, "con");
+    assert.ok(r.events.findIndex((x) => x.type === "damage") < r.events.indexOf(sv), "the save follows the damage");
     if (!sv.success) {
       failed = true;
       assert.ok(s.entities[foe].cond.stunned, "Stunned");
@@ -70,18 +80,24 @@ test("Stunning Strike: 1 Focus Point, a Constitution save against 8 + Proficienc
   assert.ok(failed && saved, "both outcomes seen");
 });
 
-test("Stunning Strike with no Focus Points left, or out of reach, is rejected and changes nothing", () => {
+test("Stunning Strike with no Focus Points left, by hand, or on an attack out of reach, is rejected and changes nothing", () => {
   const s = field(monk(5)), e = s.entities.hero;
+  s.entities[s.foe].ac = 1;
   fight(s); turnOf(s, "hero");
   e.uses["monks-focus"] = 0;
   const before = JSON.stringify(s);
-  const r = use(s, "stunning-strike", { target: s.foe });
-  assert.equal(r.ok, false); assert.match(r.error, /no uses of Monk's Focus/);
+  const r = strike(s, s.foe);
+  assert.equal(r.ok, false); assert.match(r.error, /nothing is left to pay for it/);
   assert.equal(JSON.stringify(s), before);
+  // It is never used by hand any more: the engine asks at the hit (a Focus Point or not).
   e.uses["monks-focus"] = 2;
+  const b1 = JSON.stringify(s);
+  const h = use(s, "stunning-strike", { target: s.foe });
+  assert.equal(h.ok, false); assert.match(h.error, /right after a hit/);
+  assert.equal(JSON.stringify(s), b1);
   ok(apply(s, { type: "place", actor: s.foe, to: { q: 4, r: 0 } }, DM));
   const b2 = JSON.stringify(s);
-  assert.equal(use(s, "stunning-strike", { target: s.foe }).ok, false);
+  assert.equal(strike(s, s.foe).ok, false);
   assert.equal(JSON.stringify(s), b2);
 });
 

@@ -7,9 +7,9 @@ body[data-menu-motion="appear"] :is(#drawer, #drawer .menu-level, #drawer-scrim,
 
 /* the token: one die at the bottom of the screen, drawn by the theme (its colours are the theme's --die tokens) */
 #btn-menu { position: fixed; z-index: 6; width: 64px; height: 64px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; display: block; touch-action: manipulation;
-  bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }      /* the token never moves (round 6, R25): not with the dock, not with the menu; everything else leaves room for it */
-body[data-token="left"] #btn-menu { left: calc(16px + env(safe-area-inset-left)); transform: none; }
-body[data-token="right"] #btn-menu { left: auto; right: calc(16px + env(safe-area-inset-right)); transform: none; }
+  bottom: max(16px, var(--safe-b)); left: 50%; transform: translateX(-50%); }      /* the token never moves (round 6, R25): not with the dock, not with the menu; everything else leaves room for it */
+body[data-token="left"] #btn-menu { left: calc(16px + var(--safe-l)); transform: none; }
+body[data-token="right"] #btn-menu { left: auto; right: calc(16px + var(--safe-r)); transform: none; }
 #btn-menu svg { width: 100%; height: 100%; display: block; overflow: visible; filter: var(--tk-shadow, drop-shadow(0 3px 6px #0007)); }
 #btn-menu .tk-disc { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
 #btn-menu .tk-face { fill: var(--die); stroke: var(--die-edge); stroke-width: 2.5; stroke-linejoin: var(--tk-join, round); }
@@ -49,13 +49,13 @@ body.drawer-pretable #btn-menu, body:has(#dice-tray) #btn-menu { visibility: hid
 body[data-menu-motion="appear"] #turn-banner.go { animation: none; }
 @media (prefers-reduced-motion: reduce) { #turn-banner.go { animation: none; } }
 /* the health label: beside the token for 3 s after the selected character's Hit Points change */
-#hp-note { position: fixed; z-index: 6; pointer-events: none; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 18px); right: calc(50% + 42px); background: var(--panel); border: 1px solid var(--good); border-radius: 14px; padding: 4px 10px; font: 700 13px/1.2 var(--body); white-space: nowrap; }
+#hp-note { position: fixed; z-index: 6; pointer-events: none; bottom: calc(max(16px, var(--safe-b)) + 18px); right: calc(50% + 42px); background: var(--panel); border: 1px solid var(--good); border-radius: 14px; padding: 4px 10px; font: 700 13px/1.2 var(--body); white-space: nowrap; }
 #hp-note.bad { border-color: var(--bad); }
 #hp-note[hidden] { display: none; }
-body[data-token="left"] #hp-note { right: auto; left: calc(16px + env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 70px); }
-body[data-token="right"] #hp-note { right: calc(16px + env(safe-area-inset-right)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 70px); }
+body[data-token="left"] #hp-note { right: auto; left: calc(16px + var(--safe-l)); bottom: calc(max(16px, var(--safe-b)) + 70px); }
+body[data-token="right"] #hp-note { right: calc(16px + var(--safe-r)); bottom: calc(max(16px, var(--safe-b)) + 70px); }
 /* offline: a bar across the top; it takes no tap (the connection dot may be under it) */
-#offline-bar { position: fixed; z-index: 8; top: max(0px, env(safe-area-inset-top)); left: 0; right: 0; pointer-events: none; padding: 8px 14px; background: var(--bad); color: #fff; font-size: 14px; text-align: center; }
+#offline-bar { position: fixed; z-index: 8; top: max(0px, var(--safe-t)); left: 0; right: 0; pointer-events: none; padding: 8px 14px; background: var(--bad); color: #fff; font-size: 14px; text-align: center; }
 #offline-bar[hidden] { display: none; }
 body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.offline #c-end, body.offline #btn-end { opacity: .45; }
 #offline-why[hidden], #dead-line[hidden] { display: none; }
@@ -84,6 +84,11 @@ body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.of
 #pick-list li small { color: var(--muted, inherit); opacity: .8; }
 #pick-list button { min-height: 44px; flex: none; max-width: 60%; }
 #pick-list button.sure { outline: 2px solid currentColor; outline-offset: 2px; }
+/* #1816: a character another player took keeps its row (rows never move under a tap): greyed, and it says who has it. One line each, so a row's height does not change when it is taken. */
+#pick-list li > span > b, #pick-list li > span > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pick-list li.taken b, #pick-list li.taken button { opacity: .55; }
+#pick-list li.taken small { font-weight: 700; opacity: 1; color: var(--ink, inherit); }
+#pick-list li.taken button { cursor: default; }
 #menu-waiting #todo-mount { border: 0; padding: 0; margin: 6px 0 0; }
 
 /* the turn line: one line above the token in a fight */
@@ -102,10 +107,11 @@ body.offline #turn-quick .tq { opacity: .45; }
 #turn-text { min-height: 44px; padding: 0 10px; background: none; border: 0; font: inherit; font-size: 13px; line-height: 1.2; font-weight: 600; text-align: left; min-width: 0; }
 #btn-end { min-height: 44px; padding: 4px 14px; white-space: nowrap; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 #btn-end[hidden] { display: none; }
+#btn-end.skip { white-space: normal; max-width: 9.5em; line-height: 1.15; }       /* #1809: "Skip Ventus's turn" is longer than End turn: it wraps to two lines, a thumb high */
 /* beside the token: the DM's undo and redo (curved arrows) and the connection dot. Each at least 44 px. */
-#chips { position: fixed; z-index: 6; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 10px); left: calc(50% + 42px); display: flex; align-items: center; gap: 6px; }
-body[data-token="left"] #chips { left: calc(16px + 64px + 8px + env(safe-area-inset-left)); }
-body[data-token="right"] #chips { left: auto; right: calc(16px + 64px + 8px + env(safe-area-inset-right)); flex-direction: row-reverse; }
+#chips { position: fixed; z-index: 6; bottom: calc(max(16px, var(--safe-b)) + 10px); left: calc(50% + 42px); display: flex; align-items: center; gap: 6px; }
+body[data-token="left"] #chips { left: calc(16px + 64px + 8px + var(--safe-l)); }
+body[data-token="right"] #chips { left: auto; right: calc(16px + 64px + 8px + var(--safe-r)); flex-direction: row-reverse; }
 #chips button { min-width: 44px; min-height: 44px; padding: 0 8px; background: var(--panel); position: relative; display: inline-flex; align-items: center; justify-content: center; }
 #chips button[hidden] { display: none; }
 #chips .sym, button.undo .sym { width: 24px; height: 24px; display: block; }
@@ -119,7 +125,7 @@ body { --inset-l: 0px; --inset-r: 0px; }
 #cam { right: calc(12px + var(--inset-r)); }
 #editor { left: var(--inset-l); right: var(--inset-r); }
 /* #738: the token and its undo and redo arrows own the strip `--dock-h` at the bottom; while the editor is open its bar stands on top of that strip, not behind the token */
-body.editing #editor { bottom: var(--dock-h); max-height: calc(55vh - var(--dock-h)); border-bottom: 1px solid var(--line); border-radius: var(--radius); }
+body.editing #editor { bottom: var(--dock-h); max-height: calc(55vh / var(--ui) - var(--dock-h)); border-bottom: 1px solid var(--line); border-radius: var(--radius); }
 
 /* the menu, both shapes */
 #drawer { position: fixed; z-index: 5; display: flex; flex-direction: column; background: var(--panel); color: var(--ink); border: 1px solid var(--line); backdrop-filter: blur(6px); overflow: hidden; }
@@ -148,6 +154,8 @@ body.drawer-over #drawer { z-index: 12; } body.drawer-over #drawer-scrim { z-ind
 body[data-menu-labels="always"] #menu-root :is(.menu-row, .pr) { width: 60px; }
 body[data-menu-labels="always"] #menu-root :is(.mr-name, .pr-txt) { position: static; width: 60px; height: auto; clip-path: none; overflow: hidden; text-overflow: ellipsis; font: 600 10px/1.2 var(--body); color: var(--ink); display: block; }
 body[data-menu-labels="always"] #menu-root .pr-txt small { display: none; }
+/* #1907: a character nobody plays yet is named whole ("Ventus"), one line as before; "Play as " stays in the page for a screen reader only ("Play as Vent..." cut the name where it mattered) */
+#menu-root .pr-pre { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #menu-root .mr-sum { position: absolute; top: 0; right: -2px; font-size: 0; color: transparent; pointer-events: none; }
 #menu-root :is(.pr-state, .mr-chev) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #menu-root .pr.now .pr-sig { box-shadow: 0 0 0 2px var(--accent); }
@@ -201,6 +209,7 @@ body[data-menu-labels="always"] #menu-root .pr-txt small { display: none; }
 .ab-label { position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); max-width: 84px; padding: 1px 6px; border-radius: 8px; background: var(--panel-solid, var(--panel)); border: 1px solid var(--line); color: var(--ink);
   font: 600 11px/1.25 var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; transition: opacity .2s ease; z-index: 1; }
 #menu-arc.labels .ab-label { opacity: 1; }
+.ab-label.pre { max-width: 120px; }      /* #1907: a name to play as is shown whole */
 .ab-badge { position: absolute; top: -4px; right: -4px; }
 /* above the arc: Waiting for you, and once the note about the health ring; each only as big as its words, so the map round them still closes the menu */
 #arc-above { position: absolute; left: 12px; right: 12px; bottom: calc(100% - var(--arc-top, 60%) + 12px); max-height: calc(var(--arc-top, 60%) - 24px); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
@@ -240,8 +249,12 @@ body[data-menu-motion="appear"] .acc-chev, body[data-menu-motion="appear"] .ap-c
 #drawer-body > .tabpanel.pin:not([hidden]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
 #drawer-body > .tabpanel.pin > * { flex: none; }
 #drawer-body > .tabpanel.acc.pin > .acc-sec.open { flex: 1 0 164px; min-height: 0; display: flex; flex-direction: column; }
+/* #1924 (3): at Large and TV the bars are taller, and 164 px left the open section a body of two rows (Setup at 390x844: 120 px, its header over the first row half cut); it asks for 240 px there and the page scrolls for the rest, as it does on any short screen */
+body:is([data-ui="large"], [data-ui="tv"]) #drawer-body > .tabpanel.acc.pin > .acc-sec.open { flex-basis: 240px; }
 #drawer-body > .tabpanel.acc.pin > .acc-sec.open > .acc-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* DM tools stays pinned like every page of sections (M10): the bars before the open section stay above it, those after it below, and the open section scrolls by itself, so what is typed in it never moves when a seat row or a badge arrives above (#1725 first unpinned it, which broke M10). */
+/* The adventure box is read through the whole panel (#1814): while the section that holds it is open, the other sections' bars, the row under them and the table's seats give way (they sat above and below it and left it a slit of 125 px). The open section's own bar stays at the top, and a tap on it shuts the section and brings every bar back. */
+#dm.pin:has(> .acc-sec.open #dm-adventure:not([hidden])) > :is(.acc-sec:not(.open), .acc-all, #dm-table) { display: none; }
 #dm-remove-sure { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border: 1px solid var(--bad); border-radius: var(--radius); padding: 8px; }
 #dm-remove-sure[hidden] { display: none; }
 #dm-remove-sure span { flex: 1 1 100%; }
@@ -282,12 +295,12 @@ body[data-menu-motion="appear"] .acc-chev, body[data-menu-motion="appear"] .ap-c
 
 /* the sheet: below 900 px it rises from the bottom, stops 12 % below the top (the dimmed map there is the clear zone) and leaves the token's strip
    empty at its foot. There is no x: the handle is the close control. */
-body[data-menu-shape="sheet"] #drawer { left: 0; right: 0; margin: 0 auto; width: min(100%, 560px); top: max(12vh, env(safe-area-inset-top)); bottom: 0;
-  border-width: 1px 1px 0; border-radius: 16px 16px 0 0; transform: translateY(100%); transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+body[data-menu-shape="sheet"] #drawer { left: 0; right: 0; margin: 0 auto; width: min(100%, 560px); top: max(calc(12vh / var(--ui)), var(--safe-t)); bottom: 0;
+  border-width: 1px 1px 0; border-radius: 16px 16px 0 0; transform: translateY(100%); transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); padding: 0 var(--safe-r) 0 var(--safe-l); }
 body[data-menu-shape="sheet"] #drawer.open { transform: none; transition: transform var(--menu-in) cubic-bezier(.16, .84, .3, 1); }
 /* #1731: a target is being aimed on the map: the sheet folds down to its handle, a small tab above the token, and the dimmed scrim goes (the map takes the taps). It never rises over the hint bar (--hint-bottom, set in app.js). */
-body[data-menu-shape="sheet"] #drawer { top: max(12vh, env(safe-area-inset-top), calc(var(--hint-bottom, 0px) + 8px)); }
-body.aim-fold[data-menu-shape="sheet"] #drawer.open { top: auto; bottom: calc(92px + env(safe-area-inset-bottom)); height: 44px; width: 140px; border-width: 1px; border-radius: 22px; transform: none; }
+body[data-menu-shape="sheet"] #drawer { top: max(calc(12vh / var(--ui)), var(--safe-t), calc(var(--hint-bottom, 0px) + 8px)); }
+body.aim-fold[data-menu-shape="sheet"] #drawer.open { top: auto; bottom: calc(92px + var(--safe-b)); height: 44px; width: 140px; border-width: 1px; border-radius: 22px; transform: none; }
 body.aim-fold[data-menu-shape="sheet"] #drawer.open > :not(#drawer-handle) { display: none; }
 body.aim-fold[data-menu-shape="sheet"] #drawer-scrim { display: none; }
 body[data-menu-shape="sheet"] #drawer-handle { display: grid; place-items: center; flex: none; width: 100%; height: 44px; min-height: 44px; padding: 0; background: none; border: 0; border-radius: 16px 16px 0 0; touch-action: none; }
@@ -302,10 +315,10 @@ body[data-menu-shape="sheet"] .menu-level > .menu-list { padding-bottom: 12px; }
 #drawer-body { overflow-y: auto; }
 
 /* a column: from 900 px (or a phone on its side) the menu comes from the side, the strip across its top; the map beside it is the clear zone */
-body[data-menu-shape="columns"] #drawer { top: 0; bottom: 0; width: min(420px, 45vw); min-width: min(340px, 100vw); max-width: 100vw; transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); }
+body[data-menu-shape="columns"] #drawer { top: 0; bottom: 0; width: min(420px, calc(45vw / var(--ui))); min-width: min(340px, calc(100vw / var(--ui))); max-width: calc(100vw / var(--ui)); transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); }
 body[data-menu-shape="columns"] #drawer.open { transition: transform var(--menu-col) cubic-bezier(.16, .84, .3, 1); }
-body[data-menu-shape="columns"][data-drawer="left"] #drawer { left: 0; right: auto; border-left: 0; transform: translateX(-100%); padding: env(safe-area-inset-top) 0 0 env(safe-area-inset-left); }
-body[data-menu-shape="columns"][data-drawer="right"] #drawer { right: 0; left: auto; border-right: 0; transform: translateX(100%); padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 0; }
+body[data-menu-shape="columns"][data-drawer="left"] #drawer { left: 0; right: auto; border-left: 0; transform: translateX(-100%); padding: var(--safe-t) 0 0 var(--safe-l); }
+body[data-menu-shape="columns"][data-drawer="right"] #drawer { right: 0; left: auto; border-right: 0; transform: translateX(100%); padding: var(--safe-t) var(--safe-r) 0 0; }
 body[data-menu-shape="columns"] #drawer.open { transform: none; }
 body[data-menu-shape="columns"] #drawer-head { cursor: grab; touch-action: pan-y; }
 body[data-menu-shape="columns"] #menu-levels { overflow: hidden; }
@@ -343,11 +356,11 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 /* a short screen (a phone on its side) has no room for a strip under the turn line: the token takes the bottom-left corner and stays there;
    the chips go to the top right corner */
 @media (max-height: 500px) {
-  body[data-token] #btn-menu { width: 56px; height: 56px; top: auto; right: auto; left: calc(4px + env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); transform: none; }
-  body[data-token] #chips { left: auto; right: calc(8px + env(safe-area-inset-right)); bottom: auto; top: max(8px, env(safe-area-inset-top)); flex-direction: row-reverse; }
+  body[data-token] #btn-menu { width: 56px; height: 56px; top: auto; right: auto; left: calc(4px + var(--safe-l)); bottom: max(8px, var(--safe-b)); transform: none; }
+  body[data-token] #chips { left: auto; right: calc(8px + var(--safe-r)); bottom: auto; top: max(8px, var(--safe-t)); flex-direction: row-reverse; }
   body[data-token] #turnline { left: calc(50% + 30px); }
-  :root { --dock-h: max(8px, env(safe-area-inset-bottom)); }
-  body.editing[data-token] #editor { left: calc(var(--inset-l) + 68px + env(safe-area-inset-left)); }       /* the token keeps the bottom-left corner: the bar starts beside it */
+  :root { --dock-h: max(8px, var(--safe-b)); }
+  body.editing[data-token] #editor { left: calc(var(--inset-l) + 68px + var(--safe-l)); }       /* the token keeps the bottom-left corner: the bar starts beside it */
 }
 
 /* a character's sigil (Decision 4b): a letter on its colour inside its health ring; the same ring as the die's, on the strip, the arc and More */
@@ -403,3 +416,7 @@ body[data-menu-motion="appear"] .fold-chev { transition: none; }
 #dm-places .rf-foes { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #dm-places .rf-room { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 #dm-places .rf-room button { min-height: 44px; }
+/* #1815: a weapon's second form keeps its suffix when the name is cut ("Javelin", "Javelin, thrown"). */
+#turn-quick .tq { display: flex; align-items: center; justify-content: center; }
+#turn-quick .tq span:first-child { flex: 0 1 auto; min-width: 0; }
+#turn-quick .tq .tq-sfx { flex: none; overflow: visible; }

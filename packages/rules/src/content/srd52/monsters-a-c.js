@@ -560,7 +560,7 @@ export const monsters = [
         id: "tunneler",
         name: "Tunneler",
         modifiers: [],
-        text: "Can burrow through solid rock at half its burrow speed, leaving a tunnel 10 feet across."
+        text: "Can burrow through solid rock at half its burrow speed, leaving a tunnel 10 feet across. The engine never moves a creature by its Burrow Speed, so the DM moves it underground and marks the tunnel."
       }
     ],
     actions: [
@@ -667,13 +667,13 @@ export const monsters = [
         id: "evasion",
         name: "Evasion",
         modifiers: [],
-        text: "On a Dexterity save for half damage it takes none on a success and half on a failure, unless Incapacitated."
+        text: "On a Dexterity save for half damage it takes none on a success and half on a failure, unless Incapacitated. The engine gives Evasion only to built characters, so the DM applies it to this creature's saves."
       },
       {
         id: "cunning-action",
         name: "Cunning Action",
         modifiers: [],
-        text: "Bonus Action: Dash, Disengage or Hide."
+        text: "Bonus Action: Dash, Disengage or Hide. The engine takes these for this creature only as its action and refuses them as a Bonus Action, so the DM lets it take one as a Bonus Action by hand."
       }
     ],
     actions: [
@@ -2024,7 +2024,7 @@ export const monsters = [
         name: "Parry",
         modifiers: [],
         reaction: { on: "hit", ac: 2, attack: "melee" },
-        text: "Reaction: when hit by a melee attack while holding a weapon, it adds 2 to its AC against that attack. Taken by standing instruction, by default only when it turns the hit into a miss; the engine assumes it is holding a weapon (set it to never if it is not)."
+        text: "Reaction: when hit by a melee attack while holding a weapon, it adds 2 to its AC against that attack. Taken by standing instruction, by default only when it turns the hit into a miss; the engine cannot tell whether it is holding a weapon, so the DM sets the instruction to never while it is not."
       }
     ],
     actions: [
@@ -2347,7 +2347,7 @@ export const monsters = [
         text: "Recharge 5-6. A line 15 feet long and 5 feet wide."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A young swamp dragon with an acid breath."
   },
@@ -2573,7 +2573,7 @@ export const monsters = [
     ],
     tier: "assist",
     checked: true,
-    text: "A young desert dragon that likes to talk."
+    text: "A young desert dragon that likes to talk. The engine never moves a creature by its Burrow Speed, so the DM digs it in by hand. The engine puts Sleep Breath's conditions on and times them, but only tells the DM what it does not apply: an Incapacitated target cannot speak, and an Unconscious one drops what it holds."
   },
   {
     id: "bronze-dragon-wyrmling",
@@ -2700,7 +2700,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "A 30 foot cone that pushes targets up to 30 feet away and knocks them Prone."
+        text: "A 30 foot cone that pushes targets up to 30 feet away and knocks them Prone. The SRD pushes up to 30 feet; the engine always pushes the full 30 (stopping at a wall or a drop), so the DM moves a target back by hand for a shorter push."
       }
     ],
     tier: "assist",
@@ -2937,7 +2937,7 @@ export const monsters = [
         text: "The same hammer thrown, with the same Advantage."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A hulking goblinoid ambusher."
   },
@@ -3346,7 +3346,7 @@ export const monsters = [
         id: "multiattack",
         name: "Multiattack",
         modifiers: [],
-        text: "One Ram, one Bite and one Claw; Fire Breath may replace the Claw."
+        text: "One Ram, one Bite and one Claw; Fire Breath may replace the Claw. The engine has no Multiattack action for it, so the DM makes the three attacks one after another and, when Fire Breath is ready, uses it in place of the Claw."
       }
     ],
     actions: [
@@ -3512,7 +3512,7 @@ export const monsters = [
         id: "sense-magic",
         name: "Sense Magic",
         modifiers: [],
-        text: "Senses magic within 120 feet, as with Detect Magic."
+        text: "Senses magic within 120 feet, as with Detect Magic. The engine has no such sense, so the DM tells the table what it senses."
       },
     ],
     actions: [
@@ -4711,7 +4711,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A giant sea turtle."
   },
@@ -5436,7 +5436,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "Squeezes a creature within 5 feet and holds it."
+        text: "Squeezes a creature within 5 feet and holds it. The SRD allows only a Medium or smaller creature; the engine does not stop a bigger one being aimed at, and it would still take the damage, so the DM does not aim it at one."
       }
     ],
     tier: "assist",
@@ -5508,7 +5508,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A small shore crab."
   },
@@ -5586,7 +5586,7 @@ export const monsters = [
         text: "A bite that holds the target and Restrains it while it is held."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A river predator that drags prey underwater."
   },
@@ -9063,7 +9063,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "Bonus Action. Grabs a creature within 10 feet that it can see."
+        text: "Bonus Action. Grabs a creature within 10 feet that it can see. The monster AI never uses it, so the DM sends it. The SRD allows only a Medium or smaller target; the engine does not enforce that, so the DM does not aim it at a bigger one."
       }
     ],
     tier: "assist",
@@ -9175,7 +9175,7 @@ export const monsters = [
         text: "Recharge 5-6. A line 30 feet long and 5 feet wide."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A large young black dragon, a swamp-dwelling dragon that spits acid."
   },
@@ -9408,7 +9408,7 @@ export const monsters = [
     ],
     tier: "assist",
     checked: true,
-    text: "A large young brass dragon, a talkative desert dragon that breathes fire and sleep."
+    text: "A large young brass dragon, a talkative desert dragon that breathes fire and sleep. The engine never moves a creature by its Burrow Speed, so the DM digs it in by hand. The engine puts Sleep Breath's conditions on and times them, but only tells the DM what it does not apply: an Incapacitated target cannot speak, and an Unconscious one drops what it holds."
   },
   {
     id: "young-bronze-dragon",
@@ -9536,7 +9536,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "A 30 foot cone that pushes targets away and knocks them Prone."
+        text: "A 30 foot cone that pushes targets away and knocks them Prone. The SRD pushes up to 40 feet; the engine always pushes the full 40 (stopping at a wall or a drop), so the DM moves a target back by hand for a shorter push."
       }
     ],
     tier: "assist",

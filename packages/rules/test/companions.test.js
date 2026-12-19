@@ -334,8 +334,8 @@ test("an old table loads unchanged but for its version", () => {
   s.version = 22;
   const was = structuredClone(s);
   migrate(s);
-  assert.equal(VERSION, 34);
-  assert.equal(s.version, 34);
+  assert.equal(VERSION, 35);
+  assert.equal(s.version, 35);
   const { world, place, parked, journey, markets, shops, ...rest } = s;                    // version 26 (#579) adds the places of a world, empty
   assert.deepEqual({ world, place, parked, journey }, { world: null, place: null, parked: {}, journey: null });
   assert.deepEqual({ markets, shops }, { markets: [], shops: [] });                 // version 28 (#596) adds the markets and shops, empty
@@ -356,7 +356,7 @@ test("nothing in the rules reads `.owner` to decide control, but ownerOf", () =>
     "engine/shared.js": 3,       // ownerOf itself
     "engine/dm.js": 6,           // claim and release: who sits at a player's character
     "engine/companions.js": 1,   // a creature with a player of its own is not made a companion
-    "engine/sheets.js": 1,       // a character remade keeps its player
+    "engine/sheets.js": 2,       // a character remade keeps its player, and so does a monster (a refresh, #613)
     "engine/characters.js": 2,   // likewise; and admit gives the character to its player, as claim does
     "history.js": 1,             // a rewind keeps who holds which character
   };

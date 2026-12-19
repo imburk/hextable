@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { trackerRows, rowHTML, turnLine, screenTurnLine, turnsAway, deathMarks } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { trackerRows, rowHTML, turnLine, screenTurnLine, turnsAway, deathMarks, yourTurnId, turnTitle, YOUR_TURN_TITLE } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
@@ -197,6 +197,19 @@ test('the clean screen\'s turn line: nothing out of a fight, "Your turn" on mine
   assert.ok(!out.some((t) => t.mine && /you/.test(t.text.replace('Your turn', ''))), 'my turn has no countdown');
 });
 
+// #1924 (5): the DM at a shared table has no turn of its own, so its line never counts turns to it ("you in 3"); a player, and a solo table (`youIn` left on), keep the count.
+test('#1924 (5): the DM\'s turn line drops "you in N" and "you next"; the default and a player keep them', () => {
+  const { s } = fight();
+  const mineOnly = (e) => e.id === 'fighter';
+  let said = 0, dropped = 0;
+  for (let i = 0; i < s.encounter.order.length * 2 + 2; i++) {
+    const withCount = screenTurnLine(s, mineOnly, { dm: true }), without = screenTurnLine(s, mineOnly, { dm: true, youIn: false });
+    if (/you (next|in \d+)$/.test(withCount.text)) { said++; assert.doesNotMatch(without.text, /you (next|in \d+)/); assert.equal(without.text, withCount.text.replace(/ \u00b7 you (next|in \d+)$/, '')); dropped++; }
+    ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  }
+  assert.ok(said > 0 && dropped === said, 'the count was there to drop');
+});
+
 // M6 of docs/specs/one-token-menu.md (Decision 7).
 test('"you in N" counts the turns the player can know of before their own: a dead creature\'s is none, and an unseen creature\'s is never given away', () => {
   const { s, ghost } = fight();
@@ -260,4 +273,42 @@ test('foes\' health: Rough draws the Bloodied word and a notch; Hidden keeps the
   assert.match(hidden, /tr-name/); assert.ok(!/tr-hp|class="bar|Bloodied|Healthy|Down|out/.test(hidden.replace(/tr-nobox/, '')), hidden);
   const dm = rowFor(s, { dm: true });
   assert.match(dm, /tr-hp/); assert.doesNotMatch(dm, /notch/);
+});
+
+// #1806: the "your turn" alert fires only on a turn the viewer must act on.
+test('yourTurnId: only the viewer\'s own turn, never between turns or on an unseen or fallen creature', () => {
+  const S = { encounter: { order: [{ id: 'a' }, { id: 'g' }, { someone: true }], turn: 0, round: 1 }, entities: { a: { id: 'a', hp: 5, maxHp: 9 }, g: { id: 'g', hp: 5, maxHp: 9 } } };
+  const mineA = (e) => e.id === 'a';
+  assert.equal(yourTurnId(S, mineA), 'a');
+  assert.equal(yourTurnId({ ...S, encounter: { ...S.encounter, turn: 1 } }, mineA), null, 'a goblin\'s turn is not mine');
+  assert.equal(yourTurnId({ ...S, encounter: { ...S.encounter, turn: 2 } }, () => true), null, 'an unseen turn names nobody');
+  assert.equal(yourTurnId({ ...S, encounter: { ...S.encounter, between: true } }, () => true), null);
+  assert.equal(yourTurnId({ ...S, entities: { ...S.entities, a: { id: 'a', hp: 0, maxHp: 9, dead: true } } }, mineA), null);
+  assert.equal(yourTurnId({ entities: S.entities }, mineA), null, 'no fight, no turn');
+  assert.equal(yourTurnId(S), null, 'nobody waits on this viewer by default');
+});
+
+test('turnTitle: the marker leads the page name only when marked', () => {
+  assert.equal(turnTitle('Hextable', true), `${YOUR_TURN_TITLE}Hextable`);
+  assert.equal(YOUR_TURN_TITLE, '\u25cf Your turn \u00b7 ');
+  assert.equal(turnTitle('Hextable', false), 'Hextable');
+});
+
+// #1809: the DM's turn line at a hosted table names the player whose hero is up ("Ventus's turn (Cal)"), and says "Your turn" for no hero a player plays.
+test("#1809: the DM's turn line names the player whose hero it is, and says Your turn only for a hero nobody else plays", () => {
+  const { s } = fight();
+  const dmPlays = (e) => e.side === 'party' && e.owner !== 'pat';
+  const named = (e) => (e.owner === 'pat' ? 'Pat' : null);
+  // the fighter is Pat's: whoever is up, the line names Pat only when it is the fighter's turn
+  s.encounter.turn = s.encounter.order.findIndex((o) => o.id === 'fighter');
+  const line = screenTurnLine(s, dmPlays, { dm: true, player: named });
+  assert.match(line.text, /^Round \d+ · .+'s turn \(Pat\)/);
+  assert.equal(line.mine, false);
+  assert.ok(!/Your turn/.test(line.text));
+  assert.doesNotMatch(screenTurnLine(s, dmPlays, { dm: true }).text, /\(Pat\)/, 'no name given: the line is as it was');
+  assert.doesNotMatch(screenTurnLine(s, dmPlays, { dm: false, player: named }).text, /\(Pat\)/, 'a player is not told');
+  assert.doesNotMatch(screenTurnLine(s, dmPlays, { dm: true, player: () => ' ' }).text, /\(\s*\)/, 'a blank name adds no brackets');
+  // a hero nobody plays keeps Your turn
+  const other = Object.values(s.entities).find((e) => e.side === 'party' && e.kind === 'pc' && e.id !== 'fighter' && s.encounter.order.some((o) => o.id === e.id));
+  if (other) { s.encounter.turn = s.encounter.order.findIndex((o) => o.id === other.id); assert.equal(screenTurnLine(s, dmPlays, { dm: true, player: named }).text.endsWith('Your turn'), true); }
 });

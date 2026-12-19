@@ -15,13 +15,13 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const { pickLimit, optionWhy, featPoints, KEEP, keptOf, bonusText, withoutBonus, subclassChoices, subclassNote, classTitle, missingText, armourTrained, armourOptions, armourNote, spellCard } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
 const { standing } = await import(pathToFileURL(join(tmp, 'shared/scores.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
-const { rollsOfEvent, rerollInto, resultOf, tableRollRule, keptRoll } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
+const { rollsOfEvent, rerollInto, resultOf, tableRollRule, keptRoll, newFeatNotes } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
 const { viewEvents } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
 const { keyedRng } = await import(pathToFileURL(join(tmp, 'shared/rng.js')));
 const { freshScores, scoreBase, scoreBackground, scoreParts, scoresDraft, bgAbilities, METHOD_NAMES } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
 const { featuresOf } = await import(pathToFileURL(join(tmp, 'shared/derive.js')));
 const { loadPack, overlayOf, using } = await import(pathToFileURL(join(tmp, 'shared/content/registry.js')));
-const { derive, validate } = await import(pathToFileURL(join(tmp, 'shared/derive.js')));
+const { derive, validate, featChoices } = await import(pathToFileURL(join(tmp, 'shared/derive.js')));
 const { apply } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { CONTENT } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
@@ -446,4 +446,15 @@ test('the builder keeps a table\'s own Shield by its id through an edit; true an
   assert.match(src, /shield: shieldHeld\(s\.shield\)/);
   assert.match(src, /shieldOnto\(s, b\.shield\)/);
   assert.match(src, /b\.shield = shieldTicked\(on\)/);
+});
+
+// #1924 (7): a level-up that brings a feat place (a Sorcerer's level 16) lists it as a soft note; an old empty place, a taken one and the Origin place are not listed.
+test('newFeatNotes: the feat place the level brought, when it holds nothing', () => {
+  const sc = (level, feats = []) => ({ name: 'Ila', class: 'sorcerer', level, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 12, cha: 18 }, feats });
+  const before = sc(15), now = sc(16);
+  assert.deepEqual(newFeatNotes(before, featChoices(now)), ['an Ability Score Improvement or feat (level 16)']);
+  const at = featChoices(now).find((x) => x.level === 16).at;
+  assert.deepEqual(newFeatNotes(before, featChoices(sc(16, [{ id: 'alert', at }]))), [], 'a place that holds a feat is not listed');
+  assert.deepEqual(newFeatNotes(sc(16), featChoices(sc(16))), [], 'an old place is not new');
+  assert.deepEqual(newFeatNotes(sc(14), featChoices(sc(15))), [], 'a level that brings no place says nothing');
 });

@@ -8,6 +8,7 @@ import { characterName, importFgxml, parseXml } from "../src/import-fgxml.js";
 import { newGame } from "../src/scenario.js";
 import { derive, validate } from "../src/derive.js";
 import { loadPack, overlayOf, using } from "../src/content/registry.js";
+import { CONTENT } from "../src/content/index.js";
 
 const DM = { role: "dm", userId: "dm" };
 const fixture = (n) => readFileSync(new URL(`./fixtures/fgxml-${n}.xml`, import.meta.url), "utf8");
@@ -261,6 +262,35 @@ test("always-prepared spells of the subclass do not count against the prepared c
   assert.ok(!leveled.includes("bless") && !leveled.includes("cure-wounds"), "the domain gives those; they are not listed twice");
   assert.equal(leveled[0], "spiritual-weapon", "the first flagged spell in the sheet's order that the class can take");
   assert.ok(report.spells.some((x) => x.name === "Prepared spells" && /Left out: /.test(x.why)));
+});
+
+test("a cleric sheet that flags its whole spell list as prepared: the count is spread over the levels, healing first, and not the highest levels from the top (#1793)", () => {
+  // Fantasy Grounds marks every spell of a prepared caster's group as prepared, and here the group runs from the highest level down (as one real export did),
+  // so "the first 9 in the sheet's order" would be Spirit Guardians, Dispel Magic and the rest of level 3: no Healing Word, no Prayer of Healing.
+  const list = [
+    [3, ["Spirit Guardians", "Dispel Magic", "Animate Dead", "Beacon of Hope", "Bestow Curse", "Clairvoyance", "Daylight", "Glyph of Warding", "Magic Circle", "Remove Curse", "Speak with Dead", "Tongues"]],
+    [2, ["Aid (Upcast)", "Augury", "Calm Emotions", "Hold Person", "Prayer of Healing", "Silence", "Spiritual Weapon", "Zone of Truth"]],
+    [1, ["Bane", "Command", "Detect Magic", "Guiding Bolt", "Healing Word", "Sanctuary", "Shield of Faith"]],
+  ];
+  const rows = list.flatMap(([lv, ns]) => ns.map((n) => [lv, n]));
+  const powers = rows.map(([lv, n], i) => `<id-${String(i + 1).padStart(5, "0")}><name type="string">${n}</name><group type="string">Spells (Cleric)</group><level type="number">${lv}</level><prepared type="number">1</prepared><school type="string">Evocation</school></id-${String(i + 1).padStart(5, "0")}>`).join("\n");
+  const xml = fixture("cleric").replace(/<powers>[\s\S]*<\/powers>/, `<powers>\n${powers}\n</powers>`);
+  const { character, report } = importFgxml(xml);
+  assert.equal(report.loadable, true, report.problems.join("; "));
+  const leveled = character.spells.filter((id) => !["guidance", "sacred-flame"].includes(id));
+  // The Life domain gives Bless, Cure Wounds, Aid and Lesser Restoration, so Aid is not counted; a level 5 cleric prepares 9 of the rest.
+  assert.equal(leveled.length, 9);
+  assert.ok(leveled.includes("healing-word") && leveled.includes("prayer-of-healing"), `healing spells were taken: ${leveled.join(", ")}`);
+  assert.deepEqual([1, 2, 3].map((l) => leveled.filter((id) => CONTENT.spells[id].level === l).length), [3, 3, 3], "three of each level 1 to 3 in turn, not nine of level 3");
+  // They are listed in the sheet's order, whichever were taken, and the report says how they were chosen.
+  const at = (id) => rows.findIndex(([, n]) => n.replace(/\s*\(.*\)/, "") === CONTENT.spells[id].name);
+  assert.deepEqual(leveled.map(at), [...leveled.map(at)].sort((a, z) => a - z));
+  const note = report.spells.find((x) => x.name === "Prepared spells");
+  assert.match(note.why, /shows no choice, so 9 were taken from the lowest spell level up, one of each level in turn, a healing spell first within its level/);
+  assert.ok(note.items.length > 0 && !note.items.includes("Healing Word") && !note.items.includes("Prayer of Healing"));
+  // A sheet that flags only a few more than the class prepares is a choice, and keeps the sheet's order (the wizard test above).
+  const few = importFgxml(fixture("wizard-overflow")).report.spells.find((x) => x.name === "Prepared spells");
+  assert.doesNotMatch(few.why, /shows no choice/);
 });
 
 test("a Bard whose own group is empty reads the spells from the group the sheet keeps them in (#498)", () => {
