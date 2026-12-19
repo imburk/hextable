@@ -19,13 +19,13 @@ const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')))
 const { moveOptions } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { farUseRows } = await import(pathToFileURL(join(tmp, 'objectuse.js')));
 
-function setup(options, question = () => null, ttl = 6000, acts = [], toasts = [], changes = []) {
+function setup(options, question = () => null, ttl = 6000, acts = [], toasts = [], changes = [], skip = () => false) {
   const S = newGame(7), pcs = Object.values(S.entities).filter((x) => x.kind === 'pc'), e = pcs[0], level = S.map.levels[0];
   S.map.objects = [{ id: 'lever', def: 'lever', level: level.id, at: { ...e.pos, q: e.pos.q + 1 }, state: 'up' }];
   level.tiles[`${e.pos.q + 1},${e.pos.r}`] ??= { t: 'grass', h: 0 };
   S.encounter = null;
   let sel = e.id;
-  const card = initObjectCard({ state: () => S, selected: () => sel, mine: () => true, act: (a) => acts.push(a), toast: (m) => toasts.push(m), armChanged: () => changes.push(Date.now()), skipping: () => false, options: options ?? ((x) => moveOptions(S, x)), provokes: () => [], drop: () => null,
+  const card = initObjectCard({ state: () => S, selected: () => sel, mine: () => true, act: (a) => acts.push(a), toast: (m) => toasts.push(m), armChanged: () => changes.push(Date.now()), skipping: () => skip(), options: options ?? ((x) => moveOptions(S, x)), provokes: () => [], drop: () => null,
     question, ttl, gate: () => null, screen: () => ({ x: 100, y: 300 }), moved() {}, retap() {} });
   const open = () => card.tap({ at: [100, 300] }, { hex: { ...S.map.objects[0].at } }, null);
   return { S, e, pcs, card, open, host: () => document.last, select: (id) => { sel = id; } };
@@ -99,5 +99,49 @@ test('#1939: a press on the Use list row that only asked arms that row with the 
   await new Promise((r) => setTimeout(r, 250));
   assert.equal(row().armed, undefined, 'lapsed'); assert.ok(changes.length >= 4, 'and the page is told again');
   assert.equal(card.go(e, 'lever', null), 'asked'); assert.equal(toasts.at(-1), 'Player Two plays Zaarth. Tap again to move them.', 'a walk with no use keeps its words');
+  card.close();
+});
+
+// #1955 (HALL2): the second press of a walk-first row never goes quiet.
+const far = (S, e) => { S.map.objects[0].at = { q: e.pos.q + 3, r: e.pos.r }; S.map.levels[0].tiles[`${e.pos.q + 3},${e.pos.r}`] ??= { t: 'grass', h: 0 }; };
+const THEIRS = 'Player Two plays Zaarth. Tap again to move them.';
+
+test('#1955: the second press goes although a state update between the presses moved the hero (the cheapest cell is another): the question is the same', () => {
+  const acts = [], toasts = [], { S, e, card } = setup(undefined, () => THEIRS, 6000, acts, toasts);
+  far(S, e);
+  assert.equal(card.go(e, 'lever', 'pull'), 'asked');
+  const first = acts.length;
+  e.pos = { ...e.pos, q: e.pos.q + 6 }; S.map.levels[0].tiles[`${e.pos.q},${e.pos.r}`] ??= { t: 'grass', h: 0 };       // the other phone moved the hero to the far side of the lever: the cheapest cell to reach it from is another
+  card.updated(S, [{ type: 'moved', id: e.id }]);
+  assert.equal(card.go(e, 'lever', 'pull'), 'sent', 'asked once, not again'); assert.equal(acts.length, first + 1); assert.equal(acts.at(-1).type, 'move'); assert.ok(acts.at(-1).to.q > S.map.objects[0].at.q, 'and it walked from the new side');
+  card.close();
+});
+
+test('#1955: a press that only skipped the beats says so and keeps the ask, so the press again goes', () => {
+  let busy = false; const acts = [], toasts = [], { S, e, card } = setup(undefined, () => THEIRS, 6000, acts, toasts, [], () => busy);
+  far(S, e);
+  assert.equal(card.go(e, 'lever', 'pull'), 'asked'); toasts.length = 0;
+  busy = true; assert.equal(card.go(e, 'lever', 'pull'), 'refused'); assert.equal(acts.length, 0);
+  assert.match(toasts.at(-1), /only skipped what was playing\. Press again/);
+  busy = false; assert.equal(card.go(e, 'lever', 'pull'), 'sent'); assert.equal(acts.at(-1).type, 'move');
+  card.close();
+});
+
+test('#1955: a use whose walk did not move the hero says why (the move echoed with the hero still where it was)', () => {
+  const acts = [], toasts = [], { S, e, card } = setup(undefined, () => '', 6000, acts, toasts);
+  far(S, e);
+  assert.equal(card.go(e, 'lever', 'pull'), 'sent'); assert.equal(acts.at(-1).type, 'move');
+  card.updated(S, [{ type: 'moved', id: e.id }]);       // the hero is where it was
+  assert.deepEqual(toasts, [`${e.name} did not move, so the lever was not used.`]);
+  card.close();
+});
+
+test('#1955: the use after the walk is sent although beats are still playing (they are skipped first, not the use)', async () => {
+  let busy = false; const acts = [], { S, e, card } = setup(undefined, () => '', 6000, acts, [], [], () => { const was = busy; busy = false; return was; });
+  far(S, e);
+  assert.equal(card.go(e, 'lever', 'pull'), 'sent');
+  const to = acts.at(-1).to; e.pos = { ...e.pos, q: to.q, r: to.r, z: to.z ?? 0 };
+  busy = true; card.updated(S, [{ type: 'moved', id: e.id }]); await Promise.resolve();
+  assert.equal(acts.at(-1).type, 'use', 'the use went'); assert.equal(busy, false, 'after the beats were skipped');
   card.close();
 });

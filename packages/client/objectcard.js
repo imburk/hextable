@@ -3,7 +3,7 @@
 // first asks which was meant. What decides is objectuse.js (pure, tested); this is the screen and the memory of the walk. Nothing new is sent to players: only objects the view already sends are read.
 import { usesFor, objectName } from './shared/engine.js';
 import { objectDef } from './shared/walls.js';
-import { objectUses, reachPlan, objectsTapped, afterWalk, askStep, standOf, askSay, armedWords, armUse } from './objectuse.js';
+import { objectUses, reachPlan, objectsTapped, afterWalk, dropWords, askStep, standOf, askSay, armedWords, armUse } from './objectuse.js';
 
 const turnOf = (S) => (S?.encounter ? `${S.encounter.id ?? 0}:${S.encounter.round}:${S.encounter.turn}` : 'none');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -64,15 +64,17 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
   // The walk asks what a tap on its last cell would ask (a way down, a pit, an Opportunity Attack, another player's hero) and refuses while movement an Opportunity Attack gave is unspent.
   function go(e, object, verb) {
     const S = state();
-    if (!S || !e || skipping()) return 'refused';
+    if (!S || !e) return 'refused';
+    if (skipping()) { toast('That press only skipped what was playing. Press again.', true, 3000); return 'refused'; }       // #1955: the ask (`asked`, the armed row) is kept, so the press again goes
     const o = S.map.objects.find((x) => x.id === object);
-    if (!o) return 'refused';
+    if (!o) { toast('That is no longer there.'); return 'refused'; }
     const opts = options(e), plan = reachPlan(S, e, object, opts, plans(e, opts));
     if (plan.kind === 'none') { toast(plan.words, false, 4500); return 'refused'; }
     if (plan.kind === 'here') { pending = null; act({ type: 'use', actor: e.id, object, verb }); return 'sent'; }
     const stop = gate(e);
     if (stop) { toast(stop); return 'refused'; }
-    const key = `${e.id}|${object}|${verb ?? ''}|${plan.hex.q},${plan.hex.r},${plan.hex.z ?? 0}`, step = askStep({ say: question(e, plan.hex) ?? '', key, mem: asked, now: Date.now(), ttl });
+    // #1955: the walk is named by its question's words, not by the cell it ends on: a state update between the presses (another phone's move, a hero shifting) may change the cheapest cell, and that is no new question.
+    const say = question(e, plan.hex) ?? '', key = `${e.id}|${object}|${verb ?? ''}|${say}`, step = askStep({ say, key, mem: asked, now: Date.now(), ttl });
     if (!step.go) { asked = step.mem; toast(verb ? armedWords(askSay(step.ask)) : step.ask, true, 4500); arm(e.id, object, verb, step.ask); return 'asked'; }       // #1939: a use says it as its row does, "Tap again: Player Two plays Zaarth.", not "to move them"
     asked = null; disarm();
     pending = verb ? { actor: e.id, object, verb, from: { ...e.pos }, hex: { ...plan.hex }, at: Date.now(), turn: turnOf(S) } : null;
@@ -119,8 +121,11 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
         const step = afterWalk(p, { now: Date.now(), hero: e, turn: turnOf(S), pending: !!(S.prompt || S.pending), can: !!u, echo: events.some((x) => x.type === 'moved' && x.id === p.actor) });
         if (step !== 'wait') {
           pending = null;
-          if (step === 'go') { if (u.why) toast(u.why); else queueMicrotask(() => act({ type: 'use', actor: p.actor, object: p.object, verb: p.verb })); }       // not inside the update that carries the walk (solo nests it)
-          else if (e?.pos && (e.pos.q !== p.from.q || e.pos.r !== p.from.r)) toast(`${e.name} stopped short of the ${(S.map.objects.find((x) => x.id === p.object) ? objectName(S.map.objects.find((x) => x.id === p.object)) : 'object').toLowerCase()}.`);
+          if (step === 'go') { if (u.why) toast(u.why); else queueMicrotask(() => { skipping(); act({ type: 'use', actor: p.actor, object: p.object, verb: p.verb }); }); }       // not inside the update that carries the walk (solo nests it). #1955: beats still playing (the walk's own, another hero's) would make `act` only skip them and drop the use unsaid: they are skipped first
+          else {       // #1955: a use that was dropped says why
+            const O = S.map.objects.find((x) => x.id === p.object);
+            toast(dropWords(p, { now: Date.now(), hero: e, turn: turnOf(S) }, { who: e?.name, what: (O ? objectName(O) : 'object').toLowerCase() }));
+          }
         }
       }
       if (card) {       // a card left open closes when the hero is moved by anyone but the card's own walk, or another is selected (#1922)
