@@ -1,7 +1,7 @@
 // The table UI: selection, action bar, character sheet, log, DM tools, lobby.
 // It asks the engine what is legal (to grey things out and explain why) and sends
 // intents through the transport. It never changes game state itself.
-import { key as cellKey, col as cellCol, gridOf, pathTo } from './shared/grid.js';
+import { key as cellKey, col as cellCol, gridOf, pathTo, parse as parseKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
@@ -58,7 +58,7 @@ import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -87,7 +87,8 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
+import * as LL from './lastline.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote, refreshBlockNote } from './refresh.js';
@@ -333,6 +334,7 @@ $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
 const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
 
+let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).
 // A foe the party's caster holds by a Dominate spell is theirs on the turn commanded (#1703): actionpanel.js `playsIt` reads the mark the view gives it.
@@ -1015,7 +1017,8 @@ function beat(ev, ctx) {
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
   WAIT.beat(ev);
   const line = describe(ev);
-  LV.add(ev, line, S.clock); FB.shown(line, ev.type);
+  const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
+  if (T.solo || !isDM()) { LL.feed(LLS, ev, line, { owns: llOwns, now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   const tide = tideSay(ev);
   if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
@@ -1050,7 +1053,7 @@ function onUpdate(state, events, fresh) {
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   TL.setPace(pace());
   if (first) {
-    LV.reset(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
+    LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     splashDone();
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
     if (hostFresh && !T.solo && isDM()) HC.open();
@@ -1802,6 +1805,7 @@ function refresh() {
 
   // selected creature card
   const hl = { selected: selId, turn: enc ? cur : null };
+  reachMemo = null;
   let hint = '', go = false, multi = null;
   let tapLit = false;       // #1765: the aim waits for a tap on a creature
   let featLit = [];       // #1799: a class feature aimed at a creature (Divine Spark) lights none on the map; the creatures it may reach stand for them
@@ -1823,8 +1827,10 @@ function refresh() {
       if (mode.kind === 'move' && myTurn) {
         // The reach is shaded by cost (C3): the nearest third of what the creature has left, the middle third, the farthest. A flyer's is the places of its height.
         const row = flyRow(e), left = waysLeft(S, e), most = Math.max(left.walk, left.climb, left.fly);
-        const stops = row ? row.cells.map((c) => [c.key, c.cost, c.floor ? most : left.fly]) : [...moveOptions(previewState(S, e), e)].filter(([, v]) => v.canStop).map(([k, v]) => [k, v.cost, most]);
+        const opts = row ? null : moveOptions(previewState(S, e), e);
+        const stops = row ? row.cells.map((c) => [c.key, c.cost, c.floor ? most : left.fly]) : [...opts].filter(([, v]) => v.canStop).map(([k, v]) => [k, v.cost, most]);
         hl.move = stops.map(([k]) => k); hl.moveBand = Object.fromEntries(stops.map(([k, cost, of]) => [k, band(cost, of)]));
+        reachMemo = { id: e.id, opts, most: row ? Math.max(...stops.map(([, , of]) => of), 0) : most, costs: new Map(stops.map(([k, cost]) => [k, cost])), from: cellKey(e.pos) };       // the cost of a space and the path to it, for the pointer's label (reachLabel)
       }
       // #1750: an attack armed with a weapon the creature no longer has (it was put away, dropped or changed by a spell that ended) is put down, and said, not drawn from a record that is gone
       if (mode.kind === 'attack' && !e.attacks?.some((x) => x.id === mode.id)) { const gone = mode.name ?? mode.label ?? 'That attack'; mode = MOVE; toast(`${gone} is no longer in hand.`, true); }
@@ -2093,7 +2099,9 @@ function refresh() {
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
   hl.marked = keyMark?.id ?? null;       // #1839: the creature the keys marked
+  if (!ED.on) { hl.path = reachPath(); hlNow = hl; } else hlNow = null;
   R.setHighlights(ED.on ? ED.marks() : hl);
+  reachLabel();
   sizeDock();
   NT.sync();
   ED.sync();
@@ -2115,6 +2123,7 @@ function refresh() {
   aimFold();
   ST.sync(S);
   syncCards();
+  lastLineSync();
   if (!$('about').hidden) renderAbout();
 }
 
@@ -2122,9 +2131,38 @@ function refresh() {
 const glyphs = (dice) => ` <span class="dgs">${dice.slice(0, MAX_DICE).map((d) => `<span class="dg${d.drop ? ' drop' : ''}${d.neg ? ' neg' : ''}" data-s="${d.sides}" title="d${d.sides}">${d.value}</span>`).join('')}</span>`;
 const LV = initLogView({
   root: $('log'), list: $('log-list'), prefs, isDM: () => isDM(), nameOf: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : 'Someone'), clockText,
-  line: (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-kind="${inFight && (e.kind === 'explore' || e.kind === 'combat') ? 'combat' : e.kind}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}</li>`,
+  line: (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${inFight && (e.kind === 'explore' || e.kind === 'combat') ? 'combat' : e.kind}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}</li>`,
   ask: (fight) => T.history({ fight }),
 });
+// The last-thing line (lastline.js, player-screen.md Decision 5): the log's own words for the newest event that names one of my creatures. A solo player's party is theirs; at a table it
+// is the player's own, and the DM's desk (the log has it all) gets no line. The words come from `describe` through the log; the state is read only for whose a creature is.
+const llOwns = (id) => { const e = S?.entities[id]; return !!e && (T?.solo ? e.side === 'party' : !isDM() && mine(e)); };
+const llBlocked = () => ['cc', 'df', 'rp'].some((id) => { const el = document.getElementById(id); return !!el && !el.hidden; });
+// Just above the turn line when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
+function lastLinePlace() {
+  const box = $('lastline'); if (box.hidden) return;
+  const tl = $('turnline'), anchor = !tl.hidden && tl.getClientRects().length ? tl : $('btn-menu');
+  const top = anchor.getBoundingClientRect().top;
+  if (top > 0) box.style.setProperty('--ll-bottom', `${Math.round(innerHeight - top + 6)}px`);
+  if (anchor === tl) box.style.setProperty('--ll-w', `${Math.max(280, Math.round(tl.getBoundingClientRect().width))}px`); else box.style.removeProperty('--ll-w');       // the turn line's own width
+}
+function lastLineSync() {
+  const box = $('lastline'), now = Date.now();
+  const pick = S && (T?.solo || !isDM()) ? LL.choose(LLS, { now, blocked: llBlocked(), any: Object.keys(S.entities).some(llOwns) }) : null;
+  const key = pick ? `${pick.muted ? 'm' : 'n'}|${pick.text}` : '';
+  if (key !== llShown) {
+    llShown = key; box.hidden = !pick;
+    if (pick) { $('lastline-text').textContent = pick.text; box.classList.toggle('muted', pick.muted); box.dataset.cls = pick.cls; llEntry = pick.entry; }
+    document.body.classList.toggle('has-lastline', !!pick);
+  } else if (pick) llEntry = pick.entry;
+  lastLinePlace();
+  clearTimeout(llTimer);
+  const left = LL.expiry(LLS, now);
+  if (left !== null) llTimer = setTimeout(lastLineSync, left + 50);
+}
+addEventListener('resize', lastLinePlace);
+if (typeof ResizeObserver === 'function') new ResizeObserver(lastLinePlace).observe($('turnline'));
+$('lastline-go').addEventListener('click', () => { const e = llEntry; D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
 function renderLog() { const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
 
 // What is lent to the creature for a time (a feature of a subclass: DEBT T96): the skills and tools, and what lent them. The sheet itself is not changed.
@@ -2928,7 +2966,42 @@ R.onTap = (raw0) => {
     act({ type: 'move', actor: e.id, to });
   }
 };
-R.onHover = (hex, hit) => {
+// The cost of a space (player-screen.md, Decision 3). A mouse over a space of the reach, or a press of 400 ms on a touch screen (render-three.js, `how` is 'press'), draws the path to it and says "15 ft · 15 left" beside it; outside the reach, "Too far: 40 ft".
+// A press never moves: it returns true, and the renderer then lets the lift of the finger go by as no tap. The label is a page element over the map, kept clear of the last-thing line.
+let reachMemo = null, reachAt = null, hlNow = null, reachTimer = 0;
+const reachBox = (() => { const el = document.createElement('div'); el.id = 'reach-label'; el.hidden = true; el.setAttribute('aria-hidden', 'true'); document.body.append(el); return el; })();
+function reachPath() {
+  const m = reachMemo, o = m?.opts?.get(reachAt?.key);
+  if (!m || m.id !== selId || !o?.canStop || !S) return [];
+  return [m.from, ...pathTo(m.opts, reachAt.key).map(cellKey)];
+}
+function reachWordsAt(key) {
+  const m = reachMemo, e = S?.entities[selId]; if (!m || !e || m.id !== selId) return null;
+  const G = gridOf(S.map), h = parseKey(key), cost = m.costs.get(key);
+  return reachWords(S, { cost: cost ?? null, most: m.most, ft: G.dist(e.pos, h) * FT });
+}
+function reachLabel() {
+  const text = reachAt && S ? reachWordsAt(reachAt.key) : null, e = S?.entities[selId], p = text && e ? R.screenOf({ ...parseKey(reachAt.key), z: e.pos.z }) : null;
+  if (!p) { reachBox.hidden = true; return; }
+  reachBox.textContent = text; reachBox.hidden = false; reachBox.dataset.far = String(!reachMemo.costs.has(reachAt.key));
+  const w = reachBox.offsetWidth, h = reachBox.offsetHeight, up = reachAt.press ? 52 : 26, ll = $('lastline');
+  let x = Math.max(6, Math.min(innerWidth - w - 6, p.x - w / 2)), y = Math.max(6, p.y - up - h);
+  if (!ll.hidden) { const r = ll.getBoundingClientRect(); if (y + h > r.top - 4 && y < r.bottom && x + w > r.left && x < r.right) y = Math.max(6, r.top - 4 - h); }       // never over the last-thing line
+  reachBox.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+function reachHover(hex, hit, how) {
+  const keep = how !== 'clear' && hex && !hit?.id && !hit?.hidden && !ED.on && mode.kind === 'move' && reachMemo && reachMemo.id === selId && !!S?.entities[selId];
+  const key = keep ? cellKey(hex) : null, here = keep && S.entities[selId].pos, at = keep && key !== cellKey(here) ? { key, press: how === 'press' } : null;
+  clearTimeout(reachTimer);
+  if (!at) { if (reachAt) { reachAt = null; if (hlNow) R.setHighlights({ ...hlNow, path: [] }); reachLabel(); } return false; }
+  const path = (reachAt = at, reachPath());
+  if (hlNow && (hlNow.path ?? []).join('|') !== path.join('|')) { hlNow = { ...hlNow, path }; R.setHighlights(hlNow); }
+  reachLabel();
+  if (at.press) reachTimer = setTimeout(() => { if (reachAt === at) { reachAt = null; if (hlNow) R.setHighlights({ ...hlNow, path: [] }); reachLabel(); } }, 5000);       // a finger has lifted: the label stays a while, then goes
+  return true;
+}
+R.onHover = (hex, hit, how) => {
+  { const took = reachHover(hex, hit, how); if (how === 'press' || how === 'clear') return took; }
   if (mode === MOVE && S && !ED.on) {       // #1244: a mouse over a foe makes the tap hint speak of that foe (a touch screen has no hover: the hint names the nearest foe)
     const over = hit?.id && S.entities[hit.id] ? hit.id : null;
     if (over !== tapOver) { tapOver = over; if (tapUi || over) refresh(); }

@@ -139,6 +139,34 @@ export const ZONE_FIELDS = {
 // What the zone's steps look like, for a tint: the first kind of damage they deal, or nothing.
 export const ZONE_AREA_FIELDS = ['shape', 'size', 'height', 'width', 'space', 'placed'];
 
+// A lasting spell's ground and air (`fx.terrain`, terrain.js: Fog Cloud, Grease, Darkness, Sleet Storm, Silence) as players are sent it (#1946): on the effect's entry, `terrain`, by the rule a zone is sent by (vision.js `terrainSent`, view-zones.js
+// `terrainRecord`). A field not listed here is not sent; `test/view-terrain.test.js` fails when the engine writes a terrain field that this table does not classify.
+//   'sent'      anyone looking sees it: the cells (only those sent of the map), whether the air is obscured, dark or a gas.
+//   'scrubbed'  sent in another form: `area` and `origin` as a zone's (ZONE_FIELDS); `follows` never (an Emanation is sent as the cells it covers now, and not at all while its creature is one the party does not know of); `difficult` as `true`
+//               (whether it is for foes alone is how it works); `silence` only where the caster is of the party (a Sphere of Silence cannot be seen).
+//   'withheld'  not sent: how the ground works (what it costs, which way, what it disperses), light that other views already tell of, and the map object a light was set on.
+export const TERRAIN_FIELDS = {
+  area: 'scrubbed',            // as a zone's (`ZONE_AREA_FIELDS`): size, height and width only when every cell of it is sent
+  hexes: 'sent',               // the laid-out cells, only those sent of the map
+  origin: 'scrubbed',          // as a zone's: the place and height where its cell is sent, else the height alone
+  follows: 'scrubbed',         // who an Emanation moves with: never sent
+  obscured: 'sent',            // 'heavy' or 'light': fog, Darkness, hail
+  dark: 'sent',                // Darkness
+  gas: 'sent',                 // a cloud
+  difficult: 'scrubbed',       // `true`, whether it is difficult for everyone or only for the caster's foes
+  silence: 'scrubbed',         // only where its caster is of the party
+  light: 'withheld',           // a lit sphere (Daylight): the light is told by what the party sees (sight.js)
+  bright: 'withheld',          // likewise
+  globe: 'withheld',           // Globe of Invulnerability: how it works
+  shell: 'withheld',           // Antilife Shell: how it works
+  cost: 'withheld',            // what a foot moved in it costs (Wall of Thorns, Gust of Wind): found out by playing
+  toward: 'withheld',          // and whether only toward its caster
+  disperses: 'withheld',       // Gust of Wind: what it disperses
+  noRanged: 'withheld',        // Storm of Vengeance: that ranged weapon attacks are barred
+  object: 'withheld',          // the map object a light was set on
+  map: 'withheld',             // and the map it is on
+};
+
 // ---------- what the state holds beside the creatures and the settings ----------
 // A field of the state that only the DM is sent. `playerView` (view.js) is built from named parts, so a field not named there is not sent anyway; this
 // says so in one place, and `test/portable-admit.test.js` fails if it is sent.

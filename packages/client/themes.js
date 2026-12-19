@@ -64,7 +64,8 @@ export const THEMES = {
     tree: rgb('#2f5a35'), shadow: { a: 0.42 }, wall: rgb('#7d766a'), wallWindow: rgb('#8fb4c8'), door: rgb('#8a5a2b'), curtain: rgb('#6d4a7c'), rim: 0.8, side: 0.58, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#e9c46a'),
     sides: { party: rgb('#e6dcc0'), foe: rgb('#8c2f2a') }, foeBody: rgb('#7a5a4a'),
     pawn: { sides: 14, profile: [[0.6, 0], [0.6, 0.12], [0.42, 0.14], [0.2, 1.0], [0.3, 1.12], [0.31, 1.32], [0.2, 1.5], [0, 1.55]] },
-    hl: { move: [0.95, 0.8, 0.35, 0.34], area: [1, 0.45, 0.2, 0.5], target: [0.95, 0.3, 0.25, 0.95], ally: [0.5, 0.9, 0.6, 0.95], select: [1, 1, 1, 0.9], range: [0.75, 0.9, 1, 0.55], bad: [0.55, 0.12, 0.12, 0.38] },
+    terrain: { fog: [0.8, 0.82, 0.86], dark: [0.04, 0.02, 0.09], hatch: [0.72, 0.52, 0.22], hush: [0.72, 0.86, 1] },       // a lasting spell's terrain: fog, magical Darkness, Difficult Terrain bars, the ring of Silence (three-build.js, `buildMist`)
+    hl: { move: [0.95, 0.8, 0.35, 0.22], area: [1, 0.45, 0.2, 0.5], target: [0.95, 0.3, 0.25, 0.95], ally: [0.5, 0.9, 0.6, 0.95], select: [1, 1, 1, 0.9], range: [0.75, 0.9, 1, 0.55], bad: [0.55, 0.12, 0.12, 0.38] },
   },
   sunlit: {
     name: 'Sunlit Wilds',
@@ -81,6 +82,7 @@ export const THEMES = {
     tree: rgb('#2f8f4c'), shadow: { a: 0.3 }, wall: rgb('#b89a72'), wallWindow: rgb('#b9e8f7'), door: rgb('#c27a38'), curtain: rgb('#ee7c9a'), rim: 0.9, side: 0.7, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#fff27a'),
     sides: { party: rgb('#ffffff'), foe: rgb('#d9483b') }, foeBody: rgb('#8b5fb0'),
     pawn: { sides: 16, profile: [[0.58, 0], [0.58, 0.1], [0.4, 0.12], [0.3, 0.8], [0.36, 0.95], [0.42, 1.25], [0.3, 1.52], [0, 1.6]] },
+    terrain: { fog: [0.62, 0.67, 0.74], dark: [0.06, 0.03, 0.14], hatch: [0.45, 0.28, 0.1], hush: [0.2, 0.45, 0.85] },
     hl: { move: [1, 1, 1, 0.42], area: [1, 0.55, 0.15, 0.55], target: [0.9, 0.2, 0.2, 0.95], ally: [0.15, 0.6, 0.4, 0.95], select: [1, 1, 1, 0.95], range: [0.1, 0.25, 0.6, 0.6], bad: [0.5, 0.08, 0.08, 0.4] },
   },
   pocket: {
@@ -98,6 +100,7 @@ export const THEMES = {
     tree: rgb('#3f9a5a'), shadow: { a: 0.32, sides: 4, hard: true }, wall: rgb('#8d6e63'), wallWindow: rgb('#7fd1ff'), door: rgb('#ffa94d'), curtain: rgb('#b57edc'), rim: 0.86, side: 0.66, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#ffd23f'),
     sides: { party: rgb('#2b2d42'), foe: rgb('#ff6b6b') }, foeBody: rgb('#f08a5d'),
     pawn: { sides: 4, profile: [[0.6, 0], [0.6, 0.14], [0.42, 0.14], [0.42, 0.85], [0.5, 0.85], [0.5, 1.5], [0, 1.5]] },
+    terrain: { fog: [0.7, 0.66, 0.82], dark: [0.07, 0.03, 0.16], hatch: [0.5, 0.3, 0.12], hush: [0.25, 0.45, 0.9] },
     hl: { move: [1, 0.85, 0.25, 0.4], area: [1, 0.4, 0.3, 0.55], target: [1, 0.3, 0.3, 0.95], ally: [0.2, 0.2, 0.3, 0.95], select: [1, 1, 1, 0.95], range: [0.1, 0.55, 0.9, 0.6], bad: [0.55, 0.1, 0.2, 0.4] },
   },
 };
@@ -108,12 +111,14 @@ export const THEMES = {
 export function costTints(move) {
   const [r, g, b, a] = move, mix = (v, to, k) => v + (to - v) * k, cap = (v) => Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000;
   return [
-    [cap(mix(r, 1, 0.35)), cap(mix(g, 1, 0.35)), cap(mix(b, 1, 0.35)), cap(a * 0.62)],
-    [cap(r), cap(g), cap(b), cap(a * 1.05)],
-    [cap(r * 0.86), cap(g * 0.7), cap(b * 0.55), cap(Math.min(0.78, a * 1.7))],
+    [cap(mix(r, 1, 0.35)), cap(mix(g, 1, 0.35)), cap(mix(b, 1, 0.35)), cap(a * 0.7)],
+    [cap(r), cap(g), cap(b), cap(a * 1.2)],
+    [cap(r * 0.86), cap(g * 0.7), cap(b * 0.55), cap(Math.min(0.78, a * 2.1))],
   ];
 }
 for (const t of Object.values(THEMES)) t.hl.cost ??= costTints(t.hl.move);
+// The reach's edge (player-screen.md, Decision 3): a line in the theme's own ink at 80 %, so it is a line and not a hue; the fill above is faint (about 22 %) so the ground shows through and the edge carries the shape.
+for (const t of Object.values(THEMES)) t.hl.edge ??= [...rgb(t.ui['--ink']), 0.8];
 
 // Change one of the three looks on every theme (they all carry them); the caller then hands the theme to the renderer again.
 export function setLook(key, value) {
