@@ -270,9 +270,12 @@ export const terrainDrawn = (s, fx) => {
   const t = fx?.terrain;
   return !!t && !!(t.obscured || t.dark || t.gas || t.difficult || (t.silence && s.entities[fx.source]?.side === 'party'));
 };
+// Another's ground is drawn only where its zone is (a Cloudkill's cloud, a Wall of Thorns): the twins of twin-worlds.test.js (Wall of Thorns, dispel at a place) pin that a spell's ground with no zone is told to players whoever laid it only when it is theirs, since
+// it would otherwise say a hidden caster laid it (and tell a seen caster's from a hidden one's). So a party caster's ground is sent; a foe's rides with its zone and not alone (DEBT: a foe's Fog Cloud or Darkness is not drawn).
 export function terrainSent(s, fx) {
   const t = fx?.terrain;
   if (!t || !t.area || !terrainDrawn(s, fx)) return null;
+  if (s.entities[fx.source]?.side !== 'party' && !zoneSent(s, fx)) return null;
   return areaSent(s, fx, t);
 }
 export function remember(s) {

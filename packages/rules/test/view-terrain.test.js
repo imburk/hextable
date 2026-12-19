@@ -24,7 +24,7 @@ const TILES = H.range({ q: 0, r: 0 }, 8).filter((h) => Math.abs(h.r) <= 5);
 const westOf = (h) => 5 * (h.q + h.r / 2) < 12.5;
 const A = { str: 10, dex: 14, con: 14, int: 16, wis: 16, cha: 10 };
 const SHEET = (name, cls) => ({ name, class: cls, level: 9, abilities: A, skills: [], weapons: ["dagger"],
-  spells: ["fog-cloud", "darkness", "grease", "silence", "sleet-storm", "daylight", "fire-bolt"] });
+  spells: ["fog-cloud", "darkness", "grease", "silence", "sleet-storm", "daylight", "stinking-cloud", "fire-bolt"] });
 
 // The party in the hall in a fight with a goblin, a wizard and a cleric to cast, and `casters` of the foes' side (`{ id: { at, cls, hidden } }`) made in the fight (a creature the DM hides is hidden once the fight is over: `vanish`). `rule` is the table's sight rule.
 function table({ rule = "rooms", casters = {}, fight = true, arena = { center: at(-3, 0), radius: 6 } } = {}) {
@@ -148,34 +148,37 @@ test("a fog wholly in the unrevealed vault is not sent, and nothing of it is in 
   assert.ok(!json(view(s, PAT)).includes('"terrain"'));
 });
 
-test("a Darkness laid by a caster the party does not know of is sent as its cells: no source, no concentration, no end, an id of its own", () => {
+test("a Stinking Cloud laid by a caster the party does not know of is sent as its cells: no source, no concentration, no end, an id of its own", () => {
   const s = losTable(), a = s.entities.mage;
-  ok(cast(s, "mage", "darkness", { hex: at(-3, 0) }));
+  ok(cast(s, "mage", "stinking-cloud", { hex: at(-3, 0) }));
   const [fx] = terrains(s);
   assert.equal(fx.source, undefined);
   assert.deepEqual([fx.id, fx.conc, fx.lasts, fx.until, fx.parts], ["z1", false, null, null, []]);
-  assert.deepEqual([fx.terrain.dark, fx.terrain.obscured], [true, "heavy"]);
+  assert.deepEqual([fx.terrain.gas, fx.terrain.obscured], [true, "heavy"]);
   assert.ok(fx.terrain.hexes.length);
+  assert.deepEqual(fx.zone.hexes, fx.terrain.hexes, "the cells its zone is sent with");
   const text = json(view(s, PAT));
   assert.ok(!text.includes(`"${s.effects[0].id}"`) && !text.includes('"mage"') && !text.includes(`"${a.name}"`), "nothing names the caster or the effect's own id");
-  // the same cells whoever laid them: a seen caster's Darkness is the same ground
+  // the same cloud of a seen caster is the same ground
   const t = table({ casters: { mage: { at: at(-3, 3) } } });
-  ok(cast(t, "mage", "darkness", { hex: at(-3, 0) }));
+  ok(cast(t, "mage", "stinking-cloud", { hex: at(-3, 0) }));
   assert.deepEqual(terrains(t)[0].terrain, fx.terrain);
   assert.equal(terrains(t)[0].source, "mage");
 });
 
-test("a hidden caster's fog keeps its id apart from the counter, and two hidden casters' are told z1 and z2", () => {
-  const s = losTable();
-  ok(cast(s, "mage", "fog-cloud", { hex: at(-3, 0) }));
-  ok(apply(s, { type: "endTurn", actor: "mage" }, DM));
-  ok(cast(s, "mage", "grease", { hex: at(-5, 3) }));
-  assert.deepEqual(terrains(s).map((x) => x.id), ["z1", "z2"]);
+test("a foe's ground with no zone (Darkness, Fog Cloud) is not sent, seen caster or hidden: it would tell the two apart (twin-worlds.test.js pins this)", () => {
+  for (const [s, spell] of [[losTable(), "darkness"], [losTable(), "fog-cloud"], [table({ casters: { mage: { at: at(-3, 3) } } }), "darkness"]]) {
+    ok(cast(s, "mage", spell, { hex: at(-3, 0) }));
+    assert.ok(s.effects.some((x) => x.terrain), `the engine holds the ${spell}'s ground`);
+    assert.deepEqual(terrains(s), []);
+    assert.ok(!json(view(s, PAT)).includes('"terrain"'));
+  }
 });
 
 test("ground that follows a creature (an Emanation) is sent as the cells it covers now, never `follows`, and not at all while the creature is one the party does not know of", () => {
   const s = table({ casters: { mage: { at: at(-3, 3) } } });
-  const fx = Object.assign(startFx(s, "mage"), {});
+  const fx = startFx(s, "mage");
+  fx.zone = { area: { shape: "emanation", size: 10 }, on: ["enter"], hexes: [], origin: { q: -3, r: 3, z: 0 }, follows: "mage", spare: [], steps: [], src: { name: "Aura" }, last: {} };
   fx.terrain = { area: { shape: "emanation", size: 10 }, hexes: [], origin: { q: -3, r: 3, z: 0 }, difficult: "foes", follows: "mage" };
   const [seen] = terrains(s);
   assert.ok(seen.terrain.hexes.length, "the cells round it now");

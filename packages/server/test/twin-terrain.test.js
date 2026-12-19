@@ -34,16 +34,17 @@ const field = (w, extra = {}) => {
   return extra;
 };
 
-// ---- a Darkness of a caster the party does not know of ----
-// The effect as a cast leaves it: the hidden caster's concentration, and the ground, round (5, 0), the same cells in both worlds.
-const darknessOf = (w, name, monster, at) => {
+// ---- a cloud of a caster the party does not know of ----
+// The effect as a cast leaves it: the hidden caster's concentration, its zone and the ground, round (5, 0), the same cells in both worlds. A foe's ground with no zone is not sent at all (below).
+const darknessOf = (w, name, monster, at, zoned = true) => {
   const r = apply(w.state, { type: "spawn", monster, at, name, hidden: true }, DM);
   assert.ok(r.ok, r.error);
   const g = byName(w, name);
   const fx = startEffect(w.state, { name: "Darkness", spell: "darkness", source: g.id, conc: true, duration: "10 minutes", level: 2 });
   fx.parts.push({ target: g.id, ends: { on: "concentration" } });
   const hexes = H.range({ q: 5, r: 0 }, 3).map(H.col), origin = { q: 5, r: 0, z: 0 };
-  fx.terrain = { area: { shape: "sphere", size: 15 }, hexes, origin, obscured: "heavy", dark: true };
+  fx.terrain = { area: { shape: "sphere", size: 15 }, hexes: [...hexes], origin, obscured: "heavy", gas: true };
+  if (zoned) fx.zone = { area: { shape: "sphere", size: 15 }, on: ["turnStart"], hexes: [...hexes], origin: { ...origin }, spare: [], steps: [], src: { name: "Darkness" }, last: {} };
   return g;
 };
 const darkScenario = () => ({
@@ -57,7 +58,7 @@ const darkScenario = () => ({
   ],
 });
 
-test("terrain: a hidden caster's Darkness is sent as its cells alone, the same whichever hidden caster it is and wherever it stands", () => {
+test("terrain: a hidden caster's cloud (zone and ground) is sent as its cells alone, the same whichever hidden caster it is and wherever it stands", () => {
   const r = twin(darkScenario(), {
     hide: (w) => { darknessOf(w, "Ghost", "goblin-warrior", { q: 8, r: 4 }); },
     plain: (w) => { burn(w); darknessOf(w, "Other", "owl", { q: 7, r: -4 }); },
@@ -66,19 +67,28 @@ test("terrain: a hidden caster's Darkness is sent as its cells alone, the same w
     const fx = pat(world.w).effects.find((x) => x.terrain);
     assert.ok(fx, "the Darkness is sent: the hidden case is a hidden caster, not a missing effect");
     assert.deepEqual([fx.id, fx.conc, fx.lasts, fx.until, fx.parts, fx.source], ["z1", false, null, null, [], undefined]);
-    assert.deepEqual([fx.terrain.dark, fx.terrain.obscured], [true, "heavy"]);
+    assert.deepEqual([fx.terrain.gas, fx.terrain.obscured], [true, "heavy"]);
     assert.equal(fx.terrain.hexes.length, 37);
   }
   const text = JSON.stringify(r.hidden.raw.Pat);
   for (const k of ["Ghost", "Other", "\"owl\""]) assert.ok(!text.includes(k), `nothing of whose it is: ${k}`);
 });
 
-test("terrain, control: the same Darkness over other cells is told apart by the players (so the twin above is not empty)", () => {
+test("terrain, control: the same cloud over other cells is told apart by the players (so the twin above is not empty)", () => {
   const r = twinRun(darkScenario(), {
     hide: (w) => { darknessOf(w, "Ghost", "goblin-warrior", { q: 8, r: 4 }); },
     plain: (w) => { burn(w); const g = darknessOf(w, "Other", "owl", { q: 7, r: -4 }); const fx = w.state.effects.find((x) => x.spell === "darkness"); fx.terrain.hexes = H.range({ q: 4, r: 0 }, 3).map(H.col); assert.ok(g); },
   });
   assert.ok(r.diffs.length > 0, "the worlds differ in the cells");
+});
+
+test("terrain: a hidden caster's ground with no zone is sent the same as no ground at all", () => {
+  const r = twin(darkScenario(), {
+    hide: (w) => { darknessOf(w, "Ghost", "goblin-warrior", { q: 8, r: 4 }, false); },
+    plain: (w) => { burn(w); },
+  });
+  assert.ok(r.hidden.w.state.effects.some((x) => x.terrain), "the hidden case happened: the ground is in the state");
+  assert.ok(!pat(r.hidden.w).effects.some((x) => x.terrain), "and none of it is sent");
 });
 
 // ---- a fog that reaches into a region the party has not been shown ----
@@ -128,6 +138,7 @@ const emanationOf = (w, name, monster, at) => {
   const g = byName(w, name);
   const fx = startEffect(w.state, { name: "Aura", spell: "spirit-guardians", source: g.id, conc: true, duration: "10 minutes", level: 3 });
   fx.parts.push({ target: g.id, ends: { on: "concentration" } });
+  fx.zone = { area: { shape: "emanation", size: 15 }, on: ["enter"], hexes: [], origin: { ...at, z: 0 }, follows: g.id, spare: [], steps: [], src: { name: "Aura" }, last: {} };
   fx.terrain = { area: { shape: "emanation", size: 15 }, hexes: [], origin: { ...at, z: 0 }, difficult: "foes", follows: g.id };
   return g;
 };
