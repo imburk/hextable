@@ -2,7 +2,7 @@
 import hitcard from './hitcard.mjs';
 import shieldcard from './shieldcard.mjs';
 import counterspellcard from './counterspellcard.mjs';
-import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu } from './lib.mjs';
+import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu, panelTab } from './lib.mjs';
 
 // ---------- reactions on the sheet ----------
 // A wizard who knows Shield stands beside a goblin. Her sheet lists her reactions (and only those she has),
@@ -58,6 +58,21 @@ async function reactions(browser, url, label, opts) {
         await wait(page, () => document.getElementById('rx-shield')?.value === 'always');
       });
 
+      // #1954 (player-screen.md, Decision 2)
+      await run.do('out of a fight the Reactions tab is one line to a reaction and a Change button; Change opens the selects in place and Done folds them back', async () => {
+        await chip(page, 'Wren');
+        await panelTab(page, 'reactions');
+        await waitShown(page, '#ap-reactions [data-rx-sum]');
+        const lines = await page.$$eval('#ap-reactions [data-rx-line]', (els) => els.map((x) => x.textContent));
+        if (lines.join('|') !== 'Opportunity Attack \u00b7 always|Shield \u00b7 always') throw new Error(`the summary: ${lines.join('|')}`);
+        if (await page.$('#ap-reactions .rx select')) throw new Error('the selects are shown before Change');
+        if (touch) await page.locator('#ap-reactions [data-rx-change="open"]').tap(); else await page.locator('#ap-reactions [data-rx-change="open"]').click();
+        await waitShown(page, '#ap-reactions #ap-rx-shield');
+        if (touch) await page.locator('#ap-reactions [data-rx-change="close"]').tap(); else await page.locator('#ap-reactions [data-rx-change="close"]').click();
+        await waitShown(page, '#ap-reactions [data-rx-sum]');
+        await waitShown(page, '#ap-reactions .rx select', false);
+        await closePanels(page);
+      });
       await run.do('the goblin attacks until it hits her, and Shield is used', async () => {
         await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[Object.keys(window.hextable.state.entities)[0]].pos }));
         await idle();
@@ -84,6 +99,16 @@ async function reactions(browser, url, label, opts) {
       await run.do('the sheet shows her Reaction spent', async () => {
         await openSheet();
         await wait(page, () => document.querySelector('[data-rx-status]')?.dataset.rxStatus === 'spent');
+      });
+      // #1954 (player-screen.md, Decision 2): the order strip is 30 px at the top in a fight, my chip says You, a tap opens Turns; the Reactions tab is a summary with a Change button.
+      await run.do('the order strip shows the fight at the top with her chip saying You, and a tap on a chip opens Turns', async () => {
+        await closePanels(page);
+        const strip = await page.evaluate(() => { const o = document.getElementById('order'), r = o.getBoundingClientRect(); return { shown: !o.hidden && r.height > 0, h: Math.round(r.height), top: Math.round(r.top), you: [...o.querySelectorAll('.ord.you')].map((c) => c.textContent), now: o.querySelectorAll('.ord.now').length, n: o.children.length }; });
+        if (!strip.shown || strip.h !== 30 || strip.top !== 0) throw new Error(`the strip is not 30 px at the top: ${JSON.stringify(strip)}`);
+        if (strip.you.join() !== 'WrenYou' || strip.now !== 1) throw new Error(`the strip's chips: ${JSON.stringify(strip)}`);
+        if (touch) await page.locator('#order .ord').first().tap(); else await page.locator('#order .ord').first().click();
+        await wait(page, () => window.hextable.drawer.isOpen && document.getElementById('drawer').dataset.path.split('/')[0] === 'turns');
+        await closePanels(page);
       });
       // M2 (Decision 2, one overlay at a time): a question that comes while the menu is open folds it; after the answer the screen is clean; one tap on the die returns to the same screen.
       await run.do('a reaction question with the menu open folds the menu, and after the answer the screen is clean until the die is tapped', async () => {

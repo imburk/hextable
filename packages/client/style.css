@@ -587,3 +587,23 @@ body.in-scene #lastline { display: none; }
 #reach-label[hidden] { display: none; }
 #reach-label[data-far="true"] { border-style: dashed; }
 .ap-legend { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+
+/* The order strip (docs/specs/player-screen.md, Decision 2; #1954): 30 px at the top of the map in a fight, a chip to a turn. It scrolls sideways; app.js keeps the current turn, and my own next one when both fit, in view. */
+#order { position: fixed; z-index: 4; top: var(--safe-t); left: calc(var(--safe-l) + var(--inset-l, 0px)); right: calc(var(--safe-r) + var(--inset-r, 0px)); height: 30px; display: flex; align-items: stretch; gap: 4px; padding: 2px 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: #1d2622b8; border-bottom: 1px solid var(--line); -webkit-overflow-scrolling: touch; }
+#order::-webkit-scrollbar { display: none; }
+#order[hidden] { display: none; }
+#order .ord { flex: 0 0 auto; min-height: 0; min-width: 28px; max-width: 9.5em; padding: 0 8px; display: inline-flex; flex-direction: column; justify-content: center; align-items: center; line-height: 1.05; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); font-size: 12px; }
+#order .ord-n { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#order .ord-you { display: block; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+#order .ord.you { border-color: var(--accent); }
+#order .ord.now { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+#order .ord.now .ord-you { color: var(--accent-ink); }
+#order .ord.dead { opacity: .5; text-decoration: line-through; }
+#order .ord.unseen { background: var(--panel-2); border-style: dashed; }
+#order .ord.unseen.now { background: var(--accent); border-style: solid; }
+body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just under the strip: the question a tap on a name asks must not reach further down the map than it did */
+@media (prefers-contrast: more) { #order .ord { border-width: 2px; } }
+/* The Reactions summary (#1954): one line to a reaction and a Change button. */
+.rx-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.rx-sum ul { list-style: none; margin: 0; padding: 0; } .rx-sum li { padding: 4px 0; } .rx-sum-done { text-align: right; margin-bottom: 6px; }
+.rx-change { min-height: 44px; padding: 0 14px; }

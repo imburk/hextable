@@ -51,7 +51,7 @@ import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, j
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, orderChips, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
 import { initWaiting, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -489,7 +489,7 @@ function mapCovers() {
   const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = pageRect(el); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
   // #1848: the margin the picture is cut by is a band the map does not show in, on each side that has one.
   const e = UI.edge, vw = innerWidth, vh = innerHeight, bands = [e.t && { top: 0, bottom: e.t, left: 0, right: vw, edge: 'top' }, e.b && { top: vh - e.b, bottom: vh, left: 0, right: vw, edge: 'bottom' }, e.l && { top: 0, bottom: vh, left: 0, right: e.l, edge: 'left' }, e.r && { top: 0, bottom: vh, left: vw - e.r, right: vw, edge: 'right' }];
-  return [...bands, box('#hint', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+  return [...bands, box('#hint', undefined, true), box('#order', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
 }
 const clearMap = () => visibleRect({ vw: innerWidth, vh: innerHeight, covers: mapCovers() });
 const NT = initNextTarget({
@@ -1544,6 +1544,25 @@ function showTurnLine() {
   { const words = back ? `Back to ${shownName(S, now)}` : 'Go to active', sub = lost ? aimName(now, lost.mode) : '', g = $('turn-go'), sig = `${words}|${sub}`;
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.innerHTML = `<span>${esc(words)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`; g.setAttribute('aria-label', sub ? `${words}, ${sub} armed again` : words); } }
 }
+// The order strip (#1954; player-screen.md, Decision 2): a chip to a turn at the top of the map, in a fight, for a player and for a solo table (the DM's desk keeps its tracker). It starts where the current turn
+// and my own next one are both in view (tracker.js `keepInView`); it is set again when the order or the turn changes, not on each refresh, so a finger that scrolled it is left alone.
+let orderSig = '';
+function snapOrder(chips) {
+  const box = $('order'), kids = [...box.children]; if (!kids.length) return;
+  const cs = getComputedStyle(box), pad = parseFloat(cs.paddingLeft) || 0, gap = parseFloat(cs.columnGap) || 0;
+  const start = keepInView(chips, kids.map((k) => k.offsetWidth + gap), box.clientWidth - 2 * pad + gap);
+  box.scrollLeft = kids[start].offsetLeft - pad;
+}
+function showOrder() {
+  const box = $('order'), on = !!S?.encounter && (!isDM() || !!T?.solo);
+  box.hidden = !on; document.body.classList.toggle('order-on', on);
+  if (!on) { orderSig = ''; return; }
+  const chips = orderChips(S, plays), sig = chips.map((c) => `${c.key}|${c.name}|${+c.now}|${+c.you}|${+c.dead}`).join(';');
+  if (sig === orderSig) return;
+  orderSig = sig; box.innerHTML = orderHTML(chips); snapOrder(chips);
+}
+$('order').onclick = (ev) => { if (ev.target.closest('.ord')) D.open('turns', ev.target.closest('.ord')); };       // a chip opens Turns, as the turn line does
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (S?.encounter && !$('order').hidden) snapOrder(orderChips(S, plays)); }).observe($('order'));
 // Go to active (#1802): select the creature up and frame it as a tap on it in Turns does (its level is the one shown, as the selected creature's always is). Nothing if it is gone.
 function goToActive() {
   if (!S?.encounter) return false;
@@ -1769,7 +1788,7 @@ function refresh() {
   const out = enc && isDM() && !T.readOnly && joinNo !== enc.id ? outsiders(S) : [];
   $('join').hidden = !out.length;
   if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); }
-  showTurnLine(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
+  showTurnLine(); showOrder(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
   { const n = leaveNote(); if ($('set-leave-note').textContent !== n) $('set-leave-note').textContent = n; }
@@ -3400,7 +3419,7 @@ function reallyLeave() {
   TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
-  $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turnline').hidden = true;
+  $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turnline').hidden = $('order').hidden = true; document.body.classList.remove('order-on'); orderSig = '';
   D.sync(null);
   lobbyBusy(false); showLobby('You left the table.');
 }
