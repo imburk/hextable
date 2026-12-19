@@ -15,16 +15,15 @@ const turnOf = (w, id) => { for (let i = 0; i < 30 && current(w.state) !== id; i
 const burn = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -9, r: 0 }, name: "Burnt", hidden: true }); delete w.state.entities[byName(w, "Burnt").id]; };      // an id spent in both worlds (DEBT T11)
 const LO = { name: "Lo", class: "monk", level: 5, subclass: "open-hand", abilities: { str: 10, dex: 16, con: 14, int: 10, wis: 16, cha: 8 }, skills: ["acrobatics", "insight"], weapons: ["quarterstaff"] };
 
-function field(w, { owner = true, lurkerHp } = {}) {
+function field(w, { owner = true, put = true } = {}) {
   const s = w.state;
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
-  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
   w.must({ type: "setting", key: "autoEngage", value: false });
   for (const [id, q, r] of [["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2], ["fighter", -8, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
   s.entities.lo = makeEntity(derive(LO).record, { id: "lo", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 }, ...(owner ? { owner: w.ids.Pat, ownerName: "Pat" } : {}) });
   w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Seen" });
   Object.assign(byName(w, "Seen"), { hp: 500, maxHp: 500, ac: 1 });
-  w.putIn();
+  if (put) w.putIn();      // where the hidden creature goes in; a twin that puts it in by hand once the fight is on leaves this out
   w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 4 });
   turnOf(w, "lo");
 }
@@ -62,7 +61,7 @@ test("on-hit: a Stunning Strike aimed at a hidden creature is answered as for a 
       { by: "Pat", act: (w) => ({ type: "attack", actor: "lo", attack: "unarmed-strike", target: w.lurkId }), allowError: true },
       { by: "Pat", act: { type: "endTurn", actor: "lo" } },
     ],
-  }, { hide: (w) => lurker(w, { q: 2, r: 0 }), plain: (w) => { lurker(w, { q: 2, r: 0 }); delete w.state.entities[w.lurkId]; } });
+  }, { hide: (w) => lurker(w, { q: 5, r: 0 }), plain: (w) => { lurker(w, { q: 5, r: 0 }); delete w.state.entities[w.lurkId]; } });
   assert.ok(JSON.stringify(hidden.raw.Pat).includes("No such creature"), "the attempt was answered the same as for a creature that is not there");
   assert.equal(hidden.w.state.entities[hidden.w.lurkId].hp, 500, "nothing was done to it");
   for (const who of ["Pat", "Sam"]) for (const world of [plain, hidden]) assert.ok(!/Lurker|"ac":23|ownHit/.test(JSON.stringify(world.raw[who])), `${who} was told of the hidden creature`);
@@ -71,7 +70,7 @@ test("on-hit: a Stunning Strike aimed at a hidden creature is answered as for a 
 test("on-hit: the DM's question at an unclaimed monk's hit on a creature the party does not know of tells no player that the table waits", () => {
   const { plain, hidden } = twin({
     players: ["Pat"],
-    setup: (w) => field(w, { owner: false }),
+    setup: (w) => field(w, { owner: false, put: false }),
     steps: [
       { by: "dm", act: (w) => (byName(w, "Lurker")
         ? { type: "attack", actor: "lo", target: byName(w, "Lurker").id, attack: "unarmed-strike" }
