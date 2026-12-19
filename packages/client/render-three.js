@@ -10,8 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, shiftIn, tierOf } from './labels.js';
-import { labelMarks, leaderIds } from './tracker.js';       // #1945: the lead mark
+import { keepNames, shiftIn, tierOf, labelMarks, leaderIds } from './labels.js';       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
