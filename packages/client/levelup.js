@@ -113,7 +113,7 @@ export function ask(id, hx = globalThis.hextable) {
   asked.add(levelKey(e));
   return true;
 }
-if (typeof document?.addEventListener === 'function') {
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('click', (ev) => {
     const b = ev.target?.closest?.('[data-asklevel]');
     if (!b || b.disabled || !ask(b.dataset.asklevel)) return;
