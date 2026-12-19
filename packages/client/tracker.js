@@ -154,8 +154,34 @@ export function yourTurnId(S, waits = () => false) {
 export const YOUR_TURN_TITLE = '\u25cf Your turn \u00b7 ';
 export const turnTitle = (base, marked) => (marked ? YOUR_TURN_TITLE : '') + base;
 
-// One row. `opts`: { dm, mine(e), ticked: Set } . The same function draws every viewer's row; what differs is what the state holds.
-export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null } = {}) {
+// #1958: a held turn. The engine has no Ready action and no delay of a turn: what it keeps is a creature set aside (`e.away`, rules/engine/dm.js `stepAway`: a table convenience for a player who steps out), whose
+// turns go as `how` says, and (the DM's state only: the view never sends it) `enc.held[id]`, the round a held turn was passed over. The words say what the turn waits for; null when the creature is not set aside.
+export const AWAY_WORDS = {
+  dodge: 'Set aside: takes Dodge on its turns',
+  end: 'Set aside: its turn waits for the end of the round',
+  endKeep: 'Set aside: its turn waits at the end of the round',
+  hold: 'Set aside: its turn is held until it is back',
+  standIn: 'Set aside: a stand-in plays its turns',
+};
+export function heldWords(S, e) {
+  const a = e?.away; if (!a) return null;
+  if (a.asked) return 'Asked to step away';
+  const w = AWAY_WORDS[a.how] ?? 'Set aside';
+  return a.how === 'hold' && S.encounter?.held?.[e.id] === S.encounter.round ? `${w} (passed this round)` : w;
+}
+
+// The lasting effects a row shows: the ones the creature casts or is under, as { id, name, conc, text } (`text`: the tag, with " 3r" or " until 06:00" left).
+export function effectsOn(S, e) {
+  const enc = S.encounter;
+  return (S.effects || []).filter((f) => f.source === e.id || (f.parts || []).some((p) => p.target === e.id && !p.ended)).map((f) => {
+    const left = !f.until ? '' : f.until.clock !== undefined ? ` until ${clockText(f.until.clock)}` : enc ? ` ${Math.max(0, f.until.round - enc.round)}r` : '';
+    return { id: f.id, name: f.name, conc: !!f.conc, text: `${f.name}${f.conc ? ' (C)' : ''}${left}` };
+  });
+}
+
+// One row. `opts`: { dm, mine(e), ticked: Set, ask } . The same function draws every viewer's row; what differs is what the state holds.
+// `ask`: the id of the Concentration effect whose End waits for its confirm (#1958). The End controls are the DM's alone.
+export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null } = {}) {
   if (item.unseen) return `<li class="tr-ghost${item.now ? ' now' : ''}" data-side="unseen"${item.now ? ' aria-current="step"' : ''}><span class="tr-init"></span><span class="tr-main"><span class="tr-name">Something moves unseen</span></span></li>`;
   const { e, now, init } = item, enc = S.encounter, nm = shownName(S, e);
   const full = !!e.abil && typeof e.maxHp === 'number', numbers = full && (mine(e) || e.side === 'party');
@@ -182,12 +208,13 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   if (item.carried) tags.push('Carries its rider: no turn of its own');
   else if (e.rider && S.entities[e.rider]) tags.push(`Carrying ${S.entities[e.rider].name}`);      // a mount that keeps its own place in the order (it is told of its rider only where the rider is sent too)
   if (full && enc && inFight(S, e.id) && e.reactionUsed) tags.push('Reaction used');
+  const heldW = heldWords(S, e);
   const conds = Object.keys(e.cond || {}).filter((c) => e.cond[c] && c !== 'stable').map((c) => conditionName(c) + (e.cond[c].level ? ` ${e.cond[c].level}` : ''));
   if (e.cond?.stable && !stable) conds.push('Stable');
-  const fx = (S.effects || []).filter((f) => f.source === e.id || (f.parts || []).some((p) => p.target === e.id && !p.ended)).map((f) => {
-    const left = !f.until ? '' : f.until.clock !== undefined ? ` until ${clockText(f.until.clock)}` : enc ? ` ${Math.max(0, f.until.round - enc.round)}r` : '';
-    return `${f.name}${f.conc ? ' (C)' : ''}${left}`;
-  });
+  const fxs = effectsOn(S, e), fx = dm ? [] : fxs.map((f) => f.text);      // the DM's effects are drawn below the row, each with its End
+  const fxRow = dm && fxs.length ? `<span class="tr-fx">${fxs.map((f) => `<span class="tr-fxn${f.conc ? ' conc' : ''}"><span>${esc(f.text)}</span>${ask === f.id
+    ? `<span class="tr-ask" role="group" aria-label="End ${esc(f.name)}?"><button type="button" data-do="endfx-yes" data-fx="${esc(f.id)}">End it</button><button type="button" data-do="endfx-no" data-fx="${esc(f.id)}">Keep</button></span>`
+    : `<button type="button" data-do="endfx" data-fx="${esc(f.id)}" aria-label="End ${esc(f.name)}${f.conc ? ' (Concentration)' : ''}">End</button>`}</span>`).join('')}</span>` : '';
   // The table's rule for foes' health (Decision 7a): under `hidden` a player's row for a foe says nothing of its health: no bar, no word, and no greying for Down.
   const bar = barFor(e, { dm, foeHealth: S.settings?.foeHealth === 'hidden' ? 'hidden' : 'rough' });
   if (!bar.show) hp = '';
@@ -200,7 +227,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
       <span class="tr-init">${init !== undefined ? init : ''}</span>
       <button type="button" class="tr-main" data-do="pick"><span class="tr-name">${now ? '<b class="tr-turn" aria-hidden="true">\u25B6</b>' : ''}${esc(nm)}${now ? '<span class="sr-only"> (current turn)</span>' : ''}${dm && link(e) ? `<span class="tr-link">${rowDotHTML(link(e).state, link(e).who ?? e.name, link(e).text)}</span>` : ''}</span>
         ${bar.show ? `<span class="tr-hp"><span class="bar${bar.notch ? ' notch' : ''}"><i style="width:${bar.frac * 100}%"></i></span><span>${esc(hp)}</span></span>` : ''}
-        ${tags.length || conds.length || fx.length ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : ''}>${esc(t)}</span>`).join('')}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}</li>`;
+        ${tags.length || conds.length || fx.length || heldW ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : ''}>${esc(t)}</span>`).join('')}${heldW ? `<span class="tr-held">${esc(heldW)}</span>` : ''}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}${fxRow}</li>`;
 }
 
 // ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e) } where link(e) is the connection state of the
@@ -208,7 +235,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
 export function createTracker(ctx) {
   const { root } = ctx;
   const ticked = new Set();
-  let lastKey = '', held = false, stale = false, heldTimer = 0;
+  let lastKey = '', held = false, stale = false, heldTimer = 0, ask = null;      // ask: the Concentration effect whose End waits for its confirm (#1958)
   root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span><span id="tr-clock"></span></div><button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
     <p class="tr-split" id="tr-split" hidden></p>
     <div class="tr-dm" id="tr-dm" hidden><input id="tr-amt" type="number" inputmode="numeric" min="0" placeholder="Amount" aria-label="Hit Points amount">
@@ -239,7 +266,8 @@ export function createTracker(ctx) {
     q('tr-clock').textContent = clockText(S.clock);      // the clock left the top bar: it is the header of Turns now
     q('tr-dm').hidden = !dm; q('tr-edit').hidden = !dm;      // the button shows on a phone only (style.css)
     for (const id of [...ticked]) if (!S.entities[id]) ticked.delete(id);
-    const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link };
+    if (ask && !(dm && (S.effects || []).some((f) => f.id === ask))) ask = null;      // it ended, or the viewer is no longer the DM: nothing waits
+    const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link, ask };
     list.innerHTML = rs.map((r) => rowHTML(S, r, opts)).join('') || '<li class="tr-empty">Nobody yet.</li>';
     list.scrollTop = keep;
     const key = `${enc ? 'f' : 'x'}${enc?.turn}${enc?.round}`;
@@ -267,6 +295,16 @@ export function createTracker(ctx) {
     else if (w === 'inspire') ctx.act({ type: 'inspire', actor: id, on: !ctx.state().entities[id]?.inspired });
     else if (w === 'skip') ctx.act({ type: 'endTurn', actor: id, skip: true });
     else if (w === 'reveal') ctx.act({ type: 'reveal', actor: id, hidden: false });
+  });
+  // #1958: End on an effect's tag, the DM's alone (the engine refuses anyone else): the action the action panel sends (`endEffect`, actionpanel.js). A Concentration effect asks first; the ask stays until the effect is gone,
+  // so a tap the table dropped (beats playing) can be made again.
+  list.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-fx]'); if (!b || !ctx.isDM()) return;
+    const fx = (ctx.state().effects || []).find((f) => f.id === b.dataset.fx), w = b.dataset.do;
+    if (!fx) return;
+    if (w === 'endfx' && fx.conc && ask !== fx.id) { ask = fx.id; render(); return; }
+    if (w === 'endfx-no') { ask = null; render(); return; }
+    if (w === 'endfx' || w === 'endfx-yes') ctx.act({ type: 'endEffect', effect: fx.id });
   });
   q('tr-dm').addEventListener('click', (ev) => {
     const w = ev.target.closest('button[data-all]')?.dataset.all; if (!w) return;
