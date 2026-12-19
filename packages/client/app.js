@@ -1752,8 +1752,8 @@ function breathLine(e) {
 }
 // #717: the quick actions of the turn line. On a turn of mine, for the selected creature when the turn is its own: up to three rows that need the map next, so a fight
 // action is the quick action and then the target. They are the action panel's own rows (AP.quick), and a tap is a tap on the row.
-// #1815: a weapon's second form reads apart from the first even when the name is cut short: the suffix is kept whole ("Javelin", "Javelin, thrown").
-const quickName = (label) => { const m = /^(.*?)\s*\((thrown|two-handed)\)$/.exec(label); return m ? `<span>${esc(m[1])}</span><span class="tq-sfx">, ${esc(m[2])}</span>` : `<span>${esc(label)}</span>`; };
+// #1815: a weapon's second form reads apart from the first even when the name is cut short: #1963: the name stays whole on top and the qualifier is a small line under it (no ", " in the markup; the aria-label has the full words).
+const quickName = (label) => { const m = /^(.*?)\s*\((thrown|two-handed)\)$/.exec(label); return m ? `<span>${esc(m[1])}</span><span class="tq-q">${esc(m[2])}</span>` : `<span>${esc(label)}</span>`; };
 function showQuick() {
   const box = $('turn-quick'), now = S.encounter ? S.entities[current(S)] : null;
   const on = now && now.id === selId && plays(now) && up(now) && !T.readOnly && prefs.get('hextable.quickRows') !== false && !$('turnline').hidden;
