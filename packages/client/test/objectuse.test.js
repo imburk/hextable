@@ -13,7 +13,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 imp.content = await imp('shared/content/index.js');
-const { objectUses, reachPlan, farUseRows, objectsTapped, afterWalk, usable, askStep, standOf } = await imp('objectuse.js');
+const { objectUses, reachPlan, farUseRows, objectsTapped, afterWalk, usable, askStep, standOf, askSay, armedWords, armUse } = await imp('objectuse.js');
 const { newGame } = await imp('shared/scenario.js');
 const { usesFor, moveOptions, apply } = await imp('shared/engine.js');
 const { gridOf } = await imp('shared/grid.js');
@@ -169,4 +169,21 @@ test('#1922: a use that needs a tool the hero lacks is greyed with its reason be
   assert.ok(farUseRows(s, e).find((r) => r.id === 'usefar:chest:pick')?.why, 'the Use list row is greyed too');
   e.gear.push("Thieves' Tools");
   assert.equal(pick(s, e).why, '');
+});
+
+test('#1939: the Use list row of a use that only asked is armed with the words of the object card; another hero, another use or a lapsed ask leaves it plain', () => {
+  const { s, e } = world([['lever', 'lever', 3, 'up']]);
+  const arm = { actor: e.id, object: 'lever', verb: 'pull', say: askSay('Player Two plays Zaarth. Tap again to move them.'), until: 5000 };
+  const plain = farUseRows(s, e, { arm: null })[0];
+  assert.equal(plain.armed, undefined); assert.equal(plain.label, 'Pull');
+  const on = farUseRows(s, e, { arm, now: 1000 })[0];
+  assert.equal(on.armed, true); assert.equal(on.label, 'Tap again: Player Two plays Zaarth.'); assert.equal(on.sub, plain.sub, 'the line under it still says what the press does');
+  assert.equal(armedWords('Player Two plays Zaarth.'), 'Tap again: Player Two plays Zaarth.'); assert.equal(armedWords(''), 'Tap again');
+  assert.equal(askSay('May strike as you go (Goblin). Press again to walk.'), 'May strike as you go (Goblin).');
+  assert.equal(farUseRows(s, e, { arm, now: 5000 })[0].armed, undefined, 'lapsed');
+  assert.equal(farUseRows(s, e, { arm: { ...arm, actor: 'someone-else' }, now: 1000 })[0].armed, undefined, 'another hero');
+  assert.equal(farUseRows(s, e, { arm: { ...arm, verb: 'push' }, now: 1000 })[0].armed, undefined, 'another use');
+  assert.equal(farUseRows(s, e, { arm: { ...arm, object: 'chest' }, now: 1000 })[0].armed, undefined, 'another object');
+  armUse({ ...arm, until: Date.now() + 60000 });       // the card's own memory is what a bare call reads
+  assert.equal(farUseRows(s, e)[0].armed, true); armUse(null); assert.equal(farUseRows(s, e)[0].armed, undefined);
 });

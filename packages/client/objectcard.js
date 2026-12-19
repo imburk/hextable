@@ -3,7 +3,7 @@
 // first asks which was meant. What decides is objectuse.js (pure, tested); this is the screen and the memory of the walk. Nothing new is sent to players: only objects the view already sends are read.
 import { usesFor, objectName } from './shared/engine.js';
 import { objectDef } from './shared/walls.js';
-import { objectUses, reachPlan, objectsTapped, afterWalk, askStep, standOf } from './objectuse.js';
+import { objectUses, reachPlan, objectsTapped, afterWalk, askStep, standOf, askSay, armedWords, armUse } from './objectuse.js';
 
 const turnOf = (S) => (S?.encounter ? `${S.encounter.id ?? 0}:${S.encounter.round}:${S.encounter.turn}` : 'none');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -13,20 +13,21 @@ export const reachWords = (plan) => (plan.kind === 'walk' ? `walk ${plan.cost} f
 
 // The page lends what the ordinary tap-to-move asks: `drop(e, h, opts)` the question of a way down or a pit, `question(e, h)` the whole of it (that, or an Opportunity Attack's, and whose hero it is), `gate(e)` the words
 // that refuse a move while one an Opportunity Attack gave is unspent (null if none), `ttl` how long the same press again answers.
-export function initObjectCard({ state, selected, mine, act, toast, skipping, options, provokes, drop, question, gate, ttl, screen, moved, retap }) {
+export function initObjectCard({ state, selected, mine, act, toast, skipping, options, provokes, drop, question, gate, ttl, screen, moved, retap, armChanged }) {
   const host = document.createElement('div');
   host.id = 'use-card'; host.hidden = true; host.setAttribute('role', 'dialog'); host.setAttribute('aria-label', 'Use an object');
   document.body.append(host);
   let card = null, openAt = null, openHero = null, pending = null, raf = 0, asked = null, armed = null, armTimer = 0;
   // #1926: a row whose press only asked waits for the second one: it says so until the ask lapses (`ttl`), the card changes or closes.
-  const disarm = () => { armed = null; clearTimeout(armTimer); };
+  const disarm = () => { const was = armed; armed = null; armUse(null); clearTimeout(armTimer); if (was) armChanged?.(); };       // #1939: the Use list's row follows the same state (objectuse.js armUse), and the page draws it again
   const isArmed = (verb) => !!armed && armed.object === card?.object && armed.verb === (verb ?? '') && Date.now() < armed.until;
-  const arm = (object, verb, ask) => {
+  const arm = (actor, object, verb, ask) => {
     clearTimeout(armTimer);
-    const say = String(ask).replace(/\s*(Press again to walk\.|Tap again to move them\.)$/, '').trim();
-    armed = { object, verb: verb ?? '', say, until: Date.now() + (ttl ?? 6000) };
-    armTimer = setTimeout(() => { armed = null; if (card) render(); }, ttl ?? 6000); armTimer.unref?.();
+    armed = { actor, object, verb: verb ?? '', say: askSay(ask), until: Date.now() + (ttl ?? 6000) };
+    armUse(armed);
+    armTimer = setTimeout(() => { armed = null; armUse(null); if (card) render(); armChanged?.(); }, ttl ?? 6000); armTimer.unref?.();
     if (card) render();
+    armChanged?.();
   };
 
   const close = () => { disarm(); if (!card) return; card = null; openAt = openHero = null; host.hidden = true; host.replaceChildren(); cancelAnimationFrame(raf); };
@@ -53,7 +54,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       if (!uses.length) return close();
       const opts = options(e), plan = reachPlan(S, e, o.id, opts, plans(e, opts));
       const state_ = objectDef(o).states[o.state]?.name ?? o.state;
-      host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => { const why = u.why || (plan.kind === 'none' ? plan.words : ''); const on = !why && isArmed(u.verb); return btn(`uc-use${why ? ' off' : ''}${on ? ' armed' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${why ? 'true' : 'false'}" data-why="${esc(why)}"${on ? ' data-armed="true" aria-pressed="true"' : ''}`, on ? `Tap again${armed.say ? `: ${armed.say}` : ''}` : u.label, on ? u.label : why || reachWords(plan)); }).join('')}${plan.kind === 'walk' ? (isArmed(null) ? btn('uc-walk armed', 'data-walk data-armed="true" aria-pressed="true"', `Tap again${armed.say ? `: ${armed.say}` : ''}`, 'Walk there first') : btn('uc-walk', 'data-walk', 'Walk there first', `${plan.cost} ft`)) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
+      host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(state_)}</small></p><div class="uc-row">${uses.map((u) => { const why = u.why || (plan.kind === 'none' ? plan.words : ''); const on = !why && isArmed(u.verb); return btn(`uc-use${why ? ' off' : ''}${on ? ' armed' : ''}`, `data-verb="${esc(u.verb)}" aria-disabled="${why ? 'true' : 'false'}" data-why="${esc(why)}"${on ? ' data-armed="true" aria-pressed="true"' : ''}`, on ? armedWords(armed.say) : u.label, on ? u.label : why || reachWords(plan)); }).join('')}${plan.kind === 'walk' ? (isArmed(null) ? btn('uc-walk armed', 'data-walk data-armed="true" aria-pressed="true"', armedWords(armed.say), 'Walk there first') : btn('uc-walk', 'data-walk', 'Walk there first', `${plan.cost} ft`)) : ''}</div>${plan.kind === 'none' ? `<p class="uc-why">${esc(plan.words)}</p>` : ''}<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
     }
     host.hidden = false; place(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
@@ -72,7 +73,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
     const stop = gate(e);
     if (stop) { toast(stop); return 'refused'; }
     const key = `${e.id}|${object}|${verb ?? ''}|${plan.hex.q},${plan.hex.r},${plan.hex.z ?? 0}`, step = askStep({ say: question(e, plan.hex) ?? '', key, mem: asked, now: Date.now(), ttl });
-    if (!step.go) { asked = step.mem; toast(step.ask, true, 4500); arm(object, verb, step.ask); return 'asked'; }
+    if (!step.go) { asked = step.mem; toast(verb ? armedWords(askSay(step.ask)) : step.ask, true, 4500); arm(e.id, object, verb, step.ask); return 'asked'; }       // #1939: a use says it as its row does, "Tap again: Player Two plays Zaarth.", not "to move them"
     asked = null; disarm();
     pending = verb ? { actor: e.id, object, verb, from: { ...e.pos }, hex: { ...plan.hex }, at: Date.now(), turn: turnOf(S) } : null;
     moved(plan.hex);
