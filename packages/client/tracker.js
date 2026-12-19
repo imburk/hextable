@@ -50,13 +50,14 @@ export function leaderIds(S) {
 }
 export const LEAD_TAG = 'Leads the party';
 
-// What an update changed about the lead, from the state before it and after it and the events between: { takes: [{ id, ev }], left: [ids] }. `takes`: a creature that leads
-// now and did not before, with the first `follow` event that put somebody behind it (the log line hangs on that event). `left`: those who led before and do not now (the old
-// leader, fallen in behind the new one). A repeat tap by the one who already leads changes nothing; nothing is said of a first state or a fight.
-export function leadChange(before, after, events) {
+// What an update changed about the lead, from who led before it (`was`, a Set of ids from `leaderIds`, kept by the caller: a solo table hands the page the one state object each
+// time, changed in place, so the state before cannot be read back from it), the state after and the events between: { takes: [{ id, ev }], left: [ids] }. `takes`: a creature that
+// leads now and did not before, with the first `follow` event that put somebody behind it (the log line hangs on that event). `left`: those who led before and do not now (the old
+// leader, fallen in behind the new one). A repeat tap by the one who already leads changes nothing; nothing is said of a first state (`was` null) or a fight.
+export function leadChange(was, after, events) {
   const none = { takes: [], left: [] };
-  if (!before || !after) return none;
-  const was = leaderIds(before), now = leaderIds(after), takes = [];
+  if (!was || !after) return none;
+  const now = leaderIds(after), takes = [];
   for (const id of now) {
     if (was.has(id)) continue;
     const ev = (events ?? []).find((o) => o?.type === 'follow' && o.leader === id);

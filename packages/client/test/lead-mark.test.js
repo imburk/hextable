@@ -50,7 +50,7 @@ test('a second player taps Lead: the new leader is named, the old leader is told
   step(s, { type: 'partyFollow', leader: a }, DM);
   assert.deepEqual([...T.leaderIds(s)], [a]);
   const { before, after, events } = step(s, { type: 'partyFollow', leader: b, shape: 'column' }, P2);
-  const ch = T.leadChange(before, after, events);
+  const ch = T.leadChange(T.leaderIds(before), after, events);
   assert.equal(ch.takes.length, 1);
   assert.equal(ch.takes[0].id, b);
   assert.equal(ch.takes[0].ev.type, 'follow'); assert.equal(ch.takes[0].ev.leader, b);
@@ -64,18 +64,18 @@ test('the same tap again changes nothing: no line, no toast', () => {
   const { s, ids } = trio(), [, b] = ids;
   step(s, { type: 'partyFollow', leader: b }, DM);
   const { before, after, events } = step(s, { type: 'partyFollow', leader: b, shape: 'pairs' }, P2);
-  assert.deepEqual(T.leadChange(before, after, events), { takes: [], left: [] });
+  assert.deepEqual(T.leadChange(T.leaderIds(before), after, events), { takes: [], left: [] });
 });
 
 test('the DM gives the lead to a third hero; the first state and a fight say nothing', () => {
   const { s, ids } = trio(), [a, , c] = ids;
   step(s, { type: 'partyFollow', leader: a }, DM);
   const { before, after, events } = step(s, { type: 'partyFollow', leader: c }, DM);
-  const ch = T.leadChange(before, after, events);
+  const ch = T.leadChange(T.leaderIds(before), after, events);
   assert.deepEqual(ch.takes.map((t) => t.id), [c]); assert.deepEqual(ch.left, [a]);
   assert.deepEqual(T.leadChange(null, after, events), { takes: [], left: [] }, 'a state with nothing before it (first, a reload) is not news');
   const fight = structuredClone(after); fight.encounter = { round: 1, turn: 0, order: [] };
-  assert.deepEqual(T.leadChange(before, fight, events), { takes: [], left: [] }, 'in a fight nobody leads');
+  assert.deepEqual(T.leadChange(T.leaderIds(before), fight, events), { takes: [], left: [] }, 'in a fight nobody leads');
 });
 
 test('a player leads only those who agreed: with nobody agreeing, nothing changes hands', () => {
@@ -83,14 +83,14 @@ test('a player leads only those who agreed: with nobody agreeing, nothing change
   step(s, { type: 'partyFollow', leader: a }, DM);
   const { before, after, events } = step(s, { type: 'partyFollow', leader: b }, P2);      // a and c are asked; b only steps out of the line
   assert.equal(after.entities[c].follow, a);
-  assert.deepEqual(T.leadChange(before, after, events), { takes: [], left: [] }, 'a still leads c: no new leader, nobody to tell');
+  assert.deepEqual(T.leadChange(T.leaderIds(before), after, events), { takes: [], left: [] }, 'a still leads c: no new leader, nobody to tell');
   assert.deepEqual([...T.leaderIds(after)], [a]);
 });
 
 test('a plain follow makes its target a leader, said once', () => {
   const { s, ids } = trio(), [a, b] = ids;
   const { before, after, events } = step(s, { type: 'follow', actor: a, leader: b }, P1);
-  const ch = T.leadChange(before, after, events);
+  const ch = T.leadChange(T.leaderIds(before), after, events);
   assert.deepEqual(ch.takes.map((t) => t.id), [b]); assert.deepEqual(ch.left, []);
 });
 
@@ -109,7 +109,7 @@ test('the words: "Tor takes the lead."', () => assert.equal(T.takesLeadWords('To
 test('app.js wires them: the log line, the toast to the old leader only, the chip', () => {
   const src = readFileSync(join(here, '../app.js'), 'utf8');
   assert.match(src, /takesLead\.has\(ev\)\) return withLuck\(\[`\$\{takesLeadWords\(name\(ev\.leader\)\)\}/, 'the follow line says who takes the lead');
-  assert.match(src, /leadChange\(before, S, events\)/);
+  assert.match(src, /leadChange\(first \? null : leadsSeen, S, events\)/);
   assert.match(src, /!mine\(l\) && ch\.left\.some\(\(id\) => S\.entities\[id\] && mine\(S\.entities\[id\]\)\)\) toast\(takesLeadWords/, 'told: the old leader\'s player, never the one who took it');
   assert.match(src, /class="pr\$\{leads \? ' lead' : ''\}/, 'the chip carries the mark');
 });
