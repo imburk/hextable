@@ -76,7 +76,7 @@ export function reactionsHtml(S, e, { panel = false, dm = false, edit = false } 
   const summary = panel && real.length && !edit
     ? `<div class="rx-sum" data-rx-sum><ul>${real.map((r) => `<li data-rx-line="${esc(r.id)}">${esc(reactionLine(r))}</li>`).join('')}</ul><button type="button" class="rx-change" data-rx-change="open" aria-expanded="false">Change</button></div>` : '';
   const done = panel && real.length && edit ? '<div class="rx-sum-done"><button type="button" class="rx-change" data-rx-change="close" aria-expanded="true">Done</button></div>' : '';
-  const body = (summary || done + real.map(row).join('')) + (hi ? hiRow(hi) : '') + after;
+  const body = (summary || real.map(row).join('') + done) + (hi ? hiRow(hi) : '') + after;
   if (panel) return `<section id="ap-rx">${status}${body}${apart}${legend}</section>`;
   return `<section id="sheet-reactions"><h3>Reactions</h3>${status}${body}${apart}${legend}<p class="note">Standing instructions: the engine follows them when the moment comes, even on someone else's turn. Only you and the DM see them.</p></section>`;
 }
