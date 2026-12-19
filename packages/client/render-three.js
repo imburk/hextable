@@ -256,6 +256,7 @@ export class ThreeRenderer {
     this.terrain = new Piece(this, { recv: true }); this.wallMesh = new Piece(this, { cast: true }); this.doorMesh = new Piece(this, { cast: true });
     this.grid = new Piece(this, o(10, { offset: true })); this.shadows = new Piece(this, o(11, { offset: true })); this.overlay = new Piece(this, o(13));
     this.mist = new Piece(this, o(12)); this.mistKey = '';       // a lasting spell's terrain (fog, Grease, Darkness, Silence): built when `mistSig` changes, not every update (three-build.js, `buildMist`)
+    this.reachLine = new Piece(this, o(15));       // the reach's edge and the path to the pointer (three-build.js, `rim`)
     this.overlayX = new Piece(this, o(13)); this.overlayX.mat.depthTest = false;       // the faint outlines of a flyer's plane and column, drawn through walls and floors (three-build.js, `through`)
     this.colEls = [];
     try { document.fonts?.ready.then(() => { for (const a of this.actors.values()) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
@@ -268,7 +269,7 @@ export class ThreeRenderer {
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
     this.ceiling = Infinity;
     this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
-    this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
+    this.hl = { move: [], path: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
     this.G = HEX;                             // the grid the map is drawn on (gridOf(map) once there is one)
     this.state = null; this.terrainKey = ''; this.floaters = []; this.inset = 0;
     this.onTap = () => {}; this.onHover = () => {}; this.onPoint = null; this.onDrag = null;
@@ -731,7 +732,7 @@ export class ThreeRenderer {
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
-    for (const p of [this.terrain, this.wallMesh, this.grid, this.overlay, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
+    for (const p of [this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -824,7 +825,7 @@ export class ThreeRenderer {
   }
   #buildOverlay() {
     const b = buildOverlay({ state: this.state, hl: this.hl, theme: this.theme, pins: this.pins, pinZ: this.pinZ, bars: this.bars, barZ: this.barZ });
-    this.overlay.set(b); this.overlayX.set(b.through);
+    this.overlay.set(b); this.overlayX.set(b.through); this.reachLine.set(b.rim);
     this.#columnLabels();
   }
   // The height numbers on the side of a flyer's column: at every 10 ft, on the picked block and on the ground (fly-swim-control.md, "Cost on the column").
@@ -1115,7 +1116,7 @@ export class ThreeRenderer {
       sk.piece.place(edgeM(Math.max(0.001, sink), sk.base)); sk.piece.tint(1, 1, 1, (1 - p * p) * pulse);
     }
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
-    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.mist]) p.place(ident);
+    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist]) p.place(ident);
     for (const v of this.veils.values()) v.piece.place(ident);
   }
   #labels(C, dt) {
@@ -1343,14 +1344,22 @@ export class ThreeRenderer {
   #input() {
     const el = this.canvas, pts = new Map(), c = this.cam, ac = new AbortController(), on = { signal: ac.signal };
     this.off = () => ac.abort();
-    let moved = 0, downAt = 0, pinch = null, stroke = false;
+    let moved = 0, downAt = 0, pinch = null, stroke = false, press = 0, pressed = false, labelled = false;
     const xy = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     el.addEventListener('contextmenu', (e) => e.preventDefault(), on);
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId); pts.set(e.pointerId, xy(e));
-      if (pts.size === 1) { moved = 0; downAt = e.timeStamp; stroke = !!this.onDrag?.down(...xy(e), e); }
+      if (pts.size === 1) { moved = 0; downAt = e.timeStamp; pressed = false; stroke = !!this.onDrag?.down(...xy(e), e); }
       else if (stroke) { stroke = false; moved = 99; this.onDrag.cancel(); }
       pinch = null;
+      // A touch that stays where it fell for 400 ms is a press, not a tap and not a drag: the app may show what it knows of the space (the cost of a walk there). If it took the press (returned true), the lift is no tap and nothing moves.
+      clearTimeout(press);
+      if (e.pointerType === 'touch' && labelled) { labelled = false; this.onHover(null, null, 'clear'); }
+      if (e.pointerType === 'touch' && pts.size === 1 && !stroke && !this.onPoint) press = setTimeout(() => {
+        const at = pts.get(e.pointerId); if (!at || pts.size !== 1 || moved >= 8 || stroke) return;
+        const hit = this.#pick(...at), took = this.onHover(hit?.hidden ? null : hit?.hex ?? null, hit?.hidden ? null : hit, 'press');
+        if (took) { pressed = true; labelled = true; }
+      }, 400);
     }, on);
     el.addEventListener('pointermove', (e) => {
       const p = xy(e), old = pts.get(e.pointerId);
@@ -1361,6 +1370,7 @@ export class ThreeRenderer {
       if (pts.size === 1) {
         moved += Math.abs(dx) + Math.abs(dy);
         if (moved < 8) return;
+        if (labelled) { labelled = false; this.onHover(null, null, 'clear'); }       // the map is moving under a label: it goes
         if (e.buttons === 2 || e.shiftKey) { c.yaw -= dx * 0.008; c.pitch = Math.max(0.45, Math.min(1.45, c.pitch + dy * 0.006)); this.#turned(); }
         else {
           panBy(c, dx, dy); this.hand++;
@@ -1374,7 +1384,8 @@ export class ThreeRenderer {
     }, on);
     // A tap is a press of under 600 ms by the events' own times (when the finger moved), not by when the page got round to them: on a busy phone a quick tap was handled late and lost.
     const up = (e) => {
-      const p = pts.get(e.pointerId); pts.delete(e.pointerId); pinch = null;
+      const p = pts.get(e.pointerId); pts.delete(e.pointerId); pinch = null; clearTimeout(press);
+      if (pressed && !pts.size) { pressed = false; return; }       // the press was answered with a label: it is not a tap
       if (stroke) { stroke = false; if (e.type === 'pointerup') this.onDrag.end(); else this.onDrag.cancel(); return; }
       if (p && e.type === 'pointerup' && !pts.size && moved < 8 && e.timeStamp - downAt < 600 && e.button !== 2) {
         if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
@@ -1382,6 +1393,7 @@ export class ThreeRenderer {
       }
     };
     el.addEventListener('pointerup', up, on); el.addEventListener('pointercancel', up, on);
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.onHover(null, null); }, on);
     el.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom(e.deltaY > 0 ? 1.1 : 0.9); }, { passive: false, signal: ac.signal });
   }
 }

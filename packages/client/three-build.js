@@ -532,6 +532,28 @@ function dashes(b, cx, cz, y, r0, r1, col) {
   const o = b.cellRing(cx, cz, r1, y), i = b.cellRing(cx, cz, r0, y), n = o.length, at = (a, c2, t) => [a[0] + (c2[0] - a[0]) * t, y, a[2] + (c2[2] - a[2]) * t];
   for (let k = 0; k < n; k++) { const j = (k + 1) % n; for (const [t0, t1] of [[0.12, 0.42], [0.58, 0.88]]) b.quad(at(o[k], o[j], t1), at(o[k], o[j], t0), at(i[k], i[j], t0), at(i[k], i[j], t1), col); }
 }
+// The sides of a set of cells that face out of it (player-screen.md, Decision 3: the reach edge). A cell's side `i` runs from corner i to corner i + 1 of
+// `G.corners`; the neighbour it faces is the one whose centre lies most in the direction of the side's middle. Pure, so a test can count them on hexes and squares.
+const NEAR = new WeakMap();
+function nearSides(G) {
+  let o = NEAR.get(G);
+  if (!o) {
+    const sh = shapeOf(G), c0 = G.toWorld({ q: 0, r: 0 });
+    o = [];       // a square's neighbours include its diagonals, which share a corner and no side: only a neighbour straight across a side is one
+    for (const n of G.neighbors({ q: 0, r: 0 })) {
+      const w = G.toWorld(n), dx = w.x - c0.x, dz = w.z - c0.z; let best = 0, bd = -Infinity;
+      for (let i = 0; i < sh.length; i++) { const [sx, sz] = sideAt(sh, i), d = sx * dx + sz * dz; if (d > bd) { bd = d; best = i; } }
+      if (bd >= Math.hypot(dx, dz) * 0.99) o.push({ dq: n.q, dr: n.r, i: best });
+    }
+    NEAR.set(G, o);
+  }
+  return o;
+}
+export function reachSides(keys, G) {
+  const have = new Set(keys), out = [], near = nearSides(G);
+  for (const k of have) { const h = cellParse(k); for (const { dq, dr, i } of near) if (!have.has(cellKey({ ...h, q: h.q + dq, r: h.r + dr }))) out.push({ k, i }); }
+  return out;
+}
 // The tint of a place by the third of the reach its cost falls in (C3): the theme's three, or its one move colour.
 export const moveTint = (th, band) => (band == null ? th.hl.move : th.hl.cost?.[band] ?? th.hl.move);
 function drawFly(b, x, s, G, hl, th) {
@@ -718,6 +740,7 @@ export function buildMist({ state: s, theme: th }) {
 export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bars = [], barZ = 0 }) {
   const G = gridOf(s.map), b = new Builder(G), c = th.hl;
   b.through = new Builder(G);
+  b.rim = new Builder(G);       // the reach's edge and the path to the pointer: their own piece, drawn over the rest (render-three.js `reachLine`)
   if (hl.column || hl.plane) drawFly(b, b.through, s, G, hl, th);
   const top = (k) => stand(s.map, cellParse(k)).y + 0.03;
   const at = (k) => G.toWorld(cellParse(k));
@@ -742,6 +765,26 @@ export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bar
   }
   // The reach, shaded by the third of it each place's cost falls in when the app says so (`moveBand`, C3); with no word about a place it is the theme's one move colour.
   for (const k of hl.move) { const w = at(k); b.flatHex(w.x, w.z, top(k), 0, 0.78, moveTint(th, hl.moveBand?.[k])); }
+  // The reach's edge (player-screen.md, Decision 3): a line round the outside of the reachable places, in the theme's ink, so the shape reads without the fill and without hue. A strip along each side that faces out of the set, set a little inside the cell's own edge and its ends run on so that a corner is closed.
+  if (hl.move.length) {
+    const col = c.edge ?? [1, 1, 1, 0.8], sh = b.rim.shape, d = 0.05, w = 0.03;
+    for (const { k, i } of reachSides(hl.move, G)) {
+      const o = at(k), y = top(k) + 0.006, p = sh[i], q = sh[(i + 1) % sh.length], [nx, nz] = sideAt(sh, i), len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / len, uz = (q[1] - p[1]) / len;
+      const pt = (s0, t) => [o.x + s0[0] - nx * (d + t * w), y, o.z + s0[1] - nz * (d + t * w)];
+      const a = [p[0] - ux * w, p[1] - uz * w], z = [q[0] + ux * w, q[1] + uz * w];
+      b.rim.quad(pt(a, -1), pt(z, -1), pt(z, 1), pt(a, 1), col);
+    }
+  }
+  // The path to the place under the pointer: a dot in the middle of each place along it and one between each pair, the last one a ring.
+  if (hl.path?.length > 1) {
+    const ink = c.edge ?? [1, 1, 1, 0.8], dot = [ink[0], ink[1], ink[2], 0.95];
+    for (let j = 0; j < hl.path.length; j++) {
+      const k = hl.path[j], o = at(k), y = top(k) + 0.02;
+      if (j === hl.path.length - 1) { b.rim.flatHex(o.x, o.z, y, 0.4, 0.58, dot); continue; }
+      const o2 = at(hl.path[j + 1]), y2 = top(hl.path[j + 1]) + 0.02;
+      b.rim.flatHex(o.x, o.z, y, 0, 0.13, dot); b.rim.flatHex((o.x + o2.x) / 2, (o.z + o2.z) / 2, (y + y2) / 2, 0, 0.1, dot);
+    }
+  }
   // The edge of a spell's reach while it is aimed (issue #600) as a thin band; a theme without its own colour gets one made from its area colour.
   for (const k of hl.range ?? []) { const w = at(k); b.flatHex(w.x, w.z, top(k) + 0.005, 0.5, 0.98, c.range ?? [c.area[0], c.area[1], c.area[2], 0.4]); }
   // An area aimed beyond the reach is drawn in the theme's "no" colour (red), so it reads as dimmed and refused whatever the theme's area colour is.

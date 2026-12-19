@@ -521,6 +521,15 @@ export function moveBudget(S, e) {
   return { left: feetShown(S, b.move), max: feetShown(S, max), prone: !!e.cond?.prone };
 }
 
+// The words at a space the pointer is over (player-screen.md, Decision 3): what the walk there costs and what is left after it, "15 ft · 15 left"; a space past the Speed left says how far it is, "Too far: 40 ft".
+// `cost` is the engine's cost of the walk (null when there is no walk the creature can stop at), `most` the feet it has, `ft` the straight distance. A space within the feet but with no way to stop there says so.
+export function reachWords(S, { cost, most, ft }) {
+  if (cost !== null && cost !== undefined) return `${feetShown(S, cost)} ft · ${Math.max(0, feetShown(S, most - cost))} left`;
+  return ft > most + 1e-6 ? `Too far: ${Math.round(ft)} ft` : "Can't stop there";
+}
+// The line under the Move tab's meter: what the solid edge on the map is (no Dash wording until the Dash edge is drawn, player-screen.md E-P1).
+export const REACH_LEGEND = 'Solid edge: where you can walk this turn.';
+
 // ---------- the Spells tab (T4b) ----------
 // A spell as a row. `why` is the engine's own reason it cannot be cast now (`spellWhy`), then the range: a spell aimed at a creature with nobody within its range says so
 // (`targetsFor`, the engine's own list of who it could be aimed at). The Bonus tab lists the spells that cost a Bonus Action; the Spells tab lists them all.
@@ -1302,7 +1311,7 @@ export function initActionPanel(ctx) {
   // The Move tab's meter: the Speed left this turn.
   const moveHead = (S, e) => {
     const m = moveBudget(S, e); if (!m) return '';
-    return `<div class="ap-speed"><span>Speed left <b>${m.left} ft</b>${m.max > m.left ? ` of ${m.max}` : ''}</span><span class="ap-meter" role="presentation"><i style="width:${m.max ? Math.round((m.left / m.max) * 100) : 0}%"></i></span></div>${m.prone ? '<p class="ap-why-line">Prone. You stand at the start of your turn, using half your Speed.</p>' : ''}`;
+    return `<div class="ap-speed"><span>Speed left <b>${m.left} ft</b>${m.max > m.left ? ` of ${m.max}` : ''}</span><span class="ap-meter" role="presentation"><i style="width:${m.max ? Math.round((m.left / m.max) * 100) : 0}%"></i></span></div><p class="ap-legend">${REACH_LEGEND}</p>${m.prone ? '<p class="ap-why-line">Prone. You stand at the start of your turn, using half your Speed.</p>' : ''}`;
   };
   const levels = (r) => `<div class="ap-pick" role="group" aria-label="Cast at which level?"><span>Cast at level</span>${Array.from({ length: r.upTo - r.level + 1 }, (_, i) => r.level + i).map((l) =>
       `<button type="button" data-lvl="${l}">${l}${l > r.level ? ` (${r.cost + l - r.level} charges)` : ''}</button>`).join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;

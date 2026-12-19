@@ -1,7 +1,7 @@
 // The table UI: selection, action bar, character sheet, log, DM tools, lobby.
 // It asks the engine what is legal (to grey things out and explain why) and sends
 // intents through the transport. It never changes game state itself.
-import { key as cellKey, col as cellCol, gridOf, pathTo } from './shared/grid.js';
+import { key as cellKey, col as cellCol, gridOf, pathTo, parse as parseKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
@@ -58,7 +58,7 @@ import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -1805,6 +1805,7 @@ function refresh() {
 
   // selected creature card
   const hl = { selected: selId, turn: enc ? cur : null };
+  reachMemo = null;
   let hint = '', go = false, multi = null;
   let tapLit = false;       // #1765: the aim waits for a tap on a creature
   let featLit = [];       // #1799: a class feature aimed at a creature (Divine Spark) lights none on the map; the creatures it may reach stand for them
@@ -1826,8 +1827,10 @@ function refresh() {
       if (mode.kind === 'move' && myTurn) {
         // The reach is shaded by cost (C3): the nearest third of what the creature has left, the middle third, the farthest. A flyer's is the places of its height.
         const row = flyRow(e), left = waysLeft(S, e), most = Math.max(left.walk, left.climb, left.fly);
-        const stops = row ? row.cells.map((c) => [c.key, c.cost, c.floor ? most : left.fly]) : [...moveOptions(previewState(S, e), e)].filter(([, v]) => v.canStop).map(([k, v]) => [k, v.cost, most]);
+        const opts = row ? null : moveOptions(previewState(S, e), e);
+        const stops = row ? row.cells.map((c) => [c.key, c.cost, c.floor ? most : left.fly]) : [...opts].filter(([, v]) => v.canStop).map(([k, v]) => [k, v.cost, most]);
         hl.move = stops.map(([k]) => k); hl.moveBand = Object.fromEntries(stops.map(([k, cost, of]) => [k, band(cost, of)]));
+        reachMemo = { id: e.id, opts, most: row ? Math.max(...stops.map(([, , of]) => of), 0) : most, costs: new Map(stops.map(([k, cost]) => [k, cost])), from: cellKey(e.pos) };       // the cost of a space and the path to it, for the pointer's label (reachLabel)
       }
       // #1750: an attack armed with a weapon the creature no longer has (it was put away, dropped or changed by a spell that ended) is put down, and said, not drawn from a record that is gone
       if (mode.kind === 'attack' && !e.attacks?.some((x) => x.id === mode.id)) { const gone = mode.name ?? mode.label ?? 'That attack'; mode = MOVE; toast(`${gone} is no longer in hand.`, true); }
@@ -2096,7 +2099,9 @@ function refresh() {
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
   hl.marked = keyMark?.id ?? null;       // #1839: the creature the keys marked
+  if (!ED.on) { hl.path = reachPath(); hlNow = hl; } else hlNow = null;
   R.setHighlights(ED.on ? ED.marks() : hl);
+  reachLabel();
   sizeDock();
   NT.sync();
   ED.sync();
@@ -2961,7 +2966,42 @@ R.onTap = (raw0) => {
     act({ type: 'move', actor: e.id, to });
   }
 };
-R.onHover = (hex, hit) => {
+// The cost of a space (player-screen.md, Decision 3). A mouse over a space of the reach, or a press of 400 ms on a touch screen (render-three.js, `how` is 'press'), draws the path to it and says "15 ft · 15 left" beside it; outside the reach, "Too far: 40 ft".
+// A press never moves: it returns true, and the renderer then lets the lift of the finger go by as no tap. The label is a page element over the map, kept clear of the last-thing line.
+let reachMemo = null, reachAt = null, hlNow = null, reachTimer = 0;
+const reachBox = (() => { const el = document.createElement('div'); el.id = 'reach-label'; el.hidden = true; el.setAttribute('aria-hidden', 'true'); document.body.append(el); return el; })();
+function reachPath() {
+  const m = reachMemo, o = m?.opts?.get(reachAt?.key);
+  if (!m || m.id !== selId || !o?.canStop || !S) return [];
+  return [m.from, ...pathTo(m.opts, reachAt.key).map(cellKey)];
+}
+function reachWordsAt(key) {
+  const m = reachMemo, e = S?.entities[selId]; if (!m || !e || m.id !== selId) return null;
+  const G = gridOf(S.map), h = parseKey(key), cost = m.costs.get(key);
+  return reachWords(S, { cost: cost ?? null, most: m.most, ft: G.dist(e.pos, h) * FT });
+}
+function reachLabel() {
+  const text = reachAt && S ? reachWordsAt(reachAt.key) : null, e = S?.entities[selId], p = text && e ? R.screenOf({ ...parseKey(reachAt.key), z: e.pos.z }) : null;
+  if (!p) { reachBox.hidden = true; return; }
+  reachBox.textContent = text; reachBox.hidden = false; reachBox.dataset.far = String(!reachMemo.costs.has(reachAt.key));
+  const w = reachBox.offsetWidth, h = reachBox.offsetHeight, up = reachAt.press ? 52 : 26, ll = $('lastline');
+  let x = Math.max(6, Math.min(innerWidth - w - 6, p.x - w / 2)), y = Math.max(6, p.y - up - h);
+  if (!ll.hidden) { const r = ll.getBoundingClientRect(); if (y + h > r.top - 4 && y < r.bottom && x + w > r.left && x < r.right) y = Math.max(6, r.top - 4 - h); }       // never over the last-thing line
+  reachBox.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+function reachHover(hex, hit, how) {
+  const keep = how !== 'clear' && hex && !hit?.id && !hit?.hidden && !ED.on && mode.kind === 'move' && reachMemo && reachMemo.id === selId && !!S?.entities[selId];
+  const key = keep ? cellKey(hex) : null, here = keep && S.entities[selId].pos, at = keep && key !== cellKey(here) ? { key, press: how === 'press' } : null;
+  clearTimeout(reachTimer);
+  if (!at) { if (reachAt) { reachAt = null; if (hlNow) R.setHighlights({ ...hlNow, path: [] }); reachLabel(); } return false; }
+  const path = (reachAt = at, reachPath());
+  if (hlNow && (hlNow.path ?? []).join('|') !== path.join('|')) { hlNow = { ...hlNow, path }; R.setHighlights(hlNow); }
+  reachLabel();
+  if (at.press) reachTimer = setTimeout(() => { if (reachAt === at) { reachAt = null; if (hlNow) R.setHighlights({ ...hlNow, path: [] }); reachLabel(); } }, 5000);       // a finger has lifted: the label stays a while, then goes
+  return true;
+}
+R.onHover = (hex, hit, how) => {
+  { const took = reachHover(hex, hit, how); if (how === 'press' || how === 'clear') return took; }
   if (mode === MOVE && S && !ED.on) {       // #1244: a mouse over a foe makes the tap hint speak of that foe (a touch screen has no hover: the hint names the nearest foe)
     const over = hit?.id && S.entities[hit.id] ? hit.id : null;
     if (over !== tapOver) { tapOver = over; if (tapUi || over) refresh(); }

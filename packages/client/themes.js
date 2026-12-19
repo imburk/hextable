@@ -65,7 +65,7 @@ export const THEMES = {
     sides: { party: rgb('#e6dcc0'), foe: rgb('#8c2f2a') }, foeBody: rgb('#7a5a4a'),
     pawn: { sides: 14, profile: [[0.6, 0], [0.6, 0.12], [0.42, 0.14], [0.2, 1.0], [0.3, 1.12], [0.31, 1.32], [0.2, 1.5], [0, 1.55]] },
     terrain: { fog: [0.8, 0.82, 0.86], dark: [0.04, 0.02, 0.09], hatch: [0.72, 0.52, 0.22], hush: [0.72, 0.86, 1] },       // a lasting spell's terrain: fog, magical Darkness, Difficult Terrain bars, the ring of Silence (three-build.js, `buildMist`)
-    hl: { move: [0.95, 0.8, 0.35, 0.34], area: [1, 0.45, 0.2, 0.5], target: [0.95, 0.3, 0.25, 0.95], ally: [0.5, 0.9, 0.6, 0.95], select: [1, 1, 1, 0.9], range: [0.75, 0.9, 1, 0.55], bad: [0.55, 0.12, 0.12, 0.38] },
+    hl: { move: [0.95, 0.8, 0.35, 0.22], area: [1, 0.45, 0.2, 0.5], target: [0.95, 0.3, 0.25, 0.95], ally: [0.5, 0.9, 0.6, 0.95], select: [1, 1, 1, 0.9], range: [0.75, 0.9, 1, 0.55], bad: [0.55, 0.12, 0.12, 0.38] },
   },
   sunlit: {
     name: 'Sunlit Wilds',
@@ -111,12 +111,14 @@ export const THEMES = {
 export function costTints(move) {
   const [r, g, b, a] = move, mix = (v, to, k) => v + (to - v) * k, cap = (v) => Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000;
   return [
-    [cap(mix(r, 1, 0.35)), cap(mix(g, 1, 0.35)), cap(mix(b, 1, 0.35)), cap(a * 0.62)],
-    [cap(r), cap(g), cap(b), cap(a * 1.05)],
-    [cap(r * 0.86), cap(g * 0.7), cap(b * 0.55), cap(Math.min(0.78, a * 1.7))],
+    [cap(mix(r, 1, 0.35)), cap(mix(g, 1, 0.35)), cap(mix(b, 1, 0.35)), cap(a * 0.7)],
+    [cap(r), cap(g), cap(b), cap(a * 1.2)],
+    [cap(r * 0.86), cap(g * 0.7), cap(b * 0.55), cap(Math.min(0.78, a * 2.1))],
   ];
 }
 for (const t of Object.values(THEMES)) t.hl.cost ??= costTints(t.hl.move);
+// The reach's edge (player-screen.md, Decision 3): a line in the theme's own ink at 80 %, so it is a line and not a hue; the fill above is faint (about 22 %) so the ground shows through and the edge carries the shape.
+for (const t of Object.values(THEMES)) t.hl.edge ??= [...rgb(t.ui['--ink']), 0.8];
 
 // Change one of the three looks on every theme (they all carry them); the caller then hands the theme to the renderer again.
 export function setLook(key, value) {
