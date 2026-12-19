@@ -188,6 +188,34 @@ DM: Whatever the description says beyond the lines above.
 PROBLEM: activate.1: harmful steps run on the user of the item.
 PROBLEM: activate.2: it costs 3 charges, but the item holds 2, so it can never be used.
 
+== item hb-rk-thorn-staff
+"Thorn Staff" (rare weapon).
+It is held as a weapon. It works only while the holder's sheet marks it as equipped, and gives nothing before.
+It needs no attunement: it works as soon as it is worn, held or carried as above.
+It is a weapon made from "Quarterstaff", and the sheet says which. It attacks as that weapon does; a holder not proficient with it attacks without the Proficiency Bonus.
+It holds up to 6 charges, and starts full.
+At dawn (6 in the morning) the engine rolls 1d4 for each dawn that has passed and adds it back, up to 6. That happens when a rest or the DM moves the clock past dawn, to an item that has been used; the clock moving round by round in a fight is not watched.
+When a use spends its last charge the engine tells the DM; what that does (an item may crumble or not) is the DM's.
+Use 1, "Lash": takes no action. The item must be active, and the user up.
+  It spends 1 charge, and is refused when fewer are left.
+  It is not used by hand: it is a choice made right after the holder hits in melee with an attack made with this item itself (a two-handed or thrown one too), in a fight, on any turn (an Opportunity Attack's hit too). The holder's instruction for it decides (ask, only on a Critical Hit, always, never), or it is named on the attack. A damage step of its own that is rolled with the hit's is offered before the damage and doubled on a Critical Hit; any other step after it.
+  At one hit the holder may pay for it 1 to 3 times (as far as the charges go), and each of its damage dice is rolled that many times over.
+  Its steps run on the creature that was hit.
+  The creature hit takes 1d4 piercing damage. It is rolled with the damage of the attack that was hit, as one more part of it, and its dice are doubled on a Critical Hit.
+Use 2, "Bitter coat": takes a Bonus Action. In a fight it is done on the user's own turn and spends a Bonus Action. The item must be active, and the user up.
+  It spends 2 charges, and is refused when fewer are left.
+  What the use arms lasts 10 minutes, then goes (the engine counts it in rounds in a fight, in minutes of the game clock outside one).
+  Using it only arms the item; the steps below run later, on the creature a hit lands on.
+  The use arms the item: the next time the user hits with an attack made with this item before the use's duration ends, the engine runs these steps on the creature that was hit, once the hit's own damage is dealt, whether or not that creature is still standing. Nothing is asked, and the use is then over (so is it when the duration is):
+    The creature hit makes a Constitution saving throw against DC 13.
+    On a failure:
+      It takes 1d8 poison damage.
+Tier: assist. The engine applies what is listed above as applied by the engine; the DM applies the rest of the description.
+The author's description is shown beside this reading; whatever it says beyond the lines above, the DM applies.
+Not checked against any rulebook.
+DM: What happens when its last charge is spent.
+DM: Whatever the description says beyond the lines above.
+
 == feat hb-rk-keen-eye
 "Keen Eye" (an Origin feat).
 A character takes it in a place for a feat of its kind (an Origin place takes only an Origin feat), and the engine checks that when the sheet is checked.

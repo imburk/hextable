@@ -1,13 +1,11 @@
 // Stage O3 of docs/specs/on-hit.md: feature and item riders at a hit (Decision 4), `react`'s `n` and `mode` (Decision 6). hitchoices.js; engine/hitspells.js `riderWays`
 // and `hitNamed`; engine/resolve.js `hitStage`, `useOnHit`.
 //
-// Stunning Strike is still used by hand in the pack (its tests, the client's Features row and the `armed` smoke pass are outside this stage's files: see the build notes). A feature
-// is copied on to a creature by derive.js, so the tests here give the monk's own copy the key the spec's table gives it (`hit: { with: 'monk', once: 'turn' }`, aimed at the creature
-// hit) and play it; the engine reads nothing else. Open Hand Technique is still `manual` in the pack as well (entered, its question stops the Flurry attacks that
-// packages/client/test/flurry.test.js plays through): its tests give the monk's copy the action the build notes give. Staff of Striking's use is still the DM's in the pack too (an item use's keys are pinned by reader-items.test.js, outside this
-// stage's files): the tests lend the pack's entry the use the spec's table gives it while this file runs (each test file is its own process), and put it back.
+// Stunning Strike and Staff of Striking are the pack's own entries (monk.js, magic-items.js): a choice right after a hit, offered by `hitStage` and paid at the hit, never used by
+// hand. Open Hand Technique is still `manual` in the pack (see the build notes of docs/specs/on-hit.md): its tests give the monk's own copy the action the notes give it, which the engine
+// reads exactly as it reads the others.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
 import { newGame } from "../src/scenario.js";
@@ -32,13 +30,10 @@ const OPEN_HAND = { time: "free", hit: { with: "flurry" }, target: { creature: {
   { id: "addle", name: "Addle", effects: [{ manual: "Open Hand Technique, Addle: the target can't make Opportunity Attacks until the start of its next turn. The DM applies this." }] },
   { id: "push", name: "Push", effects: [{ save: "str", dc: 14, onFail: [{ move: 15, dir: "away" }] }] },
   { id: "topple", name: "Topple", effects: [{ save: "dex", dc: 14, onFail: [{ condition: "prone" }] }] }] };
-const STAFF_USE = { name: "Force strike", time: "free", cost: 1, upTo: 3, hit: { with: "this", melee: true }, effects: [{ damage: "1d6", type: "force", withHit: true }] };
-const STAFF_DEF = CONTENT.items["staff-of-striking"], PACK_USE = STAFF_DEF.activate;
-before(() => { STAFF_DEF.activate = [STAFF_USE]; });
-after(() => { STAFF_DEF.activate = PACK_USE; });
+const STAFF_DEF = CONTENT.items["staff-of-striking"], DAGGER_DEF = CONTENT.items["dagger-of-venom"];
 
 // A hero (Pat's) beside a goblin it cannot miss: Armor Class 1, and a Critical Hit on any roll but a 1 when `crit`.
-function field({ sheet, seed = 7, crit = false, hp = 500, stun = false, open = false } = {}) {
+function field({ sheet, seed = 7, crit = false, hp = 500, open = false } = {}) {
   const s = newGame(seed);
   for (const id of Object.keys(s.entities)) if (!["rogue", "m1"].includes(id)) delete s.entities[id];
   for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
@@ -46,8 +41,7 @@ function field({ sheet, seed = 7, crit = false, hp = 500, stun = false, open = f
   s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 }, owner: "pat" });
   s.entities.hero.sheet = structuredClone(sheet);      // as `addCharacter` keeps it: the items a creature holds are on its sheet
   if (crit) s.entities.hero.critOn = 2;
-  if (stun) { const f = s.entities.hero.feats.find((x) => x.id === "stunning-strike"); Object.assign(f.action, { hit: { with: "monk", once: "turn" }, target: { creature: {} } }); }
-  if (open) s.entities.hero.feats.find((x) => x.id === "open-hand-technique").action = structuredClone(OPEN_HAND);
+  if (open) { s.entities.hero.feats.find((x) => x.id === "open-hand-technique").action = structuredClone(OPEN_HAND); s.entities.hero.hitChoices = { "stunning-strike": "never" }; }      // these tests are about Open Hand Technique alone
   ok(apply(s, { type: "place", actor: "rogue", to: { q: -3, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
   Object.assign(s.entities.m1, { hp, maxHp: 500, ac: 1 });
@@ -62,10 +56,10 @@ const force = (ev) => ev.filter((e) => e.type === "damage" && e.dtype === "force
 const focus = (s) => s.entities.hero.uses["monks-focus"];
 const staffLeft = (s) => s.entities.hero.sheet.items.find((x) => x.id === "st").charges ?? 10;
 
-// ---------- Stunning Strike (the spec's key on the monk's own copy) ----------
+// ---------- Stunning Strike (the pack's entry) ----------
 
 test("Stunning Strike is asked after the damage, spends a Focus Point, and is once a turn", () => {
-  const s = ready({ sheet: monk(), stun: true });
+  const s = ready({ sheet: monk() });
   const before = focus(s);
   ok(hit(s, "quarterstaff"));
   assert.equal(s.pending.ask.trigger, "ownHit");
@@ -86,7 +80,7 @@ test("Stunning Strike is asked after the damage, spends a Focus Point, and is on
   assert.equal(s.pending, undefined);
   assert.equal(focus(s), before - 1);
   // Named ahead on that turn: refused before anything is spent.
-  const t = ready({ sheet: monk(), stun: true });
+  const t = ready({ sheet: monk() });
   ok(hit(t, "quarterstaff", { onHit: [{ feature: "stunning-strike" }] }));
   assert.equal(t.pending, undefined, "named ahead: nothing is asked");
   assert.equal(focus(t), before - 1);
@@ -99,7 +93,7 @@ test("Stunning Strike is asked after the damage, spends a Focus Point, and is on
 });
 
 test("Stunning Strike goes with a Monk weapon or an Unarmed Strike, not a longbow; declining spends nothing; by hand it is refused", () => {
-  const s = ready({ sheet: monk(), stun: true });
+  const s = ready({ sheet: monk() });
   const e = s.entities.hero, atk = (id) => e.attacks.find((a) => a.id === id);
   assert.equal(fitsHit("monk", atk("quarterstaff"), e), true);
   assert.equal(fitsHit("monk", atk("unarmed-strike"), e), true);
@@ -115,7 +109,7 @@ test("Stunning Strike goes with a Monk weapon or an Unarmed Strike, not a longbo
 });
 
 test("Stunning Strike is offered on an Opportunity Attack's hit too", () => {
-  const s = ready({ sheet: monk(), stun: true });
+  const s = ready({ sheet: monk() });
   s.entities.hero.reactions = { "opportunity-attack": "always" };
   ok(apply(s, { type: "endTurn", actor: "hero" }, PAT));
   turnOf(s, "m1");
@@ -130,13 +124,13 @@ test("Stunning Strike is offered on an Opportunity Attack's hit too", () => {
 });
 
 test("Stunning Strike is not asked when the hit dropped the target", () => {
-  const s = ready({ sheet: monk(), stun: true, hp: 1 });
+  const s = ready({ sheet: monk(), hp: 1 });
   const before = focus(s);
   ok(hit(s, "quarterstaff"));
   assert.equal(s.pending, undefined);
   assert.equal(focus(s), before);
   // Named ahead, it is not paid for either.
-  const t = ready({ sheet: monk(), stun: true, hp: 1 });
+  const t = ready({ sheet: monk(), hp: 1 });
   ok(hit(t, "quarterstaff", { onHit: [{ feature: "stunning-strike" }] }));
   assert.equal(focus(t), before);
   assert.ok(!t.encounter?.flags["struck:stunning-strike:hero"]);
@@ -146,12 +140,12 @@ test("Stunning Strike is not asked when the hit dropped the target", () => {
 
 test("Open Hand Technique with modes is asked or never, and a monk whose copy has no `hit` is asked nothing", () => {
   const s = ready({ sheet: monk(), open: true });
-  assert.deepEqual(hitChoicesOf(s.entities.hero).map((c) => [c.id, c.kind, c.options]), [["open-hand-technique", "feature", ["ask", "never"]]]);
+  assert.deepEqual(hitChoicesOf(s.entities.hero).filter((c) => c.id !== "stunning-strike").map((c) => [c.id, c.kind, c.options]), [["open-hand-technique", "feature", ["ask", "never"]]]);
   const t = ready({ sheet: monk() });
-  assert.deepEqual(hitChoicesOf(t.entities.hero), []);
+  assert.deepEqual(hitChoicesOf(t.entities.hero).map((c) => c.id), ["stunning-strike"], "the pack's Open Hand Technique has no `hit`");
   ok(apply(t, { type: "feature", actor: "hero", feature: "flurry-of-blows" }, PAT));
   ok(hit(t, "unarmed-strike"));
-  assert.equal(t.pending, undefined, "the pack's monk plays as before");
+  assert.deepEqual(t.pending.ask.options.map((o) => o.reaction), ["stunning-strike"], "only Stunning Strike is asked on a Flurry hit");
 });
 
 test("Open Hand Topple only on a Flurry attack: a mode is chosen with the answer", () => {
@@ -189,12 +183,14 @@ test("Open Hand Topple only on a Flurry attack: a mode is chosen with the answer
 
 // ---------- Staff of Striking (the pack's entry) ----------
 
-test("the vocabulary: a feature's action with `hit` goes with one of five attacks; the pack's staff and Stunning Strike are still as they were", () => {
+test("the vocabulary: a feature's action with `hit` goes with one of five attacks; the pack's staff, Stunning Strike and Dagger of Venom carry it", () => {
   assert.deepEqual(ACTION_HIT_WITH, ["melee", "weapon", "monk", "flurry", "pact"]);
-  assert.equal(PACK_USE[0].hit, undefined, "the pack's Staff of Striking has no `hit` yet (build notes: O3)");
-  assert.equal(STAFF_DEF.tier, "assist");
-  assert.equal(derive(monk()).record.feats.find((x) => x.id === "stunning-strike").action.hit, undefined, "the pack's Stunning Strike has no `hit` yet (build notes: O3)");
-  assert.equal(derive(monk()).record.feats.find((x) => x.id === "open-hand-technique").action, undefined, "nor has Open Hand Technique an action yet");
+  assert.deepEqual(STAFF_DEF.activate[0].hit, { with: "this", melee: true });
+  assert.equal(STAFF_DEF.activate[0].upTo, 3);
+  assert.equal(STAFF_DEF.tier, "assist", "the last charge's d20 is the DM's");
+  assert.deepEqual(derive(monk()).record.feats.find((x) => x.id === "stunning-strike").action.hit, { with: "monk", once: "turn" });
+  assert.equal(derive(monk()).record.feats.find((x) => x.id === "open-hand-technique").action, undefined, "Open Hand Technique is still the DM's (build notes)");
+  assert.equal(DAGGER_DEF.tier, "auto");
   const e = { attacks: [{ id: "unarmed-strike-bonus" }] }, staff = { id: "item-st-two-handed", weapon: "quarterstaff", type: "melee" };
   assert.equal(fitsHit("this", staff, e, { item: "st", melee: true }), true, "two hands on the staff is still the staff");
   assert.equal(fitsHit("this", { ...staff, id: "quarterstaff" }, e, { item: "st" }), false);
@@ -282,4 +278,66 @@ test("a smite and the staff on one hit: asked again with what is left", () => {
 test("replaying the answer gives the same dice", () => {
   const run = () => { const s = ready({ sheet: fighter() }); ok(hit(s, "item-st")); const r = ok(answer(s, "item:st", { n: 3 })); return JSON.stringify([r.events, s.entities.m1.hp, s.rng]); };
   assert.equal(run(), run());
+});
+
+// ---------- Dagger of Venom: `nextHit` (Decision 7) ----------
+
+const DAGGER = [{ id: "dg", item: "dagger-of-venom", equipped: true }];
+const rogue = (items = DAGGER) => ({ name: "Ro", class: "rogue", level: 5, subclass: "thief", abilities: { str: 10, dex: 16, con: 14, int: 10, wis: 12, cha: 10 }, skills: ["stealth", "acrobatics", "perception", "sleight-of-hand"], weapons: ["dagger"], items });
+const coat = (s, more = {}) => apply(s, { type: "use", actor: "hero", item: "dg", ...more }, PAT);
+const armed = (s) => s.effects.filter((x) => x.parts.some((p) => p.nextHit));
+const poison = (ev) => ev.filter((e) => e.type === "damage" && e.dtype === "poison");
+
+test("Dagger of Venom: the coat arms the next hit with the dagger: a DC 15 Constitution save or 2d10 Poison and Poisoned, once", () => {
+  let failed = false, saved = false;
+  for (let seed = 1; seed < 60 && !(failed && saved); seed++) {
+    const s = ready({ sheet: rogue(), seed });
+    const r0 = ok(coat(s));
+    assert.equal(s.entities.hero.sheet.items[0].charges, 0, "the one use is spent");
+    assert.ok(r0.events.some((e) => e.type === "effectStart" && e.name === "Dagger of Venom" && e.lasts === "1 minute"));
+    assert.equal(s.effects.length, 1);
+    assert.equal(s.encounter.budget.bonus, 0, "a Bonus Action");
+    no(coat(s), /charge|Bonus Action/);
+    const r = ok(hit(s, "item-dg"));
+    const sv = r.events.find((e) => e.type === "save" && e.id === "m1");
+    if (!sv) { assert.equal(s.effects.length, 1, "a miss leaves it armed"); continue; }
+    assert.equal(s.pending, undefined, "nothing is asked");
+    assert.deepEqual([sv.abil, sv.dc], ["con", 15]);
+    assert.equal(armed(s).length, 0, "the effect ended with the hit");
+    assert.ok(r.events.some((e) => e.type === "effectEnd" && e.name === "Dagger of Venom"));
+    if (!sv.success) {
+      failed = true;
+      const p = poison(r.events);
+      assert.equal(p.length, 1); assert.equal(p[0].dice.length, 2);
+      assert.ok(s.entities.m1.cond.poisoned, "Poisoned");
+    } else { saved = true; assert.equal(poison(r.events).length, 0); assert.ok(!s.entities.m1.cond.poisoned); }
+    // The next hit carries nothing.
+    assert.equal(armed(s).length, 0, "it fires once: nothing is left armed for another hit");
+  }
+  assert.ok(failed && saved, "both outcomes seen");
+});
+
+test("Dagger of Venom fires on a hit with the dagger only, and not after a minute", () => {
+  const s = ready({ sheet: rogue([...DAGGER, { id: "st", item: "staff-of-striking", equipped: true, attuned: true }]) });
+  ok(coat(s));
+  // A hit with another weapon (the unarmed strike) does not fire it.
+  ok(hit(s, "unarmed-strike"));
+  assert.equal(armed(s).length, 1);
+  // A minute later it has gone.
+  const t = ready({ sheet: rogue() });
+  ok(coat(t));
+  ok(apply(t, { type: "endTurn", actor: "hero" }, PAT));
+  for (let i = 0; i < 12; i++) { turnOf(t, "hero"); if (!armed(t).length) break; ok(apply(t, { type: "endTurn", actor: "hero" }, PAT)); }
+  assert.equal(armed(t).length, 0, "a minute of rounds is gone");
+  turnOf(t, "hero");
+  const r = ok(hit(t, "item-dg"));
+  assert.equal(r.events.some((e) => e.type === "save"), false, "nothing to fire");
+});
+
+test("Dagger of Venom: a coat outside a fight runs out with the clock", () => {
+  const s = field({ sheet: rogue() });
+  ok(coat(s));
+  assert.equal(armed(s).length, 1);
+  ok(apply(s, { type: "advanceTime", minutes: 2 }, DM));
+  assert.equal(armed(s).length, 0, "it went with the minute");
 });

@@ -1778,6 +1778,26 @@ function riderRun(s, e, t, k, ev) {
   if (fx?.bound) settle(s, ev, fx, [t]);
 }
 
+// A `nextHit` step (docs/specs/on-hit.md, Decision 7), run by an item's use with a duration: a part on the use's lasting effect, naming the item (`src.item`, its key on the sheet) and the
+// steps to run on the creature its next hit lands on. False where there is no such effect or item, and the step is handed to the DM.
+export function nextHitArm(s, t, step, f, ev) {
+  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, n = step.nextHit;
+  if (!fx || typeof f.src.item !== 'string' || !Array.isArray(n?.effects)) return false;
+  fx.parts.push({ target: t.id, nextHit: { item: f.src.item, name: f.src.name, effects: structuredClone(n.effects) } });
+  void ev;
+  return true;
+}
+// A hit with an item that has a rider armed on it: each armed part of the attacker's whose item made this attack ends (and with it the effect, when nothing else is left of it) and
+// runs its steps on the creature hit, whether or not that creature is still up (Decision 7: Dagger of Venom). Nothing is asked: it is not a choice.
+function nextHits(s, e, t, atk, ev) {
+  const key = String(atk.id ?? '').replace(/-(two-handed|thrown)$/, '');
+  for (const fx of [...effectsOf(s)]) for (const p of fx.parts) {
+    if (!p.nextHit || p.ended || p.target !== e.id || key !== `item-${p.nextHit.item}`) continue;
+    useUp(s, ev, [p]);
+    riderRun(s, e, t, { id: `item:${p.nextHit.item}`, name: p.nextHit.name, kind: 'item', steps: structuredClone(p.nextHit.effects) }, ev);
+  }
+}
+
 // The choices at a hit (docs/specs/on-hit.md, Decisions 1 and 4), at one of its two moments: `hit`, before any damage is rolled (a smite spell; a feature or an item whose damage
 // joins the hit's: Staff of Striking), and `damaged`, after the damage is dealt and only while the creature hit is up (a feature or an item with no such damage: Stunning Strike,
 // Open Hand Technique). They are named ahead (`plan.named`, from `hitNamed`), or taken by the creature's instructions, asking its player where one says `ask`. Returns what was
@@ -2008,6 +2028,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   hitAfter(s, e, t, casts, ev);
   // The second moment (Decision 1): the choices with no damage of the hit's, offered now the damage is dealt, and only while the creature hit is up (Stunning Strike, Open Hand Technique).
   hitStage(s, e, t, atk, crit, ev, plan, 'damaged', null, offTurn, taken);
+  nextHits(s, e, t, atk, ev);                                      // a rider armed for the next hit with this item (Decision 7), after every choice
 }
 
 // The Shove option of an Unarmed Strike (SRD "Unarmed Strike", Shove; docs/specs/grapple-shove.md, Decision 1): no attack roll, so
@@ -2321,4 +2342,4 @@ function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   }
   return out;
 }
-export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+export const KIT = { nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };

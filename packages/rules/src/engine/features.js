@@ -1080,10 +1080,15 @@ function useItem(s, a, ctx, ev) {
 
   // Its effect steps, on the runner.
   const steps = structuredClone(u.effects);
-  const fx = boundEffect(s, name, e.id, steps);
-  begin(s, { steps, actor: e.id, targets: [target.id], src: { name, healMod: 0, ...(fx ? { fx: fx.id } : {}) } });
+  // A use with a `duration` arms something for that long (Dagger of Venom's `nextHit`): a lasting effect of its own, which the armed part is put on and which ends with it (docs/specs/on-hit.md, Decision 7).
+  const timed = typeof u.duration === 'string' ? startEffect(s, { name, spell: null, source: e.id, conc: false, duration: u.duration }) : null;
+  const fx = timed ?? boundEffect(s, name, e.id, steps);
+  begin(s, { steps, actor: e.id, targets: [target.id], src: { name, healMod: 0, item: p.x.id, ...(fx ? { fx: fx.id } : {}) } });
   resolve(s, ev);
-  if (fx?.bound) settle(s, ev, fx, [target]);
+  if (timed) {
+    if (!timed.parts.length) s.effects = effectsOf(s).filter((x) => x !== timed);      // nothing was armed (the step went to the DM): there is nothing to last
+    else ev.push({ type: 'effectStart', fx: timed.id, name: timed.name, source: e.id, conc: false, lasts: timed.lasts, targets: [e.id] });
+  } else if (fx?.bound) settle(s, ev, fx, [target]);
   checkEnd(s, ev);
 }
 

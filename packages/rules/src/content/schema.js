@@ -45,7 +45,10 @@ export const CONDITIONS = ['blinded', 'charmed', 'deafened', 'exhaustion', 'frig
   'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'stunned', 'unconscious'];
 
 // What an effect can do. One key from this list names the step; the rest are its details.
-export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition', 'modifier', 'move', 'fall', 'set', 'reveal', 'resource', 'counter', 'teleport', 'cure', 'kill', 'remains', 'endConcentration', 'maxHp', 'abilityDrop', 'summon', 'imbue', 'manual',
+export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition', 'modifier', 'move', 'fall', 'set', 'reveal', 'resource', 'counter', 'teleport', 'cure', 'kill', 'remains', 'endConcentration', 'maxHp', 'abilityDrop', 'summon', 'imbue',
+  // `nextHit: { effects }` (docs/specs/on-hit.md, Decision 7; stage O3): in an item's use with a `duration`, a rider armed for the next hit with that item (Dagger of Venom's poison): the next time an attack
+  // with the item hits, `effects` run on the creature hit, and the part ends, which ends the effect. Not a choice: nothing is asked. A spell's `nextHit` is not built.
+  'nextHit', 'manual',
   // `grant: { item, count }` (Goodberry): `count` of a pack item (1 to 20) are put among the gear of the creature it works on, each marked as the lasting effect's own, and every one still marked vanishes
   // when the effect ends, wherever it has gone (engine/resolve.js `grantItems`, durations.js `endPart`). Only in a spell that lasts. docs/specs/rules-expansion.md, "Build notes: Goodberry".
   'grant',
@@ -1254,6 +1257,17 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     }
     // `imbue` (docs/specs/on-hit.md, Decision 8): one of its weapons changes for as long as the effect lasts.
     if (kind === 'imbue') lintImbue(step.imbue, say);
+    // `nextHit: { effects }` (Decision 7): in an item's use with a `duration`; its steps run on the creature the item's next hit lands on, as instant steps (a condition's `ends.after` is its timing), and are not another `nextHit`.
+    if (kind === 'nextHit') {
+      const n = step.nextHit;
+      if (!(n && typeof n === 'object' && !Array.isArray(n) && Object.keys(n).length === 1 && Array.isArray(n.effects) && n.effects.length >= 1 && n.effects.length <= 4)) say('`nextHit` is { effects: [one to four steps] }');
+      else {
+        if (!seen.nextOk) say('a `nextHit` step is for an item\'s use with a `duration`: it is armed for the next hit with the item, and ends with the duration');
+        if (n.effects.some((x) => x && typeof x === 'object' && ('nextHit' in x || 'imbue' in x))) say('a `nextHit` step\'s effects are not another `nextHit` or an `imbue`');
+        lintSteps(n.effects, say, { manual: false, instantOk: true });
+      }
+      if (step.when !== undefined || step.ends !== undefined) say('a `nextHit` step has no `when` or `ends`: it is the item\'s use that has the duration');
+    }
     // `grant: { item, count }`: an item id of the pack, and how many (1 to 20). The id is read against the pack where the engine runs it (it hands the step to the DM if the table has no such item).
     if (kind === 'grant') {
       const g = step.grant;
@@ -3765,17 +3779,27 @@ function lintItem(e, say, ctx = {}) {
     if (!Array.isArray(e.activate) || !e.activate.length) say('activate is a list of uses');
     else for (const u of e.activate) {
       const us = (m) => say(`activate: ${m}`);
-      if (!u || typeof u !== 'object' || !Object.keys(u).every((k) => ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects'].includes(k))) { us('a use is { name?, time, cost?, consumed?, spell?, level?, upTo?, self?, dc?, effects? }'); continue; }
+      if (!u || typeof u !== 'object' || !Object.keys(u).every((k) => ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects', 'hit', 'duration'].includes(k))) { us('a use is { name?, time, cost?, consumed?, spell?, level?, upTo?, self?, dc?, effects?, hit?, duration? }'); continue; }
       if (!ACTION_TIMES.includes(u.time)) us(`time is one of ${ACTION_TIMES.join(', ')}`);
       if (u.cost !== undefined && !(isInt(u.cost) && u.cost > 0 && e.charges)) us('cost is charges, on an item with charges');
       if (u.consumed !== undefined && u.consumed !== true) us('consumed is true or left out');
       if (u.spell !== undefined && !(ID.test(u.spell) && (!ctx.spells || ctx.spells.has(u.spell)))) us(`spell "${u.spell}" is not in the pack`);
       if (u.level !== undefined && !(isInt(u.level) && u.level >= 1 && u.level <= 9 && u.spell)) us('level is a spell level, with a spell');
-      if (u.upTo !== undefined && !(isInt(u.upTo) && u.upTo > (u.level ?? 1) && u.upTo <= 9 && u.spell && u.cost)) us('upTo is a higher spell level that more charges reach, with a spell and a cost');
+      // `hit: { with: "this", melee? }` (docs/specs/on-hit.md, Decision 4; stage O3): the use is a choice made right after a hit with the item itself (Staff of Striking), offered and paid for at the hit and never used by hand: free, with steps (a damage step
+      // may be `withHit`) and nothing of a spell, and `upTo` is how many times its charge cost may be paid at one hit.
+      if (u.hit !== undefined) {
+        const h = u.hit;
+        if (!(h && typeof h === 'object' && !Array.isArray(h) && Object.keys(h).every((k) => ['with', 'melee'].includes(k)) && h.with === 'this' && (h.melee === undefined || h.melee === true))) us('hit is { with: "this", melee?: true }');
+        if (!(u.time === 'free' && Array.isArray(u.effects) && u.spell === undefined && u.consumed === undefined && u.duration === undefined && u.dc === undefined && u.self === undefined && u.level === undefined)) us('a use with `hit` is free, with effects, and has no spell, `consumed`, `duration`, `dc`, `self` or `level`');
+        if (e.wear !== 'weapon' || !b?.weapon) us('a use with `hit` is of a weapon: the attack it goes with is one made with the item itself');
+      }
+      if (u.upTo !== undefined && !(isInt(u.upTo) && u.cost && ((u.upTo > (u.level ?? 1) && u.upTo <= 9 && u.spell) || (u.hit !== undefined && u.upTo >= 2 && u.upTo <= 9 && u.cost * u.upTo <= (e.charges?.max ?? 0))))) us('upTo is a higher spell level that more charges reach, with a spell and a cost, or, with `hit`, how many times the cost may be paid at one hit (2 to 9, and no more than the item holds)');
+      // `duration` (Decision 7): how long the use's `nextHit` step stays armed; only with such a step.
+      if (u.duration !== undefined && !(isDuration(u.duration) && /^[1-9]\d* (round|minute|hour|day)s?$/.test(u.duration) && Array.isArray(u.effects) && u.effects.some((x) => x && typeof x === 'object' && 'nextHit' in x))) us('duration is a timed duration such as "1 minute", on a use with a `nextHit` step');
       if (u.self !== undefined && !(u.self === true && u.spell)) us('self is true, with a spell');
       if (u.dc !== undefined && !(isInt(u.dc) && u.dc >= 5 && u.dc <= 30 && u.spell)) us('dc is a save DC, with a spell');
       if ((u.spell === undefined) === (u.effects === undefined)) us('a use casts a spell or has effects');
-      if (u.effects !== undefined) lintSteps(u.effects, us);
+      if (u.effects !== undefined) { lintSteps(u.effects, us, { manual: false, ...(u.hit !== undefined ? { hitOk: true } : {}), ...(u.duration !== undefined ? { nextOk: true } : {}) }); if (u.hit !== undefined) lintWithHitOwn(u.effects, us, 'the use'); }
       if (u.name !== undefined && !isText(u.name)) us('name is text');
     }
   }
@@ -4428,7 +4452,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'sleep', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave', 'whileCond', 'dominate'], modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: ['named'], glyph: [], portal: [], noCast: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -4517,7 +4541,9 @@ const SHAPES = {
   useFail: { what: 'what a failed check does', keys: ['to', 'effects'] },
   useCost: { what: 'an item cost', keys: ['item', 'bundle'] },
   check: { what: 'a check', keys: ['ability', 'skill', 'tool', 'dc'] },
-  activate: { what: 'an item use', keys: ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects'] },
+  activate: { what: 'an item use', keys: ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects', 'hit', 'duration'] },
+  itemHit: { what: 'an item hit', keys: ['with', 'melee'] },
+  nextHit: { what: 'a nextHit step', keys: ['effects'] },
   attune: { what: 'attunement', keys: ['by', 'spellcaster'] },
   arm: { what: 'an arm step', keys: ['damage', 'type', 'addMod', 'time', 'range'] },
   water: { what: 'a water step', keys: ['mode', 'by', 'size'] },
@@ -4583,7 +4609,7 @@ const CHILD = {
   monsterCast: { groups: 'monsterCastGroup[]' },
   action: { target: 'target', effects: 'steps', uses: 'uses', multiattack: 'multiattack' },
   state: { light: 'light' },
-  trigger: { effects: 'steps' }, use: { check: 'check', cost: 'useCost', effects: 'steps', onFail: 'useFail' }, useFail: { effects: 'steps' }, activate: { effects: 'steps' },
+  trigger: { effects: 'steps' }, use: { check: 'check', cost: 'useCost', effects: 'steps', onFail: 'useFail' }, useFail: { effects: 'steps' }, activate: { effects: 'steps', hit: 'itemHit' }, nextHit: { effects: 'steps' },
   prerequisite: { abilities: 'anyAbility' },
   grants: { modifiers: 'modifier[]', aura: 'aura', abilityBonus: 'abilityMap', setAbility: 'abilityMap', senses: 'senseMap', senseRange: 'senseMap', freeCast: 'freeCast', innate: 'innate', formOf: 'formOf', triggers: 'triggers' },
   innate: { pick: 'innatePick' },
@@ -4619,7 +4645,7 @@ export function lintKeys(kind, entry, say, visit) {
           if (!allowed.includes(k)) { say(`${p}: "${k}" is not something a ${kinds[0]} step has`); continue; }
           visit?.(`step.${kinds[0]}`, k, st[k], `${p}.${k}`, st);
           const child = BRANCHES.includes(k) ? 'steps' : kinds[0] === 'summon' ? { bond: 'bond', count: 'count', reassert: 'count', over: 'over', forms: Array.isArray(st.forms) ? 'open' : 'forms' }[k] ?? 'open'
-            : k === 'modifier' ? 'modifier' : k === 'imbue' ? 'imbue' : k === 'grant' ? 'grant' : k === 'arm' ? 'arm' : k === 'water' ? 'water' : k === 'wall' ? 'wall' : k === 'bring' ? 'bring' : k === 'ends' ? 'ends' : 'open';
+            : k === 'modifier' ? 'modifier' : k === 'imbue' ? 'imbue' : k === 'nextHit' ? 'nextHit' : k === 'grant' ? 'grant' : k === 'arm' ? 'arm' : k === 'water' ? 'water' : k === 'wall' ? 'wall' : k === 'bring' ? 'bring' : k === 'ends' ? 'ends' : 'open';
           stack.push([st[k], child, `${p}.${k}`]);
         }
       });
@@ -5096,7 +5122,9 @@ const HOMEBREW_TYPES_BASE = ({
   useFail: { to: 's', effects: 'a' },
   useCost: { item: 's', bundle: 'i' },
   check: { ability: 's', skill: 's', tool: 'id', dc: 'i' },
-  activate: { name: 's', time: 's', cost: 'i', consumed: 'b', spell: 'id', level: 'i', upTo: 'i', self: 'b', dc: 'i', effects: 'a' },
+  activate: { name: 's', time: 's', cost: 'i', consumed: 'b', spell: 'id', level: 'i', upTo: 'i', self: 'b', dc: 'i', effects: 'a', hit: 'o', duration: 's' },
+  itemHit: { with: 's', melee: 'b' },
+  nextHit: { effects: 'a' },
   attune: { by: 's[]', spellcaster: 'b' },
   base: { weapon: 's|s[]', armour: 's|s[]' },
   charges: { max: 'i', regain: 'd' },
@@ -5122,7 +5150,7 @@ const HOMEBREW_TYPES_BASE = ({
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b', object: 'b', ends: 'o', to: 's' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b', whileCond: 's', allies: 'i' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.levitate': { levitate: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's', named: 'b' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.nextHit': { nextHit: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b', object: 'b', ends: 'o', to: 's' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b', whileCond: 's', allies: 'i' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.levitate': { levitate: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's', named: 'b' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

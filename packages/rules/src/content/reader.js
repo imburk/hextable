@@ -297,7 +297,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
@@ -1598,6 +1598,14 @@ export const STEP_SENTENCES = {
     }
     this.line('Each one is marked as the spell\'s own. When the spell ends, every one that is left vanishes, whoever has it now or wherever it lies. A creature with no character sheet cannot carry the mark, so the engine leaves the items to the DM.', depth + 1);
   },
+  // `nextHit` (docs/specs/on-hit.md, Decision 7; engine/resolve.js `nextHits`): armed for the next hit with the item, in an item's use with a `duration`.
+  nextHit({ st, at, depth, say }) {
+    const n = st.nextHit;
+    if (!isObj(n) || !Array.isArray(n.effects) || !n.effects.length) return this.bad(`Step ${at}: a nextHit step is { effects: a list of steps }.`);
+    if (!this.itm) { this.bad(`Step ${at}: a nextHit step is for an item's use with a duration.`); return this.dm(`Step ${at}: it is armed for the next hit, which the engine only does for an item's use.`); }
+    say('The use arms the item: the next time the user hits with an attack made with this item before the use\'s duration ends, the engine runs these steps on the creature that was hit, once the hit\'s own damage is dealt, whether or not that creature is still standing. Nothing is asked, and the use is then over (so is it when the duration is):');
+    this.steps(n.effects, `${at}.nextHit.effects`, depth + 1, 'the creature hit');
+  },
   // `imbue` (docs/specs/on-hit.md, Decision 8): one of the creature's weapons changes while the effect lasts.
   imbue({ st, at, Who, say }) {
     const i = st.imbue;
@@ -2868,7 +2876,7 @@ export const FEAT_FIELDS = {
 };
 // What a feature's action with `hit` goes with, as words (schema.js ACTION_HIT_WITH).
 const HIT_WITH_WORDS = { melee: 'a Melee weapon or an Unarmed Strike', weapon: 'a weapon (not an Unarmed Strike)', monk: 'a Monk weapon or an Unarmed Strike', flurry: 'an attack that Flurry of Blows gave', pact: 'the pact weapon' };
-export const ACTIVATE_FIELDS = { name: 'head', time: 'head', cost: 'charges', consumed: 'gone', spell: 'spell', level: 'spell', upTo: 'spell', self: 'spell', dc: 'spell', effects: 'steps' };
+export const ACTIVATE_FIELDS = { name: 'head', time: 'head', cost: 'charges', consumed: 'gone', spell: 'spell', level: 'spell', upTo: 'spell', self: 'spell', dc: 'spell', effects: 'steps', hit: 'hit', duration: 'steps' };
 export const ATTUNE_FIELDS = ['by', 'spellcaster'];
 export const BASE_FIELDS = ['armour', 'weapon'];
 export const CHARGES_FIELDS = ['max', 'regain'];
@@ -3671,6 +3679,17 @@ class ItemReading extends GrantReading {
         this.line(`It spends ${u.cost} charge${u.cost === 1 ? '' : 's'}, and is refused when fewer are left.`, 1);
       }
     } else if (max !== null) this.line('It spends no charge.', 1);
+    // `hit` and `upTo` with it (docs/specs/on-hit.md, Decision 4; engine/resolve.js `hitStage`): a choice right after a hit with the item itself, never used by hand.
+    if (u.hit !== undefined) {
+      if (isObj(u.hit) && u.hit.with === 'this' && (u.hit.melee === undefined || u.hit.melee === true)) this.line(`It is not used by hand: it is a choice made right after the holder hits${u.hit.melee === true ? ' in melee' : ''} with an attack made with this item itself (a two-handed or thrown one too), in a fight, on any turn (an Opportunity Attack's hit too). The holder's instruction for it decides (ask, only on a Critical Hit, always, never), or it is named on the attack. A damage step of its own that is rolled with the hit's is offered before the damage and doubled on a Critical Hit; any other step after it.`, 1);
+      else this.bad(`${at}.hit is not { with: "this", melee? }.`);
+      if (u.upTo !== undefined && !u.spell) {
+        if (isInt(u.upTo)) { this.num(`${at}.upTo`, u.upTo, 'times'); this.line(`At one hit the holder may pay for it 1 to ${u.upTo} times (as far as the charges go), and each of its damage dice is rolled that many times over.`, 1); } else this.bad(`${at}.upTo is not a number of times.`);
+      }
+    } else if (u.upTo !== undefined && !u.spell) this.bad(`${at}.upTo needs a spell or a \`hit\`.`);
+    if (u.duration !== undefined) {
+      if (isDuration(u.duration) && /^[1-9]/.test(u.duration)) { this.num(`${at}.duration`, u.duration, 'duration'); this.line(`What the use arms lasts ${u.duration}, then goes (the engine counts it in rounds in a fight, in minutes of the game clock outside one).`, 1); } else this.bad(`${at}.duration is not a timed duration.`);
+    }
     if (u.consumed !== undefined) { if (u.consumed === true) this.line('The item is gone from the sheet once it is used.', 1); else this.bad(`${at}.consumed is true or left out.`); }
     // A Spell Scroll: the cast path takes the scroll's own spell; whatever else the use says is not run (engine/features.js, useItem: `if (spell) return itemSpell`).
     if (scroll) {
@@ -3700,13 +3719,13 @@ class ItemReading extends GrantReading {
     if (u.effects !== undefined) {
       this.hasUse = true;
       if (!Array.isArray(u.effects) || !u.effects.length) return this.bad(`${at}.effects is not a list of steps.`);
-      const potion = d.category === 'potion';
-      this.line(potion ? 'Its steps run on the user, or on a creature within 5 feet that the user gives it to (a potion may be given). Nothing else can be aimed at.' : 'Its steps run on the user alone: the engine has no way to aim an item\'s steps at anyone else.', 1);
+      const potion = d.category === 'potion', aimedHit = isObj(u.hit);
+      this.line(aimedHit ? 'Its steps run on the creature that was hit.' : isDuration(u.duration) && u.effects.every((x) => isObj(x) && 'nextHit' in x) ? 'Using it only arms the item; the steps below run later, on the creature a hit lands on.' : potion ? 'Its steps run on the user, or on a creature within 5 feet that the user gives it to (a potion may be given). Nothing else can be aimed at.' : 'Its steps run on the user alone: the engine has no way to aim an item\'s steps at anyone else.', 1);
       const saved = { def: this.def };
-      const harm = (() => { const o = { def: { effects: u.effects } }; let h = false; const go = (xs, depth) => { if (!Array.isArray(xs) || depth > 24) return; for (const st of xs) { if (!isObj(st)) continue; const k = STEPS.find((x) => x in st); if (k === 'attack' || k === 'save' || k === 'damage' || k === 'fall' || (k === 'condition' && !BENEFICIAL_CONDITIONS.includes(st.condition))) h = true; for (const b of BRANCHES) go(st[b], depth + 1); } }; go(o.def.effects, 0); return h; })();
+      const harm = !aimedHit && (() => { const o = { def: { effects: u.effects } }; let h = false; const go = (xs, depth) => { if (!Array.isArray(xs) || depth > 24) return; for (const st of xs) { if (!isObj(st)) continue; const k = STEPS.find((x) => x in st); if (k === 'attack' || k === 'save' || k === 'damage' || k === 'fall' || (k === 'condition' && !BENEFICIAL_CONDITIONS.includes(st.condition))) h = true; for (const b of BRANCHES) go(st[b], depth + 1); } }; go(o.def.effects, 0); return h; })();
       void saved;
       if (harm && !potion) { this.line('Some of these steps do harm, and they run on the user: it would hurt the user, not an enemy. The DM should not approve it unless that is meant.', 1); this.bad(`${at}: harmful steps run on the user of the item.`); }
-      this.stepsUnder(u.effects, `${at}.effects`, potion ? 'the creature it is used on' : 'the user', 'instant', 1);
+      this.stepsUnder(u.effects, `${at}.effects`, aimedHit ? 'the creature hit' : potion ? 'the creature it is used on' : 'the user', isDuration(u.duration) ? u.duration : 'instant', 1);
     }
     if (u.spell === undefined && u.effects === undefined) this.bad(`${at} casts a spell or has steps.`);
   }
