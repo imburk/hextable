@@ -24,21 +24,26 @@ function initiative(s) {
   return JSON.stringify(r.events.find((e) => e.type === "encounterStart"));
 }
 
-test("a module's start.seed is the game's seed, whatever seed the caller passes", () => {
-  const a = startAdventure(mill(1312), 5, { hash: HASH }), b = startAdventure(mill(1312), 99, { hash: HASH });
+test("in the guided version a module's start.seed is the game's seed, whatever seed the caller passes", () => {
+  const a = startAdventure(mill(1312), 5, { hash: HASH, guided: true }), b = startAdventure(mill(1312), 99, { hash: HASH, guided: true });
   assert.equal(a.rng, 1312);
   assert.equal(b.rng, 1312);
   assert.equal(initiative(a), initiative(b));
 });
 
-test("freeDice keeps the caller's seed even when the module names one", () => {
-  const a = startAdventure(mill(1312), 5, { hash: HASH, freeDice: true });
+test("outside the guided version the caller's seed is kept even when the module names one, so a real replay gets fresh dice", () => {
+  const a = startAdventure(mill(1312), 5, { hash: HASH }), b = startAdventure(mill(1312), 99, { hash: HASH });
   assert.equal(a.rng, 5);
+  assert.equal(b.rng, 99);
+  assert.notEqual(initiative(a), initiative(b));
+  // Only a true `guided` picks the module's seed.
+  assert.equal(startAdventure(mill(1312), 5, { hash: HASH, guided: "yes" }).rng, 5);
 });
 
 test("a module without start.seed starts on the caller's seed, as before", () => {
   assert.equal(startAdventure(mill(), 5, { hash: HASH }).rng, 5);
   assert.equal(startAdventure(mill(), 6, { hash: HASH }).rng, 6);
+  assert.equal(startAdventure(mill(), 6, { hash: HASH, guided: true }).rng, 6);
 });
 
 test("the linter refuses a start.seed that is not a whole number from 0 to 2,147,483,647", () => {

@@ -989,7 +989,7 @@ export function fillStage(state, modules, action) {
 
 // A new game from a module (Decision 7): an empty game, the module added, then the party taken to its start, in one pure step. `opts`:
 // `hash` (64 hex digits, or "sha256:" and them: the caller hashes `canonical`), `party` (as `newGame` takes it; the four starters without
-// it; or the string `'pregens'`: the module's own heroes, #1727), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out), `freeDice` (keep the caller's `seed` even when the module names its own `start.seed`; without it a module's seed wins, docs/specs/guided-scenario.md G1). The
+// it; or the string `'pregens'`: the module's own heroes, #1727), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out), `guided` (true: the DM chose the guided version, so a module's own `start.seed` is the game's seed; without it the caller's `seed` is kept, so a group replaying the module for real gets fresh dice, docs/specs/guided-scenario.md G1). The
 // module's settings are the game's (`takeaway` is not in this game yet and is left out); its clock is the game's. Throws an Error with the
 // first refusal sentence when the module is refused, as `newGame` throws on a bad party. Replaying the game's history starts from here.
 export function startAdventure(unpacked, seed = 7, opts = {}) {
@@ -1010,7 +1010,7 @@ export function startAdventure(unpacked, seed = 7, opts = {}) {
     const n = party?.length ?? 4, spots = [];
     for (let q = 0; spots.length < n; q++) spots.push({ q, r: 0, z: 0 });
     const s = {
-      version: VERSION, rng: (Number.isInteger(data.start.seed) && !opts.freeDice ? data.start.seed : seed) | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
+      version: VERSION, rng: (Number.isInteger(data.start.seed) && opts.guided === true ? data.start.seed : seed) | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
       map: holdingMap(n), entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], campaign: emptyCampaign(), timeline: [],
       settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
     };

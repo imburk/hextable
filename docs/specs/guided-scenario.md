@@ -14,7 +14,7 @@ What is missing is the seed (G1), the cues (G2 to G4), the video links (G5), and
 
 ## Decision 1: the module may name its seed (G1, built)
 
-`start.seed`, a whole number from 0 to 2³¹−1. When a module names one, `startAdventure` starts the game's dice from it, whatever seed the caller passes, so every table that begins the module with the same party and the same actions sees the same dice. The caller may still pass `{ freeDice: true }` to keep its own seed (a DM who wants a different night, or "skip the tutorial" chosen before the start). A module without `start.seed` starts as today.
+`start.seed`, a whole number from 0 to 2³¹−1. When a module names one and the DM chooses the guided version, `startAdventure(unpacked, seed, { guided: true })` starts the game's dice from it, whatever seed the caller passes, so every table that begins the guided game with the same party and the same actions sees the same dice. Without `guided` the caller's seed is kept, so a group that replays the module for real gets fresh dice. A module without `start.seed` starts on the caller's seed either way. (Amended 19 December 2026, the owner's answer to question 1: the seed applies only in the guided version; it first shipped as "always, unless `freeDice`".)
 
 The seed is the whole of "fixed dice": the engine never takes a die from the guide. If the players do something other than the scripted action, the dice that follow are different, which is right: the rails are a suggestion the engine does not enforce.
 
@@ -74,23 +74,24 @@ From round `scripted + 1` the cue is the round's hints only, and still private.
 - Spoken narration or video hosting. Modules carry links, not videos.
 - An AI DM running the cues.
 
-## Questions for the owner
+## The owner's answers (19 December 2026)
 
-1. Should `start.seed` win over the caller's seed by default (as built), or only when the DM ticks "Play the guided version"?
-2. Is "guide off" per player (as here) or one switch for the whole table?
-3. Should a DM cue (the Sayback speaks, flood the Dry Cut) become a card on the DM's to-do tray?
+1. `start.seed` applies only when the DM chooses the guided version (`guided: true`), not by default. Built: Decision 1 and G1.
+2. "Guide off" is per player, as Decision 3 says.
+3. Yes: a DM cue (the Sayback speaks, flood the Dry Cut) becomes a card on the DM's to-do tray (`docs/specs/dm-todo.md`), built now rather than after G3 to G6. Stage G7 below.
 
 ## Build order
 
 | Stage | What | Files |
 |---|---|---|
-| G1 (#1773) | `start.seed` in the module and `startAdventure`; `freeDice` | `adventure.js`, its test (built) |
+| G1 (#1773) | `start.seed` in the module and `startAdventure`; `guided` | `adventure.js`, its test (built) |
 | G2 (#1774) | the `guide` section and its linter | `adventure.js`, `docs/specs/adventure-module.md`, a test |
 | G3 (#1775) | the private cue, `guide { off }`, the twin test | `engine.js`, `view.js`, `packages/server/src/tables.js`, `packages/server/test/twin-worlds.test.js` |
 | G4 (#1776) | the guide card, highlight, skip, phone layout | client table UI files |
 | G5 (#1777) | video rows on the sheet and the card | client sheet and prompt files |
 | G6 (#1778) | `scripts/adventure.mjs guide` | `scripts/adventure.mjs`, a test |
+| G7 | a DM cue as a card on the DM's to-do tray (the owner's answer 3) | `todo.js`, `engine.js`, `docs/specs/dm-todo.md`, a test |
 
 ## Build notes
 
-- **G1 (14 December 2026).** `start.seed` is a whole number from 0 to 2147483647; the linter refuses anything else with a sentence that says so. `startAdventure` uses it unless `opts.freeDice` is true. Tested in `packages/rules/test/adventure-seed.test.js`: the same module started with two different caller seeds rolls the same initiative; with `freeDice` it does not; a module without `start.seed` keeps the caller's seed.
+- **G1 (14 December 2026).** `start.seed` is a whole number from 0 to 2147483647; the linter refuses anything else with a sentence that says so. `startAdventure` uses it only when `opts.guided` is true (19 December 2026; it first used it unless `opts.freeDice` was true). Tested in `packages/rules/test/adventure-seed.test.js`: the same module started guided with two different caller seeds rolls the same initiative; not guided, each keeps its caller's seed and the initiative differs; a module without `start.seed` keeps the caller's seed.
