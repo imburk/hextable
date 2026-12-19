@@ -43,7 +43,12 @@ button.ap-row.off { opacity: 1; border-style: dashed; }
 .ap-slots { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; }
 .ap-slot .pips { letter-spacing: 1px; color: var(--accent); } .ap-slot.spent b { opacity: .6; }
 .ap-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.ap-tools label { display: flex; align-items: center; gap: 6px; font-size: 13px; } .ap-tools select { min-height: 44px; } .ap-tools button { min-height: 44px; }
+.ap-tools button { min-height: 44px; padding: 2px 14px; }
+/* The sheet: a card in the pane on a wide screen, a sheet from the bottom on a phone. */
+.ap-sheet { display: grid; gap: 8px; margin: 0 0 8px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.ap-sort { display: flex; align-items: center; gap: 8px; font-size: 13px; } .ap-sort select { min-height: 44px; flex: 1; }
+.ap-sf-end { display: flex; justify-content: flex-end; gap: 6px; } .ap-sf-end button { min-height: 44px; padding: 2px 16px; }
+@media (max-width: 600px) { .ap-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; max-height: 70vh; overflow-y: auto; border-radius: var(--radius) var(--radius) 0 0; background: var(--panel); box-shadow: 0 -4px 16px rgba(0,0,0,.4); padding-bottom: max(8px, var(--safe-b)); } }
 .ap-filters { display: grid; gap: 4px; margin: 0 0 6px; }
 .ap-fgroup { display: flex; flex-wrap: wrap; gap: 4px; }
 button.ap-fchip { min-height: 44px; padding: 2px 12px; border-radius: 999px; font-size: 13px; }
