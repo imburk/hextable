@@ -607,7 +607,7 @@ body.in-scene #lastline { display: none; }
 #order .ord.dead { opacity: .5; text-decoration: line-through; }
 #order .ord.unseen { background: var(--panel-2); border-style: dashed; }
 #order .ord.unseen.now { background: var(--accent); border-style: solid; }
-body.order-on #hint { top: calc(var(--safe-t) + 30px + 10px); }
+body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just under the strip: the question a tap on a name asks must not reach further down the map than it did */
 @media (prefers-contrast: more) { #order .ord { border-width: 2px; } }
 /* The Reactions summary (#1954): one line to a reaction and a Change button. */
 .rx-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
