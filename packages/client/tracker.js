@@ -40,20 +40,9 @@ export function trackerRows(S, { dm = false } = {}) {
   return [...ordered, ...party.filter((e) => !ordered.includes(e)), ...(dm ? all.filter((e) => e.hidden && e.side !== 'party') : [])].map((e) => ({ e, now: false }));
 }
 
-// #1945 (table-ui.md T3b, "The lead"): who leads the party now. A leader is a living party member the party is following outside a fight; the state a viewer
-// is sent already holds `follow` on each follower, so nothing more is sent. Returns a Set of ids (empty in a fight, where nobody falls in line).
-export function leaderIds(S) {
-  const out = new Set();
-  if (!S || S.encounter) return out;
-  for (const x of Object.values(S.entities ?? {})) if (x.side === 'party' && !x.dead && !x.hidden && x.follow && x.follow !== x.id && S.entities[x.follow]) out.add(x.follow);
-  return out;
-}
+export { leaderIds, labelMarks } from './labels.js';       // #1945: they live in labels.js (pure, no imports) so render-three.js can read them without the tracker
+import { leaderIds } from './labels.js';
 export const LEAD_TAG = 'Leads the party';
-// #1945: the marks on a creature's pawn label, in the order they are drawn (render-three.js keeps the words, MARKS). `leaders` is leaderIds(S), worked out once for all the pawns.
-export function labelMarks(S, e, leaders) {
-  if (e.dead) return [];
-  return [e.hp <= 0 && !e.cond.stable && 'dying', e.cond.prone && e.hp > 0 && 'prone', e.cond.dodging && 'dodging', e.follow && !S.encounter && 'following', !S.encounter && leaders.has(e.id) && 'leading'].filter(Boolean);
-}
 
 // What an update changed about the lead, from who led before it (`was`, a Set of ids from `leaderIds`, kept by the caller: a solo table hands the page the one state object each
 // time, changed in place, so the state before cannot be read back from it), the state after and the events between: { takes: [{ id, ev }], left: [ids] }. `takes`: a creature that
