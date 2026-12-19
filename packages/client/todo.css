@@ -41,3 +41,15 @@
 .todo-hp1 { flex-basis: 100%; color: var(--muted); font-size: 13px; }
 .todo-quick select { max-width: 100%; }
 .todo-left { font-weight: 600; }
+
+/* A player's request to level up, in the DM's tray (todo.js, #1944): the Level up button is the card's first act, Dismiss is quieter. */
+.todo-lvl .lu-why { margin: 0; font-size: 14px; }
+.todo-lvgo { flex: 2 1 10em; background: var(--accent); color: var(--accent-ink, #111); border-color: var(--accent); font-weight: 700; }
+.todo-lvgo:disabled { background: var(--panel-2); color: var(--muted); border-color: var(--line); font-weight: 400; }
+.todo-lvx { flex: 1 1 6em; min-height: 48px; }
+
+/* The player's side (levelup.js, #1944): the one button there is on the rewards card, the sheet, the character card and the level card, and what it turns to. It is
+   not `lu-go` (a player never has a Level up button), so it is drawn here, where it is always loaded. */
+.lu-ask { min-height: 48px; padding: 0 16px; flex: 1 1 180px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.lu-chip .lu-ask, .lc-row .lu-ask { flex: 0 0 auto; min-height: 44px; }
+.lu-asked { flex: 1 1 100%; color: var(--text); font-size: 14px; font-weight: 700; }

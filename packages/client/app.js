@@ -51,7 +51,7 @@ import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, j
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
 import { initWaiting, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -805,9 +805,13 @@ const tideSay = (ev) => {
   return tideSaid.get(ev);
 };
 // The log's line for an event: [text, class, kind], kind being what the log filters by (logview.js). null when the event says nothing.
+// #1945: the `follow` events of an update that put a new leader at the head of the party (tracker.js `leadChange`), found by the update that brought them; the log's line for one says so.
+const takesLead = new WeakSet();
+let leadsSeen = new Set();       // who led after the last update: a solo table's state is one object changed in place, so the update before cannot be looked back at
 function describe(ev) {
   const t = tideSay(ev);
   if (t) return withLuck([t.line, '', kindOf(ev)], ev);
+  if (ev.type === 'follow' && ev.leader && takesLead.has(ev)) return withLuck([`${takesLeadWords(name(ev.leader))} ${name(ev.id)} follows ${name(ev.leader)}.`, '', kindOf(ev)], ev);       // the follow that put somebody behind a new leader (kept out of `words`: follow-line.test.js reads that case alone)
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
   const d = c ? [c, ''] : words(ev);
   return d ? withLuck([d[0], d[1] || '', kindOf(ev)], ev) : null;
@@ -1041,6 +1045,8 @@ function onUpdate(state, events, fresh) {
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') toast(String(ev.text), true);      // a hero who could not get into the fight (`joinFight`)
+  { const ch = leadChange(first ? null : leadsSeen, S, events); leadsSeen = leaderIds(S);       // #1945 (T3b): a new leader is in the log, and the player who led before is told (not the one who took it, who knows)
+    for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   TL.setPace(pace());
   if (first) {
@@ -1057,6 +1063,7 @@ function onUpdate(state, events, fresh) {
   }
   if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
   QE.events(events);
+  TD.events(events);      // a player's note asking to level up becomes a card (the DM's state has no timeline); TD.sync runs in the render below
   ASKS.feed(events, fresh); ASKS.sync();
   SC.events(events);
   AP.updated(events);
@@ -1781,13 +1788,14 @@ function refresh() {
     };
     for (const m of masters) push(m, false);
     for (const c of mineRows.filter((k) => k.bond && !list.some((l) => l.x === k))) list.push({ x: c, under: true });
+    const leading = leaderIds(S);
     const html = list.map(({ x, under }) => {
       const claimable = x.kind === 'pc' && !isDM() && !hasChar && !x.owner;
       const boss = x.bond ? S.entities[x.bond.to] : null;
-      const sub = x.bond ? `${MONSTERS[x.tpl]?.name ?? x.bond.kind} \u00b7 ${boss ? shownName(S, boss) : 'someone'}'s ${x.bond.kind}` : `Level ${x.level} ${classTitle(x)}`;
+      const leads = leading.has(x.id), sub0 = x.bond ? `${MONSTERS[x.tpl]?.name ?? x.bond.kind} \u00b7 ${boss ? shownName(S, boss) : 'someone'}'s ${x.bond.kind}` : `Level ${x.level} ${classTitle(x)}`, sub = leads ? `${sub0} \u00b7 leads the party` : sub0;
       const state = claimable ? 'Play as\u2026' : x.dead ? 'Dead' : x.hp <= 0 ? 'Down' : enc && x.id === cur ? 'Your turn' : x.abil ? `${x.hp} / ${x.maxHp} HP` : '';
       const frac = Math.round(Math.max(0, Math.min(1, hpFraction(x))) * 100);
-      return `<button type="button" class="pr${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${claimable ? '<span class="pr-pre">Play as </span>' : ''}${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
+      return `<button type="button" class="pr${leads ? ' lead' : ''}${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${claimable ? '<span class="pr-pre">Play as </span>' : ''}${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
     }).join('');
     if (party.dataset.sig !== html) { party.dataset.sig = html; party.innerHTML = html; }
   }
@@ -2148,7 +2156,7 @@ function renderSheet() {
   $('sheet-body').innerHTML = `
     <h2 class="sr-only">${esc(e.name)}</h2>
     ${isDM() ? importLine(T.solo ? soloRecall(['chronicle']) : chron, e) : ''}
-    ${levelUpHtml(S, e, { dm: isDM(), tag: 'sheet' })}
+    ${levelUpHtml(S, e, { dm: isDM(), tag: 'sheet', me: T?.you?.userId ?? null })}
     ${isDM() && missingText(e) ? `<p class="note" id="sheet-subclass-missing">${esc(missingText(e))}</p>` : ''}
     ${CLS.sheetBanner(e)}
     ${sec('abilities', 'Abilities and skills', `
@@ -3460,7 +3468,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
   if (mode.kind === 'spell' && !SPELLS[mode.id]) mode = MOVE;
   if (S) refresh();
 } });
-const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, toast, waitLine: $('todo-wait'), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
+const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 // One tap to talk (#1816): a button beside the chips (or T on a keyboard) opens a one-line bar; Enter sends the line and closes it. It speaks as the speaker the Say box of
 // Log and chat has (that box builds the choices: here they are copied), and the choice either one makes is kept on this device (`hextable.sayAs`).
@@ -3515,7 +3523,7 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM,
 const LG = initLegendary({ mount: document.body.appendChild(document.createElement('div')), skip: () => skipping(), auto: () => $('dm-auto').checked, state: () => S, isDM, act: (a) => act(a), toast: (m) => toast(m), dry, mode: () => mode, setMode: (m) => setMode(m), move: MOVE, render: () => refresh() });      // the DM's legendary window (legendary.js)
 // The cards that come after a fight: the party has fallen (defeat.js). Drawn from the state once the beats that led to it have played.
 const DF = initDefeat({ state: () => S, isDM, solo: () => !!T?.solo, info: () => T?.undoInfo ?? {}, rewind: (to) => T.rewind?.(to) });
-const CC = initConclusion({ act, state: () => S, isDM, owns: (e) => !isDM() && ownerOf(S, e) === T?.you?.userId, solo: () => !!T?.solo, code: () => T?.you?.code ?? 'solo', prefs, levelUp: (id) => QE.levelUp(id) });
+const CC = initConclusion({ act, state: () => S, isDM, userId: () => T?.you?.userId ?? null, owns: (e) => !isDM() && ownerOf(S, e) === T?.you?.userId, solo: () => !!T?.solo, code: () => T?.you?.code ?? 'solo', prefs, levelUp: (id) => QE.levelUp(id) });
 // Decision 2 (one overlay at a time): a card (rewards, defeat) folds the menu as a prompt does, once, as it comes, and the menu does not come back by itself.
 // The cards show and hide themselves (a chip, a button of the DM's tools, a sync), so what is watched is the page: the class each puts on the body.
 { let up = false;
@@ -3539,7 +3547,7 @@ const CLS = initClasses({ act, state: () => S, mine, isDM, toast,
 $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[data-levelup]'); if (b && !b.disabled) QE.levelUp(b.dataset.levelup); });
 // The Items tab arms a spell from an item that is aimed (a Light with an object in reach is one: `needsAim` in actionpanel.js `itemRows`, #1562); the hint bar asks where it shines as it does for the spell itself.
 const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); };
-const AP = initActionPanel({ comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
+const AP = initActionPanel({ userId: () => T?.you?.userId ?? null, comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
   castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); showSkills($('ap-bar-sheet'), $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
   budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }),
   openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },

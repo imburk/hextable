@@ -10,7 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, shiftIn, tierOf } from './labels.js';
+import { keepNames, shiftIn, tierOf, labelMarks, leaderIds } from './labels.js';       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
@@ -21,7 +21,7 @@ import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
 import { BLOCK, THUMB, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, girth, lightAt, makeBlob, makePawn, makeVeil, model, outlineSig, pawnHeight, sightSig, spot, stand, surfY, swingDoor, tileSig, zoneHexes, zoneLabel } from './three-build.js';
 
-const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following' };
+const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
 const FLASH = 0.45, SHAKE = 0.5, RETRY_MS = 8000, HOLD_MAX = 4, SLAB = 0.35;
 const MELD_SINK = 0.55, MELD_ALPHA = 0.38;       // how plain the marker of a creature merged with stone is drawn
@@ -335,6 +335,7 @@ export class ThreeRenderer {
       a.blob.free(); a.xray.free(); a.dying?.piece.free(); a.pup?.dispose();
       this.actors.delete(id);
     }
+    const leaders = leaderIds(state);       // #1945: who leads the party, once for all the labels
     for (const e of Object.values(state.entities)) {
       let a = this.actors.get(e.id);
       const w = e.melded ? this.#sunk(e, state.map) : spot(state.map, e, e.pos), calm = snap || !!e.hidden;
@@ -378,7 +379,7 @@ export class ThreeRenderer {
         el.hidden = !bar.show; el.classList.toggle('notch', bar.notch); a.el.querySelector('i').style.width = `${bar.frac * 100}%`; }
       { const air = e.dead ? null : breathView(state, e), el = a.el.querySelector('.breath');       // under the surface and holding breath (breath.js): a bar that empties, in the warning colour in the last two rounds
         el.hidden = !air; if (air) { el.classList.toggle('warn', air.warn); el.firstChild.style.width = `${air.frac * 100}%`; el.setAttribute('aria-label', `${shown}: ${air.words}`); el.title = air.words; } }
-      const marks = e.dead ? [] : [e.hp <= 0 && !e.cond.stable && 'dying', e.cond.prone && e.hp > 0 && 'prone', e.cond.dodging && 'dodging', e.follow && !state.encounter && 'following'].filter(Boolean);
+      const marks = labelMarks(state, e, leaders);
       const mk = marks.join();
       if (mk !== a.marks) { a.marks = mk; a.el.lastChild.replaceChildren(...marks.map((m) => Object.assign(document.createElement('b'), { className: m, textContent: MARKS[m] }))); }
       { const sig = `${a.el.textContent}|${a.el.className}|${a.el.querySelector('.bar').hidden}${a.el.querySelector('.breath').hidden}`; if (sig !== a.sig) { a.sig = sig; a.box = null; } }       // #1845: the label's words or parts changed: it is measured again (labels.js), once, not every frame

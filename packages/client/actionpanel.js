@@ -574,6 +574,21 @@ export const SPELL_KIND_CHIPS = ['damage', 'healing', 'control', 'utility'];
 export const SPELL_CASTS = ['Action', 'Bonus', 'Reaction', 'Longer'];
 export const noFilters = () => ({ cast: [], conc: false, ritual: false, level: [], can: false, kind: [] });
 export const filtersOn = (f) => f.cast.length + f.level.length + f.kind.length + (f.conc ? 1 : 0) + (f.ritual ? 1 : 0) + (f.can ? 1 : 0);
+// The Sort and filter button and its sheet as markup (pure, so a test can read it). `bar` is the one button, with the count of filters on; `sheet` is '' while it is shut.
+const sfChip = (f, label, on) => `<button type="button" class="ap-fchip" data-f="${esc(f)}" aria-pressed="${on}">${esc(label)}</button>`;
+export function sortFilterHtml({ sort, filters, open }) {
+  const n = filtersOn(filters);
+  const bar = `<div class="ap-tools"><button type="button" id="ap-sortfilter" data-filters aria-haspopup="dialog" aria-expanded="${!!open}">Sort and filter${n ? ` (${n})` : ''}</button></div>`;
+  const sheet = !open ? '' : `<div class="ap-sheet" id="ap-sf-sheet" role="dialog" aria-label="Sort and filter">
+    <label class="ap-sort">Sort <select data-sort>${Object.entries(SPELL_SORTS).map(([k, v]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+    <div class="ap-filters">
+      <span class="ap-fgroup" role="group" aria-label="Casting time">${SPELL_CASTS.map((c) => sfChip(`cast:${c}`, c, filters.cast.includes(c))).join('')}</span>
+      <span class="ap-fgroup" role="group" aria-label="Level">${sfChip('level:cantrip', 'Cantrips', filters.level.includes('cantrip'))}${sfChip('level:prepared', 'Prepared', filters.level.includes('prepared'))}</span>
+      <span class="ap-fgroup" role="group" aria-label="Kind">${SPELL_KIND_CHIPS.map((k) => sfChip(`kind:${k}`, k[0].toUpperCase() + k.slice(1), filters.kind.includes(k))).join('')}</span>
+      <span class="ap-fgroup" role="group" aria-label="Other">${sfChip('conc', 'Concentration', filters.conc)}${sfChip('ritual', 'Ritual', filters.ritual)}${sfChip('can', 'Can cast now', filters.can)}</span></div>
+    <div class="ap-sf-end">${n ? '<button type="button" data-clear>Clear</button>' : ''}<button type="button" data-filters>Done</button></div></div>`;
+  return { bar, sheet };
+}
 
 // The rows of the Spells tab: every spell of `e`, then Metamagic for a sorcerer (`meta`: the button classes.js builds, or null).
 export function spellRows(S, e, { mode = null } = {}) {
@@ -1110,6 +1125,7 @@ export function initActionPanel(ctx) {
   // #750 part 2: the choices an armed action waits for (a spell's slot level, its weapon or skill), at the top of the open section. One element, moved into the pane that is open.
   const choicesEl = mk('div', { id: 'ap-choices', class: 'ap-choices', role: 'group' }); choicesEl.hidden = true;
   let choiceSeen = '';
+  let sfSeen = '';                                       // what the Sort and filter sheet was opened over: the creature, the armed action and the tab; a change shuts it (a sheet left open over the list on a phone hides the rows and the tab bar)
   choicesEl.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-ch]'); if (!b || ctx.skipping()) return;
     if (b.getAttribute('aria-disabled') === 'true') return ctx.toast(b.dataset.why);
@@ -1267,6 +1283,7 @@ export function initActionPanel(ctx) {
     else filters[g] = filters[g].includes(v) ? filters[g].filter((x) => x !== v) : [...filters[g], v];
     keep(`[data-f="${CSS.escape(c.dataset.f)}"]`);
   });
+  panes.spells.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && filtersOpen && ev.target.closest('.ap-sheet')) { ev.stopPropagation(); filtersOpen = false; keep('#ap-sortfilter'); } });
   findIn.addEventListener('input', () => { findText = findIn.value; ctx.render(); });
   panes.spells.addEventListener('change', (ev) => { if (ev.target.matches('[data-sort]')) { prefs.set('hextable.spellSort', ev.target.value); keep('[data-sort]'); } });
   panes.explore.addEventListener('toggle', (ev) => { if (ev.target.matches('details.ap-more')) moreOpen = ev.target.open; }, true);
@@ -1298,17 +1315,10 @@ export function initActionPanel(ctx) {
     const strip = slotStrip(e);
     return strip.length ? `<div class="ap-slots" role="group" aria-label="Spell slots">${strip.map((t) => `<span class="ap-slot${t.left ? '' : ' spent'}"><b>${esc(t.label)}</b> <span class="pips" aria-hidden="true">${'●'.repeat(Math.max(0, Math.min(t.left, t.max)))}${'○'.repeat(Math.max(0, t.max - t.left))}</span><span class="sr-only"> ${t.left} of ${t.max} left</span></span>`).join('')}</div>` : '';
   };
-  const chip = (f, label, on) => `<button type="button" class="ap-fchip" data-f="${esc(f)}" aria-pressed="${on}">${esc(label)}</button>`;
+  // The Spells tab's one "Sort and filter" button and the small sheet it opens (docs/specs/player-screen.md, Decision 9): the sort, the filter chips, Clear and Done. The sorting and filtering are unchanged.
   const toolbarHtml = () => {
-    const n = filtersOn(filters), sort = sortNow();
-    const panel = !filtersOpen ? '' : `<div class="ap-filters">
-      <span class="ap-fgroup" role="group" aria-label="Casting time">${SPELL_CASTS.map((c) => chip(`cast:${c}`, c, filters.cast.includes(c))).join('')}</span>
-      <span class="ap-fgroup" role="group" aria-label="Level">${chip('level:cantrip', 'Cantrips', filters.level.includes('cantrip'))}${chip('level:prepared', 'Prepared', filters.level.includes('prepared'))}</span>
-      <span class="ap-fgroup" role="group" aria-label="Kind">${SPELL_KIND_CHIPS.map((k) => chip(`kind:${k}`, k[0].toUpperCase() + k.slice(1), filters.kind.includes(k))).join('')}</span>
-      <span class="ap-fgroup" role="group" aria-label="Other">${chip('conc', 'Concentration', filters.conc)}${chip('ritual', 'Ritual', filters.ritual)}${chip('can', 'Can cast now', filters.can)}</span></div>`;
-    const bar = `<div class="ap-tools"><label>Sort <select data-sort>${Object.entries(SPELL_SORTS).map(([k, v]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      <button type="button" data-filters aria-expanded="${filtersOpen}">Filters${n ? ` (${n})` : ''} ${filtersOpen ? '▴' : '▾'}</button>${n ? '<button type="button" data-clear>Clear</button>' : ''}</div>`;
-    return { bar, panel };
+    const html = sortFilterHtml({ sort: sortNow(), filters, open: filtersOpen });
+    return { bar: html.bar, panel: html.sheet };
   };
   function spellsPane(S, e, mode, fight) {
     if (findFor !== e.id) { findFor = e.id; findText = ''; findIn.value = ''; }
@@ -1461,7 +1471,7 @@ export function initActionPanel(ctx) {
       $('c-hp-text').textContent = showNumbers ? `${e.hp} / ${e.maxHp} HP${e.tempHp > 0 ? ` +${e.tempHp} temp` : ''}` : { dead: 'Dead', down: 'Down', bloodied: 'Bloodied', healthy: 'Healthy' }[looks];
       if (noHealth) $('c-hp-text').textContent = '';
       $('c-ac').textContent = showNumbers ? `AC ${acShown(S, e, ctx.isDM()).ac}` : '';
-      setHtml($('c-level'), showNumbers && e.kind === 'pc' ? levelUpChip(S, e, { dm: ctx.isDM() }) : '');      // XP reached the next level: Level up (the DM), or why not (#672)
+      setHtml($('c-level'), showNumbers && e.kind === 'pc' ? levelUpChip(S, e, { dm: ctx.isDM(), me: ctx.userId?.() ?? null }) : '');      // XP reached the next level: Level up (the DM), or why not (#672)
       $('c-end').hidden = !(my && enc && cur === e.id);      // the turn line's own End turn (`#btn-end`, app.js) follows the same rule
       // A companion's player may hand its turns to the engine's companion brain (companions.md, Decision 9): { type: 'companion', actor, auto }.
       let letIt = $('btn-let');
@@ -1502,6 +1512,7 @@ export function initActionPanel(ctx) {
       let tab = wanted ?? (!kinds.length && !G.empty && ctxNow.situation !== 'down' ? 'sheet' : ctxNow.situation === 'wait' && kinds.some((g) => g.id === 'reactions') ? 'reactions' : defaultTab(ctxNow, kinds, { pref: pref(), last: last() })) ?? '';
       if (ch && !tab) tab = armedId ?? kinds[0]?.id ?? 'sheet';      // the choices need a section to sit in: closing every section does not hide them
       openNow = tab;
+      { const k = `${e.id}|${mode ? `${mode.kind}:${mode.id ?? ''}` : ''}|${tab}`; if (k !== sfSeen) { sfSeen = k; filtersOpen = false; } }
       if (ctxNow.situation === 'turn' && tab && sel.tab === null) sel.tab = tab;       // the group a turn opens on stays for the turn: spending the last slot does not move it (opensOnSpells, from main)
       // the status block's turn bar says which segment is open
       setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null, open: openNow }));

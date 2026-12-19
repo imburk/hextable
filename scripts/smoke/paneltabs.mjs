@@ -197,15 +197,19 @@ async function tabs(browser, url, label, opts) {
           const r = await page.$eval('#ap-spells .ap-slots', (el) => { const q = el.getBoundingClientRect(), p = el.closest("#ap-spells").getBoundingClientRect(); return { txt: el.textContent.replace(/\s+/g, ' ').trim(), inside: q.height > 0 && q.top >= p.top - 1 && q.bottom <= p.bottom + 1 }; });
           if (!/Level 1/.test(r.txt) || !/2 of 2/.test(r.txt) || !r.inside) throw new Error(`the slot strip (${why}): ${JSON.stringify(r)}`);
         };
+        // The sort lives in the "Sort and filter" sheet (#ap-sortfilter opens it); open it when it is shut.
+        const openSheet = async () => { if (!(await page.$('#ap-spells .ap-sheet'))) { await tap('#ap-spells #ap-sortfilter'); await waitShown(page, '#ap-spells .ap-sheet'); } };
         await strip('level sort');
+        await openSheet();
         for (const sort of ['name', 'school', 'time', 'level']) { await page.selectOption('#ap-spells [data-sort]', sort); await wait(page, (v) => document.querySelector('#ap-spells [data-sort]')?.value === v, sort); await strip(`${sort} sort`); }
         await page.selectOption('#ap-spells [data-sort]', 'name');
         await wait(page, () => localStorage.getItem('hextable.spellSort') === '"name"');
         if ((await rows()).join() !== [...all].sort().join()) throw new Error(`by name: ${await rows()}`);
-        await visit(page, 'move'); await visit(page, 'spells');
+        await tap('#ap-spells .ap-sf-end [data-filters]'); await wait(page, () => !document.querySelector('#ap-spells .ap-sheet'));      // Done: on a phone the open sheet would cover the tab bar
+        await visit(page, 'move'); await visit(page, 'spells'); await openSheet();
         if ((await page.$eval('#ap-spells [data-sort]', (x) => x.value)) !== 'name') throw new Error('the sort was not kept');
         await page.selectOption('#ap-spells [data-sort]', 'level');
-        await tap('#ap-spells [data-filters]'); await waitShown(page, '#ap-spells .ap-filters');
+        await waitShown(page, '#ap-spells .ap-filters');
         const nC = want((r) => CANTRIP.includes(r)).length;
         await tap('#ap-spells [data-f="level:cantrip"]'); await wait(page, (n) => document.querySelectorAll('#ap-spells [data-row]').length === n, nC);
         if ((await rows()).join() !== want((r) => CANTRIP.includes(r)).join()) throw new Error(`Cantrips: ${await rows()}`);
@@ -217,9 +221,9 @@ async function tabs(browser, url, label, opts) {
         await tap('#ap-spells [data-f="cast:Bonus"]'); await wait(page, (n) => document.querySelectorAll('#ap-spells [data-row]').length === n, want((r) => BONUS.includes(r)).length);
         if ((await rows()).join() !== want((r) => BONUS.includes(r)).join()) throw new Error(`Prepared, Healing and Bonus: ${await rows()}`);
         await tap('#ap-spells [data-f="can"]');
-        await wait(page, () => /Filters \(4\)/.test(document.querySelector('#ap-spells [data-filters]').textContent));
+        await wait(page, () => /^Sort and filter \(4\)$/.test(document.querySelector('#ap-spells #ap-sortfilter').textContent.trim()));
         await tap('#ap-spells [data-clear]'); await wait(page, (n) => document.querySelectorAll('#ap-spells [data-row]').length === n, all.length);
-        await tap('#ap-spells [data-filters]'); await wait(page, () => !document.querySelector('#ap-spells .ap-filters'));
+        await tap('#ap-spells .ap-sf-end [data-filters]'); await wait(page, () => !document.querySelector('#ap-spells .ap-sheet'));
         await whole(page, '#ap-spells');
       });
 
