@@ -19,7 +19,7 @@ import { levelOfPos } from './floors.js';
 import { chooseModelled, createGovernor, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
-import { BLOCK, THUMB, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, girth, lightAt, makeBlob, makePawn, makeVeil, model, outlineSig, pawnHeight, sightSig, spot, stand, surfY, swingDoor, tileSig, zoneHexes, zoneLabel } from './three-build.js';
+import { BLOCK, THUMB, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, girth, lightAt, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -255,6 +255,7 @@ export class ThreeRenderer {
     const o = (order, extra) => ({ flat: true, lit: 0, blend: true, order, ...extra });
     this.terrain = new Piece(this, { recv: true }); this.wallMesh = new Piece(this, { cast: true }); this.doorMesh = new Piece(this, { cast: true });
     this.grid = new Piece(this, o(10, { offset: true })); this.shadows = new Piece(this, o(11, { offset: true })); this.overlay = new Piece(this, o(13));
+    this.mist = new Piece(this, o(12)); this.mistKey = '';       // a lasting spell's terrain (fog, Grease, Darkness, Silence): built when `mistSig` changes, not every update (three-build.js, `buildMist`)
     this.overlayX = new Piece(this, o(13)); this.overlayX.mat.depthTest = false;       // the faint outlines of a flyer's plane and column, drawn through walls and floors (three-build.js, `through`)
     this.colEls = [];
     try { document.fonts?.ready.then(() => { for (const a of this.actors.values()) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
@@ -308,7 +309,7 @@ export class ThreeRenderer {
     const k = Math.hypot(n.x - w.x, n.z - w.z) / (Math.hypot(nf[0] - cf[0], nf[1] - cf[1]) || 1);       // drawing units in a foot
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
-  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
+  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
 
   setState(state, events = [], opt = {}) {
     this.dirty = true;
@@ -419,6 +420,7 @@ export class ThreeRenderer {
         else if (!a.fall) { a.y = yy; }
       }
     }
+    this.#buildMist();
     this.#buildOverlay();
   }
   // ---------- models (R12) ----------
@@ -702,7 +704,8 @@ export class ThreeRenderer {
   }
   zonesAt(hex) {
     if (!hex || !this.state) return [];
-    return (this.state.effects ?? []).filter((fx) => { const zh = zoneHexes(this.state, fx); return zh?.hexes.some((h) => h.q === hex.q && h.r === hex.r); }).map(zoneLabel);
+    const at = (hs) => hs?.some((h) => h.q === hex.q && h.r === hex.r);
+    return (this.state.effects ?? []).filter((fx) => at(zoneHexes(this.state, fx)?.hexes) || at(terrainCells(this.state, fx)?.cells)).map(zoneLabel);
   }
   screenOf(hex, up = 0) { const w = this.#stand(hex); return this.C ? this.#project(this.C, w.x, w.y + up, w.z) : null; }       // `up`: drawing units above the floor (a rider's saddle)
   screenOfPawn(id, up = 0) { const a = this.actors.get(id); return a && this.C ? this.#project(this.C, a.x, a.y + up, a.z) : null; }       // where a pawn is drawn, `up` drawing units over its foot (the smoke script's, to tap a rider and a mount apart)
@@ -728,7 +731,7 @@ export class ThreeRenderer {
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
-    for (const p of [this.terrain, this.wallMesh, this.grid, this.overlay, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
+    for (const p of [this.terrain, this.wallMesh, this.grid, this.overlay, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -813,6 +816,11 @@ export class ThreeRenderer {
     const { b, doorInfo } = buildWalls({ map: this.state.map, theme: this.theme, ceiling: this.ceiling, floorData: this.floorData, cut, doors: this.doors });
     this.doorInfo = doorInfo;
     this.wallMesh.set(b);
+  }
+  #buildMist() {
+    const k = mistSig(this.state, this.theme);
+    if (k === this.mistKey) return;
+    this.mistKey = k; this.mist.set(k ? buildMist({ state: this.state, theme: this.theme }) : new Builder(this.G));
   }
   #buildOverlay() {
     const b = buildOverlay({ state: this.state, hl: this.hl, theme: this.theme, pins: this.pins, pinZ: this.pinZ, bars: this.bars, barZ: this.barZ });
@@ -1107,7 +1115,7 @@ export class ThreeRenderer {
       sk.piece.place(edgeM(Math.max(0.001, sink), sk.base)); sk.piece.tint(1, 1, 1, (1 - p * p) * pulse);
     }
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
-    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay]) p.place(ident);
+    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.mist]) p.place(ident);
     for (const v of this.veils.values()) v.piece.place(ident);
   }
   #labels(C, dt) {
