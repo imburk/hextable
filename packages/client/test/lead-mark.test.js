@@ -124,3 +124,25 @@ test('the log line of the follow that puts the party behind a new leader (read o
   tagged.add(ev);
   assert.deepEqual(f(ev), ['Fighter takes the lead. Rogue follows Fighter.', '', 'x']);
 });
+
+test('the pawn label of the leader carries the leading mark outside a fight, and only then (#1945)', () => {
+  const { s, ids } = trio(), [a, b] = ids;
+  step(s, { type: 'partyFollow', leader: a }, DM);
+  const marks = (id) => T.labelMarks(s, s.entities[id], T.leaderIds(s));
+  assert.deepEqual(marks(a), ['leading']);
+  assert.deepEqual(marks(b), ['following']);
+  step(s, { type: 'partyFollow', leader: b }, DM);
+  assert.ok(!marks(a).includes('leading'), 'the mark moved with the lead'); assert.deepEqual(marks(b), ['leading']);
+  s.entities[b].dead = true;
+  assert.deepEqual(marks(b), [], 'a dead creature has no marks');
+  const f = structuredClone(s); f.entities[b].dead = false; f.encounter = { round: 1, turn: 0, order: [] };
+  assert.deepEqual(T.labelMarks(f, f.entities[a], T.leaderIds(f)), [], 'in a fight nobody leads or follows');
+  s.entities[a].hp = 0; s.entities[a].cond = { ...s.entities[a].cond, prone: true };
+  assert.ok(T.labelMarks(s, s.entities[a], new Set([a])).includes('dying'), 'the old marks are kept');
+});
+
+test('render-three.js draws the mark: it has words for it and asks labelMarks', () => {
+  const src = readFileSync(join(here, '../render-three.js'), 'utf8');
+  assert.match(src, /leading: '[^']*Leading'/);
+  assert.match(src, /labelMarks\(state, e, leaders\)/);
+});
