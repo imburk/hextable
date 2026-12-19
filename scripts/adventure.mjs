@@ -223,7 +223,7 @@ export function replayGuide(m) {
   const packs = modulePacks(unpacked), overlay = packs.length ? overlayOf(packs.map((p) => p.data)) : null;
   const DM = { role: 'dm', userId: 'guide' };
   const go = () => {
-    const s = startAdventure(unpacked, seed, { party: 'pregens', hash: hashOf(m), alias });
+    const s = startAdventure(unpacked, seed, { party: 'pregens', hash: hashOf(m), alias, guided: true });
     const hero = Object.fromEntries((m.data.pregens ?? []).map((p, i) => [p.id, `pc${i + 1}`]));
     const heroOf = Object.fromEntries(Object.entries(hero).map(([k, v]) => [v, k]));
     const send = (act, what) => {
