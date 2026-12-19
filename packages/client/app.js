@@ -1543,6 +1543,19 @@ function showTurnLine() {
   $('turn-go').hidden = !((isDM() && now) || back);
   { const words = back ? `Back to ${shownName(S, now)}` : 'Go to active', sub = lost ? aimName(now, lost.mode) : '', g = $('turn-go'), sig = `${words}|${sub}`;
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.innerHTML = `<span>${esc(words)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`; g.setAttribute('aria-label', sub ? `${words}, ${sub} armed again` : words); } }
+  showTurnVideo(now);
+}
+// G5: the scripted turn's video on the turn card, for the hero's player and the DM (docs/specs/guided-scenario.md Decision 5). Play when it has a link, its title and
+// "not made yet" when it has none, Still when it names a picture. A player who has turned the guide off is shown none. Until the guide card (G4) exists, the turn line is the card.
+function showTurnVideo(now) {
+  const g = now && (mine(now) || isDM()) && !guideOffForMe() && !S.encounter?.between ? guideNow() : null, h = g ? guideHeroOf(g.heroes, now.id) : null;
+  const r = h ? turnVideo(g.guide, h, S.encounter?.round) : null;
+  let box = $('turn-video');
+  if (!r) { if (box) { box.hidden = true; box.dataset.sig = ''; } return; }
+  if (!box) { box = Object.assign(document.createElement('div'), { id: 'turn-video' }); $('turnline').insertBefore(box, $('turn-text')); }
+  const sig = JSON.stringify(r);
+  box.hidden = false;
+  if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = guideVideoHtml(r, 'gv-turn'); bindStills(box); }
 }
 // The order strip (#1954; player-screen.md, Decision 2): a chip to a turn at the top of the map, in a fight, for a player and for a solo table (the DM's desk keeps its tracker). It starts where the current turn
 // and my own next one are both in view (tracker.js `keepInView`); it is set again when the order or the turn changes, not on each refresh, so a finger that scrolled it is left alone.
@@ -2239,10 +2252,12 @@ function renderSheet() {
     ${sec('story', 'Story', `${story}
     ${e.gear.length ? `<section><h3>Gear</h3><div class="facts">${e.gear.map((g) => `<span>${esc(g)}</span>`).join('')}</div></section>` : ''}
     ${sigilsHtml(e)}
+    ${(() => { const g = guideNow(), h = g ? guideHeroOf(g.heroes, e.id) : null; return h ? guideVideosSection(heroVideos(g.guide, h)) : ''; })()}
     ${isDM() && e.side === 'party' ? `<section id="sheet-inspire-box"><h3>Heroic Inspiration</h3><div class="row"><button type="button" id="sheet-inspire" data-inspire="${e.inspired ? 'off' : 'on'}">${e.inspired ? 'Take Heroic Inspiration' : 'Give Heroic Inspiration'}</button></div></section>` : ''}
     ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}
     ${isDM() && e.kind === 'npc' ? `<section id="sheet-refresh-box"><h3>Stat block</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from stat block</button></div><p class="note" id="sheet-refresh-note">${esc(refreshBlockNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
   bindReactions($('sheet-body'), e, act); CLS.bindSheet($('sheet-body'), e);
+  bindStills($('sheet-body'));
   for (const b of $('sheet-body').querySelectorAll('[data-levelup]')) b.onclick = () => { QE.levelUp(b.dataset.levelup); };
   for (const b of $('sheet-body').querySelectorAll('[data-sigil]')) b.onclick = () => { const r = sigilRows[Number(b.dataset.sigil)]; if (r) act(r.send); };
   if ($('sheet-refresh')) $('sheet-refresh').onclick = () => { refreshAsk = { party: false, block: e.kind === 'npc', at: Date.now() }; act({ type: 'refresh', actor: e.id }); };
@@ -2253,6 +2268,78 @@ function renderSheet() {
 
 // #974 (portalaim.js `sigilPanel`): the DM gives a creature the sigil of a permanent circle, or takes it away, by place and circle name. Only the DM's own state (it holds the world) lists any.
 let sigilRows = [];
+// ---- guide videos (G5, docs/specs/guided-scenario.md Decision 5) ----
+// A guided module's videos: Play on the turn card and a Videos row on the hero's sheet. Pure from here to the end marker (the test reads it out of this file). The guide is
+// the module's own `guide` section; the table never embeds or fetches a video: Play is a link out, opened in a new tab (on a phone, the system browser). A link that is not an
+// `https:` address reads as "not made yet", like `link: null`, so a module can ship scripts before its videos exist. A video's `picture` (a picture of the module, already the
+// table's id) is a still to look at instead, which works offline.
+function guideLink(link) {
+  if (typeof link !== 'string' || !link || link.length > 500) return null;
+  let u; try { u = new URL(link); } catch { return null; }
+  return u.protocol === 'https:' && !u.username && !u.password ? u.href : null;
+}
+const guideVideoRow = (v) => ({ id: String(v.id), title: typeof v.title === 'string' && v.title.trim() ? v.title.trim() : 'A guide video', seconds: Number.isFinite(v.seconds) && v.seconds > 0 ? Math.round(v.seconds) : null, picture: typeof v.picture === 'string' && v.picture ? v.picture : null, link: guideLink(v.link) });
+const guideList = (x) => (Array.isArray(x) ? x.filter((y) => y && typeof y === 'object') : []);
+// Which seat plays each of the module's heroes: a table seats a module's pregens as pc1, pc2, ... in their order (adventure.js `startAdventure`, as the guide replay reads
+// them). A seat whose name is not the hero's sheet name is not that hero (the party was not the module's own), so it gets no videos.
+function guideHeroes(pregens, s) {
+  const out = {};
+  guideList(pregens).forEach((p, i) => { const e = s?.entities?.[`pc${i + 1}`]; if (typeof p.id === 'string' && e && (typeof p.sheet?.name !== 'string' || e.name === p.sheet.name)) out[p.id] = e.id; });
+  return out;
+}
+// The hero (a pregen id) that an entity plays, or null.
+const guideHeroOf = (heroes, id) => Object.keys(heroes ?? {}).find((h) => heroes[h] === id) ?? null;
+// A hero's sheet rows: the videos of the scripted turns that name it, in round order, then any video whose `sheet` is it; each once.
+function heroVideos(guide, hero) {
+  if (!guide || typeof hero !== 'string') return [];
+  const vids = new Map(guideList(guide.videos).filter((v) => typeof v.id === 'string').map((v) => [v.id, v]));
+  const ids = guideList(guide.turns).filter((t) => !t.dm && t.actor === hero && typeof t.video === 'string').sort((a, b) => (a.round ?? 0) - (b.round ?? 0)).map((t) => t.video);
+  for (const v of vids.values()) if (v.sheet === hero) ids.push(v.id);
+  return [...new Set(ids)].filter((id) => vids.has(id)).map((id) => guideVideoRow(vids.get(id)));
+}
+// The video of the scripted turn a hero is taking: the fight's round `round`, inside the guide's scripted rounds; null when that turn has none.
+function turnVideo(guide, hero, round) {
+  if (!guide || typeof hero !== 'string' || !Number.isInteger(round) || round < 1 || round > (Number.isInteger(guide.scripted) ? guide.scripted : 0)) return null;
+  const t = guideList(guide.turns).find((x) => !x.dm && x.actor === hero && x.round === round && typeof x.video === 'string');
+  const v = t ? guideList(guide.videos).find((x) => x.id === t.video) : null;
+  return v ? guideVideoRow(v) : null;
+}
+const clipLength = (n) => (!n ? '' : n < 60 ? `${n} s` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`);
+// One video: its title and length, then Play (a link out) when it has a link or "not made yet" when it has none, and Still when it names a picture.
+function guideVideoHtml(r, cls = 'gv-row') {
+  const len = clipLength(r.seconds);
+  const play = r.link ? `<a class="gv-play" href="${esc(r.link)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="Play ${esc(r.title)} (opens outside the table)">Play</a>` : '<span class="gv-none">not made yet</span>';
+  const still = r.picture ? `<button type="button" class="gv-still" data-still="${esc(r.picture)}" data-caption="${esc(r.title)}" aria-label="See a still of ${esc(r.title)}">Still</button>` : '';
+  return `<div class="${cls}" data-video="${esc(r.id)}"><span class="gv-title">${esc(r.title)}${len ? ` <small>${len}</small>` : ''}</span>${play}${still}</div>`;
+}
+// The sheet's Videos part: nothing when the hero has none.
+const guideVideosSection = (rows) => (rows.length ? `<section id="sheet-videos"><h3>Videos</h3>${rows.map((r) => guideVideoHtml(r)).join('')}</section>` : '');
+// ---- end guide videos ----
+// The guide this viewer has: what the table sends it (`S.guide`, G3's view field, with its own `heroes`), or for the DM its copy of the module the party is in.
+function guideNow() {
+  if (S?.guide && typeof S.guide === 'object') return { guide: S.guide, heroes: S.guide.heroes && typeof S.guide.heroes === 'object' ? S.guide.heroes : {} };
+  if (!isDM()) return null;
+  const alias = S?.campaign?.current, data = typeof alias === 'string' ? ADV.copies.get(alias)?.data : null;
+  return data?.guide ? { guide: data.guide, heroes: guideHeroes(data.pregens, S) } : null;
+}
+const guideOffForMe = () => Array.isArray(S?.campaign?.guideOff) && S.campaign.guideOff.includes(T?.you?.userId);
+// A still: the picture full screen with its title under it; any tap or Escape closes it.
+function showStill(asset, caption) {
+  let box = $('gv-stillview');
+  if (!box) {
+    box = Object.assign(document.createElement('div'), { id: 'gv-stillview', hidden: true });
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.innerHTML = '<img alt=""><p class="gv-caption"></p><button type="button" class="gv-close">Close</button>';
+    box.onclick = () => { box.hidden = true; };
+    addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !box.hidden) box.hidden = true; });
+    document.body.append(box);
+  }
+  const img = box.querySelector('img');
+  img.removeAttribute('src'); img.alt = caption; box.querySelector('.gv-caption').textContent = caption; box.setAttribute('aria-label', caption);
+  box.hidden = false;
+  R.assetUrl(asset).then((u) => { if (!box.hidden && img.alt === caption) img.src = u; }).catch(() => { box.querySelector('.gv-caption').textContent = `${caption} (the picture is not on this device)`; });
+}
+const bindStills = (root) => { for (const b of root.querySelectorAll('[data-still]')) b.onclick = () => showStill(b.dataset.still, b.dataset.caption); };
 function sigilsHtml(e) {
   sigilRows = isDM() ? sigilPanel(S, e.id, dry) : [];
   if (!sigilRows.length) return '';
@@ -3777,7 +3864,7 @@ function start(transport, map = null) {
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.models = (msg) => MODELS.frame(msg);       // this member's own sheet of models, outside the updates (modelpack, Decision 4)
-  T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
+  T.on.modules = T.on.module = (msg) => { ADV.feed(msg); if (S && !$('sheet').hidden && S.entities[selId]?.abil) renderSheet(); if (S?.encounter) showTurnLine(); };       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
