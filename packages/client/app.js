@@ -1545,11 +1545,11 @@ function showTurnLine() {
     if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.innerHTML = `<span>${esc(words)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`; g.setAttribute('aria-label', sub ? `${words}, ${sub} armed again` : words); } }
   showTurnVideo(now);
 }
-// G5: the scripted turn's video on the turn card, for the hero's player and the DM (docs/specs/guided-scenario.md Decision 5). Play when it has a link, its title and
-// "not made yet" when it has none, Still when it names a picture. A player who has turned the guide off is shown none. Until the guide card (G4) exists, the turn line is the card.
+// G5: the scripted turn's video on the turn card (docs/specs/guided-scenario.md Decision 5), from the table's cue, so only the hero's player and the DM see it, and a player
+// who has turned the guide off sees none. Play when it has a link, its title and "not made yet" when it has none, Still when it names a picture. Until the guide card (G4)
+// exists, the turn line is the card.
 function showTurnVideo(now) {
-  const g = now && (mine(now) || isDM()) && !guideOffForMe() && !S.encounter?.between ? guideNow() : null, h = g ? guideHeroOf(g.heroes, now.id) : null;
-  const r = h ? turnVideo(g.guide, h, S.encounter?.round) : null;
+  const r = now && !S.encounter?.between ? cueVideo(S.guide) : null;
   let box = $('turn-video');
   if (!r) { if (box) { box.hidden = true; box.dataset.sig = ''; } return; }
   if (!box) { box = Object.assign(document.createElement('div'), { id: 'turn-video' }); $('turnline').insertBefore(box, $('turn-text')); }
@@ -2280,11 +2280,15 @@ function guideLink(link) {
 }
 const guideVideoRow = (v) => ({ id: String(v.id), title: typeof v.title === 'string' && v.title.trim() ? v.title.trim() : 'A guide video', seconds: Number.isFinite(v.seconds) && v.seconds > 0 ? Math.round(v.seconds) : null, picture: typeof v.picture === 'string' && v.picture ? v.picture : null, link: guideLink(v.link) });
 const guideList = (x) => (Array.isArray(x) ? x.filter((y) => y && typeof y === 'object') : []);
-// Which seat plays each of the module's heroes: a table seats a module's pregens as pc1, pc2, ... in their order (adventure.js `startAdventure`, as the guide replay reads
-// them). A seat whose name is not the hero's sheet name is not that hero (the party was not the module's own), so it gets no videos.
+// Which character plays each of the module's heroes: the party's one character whose sheet bears the pregen's name, as the table's cue finds it (view.js `guideHeroes`,
+// G3). A hero renamed, or two characters of one name, is nobody's, so it gets no videos.
 function guideHeroes(pregens, s) {
-  const out = {};
-  guideList(pregens).forEach((p, i) => { const e = s?.entities?.[`pc${i + 1}`]; if (typeof p.id === 'string' && e && (typeof p.sheet?.name !== 'string' || e.name === p.sheet.name)) out[p.id] = e.id; });
+  const out = {}, pcs = Object.values(s?.entities ?? {}).filter((x) => x && x.side === 'party' && x.kind === 'pc');
+  for (const p of guideList(pregens)) {
+    const name = typeof p.id === 'string' && typeof p.sheet?.name === 'string' && p.sheet.name ? p.sheet.name : null;
+    const match = name ? pcs.filter((x) => (x.sheet?.name ?? x.name) === name) : [];
+    if (match.length === 1) out[p.id] = match[0].id;
+  }
   return out;
 }
 // The hero (a pregen id) that an entity plays, or null.
@@ -2297,13 +2301,9 @@ function heroVideos(guide, hero) {
   for (const v of vids.values()) if (v.sheet === hero) ids.push(v.id);
   return [...new Set(ids)].filter((id) => vids.has(id)).map((id) => guideVideoRow(vids.get(id)));
 }
-// The video of the scripted turn a hero is taking: the fight's round `round`, inside the guide's scripted rounds; null when that turn has none.
-function turnVideo(guide, hero, round) {
-  if (!guide || typeof hero !== 'string' || !Number.isInteger(round) || round < 1 || round > (Number.isInteger(guide.scripted) ? guide.scripted : 0)) return null;
-  const t = guideList(guide.turns).find((x) => !x.dm && x.actor === hero && x.round === round && typeof x.video === 'string');
-  const v = t ? guideList(guide.videos).find((x) => x.id === t.video) : null;
-  return v ? guideVideoRow(v) : null;
-}
+// The video of the turn the table's cue is for (`S.guide`, G3: sent only to the DM and to the player whose hero's scripted turn it is, and to that player only while
+// they keep the guide on); null for a DM cue, the hints after the scripted rounds, or a turn with no video.
+const cueVideo = (cue) => (cue && typeof cue === 'object' && cue.kind === 'turn' && cue.video && typeof cue.video === 'object' && typeof cue.video.id === 'string' ? guideVideoRow(cue.video) : null);
 const clipLength = (n) => (!n ? '' : n < 60 ? `${n} s` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`);
 // One video: its title and length, then Play (a link out) when it has a link or "not made yet" when it has none, and Still when it names a picture.
 function guideVideoHtml(r, cls = 'gv-row') {
@@ -2315,14 +2315,13 @@ function guideVideoHtml(r, cls = 'gv-row') {
 // The sheet's Videos part: nothing when the hero has none.
 const guideVideosSection = (rows) => (rows.length ? `<section id="sheet-videos"><h3>Videos</h3>${rows.map((r) => guideVideoHtml(r)).join('')}</section>` : '');
 // ---- end guide videos ----
-// The guide this viewer has: what the table sends it (`S.guide`, G3's view field, with its own `heroes`), or for the DM its copy of the module the party is in.
+// The sheet's guide: the DM's own copy of the module being guided (`S.campaign.guide.module`, G3), or of the module the party is in. Players are sent no module, so their
+// sheets have no Videos part; their turn's video comes with the cue.
 function guideNow() {
-  if (S?.guide && typeof S.guide === 'object') return { guide: S.guide, heroes: S.guide.heroes && typeof S.guide.heroes === 'object' ? S.guide.heroes : {} };
   if (!isDM()) return null;
-  const alias = S?.campaign?.current, data = typeof alias === 'string' ? ADV.copies.get(alias)?.data : null;
+  const alias = S?.campaign?.guide?.module ?? S?.campaign?.current, data = typeof alias === 'string' ? ADV.copies.get(alias)?.data : null;
   return data?.guide ? { guide: data.guide, heroes: guideHeroes(data.pregens, S) } : null;
 }
-const guideOffForMe = () => Array.isArray(S?.campaign?.guideOff) && S.campaign.guideOff.includes(T?.you?.userId);
 // A still: the picture full screen with its title under it; any tap or Escape closes it.
 function showStill(asset, caption) {
   let box = $('gv-stillview');

@@ -2,7 +2,7 @@
 // between its "guide videos" markers (app.js starts the whole client and cannot be imported), and run on the rules' worked example: the flooded mill with two pregens and a
 // guide. What is checked: a link is used only when it is an https: address and is never embedded (a link out, in a new tab, with no opener and no referrer); a video with
 // no link reads "not made yet"; a picture is offered as a still; the sheet lists a hero's turn videos and its own sheet videos once each; the turn line's video is the
-// scripted turn's, and none after the scripted rounds; a seat is a hero only when the module's own heroes sit there.
+// cue's (G3), and none for a DM cue or the hints; a character is a hero only when it alone bears the hero's name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(here, '../app.js'), 'utf8');
 const block = src.match(/\/\/ ---- guide videos \(G5[^\n]*\n([\s\S]*?)\/\/ ---- end guide videos ----/)?.[1];
 assert.ok(block, 'app.js has the guide videos block');
-const G = new Function('esc', `${block}; return { guideLink, guideHeroes, guideHeroOf, heroVideos, turnVideo, clipLength, guideVideoHtml, guideVideosSection };`)(esc);
+const G = new Function('esc', `${block}; return { guideLink, guideHeroes, guideHeroOf, heroVideos, cueVideo, clipLength, guideVideoHtml, guideVideosSection };`)(esc);
 
 const FIXTURE = readFileSync(join(here, '../../rules/test/fixtures/adventure-flooded-mill.json'), 'utf8');
 const HASH = 'sha256:' + '4'.repeat(64);
@@ -65,17 +65,17 @@ test("a hero's sheet lists its turns' videos in round order, then its own sheet 
   assert.deepEqual(r1, { id: 'vid-r1-bran', title: 'Bran, round 1: an attack roll', seconds: 30, picture: 'a-gate', link: null });
 });
 
-test("the turn line's video is the scripted turn's in this round, and there is none after the scripted rounds or on a turn without one", () => {
-  const g = GUIDE();
-  assert.equal(G.turnVideo(g, 'bran', 1).id, 'vid-r1-bran');
-  assert.equal(G.turnVideo(g, 'bran', 2).link, 'https://example.org/v/bran-2');
-  assert.equal(G.turnVideo(g, 'isolt', 1), null, 'a scripted turn with no video');
-  assert.equal(G.turnVideo(g, 'isolt', 2).id, 'vid-r2-isolt');
-  g.turns.push({ id: 'r3-bran', round: 3, actor: 'bran', do: 'x', video: 'vid-r1-bran' });
-  assert.equal(G.turnVideo(g, 'bran', 3), null, 'round 3 is past the two scripted rounds');
-  assert.equal(G.turnVideo(g, 'bran', 0), null);
-  assert.equal(G.turnVideo(g, 'bran', undefined), null, 'no fight, no round');
-  assert.equal(G.turnVideo(g, null, 1), null);
+test("the turn line's video is the one in the table's cue for a player's turn, and none for a DM cue, the hints or a turn without one", () => {
+  // The cue as G3's view sends it (view.js viewGuide): only to the DM and to the hero's own player, and to that player only while the guide is on.
+  const turn = { kind: 'turn', round: 2, turn: 'r2-bran', do: 'Attack again.', video: { id: 'vid-r2-bran', title: 'Bran, round 2: again', link: 'https://example.org/v/bran-2', seconds: 75 } };
+  assert.deepEqual(G.cueVideo(turn), { id: 'vid-r2-bran', title: 'Bran, round 2: again', seconds: 75, picture: null, link: 'https://example.org/v/bran-2' });
+  assert.deepEqual(G.cueVideo({ ...turn, off: true, video: { id: 'vid-r1-bran', title: 'Bran, round 1', link: null, picture: 'tbl-0077' } }), { id: 'vid-r1-bran', title: 'Bran, round 1', seconds: null, picture: 'tbl-0077', link: null });
+  assert.equal(G.cueVideo({ ...turn, video: { ...turn.video, link: 'javascript:alert(1)' } }).link, null, 'a link that is not https: is not made yet');
+  assert.equal(G.cueVideo({ kind: 'turn', round: 1, turn: 'r1-isolt', do: 'Cast.' }), null, 'a scripted turn with no video');
+  assert.equal(G.cueVideo({ kind: 'dm', round: 1, turn: 'r1-rats', encounter: 'cellar-rats', cue: 'Swarm.' }), null);
+  assert.equal(G.cueVideo({ kind: 'hints', round: 3, hints: ['The rats flee.'] }), null);
+  assert.equal(G.cueVideo(undefined), null, 'no cue: not this viewer\'s turn, or the guide is off');
+  assert.equal(G.cueVideo({ kind: 'turn', video: 'vid-r1-bran' }), null, 'a video of the wrong shape');
 });
 
 test('a row: Play is a link out in a new tab with no opener; with no link, the title and "not made yet"; a picture is a Still; every word is escaped', () => {
@@ -113,7 +113,11 @@ test("the module's own heroes are found in their seats on a real game started fr
   assert.equal(G.guideHeroOf(heroes, 'pc2'), 'isolt');
   assert.equal(G.guideHeroOf(heroes, 'm1'), null);
   const starters = startAdventure(mill(), 5, { hash: HASH });
-  assert.deepEqual(G.guideHeroes(u.data.pregens, starters), {}, 'the starter heroes sit in pc1 and pc2 under other names');
+  assert.deepEqual(G.guideHeroes(u.data.pregens, starters), {}, 'the starter heroes bear other names');
+  const renamed = structuredClone(s); renamed.entities.pc1.name = 'Bran the Bold'; renamed.entities.pc1.sheet.name = 'Bran the Bold';
+  assert.deepEqual(G.guideHeroes(u.data.pregens, renamed), { isolt: 'pc2' }, 'a hero renamed is nobody\'s');
+  const twice = structuredClone(s); twice.entities.pc2.name = 'Bran'; twice.entities.pc2.sheet.name = 'Bran';
+  assert.deepEqual(G.guideHeroes(u.data.pregens, twice), {}, 'two characters of one name: neither is the hero');
   assert.deepEqual(G.guideHeroes(undefined, s), {});
   // The DM's copy of the module carries the table's picture ids (tables.js keeps it so): the still names the table's picture.
   const { data } = rewriteAssets(u.data, { 'a-gate': 'tbl-0077' });
