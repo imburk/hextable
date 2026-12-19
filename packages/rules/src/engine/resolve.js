@@ -1,7 +1,7 @@
 // The engine's machinery for what actions do (engine.js): the attack roll, damage, falls, pushes
 // and teleports, reactions that answer them, the kit lent to the effect runner (effects.js), and how
 // a fight starts, passes from turn to turn and ends.
-import { noteRuns } from '../todo.js';
+import { noteGuide, noteRuns } from '../todo.js';
 import { gridOf, col, key, parse } from '../grid.js';
 import { d20Faces, DiceError, roll } from '../rng.js';
 import { CONTENT, SPELLS } from '../content/index.js';
@@ -803,6 +803,7 @@ function beginTurn(s, e, ev, stepped = false) {
   if (e.legend) { e.legend.acts = 0; e.legend.again = {}; }              // legendary actions are regained as its turn starts (docs/specs/legendary.md, Decision 2)
   ev.push({ type: 'turn', id: e.id, round: enc.round });
   noteRuns(s, e, 'turn');                                              // abilities the DM runs for this creature (todo.js)
+  noteGuide(s, e);                                                     // a guided game's cue to the DM for this creature's encounter (todo.js, G7)
   // E23 with CAST_TAKES_FIRST_ACTION (casting.js): the hostile cast that started the fight was this turn's action (or
   // Bonus Action) and its one spell slot.
   const owed = enc.owed?.[e.id];

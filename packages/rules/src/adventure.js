@@ -1130,9 +1130,20 @@ export function startAdventure(unpacked, seed = 7, opts = {}) {
     for (const [k, v] of Object.entries(isRec(data.settings) ? data.settings : {})) if (k === 'level' || Object.hasOwn(SETTINGS, k)) must(apply(s, { type: 'setting', key: k, value: v }, DM));
     must(apply(s, { type: 'campaign', add: moduleRecord(alias, { manifest }, opts.hash) }, { role: 'dm', server: true }));
     must(apply(s, fillStage(s, { [alias]: { manifest, data } }, { type: 'stage', begin: alias }), DM));
+    // The guided version keeps the guide's cues to the DM in the game, so each comes up as a card on the DM's to-do tray when its turn does
+    // (docs/specs/guided-scenario.md, G7; todo.js `noteGuide`). One top-level key that `playerView` does not list: no player is sent it.
+    if (opts.guided === true && isRec(data.guide)) s.guide = guideCues(data.guide, alias);
     return s;
   };
   return hb.overlay && !installed() ? using(hb.overlay, build) : build();
+}
+
+// The guide's cues to the DM, as the guided game keeps them (G7): `{ module, scripted, cues: [{ id, round, enc, text }], shown: [] }`. `enc` is the
+// encounter as its creatures carry it (`e.enc`, 'alias/id'); `shown` lists the cues already put on the tray.
+function guideCues(g, alias) {
+  const cues = (Array.isArray(g.turns) ? g.turns : []).filter((t) => isRec(t) && t.dm === true && typeof t.cue === 'string' && typeof t.encounter === 'string')
+    .map((t) => ({ id: String(t.id), round: t.round, enc: `${alias}/${t.encounter}`, text: t.cue }));
+  return { module: alias, scripted: g.scripted, cues, shown: [] };
 }
 
 // The packs a module carries, as a table keeps them: `[{ id, version, hash, data }]`, empty for a module with none. For the table that holds the game a
