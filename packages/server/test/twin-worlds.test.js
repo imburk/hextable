@@ -7982,3 +7982,84 @@ test("feather fall: the question about a fall into a room the players are not se
   assert.ok(!JSON.stringify(r.hidden.raw.Sam).includes("\"feet\""), "Sam is sent no feet");
   assert.ok(JSON.stringify(r.hidden.raw.Sam).includes("\"trigger\":\"fall\""), "but the question itself");
 });
+
+// ---- a guided game's private cue (#1775; docs/specs/guided-scenario.md, Decision 3, G3) ----
+// Both worlds add the same module with a guide through the table's own path, Begin with its two heroes (Pat plays Bran, Sam plays Isolt; Lee
+// plays nobody), and the DM runs its guided version: the opening fight, three rounds, every turn ended. The worlds differ only in one player's
+// "guide off": in the hidden world that player keeps the guide and is sent their hero's cues; in the plain one they turned it off and are sent
+// none. Every other player must be sent the same bytes in both; the one player's own stream must differ, so the twin is not vacuous.
+const GUIDE_DIRS = [];
+after(() => { for (const d of GUIDE_DIRS) rmSync(d, { recursive: true, force: true }); });
+const guideTables = () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-twin-guide-"));
+  GUIDE_DIRS.push(dir);
+  const assets = createAssets({ dir: join(dir, "assets") });
+  return { moduleFiles: createModuleFiles({ dir }), moduleAssets: moduleAssets(() => assets) };
+};
+function guideModule() {
+  const r = readAdventureJson(readFileSync(new URL("../../rules/test/fixtures/adventure-flooded-mill.json", import.meta.url), "utf8"));
+  assert.ok(r.ok, r.problems.join("; "));
+  const { manifest, data } = r.unpacked;
+  manifest.module.content = "private"; manifest.module.licence = { name: "CC0-1.0", attribution: "Written for a test." };
+  data.pregens = [{ id: "bran", sheet: { ...structuredClone(PREGEN_SHEETS.fighter), name: "Bran" } }, { id: "isolt", sheet: { ...structuredClone(PREGEN_SHEETS.wizard), name: "Isolt" } }];
+  data.encounters[0].creatures[0].hidden = false;
+  data.start.seed = 7;
+  data.guide = {
+    scripted: 2, opening: [{ type: "startEncounter", center: { q: 0, r: 0 }, radius: 40 }],
+    turns: [
+      { id: "r1-rats", round: 1, dm: true, encounter: "cellar-rats", cue: "The rats hold back.", expect: [{ type: "dodge", creature: 1 }] },
+      { id: "r1-isolt", round: 1, actor: "isolt", do: "Stay behind Bran.", why: "He holds the door.", expect: [{ type: "follow", target: { hero: "bran" } }] },
+      { id: "r1-bran", round: 1, actor: "bran", do: "Push the door.", expect: [{ type: "check", skill: "athletics" }] },
+      { id: "r2-isolt", round: 2, actor: "isolt", do: "Throw a Fire Bolt.", control: { action: "cast", pick: "fire-bolt" }, expect: [{ type: "cast", spell: "fire-bolt", target: { encounter: "cellar-rats", creature: 1 } }] },
+      { id: "r2-bran", round: 2, actor: "bran", do: "Get ready.", expect: [{ type: "dodge" }] },
+    ],
+    hints: [{ from: 3, text: "Fight as you like now." }],
+  };
+  const unpacked = { manifest, data, found: ["a-gate", "a-oswin"] };
+  const lint = lintAdventure(unpacked, { found: unpacked.found });
+  assert.deepEqual(lint.problems, []);
+  return { unpacked, read: { found: [], pictures: {} }, lint, hash: `sha256:${hashOf(unpacked)}` };
+}
+const guideTwin = (off) => {
+  const hero = (w, name) => Object.values(w.state.entities).find((e) => e.name === name)?.id;
+  const end = { by: "dm", act: (w) => ({ type: "endTurn", actor: current(w.state) ?? "nobody" }), allowError: true };
+  const out = twinRun({
+    players: ["Pat", "Sam", "Lee"],
+    tables: guideTables,
+    setup(w) {
+      const r = w.tables.addModule(w.code, w.last("dm", "welcome").token, guideModule(), {});
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      w.must({ type: "stage", begin: "flooded-mill", party: "pregens" });
+      w.act("Pat", { type: "claim", entity: hero(w, "Bran"), user: w.ids.Pat, userName: "Pat" });
+      w.act("Sam", { type: "claim", entity: hero(w, "Isolt"), user: w.ids.Sam, userName: "Sam" });
+      w.must({ type: "guide", module: "flooded-mill" });
+    },
+    steps: [
+      { by: "Lee", act: { type: "guide", off: true } },                                // a player with no hero turns it off: the same in both
+      { by: "Lee", act: { type: "guide", module: "flooded-mill" }, allowError: true },  // a player cannot run it: the same words
+      { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 40 } },
+      ...Array.from({ length: 10 }, () => end),
+      { by: off, send: { t: "sync" } },
+      ...Array.from({ length: 10 }, () => end),
+      { by: off === "Pat" ? "Sam" : "Pat", send: { t: "sync" } },
+      ...Array.from({ length: 10 }, () => end),
+    ],
+  }, { hide: () => {}, plain: (w) => { assert.equal(w.act(off, { type: "guide", off: true }), undefined); } });
+  const others = out.diffs.filter((d) => d.who !== off);
+  if (others.length) assert.fail(`twin: ${describe(others)}`);
+  for (const n of ["Pat", "Sam", "Lee"]) assert.ok(out.plain.streams[n].length > 3, `${n} was sent next to nothing`);
+  // The hidden thing happened: in the hidden world the player was sent their hero's cues and in the plain one none; the DM was sent every cue in both.
+  const cues = (world, who) => JSON.stringify(world.raw[who]).match(/"turn":"r[12]-(bran|isolt)"/g) ?? [];
+  const theirs = off === "Pat" ? /bran/ : /isolt/;
+  assert.ok(cues(out.hidden, off).length >= 2 && cues(out.hidden, off).every((c) => theirs.test(c)), `${off} was sent their own hero's cues, and only those`);
+  assert.deepEqual(cues(out.plain, off), [], `${off} turned the guide off and was sent no cue`);
+  assert.ok(out.diffs.some((d) => d.who === off), `${off}'s own stream differs between the worlds`);
+  for (const w of [out.plain, out.hidden]) {
+    assert.ok(JSON.stringify(w.raw.dm).includes('"cue":"The rats hold back."'), "the DM was sent the DM cue");
+    assert.ok(JSON.stringify(w.raw.dm).includes('"kind":"hints"'), "the DM was sent the hints after the scripted rounds");
+    assert.ok(!JSON.stringify(w.raw.Lee).includes('"guide"'), "Lee was sent nothing of the guide");
+  }
+  return out;
+};
+test("guide: a hero's private cue, or its player's guide turned off, is sent to every other player the same (Sam's cues)", () => { guideTwin("Sam"); });
+test("guide: a hero's private cue, or its player's guide turned off, is sent to every other player the same (Pat's cues)", () => { guideTwin("Pat"); });

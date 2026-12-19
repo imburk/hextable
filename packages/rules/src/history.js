@@ -514,6 +514,8 @@ function describeStepOf(action, events, before, after) {
     }
     case 'prep': label = { label: `The DM edited ${typeof a.item === 'string' ? a.item.slice(0, 60) : 'something'} of a module`, shown: null }; break;
     case 'retire': label = { label: a.back === true ? `${ev('retired')?.title ?? 'A module'} was brought back` : `${ev('retired')?.title ?? 'A module'} was retired`, shown: null }; break;     // the server's, recording the DM's world pack (travel W3); players are told nothing, and no world id or name is in the label     // the DM's; players are told nothing, and no pack id is in the label
+    // A guided game (docs/specs/guided-scenario.md, G3): the DM runs or stops a module's guide, or a player turns it off for themselves. Players are told nothing of either.
+    case 'guide': { const g = ev('guide'); label = { label: g?.off ? 'A player turned the guide off' : a.module === null ? 'The guide was stopped' : g ? 'The guided version began' : 'The guide was changed', shown: null }; break; }
     case 'conclusion': label = a.publish ? 'The rewards were given out' : a.skip ? 'The rewards were skipped' : 'The rewards were changed'; break;
     // A called save (docs/specs/prompts.md): the DM's, and players are told nothing of the step (the save events say what they may know).
     case 'save': label = { label: `A ${a.ability ?? ''} saving throw was called`.replace('  ', ' '), shown: null }; break;
