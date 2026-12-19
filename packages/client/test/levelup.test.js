@@ -176,3 +176,12 @@ test('conclusion.js hands levelUpHtml the viewer, and app.js gives conclusion.js
   assert.match(app, /initConclusion\(\{ act, state: \(\) => S, isDM, userId: \(\) => T\?\.you\?\.userId \?\? null,/);
   assert.match(app, /levelUpHtml\(S, e, \{ dm: isDM\(\), tag: 'sheet', me: T\?\.you\?\.userId \?\? null \}\)/);
 });
+
+test('the character card chip offers the ask only to the owner, and actionpanel.js hands it the viewer (#1944)', () => {
+  const s = newGame(5), f = s.entities.fighter; f.xp = 300; f.owner = 'p1';
+  assert.match(levelUpChip(s, f, { dm: false, me: 'p1' }), /data-asklevel="fighter"/);
+  assert.doesNotMatch(levelUpChip(s, f, { dm: false, me: 'p2' }), /data-asklevel/);
+  const ap = readFileSync(join(here, '../actionpanel.js'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(ap, /levelUpChip\(S, e, \{ dm: ctx\.isDM\(\), me: ctx\.userId\?\.\(\) \?\? null \}\)/);
+  assert.match(app, /initActionPanel\(\{ userId: \(\) => T\?\.you\?\.userId \?\? null,/);
+});
