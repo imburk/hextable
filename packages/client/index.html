@@ -59,6 +59,7 @@
 <!-- The turn line (Decision 1/7): one line above the token in a fight. A tap opens Turns. -->
 <div id="turnline" role="status" aria-live="polite" hidden><div id="turn-quick" role="group" aria-label="Quick actions" hidden></div><button type="button" id="turn-text"></button><button type="button" id="turn-go" title="Look at the creature whose turn it is (G)" hidden>Go to active</button><button type="button" id="btn-end" hidden>End turn</button></div>
 <!-- M6 (Decision 7): the banner at the start of my turn (it lets taps through), the health label for 3 s after it changes, the offline bar. -->
+<div id="lastline" role="log" aria-live="polite" aria-atomic="true" aria-label="What just happened to you" hidden><span id="lastline-text"></span><button type="button" id="lastline-go" aria-label="Open the log at this line"><span aria-hidden="true">&rsaquo;</span></button></div>
 <span id="token-says" class="sr-only"></span>
 <div id="turn-banner" aria-hidden="true" hidden></div>
 <div id="hp-note" aria-hidden="true" hidden></div>
