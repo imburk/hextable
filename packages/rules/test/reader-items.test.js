@@ -31,6 +31,12 @@ const EXTRA_ITEMS = [
   { ...base('spite-coal', 'Spite Coal', 'assist', 'A coal that is never quite cold. Invented for the reader tests: it burns whoever uses it.'),
     category: 'wondrous', rarity: 'common', wear: 'carried', charges: { max: 2 },
     activate: [{ name: 'Shelter', time: 'action', spell: 'shield', self: true }, { name: 'Stoke', time: 'action', cost: 1, effects: [{ damage: '1d6', type: 'fire' }, { save: 'dex', dc: 12, onFail: [{ condition: 'prone' }] }] }, { name: 'Overstoke', time: 'action', cost: 3, effects: [{ heal: '1d4' }] }] },
+  // Stage O3 of docs/specs/on-hit.md: a use that is a choice right after a hit with the item itself (`hit`, with `upTo` as how many times its cost may be paid), and a use that arms a rider for the item's next hit (`duration`,
+  // and the `nextHit` step). Strict mode lets them through; they are here and not in the pack the hb tool reads clean, as the engine's own items are the golden for them (the SRD staff and dagger).
+  { ...base('thorn-staff', 'Thorn Staff', 'assist', 'A staff of knotted thorn. Invented for the reader tests: it spends charges on a hit and coats itself for the next.'),
+    category: 'weapon', rarity: 'rare', wear: 'weapon', base: { weapon: ['quarterstaff'] }, charges: { max: 6, regain: '1d4' },
+    activate: [{ name: 'Lash', time: 'free', cost: 1, upTo: 3, hit: { with: 'this', melee: true }, effects: [{ damage: '1d4', type: 'piercing', withHit: true }] },
+      { name: 'Bitter coat', time: 'bonus', cost: 2, duration: '10 minutes', effects: [{ nextHit: { effects: [{ save: 'con', dc: 13, onFail: [{ damage: '1d8', type: 'poison' }] }] } }] }] },
 ];
 const EXTRA_FEATS = [
   { ...base('borrowed-fire', 'Borrowed Fire', 'assist', 'A flame that is not yours to spend. Invented for the reader tests: it can never be cast.'),
@@ -179,7 +185,7 @@ test('the golden items and feats use every field, grant and freeCast key the lin
   assert.ok(['common', 'uncommon', 'rare', 'legendary', 'varies'].every((x) => rar.has(x)));
   assert.ok(['eyes', 'armour', 'weapon', 'carried', 'ring'].every((x) => wear.has(x)));
   assert.deepEqual([...vars].sort(), [...ITEM_VARIANTS].sort());
-  assert.deepEqual([...times].sort(), ['action', 'bonus', 'reaction']);
+  assert.deepEqual([...times].sort(), ['action', 'bonus', 'free', 'reaction']);
   assert.deepEqual([...fcat].sort(), [...FEAT_CATEGORIES].sort());
   assert.deepEqual([...featFeature].sort(), [...FEAT_FEATURES].sort());
   assert.deepEqual(new Set(items().map((e) => e.tier)), new Set(TIERS));
@@ -199,7 +205,7 @@ function numbersIn(v, path, out) {
   if (typeof v === 'number') out.push(`${path}=${v}`);
   else if (typeof v === 'string') { if (/\d/.test(v) && /^[\d dx+-]+$|^\d+ \w+$/.test(v)) out.push(`${path}=${v}`); }
   else if (Array.isArray(v)) v.forEach((x, i) => numbersIn(x, `${path}.${i}`, out));
-  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!NOT_NUMBERS.includes(k)) numbersIn(x, path ? `${path}.${k}` : k, out);
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!NOT_NUMBERS.includes(k) || (k === 'after' && path.endsWith('.ends'))) numbersIn(x, path ? `${path}.${k}` : k, out);      // `ends.after` is a duration the reader says (Dagger of Venom's Poisoned for a minute); a feature's `after` is a feature id
   return out;
 }
 const sameText = (r, e) => r.text === e.text.replace(/\s+/g, ' ').trim().slice(0, READER_LIMITS.text) + (e.text.length > READER_LIMITS.text ? '…' : '');

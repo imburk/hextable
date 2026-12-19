@@ -19,7 +19,7 @@ import { LIGHTS } from '../content/lights.js';
 import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
-import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, previewable, strikeAlone } from '../hitchoices.js';
+import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction, hitMoment, previewable, strikeAlone } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, endRest, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
@@ -34,7 +34,7 @@ import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor
 import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
 import { objectsStep, overgrowTiles } from './objectsteps.js';
-import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, spendExtras, weaponRoll } from './hitspells.js';
+import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, riderWays, spendExtras, struckKey, weaponRoll } from './hitspells.js';
 import { heldCondition, hold } from './grapples.js';
 import { LEFT_IN_POCKET, corpseHandOver, invested, lapse, leaveGear, masterDc, outOfOrder, overRecord, raise, reform, settleSeen, summonHandOver, summonMade, summonSpot, vanishUnseen } from './companionsteps.js';
 import { polymorph } from './polymorph.js';
@@ -1745,59 +1745,142 @@ export function castOnHit(s, e, t, sp, way, ev) {
   return { sp, slot: slot || sp.level, steps, unscaled, fx };
 }
 
-// The choices at the moment of the hit, before any damage is rolled: named ahead (`named`, from `hitNamed`), or by the creature's instructions, asking its
-// player where one says `ask`. Returns what was cast: [{ sp, steps, ... }]. A player's `ask` stops the action (shared.js, ask), and so does that of a party
-// character nobody has claimed, whose question is the DM's (#1527); for any other creature no player controls the DM is told and nothing waits; while a
-// stand-in plays a character, `ask` is read as `never` (Decision 10) and the DM is told in a `manual` (DEBT T367 (1)).
-function hitStage(s, e, t, atk, crit, ev, named, preview = null) {
+// Pay for and take a feature's or an item's choice at a hit (Decision 4; `c` from hitchoices.js `hitChoicesOf`, `pick` is { n?, mode? }): the feature's uses or pool, the
+// item's charges `n` times over, and the mark of the turn for one that is `once: 'turn'`. It shows as `feature` and `use` show theirs (a `std`, an `item`). Returns what
+// it adds: { id, name, kind, n, steps }, the `withHit` steps to be rolled with the damage and the rest run on the creature hit.
+function useOnHit(s, e, c, pick, ev) {
+  const def = c.kind === 'item' ? c.u : c.f.action, n = pick.n ?? 1;
+  if (def.hit.once === 'turn') s.encounter.flags[struckKey(c, e)] = true;
+  if (c.kind === 'item') {
+    const x = e.sheet.items.find((y) => y.id === c.item), cost = (def.cost ?? 0) * n, max = c.def.charges?.max;
+    let left;
+    if (cost) x.charges = left = (x.charges ?? max) - cost;
+    ev.push({ type: 'item', id: e.id, key: x.id, item: c.name, pack: c.def.id, use: `${def.name ?? 'Use'}${def.upTo ? ` (${n} charge${n === 1 ? '' : 's'})` : ''}`, ...(left !== undefined ? { charges: left, max } : {}) });
+    // The last charge (features.js says the same of a use by hand): what spending it does is in the item's description, often a d20 that can end its magic, and the DM settles it.
+    if (left === 0) ev.push({ type: 'manual', actor: e.id, name: c.name, partial: true, text: `${c.name} has no charges left. What spending the last one does, if anything, is in its description (often a d20 roll that can destroy it): the DM settles it.` });
+    return { id: c.id, name: c.name, kind: 'item', n, steps: structuredClone(def.effects) };
+  }
+  const res = def.cost?.resource ?? (c.f.uses ? c.f.id : null), mode = def.modes ? def.modes.find((m) => m.id === pick.mode) : null;
+  if (res) e.uses[res] -= def.cost?.n ?? 1;
+  ev.push({ type: 'std', id: e.id, action: mode ? `${c.name}: ${mode.name}` : c.name });
+  return { id: c.id, name: c.name, kind: 'feature', n, steps: structuredClone(mode ? mode.effects : def.effects) };
+}
+// The steps of a feature's or an item's choice at a hit that are not `withHit`, run on the creature hit as a feature's steps are (engine/features.js): a save with a DC of its own
+// uses it, any other the creature's spell save DC; a condition with an ending hangs on a bound effect.
+function riderRun(s, e, t, k, ev) {
+  const steps = k.steps.filter((st) => !('damage' in st && st.withHit));
+  if (!steps.length || t.dead) return;
+  let own;
+  walkSteps(steps, (x) => { if (own === undefined && 'save' in x && typeof x.dc === 'number') own = x.dc; });
+  const st = e.castAbil ? spellStats(e, s) : null, fx = boundEffect(s, k.name, e.id, steps), depth = s.stack?.length ?? 0;
+  begin(s, { steps, actor: e.id, targets: [t.id], src: { name: k.name, ...(st ? { dc: st.dc, attack: st.attack } : {}), ...(own !== undefined ? { dc: own } : {}), healMod: 0, ...(k.kind === 'feature' ? { feature: k.id } : {}), ...(fx ? { fx: fx.id } : {}) } });
+  if (depth) run(s, ev, KIT, depth); else resolve(s, ev);
+  if (fx?.bound) settle(s, ev, fx, [t]);
+}
+
+// A `nextHit` step (docs/specs/on-hit.md, Decision 7), run by an item's use with a duration: a part on the use's lasting effect, naming the item (`src.item`, its key on the sheet) and the
+// steps to run on the creature its next hit lands on. False where there is no such effect or item, and the step is handed to the DM.
+export function nextHitArm(s, t, step, f, ev) {
+  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, n = step.nextHit;
+  if (!fx || typeof f.src.item !== 'string' || !Array.isArray(n?.effects)) return false;
+  fx.parts.push({ target: t.id, nextHit: { item: f.src.item, name: f.src.name, effects: structuredClone(n.effects) } });
+  void ev;
+  return true;
+}
+// A hit with an item that has a rider armed on it: each armed part of the attacker's whose item made this attack ends (and with it the effect, when nothing else is left of it) and
+// runs its steps on the creature hit, whether or not that creature is still up (Decision 7: Dagger of Venom). Nothing is asked: it is not a choice.
+function nextHits(s, e, t, atk, ev) {
+  const key = String(atk.id ?? '').replace(/-(two-handed|thrown)$/, '');
+  for (const fx of [...effectsOf(s)]) for (const p of fx.parts) {
+    if (!p.nextHit || p.ended || p.target !== e.id || key !== `item-${p.nextHit.item}`) continue;
+    useUp(s, ev, [p]);
+    riderRun(s, e, t, { id: `item:${p.nextHit.item}`, name: p.nextHit.name, kind: 'item', steps: structuredClone(p.nextHit.effects) }, ev);
+  }
+}
+
+// The choices at a hit (docs/specs/on-hit.md, Decisions 1 and 4), at one of its two moments: `hit`, before any damage is rolled (a smite spell; a feature or an item whose damage
+// joins the hit's: Staff of Striking), and `damaged`, after the damage is dealt and only while the creature hit is up (a feature or an item with no such damage: Stunning Strike,
+// Open Hand Technique). They are named ahead (`plan.named`, from `hitNamed`), or taken by the creature's instructions, asking its player where one says `ask`. Returns what was
+// taken: casts [{ sp, steps, ... }] and uses [{ name, steps, ... }]; at the second moment each use's steps have already run. A player's `ask` stops the action (shared.js, ask), and
+// so does that of a party character nobody has claimed, whose question is the DM's (#1527); for any other creature no player controls the DM is told and nothing waits; while a
+// stand-in plays a character, `ask` is read as `never` (Decision 10) and the DM is told in a `manual` (DEBT T367 (1)). A spell is a Bonus Action, so it is its caster's own turn's
+// alone (`offTurn`: an Opportunity Attack or a Reaction's attack); a feature or an item is free and goes with any hit of its creature's in a fight. `done`: the features and items
+// already taken on this hit (each once a hit).
+function hitStage(s, e, t, atk, crit, ev, plan, moment, preview = null, offTurn = false, done = new Set()) {
   const out = [];
-  if (!s.encounter || e.object || e.actions || current(s) !== e.id) return out;
-  const cast = (sp, c) => {
-    const free = c.via ? freeHitCasts(e).find((x) => x.feat.id === c.via && x.spell.id === sp.id)?.feat : null;
-    const k = castOnHit(s, e, t, sp, free ? { via: free } : { slot: c.slot }, ev);
-    if (k) out.push(k);
+  if (!s.encounter || e.object || e.actions) return out;
+  const later = moment === 'damaged', gone = () => later && (!!t.object || !!t.dead || !(t.hp > 0));
+  if (gone()) return out;
+  const spells = !later && !offTurn && current(s) === e.id, about = { flurry: plan.flurry === true };
+  const mine = hitChoicesOf(e).filter((c) => hitMoment(c) === moment && (c.kind !== 'spell' || spells));
+  if (!mine.length) return out;
+  const take = (c, pick) => {
+    if (c.kind === 'spell') {
+      const sp = SPELLS[c.spell], free = pick.via ? freeHitCasts(e).find((x) => x.feat.id === pick.via && x.spell.id === sp.id)?.feat : null;
+      const k = castOnHit(s, e, t, sp, free ? { via: free } : { slot: pick.slot }, ev);
+      if (k) out.push(k);
+      return;
+    }
+    done.add(c.id);
+    const k = useOnHit(s, e, c, pick, ev);
+    out.push(k);
+    if (later) riderRun(s, e, t, k, ev);
   };
-  if (named) {
-    for (const c of named) if (c.on !== 'crit' || crit) cast(SPELLS[c.spell], c);
+  if (plan.named) {
+    for (const p of plan.named) {
+      if (p.moment !== moment || (p.on === 'crit' && !crit) || gone()) continue;
+      const c = mine.find((x) => x.id === (p.spell ?? p.id));
+      if (!c) continue;
+      if (c.kind === 'spell') take(c, p);
+      else if (riderWays(s, e, c, atk, about)) take(c, p);      // checked again: it is not paid for where it no longer can be (a second moment the creature hit did not reach standing)
+    }
     return out;
   }
-  for (let guard = 0; guard < 3; guard++) {
+  for (let guard = 0; guard < 8 && !gone(); guard++) {
     const cands = [];
-    for (const c of hitChoicesOf(e)) {
+    for (const c of mine) {
+      if (done.has(c.id)) continue;
       const w = hitInstruction(s, e, c);
       if (w === 'never') continue;
-      const sp = SPELLS[c.spell], ways = hitWays(s, e, sp, atk);
-      if (ways.slots.length || ways.free.length) cands.push({ sp, ways, w });
+      if (c.kind === 'spell') {
+        const sp = SPELLS[c.spell], ways = hitWays(s, e, sp, atk);
+        if (ways.slots.length || ways.free.length) cands.push({ c, sp, name: sp.name, ways, w });
+      } else {
+        const ways = riderWays(s, e, c, atk, about);
+        if (ways) cands.push({ c, name: c.name, ways, w });
+      }
     }
-    // Taken without asking: a feature's free cast first, as it costs no slot, then the lowest slot.
+    // Taken without asking: a feature's free cast first, as it costs no slot, then the lowest slot; a feature or an item once, at its price paid once.
     const sure = cands.find((x) => x.w === 'always' || (x.w === 'crit' && crit));
-    if (sure) { cast(sure.sp, sure.ways.free.length ? { via: sure.ways.free[0].id } : { slot: sure.ways.slots[0] }); continue; }
+    if (sure) { take(sure.c, !sure.sp ? {} : sure.ways.free.length ? { via: sure.ways.free[0].id } : { slot: sure.ways.slots[0] }); continue; }
     const asks = cands.filter((x) => x.w === 'ask');
     if (!asks.length) break;
+    const how = (x) => (x.sp ? 'casts' : 'uses'), owed = (x) => (x.sp ? 'its Bonus Action and slot' : 'what it costs');
     // A creature set aside under `standIn` is played by the DM's auto-play, which must not wait on itself: its `ask` is read as `never` (Decision 10), and the DM is told which choice it did not make (DEBT T367 (1)), as a Reaction question is told in a note (shared.js `ask`).
     // Said once for each hero and choice in a fight, at the first hit (DEBT T370 (4)): the mark is `enc.told` (the DM's alone: `view.js` sends an encounter's named fields, and this is none; it goes with the fight, and a hit that asks is always in one, as `hitStage` returns out of any other).
     if (awayHow(s, e) === 'standIn') {
       const told = (s.encounter.told ??= {});
       for (const x of asks) {
-        const k = `${e.id}:${x.sp.id}`;
+        const k = `${e.id}:${x.c.id}`;
         if (told[k]) continue;
         told[k] = true;
-        ev.push({ type: 'manual', actor: e.id, name: x.sp.name, partial: true, text: `${e.name} hit ${t.name} while set aside, played by the engine. Its instruction for ${x.sp.name} is to ask, which the engine does not do for a creature it plays, so it was not cast, and it will not be offered again this fight (the DM is not told at each hit). If ${e.name} casts it now, the DM applies it and marks its Bonus Action and slot used.` });
+        ev.push({ type: 'manual', actor: e.id, name: x.name, partial: true, text: `${e.name} hit ${t.name} while set aside, played by the engine. Its instruction for ${x.name} is to ask, which the engine does not do for a creature it plays, so it was not ${x.sp ? 'cast' : 'used'}, and it will not be offered again this fight (the DM is not told at each hit). If ${e.name} ${how(x)} it now, the DM applies it and marks ${owed(x)} used.` });
       }
       break;
     }
     // Nobody's: the DM is asked for a party character no player has claimed (#1527; hitchoices.js `heroOfNobody`), with the question a claimed hero's player gets; for any other
     // creature of the DM's, and where the action cannot stop (no copy of the game was taken), the DM is only told.
     const dm = !ownerOf(s, e);
-    const told = () => { for (const x of asks) ev.push({ type: 'manual', actor: e.id, name: x.sp.name, partial: true, text: `${e.name} hit ${t.name}. Its instruction for ${x.sp.name} is to ask the DM: if it casts it now, the DM applies it and marks its Bonus Action and slot used.` }); };
+    const told = () => { for (const x of asks) ev.push({ type: 'manual', actor: e.id, name: x.name, partial: true, text: `${e.name} hit ${t.name}. Its instruction for ${x.name} is to ask the DM: if it ${how(x)} it now, the DM applies it and marks ${owed(x)} used.` }); };
     if (dm && !heroOfNobody(s, e)) { told(); break; }
     // What the hit alone does, on a foe the party knows of (hitchoices.js `previewable`): where it puts the foe down a smite changes nothing and nothing is asked; otherwise the question says what the hit
     // has dealt so far. A creature the party does not know of is asked as before, with no word of the damage. Only the first round of questions (a second one follows a smite that is already in the damage).
-    const pv = !out.length && previewable(s, t) ? preview?.() ?? null : null;
+    const pv = !later && !out.length && previewable(s, t) ? preview?.() ?? null : null;
     if (pv?.down) break;
     const concentrating = effectsOf(s).find((fx) => fx.source === e.id && fx.conc);
     const options = [];
     for (const x of asks) {
+      if (!x.sp) { options.push({ reaction: x.c.id, name: x.name, kind: x.c.kind, ...(x.ways.counts ? { counts: x.ways.counts } : {}), ...(x.ways.modes ? { modes: x.ways.modes } : {}) }); continue; }
       const ends = x.sp.def.concentration && concentrating ? { ends: concentrating.name } : {};
       if (x.ways.slots.length) options.push({ reaction: x.sp.id, name: x.sp.name, kind: 'spell', slots: x.ways.slots, ...ends });
       for (const f of x.ways.free) options.push({ reaction: `${x.sp.id}@${f.id}`, name: `${x.sp.name} (${f.name}, no slot)`, kind: 'spell', free: true, ...ends });
@@ -1805,18 +1888,28 @@ function hitStage(s, e, t, atk, crit, ev, named, preview = null) {
     // The DM's question at a hit on a creature the party does not know of is the DM's alone (`hush`: view-events.js `viewPrompt` then tells no player that the table waits). The DM is the only one
     // asked, so a table that waits would tell every player that the hero hit something they are sent nothing of (#1527, its review). A claimed hero's question is left as it was.
     const hush = dm && t.side !== 'party' && (!!t.hidden || unknown(s, t));
-    const a = ask(s, e, { trigger: 'ownHit', moment: 'hit', target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}), ...(hush ? { hush: true } : {}), ...(pv && pv.total > 0 ? { total: pv.total, dtype: pv.dtype } : {}) }, options, dm);
+    const a = ask(s, e, { trigger: 'ownHit', moment, target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}), ...(hush ? { hush: true } : {}), ...(pv && pv.total > 0 ? { total: pv.total, dtype: pv.dtype } : {}) }, options, dm);
     if (dm && a === null) told();
     if (!a?.take) break;
-    const [id, via] = a.take.split('@'), x = asks.find((y) => y.sp.id === id);
-    cast(x.sp, via ? { via } : { slot: a.slot ?? x.ways.slots[0] });
+    const rider = asks.find((y) => !y.sp && y.c.id === a.take);
+    if (rider) {
+      // `n` and `mode` are the answer's (engine.js `react` checks them against the question); one that does not fit what is asked here takes the least, or declines.
+      const n = rider.ways.counts?.includes(a.n) ? a.n : 1, mode = rider.ways.modes ? rider.ways.modes.find((m) => m.id === a.mode)?.id : undefined;
+      if (rider.ways.modes && mode === undefined) break;
+      take(rider.c, { n, ...(mode !== undefined ? { mode } : {}) });
+      continue;
+    }
+    const [id, via] = a.take.split('@'), x = asks.find((y) => y.sp?.id === id);
+    if (!x) break;
+    take(x.c, via ? { via } : { slot: a.slot ?? x.ways.slots[0] });
   }
   return out;
 }
 
-// The rest of what a hit spell does, after the damage: the steps that are not `withHit`, run on the creature hit, and the notes for what the engine did not do.
+// The rest of what a choice at a hit does, after the damage: the steps that are not `withHit`, run on the creature hit, and the notes for what the engine did not do.
 function hitAfter(s, e, t, casts, ev) {
   for (const k of casts) {
+    if (!k.sp) { riderRun(s, e, t, k, ev); continue; }
     const rest = k.steps.filter((st) => !('damage' in st && st.withHit));
     if (rest.length && !t.dead) {
       const depth = s.stack?.length ?? 0, st = spellStats(e, s, k.sp.id);
@@ -1922,7 +2015,9 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
   const h = { crit, mode, real, cut, lurk, boost, brutal, cunning, keepHidden };
-  const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit, () => previewStrike(s, e, t, atk, h));
+  // `onHit` is the plan `hitNamed` made where the attack was paid for ({ named, flurry }); an attack with none (an Opportunity Attack, Retaliation, a strike before the fight) names nothing.
+  const plan = onHit && !Array.isArray(onHit) ? onHit : { named: onHit, flurry: false }, offTurn = !!(extra.opportunity || extra.reaction), taken = new Set();
+  const casts = hitStage(s, e, t, atk, crit, ev, plan, 'hit', () => previewStrike(s, e, t, atk, h), offTurn, taken);
   const { paid, sneakLost, sneakOwed } = strikeDamage(s, e, t, atk, h, casts, ev);
   useUp(s, ev, boost.spent);                                      // the last use of an imbue's extra dice is spent with this hit (imbue.js)
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
@@ -1931,6 +2026,9 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (sneakLost) sneakNote(ev, e, t, atk, sneakLost.lost, e.features.sneak, crit, sneakLost.how, cunning);      // the players are told nothing: the DM settles it
   if (sneakOwed) sneakOwedNote(ev, e, t, atk, sneakOwed);                                          // the same, the other way: dealt and not owed
   hitAfter(s, e, t, casts, ev);
+  // The second moment (Decision 1): the choices with no damage of the hit's, offered now the damage is dealt, and only while the creature hit is up (Stunning Strike, Open Hand Technique).
+  hitStage(s, e, t, atk, crit, ev, plan, 'damaged', null, offTurn, taken);
+  nextHits(s, e, t, atk, ev);                                      // a rider armed for the next hit with this item (Decision 7), after every choice
 }
 
 // The Shove option of an Unarmed Strike (SRD "Unarmed Strike", Shove; docs/specs/grapple-shove.md, Decision 1): no attack roll, so
@@ -2244,4 +2342,4 @@ function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   }
   return out;
 }
-export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+export const KIT = { nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };

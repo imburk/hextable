@@ -404,17 +404,19 @@ export const monk = {
       "level": 5,
       "tier": "assist",
       "checked": true,
-      "text": "Once a turn when you hit with a Monk weapon or Unarmed Strike, spend 1 Focus Point: the target makes a Constitution save against your Focus save DC or is Stunned until the start of your next turn (on a success its Speed is halved and the next attack against it has Advantage). Use it after the hit; the DM confirms the hit and the once a turn, and applies a successful save.",
+      "text": "Once a turn when you hit with a Monk weapon or Unarmed Strike, spend 1 Focus Point: the target makes a Constitution save against your Focus save DC or is Stunned until the start of your next turn (on a success its Speed is halved and the next attack against it has Advantage). It is asked right after the hit, on an Opportunity Attack's too (not when the hit dropped the target), once a turn; the DM applies a successful save.",
       "grants": {
         "action": {
           "time": "free",
+          "hit": {
+            "with": "monk",
+            "once": "turn"
+          },
           "cost": {
             "resource": "monks-focus"
           },
           "target": {
-            "creature": {
-              "reach": 5
-            }
+            "creature": {}
           },
           "effects": [
             {
