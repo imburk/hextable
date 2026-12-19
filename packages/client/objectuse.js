@@ -5,6 +5,7 @@
 //   objectsTapped(S, e, tap)     the objects a tap on the map meant, if the hero could use them (a thing on its own cell, a door near the finger)
 //   farUseRows(S, e)             the Use list's rows for what is in sight and out of reach (the one whose press only asked is armed)
 //   afterWalk(w, v)              once the walk was sent: 'wait', 'go' (send the use) or 'drop'
+//   dropWords(w, v, names)       the words that say why a walk's use was dropped (#1955: a drop is never silent)
 import { col as cellCol, key as cellKey, gridOf } from './shared/grid.js';
 import { usesFor, nearObject, objectName, objectShown, inFight, up } from './shared/engine.js';
 import { objectDef, objectHexes, objectSegment } from './shared/walls.js';
@@ -132,4 +133,15 @@ export function afterWalk(w, v) {
   if (same(at, w.hex)) return v.can ? 'go' : 'drop';
   if (v.pending) return 'wait';
   return v.can ? 'go' : 'drop';
+}
+
+// #1955: why `afterWalk` dropped the use, in words, for the toast (`names`: { who, what } the hero's name and the object's, lower case). A dropped use is never silent: the second press walked, and the player is told what became of the use.
+export function dropWords(w, v, { who = 'The hero', what = 'object' } = {}) {
+  if (!v.hero?.pos) return `${who} is no longer on the map, so the ${what} was not used.`;
+  if (v.turn !== w.turn) return `The turn moved on before ${who} reached the ${what}, so it was not used.`;
+  if (v.now - w.at > (v.ttl ?? 30000)) return `${who} took too long to reach the ${what}, so it was not used.`;
+  const at = v.hero.pos, same = (a, b) => a.q === b.q && a.r === b.r && (a.z ?? 0) === (b.z ?? 0);
+  if (same(at, w.from)) return `${who} did not move, so the ${what} was not used.`;
+  if (same(at, w.hex)) return `${who} reached the ${what}, but there is nothing to do there now.`;
+  return `${who} stopped short of the ${what}.`;
 }

@@ -13,7 +13,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 imp.content = await imp('shared/content/index.js');
-const { objectUses, reachPlan, farUseRows, objectsTapped, afterWalk, usable, askStep, standOf, askSay, armedWords, armUse } = await imp('objectuse.js');
+const { objectUses, reachPlan, farUseRows, objectsTapped, afterWalk, dropWords, usable, askStep, standOf, askSay, armedWords, armUse } = await imp('objectuse.js');
 const { newGame } = await imp('shared/scenario.js');
 const { usesFor, moveOptions, apply } = await imp('shared/engine.js');
 const { gridOf } = await imp('shared/grid.js');
@@ -105,6 +105,18 @@ test('after the walk: wait until it moves, go when it stands on the hex or can u
   assert.equal(afterWalk(w, v({ hero: null })), 'drop');
   assert.equal(afterWalk(w, v({ echo: true })), 'drop', 'the move was taken and the hero did not leave: nothing more is coming');
   assert.equal(afterWalk(w, v({ echo: true, pending: true })), 'wait', 'a question waits: the walk may still come');
+});
+
+test('#1955: every drop has its words: the hero gone, a new turn, too long, did not move, reached but nothing to do, stopped short', () => {
+  const w = { actor: 'a', object: 'lever', verb: 'pull', from: { q: 0, r: 0, z: 0 }, hex: { q: 2, r: 0, z: 0 }, at: 1000, turn: 'none' }, n = { who: 'Zaarth', what: 'lever' };
+  const v = (o) => ({ now: 2000, hero: { pos: { q: 0, r: 0, z: 0 } }, turn: 'none', ...o });
+  assert.match(dropWords(w, v({ hero: null }), n), /no longer on the map/);
+  assert.match(dropWords(w, v({ turn: '1:2:3' }), n), /turn moved on before Zaarth reached the lever/);
+  assert.match(dropWords(w, v({ now: 40000 }), n), /took too long/);
+  assert.equal(dropWords(w, v({}), n), 'Zaarth did not move, so the lever was not used.');
+  assert.match(dropWords(w, v({ hero: { pos: { q: 2, r: 0, z: 0 } } }), n), /reached the lever, but there is nothing to do there now/);
+  assert.equal(dropWords(w, v({ hero: { pos: { q: 1, r: 0, z: 0 } } }), n), 'Zaarth stopped short of the lever.');
+  for (const o of [{ hero: null }, { turn: 'x' }, { now: 99999 }, {}, { hero: { pos: { q: 1, r: 0, z: 0 } } }]) assert.ok(dropWords(w, v(o)).length > 10, 'never empty');
 });
 
 test('an object that is hidden is neither listed out of reach nor meant by a tap, even if its definition offered a use in that state', () => {
