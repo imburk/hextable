@@ -10,6 +10,9 @@
 //   { n, t, kind: 'manual', actor, name, text, ids, count?, partial? }
 //       one `manual` event: who (`actor`, or null), what it is called (a spell, a feature), the words the engine gave the
 //       DM, and the creatures its words name (`ids`). The same note made again while its card is open adds to `count`.
+//   { n, t, kind: 'guide', actor, name, text, ids, cue }
+//       a guided game's cue to the DM (docs/specs/guided-scenario.md, G7): the words the guide gives the DM for an encounter's creatures in a
+//       scripted round, put on the tray when the first of them begins its turn in that round. Once for each cue (`state.guide.shown`).
 //   { n, t, kind: 'run', actor, name, runs: [{ name, text }], why: 'added' | 'turn' }
 //       a creature with abilities the engine does not run (Spellcasting, and the manual options of a legendary block): the DM runs
 //       them. One open card for a creature; a new turn makes it new.
@@ -108,6 +111,22 @@ export function noteRuns(s, e, why) {
   t.cards = t.cards.filter((c) => !(c.kind === 'run' && c.actor === e.id));
   const n = ++t.n;
   t.cards.push({ n, up: n, t: Number.isFinite(s.clock) ? s.clock : 0, kind: 'run', actor: e.id, name: String(e.name).slice(0, 60), runs, why });
+  keep(t);
+}
+
+// A creature began its turn (`beginTurn`, engine/resolve.js). In a guided game (`state.guide`, set by `startAdventure` with `guided`) a cue to the DM
+// for this creature's encounter in this round, not yet shown, becomes a card: the words, and the encounter's creatures as the ones it names.
+export function noteGuide(s, e) {
+  const g = s.guide, enc = s.encounter;
+  if (!g || typeof g !== 'object' || !Array.isArray(g.cues) || !enc || typeof e?.enc !== 'string') return;
+  if (!Number.isInteger(enc.round) || enc.round > g.scripted) return;
+  if (!Array.isArray(g.shown)) g.shown = [];
+  const cue = g.cues.find((c) => c && c.round === enc.round && c.enc === e.enc && !g.shown.includes(c.id));
+  if (!cue) return;
+  g.shown.push(cue.id);
+  const t = list(s), n = ++t.n;
+  const ids = Object.values(s.entities).filter((x) => x.enc === e.enc && !x.dead).sort((a, b) => Number(String(a.id).slice(1)) - Number(String(b.id).slice(1))).map((x) => x.id).slice(0, 8);
+  t.cards.push({ n, up: n, t: Number.isFinite(s.clock) ? s.clock : 0, kind: 'guide', actor: e.id, name: `Guide, round ${enc.round}`, text: cut(String(cue.text), TEXT), ids, cue: cue.id });
   keep(t);
 }
 
