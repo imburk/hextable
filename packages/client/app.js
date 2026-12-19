@@ -87,7 +87,8 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords } from './logview.js';
+import * as LL from './lastline.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote, refreshBlockNote } from './refresh.js';
@@ -333,6 +334,7 @@ $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
 const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
 
+let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
 // Whose creature it is: its own player's, or for a companion its master's player (the rules' own ownerOf, companions.md Decision 1).
 // A foe the party's caster holds by a Dominate spell is theirs on the turn commanded (#1703): actionpanel.js `playsIt` reads the mark the view gives it.
@@ -1015,7 +1017,8 @@ function beat(ev, ctx) {
   played.push({ type: ev.type, t: performance.now(), hp: TL.shown()?.entities[ev.target ?? ev.id]?.hp }); played.splice(0, Math.max(0, played.length - 80));
   WAIT.beat(ev);
   const line = describe(ev);
-  LV.add(ev, line, S.clock); FB.shown(line, ev.type);
+  const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
+  if (T.solo || !isDM()) { LL.feed(LLS, ev, line, { owns: llOwns, now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   const tide = tideSay(ev);
   if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
@@ -1050,7 +1053,7 @@ function onUpdate(state, events, fresh) {
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   TL.setPace(pace());
   if (first) {
-    LV.reset(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
+    LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     splashDone();
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
     if (hostFresh && !T.solo && isDM()) HC.open();
@@ -2115,6 +2118,7 @@ function refresh() {
   aimFold();
   ST.sync(S);
   syncCards();
+  lastLineSync();
   if (!$('about').hidden) renderAbout();
 }
 
@@ -2122,9 +2126,38 @@ function refresh() {
 const glyphs = (dice) => ` <span class="dgs">${dice.slice(0, MAX_DICE).map((d) => `<span class="dg${d.drop ? ' drop' : ''}${d.neg ? ' neg' : ''}" data-s="${d.sides}" title="d${d.sides}">${d.value}</span>`).join('')}</span>`;
 const LV = initLogView({
   root: $('log'), list: $('log-list'), prefs, isDM: () => isDM(), nameOf: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : 'Someone'), clockText,
-  line: (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-kind="${inFight && (e.kind === 'explore' || e.kind === 'combat') ? 'combat' : e.kind}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}</li>`,
+  line: (e, inFight) => `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${inFight && (e.kind === 'explore' || e.kind === 'combat') ? 'combat' : e.kind}">${esc(e.text)}${e.dice ? glyphs(e.dice) : ''}</li>`,
   ask: (fight) => T.history({ fight }),
 });
+// The last-thing line (lastline.js, player-screen.md Decision 5): the log's own words for the newest event that names one of my creatures. A solo player's party is theirs; at a table it
+// is the player's own, and the DM's desk (the log has it all) gets no line. The words come from `describe` through the log; the state is read only for whose a creature is.
+const llOwns = (id) => { const e = S?.entities[id]; return !!e && (T?.solo ? e.side === 'party' : !isDM() && mine(e)); };
+const llBlocked = () => ['cc', 'df', 'rp'].some((id) => { const el = document.getElementById(id); return !!el && !el.hidden; });
+// Just above the turn line when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
+function lastLinePlace() {
+  const box = $('lastline'); if (box.hidden) return;
+  const tl = $('turnline'), anchor = !tl.hidden && tl.getClientRects().length ? tl : $('btn-menu');
+  const top = anchor.getBoundingClientRect().top;
+  if (top > 0) box.style.setProperty('--ll-bottom', `${Math.round(innerHeight - top + 6)}px`);
+  if (anchor === tl) box.style.setProperty('--ll-w', `${Math.max(280, Math.round(tl.getBoundingClientRect().width))}px`); else box.style.removeProperty('--ll-w');       // the turn line's own width
+}
+function lastLineSync() {
+  const box = $('lastline'), now = Date.now();
+  const pick = S && (T?.solo || !isDM()) ? LL.choose(LLS, { now, blocked: llBlocked(), any: Object.keys(S.entities).some(llOwns) }) : null;
+  const key = pick ? `${pick.muted ? 'm' : 'n'}|${pick.text}` : '';
+  if (key !== llShown) {
+    llShown = key; box.hidden = !pick;
+    if (pick) { $('lastline-text').textContent = pick.text; box.classList.toggle('muted', pick.muted); box.dataset.cls = pick.cls; llEntry = pick.entry; }
+    document.body.classList.toggle('has-lastline', !!pick);
+  } else if (pick) llEntry = pick.entry;
+  lastLinePlace();
+  clearTimeout(llTimer);
+  const left = LL.expiry(LLS, now);
+  if (left !== null) llTimer = setTimeout(lastLineSync, left + 50);
+}
+addEventListener('resize', lastLinePlace);
+if (typeof ResizeObserver === 'function') new ResizeObserver(lastLinePlace).observe($('turnline'));
+$('lastline-go').addEventListener('click', () => { const e = llEntry; D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
 function renderLog() { const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
 
 // What is lent to the creature for a time (a feature of a subclass: DEBT T96): the skills and tools, and what lent them. The sheet itself is not changed.
