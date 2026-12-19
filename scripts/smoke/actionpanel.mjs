@@ -1,4 +1,4 @@
-import { spawnNear, sleep, scenario, wait, state, shown, waitShown, onCanvas, closeMenu, openTab, open, chip, chipPick, openMenu, openChar, panelTab, openGroup, menuStill, tapAt, playSolo } from './lib.mjs';
+import { placeBeside, spawnNear, sleep, scenario, wait, state, shown, waitShown, onCanvas, closeMenu, openTab, open, chip, chipPick, openMenu, openChar, panelTab, openGroup, menuStill, tapAt, playSolo } from './lib.mjs';
 // ---------- the action panel (docs/specs/table-ui.md, Decision 6, task T3; moved into the Character screen by M4 of docs/specs/one-token-menu.md) ----------
 // Solo as the DM at 1280x800 and at 390x844 with touch: the groups of the Character screen (Explore first with the ranking and the DM's rests in Rest), the Features group
 // (a greyed row says why on screen), a pill that says how it ends, one group open at a time, a follow armed (the menu folds for the map), a fight (Reactions on another's turn, the
@@ -71,16 +71,22 @@ async function solo(browser, url, label, opts) {
         await waitShown(page, '#ap-explore');
         if (await shown(page, '#ap-spells')) throw new Error('the Cast group is open in front of Explore');
         const r = await rows(page);
-        if (r.indexOf('search') < 0 || r.indexOf('search') > 3) throw new Error(`Search is not in the top four with passive finds off: ${r}`);
-        for (const want of ['follow', 'lead', 'hide', 'check']) if (!r.includes(want)) throw new Error(`no ${want} row in ${r}`);
+        // Decision 6 (#1957): Search, Hide, Follow and Lead are the first four, in that order, in one row, each at least 44 px tall and on the screen without scrolling.
+        if (JSON.stringify(r.slice(0, 4)) !== JSON.stringify(['search', 'hide', 'follow', 'lead'])) throw new Error(`the four verbs are not first: ${r}`);
+        for (const want of ['check']) if (!r.includes(want)) throw new Error(`no ${want} row in ${r}`);
+        const vb = await page.$$eval('#ap-explore .ap-verbs [data-row]', (bs) => bs.map((b) => { const q = b.getBoundingClientRect(); return { id: b.dataset.row, top: Math.round(q.top), h: Math.round(q.height), bottom: Math.round(q.bottom), w: Math.round(q.width) }; }));
+        if (vb.length !== 4 || new Set(vb.map((b) => b.top)).size !== 1) throw new Error(`the verbs are not one row of four: ${JSON.stringify(vb)}`);
+        if (vb.some((b) => b.h < 44 || b.w < 44)) throw new Error(`a verb under 44 px: ${JSON.stringify(vb)}`);
+        const inH = await page.evaluate(() => innerHeight);
+        if (vb.some((b) => b.bottom > inH)) throw new Error(`the verbs are below the screen (${inH}): ${JSON.stringify(vb)}`);
         for (const no of ['shortRest', 'longRest']) if (r.includes(no)) throw new Error(`${no} is in Explore: the rests are the Rest group`);
         await page.click('#ap-bar-rest'); await waitShown(page, '#ap-rest [data-row="shortRest"]'); await waitShown(page, '#ap-rest [data-row="longRest"]');
         await page.click('#ap-bar-explore'); await waitShown(page, '#ap-explore');
         const grid = await page.$$eval('#ap-explore .ap-grid [data-row]', (b) => b.length);
         // Study is a tile where a player looks (#1550): four tiles, or five when Search is the fourth, the last then as wide as the grid.
-        if (grid !== 4 && grid !== 5) throw new Error(`${grid} large buttons, not four or five`);
+        if (grid < 1 || grid > 5) throw new Error(`${grid} large buttons under the verbs, not one to five`);
         if (!(await page.$('#ap-explore .ap-grid [data-row="study"]'))) throw new Error('Study is not a tile of Explore');
-        if (grid === 5) {
+        if (grid % 2 === 1) {
           const w = await page.$$eval('#ap-explore .ap-grid', (g) => { const r = g[0].getBoundingClientRect(), l = g[0].lastElementChild.getBoundingClientRect(); return [Math.round(r.width), Math.round(l.width)]; });
           if (Math.abs(w[0] - w[1]) > 2) throw new Error(`the fifth tile is ${w[1]} px in a grid of ${w[0]}`);
         }
@@ -94,6 +100,31 @@ async function solo(browser, url, label, opts) {
         await panelTab(page, 'explore');
         await page.click('#ap-explore [data-row="search"]');
         await wait(page, (k) => window.hextable.state.timeline.length > k && window.hextable.state.timeline.some((e, i) => i >= k && e.type === 'check' && e.search), n);
+      });
+
+      // Decision 6, A friend is down (#1957): the header in the bad colour with a sign, the cleric's healing armed with the friend already chosen, then Stabilise with Medicine (the engine's own `stabilize`, live).
+      await run.do('a friend at 0 Hit Points while exploring: the header, Cure Wounds armed on them, Stabilise with Medicine', async () => {
+        const was = await state(page, (S) => Object.values(S.entities).find((x) => x.name === 'Brenna')?.id ?? null);       // the hero this pass picked
+        await closeMenu(page);
+        await placeBeside(page, 'rogue', 'cleric');
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'setHp', actor: 'rogue', hp: 0 }); h.select('cleric'); });
+        await wait(page, () => window.hextable.state.entities.rogue.hp === 0);
+        await panelTab(page, 'explore'); await waitShown(page, '#ap-explore .ap-friend');
+        const head = await page.$eval('#ap-explore .ap-friend [data-row^="down:"]', (b) => ({ t: b.textContent.replace(/\s+/g, ' ').trim(), bad: b.classList.contains('bad'), sign: !!b.querySelector('.ap-sign'), first: b.closest('.ap-friend').firstElementChild === b }));
+        if (!/is dying \(0 HP\)/.test(head.t) || !head.bad || !head.sign || !head.first) throw new Error(`the friend-down header: ${JSON.stringify(head)}`);
+        const order = await page.evaluate(() => { const q = (s) => document.querySelector(s)?.getBoundingClientRect().top; return [q('#ap-explore .ap-verbs'), q('#ap-explore .ap-friend'), q('#ap-explore .ap-grid')]; });
+        if (!(order[0] < order[1] && order[1] <= order[2])) throw new Error(`the friend block is not between the verbs and the tiles: ${order}`);
+        if (!(await shown(page, '#ap-explore .ap-friend [data-row="stabilize:rogue"]'))) throw new Error('no Stabilise row');
+        const st = await page.$eval('#ap-explore [data-row="stabilize:rogue"]', (b) => ({ t: b.textContent.replace(/\s+/g, ' '), off: b.getAttribute('aria-disabled') }));
+        if (!/Stabilise with Medicine \(DC 10\)/.test(st.t) || st.off !== 'false') throw new Error(`the Stabilise row: ${JSON.stringify(st)}`);
+        await page.click('#ap-explore [data-row="heal:rogue:cure-wounds"]');
+        await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'cure-wounds' && window.hextable.mode.picked?.[0] === 'rogue');
+        await shot('friend-down');
+        await page.click('#hint-cancel'); await wait(page, () => window.hextable.mode.kind === 'move');
+        await page.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'rogue', hp: window.hextable.state.entities.rogue.maxHp }));
+        await wait(page, () => window.hextable.state.entities.rogue.hp > 0);
+        await page.evaluate((id) => id && window.hextable.select(id), was);
+        await closeMenu(page);
       });
 
       await run.do('the Heal group has a row for Second Wind with its pips and the reason it is greyed written on screen, Explore comes back', async () => {

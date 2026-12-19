@@ -31,6 +31,21 @@
 }
 
 #ap-body, .ap-pane, .ap-sec { min-width: 0; }
+/* Exploring (docs/specs/player-screen.md, Decision 6; #1957): the four verbs are one row of four on a phone and on a computer, each at least 44 px tall, the label over a short line. They never move. */
+.ap-verbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ap-row.ap-verb { min-height: 64px; padding: 6px 3px; text-align: center; justify-items: center; align-content: center; }
+.ap-verb small { font-size: 11px; line-height: 1.2; }
+.ap-verb .ap-why { font-size: 11px; }
+/* Lead's second line: who leads and a button for what can be done about it (Change opens the formation, Take the lead leads). */
+.ap-lead2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 0; padding: 0 2px; font-size: 13px; }
+.ap-lead2 > span { min-width: 0; overflow-wrap: anywhere; }
+.ap-lead2 > button { min-height: 44px; min-width: 44px; padding: 4px 14px; flex: none; }
+/* A friend is down: the bad colour and a sign (never the colour alone). */
+.ap-friend { margin-top: 6px; }
+.ap-row.bad { border: 2px solid var(--bad, #e06c6c); color: var(--bad, #e06c6c); background: var(--panel-2); }
+.ap-row.bad .ap-t { font-weight: 700; } .ap-row.bad small { color: var(--ink); }
+.ap-sign { font-weight: 700; }
+
 
 /* A greyed row keeps its reason at full strength: only the name and the numbers fade, so the words can be read without a hover. */
 button.ap-row.off { opacity: 1; border-style: dashed; }

@@ -36,7 +36,7 @@ import { shownName } from './tracker.js';
 import { levelUpChip } from './levelup.js';
 import { classTitle } from './buildsheet.js';
 import { initSpellCards, spellAttrs } from './spellcard.js';
-import { formationWhy, leads, shapeLabel, currentShape } from './formation.js';
+import { formationWhy, leads, shapeLabel, currentShape, leaderOf } from './formation.js';
 import { rollers, rollMode, packReady } from './wallaim.js';
 import { drifters, driftMode } from './driftaim.js';
 import { againRows, isOpen } from './againaim.js';
@@ -216,7 +216,8 @@ export function hitDieRows(S, e) {
   return sizes.length > 1 ? sizes.map((d) => row(d, true)) : [row(dieOf(e), false)];
 }
 
-export function rankExplore(S, e, { dm = false, mode = null, found = false, dry = null } = {}) {
+const VERB_IDS = ['search', 'hide', 'follow', 'stopFollow', 'lead', 'formation'];
+export function rankExplore(S, e, { dm = false, mode = null, found = false, dry = null, under = false } = {}) {
   const enc = S.encounter, row = (r) => ({ sub: '', why: '', ...r });
   // 1. Objects in reach: those that can be done first.
   const uses = usesFor(S, e).map((u) => row({ id: `use:${u.object}:${u.verb}`, kind: 'use', label: u.label,
@@ -293,9 +294,77 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   const aura = auraRow(S, e, dry, { lead: enc ? 'Action · ' : '' }), auraAt = aura ? row(aura) : null;       // the Magic action sits after Study (#1574)
   if (auraAt) list.splice(list.indexOf(studied) + 1, 0, auraAt);
   if (!weary) list.push(...rests);
+  // `under` (#1957, Decision 6): the four verbs and Lead's second line are drawn by `exploreRows` above this list, so they are left out of it, and the first four of what remains are the tiles.
+  if (under) { const rest = list.filter((r) => !VERB_IDS.includes(r.id)); return rest.map((r, i) => ({ ...r, grid: i < 4 || r === studied || r === auraAt })); }
   // Study is the one action that finds a pit (#1550, DEBT T303 (2)): it is a tile where a player looks, beside Search. When Search is the fourth tile that makes five (the last spans both columns), and nothing leaves the grid.
   // "Lead the party" is the row a party uses most outside a fight: it is a tile wherever it falls, so levers and winches in reach (they come first) do not push it under More (#1715).
   return list.map((r, i) => ({ ...r, grid: i < 4 || r === studied || r === auraAt || r.id === 'lead' }));
+}
+
+// ---------- Exploring: four fixed verbs, Lead's second line, a friend is down (docs/specs/player-screen.md, Decision 6; #1957) ----------
+// `exploreRows` is what the Explore group shows: the verbs Search, Hide, Follow and Lead first, always, in that order (`verb`), then the line under them when someone leads (`line`: "Leading · two abreast · Change",
+// or "Pip leads · Take the lead"), then each friend at 0 Hit Points (`top`), then `rankExplore`'s rows under them. Nothing here decides a rule: a verb is greyed with the engine's own reason
+// (`blocked`, `hideProblem`, `formationWhy`), and the Medicine check is the engine's `stabilize` (the same row the Heal group has).
+export function exploreVerbs(S, e) {
+  const enc = S.encounter, party = e.side === 'party', fight = inFight(S, e.id);
+  const found = findRow(S, e, 'search');
+  const search = { id: 'search', kind: 'send', verb: true, label: 'Search', sub: `Perception${skillShown(S, e, 'perception')} · ${FIND.search.feet} ft`, why: found.why, send: found.send };
+  const hideTime = e.features?.nimbleEscape ? 'bonus' : 'action';
+  const hide = e.hiding ? { id: 'hide', kind: 'none', verb: true, armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.' }
+    : { id: 'hide', kind: 'send', verb: true, label: 'Hide', sub: `Stealth${skillShown(S, e, 'stealth')} · DC 15`, why: (enc && fight ? blocked(S, e, hideTime, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } };
+  const leadWhy = formationWhy(S, e, { dm: true, mine: true }), near = party ? nearestAlly(S, e) : null, leader = party && e.follow && S.entities[e.follow];
+  const follow = leader ? { id: 'stopFollow', kind: 'send', verb: true, armed: true, label: 'Following', sub: 'Tap to stop', why: '', send: { type: 'follow', actor: e.id, leader: null } }
+    : { id: 'follow', kind: 'follow', verb: true, armed: false, label: 'Follow', sub: 'Walk behind someone', send: near ? { type: 'follow', actor: e.id, leader: near.id } : null,
+      why: !party ? 'Only a member of the party can follow.' : fight || enc ? 'Nobody falls into line in a fight.' : near ? '' : 'Nobody else in the party to follow.' };
+  const lead = { id: 'lead', kind: 'lead', verb: true, label: 'Lead', sub: 'Everyone walks behind you', why: leadWhy, send: { type: 'partyFollow', leader: e.id } };
+  return [search, hide, follow, lead];
+}
+// Lead's second line (Decision 6): while `e` leads, the shape and Change (the formation popup at once); while someone else leads, who, and Take the lead. Nothing when nobody leads, or in a fight.
+export function leadLine(S, e) {
+  if (S.encounter || e.side !== 'party' || e.dead) return null;
+  const why = formationWhy(S, e, { dm: true, mine: true });
+  if (leads(S, e)) return { id: 'formation', kind: 'formation', line: true, text: `Leading · ${shapeLabel(currentShape(e)).toLowerCase()}`, label: 'Change', why };
+  const L = leaderOf(S, e);
+  return L ? { id: 'takeLead', kind: 'lead', line: true, text: `${L.name} leads`, label: 'Take the lead', why, send: { type: 'partyFollow', leader: e.id } } : null;
+}
+// A friend is down: each party member at 0 Hit Points that the viewer sees and that is not dead, as a header row (the bad colour, a sign), under it each healing spell and each healing item `e` can use on
+// them (a row that arms or sends with them already chosen; greyed, with the reason, when they are out of reach), or the line that `e` has none, then Stabilise with Medicine. `mode` is the armed mode.
+// A creature that is itself at 0 Hit Points is on the Down page and is offered none.
+export function friendRows(S, e, { mode = null } = {}) {
+  if (!e.pos || e.dead || e.hp <= 0 || e.side !== 'party') return [];
+  const fighting = !!S.encounter && inFight(S, e.id), G = gridOf(S.map);
+  const friends = Object.values(S.entities).filter((t) => t.id !== e.id && t.side === 'party' && !t.dead && !t.hidden && t.pos && t.hp <= 0).sort((a, b) => a.name.localeCompare(b.name));
+  if (!friends.length) return [];
+  const spells = (e.spells ?? []).map((id) => SPELLS[id]).filter((sp) => sp?.heals && sp.aim === 'creature' && !sp.area && !spellWhy(S, e, sp));
+  const items = itemRows(S, e).uses.filter((r) => healsRow(r) && !r.why && !r.aimed && r.reach > 0 && !(r.upTo > r.level));
+  const stab = stabilizeRows(S, e), out = [];
+  for (const f of friends) {
+    const stable = !!f.cond?.stable, feet = G.dist(e.pos, f.pos) * FT;
+    out.push({ id: `down:${f.id}`, kind: 'none', top: true, sign: '⚠', bad: true, label: `${f.name} is ${stable ? 'stable' : 'dying'} (0 HP)`,
+      sub: fighting ? '' : stable ? 'Healing brings them back up.' : `Outside a fight, each 6 seconds that pass rolls ${f.name}'s death save.`, why: '' });
+    let any = false;
+    for (const sp of spells) {
+      const near = targetsFor(S, e, { spell: sp.id }).includes(f.id), reach = rangeAt(sp.def, e.level);
+      const armed = mode?.kind === 'spell' && mode.id === sp.id && !mode.item && !mode.again && mode.picked?.[0] === f.id;
+      out.push({ id: `heal:${f.id}:${sp.id}`, kind: 'friendspell', top: true, spell: sp.id, target: f.id, armed, label: `${sp.name} on ${f.name}`, chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : '', time: sp.time,
+        sub: `${sp.level ? 'Slot' : 'Cantrip'} · heal ${sp.heal?.dice ?? ''}`.trim(), why: near ? '' : `${f.name} is ${feet} ft away: ${sp.name} reaches ${reach > 0 ? `${reach} ft` : 'a creature you touch'}.` });
+      any = true;
+    }
+    for (const r of items) {
+      const near = r.targets.some((t) => t.id === f.id);
+      out.push({ id: `heal:${f.id}:${r.id}`, kind: 'frienditem', top: true, target: f.id, label: `${r.itemName ?? r.label} on ${f.name}`, sub: r.sub, chip: r.chip, time: r.time,
+        why: near ? '' : `${f.name} is ${feet} ft away: it is given within ${r.reach} ft.`, send: { ...r.send, target: f.id } });
+      any = true;
+    }
+    if (!spells.length && !items.length) out.push({ id: `nohealing:${f.id}`, kind: 'none', top: true, label: `${e.name} has no healing spell or item.`, sub: '', why: '' });
+    const st = stab.find((x) => x.id === `stabilize:${f.id}`);
+    if (st) out.push({ ...st, top: true, label: 'Stabilise with Medicine (DC 10)', sub: fighting ? 'Takes the Action' : 'A round of time' });
+  }
+  return out;
+}
+export function exploreRows(S, e, { dm = false, mode = null, found = false, dry = null } = {}) {
+  const line = leadLine(S, e);
+  return [...exploreVerbs(S, e), ...(line ? [line] : []), ...friendRows(S, e, { mode }), ...rankExplore(S, e, { dm, mode, found, dry, under: true })];
 }
 
 // ---------- what the martial classes added (#230, DEBT T19) ----------
@@ -831,7 +900,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
-    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
+    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...exploreRows(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
     case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
     case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
     default: return [];
@@ -1209,6 +1278,8 @@ export function initActionPanel(ctx) {
       case 'send': case 'use': return ctx.act(r.send);
       case 'lead': return ctx.lead ? ctx.lead(e) : ctx.act(r.send);
       case 'formation': return ctx.formation?.(e);
+      case 'friendspell': return ctx.setMode(r.armed ? ctx.move : { kind: 'spell', id: r.spell, aim: null, keep: false, picked: [r.target] });       // armed with the friend already chosen (#1957)
+      case 'frienditem': return ctx.act(r.send);
       case 'item': {
         // A potion can be given to someone within reach: ask whom, unless there is only the drinker. Anything else is sent as it is.
         if (r.armed) return ctx.armItem(e, r, null, true);                                        // armed: a tap puts it down
@@ -1303,8 +1374,8 @@ export function initActionPanel(ctx) {
   const rollTagHtml = (roll) => (rollLabel(roll) ? `<span class="ap-roll" data-roll="${roll === 'attack' || roll === 'none' ? roll : 'save'}">${esc(rollLabel(roll))}</span> ` : '');
   const rowHtml = (r) => {
     const wid = `ap-w-${esc(r.id).replace(/[^\w-]/g, '_')}`, tag = r.kind === 'none' && !r.why ? 'div' : 'button';
-    return `<${tag}${tag === 'button' ? ' type="button"' : ''} class="ap-row${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}${r.far ? ' far' : ''}${tag === 'div' ? ' info' : ''}" data-row="${esc(r.id)}"${r.spell && SPELLS[r.spell] ? spellAttrs(r.spell) : ''}${tag === 'button' ? ` aria-disabled="${r.why ? 'true' : 'false'}"` : ''}${r.why ? ` aria-describedby="${wid}"` : ''}>
-    <span class="ap-top"><span class="ap-t">${esc(r.label)}</span>${r.chip ? `<span class="ap-chip">${esc(r.chip)}</span>` : ''}</span>${r.sub || rollLabel(r.roll) ? `<small class="ap-s">${rollTagHtml(r.roll)}${esc(r.sub ?? '')}</small>` : ''}${pipsHtml(r.pips)}${r.why ? `<small class="ap-why" id="${wid}">${esc(r.why)}</small>` : ''}</${tag}>`;
+    return `<${tag}${tag === 'button' ? ' type="button"' : ''} class="ap-row${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}${r.far ? ' far' : ''}${tag === 'div' ? ' info' : ''}${r.bad ? ' bad' : ''}" data-row="${esc(r.id)}"${r.spell && SPELLS[r.spell] ? spellAttrs(r.spell) : ''}${tag === 'button' ? ` aria-disabled="${r.why ? 'true' : 'false'}"` : ''}${r.why ? ` aria-describedby="${wid}"` : ''}>
+    <span class="ap-top"><span class="ap-t">${r.sign ? `<span class="ap-sign" aria-hidden="true">${esc(r.sign)}</span> ` : ''}${esc(r.label)}</span>${r.chip ? `<span class="ap-chip">${esc(r.chip)}</span>` : ''}</span>${r.sub || rollLabel(r.roll) ? `<small class="ap-s">${rollTagHtml(r.roll)}${esc(r.sub ?? '')}</small>` : ''}${pipsHtml(r.pips)}${r.why ? `<small class="ap-why" id="${wid}">${esc(r.why)}</small>` : ''}</${tag}>`;
   };
   const rowsHtml = (list) => list.map((r) => { const on = r.kind === 'item' && picking?.id === r.id; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, curE) : ''); }).join('');
   const listHtml = (head, list) => `${head}<div class="ap-list">${rowsHtml(list)}</div>`;
@@ -1317,7 +1388,10 @@ export function initActionPanel(ctx) {
       `<button type="button" data-lvl="${l}">${l}${l > r.level ? ` (${r.cost + l - r.level} charges)` : ''}</button>`).join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;
   const picker = (r, e) => r.upTo > r.level && !r.targets.length ? levels(r) : `<div class="ap-pick" role="group" aria-label="Who is it for?"><span>Give it to</span><button type="button" data-pick="self">${esc(e.name)}</button>${
       r.targets.map((t) => `<button type="button" data-pick="${esc(t.id)}">${esc(t.name)}${t.down ? ' (down)' : ''}</button>`).join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;
-  const exploreHtml = (list) => `<div class="ap-grid">${list.filter((r) => r.grid).map(rowHtml).join('')}</div>${list.some((r) => !r.grid) ? `<details class="ap-more"${moreOpen ? ' open' : ''}><summary>More</summary><div class="ap-list">${list.filter((r) => !r.grid).map(rowHtml).join('')}</div></details>` : ''}`;
+  // Explore (Decision 6): the four verbs in one row, Lead's second line, a friend who is down, then the tiles and More.
+  const verbHtml = (r) => `<button type="button" class="ap-row ap-verb${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}" data-row="${esc(r.id)}" aria-disabled="${r.why ? 'true' : 'false'}"${r.why ? ` aria-describedby="ap-w-${esc(r.id)}"` : ''}><span class="ap-t">${esc(r.label)}</span>${r.why ? `<small class="ap-why" id="ap-w-${esc(r.id)}">${esc(r.why)}</small>` : `<small class="ap-s">${esc(r.sub ?? '')}</small>`}</button>`;
+  const lineHtml = (r) => `<div class="ap-lead2"><span>${esc(r.text)}</span> <button type="button" class="ap-row${r.why ? ' off' : ''}" data-row="${esc(r.id)}" aria-disabled="${r.why ? 'true' : 'false'}">${esc(r.label)}</button></div>`;
+  const exploreHtml = (list) => `<div class="ap-verbs" role="group" aria-label="Explore">${list.filter((r) => r.verb).map(verbHtml).join('')}</div>${list.filter((r) => r.line).map(lineHtml).join('')}${list.some((r) => r.top) ? `<div class="ap-list ap-friend">${list.filter((r) => r.top).map(rowHtml).join('')}</div>` : ''}<div class="ap-grid">${list.filter((r) => r.grid && !r.verb && !r.line && !r.top).map(rowHtml).join('')}</div>${list.some((r) => !r.grid && !r.verb && !r.line && !r.top) ? `<details class="ap-more"${moreOpen ? ' open' : ''}><summary>More</summary><div class="ap-list">${list.filter((r) => !r.grid && !r.verb && !r.line && !r.top).map(rowHtml).join('')}</div></details>` : ''}`;
 
   // The Spells tab: the slot strip (always there, whatever the sort), the sort and filters, Metamagic, then the spells in groups.
   const slotsHtml = (e) => {
