@@ -247,16 +247,33 @@ export function zoneSent(s, fx) {
   if (!z || !z.area) return null;
   if (CAMOUFLAGED.has(fx.spell) && s.entities[fx.source]?.side !== 'party') return null;
   if (z.ward && hiddenId(s, fx.source)) return null;
+  return areaSent(s, fx, z);
+}
+// The cells of one area (a zone's, or a terrain's: both are `{ area, hexes, origin, follows? }`) that players are sent, by the rule above: the cells of a fixed area, or those an Emanation covers now round the creature it follows (none while that
+// creature is dead or one the party does not know of), cut to the cells sent of the map on the area's level.
+function areaSent(s, fx, a) {
   let cells, origin;
-  if (z.follows) {
-    const c = s.entities[z.follows];
-    if (!c || c.dead || hiddenId(s, z.follows)) return null;
-    cells = emanationCells(s, c, z.area.size);
+  if (a.follows) {
+    const c = s.entities[a.follows];
+    if (!c || c.dead || hiddenId(s, a.follows)) return null;
+    cells = emanationCells(s, c, a.area.size);
     origin = { q: c.pos.q, r: c.pos.r, z: c.pos.z ?? 0 };
-  } else { cells = z.hexes ?? []; origin = z.origin; }
+  } else { cells = a.hexes ?? []; origin = a.origin; }
   const level = zoneLevel(s, origin, fx), pv = sightRule(s) === 'rooms' ? null : partyView(s);
   const hexes = cells.filter((k) => seenOn(s, level, parse(k), pv));
   return hexes.length ? { cells, origin, level, hexes } : null;
+}
+// What of a lasting spell's ground and air (`fx.terrain`, terrain.js) players are sent (#1946), by the rule a zone is sent by: the cells of it that are sent of the map (`areaSent`), never `follows`, and not at all where an Emanation's creature is one the party does
+// not know of. Only what anyone looking would see is drawn: fog or Darkness (`obscured`, `dark`, `gas`) and ground that is difficult (grease, brambles). A Sphere of Silence is not seen, so it is sent only where its caster is of the party, who know it is there (as
+// Spike Growth, above); a lit sphere (Daylight), a Globe, a shell and the like have nothing to see, and the rest of how the ground works is not told (view-fields.js, TERRAIN_FIELDS). The same shape as `zoneSent`'s, or null.
+export const terrainDrawn = (s, fx) => {
+  const t = fx?.terrain;
+  return !!t && !!(t.obscured || t.dark || t.gas || t.difficult || (t.silence && s.entities[fx.source]?.side === 'party'));
+};
+export function terrainSent(s, fx) {
+  const t = fx?.terrain;
+  if (!t || !t.area || !terrainDrawn(s, fx)) return null;
+  return areaSent(s, fx, t);
 }
 export function remember(s) {
   const rule = sightRule(s);
