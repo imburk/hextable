@@ -1125,6 +1125,7 @@ export function initActionPanel(ctx) {
   // #750 part 2: the choices an armed action waits for (a spell's slot level, its weapon or skill), at the top of the open section. One element, moved into the pane that is open.
   const choicesEl = mk('div', { id: 'ap-choices', class: 'ap-choices', role: 'group' }); choicesEl.hidden = true;
   let choiceSeen = '';
+  let sfSeen = '';                                       // what the Sort and filter sheet was opened over: the creature, the armed action and the tab; a change shuts it (a sheet left open over the list on a phone hides the rows and the tab bar)
   choicesEl.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-ch]'); if (!b || ctx.skipping()) return;
     if (b.getAttribute('aria-disabled') === 'true') return ctx.toast(b.dataset.why);
@@ -1511,6 +1512,7 @@ export function initActionPanel(ctx) {
       let tab = wanted ?? (!kinds.length && !G.empty && ctxNow.situation !== 'down' ? 'sheet' : ctxNow.situation === 'wait' && kinds.some((g) => g.id === 'reactions') ? 'reactions' : defaultTab(ctxNow, kinds, { pref: pref(), last: last() })) ?? '';
       if (ch && !tab) tab = armedId ?? kinds[0]?.id ?? 'sheet';      // the choices need a section to sit in: closing every section does not hide them
       openNow = tab;
+      { const k = `${e.id}|${mode ? `${mode.kind}:${mode.id ?? ''}` : ''}|${tab}`; if (k !== sfSeen) { sfSeen = k; filtersOpen = false; } }
       if (ctxNow.situation === 'turn' && tab && sel.tab === null) sel.tab = tab;       // the group a turn opens on stays for the turn: spending the last slot does not move it (opensOnSpells, from main)
       // the status block's turn bar says which segment is open
       setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null, open: openNow }));
