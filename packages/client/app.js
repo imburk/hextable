@@ -22,6 +22,7 @@ import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './t
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { aimableIn } from './objectuse.js';       // #1939
+import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
 import { initObjectCard } from './objectcard.js';       // #1918
@@ -269,6 +270,7 @@ let hurry = false;          // #1860 (pace.js): a skip pressed while a foe's tur
 let dicing = null;          // #1870: the state of the update whose dice are flying now (set in `received`), else null
 let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 };      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
 const played = [];          // the last beats played on this device with their times, for tests: window.hextable.played
+const LASTSEEN = newLastSeen(), lastSeen = (st, ev, o) => lastSeen_(LASTSEEN, st, ev, o);
 const TL = createTimeline({
   clock: () => performance.now() / 1000,
   pace: pace(),
@@ -277,7 +279,7 @@ const TL = createTimeline({
   onShow: (state, events) => {
     if (!S) return;
     const shown = shownState(state);
-    R.setState(shown, events, { instant: TL.pace === 'instant' || snapping });
+    R.setState(shown, events, { instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
   },

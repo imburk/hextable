@@ -259,6 +259,7 @@ export class ThreeRenderer {
     this.reachLine = new Piece(this, o(15));       // the reach's edge and the path to the pointer (three-build.js, `rim`)
     this.overlayX = new Piece(this, o(13)); this.overlayX.mat.depthTest = false;       // the faint outlines of a flyer's plane and column, drawn through walls and floors (three-build.js, `through`)
     this.colEls = [];
+    this.trace = new Piece(this, o(13, { offset: true })); this.traceEls = []; this.lastSeen = []; this.traceKey = '';       // last-seen markers (lastseen.js): rings on the ground, and their labels
     try { document.fonts?.ready.then(() => { for (const a of this.actors.values()) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
     this.edge = new Piece(this, o(14)); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
@@ -423,6 +424,26 @@ export class ThreeRenderer {
     }
     this.#buildMist();
     this.#buildOverlay();
+    if (Array.isArray(opt.lastSeen)) this.lastSeen = opt.lastSeen;
+    this.#syncTrace();
+  }
+  // The last-seen markers (#1961): a faint ring where a creature that left the party's view was last seen, and its name with "(last seen)". No model, no health. lastseen.js decides what is
+  // remembered and drops what the player can see is not there now; this only draws the list it is given (`opt.lastSeen` of setState; an update with none keeps the last list).
+  #syncTrace() {
+    const s = this.state, list = s ? this.lastSeen.filter((g) => !aboveCeiling(s.map, { pos: g.pos }, this.ceiling)) : [];
+    const key = `${s?.map.id}|${this.ceiling}|${this.theme.sides?.foe}|${list.map((g) => `${g.id}@${g.pos.q},${g.pos.r},${g.pos.z}:${g.name}:${g.side}:${g.size}`).join(';')}`;
+    if (key === this.traceKey) return;
+    this.traceKey = key; this.dirty = true;
+    const b = new Builder(this.G), th = this.theme, spots = [];
+    for (const g of list) {
+      const w = spot(s.map, { size: g.size }, g.pos), k = Math.min(1, girth({ size: g.size }, this.G)), c = (th.sides[g.side] || th.sides.foe).map((v) => v * 0.6 + 0.4);       // lightened: it must read on the dimmed ground the party only remembers
+      b.flatHex(w.x, w.z, w.y + 0.02, 0.64 * k, 0.74 * k, [c[0], c[1], c[2], 0.75]); b.flatHex(w.x, w.z, w.y + 0.018, 0.74 * k, 0.9 * k, [c[0], c[1], c[2], 0.22]);
+      spots.push({ x: w.x, y: w.y + 1.1, z: w.z, text: `${g.name} (last seen)` });
+    }
+    this.trace.set(b); this.traceSpots = spots;
+    while (this.traceEls.length > spots.length) this.traceEls.pop().remove();
+    while (this.traceEls.length < spots.length) { const el = document.createElement('div'); el.className = 'label lastseen'; el.style.cssText = 'opacity:0.65;font-style:italic;pointer-events:none;z-index:0'; el.setAttribute('role', 'note'); this.labels.append(el); this.traceEls.push(el); }
+    spots.forEach((p, i) => { this.traceEls[i].textContent = p.text; });
   }
   // ---------- models (R12) ----------
   // The model a creature is drawn with now: the first time one is wanted the loader is made and the load started. The id when it is ready,
@@ -732,7 +753,8 @@ export class ThreeRenderer {
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
-    for (const p of [this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
+    for (const el of this.traceEls) el.remove();
+    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -1116,7 +1138,7 @@ export class ThreeRenderer {
       sk.piece.place(edgeM(Math.max(0.001, sink), sk.base)); sk.piece.tint(1, 1, 1, (1 - p * p) * pulse);
     }
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
-    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist]) p.place(ident);
+    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace]) p.place(ident);
     for (const v of this.veils.values()) v.piece.place(ident);
   }
   #labels(C, dt) {
@@ -1169,6 +1191,7 @@ export class ThreeRenderer {
       // #1881: what is drawn of this label now, for a tap on it (`#namesAt`): the name where it kept its name, the bar and the marks always (the ones that are not shown have no size).
       const it = drawnBy.get(id); a.boxes = it ? [...(nameless ? [] : [it.name]), ...it.parts, ...it.bars].filter(Boolean) : null;
     }
+    (this.traceSpots ?? []).forEach((t, i) => { const el = this.traceEls[i], p = el && this.#project(C, t.x, t.y, t.z); if (el) { el.style.display = p ? '' : 'none'; if (p) el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`; } });
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
     this.floaters = this.floaters.filter((f) => {
       f.t += dt;
