@@ -1,14 +1,14 @@
 /* The create-character screen (#603): head, then the accordion with the live sheet pinned beside it, then Save. Shared pieces are in pickui.css. */
 .panel.qb { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
 .panel.qb > .qe-head, .panel.qb > .sf-bar { flex: none; }
-.panel.qb .sf-bar { position: static; margin: calc(-1 * max(14px, env(safe-area-inset-top))) -16px 6px; }
+.panel.qb .sf-bar { position: static; margin: calc(-1 * max(14px, var(--safe-t))) -16px 6px; }
 .qb-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .qb-left { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .qb-left > .acc { flex: 1 1 auto; min-height: 0; }
 .qb .acc-body section { border-top: 0; margin-top: 0; padding-top: 0; }
 .qb .acc-body > section > h3:first-child { display: none; }
 .qb .acc-body h4 { margin: 10px 0 4px; }
-.qb-foot { flex: none; border-top: 1px solid var(--line); padding: 8px 0 max(10px, env(safe-area-inset-bottom)); background: var(--panel); }
+.qb-foot { flex: none; border-top: 1px solid var(--line); padding: 8px 0 max(10px, var(--safe-b)); background: var(--panel); }
 .qb-foot .row { display: flex; gap: 8px; } .qb-foot .row button { min-height: 44px; }
 .qb-foot .qe-save { flex: 1; }
 .qb-why { margin: 0 0 4px; font-size: 14px; font-weight: 600; } .qb-why[hidden] { display: none; }
@@ -53,7 +53,7 @@
 
 /* a phone: the head is one short row, and the foot is as small as it can be, so the open section has room */
 @media (max-width: 899px) {
-  .panel.qb { padding-top: max(6px, env(safe-area-inset-top)); }
+  .panel.qb { padding-top: max(6px, var(--safe-t)); }
   .panel.qb .sf-bar { display: flex; align-items: center; gap: 8px; margin: 0 -16px 4px; padding: 0 16px 4px; border-bottom: 1px solid var(--line); }
   .panel.qb .sf-title { font-size: 14px; line-height: 1.2; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .panel.qb .sf-back { padding: 8px 10px; font-size: 14px; flex: none; }

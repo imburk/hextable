@@ -17,8 +17,11 @@ export const BACKUP_PREFIX = "hextable-backup-";
 export const BACKUP_KEEP = 7;
 export const ARCHIVE_MAX_BYTES = 500 * 1024 * 1024;     // `archive: "auto"` leaves archive/ out of a backup when it is bigger than this
 let running = false;
+// A model file of a table's pack (`<code>.models/<sha256>.glb`, modelfiles.js), wherever it sits (in DATA_DIR or in archive/<code>/). The DM's own pack is the original, so a backup
+// leaves the files out and keeps the list (`manifest.json`): the DM's browser sends the files again (docs/specs/model-packs.md, Decision 2).
+export const isModelFile = (p) => /\.glb$/.test(p) && /^[A-Z0-9]{6}\.models$/.test(basename(dirname(p)));
 // What a backup of `data` will really copy, in bytes: not the backup folder `out` (it may sit inside the data), no .partial or .tmp, and the archive only if it goes in.
-export const copySize = (data, out, withArchive) => sizeOf(data, (p) => p === out || p.endsWith(".partial") || p.endsWith(".tmp") || (!withArchive && p === join(data, "archive")));
+export const copySize = (data, out, withArchive) => sizeOf(data, (p) => p === out || p.endsWith(".partial") || p.endsWith(".tmp") || isModelFile(p) || (!withArchive && p === join(data, "archive")));
 // Whether a folder holds any file at all (stops at the first), and the newest modification time anywhere inside it (a copy in progress keeps changing it).
 async function hasFile(dir) {
   for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) if (e.isFile() || (e.isDirectory() && await hasFile(join(dir, e.name)))) return true;
@@ -106,7 +109,7 @@ export async function runBackup({ dataDir, backupDir, keep = BACKUP_KEEP, archiv
       await mkdir(to, { recursive: true });
       for (const e of entries) {
         const a = join(from, e.name), rel = relative(data, a);
-        if (skip(rel) || a === out) continue;
+        if (skip(rel) || a === out || (e.isFile() && isModelFile(a))) continue;
         if (e.isDirectory()) await copyDir(a, join(to, e.name));
         else if (e.isFile()) {
           try { await copyFile(a, join(to, e.name)); stats.files++; stats.bytes += (await stat(join(to, e.name))).size; }

@@ -69,10 +69,28 @@ export function pixelLevels(dpr) {
 // comes after the first step that has no shadows. `shadows` is 'on' (drawn at every step: the player asked for them, so only the pixel
 // ratio is given up), 'off' (never) or 'auto'. Returns { levels, start }: with 'auto' a `phone` begins on the first step without
 // shadows, and the governor climbs to the shadowed step only when the median frame time stays under its limit for 10 seconds.
-export function shadowLevels(dpr, { shadows = 'auto', phone = false } = {}) {
+// `half` (the Three.js renderer asks for it) adds one last step under the lowest pixel ratio, `{ half: true }`, at which `modelCap` is halved: the creatures drawn as models
+// are the first thing given up after the pixels (docs/specs/model-packs.md, Decision 5). Without it the ladder is as it was.
+export function shadowLevels(dpr, { shadows = 'auto', phone = false, half = false } = {}) {
   const px = pixelLevels(dpr);
-  if (shadows === 'off') return { levels: px.map((ratio) => ({ ratio, shadows: false })), start: 0 };
-  if (shadows === 'on') return { levels: px.map((ratio) => ({ ratio, shadows: true })), start: 0 };
-  const levels = [{ ratio: px[0], shadows: true }, ...px.map((ratio) => ({ ratio, shadows: false }))];
-  return { levels, start: phone ? 1 : 0 };
+  let out;
+  if (shadows === 'off') out = { levels: px.map((ratio) => ({ ratio, shadows: false })), start: 0 };
+  else if (shadows === 'on') out = { levels: px.map((ratio) => ({ ratio, shadows: true })), start: 0 };
+  else out = { levels: [{ ratio: px[0], shadows: true }, ...px.map((ratio) => ({ ratio, shadows: false }))], start: phone ? 1 : 0 };
+  if (half) out.levels.push({ ...out.levels.at(-1), half: true });
+  return out;
+}
+
+// How many creatures are drawn as models at most (docs/specs/model-packs.md, Decision 5 and renderer.md, "What is cut first", 7): 12 on a phone, 40 elsewhere, half of that
+// at the governor's last step. The rest are pawns.
+export const MODEL_CAP = Object.freeze({ phone: 12, desktop: 40 });
+export const modelCap = (phone, level) => Math.floor((phone ? MODEL_CAP.phone : MODEL_CAP.desktop) / (level?.half ? 2 : 1));
+
+// Which creatures are drawn as models: `items` are { id, dist } (the creatures that have a model to be drawn with, and how far each is from the camera's focus), `cap` the most,
+// `held` the set of ids that have one now. The nearest `cap` win. A creature that has one now is treated as 15 % nearer (`keep`), so two creatures at the edge of the cap do not trade
+// places with every small turn of the camera: one must be clearly nearer to take the place. Returns the set of ids; never more than `cap`.
+export function chooseModelled(items, cap, held = new Set(), keep = 0.85) {
+  if (items.length <= cap) return new Set(items.map((x) => x.id));
+  const rank = items.map((x) => ({ id: x.id, d: held.has(x.id) ? x.dist * keep : x.dist })).sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : 1));
+  return new Set(rank.slice(0, Math.max(0, cap)).map((x) => x.id));
 }

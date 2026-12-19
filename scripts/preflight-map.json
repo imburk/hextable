@@ -67,6 +67,20 @@
   },
   {
     "when": [
+      "packages/client/actionpanel.js",
+      "packages/client/actionpanel.css",
+      "packages/client/features.js"
+    ],
+    "tests": [
+      "packages/client/test/groups.test.js"
+    ],
+    "smoke": [
+      "classfeatures"
+    ],
+    "why": "a class's main limited features are chips on the Character screen and in the turn line (#1863): featurePlan picks them from the rows' counts of uses, and the pass checks the strip pushes no bar off a phone, at Large text too, and that the turn line's second row is whole and clear of the die"
+  },
+  {
+    "when": [
       "packages/client/features.js",
       "packages/client/actionpanel.js"
     ],
@@ -503,6 +517,20 @@
   },
   {
     "when": [
+      "packages/client/conclusion.js",
+      "packages/rules/src/rewards.js"
+    ],
+    "tests": [
+      "packages/client/test/conclusion.test.js",
+      "packages/rules/test/rewards.test.js"
+    ],
+    "smoke": [
+      "rewards"
+    ],
+    "why": "the rewards card and the conclusion record it is drawn from (#1914: Carried by the foes is the DM's card only; the rewards pass checks the phone is sent none of it)"
+  },
+  {
+    "when": [
       "packages/client/levelup.js",
       "packages/client/conclusion.css"
     ],
@@ -614,6 +642,15 @@
   },
   {
     "when": [
+      "packages/client/drawer.css"
+    ],
+    "smoke": [
+      "adventure"
+    ],
+    "why": "DM tools gives the whole panel to the Adventure box while its section is open (#1814): a :has() rule in drawer.css hides the other sections' bars and the table's seats, and only the adventure smoke pass measures the height the open part has"
+  },
+  {
+    "when": [
       "examples/adventures/**",
       "docs/adventures.md",
       "scripts/adventure.mjs",
@@ -665,9 +702,10 @@
       "wallpick",
       "objectaim",
       "pinch",
-      "three"
+      "three",
+      "fissures"
     ],
-    "why": "render-three.js draws what a tap on the map picks: #1400 changed it, preflight picked no picking pass and CI smoke pitdepth caught it"
+    "why": "render-three.js draws what a tap on the map picks: #1400 changed it, preflight picked no picking pass and CI smoke pitdepth caught it; fissures sets the camera itself on a phone in a fight, which #1837's second framing moved back (#1838)"
   },
   {
     "when": [
@@ -705,6 +743,20 @@
       "mychars"
     ],
     "why": "a solo reload must give the page the whole game, timeline included, in its first update: the log, its groups and a kept ability roll are built from it (caught by CI smoke on #1425, not by preflight)"
+  },
+  {
+    "when": [
+      "packages/client/hitwall.js",
+      "packages/client/drawer.js"
+    ],
+    "tests": [
+      "packages/client/test/hitwall.test.js"
+    ],
+    "smoke": [
+      "wallpick",
+      "armed"
+    ],
+    "why": "a tap swings at a wall only on the wall's own line and never on the space of a creature or a dead one (#1812), and no guessed attack goes within half a second of the menu opening or closing (drawer.js changedAt): the wallpick and armed passes tap both at 1280x800 and on a phone; paneltabs and cancelaim pin what Cancel does with the menu (#1846, caught by PR CI)"
   },
   {
     "when": [
@@ -870,6 +922,19 @@
   {
     "when": [
       "packages/rules/src/ai.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/ai-way-to-attack.test.js",
+      "packages/rules/test/ai-keep-distance.test.js",
+      "packages/rules/test/brain-dash-moves.test.js"
+    ],
+    "smoke": [],
+    "why": "#1898: a monster with no attack from where it stands looks for a place to attack from (`closing` in ai.js, over the ways `moveOptions` offers); a change to the brain's walking, `approach` or the ways moveOptions lays out moves where idle monsters go. #1904: the same search when the nearest foe is in the open but cannot be reached (a moat)"
+  },
+  {
+    "when": [
+      "packages/rules/src/ai.js",
       "packages/rules/src/modifiers.js",
       "packages/rules/src/engine/movement.js",
       "packages/rules/src/engine/world.js"
@@ -948,5 +1013,439 @@
       "newgame"
     ],
     "why": "#1389 (V101): newgame waits out twoTap's armed time (ARM_MS); a change to it there must move the smoke's sleep. CI caught it, preflight did not."
+  },
+  {
+    "when": [
+      "packages/rules/src/history.js"
+    ],
+    "tests": [
+      "packages/rules/test/history.test.js"
+    ],
+    "smoke": [
+      "scenes",
+      "undobar",
+      "log"
+    ],
+    "why": "#1760: a change to what Undo takes back (history.js) broke smoke g14 in scenes, which preflight did not pick"
+  },
+  {
+    "when": [
+      "packages/client/render-three.js",
+      "packages/client/app.js"
+    ],
+    "tests": [
+      "packages/client/test/tapfeedback.test.js",
+      "packages/client/test/renderer.test.js"
+    ],
+    "smoke": [],
+    "why": "#1792: tapfeedback.test.js reads render-three.js and app.js as text (the ceiling's drawing, labels and pick; the tap that moves the selected hero beside a party token and the toast that says a tap only selects); it copies the files to a temp folder, so preflight's import scan misses it; renderer.test.js pins the start of each app.js line that passes the renderer on, caught by CI on #1853"
+  },
+  {
+    "when": [
+      "packages/client/render-three.js"
+    ],
+    "tests": [
+      "packages/client/test/foe-over-wall.test.js"
+    ],
+    "smoke": [
+      "stonewall"
+    ],
+    "why": "#1800: foe-over-wall.test.js copies render-three.js to a temp folder to test what a tap on a foe under the rim in front of it picks (restsBy, bodyUnder), so preflight's import scan misses it; the pick's creature-over-ground rule once took the tap on a lit wall panel (smoke stonewall, #1801)"
+  },
+  {
+    "when": [
+      "scripts/smoke/*.mjs"
+    ],
+    "tests": [
+      "packages/client/test/smoke-matrix.test.js"
+    ],
+    "smoke": [],
+    "why": "#1792: smoke-matrix.test.js fails a pass file that no registry entry runs; a new file under scripts/smoke/ must be folded into a registered pass"
+  },
+  {
+    "when": [
+      "packages/client/nexttarget.js",
+      "scripts/smoke/nexttarget.mjs"
+    ],
+    "tests": [
+      "packages/client/test/nexttarget.test.js"
+    ],
+    "smoke": [
+      "aimrange",
+      "nextaims",
+      "followfight"
+    ],
+    "why": "#1823: followfight.mjs checks where the camera goes at a turn (the framing is in nexttarget.js). #1799: nexttarget.mjs is no registry entry of its own; aimrange.mjs runs it, so a change to Next target (the control or its smoke steps) is played there"
+  },
+  {
+    "when": [
+      "packages/client/walkup.js"
+    ],
+    "tests": [
+      "packages/client/test/walkup.test.js",
+      "packages/client/test/hints1750.test.js",
+      "packages/client/test/targetkeys.test.js",
+      "packages/client/test/castaims.test.js"
+    ],
+    "smoke": [
+      "walkup",
+      "armed",
+      "aimrange",
+      "cast-aims"
+    ],
+    "why": "#1856: walkup.js chooses the walk to a foe that cannot be struck from here; app.js lends the engine's answers. The walkup pass plays the offer, the shown path, the walk and the strike with a finger and by keys; armed and aimrange pin the old refusals that stay for a foe no walk reaches"
+  },
+  {
+    "when": [
+      "packages/client/objectuse.js",
+      "packages/client/objectcard.js",
+      "packages/client/objectcard.css"
+    ],
+    "tests": [
+      "packages/client/test/objectuse.test.js",
+      "packages/client/test/actionpanel.test.js"
+    ],
+    "smoke": [
+      "objectaim",
+      "actionpanel",
+      "nametap",
+      "drawer"
+    ],
+    "why": "#1918: a tap on a usable map object offers its uses, walks to the cell the engine's reach holds from and uses (objectcard.js, objectuse.js; app.js's tap handler calls it before a tap selects or walks). The objectaim entry's objectuse pass counts the taps; actionpanel pins the Use list that now holds objects out of reach; nametap and drawer pin the tap handler and the overlays"
+  },
+  {
+    "when": [
+      "packages/client/castaims.js",
+      "scripts/smoke/castaims.mjs"
+    ],
+    "tests": [
+      "packages/client/test/castaims.test.js"
+    ],
+    "smoke": [
+      "cast-aims"
+    ],
+    "why": "#1864 (#1771): castaims.js searches for a hex that catches a foe and no friend (as far from a foe as the area reaches, capped) and says the words of the hint bar's Aim clear of friends button; app.js lends the engine's answers. The cast-aims pass plays the button at desktop and phone size: the aim moved, nothing cast, then the cast"
+  },
+  {
+    "when": [
+      "packages/client/keys.js",
+      "packages/client/targetkeys.js",
+      "packages/client/logview.js",
+      "packages/client/drawer.js"
+    ],
+    "tests": [
+      "packages/client/test/keys.test.js",
+      "packages/client/test/targetkeys.test.js",
+      "packages/client/test/logview.test.js",
+      "packages/client/test/accordion.test.js"
+    ],
+    "smoke": [
+      "seating",
+      "log"
+    ],
+    "why": "the pick list that holds still, the one-tap chat bar (T) and who is speaking (#1816) are pinned by the seating pass; Log and chat opens on Talk and `openMenu('log')` lands on the log itself, which the log pass reads"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/clarifications.js",
+      "packages/rules/src/content/schema.js",
+      "packages/client/spellcard.js",
+      "packages/client/spellcard.css"
+    ],
+    "tests": [
+      "packages/rules/test/clarifications.test.js",
+      "packages/client/test/spellcard.test.js"
+    ],
+    "smoke": [
+      "spellcard"
+    ],
+    "why": "#1813: the spell card's Clarifications block reads content/clarifications.js (not SRD text, not rules); lintClarifications in schema.js checks the file and the card orders and labels its lines"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/render-three.js",
+      "packages/client/renderer.js",
+      "packages/client/nexttarget.js",
+      "packages/client/tilepick.js"
+    ],
+    "tests": [
+      "packages/client/test/foe-under-finger.test.js",
+      "packages/client/test/nexttarget.test.js",
+      "packages/client/test/render-three.test.js"
+    ],
+    "smoke": [
+      "aimrange",
+      "nextaims"
+    ],
+    "why": "#1823: foe-under-finger.test.js reads app.js and render-three.js as text (the foe under the finger, `under` on a hit), render-three.test.js copies nexttarget.js beside the renderer that imports it, and the aimrange pass (which runs nexttarget.mjs) plays the turn framing on a phone, the edge count of Next target and the tap on a foe over a friend, at 390x844 with touch and 1280x800"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/sightwords.js"
+    ],
+    "tests": [
+      "packages/client/test/phone-turns-1837.test.js",
+      "packages/client/test/replay1900.test.js"
+    ],
+    "why": "#1900: the refusal of a tap on a foe a spell cannot reach is wrapped in `sightSay` (sightwords.js) in app.js; phone-turns-1837.test.js reads that line as text (the engine's reason first), replay1900.test.js reads the same line and the error handler's. A change to either tripped the one and the preflight did not pick it."
+  },
+  {
+    "when": [
+      "packages/client/formbuttons.js",
+      "packages/client/sightwords.js",
+      "packages/client/classes.js",
+      "packages/client/water.js"
+    ],
+    "tests": [
+      "packages/client/test/replay1900.test.js",
+      "packages/client/test/tide-words.test.js"
+    ],
+    "smoke": [
+      "classfeatures"
+    ],
+    "why": "#1900: the Wild Shape card's buttons (formbuttons.js: Leave the form leads when the End form chip opened it), the tide's toast and log line for a player (water.js, app.js) and the words that tell a healer who cannot see what would do (sightwords.js); replay1900.test.js pins the three and reads app.js, actionpanel.js and classes.js as text; classfeatures taps the End form chip on a phone."
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/render-three.js",
+      "packages/client/tilepick.js",
+      "packages/client/hints.js",
+      "packages/client/labels.js",
+      "packages/client/armedtap.js"
+    ],
+    "tests": [
+      "packages/client/test/name-tap.test.js",
+      "packages/client/test/name-doubt.test.js",
+      "packages/client/test/taps1820.test.js",
+      "packages/client/test/self-floor.test.js",
+      "packages/client/test/labels.test.js",
+      "packages/client/test/armedtap.test.js"
+    ],
+    "smoke": [
+      "nametap"
+    ],
+    "why": "#1881: a drawn name or bar is part of its creature for a tap (tilepick.js `takeName`, the boxes `#labels` of render-three.js measures after labels.js `keepNames` has judged the names, `namesWanted` in app.js): name-tap.test.js reads the three as text, taps1820.test.js pins that both ways a tap arrives report through `#tapped`, and the nametap pass taps a foe's name and bar, the ground under a name, and drags from a name, at 390x844 with touch and 1280x800. #1884: name-doubt.test.js pins when a tap a name took is in doubt (tilepick.js `nameDoubt`) and its words (hints.js `doubtWords`), and the nametap pass asks, takes back and confirms it #1897: armedtap.js is the rule for what a tap on any part of a creature does while an aim is armed (the height tag over a flier's name and bar took the tap and put the aim away); armedtap.test.js pins it and reads app.js and render-three.js as text, and nametap taps a flier's tag at 390x844 and 1280x800."
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/render-three.js",
+      "packages/client/renderer.js",
+      "packages/client/hints.js",
+      "packages/client/tilepick.js",
+      "packages/client/floors.js"
+    ],
+    "tests": [
+      "packages/client/test/taps1820.test.js",
+      "packages/client/test/hints1750.test.js",
+      "packages/client/test/placingtap.test.js"
+    ],
+    "smoke": [
+      "armed",
+      "drawer",
+      "timeline",
+      "paneltabs",
+      "cancelaim"
+    ],
+    "why": "#1907: hints1750.test.js and placingtap.test.js pin the source of the tap code in app.js (the refusals of a tap out of reach, a tap that places) and did not run on a change to it. #1820: taps1820.test.js reads app.js and render-three.js as text (the floor or the friend, the tap that met nothing, the first tap while beats play, the second tap's sheet) and copies the client to a temp folder, so preflight's import scan misses it; the armed, drawer and timeline passes tap a crowd of five heroes, the selected hero's body and the map during beats, at 1280x800 and on a phone"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/timeline.js"
+    ],
+    "tests": [
+      "packages/client/test/placingmode.test.js"
+    ],
+    "smoke": [
+      "spawnfind"
+    ],
+    "why": "#1911: placingmode.test.js reads app.js as text (onUpdate's reset line and the turn event's select() must let the DM's spawn and place modes stand over a turn change) and imports timeline.js `placingStays`; the spawnfind pass arms a monster in a fight, ends turns and taps."
+  },
+  {
+    "when": [
+      "packages/client/pace.js",
+      "packages/client/waiting.js"
+    ],
+    "tests": [
+      "packages/client/test/pace.test.js",
+      "packages/client/test/turntimer.test.js"
+    ],
+    "smoke": [
+      "timeline",
+      "legendary"
+    ],
+    "why": "#1873: whether the \"…\" skip is offered (`skipOffered`) and what the screen that plays the monsters sends next (`autoSends`) are one answer for the button, Escape, the waiting note and app.js's `idled`; the timeline pass presses it between two steps of a run of foe turns, and the legendary pass plays a window that plays itself inside a run"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/movement-reason-free.test.js",
+      "packages/rules/test/movement-reason.test.js",
+      "packages/rules/test/walls.test.js",
+      "packages/rules/test/tide-start.test.js"
+    ],
+    "smoke": [
+      "armed"
+    ],
+    "why": "#1820: a refused walk outside a fight names what bars it (a wall or a door, no way up or down, rock, a creature) on the map the asker is sent, the same words and rule as the fight's #1742; a wall test pins them, the tide's wall of water stays plain, and the armed pass shows the toast on a screen"
+  },
+  {
+    "when": [
+      "packages/rules/src/hitchoices.js",
+      "packages/rules/src/engine/resolve.js"
+    ],
+    "tests": [
+      "packages/rules/test/hit-ask-preview.test.js",
+      "packages/server/test/twin-smite-unclaimed.test.js"
+    ],
+    "smoke": [
+      "reactions"
+    ],
+    "why": "#1819: the question after a hit is spared where the hit alone puts a foe the party knows of down (`previewStrike`, dealt on a copy of the game), and says the damage so far; a creature the party does not know of is asked as before, which the twin runs at 500 and at 1 Hit Points"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/world.js",
+      "packages/rules/src/engine/resolve.js"
+    ],
+    "tests": [
+      "packages/rules/test/fight-place.test.js",
+      "packages/rules/test/defeat.test.js"
+    ],
+    "smoke": [],
+    "why": "#1819: a fight is filed under the revealed region in which most of its party members stand (`fightPlace`), the centre's region only on a tie; a golden that pins the name is normalised with a comment, never re-recorded"
+  },
+  {
+    "when": [
+      "packages/client/reactionprompt.js",
+      "packages/client/reactionprompt.css",
+      "packages/client/todo.js",
+      "packages/client/todo.css",
+      "packages/client/waiting.js",
+      "packages/client/waiting.css",
+      "packages/client/settings.js",
+      "packages/client/index.html"
+    ],
+    "tests": [
+      "packages/client/test/standinganswers.test.js",
+      "packages/client/test/todoleft.test.js",
+      "packages/client/test/turntimer.test.js"
+    ],
+    "smoke": [
+      "reactions",
+      "prompt",
+      "dmscreens",
+      "todo"
+    ],
+    "why": "#1819: the compact question after a hit, the to-do card's one line and More, and the turn timer's first-time words and Settings switch are drawn in the browser: scripts/smoke/hitcard.mjs and shieldcard.mjs (both run by reactions; #1850: the Shield question's standing answers) and counterspellcard.mjs (also run by reactions; #1857: the Counterspell question's) and waitnote.mjs (todo) at 1280x800 and 390x844"
+  },
+  {
+    "when": [
+      "packages/server/src/table-import.js",
+      "packages/server/src/tables.js",
+      "packages/server/src/limits.js",
+      "packages/server/src/index.js",
+      "packages/client/transport.js",
+      "packages/client/startflow.js",
+      "packages/client/index.html"
+    ],
+    "tests": [
+      "packages/server/test/table-import.test.js",
+      "packages/client/test/open-saved.test.js"
+    ],
+    "smoke": [
+      "seating"
+    ],
+    "why": "#1818: a saved table opened as a new one (POST /table-import) reads the export's parts, the packs, the world, the pictures and the game through tables.js `openSaved`; its hostile-file, refusal, desk and round-trip tests, the page's own words and buttons (open-saved.test.js) and the browser pass (the `open-saved` file, run with `seating`) that exports a table and opens the file in a fresh window."
+  },
+  {
+    "when": [
+      "packages/rules/src/modelpack.js",
+      "packages/client/modulezip.js",
+      "scripts/modelpack.mjs"
+    ],
+    "tests": [
+      "packages/rules/test/modelpack.test.js",
+      "packages/server/test/modulezip.test.js"
+    ],
+    "smoke": [],
+    "why": "#1827 (model packs, M1): the GLB and manifest linters, the sheet and the 'models' kind of the zip are pinned by these two files, which also build fixtures from the shipped assets/models files and run scripts/modelpack.mjs; modulezip.js is the module zip reader too, so an adventure module must read exactly as before"
+  },
+  {
+    "when": [
+      "packages/server/src/modelpack-http.js",
+      "packages/server/src/modelfiles.js",
+      "packages/server/src/limits.js",
+      "packages/server/src/backup.js",
+      "packages/server/src/store.js",
+      "packages/server/src/index.js"
+    ],
+    "tests": [
+      "packages/server/test/modelpack-http.test.js",
+      "packages/server/test/twin-modelpack.test.js",
+      "packages/server/test/packs.test.js"
+    ],
+    "smoke": [],
+    "why": "#1841 (model packs, M3a): the store beside a table, the /modelpack routes, their limits, the backup skip and the archive move are pinned by these two files; twin-modelpack.test.js asks two worlds over HTTP and fails without the per-view filter in mayRead, so a change to the sheet, the view or the routes must still pass it; packs.test.js lists what each of them may import from the rules (branch CI caught it, not preflight)"
+  },
+  {
+    "when": [
+      "packages/client/labels.js",
+      "packages/client/render-three.js",
+      "scripts/smoke/labelheap.mjs"
+    ],
+    "tests": [
+      "packages/client/test/labels.test.js"
+    ],
+    "smoke": [
+      "labelheap"
+    ],
+    "why": "#1845: which name labels keep their name in a heap is the pure labels.js (labels.test.js) and what render-three.js's label loop draws from it (the `nameless` and `pillless` classes, the sizes measured when a label's words change); the labelheap pass plays eight creatures in a heap at 390x844 with touch and 1280x800 and checks that no two drawn names meet, that a name that gave way keeps its words, and that its height tag is still tapped"
+  },
+  {
+    "when": [
+      "packages/rules/src/tides.js",
+      "packages/client/water.js"
+    ],
+    "tests": [
+      "packages/rules/test/tide-view.test.js",
+      "packages/rules/test/tides.test.js",
+      "packages/client/test/tide-words.test.js",
+      "packages/client/test/water.test.js",
+      "packages/server/test/twin-worlds.test.js"
+    ],
+    "smoke": [],
+    "why": "#1887: players are told that the water they can see moved, and by how much, from the water event's own `by` and `keys` (view-events.js tideStep): a change of the `water` event or of the tide record (tides.js) changes what they are sent, and twin-worlds.test.js (the `tides:` twins) fails if a tide in a region they are not shown is told of; the words are water.js `tideWords`"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/engine/world.js",
+      "packages/rules/src/space.js"
+    ],
+    "tests": [
+      "packages/rules/test/march-shortcuts.test.js"
+    ],
+    "smoke": [],
+    "why": "#1894: a column's walk (`march`) asks the footing only as far as it needs (`footingCeiling`) and reads each column of surfaces once (`columnCache`); march-shortcuts.test.js plays seeded walks with `SHORTCUTS.on` off and on and needs the same events and state, and checks the ceiling place by place: a change to what `march` asks of the footing, to `moveOptions`' budget, or to `surfaces` must keep it so"
+  },
+  {
+    "when": [
+      "packages/client/reactionsheet.js",
+      "packages/client/actionpanel.js"
+    ],
+    "tests": [
+      "packages/client/test/species-play.test.js",
+      "packages/client/test/reactions-summary.test.js"
+    ],
+    "smoke": [],
+    "why": "#1954: the panel's Reactions are a summary (one line each and a Change button) until Change opens the selects; a test that reads a Reaction's select from `reactionsHtml(..., { panel: true })` needs `edit: true` (species-play.test.js, the Goliath's Stone's Endurance)"
   }
 ]

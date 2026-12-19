@@ -17,6 +17,7 @@ const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howIt
 const { skillBonus } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { findWords, findRow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
+const { digitIndex, tabAt } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));       // #1840
 const { hitDieRows, dieOf, restOpenFor, stabilizeRows, shakeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
@@ -1055,6 +1056,21 @@ test('a caster in armour worn without training has every spell row (and ritual) 
   assert.ok(spellRows(s, e).every((r) => !/without training/.test(r.why)), 'in a form the armour is not worn');
 });
 
+// #1934: a creature in a form casts nothing (engine/casting.js); the rows say so in its words before any aiming.
+test('#1934 a caster in a form has every spell row greyed with the engine\'s words; out of the form the rows are back', () => {
+  const s = newGame(7), e = cleric(s);
+  const open = spellRows(s, e).filter((r) => !r.why).length;
+  assert.ok(open > 0);
+  e.form = { id: 'baboon', name: 'Baboon' };
+  const rows = spellRows(s, e);
+  assert.ok(rows.length > 0);
+  for (const r of rows) assert.equal(r.why, `${e.name} can't cast spells in the form of a Baboon.`);
+  e.form = { id: 'frog', name: 'Frog', whole: true };
+  for (const r of spellRows(s, e)) assert.match(r.why, new RegExp(`^${e.name} can't speak or cast spells in the form of a Frog(, and .* has a Verbal component)?\\.$`));
+  delete e.form;
+  assert.equal(spellRows(s, e).filter((r) => !r.why).length, open);
+});
+
 test('#1223 Ready: pins first, then up to three recent casts, moved out of the rest; nothing when empty', () => {
   const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((spell) => ({ spell, id: `spell:${spell}`, label: spell, why: spell === 'c' ? 'No slot' : '' }));
   const none = readyRows(rows, [], []);
@@ -1376,4 +1392,33 @@ test('a held Mage on its commanded turn: its spells and lines are rows with thei
   assert.match(by2.invisibility.why, /action/i, 'its action is spent');
   // The rest of the panel draws with no ability score (the sheet's rows, the heal text of a spell that adds the modifier).
   assert.ok(spellRows(v2, v2.entities[g.id]).length >= 9);
+});
+
+test('the digit keys 1 to 9 choose the tabs in the order drawn, as many as there are (#1840)', () => {
+  assert.deepEqual(['Digit1', 'Digit5', 'Digit9', 'Digit0', 'Numpad1', 'KeyA', undefined].map(digitIndex), [0, 4, 8, -1, -1, -1, -1]);
+  const ids = ['attacks', 'spells', 'move', 'sheet'];
+  assert.deepEqual([0, 1, 2, 3].map((i) => tabAt(ids, i)), ids);
+  assert.equal(tabAt(ids, 4), null, 'a digit past the last does nothing');
+  assert.equal(tabAt(ids, digitIndex('Digit9')), null);
+  assert.equal(tabAt([], 0), null);
+  assert.equal(tabAt(ids, -1), null);
+});
+
+// ---- #1893: the Reactions bar out of a fight ----
+test('Reactions out of a fight: last among the free bars, shown for a creature with something to instruct, absent for one with nothing; a standing answer is accepted and held', () => {
+  const s = hero(FIGHTER), e = s.entities.hero;
+  const G = groupsFor(s, e, panelContext(s, e, { mine: true }), {});
+  assert.equal(G.fight, false);
+  const g = G.groups.find((x) => x.id === 'reactions');
+  assert.equal(G.groups[G.groups.length - 1].id, 'reactions', 'last, so it pushes no free-play bar down');
+  assert.equal(g.shown, true); assert.equal(g.tip, 'Standing instructions'); assert.equal(g.why, '');
+  assert.match(reactionsHtml(s, e, { panel: true }), /data-rx-set="indomitable"/);
+  ok(apply(s, { type: 'reactions', actor: 'hero', set: { indomitable: 'always' } }, DM));
+  assert.match(reactionsHtml(s, e, { panel: true }), /<option value="always" selected>/);
+  // nothing to instruct: no bar, and the bars are those of free play
+  const m = ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 3, r: 0 } }, DM)).events[0].id, mo = s.entities[m];
+  mo.reactions = {}; mo.hitChoices = {};
+  const none = groupsFor(s, { ...mo, attacks: [], actions: undefined, traits: [] }, panelContext(s, mo, { mine: true, dm: true }), { dm: true });
+  assert.equal(none.groups.find((x) => x.id === 'reactions').shown, false);
+  assert.ok(!none.shown.some((x) => x.id === 'reactions'));
 });

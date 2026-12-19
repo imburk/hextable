@@ -804,7 +804,23 @@ function build(root, ch, options) {
     // The flagged leveled spells, in the sheet's own order. A sheet that flags more than the class prepares is not an error: the always-prepared
     // spells (derive adds them) do not count, and the first spells in this order fill the class's count; the rest are listed as left.
     const flaggedList = uniq(source.filter((e) => e.level > 0 && (e.prepared || looseUsed))).sort((a, z) => a.seq - z.seq);
-    const preparedList = flaggedList, left = [];
+    // A sheet that flags the whole class list (a cleric, druid or paladin prepares from all of it, and Fantasy Grounds marks every spell of the group
+    // as prepared) flags no choice: the sheet's order is then the order the program filled the group in (the highest levels first, for one export),
+    // and its first spells fill the count with no healing or first-level spell in it. Flags that cover more than twice the count are read so: the count
+    // is filled from the lowest level up, one spell of each level the class has slots for in turn, a healing spell before the others of its level
+    // (a party needs its healer: the Heal group is where a player looks), and the sheet's order otherwise (#1793).
+    const listed = (e) => { const sp = spellByKey.get(e.key); return sp && sp.level > 0 && sp.level <= cast.slots[lv - 1].length && (sp.classes ?? []).includes(cc.id) && !always.has(sp.id) ? sp : null; };
+    const usable = flaggedList.filter(listed);
+    const wholeList = cast.kind === 'prepared' && usable.length > 2 * cast.prepared[lv - 1];
+    let preparedList = flaggedList;
+    if (wholeList) {
+      const rows = new Map();
+      for (const e of [...usable.filter((x) => SPELLS[listed(x).id]?.heals), ...usable.filter((x) => !SPELLS[listed(x).id]?.heals)]) { const l = listed(e).level; if (!rows.has(l)) rows.set(l, []); rows.get(l).push(e); }
+      const spread = [];
+      for (let k = 0; spread.length < usable.length; k++) for (const l of [...rows.keys()].sort((a, z) => a - z)) if (rows.get(l)[k]) spread.push(rows.get(l)[k]);
+      preparedList = [...spread, ...flaggedList.filter((e) => !spread.includes(e))];
+    }
+    const left = [];
     const chosen = [];
     const pool = [...wanted, ...preparedList];
     for (const e of pool) {
@@ -831,8 +847,9 @@ function build(root, ch, options) {
     // More spells flagged than the class prepares: say which were taken (the first in the sheet's order) and which were left.
     if (left.length) {
       const maxP = cast.prepared[lv - 1], took = chosen.map((id) => CONTENT.spells[id]).filter((x) => x.level > 0).map((x) => x.name);
-      note('spells', multi ? `Prepared ${cc.name} spells` : 'Prepared spells', `The sheet flags ${took.length + left.length} spells it can take as prepared (not counting always-prepared, non-SRD or off-list ones); a level ${lv} ${cc.name} prepares ${maxP}. The first ${took.length} in the sheet's order were taken: ${took.join(', ')}. Left out: ${left.join(', ')}. The DM can change them.`, { items: left });
+      note('spells', multi ? `Prepared ${cc.name} spells` : 'Prepared spells', `The sheet flags ${took.length + left.length} spells it can take as prepared (not counting always-prepared, non-SRD or off-list ones); a level ${lv} ${cc.name} prepares ${maxP}. ${wholeList ? `The sheet flags so many that it shows no choice, so ${took.length} were taken from the lowest spell level up, one of each level in turn, a healing spell first within its level and then the sheet's order` : `The first ${took.length} in the sheet's order were taken`}: ${took.join(', ')}. Left out: ${left.join(', ')}. The DM can change them.`, { items: left });
     }
+    if (wholeList) { const at = new Map([...wanted, ...preparedList].map((e) => [spellByKey.get(e.key)?.id, e.seq])); chosen.sort((a, z) => (at.get(a) ?? 0) - (at.get(z) ?? 0)); }   // listed in the sheet's order, whichever were taken
     if (chosen.length) { if (multi) sheet.classes[i].spells = chosen; else sheet.spells = chosen; }
     if (multi && !chosen.length && !mineList.length && !gen.length && !looseUsed) note('spells', `${cc.name} spells`, `The sheet lists no spells under "Spells (${cc.name})", so none were imported for the ${cc.name}; the DM chooses ${cast.cantrips[lv - 1]} cantrips and ${cast.prepared[lv - 1]} spells from the ${cc.name} list.`);
     if (standIns.has(cc.id)) have.push(...chosen);

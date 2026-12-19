@@ -1,0 +1,16 @@
+/* #1918: the card at a map object: its uses as buttons (objectcard.js). Fixed, placed over the object by script; thumb-sized buttons. */
+#use-card { position: fixed; z-index: 19; left: 8px; top: 120px; max-width: min(360px, calc(100% - 16px)); box-sizing: border-box; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 34px 8px 10px; box-shadow: 0 4px 20px #0006; }
+#use-card[hidden] { display: none; }
+#use-card .uc-t { margin: 0 0 6px; }
+#use-card .uc-t small { opacity: .75; }
+#use-card .uc-row { display: flex; flex-wrap: wrap; gap: 6px; }
+#use-card button { min-height: 44px; min-width: 44px; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); font: inherit; text-align: left; }
+#use-card .uc-use { display: flex; flex-direction: column; justify-content: center; }
+#use-card .uc-use:not(.off) { border-color: var(--accent, var(--line)); font-weight: 600; }
+#use-card button small { display: block; font-weight: 400; opacity: .8; }
+#use-card .off { opacity: .6; }
+#use-card .uc-x { position: absolute; top: 2px; right: 2px; min-height: 40px; min-width: 40px; padding: 0; text-align: center; font-size: 20px; background: none; border: 0; }
+#use-card .uc-why { margin: 6px 0 0; font-size: .9em; opacity: .85; }
+.ap-row.far { opacity: .7; }
+#use-card .armed { background: var(--accent, var(--panel-2)); color: var(--accent-ink, #fff); border-style: dashed; border-width: 2px; }
+#use-card .armed small { opacity: .95; }

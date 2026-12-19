@@ -32,6 +32,9 @@ import { ownerOf } from './engine/shared.js';
 import { campaignRef, shownTo } from './handouts.js';
 import { findLine } from './market.js';
 
+// #1830: how a line reads when written down for later (the chronicle). Narration is the words alone; a line of the DM's with no speaker and no `narration` (a ruling, an answer, and every line saved before the
+// field) reads "DM: ..."; a player out of character is marked as that. Nothing stored is changed.
+export const sayLine = (x) => (x.narration === true ? x.text : x.as === null ? (x.from === 'dm' ? `DM: ${x.text}` : `(${x.name}, out of character): ${x.text}`) : `${x.name}: ${x.text}`);
 export const SCENE_LIMITS = { title: 80, name: 60, notes: 2000, present: 20, say: 500, lines: 200, chronicle: 8000, said: 5000 };
 
 const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max + 1);
@@ -160,6 +163,12 @@ export function sceneActions(fail) {
       text.length <= SCENE_LIMITS.say || fail(`A line can be at most ${SCENE_LIMITS.say} characters.`);
       const dm = ctx.role === 'dm';
       dm || (typeof ctx.userId === 'string' && ctx.userId) || fail('Join the table first.');
+      // #1830: `narration: true` marks the DM's narration (Read aloud). Only the DM sends it, and only with no speaker; anything else is refused before anything is changed.
+      if (a.narration !== undefined) {
+        a.narration === true || fail('Narration is either true or left out.');
+        dm || fail('Only the DM can narrate.');
+        (a.as === null || a.as === undefined) || fail('Narration has no speaker.');
+      }
       const sc = s.scene?.open ? s.scene : null;     // a scene not open is not where anyone is talking
       let as = null, name, far = null;
       // The scene's cap comes first, for everyone who is not speaking from a parked place (the order the checks have always had); a parked group has
@@ -185,7 +194,7 @@ export function sceneActions(fail) {
       // in character by a parked group is for the players there alone (`to`, who they are then), and the DM.
       const node = far ? far.node : as !== null && typeof s.place === 'string' ? s.place : undefined;
       const to = far ? [...new Set(Object.values(far.rec.entities).filter((x) => x.side === 'party').map((x) => ownerOf({ entities: far.rec.entities }, x)).filter(Boolean))] : undefined;
-      ev.push({ type: 'say', from: dm ? 'dm' : ctx.userId, as, name, text, ...(sc && !far ? { scene: sc.id, line } : {}), ...(node !== undefined ? { node } : {}), ...(far ? { far: true, to } : {}) });
+      ev.push({ type: 'say', from: dm ? 'dm' : ctx.userId, as, name, text, ...(a.narration === true ? { narration: true } : {}), ...(sc && !far ? { scene: sc.id, line } : {}), ...(node !== undefined ? { node } : {}), ...(far ? { far: true, to } : {}) });
     },
     // A player asks the DM to let their character make a check. { type: 'askCheck', actor, skill }
     // Whose: their own character, or a companion they play (`ownerOf`; a command-orders creature only on a turn commanded for it).
@@ -226,7 +235,7 @@ export function sceneActions(fail) {
         typeof scene === 'string' || fail('There is no scene going on.');
         const got = (s.timeline ?? []).filter((x) => x.type === 'say' && x.scene === scene && x.line >= from && x.line <= to);
         got.length || fail('Those lines are not in the record.');
-        said = got.map((x) => `${x.as === null ? `(${x.name}, out of character)` : x.name}: ${x.text}`).join('\n');
+        said = got.map(sayLine).join('\n');
       }
       const text = [said, typed].filter(Boolean).join('\n\n');
       text || fail('Pick lines of the transcript or write something.');

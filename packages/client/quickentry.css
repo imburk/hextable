@@ -22,7 +22,7 @@
 .qe-atk { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; margin-bottom: 8px; } .qe-atk-foot { align-items: center; margin: 6px 0 0; }
 .qe-atk-foot .note { margin: 0; flex: 1; }
 .qe-problems { margin: 0 0 8px; padding: 0 0 0 18px; color: var(--bad); font-size: 14px; } .qe-problems:empty { display: none; }
-.qe-foot { position: sticky; bottom: -24px; margin: 16px -16px -24px; padding: 10px 16px max(12px, env(safe-area-inset-bottom)); background: var(--panel-2); border-top: 1px solid var(--line); }
+.qe-foot { position: sticky; bottom: -24px; margin: 16px -16px -24px; padding: 10px 16px max(12px, var(--safe-b)); background: var(--panel-2); border-top: 1px solid var(--line); }
 .qe-foot .row { margin: 0; } .qe-save { flex: 1; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 @media (min-width: 560px) { .qe-abil { grid-template-columns: repeat(6, minmax(0, 1fr)); } .qe-skills { grid-template-columns: 1fr 1fr; column-gap: 12px; } }
 
@@ -52,7 +52,7 @@
 .qb-species .chip.tier { text-transform: lowercase; } .qb-species .chip.t-auto { border-color: var(--good); } .qb-species .chip.t-assist { border: 2px solid var(--accent); } .qb-species .chip.t-manual { border-style: dashed; border-color: var(--bad); }
 .qb-species .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .qb-species .row button { min-height: 44px; }
 /* The rest card (features.js, initShortRest): the Short Rest form over the map, one tap from the menu's Rest row. Above the drawer, under a reaction question. */
-.rest-card { position: fixed; z-index: 13; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 58px); transform: translateX(-50%); width: min(460px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow-y: auto; margin: 0; padding: 14px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 8px 40px #000a; }
+.rest-card { position: fixed; z-index: 13; left: 50%; top: calc(max(10px, var(--safe-t)) + 58px); transform: translateX(-50%); width: min(460px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow-y: auto; margin: 0; padding: 14px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 8px 40px #000a; }
 .rest-card[hidden] { display: none; }
 .rest-card:focus { outline: none; }
 .rest-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -66,7 +66,7 @@
 .fgi-armour-opt { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; } .fgi-armour-opt input { width: 22px; height: 22px; flex: none; margin: 0; }
 .fgi-drop { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; } .fgi-drop input { width: 22px; height: 22px; flex: none; }
 /* The host card (hostcard.js, #1240): the table code and the players waiting, over the map once a table is hosted. Same place and manners as the rest card. */
-.host-card { position: fixed; z-index: 13; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 58px); transform: translateX(-50%); width: min(420px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 14px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 8px 40px #000a; }
+.host-card { position: fixed; z-index: 13; left: 50%; top: calc(max(10px, var(--safe-t)) + 58px); transform: translateX(-50%); width: min(420px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 14px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 8px 40px #000a; }
 .host-card[hidden] { display: none; }
 .host-card:focus { outline: none; }
 .host-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }

@@ -16,6 +16,14 @@ What the engine cannot apply it hands to the DM in a `manual` event. Until now t
 - **Client.** `client/todo.js` draws the cards into `#todo-mount`, the first section of the DM tab. Each names its creatures (up to four) with HP, AC and conditions and five tools: Place (selects the creature and asks for a tap on the map), Damage (with a type), Heal, Condition (add or remove), AC (set, -1, +1). Buttons are 44 px or more. The badge of the menu button counts open cards (`#dm-badge`, summed by the drawer as before). A new card, after the first look at the table, says so once in a toast.
 - **The caster.** `view.js` `viewWaiting` gives a player `waiting: [{ id, name }]`: for each open card marked `waits` (the engine applied none of the spell: a whole-effect note, a manual spell's standing note, Mage Armor on a creature the engine cannot work out) whose actor is a creature of theirs and whose name is a spell, feature or attack that creature has. Never the DM's words, no card number (the count of cards is the DM's), and nothing for a note about something else (a trap, a failed refresh). `client/todo.js` shows "Ria's Mage Armor: waiting for the DM" above the dock. `packages/server/src/tables.js` sends and diffs it with the other per-player fields.
 
+## One line first, the rest under More (#1819, playtest 14 Dec, item 17)
+
+Every card starts with one line that says what is left for the DM, and the rest is folded under "More" (`leftLine`, `client/todo.js`). The line of a spell's standing note comes from the spell's own data: of an `assist`
+spell, "Nothing to do: the game rolled the saves and the damage." (what its steps hold: saves, damage, healing, conditions, bonuses), or, where the spell has a later action that moves its area (`again.move`),
+"Move the column up to 60 feet if the caster asks. The game rolled the saves and the damage."; of a `manual` spell, "The game applied none of <spell>: you do it." Moonbeam's card was ten lines of rules; it is now
+the one line, and the whole description under More. Any other card shows its first sentence, and the rest under More (a one-sentence note has no More); what to ask (a save, a check, the damage) stays on the card
+under the line, as do Apply HP, Condition and Dismiss. A "You run" card says nothing is rolled for you, and its abilities are under More.
+
 ## Moving into the one-token menu
 
 `one-token-menu.md` M6 says the badge shows only when something waits and that opening the menu lists what waits. The tray is that list: `initTodo` takes its mount point, so M6 moves `#todo-mount` under the token's "Waiting for you" and adds the tray's count to the token's badge sum. No other code changes. The "waiting for the DM" line moves to the token's status line.

@@ -16,8 +16,8 @@ import { nodeIn, offWatcher, partyParked } from './view-places.js';
 
 // An action waiting for a reaction to be answered (reactions.js; engine.js, apply), as this viewer
 // may know of it. The player who controls the creature being asked gets the question:
-// { n, reactor, trigger, options: [{ reaction, name, slots?, ac? }], by?, attack?, total?, ac?,
-// crit?, spell? } (answer with { type: 'react', prompt: n, take, slot? }). `by` is left out where
+// { n, reactor, trigger, options: [{ reaction, name, slots?, ac?, counts?, modes? }], by?, attack?, total?, ac?,
+// crit?, spell?, feet? } (answer with { type: 'react', prompt: n, take, slot? }). `by` is left out where
 // the party cannot see who set it off. Every other player gets only { waiting: true }: the table
 // waits, but not on whom or for what, nor what action is waiting; and only when the party can
 // perceive what set it off (its creature and the waiting action's actor are known to the party),
@@ -30,11 +30,13 @@ export function viewPrompt(state, viewer) {
   if (isDM(viewer)) return { n: p.n, ...structuredClone(p.ask), action: structuredClone(p.action) };
   const t = state.entities[p.ask.reactor];
   if (!t || typeof viewer?.userId !== 'string' || ownerOf(state, t) !== viewer.userId) return !offWatcher(state, viewer) && !p.ask?.hush && perceived(state, p) ? { waiting: true } : null;
-  const q = p.ask, out = { n: p.n, reactor: t.id, trigger: q.trigger, options: q.options.map((o) => ({ ...pick(o, ['reaction', 'name', 'slots', 'ac', 'kind', 'ends', 'free']), ...(typeof o.against === 'string' && classify(state, o.against) !== 'hidden' ? { against: o.against } : {}) })) };
+  const q = p.ask, out = { n: p.n, reactor: t.id, trigger: q.trigger, options: q.options.map((o) => ({ ...pick(o, ['reaction', 'name', 'slots', 'ac', 'kind', 'ends', 'free', 'counts', 'modes']), ...(typeof o.against === 'string' && classify(state, o.against) !== 'hidden' ? { against: o.against } : {}) })) };
   if (typeof q.by === 'string' && classify(state, q.by) !== 'hidden') out.by = q.by;
   // A choice after the creature's own hit (docs/specs/on-hit.md, Decision 6): the target only where the party knows of it.
   if (typeof q.target === 'string' && classify(state, q.target) !== 'hidden') out.target = q.target;
   if (q.moment !== undefined) out.moment = q.moment;
+  // How far a creature falls (#1910): said where the engine put it in the question (the faller itself or one that sees it fall, onto a floor players are sent), and not if the faller named is one the party does not know of.
+  if (q.trigger === 'fall' && Number.isInteger(q.feet) && q.feet > 0 && !(typeof q.by === 'string' && out.by === undefined)) out.feet = q.feet;
   // `dtype`: the damage type its own creature is taking (Superior Hunter's Defense).
   for (const k of ['attack', 'total', 'ac', 'crit', 'spell', 'dtype', 'left', ...(q.trigger === 'reroll' ? ['roll', 'rolled'] : []), ...(q.trigger === 'save' ? ['dc'] : [])]) if (q[k] !== undefined) out[k] = q[k];
   return structuredClone(out);
@@ -63,7 +65,7 @@ const TRADE_KEYS = {
 
 // Event types a player receives unchanged. A type not named in this file is dropped.
 const AS_IS = new Set(['hpRolled', 'hpRerolled', 'moved', 'stood', 'std', 'note', 'down', 'died', 'claimed', 'released',
-  'rest', 'restClosed', 'time', 'encounterEnd', 'spawned', 'placed', 'deathSave', 'revealed', 'map', 'region', 'fell', 'speed', 'size', 'edited', 'follow', 'marchingOrder', 'light', 'hid', 'remains',
+  'rest', 'restClosed', 'time', 'encounterEnd', 'spawned', 'placed', 'deathSave', 'revealed', 'map', 'region', 'fell', 'speed', 'size', 'edited', 'follow', 'followAsked', 'marchingOrder', 'light', 'hid', 'remains',
   'xp', 'levelReady', 'conclusionSkipped']);   // XP and levels are only ever a party character's; a skip says nothing but that
 
 export function viewEvents(events, state, viewer) {
@@ -75,6 +77,19 @@ export function viewEvents(events, state, viewer) {
 
 function viewEventsFor(events, state, viewer) {
   return inOrder(viewEventsOf(offWatcher(state, viewer) ? events.filter((ev) => (ev?.type === 'say' && (ev.as === null || (ev.far === true && Array.isArray(ev.to) && typeof viewer?.userId === 'string' && ev.to.includes(viewer.userId)))) || ev?.type === 'handoutShown') : events, state, viewer));
+}
+
+// A tide's step (tides.js `stepTides`: `{ type: 'water', tide, level, surface, by, keys, cells }`) as a player may be told of it (#1887): only that the water they can see moved, and by how much, signed
+// in feet (up is positive): `{ type: 'water', by }`. Never which tide (its id counts the tides the party has not seen), which level, how many cells, which cells or where it stands. It is told if any
+// of the cells the step changed (`keys`) is one the party is sent, on the level the event names, and what is told is what the step really moved (a short last step is a short `by`). The DM's setting or
+// stopping of a tide and a plain change of the water carry no `keys` and are not told. Where the party is sent none of the changed cells, nothing is said, not even that something moved.
+function tideStep(state, ev) {
+  if (ev.stop || ev.set || !Number.isInteger(ev.by) || ev.by === 0 || !Array.isArray(ev.keys) || typeof ev.level !== 'string') return 0;
+  return ev.keys.some((k) => {
+    if (typeof k !== 'string' || !/^-?\d+,-?\d+$/.test(k)) return false;
+    const [q, r] = k.split(',').map(Number);
+    return seenOn(state, ev.level, { q, r });
+  }) ? ev.by : 0;
 }
 
 const inOrder = (evs) => evs.map(sorted);
@@ -148,6 +163,8 @@ function viewEventsOf(events, state, viewer) {
       if (unseenTurns(state) === 'say' && !before) out.push({ type: 'turn', round: ev.round, someone: true });
       continue;
     }
+    // The DM skipped a player's turn (engine/attacks.js `endTurn`, #1770): told as its `turn` is, by the name the party knows it by; a creature the party does not know of is not named, and nothing is said.
+    if (ev.type === 'skipped') { if (cls(ev.id) !== 'hidden') out.push(pick(ev, ['type', 'id', 'round'])); continue; }
     if (ev.type === 'encounterStart' || ev.type === 'encounterEnd') lastTurnHidden = false;
     // A companion left the map (docs/specs/companions.md, Decision 4). It is gone from the state, so the engine
     // said on the event whether the party knew of it then (`seen`) and whether it was theirs (`party`): told as
@@ -185,7 +202,7 @@ function viewEventsOf(events, state, viewer) {
           if (!targetOpen) delete e.ac;
           out.push(e);
         } else {
-          out.push(pick(ev, ['type', 'actor', 'target', 'name', 'hit', 'crit', 'mode', 'why', 'opportunity', 'cover', ...(targetOpen ? ['ac'] : [])]));
+          out.push(pick(ev, ['type', 'actor', 'target', 'name', 'hit', 'crit', 'mode', 'why', 'opportunity', 'cover', 'ward', ...(targetOpen ? ['ac'] : [])]));      // `ward`: the reaction that turned a hit (#1910), sent with the `reaction` event the same creature's is told as; the attack is not sent where either creature is hidden
         }
         break;
       }
@@ -400,6 +417,11 @@ function viewEventsOf(events, state, viewer) {
         out.push({ ...pick(ev, ['type', 'id']), ...(cls(ev.id) === 'open' ? pick(ev, ['spell', 'name']) : {}),
           ...(ev.by !== undefined && cls(ev.by) !== 'hidden' ? { by: ev.by } : {}) });
         break;
+      case 'water': {                                  // a tide moved at the start of a round: told as a change of the water they can see, never its tide, level or place (tideStep)
+        const by = tideStep(state, ev);
+        if (by) out.push({ type: ev.type, by });
+        break;
+      }
       case 'manual':                                   // what the DM must apply by hand
         // Everyone sees what a spell does when the engine cannot apply it. Notes about what
         // the engine left out of a spell it did apply are for the DM alone.
@@ -538,7 +560,7 @@ function viewEventsOf(events, state, viewer) {
         // But a line said in character by a group in a place that is not in play is heard only by the players there (`to`, who they were).
         if (ev.far === true && !(typeof viewer?.userId === 'string' && Array.isArray(ev.to) && ev.to.includes(viewer.userId))) break;
         const at = ev.node !== undefined ? playerNode(state, ev.node) : null;      // where, as the id they were given; a place they were not given is not named
-        out.push({ ...pick(ev, ['type', 'from', 'as', 'name', 'text', 'scene', 'line']), ...(at ? { node: at } : {}) });
+        out.push({ ...pick(ev, ['type', 'from', 'as', 'name', 'text', 'narration', 'scene', 'line']), ...(at ? { node: at } : {}) });
         break;
       }
       case 'checkAsked':                               // a request for a check is between the player who asked and the DM

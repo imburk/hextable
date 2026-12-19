@@ -21,8 +21,10 @@ const KA = { name: "Ka", class: "paladin", level: 5, subclass: "devotion", abili
   choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword"] };
 const turnOf = (w, id) => { for (let i = 0; i < 30 && current(w.state) !== id; i++) w.must({ type: "endTurn", actor: current(w.state) }); assert.equal(current(w.state), id, "the turn"); };
 
-{
-  test("the DM's question at an unclaimed hero's hit on a creature the party does not know of tells no player that the table waits", () => {
+// #1819: the question is spared where the hit alone puts a foe the party KNOWS of down (hitchoices.js `previewable`); a creature the party does not know of is asked whatever its Hit Points, so that
+// a missing question cannot tell a player that the hidden creature went down (or would have). Run with the creature at 500 Hit Points and at 1.
+for (const lurkerHp of [500, 1]) {
+  test(`the DM's question at an unclaimed hero's hit on a creature the party does not know of tells no player that the table waits (the creature has ${lurkerHp} Hit Points)`, () => {
     const { plain, hidden } = twin({
       players: ["Pat"],
       setup(w) {
@@ -49,7 +51,7 @@ const turnOf = (w, id) => { for (let i = 0; i < 30 && current(w.state) !== id; i
         // A creature that joins a fight is revealed (world.js `joinEncounter`) and the DM cannot hide one in a fight, so it is put beside Ka and at the end of the order by hand, still hidden:
         // what a creature the DM hid before the fight and that the fight's start did not find would be (as twin-worlds.test.js sets the mark directly once a fight has begun).
         const o = byName(w, "Lurker"), enc = w.state.encounter;
-        Object.assign(o, { pos: { q: 1, r: 0, z: 0 }, hp: 500, maxHp: 500, ac: 1 });
+        Object.assign(o, { pos: { q: 1, r: 0, z: 0 }, hp: lurkerHp, maxHp: 500, ac: 1 });
         enc.order.push({ id: o.id, init: -5, dex: o.abil.dex });
         assert.ok(unknown(w.state, o) && w.state.encounter.order.some((x) => x.id === o.id), "the party does not know of it, and it is in the fight");
         assert.equal(current(w.state), "ka", "still Ka's turn");

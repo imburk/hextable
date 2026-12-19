@@ -46,6 +46,13 @@ export function paceFor({ table, mine, reduced } = {}) {
 // beats are finished at once, so the screen is in line with the table, and the action is then sent: it is never dropped and never
 // reordered (a tap on a map, End turn, the dock, an answer to a reaction prompt, `window.hextable.act`; issue #705). Returns whether
 // it skipped anything. Other paces never hold an action back. The "…" button and Escape skip alone, with `tl.skip()`.
+// #1902: the DM's tap that puts something down (a monster to spawn, a creature to place) while the last turn still plays: out of a fight the beats are only a picture of a table that is already true, so the tap
+// finishes them and is then done, in one tap (it used to say "Playing the last turn. Tap again to skip." and make nothing).
+// #1915: in a fight too. A DM who has armed a placing mode has said what the next tap is for: it places at once, and the beats are hurried the way a Skip hurries them (`skipping()` in app.js), so the monster
+// appears after them, in the order the engine applies it. It used to say "Tap again to skip" and place nothing (4 of 10 taps in the replay KT31). Every other tap keeps #1820's rule (the first says, the next skips).
+export const placingSkips = (S, dm, kind) => !!dm && (kind === 'spawn' || kind === 'place');
+// #1911: the DM's placing modes are the DM's: they stay in hand when a turn changes (the selected hero changing or not being up is not the DM putting them down); Cancel, Escape and a second tap on the button are. A creature to place goes with the creature, so it ends if that one is gone.
+export const placingStays = (mode, S, selId) => mode?.kind === 'spawn' || (mode?.kind === 'place' && !!S?.entities?.[selId]);
 export function settle(tl) { return tl.pace === 'wait' && tl.busy() ? tl.skip() : false; }
 
 // ---------- events to beats ----------

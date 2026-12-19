@@ -186,3 +186,56 @@ test("a fall from the gravity pass measures range and sight from where it began 
   assert.ok(!r2.events.some((e) => e.type === "reaction" && e.reaction === "feather-fall"));
   assert.ok(r2.events.some((e) => e.type === "damage"));
 });
+
+// #1910: the question says how far, where the asked is the faller or sees it fall and the floor it comes down on is one players are sent.
+test("the question carries the feet: to a caster that sees the faller, and to a faller that is the caster (#1910)", async () => {
+  const { viewPrompt } = await import("../src/view.js");
+  const SAM = { role: "player", userId: "sam" };
+  const mk = (who) => {
+    const s = world({ set: "ask" });
+    apply(s, { type: "claim", entity: "wizard", user: "sam", userName: "Sam" }, SAM);
+    s.entities.wizard.owner = "sam";
+    return s;
+  };
+  const s = mk();
+  ok(walkIn(s));
+  assert.equal(s.pending.ask.feet, 30, "the engine asks with the feet");
+  assert.equal(s.pending.ask.by, "fighter");
+  const q = viewPrompt(s, SAM);
+  assert.equal(q.feet, 30);
+  assert.equal(q.by, "fighter");
+  // The wizard falls itself: the feet, and no `by`.
+  const w = mk();
+  ok(apply(w, { type: "place", actor: "wizard", to: { q: 0, r: 0 } }, DM));
+  ok(apply(w, { type: "move", actor: "wizard", to: { q: 1, r: 0 } }, SAM));
+  assert.equal(w.pending.ask.reactor, "wizard");
+  assert.equal(w.pending.ask.by, undefined);
+  assert.equal(viewPrompt(w, SAM).feet, 30);
+});
+test("the question leaves the feet out where the floor below is one players are not sent (#1910)", async () => {
+  const { viewPrompt } = await import("../src/view.js");
+  const SAM = { role: "player", userId: "sam" };
+  const s = world({ set: "ask" });
+  apply(s, { type: "claim", entity: "wizard", user: "sam", userName: "Sam" }, SAM);
+  s.entities.wizard.owner = "sam";
+  ok(apply(s, { type: "mapEdit", ops: [{ op: "region", region: { id: "below", name: "Below", level: "cellar", hexes: Object.keys(s.map.levels.find((l) => l.id === "cellar").tiles), revealed: false } }] }, DM));
+  ok(walkIn(s));
+  assert.ok(s.pending, "the fall waits");
+  assert.equal(s.pending.ask.feet, undefined, "no feet to a floor not yet made out");
+  assert.equal(viewPrompt(s, SAM).feet, undefined);
+  assert.equal(viewPrompt(s, SAM).by, "fighter", "the rest of the question is as it was");
+});
+test("a view leaves the feet out of a question whose faller the viewer is not sent (#1910)", async () => {
+  const { viewPrompt } = await import("../src/view.js");
+  const SAM = { role: "player", userId: "sam" };
+  const s = world({ set: "ask" });
+  apply(s, { type: "claim", entity: "wizard", user: "sam", userName: "Sam" }, SAM);
+  s.entities.wizard.owner = "sam";
+  ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 5 }, name: "Ghost", hidden: true }, DM));
+  ok(walkIn(s));
+  const ghost = Object.values(s.entities).find((e) => e.name === "Ghost").id;
+  s.pending.ask.by = ghost;
+  const q = viewPrompt(s, SAM);
+  assert.equal(q.by, undefined);
+  assert.equal(q.feet, undefined);
+});

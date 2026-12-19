@@ -1,5 +1,5 @@
 /* Class feature choosers (classes.js). Above the panels, under the toast and the reaction question. */
-#cp { position: fixed; inset: 0; z-index: 14; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: #0009; overflow-y: auto; overscroll-behavior: contain; }
+#cp { position: fixed; inset: 0; z-index: 14; display: grid; place-items: center; padding: max(12px, var(--safe-t)) 12px max(12px, var(--safe-b)); background: #0009; overflow-y: auto; overscroll-behavior: contain; }
 .cp-card { width: min(440px, 100%); max-height: 100%; overflow-y: auto; background: var(--panel-2); border: 2px solid var(--accent); border-radius: var(--radius); padding: 16px; box-shadow: 0 8px 40px #000a; }
 .cp-card h2 { margin: 0 0 6px; font-size: 22px; color: var(--accent); }
 .cp-note { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
@@ -26,7 +26,7 @@
 .cp-form-banner { padding: 8px 10px; border: 1px solid var(--accent); border-radius: var(--radius); color: var(--ink); } .cp-form-banner button { margin-left: 8px; }
 .qb-use { min-height: 44px; }
 #c-res .form { color: var(--accent); font-weight: 700; }
-@media (max-width: 600px) { #cp { place-items: end center; padding-bottom: max(8px, env(safe-area-inset-bottom)); } .cp-card { max-height: 88vh; } }
+@media (max-width: 600px) { #cp { place-items: end center; padding-bottom: max(8px, var(--safe-b)); } .cp-card { max-height: 88vh; } }
 
 /* The Short Rest: Arcane Recovery and Natural Recovery (#302) */
 .cp-rest { border: 1px solid var(--line, #8886); border-radius: 8px; margin: 8px 0; padding: 8px 10px; }

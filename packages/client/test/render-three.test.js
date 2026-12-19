@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url)), client = join(here, '..'), tmp = mkdtempSync(join(tmpdir(), 'render-three-'));
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
-for (const f of ['renderer.js', 'render-three.js', 'three-build.js', 'tilepick.js', 'floors.js', 'governor.js', 'models.js', 'breath.js']) cpSync(join(client, f), join(tmp, f));
+for (const f of ['renderer.js', 'render-three.js', 'three-build.js', 'tilepick.js', 'nexttarget.js', 'floors.js', 'governor.js', 'models.js', 'breath.js', 'labels.js', 'uiscale.js']) cpSync(join(client, f), join(tmp, f));
 cpSync(join(client, 'vendor'), join(tmp, 'vendor'), { recursive: true });
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -283,4 +283,29 @@ test('the follow camera eases to the height of the place it was sent to, and a d
   panBy(lo, 30, -12); panBy(hi, 30, -12);
   assert.deepEqual([lo.x, lo.z], [hi.x, hi.z], 'a drag moves the same at every height');
   assert.equal(hi.y, at(60), 'and does not change the height'); assert.equal(hi.goal, null, 'it cancels the follow');
+});
+
+// #1823: the framing of a turn pulls the camera back as well as along: `distGoal` eases like the look-at goal, and a player's own pan or zoom drops both.
+test('the follow camera eases its distance to a distGoal with its goal, and a pan or a zoom of the player\'s drops it (#1823)', () => {
+  const c = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 30, goal: { x: 4, z: -3 }, distGoal: 44 };
+  let n = 0; while (stepCamera(c, 1 / 60) && n++ < 1000);
+  assert.ok(n < 1000, 'it comes to rest');
+  assert.equal(c.goal, null); assert.equal(c.distGoal, null);
+  assert.equal(c.dist, 44, 'it ends exactly where it was sent');
+  const only = { x: 1, y: 7, z: 2, dist: 30, goal: null, distGoal: 40 };       // a pull back with no slide
+  assert.equal(stepCamera(only, 1 / 60), true, 'still moving');
+  assert.ok(only.dist > 30 && only.dist < 40);
+  const p = { x: 0, y: 0, z: 0, yaw: 0.5, dist: 22, goal: { x: 9, z: 9 }, distGoal: 44 };
+  panBy(p, 30, -12);
+  assert.equal(p.goal, null); assert.equal(p.distGoal, null, 'a drag stops the pull back too: the view is the player\'s');
+  const r = Object.create(ThreeRenderer.prototype); r.cam = { dist: 30, distGoal: 44 };
+  r.zoom(0.9); assert.equal(r.cam.distGoal, null, 'a pinch or the wheel drops it'); assert.ok(Math.abs(r.cam.dist - 27) < 1e-9);
+  r.cam.dist = 47; r.zoom(1.5); assert.equal(r.cam.dist, 48, 'the zoom stops are the same as ever');
+});
+test('the renderer says where a body is drawn and frames a hero with foes, and the stand-ins answer nothing (#1823)', async () => {
+  assert.ok(METHODS.includes('bodyOf') && METHODS.includes('frame'));
+  const { EmptyRenderer } = await load('renderer.js'), empty = new EmptyRenderer({}, {}, {});
+  assert.equal(empty.frame(['a'], {}), false); assert.equal(empty.bodyOf('a'), null);
+  const lazy = Object.create(LazyThree.prototype); lazy.inner = null;
+  assert.equal(lazy.frame(['a'], {}), false, 'before the renderer is loaded there is nothing to frame: the caller looks at the creature as before'); assert.equal(lazy.bodyOf('a'), null);
 });

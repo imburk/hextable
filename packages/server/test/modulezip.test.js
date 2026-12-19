@@ -7,7 +7,8 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { crc32, deflateRawSync } from "node:zlib";
-import { ZIP_LIMITS, LIBRARY_CONFIG, loadZipLibrary, readModuleZip, scanZip, toJsonForm, writeModuleZip } from "../../client/modulezip.js";
+import { ZIP_LIMITS, MODEL_ZIP_LIMITS, LIBRARY_CONFIG, loadZipLibrary, readModuleZip, scanZip, toJsonForm, writeModuleZip, writeModelZip } from "../../client/modulezip.js";
+import { MODEL_LIMITS, lintGlb, lintManifest } from "../../rules/src/modelpack.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const client = join(here, "../../client");
@@ -392,4 +393,133 @@ test("every vendored zip.js file is in the README with its SHA-256, and matches"
   assert.deepEqual([...listed.keys()].sort(), onDisk);
   for (const f of onDisk) assert.equal(sha(readFileSync(join(vendor, f))), listed.get(f), f);
   assert.match(readFileSync(join(vendor, "LICENSE"), "utf8"), /^BSD 3-Clause License/);
+});
+
+// ---- a model pack: kind "models" (docs/specs/model-packs.md, Decision 1 and stage M1) -----------------------------------------------
+
+const GLB_A = new Uint8Array(readFileSync(join(here, "../../../assets/models/kaykit-adventurers/Knight.glb")));
+const GLB_B = new Uint8Array(readFileSync(join(here, "../../../assets/models/kaykit-rig-medium/Rig_Medium.glb")));
+const PACK = { format: "hextable-models", v: 1, id: "test-pack", name: "Test pack", version: 1, rigs: { medium: "rig-medium.glb" }, models: { knight: { file: "knight.glb", rig: "medium" } }, byId: { goblin: "knight" } };
+const packEntries = (over = {}) => [{ name: "models.json", data: json(over.manifest ?? PACK) }, { name: "knight.glb", data: GLB_A, method: 0 }, { name: "rig-medium.glb", data: GLB_B }];
+const models = (opts) => ({ kind: "models", ...opts });
+
+async function refusedPack(bytes, pattern, opts) {
+  const r = await readModuleZip(bytes, models(opts));
+  assert.equal(r.ok, false, `expected a refusal matching ${pattern}`);
+  assert.ok(r.problems.some((p) => pattern.test(p)), `no problem matches ${pattern}: ${JSON.stringify(r.problems)}`);
+  return r;
+}
+
+test("models: the limits are the spec's, and the rules package's table says the same four numbers", () => {
+  assert.deepEqual([MODEL_ZIP_LIMITS.entries, MODEL_ZIP_LIMITS.fileBytes, MODEL_ZIP_LIMITS.unpackedBytes, MODEL_ZIP_LIMITS.nameBytes], [MODEL_LIMITS.zipEntries, MODEL_LIMITS.zipBytes, MODEL_LIMITS.zipUnpackedBytes, MODEL_LIMITS.zipNameBytes]);
+  assert.equal(MODEL_ZIP_LIMITS.manifestBytes, MODEL_LIMITS.manifestBytes);
+  assert.equal(MODEL_ZIP_LIMITS.glbBytes, MODEL_LIMITS.glbBytes);
+  assert.ok(Object.isFrozen(MODEL_ZIP_LIMITS));
+  assert.equal(ZIP_LIMITS.entries, 320, "a module's own limits are not changed");
+  assert.equal(ZIP_LIMITS.fileBytes, 100 * MB);
+  assert.equal(ZIP_LIMITS.manifestBytes, 128 * 1024);
+});
+
+test("models: a pack reads; models.json is checked first and the files it names come back, an unnamed one is not inflated", async () => {
+  const seen = [];
+  const r = await readModuleZip(zipOf([...packEntries(), { name: "spare.glb", data: GLB_A, method: 0 }]), models({ checkManifest: (m) => { seen.push(m.id); return lintManifest(m).problems; } }));
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+  assert.deepEqual(seen, ["test-pack"]);
+  assert.deepEqual(r.manifest, PACK);
+  assert.deepEqual(r.found, ["knight.glb", "rig-medium.glb"]);
+  assert.deepEqual(r.unnamed, ["spare.glb"]);
+  assert.deepEqual(r.missing, []);
+  assert.deepEqual(Buffer.from(r.files.get("knight.glb")), Buffer.from(GLB_A));
+  assert.equal(r.files.has("spare.glb"), false);
+  assert.equal(lintGlb(r.files.get("knight.glb")).ok, true, "the bytes that come out are the bytes that went in");
+  assert.ok(r.inflated < GLB_A.length * 2 + GLB_B.length, "the unnamed file was not inflated");
+  const lean = await readModuleZip(zipOf(packEntries().slice(0, 2)), models());
+  assert.deepEqual(lean.missing, ["rig-medium.glb"]);
+  assert.equal(lean.ok, true, "a named file the zip lacks is reported, not refused");
+});
+
+test("models: onFile hands each file over and keeps none; models.json need not come first", async () => {
+  const got = [];
+  const [man, ...rest] = packEntries();
+  const r = await readModuleZip(zipOf([...rest, man]), models({ onFile: (name, bytes) => { got.push([name, bytes.length]); } }));
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+  assert.deepEqual(got, [["knight.glb", GLB_A.length], ["rig-medium.glb", GLB_B.length]]);
+  assert.equal(r.files, undefined);
+  assert.equal(scanZip(zipOf(packEntries()), undefined, "models").problems, undefined);
+});
+
+test("models: the same zip as a module is refused as before, and a module as a pack", async () => {
+  await refused(zipOf(packEntries()), /not part of a module|no module\.json/);
+  const r = await readModuleZip(zipOf(base()), models());
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join(" "), /not part of a model pack \(only models\.json and \.glb files may be in one\)/);
+  assert.doesNotMatch(r.problems.join(" "), /module/, "the sentences speak of a model pack");
+  assert.equal((await readModuleZip(zipOf(base()))).ok, true, "a module still reads");
+  assert.deepEqual(scanZip(zipOf(base())).problems, undefined);
+});
+
+test("models: one top folder is stripped (also one called pictures); nested folders, capitals, other files and a missing models.json are refused", async () => {
+  const under = (dir) => [{ name: dir + "/", method: 0 }, ...packEntries().map((e) => ({ ...e, name: dir + "/" + e.name }))];
+  assert.equal((await readModuleZip(zipOf(under("my-pack")), models())).stripped, "my-pack");
+  assert.equal((await readModuleZip(zipOf(under("pictures")), models())).stripped, "pictures");
+  await refusedPack(zipOf([...packEntries(), { name: "more/knight.glb", data: GLB_A, method: 0 }]), /"more\/knight\.glb" is not a name a model pack may use/);
+  await refusedPack(zipOf([...packEntries(), { name: "Wolf.glb", data: GLB_A, method: 0 }]), /"Wolf\.glb" is not a name a model pack may use/);
+  await refusedPack(zipOf([...packEntries(), { name: "wolf.GLB", data: GLB_A, method: 0 }]), /not a name a model pack may use/);
+  await refusedPack(zipOf([...packEntries(), { name: "notes.txt", data: Buffer.from("x") }]), /not part of a model pack/);
+  await refusedPack(zipOf([...packEntries(), { name: ".glb", data: GLB_A, method: 0 }]), /not part of a model pack/);
+  await refusedPack(zipOf([...packEntries(), { name: "bad name.glb", data: GLB_A, method: 0 }]), /not a name a model pack may use/);
+  await refusedPack(zipOf([...packEntries(), { name: "../x.glb", data: GLB_A, method: 0 }]), /not a name a model pack may use/);
+  await refusedPack(zipOf([...packEntries(), { name: "models.json", data: json(PACK) }]), /two entries are named "models\.json"/);
+  await refusedPack(zipOf(packEntries().slice(1)), /no models\.json; it is not a model pack/);
+  await refusedPack(zipOf([...packEntries(), { name: "sub/", method: 0 }]), /not a name a model pack may use/);
+  const macs = await readModuleZip(zipOf([...packEntries(), { name: "__MACOSX/", method: 0 }, { name: "__MACOSX/._knight.glb", data: Buffer.from("x"), method: 0 }, { name: ".DS_Store", data: Buffer.from("x"), method: 0 }]), models());
+  assert.equal(macs.ok, true, JSON.stringify(macs.problems));
+  assert.deepEqual(macs.skipped, ["__MACOSX/", "__MACOSX/._knight.glb", ".DS_Store"]);
+});
+
+test("models: sizes are held to the pack's caps before anything is inflated", async () => {
+  const big = Buffer.alloc(4 * MB + 1, 7);
+  await refusedPack(zipOf([...packEntries(), { name: "big.glb", data: big, method: 0 }]), /big\.glb unpacks to 4\.0 MB; it may be at most 4 MB|big\.glb unpacks to .* it may be at most 4 MB/);
+  await refusedPack(zipOf([{ name: "models.json", data: Buffer.alloc(256 * 1024 + 1, 0x20) }, ...packEntries().slice(1)]), /models\.json unpacks to .*; it may be at most 256 KB/);
+  const exactly = await readModuleZip(zipOf([{ name: "models.json", data: json(PACK) }, { name: "big.glb", data: Buffer.alloc(4 * MB, 7), method: 0 }, ...packEntries().slice(1)]), models());
+  assert.equal(exactly.ok, true, "4 MB exactly is allowed by the zip (the GLB linter says what is in it)");
+  await refusedPack(zipOf([...packEntries(), { name: "bomb.glb", data: Buffer.alloc(3 * MB) }]), /unpacks to more than 200 times its size/);
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ name: `m${i}.glb`, data: Buffer.from("x"), method: 0 }));
+  const r451 = await readModuleZip(zipOf([{ name: "models.json", data: json(PACK) }, ...many(450)]), models());
+  assert.equal(r451.ok, false);
+  assert.match(r451.problems[0], /451 entries; a model pack may hold at most 450/);
+  const ok450 = scanZip(zipOf([{ name: "models.json", data: json(PACK) }, ...many(449)]), undefined, "models");
+  assert.equal(ok450.problems, undefined, "450 entries are allowed");
+  assert.match(scanZip(zipOf([{ name: "models.json", data: json(PACK) }, ...many(321)]), undefined, "module").problems[0], /322 entries; a module may hold at most 320/);
+});
+
+test("models: the unpacked total is held to 200 MB, and a lying size is stopped part-way", async () => {
+  const lines = scanZip(zipOf(packEntries()), { ...MODEL_ZIP_LIMITS, unpackedBytes: 100000 }, "models");
+  assert.match(lines.problems[0], /the entries unpack to .* in all; a model pack may unpack to at most/);
+  const lie = zipOf([...packEntries().slice(0, 1), { name: "knight.glb", data: GLB_A, usize: GLB_A.length - 10, crc: undefined }]);
+  const r = await readModuleZip(lie, models());
+  assert.equal(r.ok, false);
+});
+
+test("models: the pack writer makes a zip the reader takes, the same bytes every time; bad names are refused", async () => {
+  const files = { "rig-medium.glb": GLB_B, "knight.glb": GLB_A };
+  const zip = await writeModelZip({ manifest: PACK, files });
+  assert.equal(scanZip(zip, undefined, "models").problems, undefined);
+  const r = await readModuleZip(zip, models({ checkManifest: (m) => lintManifest(m).problems }));
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+  assert.deepEqual(r.found, ["knight.glb", "rig-medium.glb"]);
+  assert.deepEqual(Buffer.from(r.files.get("rig-medium.glb")), Buffer.from(GLB_B));
+  assert.deepEqual(Buffer.from(await writeModelZip({ manifest: PACK, files: new Map(Object.entries(files)) })), Buffer.from(zip));
+  const first = scanZip(zip, undefined, "models").files[0];
+  assert.equal(first.name, "models.json");
+  for (const name of ["Knight.glb", "a/b.glb", "x.png", "knight .glb", "../k.glb"]) await assert.rejects(writeModelZip({ manifest: PACK, files: { [name]: GLB_A } }), /is not a model file's name in a pack/);
+  await assert.rejects(readModuleZip(zip, models({ limits: {}, onFile: () => { throw new Error("stop"); } })), /stop/);
+});
+
+test("models: a hostile GLB inside a good pack reaches onFile as bytes for the GLB linter to refuse; the zip layer does not run it", async () => {
+  const evil = Buffer.from('{"asset":{"version":"2.0"},"buffers":[{"uri":"http://example.com/x.bin","byteLength":4}]}');
+  const verdicts = {};
+  const r = await readModuleZip(zipOf([{ name: "models.json", data: json(PACK) }, { name: "knight.glb", data: evil }, { name: "rig-medium.glb", data: GLB_B }]), models({ onFile: (n, b) => { verdicts[n] = lintGlb(b).ok; } }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(verdicts, { "knight.glb": false, "rig-medium.glb": true });
 });

@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="./defeat.css">
 <link rel="stylesheet" href="./conclusion.css">
 <link rel="stylesheet" href="./actionpanel.css">
+<link rel="stylesheet" href="./objectcard.css">
 <link rel="stylesheet" href="./linkdot.css">
 <link rel="stylesheet" href="./mycharacters.css">
 <link rel="stylesheet" href="./adventureimport.css">
@@ -40,6 +41,8 @@
   <div id="splash-card"><h1>Hextable</h1><p id="splash-text">Loading&hellip;</p><div class="splash-bar" aria-hidden="true"><i></i></div><button type="button" id="splash-about" class="quiet">About</button></div>
 </div>
 
+<!-- The order strip (player-screen.md, Decision 2; #1954): one chip to a turn, in a fight only. A tap opens Turns. -->
+<div id="order" role="group" aria-label="Turn order" hidden></div>
 <div id="hint" role="status" hidden><span id="hint-text"></span><span id="hint-step" role="group" aria-label="Height" hidden><button type="button" id="hint-up" aria-label="One block higher">▲</button><b id="hint-ft" aria-hidden="true"></b><button type="button" id="hint-down" aria-label="One block lower">▼</button></span><select id="hint-fly" aria-label="Fly to a place" hidden></select><button type="button" id="hint-tap" hidden></button><button type="button" id="hint-next" hidden></button><button type="button" id="hint-go" hidden>Cast</button><button type="button" id="hint-cancel">Cancel</button><span id="aim-note" hidden></span></div>
 <div id="fly-live" class="sr-only" aria-live="polite"></div><div id="fly-tip" aria-hidden="true" hidden></div>
 <div id="join" role="status" hidden><span id="join-text">Bring the others in?</span><button type="button" id="join-yes">Bring them in</button><button type="button" id="join-no">Not now</button></div>
@@ -56,11 +59,13 @@
 </div>
 
 <!-- The turn line (Decision 1/7): one line above the token in a fight. A tap opens Turns. -->
-<div id="turnline" role="status" aria-live="polite" hidden><div id="turn-quick" role="group" aria-label="Quick actions" hidden></div><button type="button" id="turn-text"></button><button type="button" id="btn-end" hidden>End turn</button></div>
+<div id="turnline" role="status" aria-live="polite" hidden><div id="turn-quick" role="group" aria-label="Quick actions" hidden></div><button type="button" id="turn-text"></button><button type="button" id="turn-go" title="Look at the creature whose turn it is (G)" hidden>Go to active</button><button type="button" id="btn-end" hidden>End turn</button></div>
 <!-- M6 (Decision 7): the banner at the start of my turn (it lets taps through), the health label for 3 s after it changes, the offline bar. -->
+<div id="lastline" role="log" aria-live="polite" aria-atomic="true" aria-label="What just happened to you" hidden><span id="lastline-text"></span><button type="button" id="lastline-go" aria-label="Open the log at this line"><span aria-hidden="true">&rsaquo;</span></button></div>
 <span id="token-says" class="sr-only"></span>
 <div id="turn-banner" aria-hidden="true" hidden></div>
 <div id="hp-note" aria-hidden="true" hidden></div>
+<form id="qchat" role="group" aria-label="Say something to the table" autocomplete="off" hidden><select id="qchat-as" aria-label="Say as"></select><input id="qchat-text" maxlength="500" placeholder="Say something" aria-label="What to say" enterkeyhint="send"><button type="submit">Send</button><button type="button" id="qchat-close" aria-label="Close">&times;</button></form>
 <div id="offline-bar" role="status" hidden><b>Connection lost. Trying again&hellip;</b> <span>Nothing you do is sent until the table is back.</span></div>
 <!-- Beside the token: the DM's undo and redo as symbols (shown for 8 s after an action), and the connection dot at a table. -->
 <div id="chips"><button type="button" id="rest-chip" hidden aria-label="Spend a Hit Die: the Short Rest is open"><span class="rc-long">Spend a Hit Die</span><span class="rc-short" aria-hidden="true">Hit Die</span></button><button type="button" id="pace-wait" hidden aria-label="Playing: tap to skip">…</button><button type="button" id="btn-undo" hidden disabled aria-label="Undo"></button><button type="button" id="btn-redo" hidden disabled aria-label="Redo"></button></div>
@@ -156,7 +161,7 @@
       </div>
       <div id="sheet-body"></div></section>
     <!-- Log and chat is one accordion (Decision 4d; M10): Handouts (a player's, when there are any), the log, and Talk. drawer.js makes the bars from the headings. -->
-    <section id="log" class="tabpanel" role="region" aria-labelledby="drawer-title" data-acc data-acc-first="log" hidden>
+    <section id="log" class="tabpanel" role="region" aria-labelledby="drawer-title" data-acc data-acc-first="talk" hidden>
       <section id="handouts" data-sec="handouts" data-tip="What the DM has shown you" hidden><h3>Handouts</h3><p class="note">What the DM has shown you. Tap one to open it.</p><ol id="handouts-list" class="ho-list"></ol></section>
       <section id="log-sec-log" data-sec="log" data-tip="What happened, by fight"><h3>Log</h3>
       <button type="button" id="log-rewards" hidden>Show the last rewards</button>
@@ -304,8 +309,13 @@
   <section><h3>Table file</h3>
     <p class="note">Download the whole table as a file to keep your own copy.</p>
     <div class="row"><button type="button" id="dm-export">Export table</button></div>
+    <p class="note">Or open a file you saved as a new table. This table stays as it is.</p>
+    <div class="row"><button type="button" id="dm-open">Open a saved table…</button></div>
+    <p class="note" id="dm-open-msg" role="status"></p>
+    <input type="file" id="open-file" accept=".json,application/json" hidden>
   </section>
   <section id="dm-packs"></section>
+  <section id="dm-models" hidden></section>
   <section id="dm-leave-box" hidden><h3>Table</h3>
     <p class="note">Leaving forgets this table on this device. Your players stay, but nobody can let new players in.</p>
     <div class="row"><button type="button" id="dm-leave" class="leave">Leave table</button></div>
@@ -341,7 +351,11 @@
         <label class="assign">Labels under the symbols <select id="set-labels"><option value="3s">After 3 seconds</option><option value="always">Always</option></select></label>
         <label class="assign">Menus <select id="set-motion"><option value="slide">Slide in and out</option><option value="appear">Just appear</option></select></label>
         <label class="assign">On a wide screen the menu opens from the <select id="set-side"><option value="left">Left</option><option value="right">Right</option></select></label>
+        <label class="check" id="set-follow-row"><input type="checkbox" id="set-follow" checked> Camera follows whose turn it is (DM)</label>
         <label class="check"><input type="checkbox" id="set-quick" checked> Quick actions on the turn line on my turn</label>
+        <label class="check"><input type="checkbox" id="set-turnalert" checked> Tell me when it is my turn (page title, and a buzz on a phone)</label>
+        <label class="check"><input type="checkbox" id="set-turnsound"> Sound when it is my turn</label>
+        <label class="check"><input type="checkbox" id="set-turntimer" checked> Show the turn timer when a turn goes long</label>
         <label class="assign">When a character's page opens, its actions open on <select id="set-paneltab"><option value="auto">The likely group</option><option value="remember">The group I used last</option></select></label>
       </section>
       <section id="set-sec-chars" data-sec="chars" data-tip="Who plays whom, the table's packs" hidden><h3>Characters and packs</h3>
@@ -400,6 +414,14 @@
       <h2 id="lobby-waiting-title">Waiting for the DM to let you in</h2>
       <p id="lobby-waiting-code"></p>
       <p class="note">Stay on this page. The game opens by itself as soon as the DM lets you in. Use Back to give up and leave.</p>
+      <p id="lobby-waiting-still" class="note" hidden></p>
+    </div>
+    <!-- #1889: the request was withdrawn when the connection dropped. The code and the name are filled in below; one button asks again. -->
+    <div id="lobby-withdrawn" class="waiting-card" role="status" hidden>
+      <h2 id="lobby-withdrawn-title"></h2>
+      <p id="lobby-withdrawn-who"></p>
+      <p id="lobby-withdrawn-note" class="note"></p>
+      <button type="button" id="lobby-ask-again"></button>
     </div>
     <!-- #1235: three choices, one panel open at a time, nothing below them until one is picked (startscreen.js). Every id inside is the one it always had. -->
     <div id="start-choices">
@@ -443,6 +465,8 @@
             <label><input type="radio" name="lobby-grid" value="hex"><span>Valley on hexes</span></label>
           </div>
           <div class="row"><button type="button" id="lobby-host">Host a table</button></div>
+          <div class="row"><button type="button" id="lobby-open" class="quiet">Open a saved table…</button></div>
+          <p class="note" id="lobby-open-note">Made a file with Export table? Open it here to host that table again, as a new table with a new code.</p>
           <p class="note" id="start-host-module">Hosting an adventure? Host the table, then open the DM tab and choose Add a module.</p>
           <section id="lobby-desk" hidden aria-labelledby="lobby-desk-h">
             <h2 id="lobby-desk-h">My tables</h2>

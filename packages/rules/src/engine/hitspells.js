@@ -9,7 +9,7 @@ import { distToSegment } from '../walls.js';
 import { sees } from '../sight.js';
 import { silentAt } from '../terrain.js';
 import { incapacitatedBy, judge, modifiers, untrainedGear } from '../modifiers.js';
-import { fitsHit, freeHitCasts } from '../hitchoices.js';
+import { fitsHit, freeHitCasts, hitChoicesOf, hitMoment } from '../hitchoices.js';
 import { blocked, fail, rollDice, together } from './shared.js';
 import { editMap, wallActor, unhide } from './world.js';
 import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll, closeFoes, closeNote, packNote, realMode } from './rolls.js';
@@ -31,16 +31,60 @@ export function hitWays(s, e, sp, atk, spare = 0) {
     free: freeHitCasts(e).filter((x) => x.spell.id === sp.id && (e.uses?.[x.feat.id] ?? 0) > 0).map((x) => x.feat),
   };
 }
-// The choices an `attack` names ahead (`onHit`), checked before anything is spent: [{ spell, slot?, via?, on }]. A refusal refuses the attack.
+// How `e` could take the feature or item choice `c` (hitchoices.js `hitChoicesOf`) now, after a hit with `atk` (docs/specs/on-hit.md, Decision 4): null when it cannot, else
+// { counts?, modes? }. It is free, so it is not held to its creature's own turn (an Opportunity Attack's hit offers it); it needs a fight (`once: 'turn'` is a mark of the turn),
+// a creature that can act, the attack its `hit.with` names, the mark of the turn not set, and its price left: a feature's uses or pool, an item's charges (`counts` are how many
+// times the price may be paid, 1 to `upTo`, as far as the charges go). `about.flurry`: the attack is one Flurry of Blows gave.
+export const struckKey = (c, e) => `struck:${c.id}:${e.id}`;
+export function riderWays(s, e, c, atk, about = {}) {
+  if (!s.encounter || e.object || e.actions || e.bond?.noAttack || e.dead || !(e.hp > 0) || incapacitatedBy(e)) return null;
+  const def = c.kind === 'item' ? c.u : c.f.action, h = def.hit;
+  if (!fitsHit(h.with, atk, e, { flurry: about.flurry === true, ...(c.kind === 'item' ? { item: c.item, melee: h.melee === true } : {}) })) return null;
+  if (h.once === 'turn' && s.encounter.flags[struckKey(c, e)]) return null;
+  if (c.kind === 'item') {
+    const cost = def.cost ?? 0, have = c.def.charges ? c.x.charges ?? c.def.charges.max : 0, most = cost ? Math.min(def.upTo ?? 1, Math.floor(have / cost)) : def.upTo ?? 1;
+    if (most < 1) return null;
+    return def.upTo ? { counts: Array.from({ length: most }, (_, i) => i + 1) } : {};
+  }
+  const res = def.cost?.resource ?? (c.f.uses ? c.f.id : null), n = def.cost?.n ?? 1;
+  if (res && (e.uses?.[res] ?? 0) < n) return null;
+  return def.modes ? { modes: def.modes.map((m) => ({ id: m.id, name: m.name })) } : {};
+}
+// The words for what a `hit.with` goes with, for a refusal.
+const WITH_WORDS = { melee: 'a Melee weapon or an Unarmed Strike', weapon: 'a weapon', monk: 'a Monk weapon or an Unarmed Strike', flurry: 'an attack of Flurry of Blows', pact: 'the pact weapon', this: 'an attack with the item itself' };
+
+// The choices an `attack` names ahead (`onHit`), checked before anything is spent: [{ spell, slot?, via?, on }], and since stage O3 { feature, mode?, on } and { item, n?, on }
+// too. A refusal refuses the attack. Returns the plan `resolveAttack` reads: { named: the choices or null when none was named, flurry: is this an attack Flurry of Blows gave }.
+// The attack is not yet paid for here (engine/attacks.js), so the Flurry of Blows attacks still wait in the budget, and the one this attack will take is seen as attacks.js sees it.
 export function hitNamed(s, e, atk, list, spare = 0) {
-  if (list === undefined) return null;
-  (Array.isArray(list) && list.length <= 3) || fail('`onHit` is a list of what to do if the attack hits: [{ spell, slot?, via?, on? }].');
+  const b = s.encounter?.budget, flurry = !!b?.bonusAttacks && b.bonusAttacks.with === atk.id && b.bonusAttacks.left > 0;
+  if (list === undefined) return { named: null, flurry };
+  (Array.isArray(list) && list.length <= 3) || fail('`onHit` is a list of what to do if the attack hits: [{ spell, slot?, via?, on? }, { feature, mode?, on? }, { item, n?, on? }].');
   s.encounter || fail('A choice named for a hit goes with an attack on a turn in a fight.');
-  const out = [];
+  const out = [], mine = hitChoicesOf(e);
   for (const c of list) {
-    (c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).every((k) => ['spell', 'slot', 'via', 'on'].includes(k))) || fail('A choice for a hit is { spell, slot?, via?, on? }.');
-    const sp = typeof c.spell === 'string' && Object.hasOwn(SPELLS, c.spell) && SPELLS[c.spell].def.hit ? SPELLS[c.spell] : fail('Name a spell that is cast right after a hit.');
+    (c && typeof c === 'object' && !Array.isArray(c)) || fail('A choice for a hit is { spell, slot?, via?, on? }, { feature, mode?, on? } or { item, n?, on? }.');
     (c.on === undefined || c.on === 'hit' || c.on === 'crit') || fail('`on` is "hit" (the default) or "crit".');
+    if (c.feature !== undefined || c.item !== undefined) {
+      const isItem = c.item !== undefined;
+      Object.keys(c).every((k) => (isItem ? ['item', 'n', 'on'] : ['feature', 'mode', 'on']).includes(k)) || fail(isItem ? 'An item named for a hit is { item, n?, on? }.' : 'A feature named for a hit is { feature, mode?, on? }.');
+      const id = isItem ? c.item : c.feature;
+      const x = (typeof id === 'string' && mine.find((y) => y.kind === (isItem ? 'item' : 'feature') && (isItem ? y.item : y.feature) === id)) || fail(isItem ? `${e.name} has no such item to use after a hit.` : `${e.name} has no such feature to use after a hit.`);
+      !out.some((o) => o.id === x.id) || fail(`${x.name} is named once for a hit.`);
+      const ways = riderWays(s, e, x, atk, { flurry });
+      if (!ways) {
+        const h = (isItem ? x.u : x.f.action).hit;
+        fail(!fitsHit(h.with, atk, e, { flurry, ...(isItem ? { item: x.item, melee: h.melee === true } : {}) }) ? `${x.name} goes with ${WITH_WORDS[h.with] ?? 'another attack'}${h.melee ? ', made in melee' : ''}.`
+          : h.once === 'turn' && s.encounter.flags[struckKey(x, e)] ? `${e.name} has already used ${x.name} this turn.` : `${e.name} can't use ${x.name} after this hit now (nothing is left to pay for it).`);
+      }
+      if (c.n !== undefined) (ways.counts?.includes(c.n)) || fail(ways.counts ? `${x.name} takes ${ways.counts.join(', ')} at a hit.` : `${x.name} is used once at a hit: leave out n.`);
+      if (ways.modes) (typeof c.mode === 'string' && ways.modes.some((m) => m.id === c.mode)) || fail(`Choose what ${x.name} does: ${ways.modes.map((m) => m.id).join(', ')}.`);
+      else c.mode === undefined || fail(`${x.name} has no modes to choose from.`);
+      out.push({ id: x.id, kind: x.kind, ...(c.n !== undefined ? { n: c.n } : {}), ...(c.mode !== undefined ? { mode: c.mode } : {}), on: c.on ?? 'hit', moment: hitMoment(x) });
+      continue;
+    }
+    Object.keys(c).every((k) => ['spell', 'slot', 'via', 'on'].includes(k)) || fail('A choice for a hit is { spell, slot?, via?, on? }.');
+    const sp = typeof c.spell === 'string' && Object.hasOwn(SPELLS, c.spell) && SPELLS[c.spell].def.hit ? SPELLS[c.spell] : fail('Name a spell that is cast right after a hit.');
     const ways = hitWays(s, e, sp, atk, spare);
     if (!ways.slots.length && !ways.free.length) {
       const why = blocked(s, e, 'bonus') || (!fitsHit(sp.def.hit.with, atk) ? `${sp.name} goes with ${sp.def.hit.with === 'melee' ? 'a Melee weapon or an Unarmed Strike' : 'a weapon'}.` : `${e.name} can't cast ${sp.name} after this hit now (it needs a Bonus Action and a spell slot not yet spent this turn).`);
@@ -52,20 +96,23 @@ export function hitNamed(s, e, atk, list, spare = 0) {
     } else {
       (Number.isInteger(c.slot ?? ways.slots[0]) && ways.slots.includes(c.slot ?? ways.slots[0])) || fail(ways.slots.length ? `${sp.name} can be cast with a level ${ways.slots.join(', ')} slot.` : `${e.name} has no spell slot to cast ${sp.name} with: name the feature that casts it (via).`);
     }
-    out.push({ spell: sp.id, ...(c.via === undefined ? { slot: c.slot ?? ways.slots[0] } : { via: c.via }), on: c.on ?? 'hit' });      // no slot named: the lowest that may pay (as an instruction takes it)
+    out.push({ spell: sp.id, ...(c.via === undefined ? { slot: c.slot ?? ways.slots[0] } : { via: c.via }), on: c.on ?? 'hit', moment: 'hit' });      // no slot named: the lowest that may pay (as an instruction takes it)
   }
-  out.length <= 1 || fail('A creature has one Bonus Action a turn: name one spell to cast after a hit.');
-  return out;
+  out.filter((o) => o.spell).length <= 1 || fail('A creature has one Bonus Action a turn: name one spell to cast after a hit.');
+  return { named: out, flurry };
 }
-// What a hit spell adds to the attack's damage: one part for each of its `withHit` damage steps (whose `when` holds), rolled now with `{ crit }`, so a Critical
-// Hit doubles its dice, and dealt in the same `damage()` call as the weapon's, where Resistance applies by type and Uncanny Dodge's half takes it too.
+// A `withHit` step's dice, `n` times over (Staff of Striking: 3 charges make 1d6 into 3d6; Decision 4, `upTo`).
+export const diceTimes = (expr, n) => (n > 1 ? String(expr).replace(/(\d+)d(\d+)/g, (_, a, d) => `${a * n}d${d}`).replace(/([+-])(\d+)$/, (_, sign, k) => `${sign}${k * n}`) : expr);
+// What a choice at a hit adds to the attack's damage: one part for each of its `withHit` damage steps (whose `when` holds), rolled now with `{ crit }`, so a Critical
+// Hit doubles its dice, and dealt in the same `damage()` call as the weapon's, where Resistance applies by type and Uncanny Dodge's half takes it too. `k` is a cast
+// (`sp`) or a feature's or an item's use (`name`, and `n` times the price paid).
 export function hitParts(s, e, t, casts, crit) {
   const parts = [];
   for (const k of casts) for (const st of k.steps) {
     if (!('damage' in st) || !st.withHit) continue;
     if (st.when && !st.when.every((tag) => judge(tag, { attacker: e, target: t }, s) === true)) continue;
-    const r = roll(s, st.damage, { crit });
-    parts.push({ amount: r.total, type: st.type, dice: r.dice, bonus: r.bonus, by: e.id, from: k.sp.name, spell: true });
+    const r = roll(s, diceTimes(st.damage, k.n ?? 1), { crit });
+    parts.push({ amount: r.total, type: st.type, dice: r.dice, bonus: r.bonus, by: e.id, from: k.sp?.name ?? k.name, spell: true });
   }
   return parts;
 }

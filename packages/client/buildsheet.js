@@ -5,7 +5,7 @@
 import { ABILITIES, SKILLS } from './shared/content/schema.js';
 import { CONTENT } from './shared/content/index.js';
 import { startBar, loadDraft, saveDraft, keepBuild, dropBuild, whenLine } from './startflow.js';
-import { derive, validate, classesOf, featuresOf, classOf, mod, proficiencyFor, pickFor, featChoices, missingOf, fixedSkills } from './shared/derive.js';
+import { derive, validate, classesOf, featuresOf, classOf, mod, proficiencyFor, pickFor, featChoices, featSlots, missingOf, fixedSkills } from './shared/derive.js';
 import { trimRolls } from './shared/hitpoints.js';
 import { STANDARD_ARRAY, POINT_COST, POINT_BUDGET, BACKGROUNDS, ARRAY_BY_CLASS, DEFAULT_RULE, BELOW, cleanRule, ruleText, pointsSpent, pointsLeft, rollScores, rollScore, mayReroll, rerollWhy, rerollOpen, topThree, tableRule,
   standing, applyBackground, checkScores, scoresLine, dmLine, setText, dayText } from './shared/scores.js';
@@ -299,6 +299,12 @@ export function speciesTidy(spec, level) {
 // The build screen is one panel for the page. `openBuild` opens it for My characters (mycharacters.js, #308): no game is attached, and
 // Save hands the sheet to `onSave(sheet)`, which returns '' when it kept it or the reason it could not. { mode: 'mine', sheet?, onSave }
 let current = null;
+// #1924 (7): the feat places a level-up has brought that hold nothing yet, as words ("an Ability Score Improvement or feat (level 16)"). A place is new when the sheet before the level had no place of that name (so a
+// multiclass character is not told of an old empty one). `choices` is `featChoices` of the sheet being built. A soft note: Save stays gated on `validate` alone, and the engine decides what a feat needs.
+export const newFeatNotes = (before, choices) => {
+  const had = new Set(featSlots(before ?? {}).map((x) => x.at));
+  return choices.filter((sl) => sl.category !== 'origin' && !had.has(sl.at) && !sl.taken).map((sl) => `an Ability Score Improvement or feat (level ${sl.level})`);
+};
 export function openBuild(o) {
   if (!current) throw new Error('The build screen is not ready.');
   current.open(o);
@@ -438,9 +444,10 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     for (const x of L.feats.filter((y) => y.f.options && !y.option && !y.f.pick && !b.choices[y.f.id])) out.push({ sec: 'choices', t: x.f.name });
     if (b.keep.species) for (const t of speciesNeeds(b.keep.species, total())) out.push({ sec: 'species', t });
     for (const sl of featChoices(s)) if (sl.taken && sl.open.length) out.push({ sec: 'feats', t: `${CONTENT.feats[sl.taken.id]?.name ?? sl.taken.id}: ${sl.open.join(', ')}` });
+    if (mode === 'levelup') for (const t of newFeatNotes(getState()?.entities[target?.id]?.sheet, featChoices(s))) out.push({ sec: 'feats', t, soft: true });       // #1924 (7): a note, not a blocker
     return out;
   }
-  const needOf = (nd, sec) => { const l = nd.filter((x) => x.sec === sec); return l.length ? `Choose ${l.map((x) => x.t).join(', ')}` : ''; };
+  const needOf = (nd, sec) => { const l = nd.filter((x) => x.sec === sec && !x.soft), n = nd.filter((x) => x.sec === sec && x.soft); return [l.length ? `Choose ${l.map((x) => x.t).join(', ')}` : '', n.length ? `Not chosen yet: ${n.map((x) => x.t).join(', ')}` : ''].filter(Boolean).join('. '); };       // #1924 (7): a soft note follows the blockers
 
   // A table that rolls Hit Points (#638) has a section of its own where there is something to roll: a level-up, a character added above level 1, a character with levels
   // not rolled yet. One row in the shared pick-row layout, with the rule behind its i button; the roll itself is the button in the foot.
@@ -1214,8 +1221,9 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     refs.save.disabled = problems.length > 0 || !!pending;
     if (refs.rollHp) refs.rollHp.disabled = !!pending;      // a refused roll (a fight, a form, a table that went back to fixed) leaves neither button dead
     const nd = needs(limits());
-    refs.why.textContent = problems.length ? (nd.length ? `Save is greyed. To choose: ${nd.map((x) => x.t).join(', ')}.` : 'Save is greyed. See below.') : '';
-    refs.why.hidden = !problems.length; refs.why.classList.toggle('has-needs', nd.length > 0);
+    const hard = nd.filter((x) => !x.soft);       // #1924 (7): a soft note is not a reason Save is greyed
+    refs.why.textContent = problems.length ? (hard.length ? `Save is greyed. To choose: ${hard.map((x) => x.t).join(', ')}.` : 'Save is greyed. See below.') : '';
+    refs.why.hidden = !problems.length; refs.why.classList.toggle('has-needs', hard.length > 0);
     const D = refs.derived; D.textContent = '';
     D.classList.toggle('wide', wide());
     if (!d) return void D.append(el('p', { class: 'note', text: 'These cannot be worked out until the sheet is filled in.' }));

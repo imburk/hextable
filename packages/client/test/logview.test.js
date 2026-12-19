@@ -149,3 +149,41 @@ test('the std line says what happened: a level reached is not a thing used', () 
   assert.equal(L.stdLine('Brenna', 'Dash'), 'Brenna uses Dash.');
   assert.equal(L.stdLine('Brenna', 'Shake awake'), 'Brenna shakes a creature awake.');
 });
+
+test('#1816: a player speaks as their hero once they have one, and the choice they make is kept', () => {
+  const { sayAs } = L;
+  const none = [['', 'Out of character']], hero = [['a', 'Say as Aria'], ['', 'Out of character']], dm = [['', 'As the DM'], ['a', 'Say as Aria']];
+  assert.equal(sayAs(none, null), '');
+  assert.equal(sayAs(hero, null), 'a', 'with a hero and no choice made, the hero speaks');
+  assert.equal(sayAs(hero, '', false), '', 'out of character, chosen on purpose, stays');
+  assert.equal(sayAs(hero, 'a'), 'a');
+  assert.equal(sayAs(hero, 'gone'), 'a', 'a remembered speaker that is not on offer is not used');
+  assert.equal(sayAs(dm, null, true), '', 'the DM speaks as the DM unless they chose another');
+  assert.equal(sayAs(dm, 'a', true), 'a');
+  assert.equal(sayAs([], null, true), '');
+});
+
+test('#1830: the log draws the DM\'s narration as the words alone and a typed DM line as "DM: ...", and a saved line without the field as the latter', () => {
+  const s = newGame(3), PLAYER = { role: 'player', userId: 'pat' };
+  const aloud = ok(apply(s, { type: 'say', as: null, narration: true, text: 'The door creaks open.' }, DM)).events[0];
+  const typed = ok(apply(s, { type: 'say', as: null, text: 'Ten minutes break.' }, DM)).events[0];
+  const ooc = ok(apply(s, { type: 'say', as: null, userName: 'Pat', text: 'brb' }, PLAYER)).events[0];
+  assert.deepEqual(L.sayWords(aloud), ['The door creaks open.', 'narr']);
+  assert.deepEqual(L.sayWords(typed), ['DM: Ten minutes break.']);
+  assert.deepEqual(L.sayWords(ooc), ['(Pat, out of character) brb']);
+  const old = { type: 'say', from: 'dm', as: null, name: 'DM', text: 'Old read-aloud line.' };      // saved before #1830: no field
+  assert.deepEqual(L.sayWords(old), ['DM: Old read-aloud line.']);
+  assert.deepEqual(L.sayWords({ type: 'say', from: 'pat', as: 'fighter', name: 'Brenna', text: 'Hi' }), ['Brenna: “Hi”']);
+  // The player is sent the field, and so is the DM.
+  assert.equal(viewEvents([aloud], s, PLAYER)[0].narration, true);
+  assert.equal(viewEvents([aloud], s, DM)[0].narration, true);
+  assert.equal('narration' in viewEvents([typed], s, PLAYER)[0], false);
+});
+
+test('#1830: the scene transcript draws the same three ways as the log', () => {
+  const row = (ev) => L.sceneSayRow({ type: 'say', line: 1, ...ev });
+  assert.equal(row({ from: 'dm', as: null, name: 'DM', narration: true, text: 'Rain.' }), '<li data-line="1" class="narr"><span>Rain.</span></li>');
+  assert.equal(row({ from: 'dm', as: null, name: 'DM', text: 'Ruling.' }), '<li data-line="1" class=""><b>DM</b><span>Ruling.</span></li>');
+  assert.match(row({ from: 'pat', as: null, name: 'Pat', text: 'brb' }), /class="ooc"><b>Pat<\/b><small>out of character<\/small>/);
+  assert.match(row({ from: 'pat', as: 'fighter', name: 'Brenna', text: '<i>' }), /&lt;i&gt;/);
+});

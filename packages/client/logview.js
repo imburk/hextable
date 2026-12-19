@@ -27,6 +27,30 @@ const TALK = new Set(['say', 'note', 'privateNote', 'checkAsked']);
 // but a thing that happened ("reached level 2"), which reads as "Brenna reached level 2."
 export const stdLine = (name, action) => (/^reached level \d+$/.test(String(action)) ? `${name} ${action}.` : action === 'Shake awake' ? `${name} shakes a creature awake.` : `${name} uses ${action}.`);
 
+// A line said at the table, as the log draws it: [text, class]. #1830: narration (Read aloud) is the words alone; a line of the DM's with no speaker and no `narration` field
+// (a ruling, an answer, and every line saved before the field existed) is "DM: ..."; a player out of character is marked as that; a character or NPC speaks in quotes.
+export const sayWords = (ev) => (ev.narration === true ? [ev.text, 'narr']
+  : ev.as === null ? (ev.from === 'dm' ? [`${ev.name ?? 'DM'}: ${ev.text}`] : [`(${ev.name}, out of character) ${ev.text}`])
+    : [`${ev.name}: “${ev.text}”`]);
+
+// The scene transcript's row for a line (#1830), the same three drawings as the log: narration is the words alone, a DM line is the DM's, a player without a character is out of character.
+// A small local escaper keeps this pure.
+const escHtml = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export function sceneSayRow(ev, { mine = false, picked = false } = {}) {
+  const narr = ev.narration === true, ooc = ev.as === null && ev.from !== 'dm';
+  const cls = [narr ? 'narr' : ooc ? 'ooc' : '', mine ? 'mine' : '', picked ? 'picked' : ''].filter(Boolean).join(' ');
+  return `<li data-line="${ev.line}" class="${cls}">${narr ? '' : `<b>${escHtml(ev.name)}</b>${ooc ? '<small>out of character</small>' : ''}`}<span>${escHtml(ev.text)}</span></li>`;
+}
+
+// Who is speaking (#1816). `opts` are the speakers the Say box offers, as [value, label] (a character's id, or '' for out of character, or for the DM as the DM);
+// `saved` is what this device was last told to use (null: never chosen). A choice that is still on offer is kept; with none, a player speaks as their hero once they
+// have one (and out of character before that), and the DM as the DM.
+export function sayAs(opts, saved, dm = false) {
+  if (typeof saved === 'string' && opts.some(([v]) => v === saved)) return saved;
+  if (dm) return opts.some(([v]) => v === '') ? '' : opts[0]?.[0] ?? '';
+  return opts.find(([v]) => v !== '')?.[0] ?? '';
+}
+
 // The line for a rest (#1582): a Short Rest that stays open for Hit Point Dice (`rest` with `open`) begins, and is finished when the DM closes it (`restClosed`); one that
 // is over at once is finished as it is told. A Long Rest is finished as it is told. Null for an event that is not a rest.
 export function restLine(ev) {
@@ -66,6 +90,11 @@ export function kindOf(ev) {
 }
 // Inside a fight everything that is not loot, talk or the DM's is the fight's; outside, a stray blow is just something that happened.
 const placed = (kind, inFight) => (kind === 'combat' || kind === 'explore' ? (inFight ? 'combat' : 'explore') : kind);
+
+// A line's number on the page (`data-ln`), so the last-thing line can open the log at it. The entry stays what it was: the number lives beside it.
+const LINES = new WeakMap();
+let lineSeq = 0;
+export const lineId = (e) => { let n = LINES.get(e); if (n === undefined) LINES.set(e, n = ++lineSeq); return n; };
 
 // ---- the model ----
 export function createLog() {
@@ -263,7 +292,7 @@ export function rounds(entries) {
 // The list's markup. `line(entry, inFight)` gives one entry's <li> (the app adds the dice glyphs); `isOpen(group)` the open state.
 export function html(groups, { line, isOpen, filtered = false }) {
   const spelled = (h, e) => (e.spell ? decorateLine(h, e.spell) : h);      // a cast's spell name opens the spell card (#787)
-  const li = (e, inFight) => spelled(line ? line(e, inFight) : `<li class="lg-line ${esc(e.cls)}" data-kind="${placed(e.kind, inFight)}">${esc(e.text)}</li>`, e);
+  const li = (e, inFight) => spelled(line ? line(e, inFight) : `<li class="lg-line ${esc(e.cls)}" data-ln="${lineId(e)}" data-kind="${placed(e.kind, inFight)}">${esc(e.text)}</li>`, e);
   const body = (g) => {
     const inFight = g.type === 'fight';
     if (inFight && g.loading) return '<p class="lg-note" role="status">Loading the blow-by-blow…</p>';
@@ -296,12 +325,14 @@ export function initLogView(ctx) {
     const dm = ctx.isDM(), f = activeFilter(filter, dm);
     chips.innerHTML = CHIPS.filter(([k]) => dm || k !== 'dm').map(([k, label]) => `<button type="button" class="lg-chip" data-kind="${k}" aria-pressed="${f.has(k)}">${label}</button>`).join('');
   }
+  let here = null, hereTimer = 0;      // the entry the last-thing line's chevron opened the log at: marked for a few seconds, through the redraws a live fight makes
   function render(stick = false) {
     if (ctx.root.hidden) return;
     const sc = scroller(), atEnd = !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60;
     drawChips();
     const dm = ctx.isDM(), groups = view(m, { filter, dm, nameOf: ctx.nameOf, clockText: ctx.clockText });
     ctx.list.innerHTML = html(groups, { line: ctx.line, filtered: activeFilter(filter, dm).size > 0, isOpen: (g) => open.get(g.id) ?? (g.type === 'fight' ? g.open : g.last) });
+    if (here) ctx.list.querySelector(`[data-ln="${lineId(here)}"]`)?.classList.add('lg-here');
     if (stick || atEnd) (scroller() ?? document.scrollingElement)?.scrollTo?.(0, 1e9);
   }
   chips.addEventListener('click', (ev) => {
@@ -319,9 +350,24 @@ export function initLogView(ctx) {
     if (d.open && b.type === 'fight' && !b.loaded && !b.loading) { b.loading = true; ctx.ask(b.fight); render(); }
   }, true);
 
+  // The log opened at one entry (the last-thing line's chevron): its block opens, a filter that hides it is cleared, the line is scrolled to the middle and marked for a moment.
+  // False when the entry has gone (trimmed away, or the log was reset); the log is then just shown as it is.
+  function reveal(entry) {
+    const b = entry && m.blocks.find((x) => x.entries.includes(entry));
+    if (!b) return false;
+    open.set(b.id, true);
+    if (!activeFilter(filter, ctx.isDM()).has(placed(entry.kind, b.type === 'fight')) && activeFilter(filter, ctx.isDM()).size) { filter = []; ctx.prefs.set(FILTER, filter); }
+    here = entry; clearTimeout(hereTimer); hereTimer = setTimeout(() => { here = null; ctx.list.querySelector('.lg-here')?.classList.remove('lg-here'); }, 6000);
+    render();
+    const li = ctx.list.querySelector(`[data-ln="${lineId(entry)}"]`);
+    if (!li) return false;
+    li.scrollIntoView({ block: 'center' });
+    return true;
+  }
   return {
-    reset() { m = createLog(); open.clear(); },
-    add: (ev, line, clock) => { add(m, ev, line, m.cursor, { clock }); render(); },
+    reset() { m = createLog(); open.clear(); here = null; },
+    add: (ev, line, clock) => { const e = add(m, ev, line, m.cursor, { clock }); render(); return e; },
+    reveal,
     seed: (pairs, loaded) => { seed(m, pairs, loaded); render(true); },
     merge: (pairs) => { merge(m, pairs); render(); },
     record: (id, pairs, cut) => { if (record(m, id, pairs, cut)) render(); },

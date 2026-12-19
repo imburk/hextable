@@ -39,6 +39,9 @@ export function addsText(sp, e, level) {
   }
   return parts.join(', ');
 }
+// Whether any of these slot levels gives the spell more than the lowest does (the same test the menu makes: `addsText` from the spell's own `higher.slot`). A spell the data does not know is taken to gain, so a row is never hidden on a guess.
+// A reaction card (reactionprompt.js) asks it for a spell whose slot level it offers: Shield gains nothing from a higher slot, Divine Smite and Hellish Rebuke do.
+export const gainsFromSlot = (sp, e, levels) => !sp?.def || levels.some((l) => !!addsText(sp, e ?? { level: 1, slots: {} }, l));
 // The menu: one row for each level that may pay, or null when there is nothing to choose (one level, or none, or no level adds anything).
 // { levels: [{ level, left, adds, label }], def } with `def` the default level.
 export function slotMenu(e, sp) {

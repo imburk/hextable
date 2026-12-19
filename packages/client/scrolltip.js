@@ -4,6 +4,7 @@
 //               (docs/specs/one-token-menu.md) use it too, so both wait the same time. No DOM; the clock is passed in so a test can drive it.
 //   placeCard   where the card goes so it stays inside the screen (a plain sum, tested).
 //   attach      hooks a node: 3 s hover, a 500 ms press on touch, or focus plus the I key. Escape, leaving, a tap elsewhere or a scroll hides it.
+import { pageRect, currentK, edgeNow } from './uiscale.js';
 export const HOVER_MS = 3000, PRESS_MS = 500;
 export const SCROLL_KEY = 'i';
 
@@ -28,11 +29,14 @@ export function dwellTimer({ hold, end = () => {}, hoverMs = HOVER_MS, pressMs =
 
 // Where a card of w by h goes for an anchor { left, top, right, bottom } in a screen of vw by vh: below the anchor if it fits, else above, else
 // pinned to the screen edge; across, lined up with the anchor's left edge and pulled back inside. `maxH` is the room the card may use (it scrolls inside).
-export function placeCard(a, w, h, vw, vh, gap = 10, margin = 12) {
-  const cw = Math.min(w, vw - 2 * margin), maxH = Math.max(80, vh - 2 * margin), ch = Math.min(h, maxH);
-  const left = Math.max(margin, Math.min(a.left, vw - cw - margin));
+// `edge` { t, r, b, l } is the screen's own margin (#1852): the card keeps `margin` clear of it. None: the whole screen.
+export function placeCard(a, w, h, vw, vh, gap = 10, margin = 12, edge = null) {
+  const e = edge ?? { t: 0, r: 0, b: 0, l: 0 };
+  const cw = Math.min(w, vw - e.l - e.r - 2 * margin), maxH = Math.max(80, vh - e.t - e.b - 2 * margin), ch = Math.min(h, maxH);
+  const left = Math.max(e.l + margin, Math.min(a.left, vw - e.r - cw - margin));
   const below = a.bottom + gap, above = a.top - gap - ch;
-  const top = below + ch <= vh - margin ? below : above >= margin ? above : Math.max(margin, vh - margin - ch);
+  let top = below + ch <= vh - e.b - margin ? below : above >= e.t + margin ? above : Math.max(e.t + margin, vh - e.b - margin - ch);
+  if (edge) top = Math.max(e.t + margin, Math.min(top, vh - e.b - margin - ch));      // an anchor that stands in the margin does not take the card with it
   return { left, top, width: cw, maxH };
 }
 
@@ -58,10 +62,11 @@ function show(anchor, d, timer) {
   card = document.createElement('div'); card.id = ID; card.className = 'scrolltip'; card.setAttribute('role', 'tooltip');
   const body = mk('div', 'scrolltip-body', ''); body.append(mk('b', '', d.title)); if (d.sub) body.append(mk('small', '', d.sub)); body.append(mk('p', '', d.text));
   card.append(body);
-  const vw = document.documentElement.clientWidth, vh = window.innerHeight, r = anchor.getBoundingClientRect();
-  card.style.visibility = 'hidden'; card.style.width = `${Math.min(320, vw - 24)}px`; card.style.maxHeight = `${Math.max(80, vh - 24)}px`; document.body.append(card);
-  const p = placeCard(r, 320, card.offsetHeight, vw, vh);
-  card.style.left = `${p.left}px`; card.style.top = `${p.top}px`; card.style.visibility = '';
+  // Placed in page pixels; the card's own style is in its own pixels (the zoom multiplies them again), so each length is divided by the zoom when it is written (#1852).
+  const k = currentK(), e = edgeNow(), vw = document.documentElement.clientWidth, vh = window.innerHeight, r = pageRect(anchor);
+  card.style.visibility = 'hidden'; card.style.width = `${Math.min(320 * k, vw - e.l - e.r - 24) / k}px`; card.style.maxHeight = `${Math.max(80, vh - e.t - e.b - 24) / k}px`; document.body.append(card);
+  const p = placeCard(r, 320 * k, card.offsetHeight * k, vw, vh, 10, 12, e);
+  card.style.left = `${p.left / k}px`; card.style.top = `${p.top / k}px`; card.style.visibility = '';
   owner = anchor; ownerTimer = timer; anchor.setAttribute('aria-describedby', ID);
 }
 function wire() {

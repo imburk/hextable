@@ -4,7 +4,7 @@
 // undo and redo, and what other players are never sent.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply, current, makeEntity } from "../src/engine.js";
+import { acOf, apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { diff, snapshot } from "../src/patch.js";
@@ -371,4 +371,27 @@ test("Shield against a weapon attack from a flat attack record", () => {
   const r = ok(apply(s, { type: "attack", actor: "fighter", target: "foe", attack: f.attacks[0].id }, KIM));
   const atk = r.events.find((e) => e.type === "attack");
   if (atk.nat !== 1) { assert.equal(atk.ac, 6); assert.equal(foe.slots[1], 1); assert.ok(r.events.some((e) => e.type === "reaction" && e.against === "fighter")); }
+});
+
+// #1910: an attack that Shield turned says so, in the attack event itself (`ward`), and a player is sent it with the reaction that turned it. A hit Shield did not turn, and a hit that Shield was not asked about, carry none.
+test("Shield turns a hit: the attack event names it, and the players are sent it with the reaction", () => {
+  let turned = 0, hitAnyway = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = field(seed);
+    ok(set(s, "wizard", { shield: "always" }));
+    scimitar(s).bonus = acOf(s, s.entities.wizard) - 3;      // it hits from a natural 3 up, and Shield's 5 turns it for a natural 3 to 7
+    fight(s); turnOf(s, "m1");
+    s.entities.wizard.slots[1] = 2;
+    const r = swing(s);
+    const atk = r.events.find((e) => e.type === "attack"), rx = r.events.find((e) => e.type === "reaction" && e.reaction === "shield");
+    const seen = viewEvents(r.events, s, KIM), seenAtk = seen.find((e) => e.type === "attack");
+    if (!rx) { assert.equal(atk.ward, undefined, "no reaction, no ward"); continue; }
+    if (atk.hit) { hitAnyway++; assert.equal(atk.ward, undefined, "a hit that Shield did not turn"); assert.equal(seenAtk.ward, undefined); continue; }
+    turned++;
+    assert.equal(atk.ward, "Shield");
+    assert.equal(seenAtk.ward, "Shield", "the players are sent it");
+    assert.ok(seen.some((e) => e.type === "reaction" && e.reaction === "shield" && e.id === "wizard"), "with the reaction that turned it");
+    assert.ok(r.events.indexOf(rx) < r.events.indexOf(atk));
+  }
+  assert.ok(turned >= 3 && hitAnyway >= 1, `both cases came up (${turned} turned, ${hitAnyway} not)`);
 });

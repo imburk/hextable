@@ -1,8 +1,8 @@
 
-import { sleep, scenario, wait, state, shown, open, playSolo, settle, tapAt, onCanvas, closePanels, panelTab, placeBeside, chip, tapDie } from './lib.mjs';
+import { sleep, scenario, wait, calm, state, shown, open, playSolo, settle, tapAt, onCanvas, closePanels, closeMenu, viewStill, panelTab, placeBeside, chip, tapDie, spawnNear, tapGuarded } from './lib.mjs';
 
 // ---------- armed class features ----------
-// Stunning Strike, a row of the Features tab (packages/client/actionpanel.js, features.js): arm it, then tap a creature. A monk
+// An aimed class feature, a row of the Features tab (packages/client/actionpanel.js, features.js): arm it, then tap a creature. A monk
 // is added beside a goblin and the fight started; `touch` taps with a finger. Arm and cancel sends nothing; arm and
 // tap a creature out of reach is told why (the aim stays), spending nothing; arm and tap the goblin sends it.
 async function armed(browser, url, label, opts) {
@@ -12,7 +12,7 @@ async function armed(browser, url, label, opts) {
     try {
       const page = await ctx.newPage();
       run.watch(page);
-      const btn = () => page.locator('#ap-features [data-row="feat:stunning-strike"]');
+      const btn = () => page.locator('#ap-features [data-row="feat:aim-probe"]');
       const snap = () => state(page, (S, i) => ({ tl: S.timeline.length, focus: S.entities[i]?.uses?.['monks-focus'], hint: document.getElementById('hint-text')?.textContent }), lo);
       const tapEntity = async (id) => {
         await page.evaluate(async (i) => {          // put it in the middle of the map, clear of the panels
@@ -31,6 +31,11 @@ async function armed(browser, url, label, opts) {
         await page.evaluate(async () => {
           const D = await import('./shared/derive.js'), h = window.hextable;
           const rec = D.derive({ name: 'Lo', class: 'monk', level: 5, subclass: 'open-hand', abilities: { str: 16, dex: 16, con: 14, int: 10, wis: 14, cha: 10 }, skills: ['acrobatics', 'insight'], weapons: ['quarterstaff'] }).record;
+          // Stunning Strike is a choice right after a hit now (`hit`, docs/specs/on-hit.md, Decision 4): the engine asks at the hit and refuses it by hand, so it is no row to arm. This pass is about
+          // arming a feature and tapping its creature, so the monk is given a copy of Stunning Strike as it was before (aimed at a creature in reach, used by hand) under an id of its own.
+          const probe = structuredClone(rec.feats.find((f) => f.id === 'stunning-strike'));
+          Object.assign(probe, { id: 'aim-probe', name: 'Aim probe' }); delete probe.action.hit; probe.action.target = { creature: { reach: 5 } };
+          rec.feats.push(probe);
           h.act({ type: 'addCharacter', record: rec, at: { q: 0, r: 0, z: 0 } });
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Lo'));
@@ -115,12 +120,12 @@ async function armed(browser, url, label, opts) {
         if (b.tl !== a.tl) throw new Error('the first tap moved her');
       });
 
-      await run.do('arm Stunning Strike, then cancel: armed, hint shown, nothing sent', async () => {
+      await run.do('arm the aimed feature, then cancel: armed, hint shown, nothing sent', async () => {
         const a = await snap();
         await panelTab(page, 'features');                   // arming folds the menu: open the group again
         await (touch ? btn().tap() : btn().click());
-        await wait(page, () => window.hextable.mode.kind === 'feature' && window.hextable.mode.id === 'stunning-strike');
-        if (!/Stunning Strike: tap a creature/.test((await snap()).hint ?? '')) throw new Error('no hint to tap a creature');
+        await wait(page, () => window.hextable.mode.kind === 'feature' && window.hextable.mode.id === 'aim-probe');
+        if (!/Aim probe: tap a creature/.test((await snap()).hint ?? '')) throw new Error('no hint to tap a creature');
         if (!/armed/.test(await btn().getAttribute('class'))) throw new Error('the button does not show as armed');
         await (touch ? page.locator('#hint-cancel').tap() : page.click('#hint-cancel'));
         await wait(page, () => window.hextable.mode.kind !== 'feature');
@@ -311,6 +316,7 @@ async function flurry(browser, url, label, opts) {
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Lo'));
         lo = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Lo').id);
+        await page.evaluate((id) => window.hextable.act({ type: 'hitChoices', actor: id, set: { 'stunning-strike': 'never' } }), lo);      // a hit asks about Stunning Strike (#1951); this pass is about Flurry's strikes, which it must not stop
         const before = await state(page, (S) => Object.keys(S.entities));
         await page.evaluate(async () => {          // the first open hex that takes an ogre, found on a copy
           document.getElementById('dm-auto').checked = false;
@@ -390,6 +396,197 @@ async function flurry(browser, url, label, opts) {
   });
 }
 
+// A stray tap must not fire a weapon (#1812, T14 Dec item 7). On a fighter's turn with NOTHING armed, a tap on a foe attacks with the first weapon that reaches: on a touch screen (where a stray tap is common) the first tap
+// only says which attack at whom ("... tap again to attack") and sends nothing; the same foe tapped again sends it. A mouse sends at once. The tap goes where the renderer picked the foe (lib.mjs tapGuarded).
+async function tapAgain(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      let foe = null;
+      const attacks = (n) => state(page, (S, k) => S.timeline.slice(k).filter((e) => e.type === 'attack' && e.actor === 'fighter').length, n);
+      const toastNow = () => page.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : ''; });
+      await run.do('a goblin beside the fighter, a fight, the fighter\'s turn, nothing armed', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        foe = await spawnNear(page, 'goblin-warrior', { near: await state(page, (S) => S.entities.fighter.pos), min: 1, radius: 1 });
+        await placeBeside(page, 'fighter', foe);
+        await page.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), foe);
+        await wait(page, () => window.hextable.waiting === 0, null, 20000);
+        for (let i = 0; i < 30; i++) {
+          const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
+          if (cur === 'fighter') break;
+          await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur);
+          await wait(page, () => window.hextable.waiting === 0, null, 20000);
+        }
+        await wait(page, () => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id === 'fighter' && !window.hextable.timeline.busy(); }, null, 20000);
+        await closePanels(page);
+        await chip(page, 'Brenna');
+        await closePanels(page);
+        await sleep(700);       // the menu has just closed: no guessed attack goes within half a second of it
+        if ((await state(page, () => window.hextable.mode.kind)) !== 'move') throw new Error('something is armed');
+      });
+      if (touch) {
+        await run.do('a touch tap on the foe says "tap again to attack" and sends nothing', async () => {
+          const n = await state(page, (S) => S.timeline.length);
+          await tapGuarded(page, touch, foe);
+          await sleep(700);
+          const say = await toastNow();
+          if (!/^.+ at .+: tap again to attack$/.test(say)) throw new Error(`the toast says "${say}"`);
+          if ((await attacks(n)) !== 0) throw new Error('the first tap attacked');
+        });
+        await run.do('the same foe tapped again attacks', async () => {
+          const n = await state(page, (S) => S.timeline.length);
+          await tapGuarded(page, touch, foe);
+          await wait(page, ([k]) => window.hextable.state.timeline.slice(k).some((e) => e.type === 'attack' && e.actor === 'fighter'), [n], 15000).catch(async (err) => { throw new Error(`${err.message}; toast "${await toastNow()}"`); });
+        });
+      } else {
+        await run.do('a mouse click on the foe attacks at once', async () => {
+          const n = await state(page, (S) => S.timeline.length);
+          await tapGuarded(page, touch, foe);
+          await wait(page, ([k]) => window.hextable.state.timeline.slice(k).some((e) => e.type === 'attack' && e.actor === 'fighter'), [n], 15000).catch(async (err) => { throw new Error(`${err.message}; toast "${await toastNow()}"`); });
+          if (/tap again/.test(await toastNow())) throw new Error('a click was asked to confirm');
+        });
+      }
+    } finally { await ctx.close(); }
+  });
+}
+
+// What a tap on the map does with a creature selected and nothing armed (#1820, playtest 14 Dec items 9 and 19, 13 Dec ben2 and ben6). Five heroes stand close together (the valley's four and one more beside them); the fighter is
+// selected. The page's own picker is asked (`R.tapAt`, with `R.onTap` held) for a pixel of each kind: the picture of a friend over a hex that is empty and in reach, over a hex another hero stands on, and the friend's own hex.
+// Then real taps (a finger on a phone, a click on a wide screen) are made at them: the first moves the fighter to the floor, the second picks the friend and moves nobody, the third picks the friend and, tapped again, opens its sheet.
+// A pixel past the edge of the map says so, and nothing is silent.
+async function crowd(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const toastNow = () => page.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : ''; });
+      const posOf = () => state(page, (S) => S.entities.fighter.pos);
+      let spots = null;
+      await run.do('five heroes close together, the fighter selected, the view still', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          h.act({ type: 'addCharacter', record: D.derive({ name: 'Fenn', class: 'barbarian', level: 1, abilities: { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 10 }, skills: [] }).record });
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).filter((e) => e.side === 'party').length === 5);
+        await page.evaluate(() => { window.hextable.select('fighter'); window.hextable.R.focus('fighter', true); });
+        await settle(page, 'fighter'); await viewStill(page);
+        if ((await state(page, () => window.hextable.mode.kind)) !== 'move') throw new Error('something is armed');
+      });
+      await run.do('the picker finds a friend\'s picture over an empty hex in reach, over a hero\'s hex, and a friend\'s own hex', async () => {
+        spots = await page.evaluate(async () => {
+          const h = window.hextable, R = h.R, S0 = h.state, { moveOptions } = await import('./shared/engine.js'), { key } = await import('./shared/grid.js');
+          const reach = moveOptions(S0, S0.entities.fighter), standing = (q, r) => Object.values(S0.entities).find((e) => !e.dead && e.pos.q === q && e.pos.r === r)?.id ?? null;
+          const was = R.onTap, rec = []; R.onTap = (raw) => rec.push(raw);
+          const pts = Object.values(S0.entities).filter((e) => e.side === 'party').map((e) => R.screenOf(e.pos));
+          const x0 = Math.max(10, Math.min(...pts.map((p) => p.x)) - 40), x1 = Math.min(innerWidth - 10, Math.max(...pts.map((p) => p.x)) + 40);
+          const y0 = Math.max(10, Math.min(...pts.map((p) => p.y)) - 70), y1 = Math.min(innerHeight - 150, Math.max(...pts.map((p) => p.y)) + 20), got = {};
+          try {
+            for (let y = y0; y <= y1 && Object.keys(got).length < 3; y += 7) for (let x = x0; x <= x1; x += 7) {
+              if (document.elementFromPoint(x, y)?.id !== 'gl') continue;
+              rec.length = 0; R.tapAt(x, y, 'touch');
+              const raw = rec[0]; if (!raw?.id || raw.id === 'fighter' || !raw.ground) continue;
+              const own = raw.ground.q === raw.hex.q && raw.ground.r === raw.hex.r, there = standing(raw.ground.q, raw.ground.r), can = !!reach.get(key(raw.ground))?.canStop;
+              const kind = own ? 'own' : there ? 'full' : can ? 'floor' : null;
+              if (kind && !got[kind]) got[kind] = { x, y, id: raw.id, ground: raw.ground, name: S0.entities[raw.id].name };
+            }
+          } finally { R.onTap = was; }
+          return got;
+        });
+        for (const k of ['floor', 'full', 'own']) if (!spots[k]) throw new Error(`no pixel of the kind "${k}" among five heroes: ${JSON.stringify(spots)}`);
+      });
+      await run.do('a tap on a friend\'s picture over a hex another hero stands on picks the friend and sends no move', async () => {
+        const t = spots.full, at0 = await posOf();
+        await tapAt(page, touch, t.x, t.y); await sleep(500);
+        const say = await toastNow(), at = await posOf();
+        if (at.q !== at0.q || at.r !== at0.r) throw new Error(`the fighter moved to ${JSON.stringify(at)}: "${say}"`);
+        if (!new RegExp(`^Selected ${t.name}\\.`).test(say)) throw new Error(`the tap said "${say}"`);
+      });
+      await run.do('a tap on a friend\'s own hex picks the friend, and a second tap on it opens its sheet (nothing is moved)', async () => {
+        await page.evaluate(() => window.hextable.select('fighter')); await sleep(200); await viewStill(page);
+        const t = spots.own, at0 = await posOf();
+        await tapAt(page, touch, t.x, t.y); await sleep(500);
+        const say = await toastNow();
+        if (!new RegExp(`^Selected ${t.name}\\..*Tap again for the sheet\\.$`).test(say)) throw new Error(`the first tap said "${say}"`);
+        if (await shown(page, '#drawer')) throw new Error('the sheet opened on the first tap');
+        await tapAt(page, touch, t.x, t.y);
+        await wait(page, () => window.hextable.drawer.isOpen && document.getElementById('drawer').dataset.path.split('/')[0] === 'sheet', null, 4000)
+          .catch(async () => { throw new Error(`the second tap did not open the sheet: path "${await page.evaluate(() => document.getElementById('drawer').dataset.path)}", toast "${await toastNow()}"`); });
+        const at = await posOf();
+        if (at.q !== at0.q || at.r !== at0.r) throw new Error('a tap on a token moved the fighter');
+        await closeMenu(page);
+      });
+      await run.do('a tap on a friend\'s picture over an empty hex in reach moves the selected hero to that hex', async () => {
+        await page.evaluate(() => window.hextable.select('fighter')); await sleep(200); await viewStill(page);
+        const t = spots.floor;
+        await tapAt(page, touch, t.x, t.y);
+        await wait(page, (g) => { const p = window.hextable.state.entities.fighter.pos; return p.q === g.q && p.r === g.r; }, t.ground, 6000)
+          .catch(async () => { throw new Error(`the fighter is at ${JSON.stringify(await posOf())}, not ${JSON.stringify(t.ground)}; toast "${await toastNow()}"`); });
+      });
+      await run.do('a tap past the edge of the map says so', async () => {
+        await calm(page);
+        const void_ = await page.evaluate(() => {
+          const R = window.hextable.R, was = R.onTap, rec = []; R.onTap = (raw) => rec.push(raw);
+          try {
+            for (let y = 6; y < innerHeight - 150; y += 8) for (let x = 6; x < innerWidth - 6; x += 8) {
+              if (document.elementFromPoint(x, y)?.id !== 'gl') continue;
+              rec.length = 0; R.tapAt(x, y, 'touch'); if (rec[0]?.none) return { x, y };
+            }
+          } finally { R.onTap = was; }
+          return null;
+        });
+        if (!void_) { await page.evaluate(() => window.hextable.R.onTap({ none: true, hex: null, id: null, along: [], pointer: 'touch', at: [1, 1] })); }
+        else { await page.evaluate(() => { document.getElementById('toast').hidden = true; }); await tapAt(page, touch, void_.x, void_.y); }
+        await sleep(300);
+        const say = await toastNow();
+        if (say !== 'Nothing there. Tap the ground.') throw new Error(`a tap on nothing said "${say}" (${void_ ? 'a pixel past the map' : 'no such pixel on this view: the app was told directly'})`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
+// Why a walk is refused outside a fight (#1820, items 2 and 3): a wall all the way across the yard, and under it a cellar with a locked door on the straight line to the place. The tap on the grass beyond the wall is answered
+// about the wall ("Can't get there. A wall is in the way."), not about the cellar's door on another floor.
+async function refused(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const toastNow = () => page.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : ''; });
+      await run.do('a yard cut by a wall, a cellar below it with a locked door, the fighter alone in the yard', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const { newMap } = await import('./shared/map.js'), H = await import('./shared/hex.js'), h = window.hextable;
+          const cells = H.range({ q: 0, r: 0 }, 5).map(H.col), tiles = (t) => Object.fromEntries(cells.map((k) => [k, { t }]));
+          h.act({ type: 'loadMap', map: newMap({ id: 'yard', name: 'Yard', starts: [{ q: -2, r: 0 }], levels: [{ id: 'ground', name: 'Yard', z: 0, tiles: tiles('grass') }, { id: 'cellar', name: 'Cellar', z: -30, tiles: tiles('stone') }],
+            walls: [{ id: 'across', level: 'ground', kind: 'wall', a: [1.25, -100], b: [1.25, 100] }],
+            objects: [{ id: 'cell', def: 'door-wooden', level: 'cellar', at: { q: 0, r: 0 }, edge: 0, state: 'locked', name: 'Cell door 1' }] }) });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'yard', null, 8000);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; const h = window.hextable; for (const [id, q, r] of [['rogue', -3, 0], ['cleric', -3, 1], ['wizard', -4, 1]]) h.act({ type: 'place', actor: id, to: { q, r } }); h.act({ type: 'place', actor: 'fighter', to: { q: 0, r: 0 } }); });
+        await wait(page, () => { const p = window.hextable.state.entities.fighter.pos; return p.q === 0 && p.r === 0 && p.z === 0; }, null, 6000);
+        await page.evaluate(() => { window.hextable.select('fighter'); window.hextable.R.focus('fighter', true); });
+        await settle(page, 'fighter'); await viewStill(page);
+      });
+      await run.do('a tap on the grass beyond the wall is refused as the wall in the way, and says nothing of the cellar door', async () => {
+        const pt = await page.evaluate(() => window.hextable.R.screenOf({ q: 3, r: 0, z: 0 }));
+        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the place beyond the wall is not on a screen where a tap reaches it: ${JSON.stringify(pt)}`);
+        await tapAt(page, touch, pt.x, pt.y);
+        await wait(page, () => /Can't get there/.test(document.getElementById('toast')?.textContent ?? ''), null, 5000).catch(async () => { throw new Error(`no refusal: toast "${await toastNow()}"`); });
+        const say = await toastNow();
+        if (say !== "Can't get there. A wall is in the way.") throw new Error(`the refusal said "${say}"`);
+        const at = await state(page, (S) => S.entities.fighter.pos);
+        if (at.q !== 0 || at.r !== 0) throw new Error(`the fighter moved to ${JSON.stringify(at)}`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=armed.
 export default async function (browser, url) {
   await armed(browser, url, 'armed features at 1280x800', { viewport: { width: 1280, height: 800 } });
@@ -398,4 +595,10 @@ export default async function (browser, url) {
   await aimLock(browser, url, 'aim lock at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await flurry(browser, url, 'Flurry of Blows at 1280x800', { viewport: { width: 1280, height: 800 } });
   await flurry(browser, url, 'Flurry of Blows at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await tapAgain(browser, url, 'a tap on a foe with nothing armed at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await tapAgain(browser, url, 'a tap on a foe with nothing armed at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await crowd(browser, url, 'five heroes close together at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await crowd(browser, url, 'five heroes close together at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await refused(browser, url, 'a refused walk outside a fight at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await refused(browser, url, 'a refused walk outside a fight at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }

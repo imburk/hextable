@@ -97,7 +97,8 @@ test('Goliath: the reactions list holds the rider and Stone\'s Endurance with th
   assert.match(burn, /Does nothing until set to Always/);
   assert.match(burn, /<option value="never" selected>Never \(default\)<\/option>/);
   const stone = field(fighter(5, { id: 'goliath', lineage: 'stone' })), st = stone.s.entities[stone.id];
-  const sh = RX.reactionsHtml(stone.s, st, { panel: true });
+  const sh = RX.reactionsHtml(stone.s, st, { panel: true, edit: true });       // #1954: a Reaction is a summary line until Change opens its select
+  assert.match(RX.reactionsHtml(stone.s, st, { panel: true }), /data-rx-line="species-stone-stones-endurance">Stone&#39;s Endurance \u00b7 never/);
   assert.match(sh.match(/<div class="rx" data-rx="species-stone-stones-endurance">[\s\S]*?<\/div>/)[0], /when a creature damages it/);
   // Setting it: the select's change sends `reactions`, and the engine keeps it.
   const sent = [], sel = { dataset: { rxSet: 'species-fire-fires-burn' }, value: 'always' };

@@ -14,6 +14,7 @@
 import { SKILLS } from './shared/content/schema.js';
 import { checkBonus, recall } from './shared/engine.js';
 import { escStrict as esc } from './esc.js';
+import { sayWords, sceneSayRow } from './logview.js';
 
 const $ = (id) => document.getElementById(id);
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
@@ -144,7 +145,7 @@ export function initScenes({ act, toast, transport, state, isDM, openPanel, star
     for (const ev of all) {
       const sel = pick && ev.line >= pick.from && ev.line <= pick.to;
       const mineLine = ev.from === myFrom();
-      out.push(`<li data-line="${ev.line}" class="${ev.as === null ? 'ooc' : ''}${mineLine ? ' mine' : ''}${sel ? ' picked' : ''}"><b>${esc(ev.name)}</b>${ev.as === null ? '<small>out of character</small>' : ''}<span>${esc(ev.text)}</span></li>`);
+      out.push(sceneSayRow(ev, { mine: mineLine, picked: sel }));
       for (const f of extra.filter((x) => x.after === ev.line)) line(f);
     }
     for (const f of extra.filter((x) => x.after > (all.at(-1)?.line ?? 0))) line(f);
@@ -208,7 +209,7 @@ export function initScenes({ act, toast, transport, state, isDM, openPanel, star
   function renderAs(sc) {
     const sel = $('sc-as'), was = sel.value;
     const opts = isDM()
-      ? [...sc.present.map((p) => [p.id, p.name]), ...(T()?.solo ? Object.values(S().entities).filter((e) => e.side === 'party' && !e.dead).map((e) => [e.id, e.name]) : []), ['', 'DM (out of character)']]
+      ? [...sc.present.map((p) => [p.id, p.name]), ...(T()?.solo ? Object.values(S().entities).filter((e) => e.side === 'party' && !e.dead).map((e) => [e.id, e.name]) : []), ['', 'As the DM']]
       : [...Object.values(S().entities).filter((e) => e.side === 'party' && e.owner === me()).map((e) => [e.id, e.name]), ['', 'Out of character']];
     const sig = JSON.stringify(opts);
     if (sig !== lastAs) { lastAs = sig; sel.innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join(''); }
@@ -391,7 +392,7 @@ export function initScenes({ act, toast, transport, state, isDM, openPanel, star
 
   function describe(ev) {
     switch (ev.type) {
-      case 'say': return [`${ev.name}${ev.as === null ? ' (out of character)' : ''}: ${ev.text}`, ev.as === null ? 'ooc' : 'say'];
+      case 'say': { const [t, c] = sayWords(ev); return [t, c ?? (ev.as === null && ev.from !== 'dm' ? 'ooc' : 'say')]; }
       case 'sceneStart': return [ev.prep ? `Scene prepared: ${ev.title}` : `Scene: ${ev.title}`, 'head'];
       case 'sceneEdit': return [`The scene is now: ${ev.title}`];
       case 'sceneEnd': return [`The scene ends${ev.why ? `: ${ev.why}` : ''}.`, 'head'];
