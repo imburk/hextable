@@ -605,6 +605,113 @@ function drawHeld(b, G, s, th, fx, zh) {
   }
 }
 
+// ---- A lasting spell's terrain (`fx.terrain`, rules terrain.js): Fog Cloud, Grease, Darkness, Sleet Storm, Silence ----
+// Drawing only: the rules read the same data for sight and for what a step costs. The DM and a solo table are sent it whole; a player is sent the same shape with `follows` and the
+// source scrubbed (#1946), so everything here reads `hexes`, `origin`, `area` and the kind flags alone. Built into its own piece by `buildMist`, rebuilt only when `mistSig` changes.
+// What the spell does says how it looks, and never by colour alone:
+//   dark      magical Darkness: a near-black veil on the ground and a darker lid over it, with a solid violet-black edge.
+//   heavy     Heavily Obscured (fog, Sleet Storm): a soft grey veil, a fainter lid at the height of the area and a faint curtain up its edge.
+//   light     Lightly Obscured: a thinner veil with a dashed edge.
+//   difficult Difficult Terrain (Grease, Sleet Storm, Web's ground): diagonal bars across each cell.
+//   silence   Silence: a faint ring just inside the edge of the area.
+export const TERRAIN_LOOK = { fog: [0.8, 0.82, 0.86], dark: [0.04, 0.02, 0.09], hatch: [0.7, 0.5, 0.22], hush: [0.72, 0.86, 1] };
+export const TERRAIN_CAP = 40;          // a lid is never drawn higher than this many feet over its floor: a 300-ft storm is a veil over the ground, not a wall out of the picture
+export function terrainKinds(t) {
+  const out = [];
+  if (!t) return out;
+  if (t.dark) out.push('dark'); else if (t.obscured === 'heavy' || t.obscured === 'light') out.push(t.obscured);
+  if (t.difficult) out.push('difficult');
+  if (t.silence) out.push('silence');
+  return out;
+}
+// The cells an effect's terrain covers, as { at, kinds, cells: [{ q, r, k, base, top, rim }] }: `base` and `top` are the feet the area spans in that column (a sphere is a dome, a cylinder or cube is flat),
+// `rim` is true when a neighbour is not in the area. null when the effect has no terrain, or none that is drawn (a Globe), or it follows a creature that is gone.
+export function terrainCells(state, fx) {
+  const t = fx?.terrain, kinds = terrainKinds(t); if (!kinds.length) return null;
+  const G = gridOf(state.map), area = t.area ?? {};
+  let hexes, o = t.origin ?? { q: 0, r: 0, z: 0 };
+  if (Array.isArray(t.hexes) && t.hexes.length) hexes = t.hexes.map((k) => cellParse(k));
+  else if (t.follows) { const c = state.entities?.[t.follows]; if (!c || c.dead || !c.pos) return null; o = c.pos; hexes = G.range(c.pos, (area.size ?? 0) / 5); }
+  else return null;
+  const z0 = o.z ?? 0, size = area.size ?? 0, tall = area.height ?? size, have = new Set(hexes.map(cellCol));
+  const height = (h) => {
+    if (area.shape === 'sphere') { const d = G.dist(h, o) * 5; return Math.sqrt(Math.max(0, size * size - d * d)); }
+    if (area.shape === 'cube') return size;
+    if (area.shape === 'line' && area.placed) return area.height ?? 5;
+    if (area.shape === 'cylinder') return tall;
+    return area.height ?? 5;
+  };
+  const cells = hexes.map((h) => ({ q: h.q, r: h.r, k: cellCol(h), base: z0, top: z0 + Math.min(TERRAIN_CAP, height(h)), rim: G.neighbors(h).some((n) => !have.has(cellCol(n))) }));
+  return { at: z0, kinds, cells };
+}
+// What the renderer must rebuild the veils for: each terrain effect's cells, kinds and heights, the ground they stand on and the theme's colours. A frame that changes none of it builds nothing.
+export function mistSig(state, theme) {
+  const parts = [];
+  for (const fx of state?.effects ?? []) {
+    if (!fx.terrain) continue;
+    const t = fx.terrain, o = t.origin, c = !t.hexes?.length && t.follows ? state.entities?.[t.follows] : null;
+    parts.push([fx.id, terrainKinds(t).join('+'), (t.hexes ?? []).join(';'), o ? `${o.q},${o.r},${o.z ?? 0}` : '', t.area?.shape, t.area?.size, t.area?.height, c && !c.dead && c.pos ? `${c.pos.q},${c.pos.r},${c.pos.z ?? 0}` : ''].join('|'));
+  }
+  return parts.length ? `${parts.join('\n')}\n${state.map.id}:${tileSig(state.map)}:${state.map.grid ?? ''}:${theme?.name ?? ''}` : '';
+}
+const both = (b, a, b2, c, d, col) => { b.quad(a, b2, c, d, col); b.quad(d, c, b2, a, col); };
+// The sides of a cell (corner k to corner k + 1 of `b.shape`) that face a neighbour outside the area.
+function outerSides(b, G, h, have) {
+  const w = G.toWorld(h), sh = b.shape, n = sh.length, out = new Set();
+  const mid = sh.map(([x, z], k) => { const [x2, z2] = sh[(k + 1) % n]; return [(x + x2) / 2, (z + z2) / 2]; });
+  for (const nb of G.neighbors(h)) {
+    if (have.has(cellCol(nb))) continue;
+    const v = G.toWorld(nb), dx = v.x - w.x, dz = v.z - w.z; let best = 0, at = -1;
+    mid.forEach(([mx, mz], k) => { const d = mx * dx + mz * dz; if (d > at) { at = d; best = k; } });
+    out.add(best);
+  }
+  return [...out];
+}
+export function buildMist({ state: s, theme: th }) {
+  const G = gridOf(s.map), b = new Builder(G), look = { ...TERRAIN_LOOK, ...(th?.terrain ?? {}) }, n = b.shape.length;
+  for (const fx of s.effects ?? []) {
+    const tc = terrainCells(s, fx); if (!tc) continue;
+    const dark = tc.kinds.includes('dark'), heavy = dark || tc.kinds.includes('heavy'), light = tc.kinds.includes('light');
+    const veil = dark ? look.dark : look.fog, edge = dark ? [0.5, 0.3, 0.85] : veil.map((v) => v * 0.7), edgeA = dark ? 0.8 : 0.7;
+    const have = new Set(tc.cells.map((c) => c.k));
+    for (const c of tc.cells) {
+      const w = G.toWorld(c), y = stand(s.map, { q: c.q, r: c.r, z: tc.at }).y + 0.022, rise = (c.top - c.base) * UNIT, sides = c.rim ? outerSides(b, G, c, have) : [];
+      const ring = (r) => b.cellRing(w.x, w.z, r, y);
+      if (heavy || light) {
+        b.flatHex(w.x, w.z, y, 0, 1.02, [...veil, dark ? 0.7 : heavy ? 0.5 : 0.22]);
+        if (rise > 0.5) { const lid = y + rise; b.flatHex(w.x, w.z, lid, 0, 1.02, [...veil, dark ? 0.34 : heavy ? 0.16 : 0.07]); }
+        const o = ring(1), i = ring(0.9);
+        for (const k of sides) {
+          const j = (k + 1) % n;
+          if (heavy) {
+            b.quad(o[j], o[k], i[k], i[j], [...edge, edgeA]);
+            if (rise > 0.5) both(b, [o[k][0], y + rise, o[k][2]], [o[j][0], y + rise, o[j][2]], o[j], o[k], [...veil, dark ? 0.22 : 0.14]);
+          } else for (const [t0, t1] of [[0.1, 0.4], [0.6, 0.9]]) {
+            const at = (p, q2, t) => [p[0] + (q2[0] - p[0]) * t, y, p[2] + (q2[2] - p[2]) * t];
+            both(b, at(o[j], o[k], 1 - t0), at(o[j], o[k], 1 - t1), at(i[j], i[k], 1 - t1), at(i[j], i[k], 1 - t0), [...edge, edgeA]);
+          }
+        }
+      }
+      if (tc.kinds.includes('difficult')) {
+        // three diagonal bars across the cell, kept inside it (a hex is narrowest across its flats)
+        const hy = y + 0.006, col = [...look.hatch, 0.75], s2 = Math.SQRT1_2;
+        for (const [off, half] of [[-0.34, 0.5], [0, 0.66], [0.34, 0.5]]) {
+          const wd = 0.075, ax = (off + half) * s2, az = (off - half) * s2, bx = (off - half) * s2, bz = (off + half) * s2;     // a bar along (1,-1), at offset `off` across (1,1)
+          const px = wd * s2, pz = wd * s2;
+          both(b, [w.x + ax - px, hy, w.z + az - pz], [w.x + ax + px, hy, w.z + az + pz], [w.x + bx + px, hy, w.z + bz + pz], [w.x + bx - px, hy, w.z + bz - pz], col);
+        }
+        b.flatHex(w.x, w.z, hy - 0.002, 0, 1.0, [...look.hatch, 0.14]);
+      }
+      if (tc.kinds.includes('silence')) {
+        const ry = y + 0.01, o = ring(0.96), i = ring(0.86), col = [...look.hush, 0.5];
+        if (c.rim) { for (const k of sides) { const j = (k + 1) % n; b.quad(o[j], o[k], i[k], i[j], col); } }
+        else b.flatHex(w.x, w.z, ry, 0.9, 0.93, [...look.hush, 0.12]);
+      }
+    }
+  }
+  return b;
+}
+
 // The overlay: what is marked on the board. The Builder returned carries `through`, a second Builder of the faint outlines that are
 // drawn through walls and floors (a plane cell behind a wall is not lost); it is empty unless a column or a plane is up.
 export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bars = [], barZ = 0 }) {
