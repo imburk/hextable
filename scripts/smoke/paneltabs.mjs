@@ -205,6 +205,7 @@ async function tabs(browser, url, label, opts) {
         await page.selectOption('#ap-spells [data-sort]', 'name');
         await wait(page, () => localStorage.getItem('hextable.spellSort') === '"name"');
         if ((await rows()).join() !== [...all].sort().join()) throw new Error(`by name: ${await rows()}`);
+        await tap('#ap-spells .ap-sf-end [data-filters]'); await wait(page, () => !document.querySelector('#ap-spells .ap-sheet'));      // Done: on a phone the open sheet would cover the tab bar
         await visit(page, 'move'); await visit(page, 'spells'); await openSheet();
         if ((await page.$eval('#ap-spells [data-sort]', (x) => x.value)) !== 'name') throw new Error('the sort was not kept');
         await page.selectOption('#ap-spells [data-sort]', 'level');
