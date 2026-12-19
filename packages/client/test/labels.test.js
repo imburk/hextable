@@ -1,7 +1,7 @@
 // Which name labels keep their name where they would overlap (#1845, labels.js): who keeps it, the margin before a name returns, the order.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepNames, tierOf, meets, MARGIN, TIER } from '../labels.js';
+import { keepNames, tierOf, meets, MARGIN, TIER, leadWords } from '../labels.js';
 
 const at = (x, y = 0, w = 60, h = 14) => ({ x, y, w, h });
 const it = (id, name, extra = {}) => ({ id, tier: TIER.rest, dist: 10, name, pill: null, named: true, pilled: true, ...extra });
@@ -116,6 +116,20 @@ test('#1851: "Following" gives way to a kept name and to the parts of another, n
   assert.deepEqual(fol([it('b', at(10, 4, 30, 14), { dist: 1 })]), [], 'a name over it: it goes');
   assert.deepEqual(fol([it('b', at(300), { bars: [at(20, 8, 44, 6)] })]), [], 'a bar over it: it goes');
   assert.deepEqual(fol([it('b', at(300, 300))]), ['a']);
+});
+
+test('#1962: the lead mark of a label that lost its name says whose it is; a label that kept its name draws "Leading"', () => {
+  assert.equal(leadWords('Zaarth', false), '★ Leading', 'the name is drawn under the mark: as before');
+  assert.equal(leadWords('Zaarth', true), '★ Zaarth leads');
+  assert.equal(leadWords('Wren (Brown Bear)', true), '★ Wren leads', 'a form in brackets is not the leader\'s name');
+  assert.equal(leadWords('Sir Reginald Thornwood', true), '★ Sir leads', 'a long name is cut to its first word');
+  assert.equal(leadWords('Aaaaaaaaaaaaaaaaaaaa', true), '★ Aaaaaaaaaaa… leads', 'and one word to 12 letters');
+  assert.equal(leadWords('', true), '★ Leading', 'no name to say: the plain mark');
+  // The rule in a heap: Jed (the selected one) keeps his name where Zaarth's mark is drawn; Zaarth loses his, so his mark must name him. The mark is a part, so it counts.
+  const lead = at(100, 20, 40, 16), wide = at(100, 20, 90, 16);
+  const heap = (mark) => keepNames([it('zaarth', at(100, 30), { dist: 5, parts: [mark] }), it('jed', at(110, 22), { tier: TIER.selected })]);
+  assert.deepEqual([...heap(lead).names], ['jed'], 'Jed keeps the name over the mark; Zaarth keeps only his marks');
+  assert.ok(meets(wide, at(110, 22)), 'the mark that names its leader is measured as its own box, and meets Jed\'s name as the short one did');
 });
 
 // #1858: a name whole on the screen.
