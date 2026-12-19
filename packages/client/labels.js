@@ -85,3 +85,12 @@ export function labelMarks(S, e, leaders) {
   if (e.dead) return [];
   return [e.hp <= 0 && !e.cond.stable && 'dying', e.cond.prone && e.hp > 0 && 'prone', e.cond.dodging && 'dodging', e.follow && !S.encounter && 'following', !S.encounter && leaders.has(e.id) && 'leading'].filter(Boolean);
 }
+// #1962: the words of the lead mark. A label that kept its name says "★ Leading" under it as before; one that lost its name (a nearer or more important name was
+// drawn over it) has nothing left to say whose mark it is, and the name of another hero kept beside it reads as the owner. So the mark names its leader: "★ Zaarth leads".
+// A long name is cut to its first word (and that to 12 letters) so the mark stays short on a phone.
+export function leadWords(name, nameless) {
+  if (!nameless) return '★ Leading';
+  const full = String(name ?? '').replace(/\s*\(.*$/, '').trim();       // no form in brackets ("Wren (Brown Bear)"): who leads is the one in the party
+  const w = full.length > 12 ? full.split(/\s+/)[0] : full, short = w.length > 12 ? `${w.slice(0, 11)}…` : w;
+  return short ? `★ ${short} leads` : '★ Leading';
+}

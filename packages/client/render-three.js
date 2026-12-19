@@ -10,7 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, shiftIn, tierOf, labelMarks, leaderIds } from './labels.js';       // #1945: labelMarks, leaderIds: the lead mark
+import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords } from './labels.js';       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
@@ -383,7 +383,9 @@ export class ThreeRenderer {
         el.hidden = !air; if (air) { el.classList.toggle('warn', air.warn); el.firstChild.style.width = `${air.frac * 100}%`; el.setAttribute('aria-label', `${shown}: ${air.words}`); el.title = air.words; } }
       const marks = labelMarks(state, e, leaders);
       const mk = marks.join();
-      if (mk !== a.marks) { a.marks = mk; a.el.lastChild.replaceChildren(...marks.map((m) => Object.assign(document.createElement('b'), { className: m, textContent: MARKS[m] }))); }
+      a.who = e.name;
+      if (mk !== a.marks) { a.marks = mk; a.el.lastChild.replaceChildren(...marks.map((m) => Object.assign(document.createElement('b'), { className: m, textContent: m === 'leading' ? leadWords(a.who, a.nameless) : MARKS[m] }))); }
+      else if (marks.includes('leading')) { const lb = a.el.querySelector('.marks b.leading'), w = leadWords(a.who, a.nameless); if (lb.textContent !== w) lb.textContent = w; }       // #1962: a label that lost its name says whose lead mark it is
       { const sig = `${a.el.textContent}|${a.el.className}|${a.el.querySelector('.bar').hidden}${a.el.querySelector('.breath').hidden}`; if (sig !== a.sig) { a.sig = sig; a.box = null; } }       // #1845: the label's words or parts changed: it is measured again (labels.js), once, not every frame
       const tilt = e.dead ? 1.45 : e.hp <= 0 ? 1.2 : e.cond.prone ? 0.9 : 0;
       if (a.tilt === undefined || calm) { a.tilt = tilt; a.tiltNow = tilt; a.tiltTw = null; }
@@ -1159,7 +1161,7 @@ export class ThreeRenderer {
     for (const [id, a] of this.actors) {
       if (!a.at) { a.boxes = null; continue; }
       const nameless = !keep.names.has(id), pillless = !keep.pills.has(id);
-      if (nameless !== !!a.nameless) { a.nameless = nameless; a.el.classList.toggle('nameless', nameless); }
+      if (nameless !== !!a.nameless) { a.nameless = nameless; a.el.classList.toggle('nameless', nameless); const lb = a.el.querySelector('.marks b.leading'); if (lb) lb.textContent = leadWords(a.who, nameless); }       // #1962
       if (pillless !== !!a.pillless) { a.pillless = pillless; a.el.classList.toggle('pillless', pillless); }
       const followless = !keep.follows.has(id);
       if (followless !== !!a.followless) { a.followless = followless; a.el.classList.toggle('followless', followless); }
