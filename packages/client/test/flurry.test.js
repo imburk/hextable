@@ -29,6 +29,9 @@ function monkFight() {
   const lo = Object.values(s.entities).find((e) => e.name === 'Lo');
   const foe = Object.values(s.entities).find((e) => e.side === 'foe');
   Object.assign(foe.pos, { q: 1, r: 0 }); foe.hp = foe.maxHp = 200;
+  // Stunning Strike is a choice right after a hit (docs/specs/on-hit.md, Decision 4), asked of a hero nobody has claimed (the DM) by default. These tests are about what a tap attacks with, and play
+  // strike after strike straight through, so the monk is set not to be asked; hit-features.test.js plays the question.
+  ok(apply(s, { type: 'hitChoices', actor: lo.id, set: { 'stunning-strike': 'never' } }, DM));
   ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM));
   for (let i = 0; i < 40 && current(s) !== lo.id; i++) apply(s, { type: 'endTurn', actor: current(s) }, DM);
   assert.equal(current(s), lo.id, 'her turn');

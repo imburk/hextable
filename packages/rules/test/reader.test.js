@@ -365,7 +365,8 @@ test('the golden readings use every step, branch, shape, hook, op, tag and condi
     for (const b of BRANCHES) if (st[b]) { used.branches.add(b); go(st[b]); }
   } };
   for (const f of FIXTURES) { go(f.effects); if (f.target.area) used.shapes.add(f.target.area.shape); for (const z of f.zone?.on ?? []) used.zone.add(z); used.times.add(f.time); }
-  assert.deepEqual([...used.steps].sort(), [...STEPS].sort());
+  // `nextHit` (docs/specs/on-hit.md, Decision 7) is for an item's use with a duration, never a spell's: its golden readings are the items' (reader-items.test.js: Dagger of Venom and the invented Thorn Staff).
+  assert.deepEqual([...used.steps].sort(), STEPS.filter((k) => k !== 'nextHit').sort());
   assert.deepEqual([...used.branches].sort(), [...BRANCHES].sort());
   assert.deepEqual([...used.shapes].sort(), [...AREA_SHAPES].sort());
   assert.deepEqual([...used.hooks].sort(), [...HOOKS].sort());

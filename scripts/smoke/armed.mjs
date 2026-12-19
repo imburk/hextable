@@ -2,7 +2,7 @@
 import { sleep, scenario, wait, calm, state, shown, open, playSolo, settle, tapAt, onCanvas, closePanels, closeMenu, viewStill, panelTab, placeBeside, chip, tapDie, spawnNear, tapGuarded } from './lib.mjs';
 
 // ---------- armed class features ----------
-// Stunning Strike, a row of the Features tab (packages/client/actionpanel.js, features.js): arm it, then tap a creature. A monk
+// An aimed class feature, a row of the Features tab (packages/client/actionpanel.js, features.js): arm it, then tap a creature. A monk
 // is added beside a goblin and the fight started; `touch` taps with a finger. Arm and cancel sends nothing; arm and
 // tap a creature out of reach is told why (the aim stays), spending nothing; arm and tap the goblin sends it.
 async function armed(browser, url, label, opts) {
@@ -12,7 +12,7 @@ async function armed(browser, url, label, opts) {
     try {
       const page = await ctx.newPage();
       run.watch(page);
-      const btn = () => page.locator('#ap-features [data-row="feat:stunning-strike"]');
+      const btn = () => page.locator('#ap-features [data-row="feat:aim-probe"]');
       const snap = () => state(page, (S, i) => ({ tl: S.timeline.length, focus: S.entities[i]?.uses?.['monks-focus'], hint: document.getElementById('hint-text')?.textContent }), lo);
       const tapEntity = async (id) => {
         await page.evaluate(async (i) => {          // put it in the middle of the map, clear of the panels
@@ -31,6 +31,11 @@ async function armed(browser, url, label, opts) {
         await page.evaluate(async () => {
           const D = await import('./shared/derive.js'), h = window.hextable;
           const rec = D.derive({ name: 'Lo', class: 'monk', level: 5, subclass: 'open-hand', abilities: { str: 16, dex: 16, con: 14, int: 10, wis: 14, cha: 10 }, skills: ['acrobatics', 'insight'], weapons: ['quarterstaff'] }).record;
+          // Stunning Strike is a choice right after a hit now (`hit`, docs/specs/on-hit.md, Decision 4): the engine asks at the hit and refuses it by hand, so it is no row to arm. This pass is about
+          // arming a feature and tapping its creature, so the monk is given a copy of Stunning Strike as it was before (aimed at a creature in reach, used by hand) under an id of its own.
+          const probe = structuredClone(rec.feats.find((f) => f.id === 'stunning-strike'));
+          Object.assign(probe, { id: 'aim-probe', name: 'Aim probe' }); delete probe.action.hit; probe.action.target = { creature: { reach: 5 } };
+          rec.feats.push(probe);
           h.act({ type: 'addCharacter', record: rec, at: { q: 0, r: 0, z: 0 } });
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Lo'));
@@ -115,12 +120,12 @@ async function armed(browser, url, label, opts) {
         if (b.tl !== a.tl) throw new Error('the first tap moved her');
       });
 
-      await run.do('arm Stunning Strike, then cancel: armed, hint shown, nothing sent', async () => {
+      await run.do('arm the aimed feature, then cancel: armed, hint shown, nothing sent', async () => {
         const a = await snap();
         await panelTab(page, 'features');                   // arming folds the menu: open the group again
         await (touch ? btn().tap() : btn().click());
-        await wait(page, () => window.hextable.mode.kind === 'feature' && window.hextable.mode.id === 'stunning-strike');
-        if (!/Stunning Strike: tap a creature/.test((await snap()).hint ?? '')) throw new Error('no hint to tap a creature');
+        await wait(page, () => window.hextable.mode.kind === 'feature' && window.hextable.mode.id === 'aim-probe');
+        if (!/Aim probe: tap a creature/.test((await snap()).hint ?? '')) throw new Error('no hint to tap a creature');
         if (!/armed/.test(await btn().getAttribute('class'))) throw new Error('the button does not show as armed');
         await (touch ? page.locator('#hint-cancel').tap() : page.click('#hint-cancel'));
         await wait(page, () => window.hextable.mode.kind !== 'feature');
@@ -311,6 +316,7 @@ async function flurry(browser, url, label, opts) {
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Lo'));
         lo = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Lo').id);
+        await page.evaluate((id) => window.hextable.act({ type: 'hitChoices', actor: id, set: { 'stunning-strike': 'never' } }), lo);      // a hit asks about Stunning Strike (#1951); this pass is about Flurry's strikes, which it must not stop
         const before = await state(page, (S) => Object.keys(S.entities));
         await page.evaluate(async () => {          // the first open hex that takes an ogre, found on a copy
           document.getElementById('dm-auto').checked = false;

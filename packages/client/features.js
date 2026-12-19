@@ -14,10 +14,16 @@ export function usesText(u) {
   if (u.recharge === 'short') return `${n}, back on a Short Rest`;
   return `${n}, back on a Long Rest${u.short ? ` (${u.short} back on a Short Rest)` : ''}`;
 }
+// A feature that is a choice right after a hit (Stunning Strike, Open Hand Technique: `action.hit`, docs/specs/on-hit.md, Decision 4): the engine asks at the hit, or the attack names it
+// ahead, and refuses it by hand, so it is never a button to tap.
+export const hitFeature = (f) => !!f.action?.hit;
+// What its `hit.with` goes with, in words for the row.
+const HIT_WITH = { melee: 'a melee attack', weapon: 'a weapon attack', monk: 'a Monk weapon or an Unarmed Strike', flurry: 'a Flurry of Blows attack', pact: 'the pact weapon' };
+export const hitText = (f) => `On a hit with ${HIT_WITH[f.action.hit.with] ?? 'an attack'}${f.action.hit.once === 'turn' ? ', once a turn' : ''}: you are asked`;
 // A feature the bar can send by itself: it needs no target (self, or an extra action / attacks).
-export const barFeature = (f) => !!f.action && !needsChoice(f) && f.action.time !== 'reaction' && !f.action.pool && (f.action.target?.self || f.action.gain);
-// A feature aimed at one creature (Stunning Strike): the bar arms it and a tap on the creature sends it.
-export const aimedFeature = (f) => !!f.action && !needsChoice(f) && f.action.time !== 'reaction' && !f.action.pool && !f.action.gain && !!f.action.target?.creature;
+export const barFeature = (f) => !!f.action && !hitFeature(f) && !needsChoice(f) && f.action.time !== 'reaction' && !f.action.pool && (f.action.target?.self || f.action.gain);
+// A feature aimed at one creature: the bar arms it and a tap on the creature sends it.
+export const aimedFeature = (f) => !!f.action && !hitFeature(f) && !needsChoice(f) && f.action.time !== 'reaction' && !f.action.pool && !f.action.gain && !!f.action.target?.creature;
 // Second Wind and friends are a feature here; the older hand-typed Second Wind has its own button.
 export const hasFeat = (e, id) => (e.feats ?? []).some((f) => f.id === id);
 
@@ -68,11 +74,12 @@ export function featureRows(S, e, { mode = null } = {}) {
     rows.push({ id: `feat:${fb.feature}`, kind: fb.aim ? 'arm' : 'send', label: fb.label, sub: fb.aim ? 'Tap a creature' : '', why: fb.why, chip: CHIP[fb.time] ?? '', time: fb.time, feature: fb.feature, pips: pipsOf(e, fOf(fb.feature)),
       armed, send: fb.send, ...(fb.aim ? { arm: { kind: 'feature', id: fb.aim }, mode: { kind: 'feature', id: fb.aim, name: fb.label } } : {}) });
   }
-  // A feature with uses and no button of its own: it works by itself, on a Reaction's instruction, or the DM applies it. Listed so the count is visible.
+  // A feature with uses and no button of its own: it works by itself, on a Reaction's instruction, or the DM applies it. Listed so the count is visible. One that is a choice right
+  // after a hit is listed for what it is (with the pool it spends, even when it has no uses of its own), never as something to tap.
   for (const f of e.feats ?? []) {
-    if (done.has(f.id) || !f.uses || f.metamagic) continue;
+    if (done.has(f.id) || (!f.uses && !hitFeature(f)) || f.metamagic) continue;
     const reaction = f.action?.time === 'reaction';
-    rows.push({ id: `feat:${f.id}`, kind: 'none', label: f.name, sub: reaction ? 'Reaction: set on the Reactions tab' : (e.feats ?? []).some((x) => x.action?.cost?.resource === f.id) ? 'The pool the features above spend' : f.tier === 'manual' ? 'The DM applies it' : 'Works by itself, no button', why: '', chip: CHIP[f.action?.time] ?? '', time: f.action?.time ?? null, feature: f.id, pips: pipsOf(e, f), armed: false });
+    rows.push({ id: `feat:${f.id}`, kind: 'none', label: f.name, sub: hitFeature(f) ? hitText(f) : reaction ? 'Reaction: set on the Reactions tab' : (e.feats ?? []).some((x) => x.action?.cost?.resource === f.id) ? 'The pool the features above spend' : f.tier === 'manual' ? 'The DM applies it' : 'Works by itself, no button', why: '', chip: CHIP[f.action?.time] ?? '', time: f.action?.time ?? null, feature: f.id, pips: pipsOf(e, f), armed: false });
   }
   // The older hand-typed Second Wind, for a character whose record has it as a plain feature and not in `feats`.
   if (e.features?.secondWind && !hasFeat(e, 'second-wind')) {
