@@ -436,7 +436,7 @@ export class ThreeRenderer {
     this.traceKey = key; this.dirty = true;
     const b = new Builder(this.G), th = this.theme, spots = [];
     for (const g of list) {
-      const w = spot(s.map, { size: g.size }, g.pos), k = Math.min(1, girth({ size: g.size }, this.G)), c = th.sides[g.side] || th.sides.foe;
+      const w = spot(s.map, { size: g.size }, g.pos), k = Math.min(1, girth({ size: g.size }, this.G)), c = (th.sides[g.side] || th.sides.foe).map((v) => v * 0.6 + 0.4);       // lightened: it must read on the dimmed ground the party only remembers
       b.flatHex(w.x, w.z, w.y + 0.02, 0.64 * k, 0.74 * k, [c[0], c[1], c[2], 0.75]); b.flatHex(w.x, w.z, w.y + 0.018, 0.74 * k, 0.9 * k, [c[0], c[1], c[2], 0.22]);
       spots.push({ x: w.x, y: w.y + 1.1, z: w.z, text: `${g.name} (last seen)` });
     }
