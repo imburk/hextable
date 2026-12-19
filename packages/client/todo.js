@@ -13,6 +13,7 @@ import { CONTENT } from './shared/content/index.js';
 import { cardFacts, DAMAGE_TYPES } from './shared/todo.js';
 import { spellStats, current } from './shared/engine.js';
 import { groupCards } from './todogroups.js';
+import { levelReady, levelNext, levelUpWhy } from './levelup.js';
 import { escStrict as esc } from './esc.js';
 
 const TYPES = ['untyped', ...DAMAGE_TYPES];
@@ -84,17 +85,43 @@ export function leftLine(c, f) {
   return { line: words.line, more: words.rest };
 }
 
-export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null }) {
+// A player's request to be levelled up (#1944): the private note levelup.js sends, `askText`, read back out of the DM's record: the timeline when the state has one (a table's server keeps
+// it back from the DM: tables.js `stateFor`), and the notes the page has heard since it opened (`heard`, from `TD.events`). It is not an engine card (the engine hands the DM `manual` events;
+// a note is a `privateNote`), so it is made here and is gone by itself when the character has the level. A request names a
+// character that is a party character, ready for a level it has not taken, and is from a player (not the DM's own note to a player). One per character and level, whoever sent it
+// last. -> [{ key, id, name, level, from, by }] oldest first; `by` is the character's player's name when the state has it.
+const ASKED = /^(.{1,80}) has (\d+) XP and is ready for level (\d+)\.$/;
+export function levelRequests(s, heard = []) {
+  const out = new Map();
+  for (const ev of [...(Array.isArray(s?.timeline) ? s.timeline : []), ...heard]) {
+    if (ev?.type !== 'privateNote' || ev.to !== 'dm' || ev.from === 'dm' || typeof ev.text !== 'string') continue;
+    const m = ASKED.exec(ev.text.trim());
+    if (!m) continue;
+    const named = Object.values(s.entities ?? {}).filter((e) => e.kind === 'pc' && e.name === m[1] && levelReady(e) && (e.level ?? 1) < Number(m[3]));
+    const e = named.find((x) => x.owner === ev.from) ?? (named.length === 1 ? named[0] : null);
+    if (!e) continue;
+    const key = `${e.id}:${levelNext(e)}`;
+    out.delete(key);
+    out.set(key, { key, id: e.id, name: e.name, level: levelNext(e), from: ev.from, by: e.ownerName ?? '' });
+  }
+  return [...out.values()];
+}
+
+export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
   const opened = new Set();        // 'n:more' / 'n:tools': the folds the DM opened
   let sig = null, seen = null;     // what was drawn last; the newest card number the DM has been told of
+  const hidden = new Set();        // level-up requests the DM dismissed (until a reload)
+  let heard = [];                  // the notes to the DM that came in as events since the page opened (the table's DM state carries no timeline)
+  let seenReq = null;              // the requests the DM has been told of
 
   const S = () => state();
   const open = () => {
     const s = S();
     return (Array.isArray(s?.todo?.cards) ? s.todo.cards : []).filter((c) => (c.kind !== 'run' || (s.entities[c.actor] && !s.entities[c.actor].dead)) && !valleyLeftovers(c));
   };
+  const requests = () => (isDM() && S() ? levelRequests(S(), heard).filter((r) => !hidden.has(r.key)) : []);
   const cond = (e) => Object.keys(e.cond ?? {});
   const stat = (e) => `HP ${e.hp}/${e.maxHp}${e.tempHp ? ` (+${e.tempHp})` : ''} · AC ${e.ac}${cond(e).length ? ` · ${cond(e).map((c) => CONTENT.conditions[c]?.name ?? c).join(', ')}` : ''}${e.dead ? ' · dead' : ''}`;
 
@@ -155,6 +182,16 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
 
+  // A player's request to level up (#1944): who asked, and the DM's own Level up button for that character (`levelUp`, the same as the DM tab's). Where the level cannot be taken now
+  // (in a fight, no build sheet) the button is off and the reason is said in words on the card.
+  function request(r) {
+    const e = S().entities[r.id], why = levelUpWhy(S(), e, { dm: true }), wid = `todo-lv-why-${r.id}`;
+    return `<article class="todo-card todo-lvl" data-lvl="${esc(r.key)}" data-kind="levelup"><header><b>Level up ${esc(r.name)}</b><span class="todo-who">${esc(r.by || 'A player')} asks</span></header>`
+      + `<p class="todo-text todo-left">${esc(r.name)} has the experience for level ${r.level}.</p>${why ? `<p class="lu-why" id="${esc(wid)}">${esc(why)}</p>` : ''}`
+      + `<div class="todo-foot"><button type="button" class="todo-act todo-lvgo" data-lvgo="${esc(r.id)}"${why ? ` disabled aria-describedby="${esc(wid)}"` : ''}>Level up ${esc(r.name)}</button>`
+      + `<button type="button" class="todo-lvx" data-lvx="${esc(r.key)}">Dismiss</button></div></article>`;
+  }
+
   // The tray is quieter (#1756): a note made again stands once with its older twins folded under it; the "You run" cards of turns that are not on now are folded together.
   // Every card is still there, whole, one tap down. A fold keeps the number of the card it hangs from, so it stays as the DM left it while that card is open.
   function stack(cards) {
@@ -171,7 +208,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
 
   function sync() {
     if (!mount) return;
-    const s = S(), cards = isDM() && s ? open() : [];
+    const s = S(), cards = isDM() && s ? open() : [], reqs = requests();
     // What was told of before: nothing on the first look at a table (a reload finds its cards waiting; it need not shout), then each new card once.
     const top = cards.reduce((m, c) => Math.max(m, c.up ?? c.n), 0);
     if (seen === null) seen = top;
@@ -180,14 +217,21 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       seen = top;
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].kind === 'run' ? `you run ${fresh[0].name}'s abilities` : fresh[0].name || 'a note'}` : `${fresh.length} new things to do`, true);
     }
-    const next = JSON.stringify([cards, s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened]]);
-    mount.hidden = !cards.length;
+    const keys = reqs.map((r) => r.key);
+    if (seenReq === null) seenReq = new Set(keys);
+    else {
+      const fresh = reqs.filter((r) => !seenReq.has(r.key));
+      for (const k of keys) seenReq.add(k);
+      if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].by || 'a player'} asks to level up ${fresh[0].name}` : `${fresh.length} players ask to level up`, true);
+    }
+    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened]]);
+    mount.hidden = !cards.length && !reqs.length;
     if (next === sig) return;
     sig = next;
     if (edit && !cards.some((c) => c.n === edit.n)) edit = null;
     if (face && !cards.some((c) => c.n === face.n)) face = null;
     for (const k of [...opened]) if (!cards.some((c) => c.n === Number(k.split(':')[0]))) opened.delete(k);
-    mount.innerHTML = cards.length ? `<h3>To do <span class="todo-n">${cards.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
+    mount.innerHTML = cards.length || reqs.length ? `<h3>To do <span class="todo-n">${cards.length + reqs.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
     // A tool just opened is brought into view: on a phone the dock covers the foot of the menu.
     if (edit || face) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
   }
@@ -218,9 +262,21 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     face = null; sig = null;
   }
 
+  // The DM's own Level up for a character: the page's (`levelUp`), or, when the page has not been given it, the DM tab's button for the selected character.
+  function openLevelUp(id) {
+    if (levelUp) return levelUp(id);
+    const hx = globalThis.hextable, btn = document.getElementById('qb-levelup');
+    if (!hx?.select || !btn) return toast('Select the character, then use Level up in the DM tab.');
+    hx.select(id);
+    if (btn.disabled) return toast(`${S().entities[id]?.name ?? 'The character'} cannot level up now.`);
+    btn.click();
+  }
+
   mount?.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
     if (!b || !mount.contains(b)) return;
+    if (b.dataset.lvgo) return openLevelUp(b.dataset.lvgo);
+    if (b.dataset.lvx) { hidden.add(b.dataset.lvx); sig = null; return sync(); }          // a request is not an engine card: Dismiss hides it here (it comes back after a reload while the level is not taken)
     if (b.dataset.done) return act({ type: 'todoDone', ...(b.dataset.done === 'all' ? { all: true } : { n: Number(b.dataset.done) }) });
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
     if (cardEl && !crEl) return quick(b, cardEl);
@@ -260,5 +316,13 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     waitLine.textContent = w.length ? `${text}: waiting for the DM` : '';
   }
 
-  return { sync, count: () => (isDM() ? open().length : 0), cards: () => (isDM() ? open() : []), waiting };
+  // `events(list)`: every update's events, from the page: a note from a player to the DM that asks for a level (levelup.js `askText`) becomes a card. Kept in memory: a reload forgets it (the log still has the note).
+  function events(list) {
+    const add = (Array.isArray(list) ? list : []).filter((ev) => ev?.type === 'privateNote' && ev.to === 'dm' && ev.from !== 'dm' && typeof ev.text === 'string' && ASKED.test(ev.text.trim()));
+    if (!add.length) return;
+    heard = [...heard, ...add.map((ev) => ({ type: ev.type, from: ev.from, to: ev.to, text: ev.text }))].slice(-100);
+    sig = null;
+  }
+
+  return { events, sync, count: () => (isDM() ? open().length + requests().length : 0), cards: () => (isDM() ? [...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting };
 }
