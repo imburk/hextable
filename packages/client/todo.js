@@ -85,14 +85,15 @@ export function leftLine(c, f) {
   return { line: words.line, more: words.rest };
 }
 
-// A player's request to be levelled up (#1944): the private note levelup.js sends, `askText`, read back out of the timeline the DM's state carries. It is not an engine card (the engine
-// hands the DM `manual` events; a note is a `privateNote`), so it is made here from what is in the state and is gone by itself when the character has the level. A request names a
+// A player's request to be levelled up (#1944): the private note levelup.js sends, `askText`, read back out of the DM's record: the timeline when the state has one (a table's server keeps
+// it back from the DM: tables.js `stateFor`), and the notes the page has heard since it opened (`heard`, from `TD.events`). It is not an engine card (the engine hands the DM `manual` events;
+// a note is a `privateNote`), so it is made here and is gone by itself when the character has the level. A request names a
 // character that is a party character, ready for a level it has not taken, and is from a player (not the DM's own note to a player). One per character and level, whoever sent it
 // last. -> [{ key, id, name, level, from, by }] oldest first; `by` is the character's player's name when the state has it.
 const ASKED = /^(.{1,80}) has (\d+) XP and is ready for level (\d+)\.$/;
-export function levelRequests(s) {
+export function levelRequests(s, heard = []) {
   const out = new Map();
-  for (const ev of Array.isArray(s?.timeline) ? s.timeline : []) {
+  for (const ev of [...(Array.isArray(s?.timeline) ? s.timeline : []), ...heard]) {
     if (ev?.type !== 'privateNote' || ev.to !== 'dm' || ev.from === 'dm' || typeof ev.text !== 'string') continue;
     const m = ASKED.exec(ev.text.trim());
     if (!m) continue;
@@ -112,6 +113,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
   const opened = new Set();        // 'n:more' / 'n:tools': the folds the DM opened
   let sig = null, seen = null;     // what was drawn last; the newest card number the DM has been told of
   const hidden = new Set();        // level-up requests the DM dismissed (until a reload)
+  let heard = [];                  // the notes to the DM that came in as events since the page opened (the table's DM state carries no timeline)
   let seenReq = null;              // the requests the DM has been told of
 
   const S = () => state();
@@ -119,7 +121,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const s = S();
     return (Array.isArray(s?.todo?.cards) ? s.todo.cards : []).filter((c) => (c.kind !== 'run' || (s.entities[c.actor] && !s.entities[c.actor].dead)) && !valleyLeftovers(c));
   };
-  const requests = () => (isDM() && S() ? levelRequests(S()).filter((r) => !hidden.has(r.key)) : []);
+  const requests = () => (isDM() && S() ? levelRequests(S(), heard).filter((r) => !hidden.has(r.key)) : []);
   const cond = (e) => Object.keys(e.cond ?? {});
   const stat = (e) => `HP ${e.hp}/${e.maxHp}${e.tempHp ? ` (+${e.tempHp})` : ''} · AC ${e.ac}${cond(e).length ? ` · ${cond(e).map((c) => CONTENT.conditions[c]?.name ?? c).join(', ')}` : ''}${e.dead ? ' · dead' : ''}`;
 
@@ -314,5 +316,13 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     waitLine.textContent = w.length ? `${text}: waiting for the DM` : '';
   }
 
-  return { sync, count: () => (isDM() ? open().length + requests().length : 0), cards: () => (isDM() ? [...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting };
+  // `events(list)`: every update's events, from the page: a note from a player to the DM that asks for a level (levelup.js `askText`) becomes a card. Kept in memory: a reload forgets it (the log still has the note).
+  function events(list) {
+    const add = (Array.isArray(list) ? list : []).filter((ev) => ev?.type === 'privateNote' && ev.to === 'dm' && ev.from !== 'dm' && typeof ev.text === 'string' && ASKED.test(ev.text.trim()));
+    if (!add.length) return;
+    heard = [...heard, ...add.map((ev) => ({ type: ev.type, from: ev.from, to: ev.to, text: ev.text }))].slice(-100);
+    sig = null;
+  }
+
+  return { events, sync, count: () => (isDM() ? open().length + requests().length : 0), cards: () => (isDM() ? [...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting };
 }

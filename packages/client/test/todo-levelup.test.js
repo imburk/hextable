@@ -18,6 +18,7 @@ const { apply } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { playerView, viewEvents } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
 
+globalThis.document ??= { body: { classList: { contains: () => false } } };          // the toast looks at the page's body
 const DM = { role: 'dm', userId: 'dm' }, P1 = { role: 'player', userId: 'p1' };
 // A table where Brenna is p1's and has the XP, and p1 has asked.
 function asked() {
@@ -38,6 +39,17 @@ test('a request is read out of the DM\'s timeline: the character, the level, who
   const s = asked();
   apply(s, { type: 'note', to: 'dm', text: 'Brenna has 300 XP and is ready for level 2.' }, P1);          // asked twice
   assert.deepEqual(levelRequests(s), [{ key: 'fighter:2', id: 'fighter', name: 'Brenna', level: 2, from: 'p1', by: 'Ana' }]);
+});
+
+test('at a table the DM\'s state has no timeline: the notes the page hears as events make the card, once the tray is told of them', () => {
+  const s = newGame(5), f = s.entities.fighter; f.xp = 300; f.owner = 'p1'; f.ownerName = 'Ana';
+  assert.equal(s.timeline.length > 0, true); s.timeline = undefined;
+  const t = tray(s); t.TD.sync(); assert.equal(t.TD.count(), 0);
+  t.TD.events([{ type: 'privateNote', from: 'p1', to: 'dm', text: 'Brenna has 300 XP and is ready for level 2.' }, { type: 'privateNote', from: 'p1', to: 'dm', text: 'I pocket the ring.' }, { type: 'say', text: 'x' }]);
+  t.TD.sync();
+  assert.equal(t.TD.count(), 1); assert.match(t.mount.innerHTML, /data-lvgo="fighter"/);
+  assert.deepEqual(levelRequests(s, [{ type: 'privateNote', from: 'dm', to: 'dm', text: 'Brenna has 300 XP and is ready for level 2.' }]), [], 'the DM\'s own note is no request');
+  f.level = 2; t.TD.sync(); assert.equal(t.TD.count(), 0, 'the level taken: the card goes');
 });
 
 test('nothing is made of a note that is not one: the DM\'s own, other words, a character not ready, a name nobody has, the level taken', () => {
@@ -89,7 +101,6 @@ test('in a fight the button is off and the reason is words on the card (not a fa
 test('a card that arrives while the DM is looking is said once; one already there on a reload is not', () => {
   const s = newGame(5), f = s.entities.fighter; f.xp = 300; f.owner = 'p1'; f.ownerName = 'Ana';
   const t = tray(s, {});
-  globalThis.document ??= { body: { classList: { contains: () => false } } };
   t.TD.sync(); assert.deepEqual(t.toasts, []);
   apply(s, { type: 'note', to: 'dm', text: 'Brenna has 300 XP and is ready for level 2.' }, P1);
   t.TD.sync(); t.TD.sync();
