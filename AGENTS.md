@@ -37,7 +37,7 @@ by the engine. Must work on PC, phone and tablet.
   notes), `history.js` (undo and redo), `hitchoices.js` (what a creature may choose after its attack hits: Divine Smite and its standing instructions), `hitpoints.js` (rolled hit points: the rolls kept on a sheet and the table's low-roll rule), `homebrew.js` (which creatures carry a
   homebrew monster), `imbue.js` (a weapon a spell or feature changes for a while: Shillelagh, Magic Weapon, Sacred Weapon; `armed` reads every attack record through it), `import-fgxml.js` and `import-uvtt.js` (Fantasy Grounds
   characters, Universal VTT maps), `market.js` (shops: the market document and
-  money), `migrate.js` (brings a saved game up to date), `patch.js` (sending only
+  money), `migrate.js` (brings a saved game up to date), `modelpack.js` (a DM's own 3D models: the pack's manifest and GLB linters, the sheet of models one viewer may be told of, and the pack's hash; pure; `scripts/modelpack.mjs` checks and builds one; `docs/specs/model-packs.md`), `patch.js` (sending only
   what changed), `places.js` (a world's atlas as state: the place in play and
   parked ones), `reactions.js` (standing instructions and prompts), `rewards.js`
   (XP and loot), `rng.js` (seeded dice), `scenario.js` (the starter valley),
@@ -108,7 +108,7 @@ by the engine. Must work on PC, phone and tablet.
   that enforces it; `index.js` loads packs. `registry.js` holds a table's own
   homebrew pack: `loadPack` checks one, `overlayOf` joins a table's packs,
   `using` lends them to the content lookups for one synchronous call
-  (`docs/specs/homebrew.md`); `packs.js` is what a game says about the packs it needs and `reader.js` reads an entry back in plain words; `dryrun.js` casts a homebrew spell in a throw-away game. `npm run content` prints what is
+  (`docs/specs/homebrew.md`); `packs.js` is what a game says about the packs it needs and `reader.js` reads an entry back in plain words; `clarifications.js` is the spell card's own data file of what people look up (not SRD text, not rules, no engine code reads it; `lintClarifications` in `schema.js` checks it); `dryrun.js` casts a homebrew spell in a throw-away game. `npm run content` prints what is
   entered and at which tier.
 - `packages/client` — the browser app: WebGL renderer, table UI, themes, and
   the transport that talks to either an in-tab engine (solo) or a server.

@@ -106,6 +106,10 @@ What it enforces (the specs say how; `npm run content` says how much):
   so far are in each spec's status line).
 - Rests, the world clock, the chronicle and timeline, DM tools, undo and redo.
 - A monster AI, and a stand-in for a creature nobody commands, that play through `apply()`.
+  A monster with no attack to make from where it stands (a wall or a shut door between it and the foe beside it, total cover) and feet left looks among the places it can reach for
+  the cheapest one from which its own attack would reach a foe it knows of (a melee one within reach and unblocked, a ranged or area one by its own actions), goes there and attacks;
+  only if there is none does it come nearer as before, and where that gets it no nearer it walks as far along the way to the nearest such place as the turn allows. It knows no more than
+  before, never stops on a trap it knows of, and a companion plays as before (#1898).
 
 Content entered today (SRD 5.2.1, from the packs):
 <!-- count:spells -->339<!-- /count --> spells,
@@ -153,6 +157,6 @@ Content entered today (SRD 5.2.1, from the packs):
 | Persistent world | Event log plus snapshots per world, not per session |
 | Timeline an AI can tap | The event log, tagged with in-world time and significance |
 | AI DM and AI characters | They send the same intents as humans through the same server API |
-| Importing 3D models | glTF as the internal format; converters feed into it |
+| Importing 3D models | glTF as the internal format; converters feed into it. A DM's own models come as a private zip per table, never in the repo ([model packs](specs/model-packs.md)) |
 | Full skinning | Theme bundles on the client; no rules impact |
 | Terrain mapping | Per-hex height and terrain type fields exist from day one, flat by default |

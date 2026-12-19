@@ -58,7 +58,7 @@ export { opportunityAttack };
 // Every action's handler, from the domain modules in engine/ (CLAUDE.md, Engine layout). An action
 // type is defined in one module only: if two defined it, the later spread would win silently.
 const handlers = buildHandlers([movement, attacks, casting, features, characters, rests, dm, companions, travel, trade, legendary, {
-  // { type: 'react', prompt, take: reactionId | null, slot? }: the answer to the reaction an action
+  // { type: 'react', prompt, take: reactionId | null, slot?, n?, mode? }: the answer to the reaction an action
   // is waiting on (`pending`; reactions.js). Given by the reacting creature's controller or the DM
   // (the DM's answer overrides). `prompt` is the number it was asked under, so an answer to an
   // older question is refused. `take: null` declines. `slot` picks the spell slot, from those offered.
@@ -73,8 +73,15 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
     if (a.take !== null && a.take !== undefined) {
       const o = p.ask.options.find((x) => x.reaction === a.take) || fail(`${t.name} can't answer with that.`);
       if (a.slot !== undefined) (o.slots?.includes(a.slot)) || fail(o.slots ? `${o.name} can be cast ${o.slots.includes(0) ? 'with its free use (slot 0)' + (o.slots.some((l) => l > 0) ? ' or ' : '') : ''}${o.slots.some((l) => l > 0) ? `with a level ${o.slots.filter((l) => l > 0).join(', ')} slot` : ''}.` : `${o.name} uses no spell slot.`);
-      answer = { reactor: t.id, take: o.reaction, ...(a.slot !== undefined ? { slot: a.slot } : {}) };
+      // `n` and `mode` (docs/specs/on-hit.md, Decision 6): how many times an item's price is paid at a hit (Staff of Striking's charges), from the option's `counts`, and which of a
+      // feature's modes is taken (Open Hand Technique), from its `modes`. Each is refused for an option without it; a mode must be named where the option has them. Both go into the
+      // recorded answer, so the re-run reads them.
+      if (a.n !== undefined) (o.counts?.includes(a.n)) || fail(o.counts ? `${o.name} takes ${o.counts.join(', ')} at a time.` : `${o.name} is taken once: leave out n.`);
+      if (o.modes) (typeof a.mode === 'string' && o.modes.some((m) => m.id === a.mode)) || fail(`Choose what ${o.name} does: ${o.modes.map((m) => m.id).join(', ')}.`);
+      else a.mode === undefined || fail(`${o.name} has no modes to choose from.`);
+      answer = { reactor: t.id, take: o.reaction, ...(a.slot !== undefined ? { slot: a.slot } : {}), ...(a.n !== undefined ? { n: a.n } : {}), ...(a.mode !== undefined ? { mode: a.mode } : {}) };
     } else if (a.slot !== undefined) fail('A slot is chosen only with a reaction to take.');
+    else if (a.n !== undefined || a.mode !== undefined) fail('A count or a mode is chosen only with something to take.');
     const { action, ctx: was, answers } = p;
     delete s.pending;
     ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: ctx.role === 'dm' ? 'dm' : 'player' });

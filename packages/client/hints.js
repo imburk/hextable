@@ -53,3 +53,33 @@ export function counterWords(ev, n) {
   const spell = typeof ev.name === 'string' && ev.name ? ev.name : 'spell';
   return `${n(ev.id)}'s ${spell} is countered${ev.by !== undefined ? ` by ${n(ev.by)}` : ''}.`;
 }
+
+// #1910: the strike beside an armed cantrip (#1388) is what the hero holds now: the cantrip was armed with the weapon the tap plan found then (`strike`: { foe, attack, name }), and the weapon may have changed since (put
+// away, taken up, changed by a spell). `weapon` is what the plan finds now, `{ id, name }`, or null: the strike follows it, and with none the strike is gone (the chip is put away; a tap on it would send an attack the
+// creature no longer has). The same strike back when it is still the one.
+export function strikeFollows(strike, weapon) {
+  if (!strike) return null;
+  if (!weapon || typeof weapon.id !== 'string') return null;
+  return weapon.id === strike.attack && weapon.name === strike.name ? strike : { ...strike, attack: weapon.id, name: weapon.name };
+}
+
+// #1820: what a map tap says when it cannot go anywhere (playtest 14 Dec, item 19: a far tap did nothing and said nothing on a phone). Short, and never about what is not on the screen.
+export const TAP_WORDS = {
+  void: 'Nothing there. Tap the ground.',
+  noOne: 'Nobody is selected. Tap a character first.',
+  notYours: (who) => `${who} is not yours to move. Tap one of your own characters.`,
+  menuShut: 'The menu just closed. Tap again.',
+  noCreature: (what) => `No creature there. Tap one for ${what}, or Cancel.`,
+  follow: 'Tap a member of the party to follow.',
+};
+// While beats play at the pace `wait`, the first tap says what is playing and the next skips it (#1820, playtest ana21: a tap after a kill only skipped, and nothing said so). `who` is the name whose turn is on screen, or ''.
+export const playingTapWords = (who) => `Playing ${who ? `${who}'s turn` : 'the last turn'}. Tap again to skip.`;
+
+// #1884: a tap that a name took from another creature's body, or from another name, is not sent: the creature it is taken for is marked and asked, the same tap again goes (a tap elsewhere takes it back).
+// "Attack Gargoyle 2, not Imp 1? Tap again." The name is said once and the verb first, so that two long names still fit two lines at 390 wide with Large text. `verb` is what the aim does ("attack", or "use Shove on");
+// `touch`: the last thing used was a finger, which taps; anything else clicks, or presses Enter, as the mark's words do.
+export function doubtWords({ took, other, verb = 'attack', touch = false }) {
+  return `${verb[0].toUpperCase()}${verb.slice(1)} ${took}, not ${other}? ${touch ? 'Tap again.' : 'Click again, or press Enter.'}`;
+}
+// The hint bar's button for that question: what it sends, at a thumb's size.
+export const doubtGo = (verb, took) => `${verb[0].toUpperCase()}${verb.slice(1)} ${took}`;

@@ -30,6 +30,7 @@ import { dwellTimer } from './scrolltip.js';
 import { mountAccordion } from './accordion.js';
 import { GROUPS, FIXED, normalOrder, normalHidden, moveTo, moveBy, canMove, setHidden, rank, shows, slotOf } from './menuorder.js';
 import { esc } from './esc.js';
+import { currentK, pageRect } from './uiscale.js';       // #1848: rectangles in page pixels, and the size of text and panels (a root's own pixels are 1/k of them)
 
 const $ = (id) => document.getElementById(id);
 // A screen -> its panel, its button on the strip, and its heading (a character's page is headed by the character's name).
@@ -64,6 +65,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   let order = normalOrder(prefs.get('hextable.menuOrder')), hiddenPl = normalHidden(prefs.get('hextable.menuHidden'));      // Arrange (M9)
   let path = [], isOpen = false, held = false, opener = null, hideTimer = null;
   let folded = null;                // the place the menu was at when a prompt or a card folded it away (Decision 2): one tap on the token puts it back there; nothing else does
+  let changedAt = -Infinity;          // #1812: when the menu last opened or closed, or its sheet went up or down (performance.now()); app.js sends no guessed attack just after
   let drawerUp = false;               // the sheet (or the column) is up: a screen is open, not only the arc
   let arcUp = false, labelsUp = false; // the arc is fanned out; its words have come up (3 s with no choice)
   let shownLeaf = null;               // the screen whose panel is drawn: it stays drawn while the sheet slides it away
@@ -162,10 +164,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
 
   // The places, in order: a symbol for each character this person plays (the app's rows, `#party .pr`), then the strip's own buttons that can be reached.
   // Each is { key, el (its button on the strip), char, name, sum (a line about it), badge, current, mark (its symbol's HTML) }.
+  // #1907: a character nobody plays yet reads "Play as Ventus" to a screen reader; the strip and the arc show the name only, whole, on one line; "Play as " is for the screen reader.
+  const preName = (st) => { const pre = st?.querySelector('.pr-pre')?.textContent ?? '', all = st?.textContent ?? ''; return { name: all.slice(pre.length), pre: pre.trim() }; };
   function places() {
     const out = [], leaf = leafOf(path);
     for (const b of $('party').querySelectorAll('.pr[data-id]')) {
-      out.push({ key: `c:${b.dataset.id}`, el: b, char: true, name: b.querySelector('strong')?.textContent ?? '', sum: [b.querySelector('small')?.textContent, b.querySelector('.pr-state')?.textContent].filter(Boolean).join(' \u00b7 '),
+      out.push({ key: `c:${b.dataset.id}`, el: b, char: true, ...preName(b.querySelector('strong')), sum: [b.querySelector('small')?.textContent, b.querySelector('.pr-state')?.textContent].filter(Boolean).join(' \u00b7 '),
         badge: 0, current: leaf === 'sheet' && b.classList.contains('sel'), mark: b.querySelector('.pr-sig')?.outerHTML ?? '' });
     }
     for (const b of rootList.querySelectorAll('.menu-row[data-go]')) {
@@ -194,9 +198,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     rootList.style.setProperty('--o-chars', String(rank(order, 'sheet')));
     const cur = list.find((p) => p.current), key = `${cur?.key ?? ''}`;
     if (cur && drawerUp && key !== stripAt && rootList.getClientRects().length) {
-      const a = cur.el.getBoundingClientRect(), r = rootList.getBoundingClientRect(), edge = 40;      // room for an arrow at each end
-      if (a.left < r.left + edge) rootList.scrollLeft -= r.left + edge - a.left;
-      else if (a.right > r.right - edge) rootList.scrollLeft += a.right - (r.right - edge);
+      const a = pageRect(cur.el), r = pageRect(rootList), edge = 40 * currentK();      // room for an arrow at each end
+      if (a.left < r.left + edge) rootList.scrollLeft -= (r.left + edge - a.left) / currentK();       // scrollLeft is in the list's own pixels
+      else if (a.right > r.right - edge) rootList.scrollLeft += (a.right - (r.right - edge)) / currentK();
       stripAt = key;
     }
     if (!drawerUp) stripAt = '';
@@ -205,20 +209,26 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
 
   // The arc: the places as round buttons on rings round the die (menuarc.js works out where). The words are in each button from the start, for a screen
   // reader; on the screen they come up after 3 s. With more places than slots the last slot is More.
+  let pickTop = null;       // the arc's top while the pick is up (#1816)
   function paintArc(list, on) {
-    if (!on) { if (arcUp) { arcUp = false; labelsUp = false; dwell.reset(); arcEl.classList.remove('out', 'labels'); } arcEl.hidden = true; if (arc.dataset.sig) { arc.dataset.sig = ''; arc.textContent = ''; } return; }      // a closed arc holds no words (#1737): its buttons were for the places as they were
-    const t = token.getBoundingClientRect(), cx = t.left + t.width / 2, cy = t.top + t.height / 2;
-    const shape = arcShape({ w: innerWidth, h: innerHeight, x: cx });
-    const lay = arcLayout(list.length, shape, innerWidth / 2 - 30);
+    if (!on) { pickTop = null; if (arcUp) { arcUp = false; labelsUp = false; dwell.reset(); arcEl.classList.remove('out', 'labels'); } arcEl.hidden = true; if (arc.dataset.sig) { arc.dataset.sig = ''; arc.textContent = ''; } return; }      // a closed arc holds no words (#1737): its buttons were for the places as they were
+    const k = currentK(), t = pageRect(token), cx = t.left + t.width / 2, cy = t.top + t.height / 2;
+    // #1848: the buttons are zoomed about the die (style.css), so the places are worked out in the buttons' own pixels: the screen's room divided by k
+    const shape = arcShape({ w: innerWidth / k, h: innerHeight / k, x: cx / k });
+    const lay = arcLayout(list.length, shape, (innerWidth / 2 - 30) / k);
     const items = lay.more ? [...list.slice(0, lay.slots.length - 1), { key: MORE, name: 'More', sum: 'Every place', badge: list.slice(lay.slots.length - 1).reduce((n, p) => n + p.badge, 0), mark: symbol('more') }] : list;
-    const html = items.map((p, i) => `${tile(p, `arc-b${p.char ? ' char' : ''}`, ` style="--x:${lay.slots[i].x}px;--y:${lay.slots[i].y}px;--i:${i}"`)}<span class="ab-mark" aria-hidden="true">${p.mark}</span><span class="ab-label">${esc(p.name)}</span>${p.sum ? `<span class="sr-only">, ${esc(p.sum)}</span>` : ''}${p.badge ? `<b class="ab-badge">${p.badge}<span class="sr-only"> waiting</span></b>` : ''}</button>`).join('');
+    const html = items.map((p, i) => `${tile(p, `arc-b${p.char ? ' char' : ''}`, ` style="--x:${lay.slots[i].x}px;--y:${lay.slots[i].y}px;--i:${i}"`)}<span class="ab-mark" aria-hidden="true">${p.mark}</span><span class="ab-label${p.pre ? ' pre' : ''}">${p.pre ? `<span class="sr-only">${esc(p.pre)} </span>` : ''}${esc(p.name)}</span>${p.sum ? `<span class="sr-only">, ${esc(p.sum)}</span>` : ''}${p.badge ? `<b class="ab-badge">${p.badge}<span class="sr-only"> waiting</span></b>` : ''}</button>`).join('');
     if (arc.dataset.sig !== html) {
       const at = document.activeElement?.closest?.('#arc [data-place]')?.dataset.place;
       arc.dataset.sig = html; arc.innerHTML = html;
       if (at) arc.querySelector(`[data-place="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
     }
     arcEl.style.setProperty('--tx', `${cx}px`); arcEl.style.setProperty('--ty', `${cy}px`);
-    arcEl.style.setProperty('--arc-top', `${Math.round(cy + Math.min(-40, ...lay.slots.map((x) => x.y)) - 26)}px`);
+    // #1816: "Pick who you play" stands above the arc, and the arc has a symbol for each hero in the party, so a hero another player took used to move the whole box under
+    // a tap. While the pick is up the box keeps its place: the arc may get shorter without moving it, and grows into it only by taking the room it needs.
+    let top = Math.round(cy + k * (Math.min(-40, ...lay.slots.map((x) => x.y)) - 26));
+    if (!$('menu-pick').hidden) { pickTop = pickTop === null ? top : Math.min(pickTop, top); top = pickTop; } else pickTop = null;
+    arcEl.style.setProperty('--arc-top', `${Math.round(top / k * 10) / 10}px`);       // #arc-above is a zoomed root: its lengths are multiplied by k
     arcEl.dataset.shape = shape;
     // The note about the health ring, the first time the arc opens on this device (Decision 1): one line and Got it.
     const tk = tokenOf(), e = selected(), note = $('ring-note');
@@ -302,7 +312,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     arrange.addEventListener('pointermove', (ev) => {
       if (!grab || ev.pointerId !== grab.id) return;
       const others = rowsOf(grab.ul).filter((x) => x !== grab.li);
-      const next = others.find((x) => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; }) ?? null;
+      const next = others.find((x) => { const r = pageRect(x); return ev.clientY < r.top + r.height / 2; }) ?? null;
       if (next !== grab.li.nextElementSibling) { grab.ul.insertBefore(grab.li, next); grab.moved = true; }
     });
     const drop = (ev, keep) => {
@@ -339,6 +349,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     document.body.classList.toggle('drawer-pretable', !S);
     el.dataset.path = path.join('/'); el.dataset.depth = String(sub ? 2 : path.length ? 1 : 0); el.dataset.leaf = leaf ?? '';
     // The sheet (or the column) is up while a screen is open; the arc alone leaves it down.
+    if (up !== drawerUp) changedAt = performance.now();
     if (up && !drawerUp) { drawerUp = true; show(); } else if (!up && drawerUp) { drawerUp = false; hide(); }
 
     // The strip's buttons: which can be reached. A page with sections has one open (its bars pinned above and below it), none (every bar with its tip), or all.
@@ -441,7 +452,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     path = want;
     if (!wasOpen) {
       opener = from ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : token);
-      isOpen = true;
+      isOpen = true; changedAt = performance.now();
       document.body.classList.toggle('drawer-over', !$('lobby').hidden || !$('splash').hidden || !state());     // above the lobby and the splash, which are the only things that can be under it
     }
     paint();
@@ -450,7 +461,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   }
   function close(returnFocus = true) {
     if (!isOpen) return;
-    isOpen = false;
+    isOpen = false; changedAt = performance.now();
     paint();
     const to = opener && document.contains(opener) && !opener.hidden ? opener : token;
     opener = null;
@@ -488,7 +499,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const row = ev.target.closest('.menu-row[data-go]');
     if (row && el.contains(row)) { go(land(valid([row.dataset.go], reach()))); return; }
     const bar = ev.target.closest('.acc-bar');                // a section's bar opens it; the open one shuts by a second tap
-    if (bar && body.contains(bar) && leafOf(path) && ACC[leafOf(path)]) { const at0 = leafOf(path); go(subOf(path) === bar.dataset.sec ? [at0] : [at0, bar.dataset.sec], { focus: null }); bar.focus({ preventScroll: true }); return; }
+    if (bar && body.contains(bar) && leafOf(path) && ACC[leafOf(path)]) { const at0 = leafOf(path); if (subOf(path) !== bar.dataset.sec) scrolls.delete(`${at0}/${bar.dataset.sec}`); /* #1858: a section opened by its bar starts at its first row, not where it was left (a row half under the header) */ go(subOf(path) === bar.dataset.sec ? [at0] : [at0, bar.dataset.sec], { focus: null }); bar.focus({ preventScroll: true }); return; }
     const place = ev.target.closest('[data-place]');
     if (place && el.contains(place)) { choose(place.dataset.place); return; }
     const sec = ev.target.closest('.sec-index .menu-row[data-sec]'), at = leafOf(path);
@@ -563,7 +574,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
         const i = all.indexOf(symb), d = /^(ArrowRight|ArrowDown)$/.test(ev.key) ? 1 : -1;
         const next = ev.key === 'Home' ? all[0] : ev.key === 'End' ? all.at(-1) : all[Math.max(0, Math.min(all.length - 1, i + d))];
         eat(); next?.focus({ preventScroll: true });
-        if (!onArc && next) { const a = next.getBoundingClientRect(), r = rootList.getBoundingClientRect(); if (a.left < r.left + 40) rootList.scrollLeft -= r.left + 40 - a.left; else if (a.right > r.right - 40) rootList.scrollLeft += a.right - (r.right - 40); }
+        if (!onArc && next) { const a = pageRect(next), r = pageRect(rootList), e = 40 * currentK(); if (a.left < r.left + e) rootList.scrollLeft -= (r.left + e - a.left) / currentK(); else if (a.right > r.right - e) rootList.scrollLeft += (a.right - (r.right - e)) / currentK(); }
         return;
       }
       if (onArc && ev.key.toLowerCase() !== 'm') { if (/^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Backspace)$/.test(ev.key)) eat(); return; }      // behind the arc the arrow keys walk the party: not while it is up
@@ -601,7 +612,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const sheet = !columns();
     drag.d = sheet ? ev.clientY - drag.y : (ev.clientX - drag.x) * (side === 'right' ? 1 : -1);
     if (drag.d > 6) dragged = true;
-    if (drag.d > 0) { el.style.transition = 'none'; el.style.transform = sheet ? `translateY(${drag.d}px)` : `translateX(${drag.d * (side === 'right' ? 1 : -1)}px)`; }
+    if (drag.d > 0) { el.style.transition = 'none'; const own = drag.d / currentK(); el.style.transform = sheet ? `translateY(${own}px)` : `translateX(${own * (side === 'right' ? 1 : -1)}px)`; }       // #1848: the drawer is zoomed, and a transform in its own style is multiplied by the zoom: the finger's page pixels are divided
   }
   function end(ev) {
     if (!drag || ev.pointerId !== drag.id) return;
@@ -658,6 +669,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     open, close, toggle, back, sync, reset, paint, fold,
     get folded() { return folded ? [...folded] : null; },
     get isOpen() { return isOpen && !held; },
+    get changedAt() { return changedAt; },
     get tab() { return leafOf(path) ?? 'turns'; },
     get section() { return subOf(path); },
     get path() { return [...path]; },

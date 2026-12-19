@@ -1,6 +1,6 @@
 // Seating (#756): a player at a hosted table with no character is shown "Pick who you play"; "Play as" takes two taps; the DM sees "has no character"
 // with a way to the Who plays whom list, and the line goes once the player has one. Screenshots go to SMOKE_SHOTS when it is set.
-import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openMenu } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openMenu, openTab } from './lib.mjs';
 
 const shot = async (page, name, still = 900) => { if (!process.env.SMOKE_SHOTS) return; await sleep(still); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }); };
 
@@ -110,5 +110,169 @@ export default async function seating(browser, url) {
         if (await pl.evaluate(() => window.hextable.drawer.isOpen)) throw new Error('the menu opened again with nothing changed');
       });
     } finally { await dmCtx.close(); await plCtx.close(); }
+  });
+
+  // #1816 (team playtest, items 11, 16 and 19): the pick list does not re-lay itself under a tap, chat is one tap from the play screen, the speaker defaults to the hero,
+  // and a wrong table code is told from a DM who has not let you in.
+  await scenario('seating: two players pick, rows hold still; chat in one tap; a wrong code says so', async (run) => {
+    const dmCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const aCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const bCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const dm = await dmCtx.newPage(), a = await aCtx.newPage(), b = await bCtx.newPage();
+      run.watch(dm, ' (DM)'); run.watch(a, ' (Ann)'); run.watch(b, ' (Bo)');
+      let code;
+      const armedOf = (pg) => pg.evaluate(() => [...document.querySelectorAll('#pick-list button.sure')].map((x) => x.dataset.pick));
+      const rowsOf = (pg) => pg.evaluate(() => [...document.querySelectorAll('#pick-list li')].map((li) => [li.dataset.row, Math.round(li.getBoundingClientRect().top), Math.round(li.getBoundingClientRect().height), li.classList.contains('taken')]));
+      const tapPick = async (pg, id) => { await pg.locator(`#pick-list button[data-pick="${id}"]`).tap(); };
+
+      await run.do('host a table; a wrong code is told apart from a DM who has not let you in', async () => {
+        await open(dm, url); await dm.fill('#lobby-name', 'Smoke DM'); await dm.click('#lobby-host');
+        await wait(dm, () => window.hextable?.state?.entities);
+        await wait(dm, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await open(a, url); await a.fill('#lobby-name', 'Ann'); await a.fill('#lobby-code', 'QQQQQ9'); await a.click('#lobby-join');
+        await wait(a, () => /No table has that code/.test(document.querySelector('#lobby-msg').textContent));
+        const bad = await a.evaluate(() => { const m = document.getElementById('lobby-msg'), w = document.getElementById('lobby-waiting'); return { msgShown: m.getClientRects().length > 0, waiting: !w.hidden }; });
+        if (!bad.msgShown || bad.waiting) throw new Error(`a wrong code is not told in words, or looks like waiting: ${JSON.stringify(bad)}`);
+        await a.fill('#lobby-code', code); await a.click('#lobby-join');
+        await waitShown(a, '#lobby-waiting');
+        if (!/Waiting for the DM to let you in/.test(await a.textContent('#lobby-waiting'))) throw new Error('a right code that waits for the DM does not say so');
+        await open(b, url); await b.fill('#lobby-name', 'Bo'); await b.fill('#lobby-code', code); await b.click('#lobby-join');
+        await waitShown(b, '#lobby-waiting');
+      });
+
+      await run.do('the DM lets both in and both are shown the pick', async () => {
+        await openMenu(dm, 'dm'); await waitShown(dm, '#dm');
+        await wait(dm, () => document.querySelectorAll('#dm-table button').length > 0 && [...document.querySelectorAll('#dm-table button')].filter((x) => x.textContent === 'Let in').length === 2);
+        await dm.click('#dm-table button:has-text("Let in")'); await wait(dm, () => [...document.querySelectorAll('#dm-table button')].filter((x) => x.textContent === 'Let in').length === 1);
+        await dm.click('#dm-table button:has-text("Let in")');
+        for (const pg of [a, b]) { await waitShown(pg, '#lobby', false); await wait(pg, () => window.hextable.state?.entities?.fighter); await waitShown(pg, '#menu-pick'); }
+      });
+
+      let ids, before, mineId, theirId, third;
+      await run.do('Bo arms a hero; Ann takes another one: no row moves, the taken one keeps its row greyed with who took it, Bo\'s arming stands', async () => {
+        ids = await b.evaluate(() => [...document.querySelectorAll('#pick-list button[data-pick]')].map((x) => x.dataset.pick));
+        if (ids.length < 3) throw new Error(`need three free heroes: ${ids}`);
+        [theirId, mineId, third] = ids;
+        // An asking stands for six seconds, and a tap through the software renderer can take a good part of that: Bo asks (again when it ran out) and Ann's two taps are
+        // sent at once from her page (the page's own clicks), so the claim comes while Bo's asking is a moment old.
+        const sure = (i) => document.querySelector(`#pick-list button[data-pick="${i}"]`)?.classList.contains('sure');
+        // The moment the row turns to "taken" is written down in Bo's page as it happens (rows and what is asked about), so a slow machine cannot blur it.
+        await b.evaluate((i) => {
+          window.__snap = null; const ul = document.getElementById('pick-list');
+          new MutationObserver(() => {
+            if (window.__snap || !ul.querySelector(`li[data-row="${i}"]`)?.classList.contains('taken')) return;
+            window.__snap = { armed: [...ul.querySelectorAll('button.sure')].map((x) => x.dataset.pick), rows: [...ul.querySelectorAll('li')].map((l) => [l.dataset.row, Math.round(l.getBoundingClientRect().top), Math.round(l.getBoundingClientRect().height)]) };
+          }).observe(ul, { childList: true, subtree: true, attributes: true });
+        }, theirId);
+        let toastSaid = false;
+        for (let n = 0; n < 4 && JSON.stringify(await armedOf(b)) !== JSON.stringify([mineId]); n++) { await tapPick(b, mineId); await wait(b, sure, mineId).catch(() => {}); }
+        toastSaid = /Tap again to play as/.test(await b.textContent('#toast'));
+        // #1902: the toast stands clear of the list's title and every "Play as" button (app.js `toastClear`).
+        const over = await b.evaluate(() => { const t = document.getElementById('toast'); if (t.hidden) return null; const r = (e) => e.getBoundingClientRect(), x = r(t);
+          return [document.getElementById('pick-title'), ...document.querySelectorAll('#pick-list button')].filter((e) => { const y = r(e); return x.left < y.right && x.right > y.left && x.top < y.bottom && x.bottom > y.top; }).map((e) => e.textContent.trim().slice(0, 24)); });
+        if (over?.length) throw new Error(`the toast stands over: ${over.join(' | ')}`);
+        before = await rowsOf(b);
+        await a.evaluate((i) => { const btn = () => document.querySelector(`#pick-list button[data-pick="${i}"]`); btn().click(); btn().click(); }, theirId);
+        if (!toastSaid) throw new Error('no "Tap again to play as" toast after the first tap');
+        await wait(b, (i) => !!window.hextable.state.entities[i].owner, theirId);
+        await wait(b, (i) => document.querySelector(`#pick-list li[data-row="${i}"]`)?.classList.contains('taken'), theirId);
+        const snap = await b.evaluate(() => window.__snap);
+        if (!snap) throw new Error('the row was never seen to turn taken');
+        if (JSON.stringify(snap.rows) !== JSON.stringify(before.map((r) => r.slice(0, 3)))) throw new Error(`the rows moved: ${JSON.stringify(before)} then ${JSON.stringify(snap.rows)}`);
+        if (JSON.stringify(snap.armed) !== JSON.stringify([mineId])) throw new Error(`Bo's arming was lost when another row changed: ${snap.armed}`);
+        const row = await b.evaluate((i) => { const li = document.querySelector(`#pick-list li[data-row="${i}"]`), bt = li.querySelector('button'); return { text: li.textContent, disabled: bt.disabled, op: getComputedStyle(bt).opacity, pick: bt.dataset.pick ?? null }; }, theirId);
+        if (!/Taken by Ann/.test(row.text) || !row.disabled || row.pick || !(+row.op < 1)) throw new Error(`the taken row: ${JSON.stringify(row)}`);
+        await shot(b, 'seating-taken-phone');
+      });
+
+      await run.do('Bo\'s second tap takes the hero, and the "Tap again" toast goes with it', async () => {
+        // The asking runs out after a few seconds, and a slow machine can be slower than that: a tap that only asked again is followed by one that takes.
+        for (let n = 0; n < 6; n++) {
+          await tapPick(b, mineId);
+          const got = await wait(b, (i) => !!window.hextable.state.entities[i].owner, mineId, 1500).then(() => true, () => false);       // shorter than the asking lasts (ARM_MS), so the next tap is the second one
+          if (got) break;
+        }
+        await wait(b, (i) => !!window.hextable.state.entities[i].owner, mineId);
+        await wait(b, () => { const t = document.getElementById('toast'); return t.hidden || !/Tap again to play as/.test(t.textContent); }, null, 2000)
+          .catch(async () => { throw new Error(`the toast stayed: "${await b.textContent('#toast')}"`); });
+        await waitShown(b, '#menu-pick', false);
+      });
+
+      await run.do('a hero taken while the list was shut is not shown to Ann at all (the list is kept only while it is open)', async () => {
+        await wait(a, () => !window.hextable.drawer.isOpen);
+        const rows = await a.evaluate(() => document.getElementById('pick-list').children.length);
+        if (rows !== 0) throw new Error(`Ann has a hero and still has ${rows} rows`);
+      });
+
+      await run.do('one tap on the chat button opens the field with the cursor in it; Enter sends as the hero and closes it', async () => {
+        await wait(b, () => !window.hextable.drawer.isOpen);
+        await waitShown(b, '#chat-open');
+        const btn = await b.evaluate(() => { const r = document.getElementById('chat-open').getBoundingClientRect(); return { w: r.width, h: r.height, l: r.left, r: r.right, vw: innerWidth }; });
+        if (btn.w < 44 || btn.h < 44 || btn.l < 0 || btn.r > btn.vw) throw new Error(`the chat button does not fit a phone: ${JSON.stringify(btn)}`);
+        const as = await b.evaluate(() => document.getElementById('say-as').value);
+        if (as !== mineId) throw new Error(`Bo does not speak as the hero by default: "${as}" (hero ${mineId})`);
+        await b.locator('#chat-open').tap();
+        await waitShown(b, '#qchat');
+        const got = await b.evaluate(() => { const f = document.getElementById('qchat').getBoundingClientRect(), t = document.getElementById('qchat-text'); return { focus: document.activeElement === t, as: document.getElementById('qchat-as').value, l: f.left, r: f.right, top: f.top, vw: innerWidth, h: t.getBoundingClientRect().height }; });
+        if (!got.focus || got.as !== mineId || got.l < 0 || got.r > got.vw || got.h < 44) throw new Error(`the chat field: ${JSON.stringify(got)}`);
+        await shot(b, 'chat-open-phone');
+        await b.keyboard.type('Hello from Bo'); await b.keyboard.press('Enter');
+        await waitShown(b, '#qchat', false);
+        if (await b.evaluate(() => document.getElementById('qchat-text').value)) throw new Error('the field kept the words');
+        await openTab(dm, 'log');
+        await wait(dm, () => /: \u201cHello from Bo\u201d/.test(document.getElementById('log-list').textContent));       // said as a character: "<hero>: “...”", not out of character
+        await closeMenu(dm);
+      });
+
+      await run.do('the speaker they choose is remembered on the device', async () => {
+        await b.locator('#chat-open').tap(); await waitShown(b, '#qchat');
+        await b.selectOption('#qchat-as', '');
+        await b.keyboard.type('stepping away'); await b.keyboard.press('Enter');
+        await openTab(dm, 'log');
+        await wait(dm, () => /\(Bo, out of character\) stepping away/.test(document.getElementById('log-list').textContent));
+        await closeMenu(dm);
+        const kept = await b.evaluate(() => JSON.parse(localStorage.getItem('hextable.sayAs')));
+        if (kept !== '') throw new Error(`kept: ${JSON.stringify(kept)}`);
+        await b.locator('#chat-open').tap(); await waitShown(b, '#qchat');
+        const now = await b.evaluate(() => [document.getElementById('qchat-as').value, document.getElementById('say-as').value]);
+        if (now.join() !== ',') throw new Error(`the choice was not kept in both boxes: ${now}`);
+        await b.keyboard.press('Escape'); await waitShown(b, '#qchat', false);
+      });
+
+      await run.do('the DM opens the field with T and reads aloud as narration: no "out of character" in anyone\'s log', async () => {
+        await closeMenu(dm);
+        await dm.keyboard.press('KeyT');
+        await waitShown(dm, '#qchat');
+        if (!(await dm.evaluate(() => document.activeElement?.id === 'qchat-text'))) throw new Error('T did not put the cursor in the field');
+        if ((await dm.evaluate(() => document.getElementById('qchat-text').value)) !== '') throw new Error('the T key was typed into the field');
+        const dmShape = await dm.evaluate(() => { const r = document.getElementById('qchat').getBoundingClientRect(), c = document.getElementById('chat-open').getBoundingClientRect(); return { r: r.right, l: r.left, vw: innerWidth, chat: [c.width, c.height] }; });
+        if (dmShape.l < 0 || dmShape.r > dmShape.vw) throw new Error(`the field is off the screen: ${JSON.stringify(dmShape)}`);
+        await shot(dm, 'chat-open-wide');
+        await dm.keyboard.type('The door creaks open.'); await dm.keyboard.press('Enter');
+        await waitShown(dm, '#qchat', false);
+        await openTab(dm, 'log');
+        await wait(dm, () => /The door creaks open\./.test(document.getElementById('log-list').textContent));
+        const dmLines = await dm.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /The door creaks open/.test(l.textContent)).map((l) => l.textContent));
+        if (dmLines.some((t) => /out of character|DM\)/.test(t))) throw new Error(`the DM's own log marks the line: ${dmLines}`);
+        if (!dmLines.length || dmLines.some((t) => !/DM: The door creaks open/.test(t))) throw new Error(`#1830: a line the DM types reads "DM: ...": ${dmLines}`);
+        await closeMenu(dm);
+        await openTab(b, 'log');
+        await wait(b, () => /The door creaks open\./.test(document.getElementById('log-list').textContent));
+        const lines = await b.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /The door creaks open/.test(l.textContent)).map((l) => l.textContent));
+        if (lines.some((t) => /out of character/.test(t))) throw new Error(`the DM's line is marked out of character: ${lines}`);
+        if (!lines.length || lines.some((t) => !/DM: The door creaks open/.test(t))) throw new Error(`#1830: a player is told the DM's typed line as "DM: ...": ${lines}`);
+        const own = await b.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].filter((l) => /stepping away/.test(l.textContent)).map((l) => l.textContent));
+        if (!own.some((t) => /out of character/.test(t))) throw new Error(`a player's out of character line lost its mark: ${own}`);
+        await closeMenu(b);
+      });
+
+      await run.do('Log and chat opens on Talk', async () => {
+        await a.evaluate(() => window.hextable.drawer.open('log'));
+        await waitShown(a, '#say-form');
+        await closeMenu(a);
+      });
+    } finally { await dmCtx.close(); await aCtx.close(); await bCtx.close(); }
   });
 }

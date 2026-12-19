@@ -1,0 +1,144 @@
+// Which name labels keep their name where they would overlap (#1845, labels.js): who keeps it, the margin before a name returns, the order.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { keepNames, tierOf, meets, MARGIN, TIER } from '../labels.js';
+
+const at = (x, y = 0, w = 60, h = 14) => ({ x, y, w, h });
+const it = (id, name, extra = {}) => ({ id, tier: TIER.rest, dist: 10, name, pill: null, named: true, pilled: true, ...extra });
+const names = (items, opt) => [...keepNames(items, opt).names].sort();
+
+test('names that do not touch are all kept', () => {
+  assert.deepEqual(names([it('a', at(0)), it('b', at(100)), it('c', at(0, 40))]), ['a', 'b', 'c']);
+});
+
+test('two names over each other: the nearer to the eye keeps its name', () => {
+  assert.deepEqual(names([it('far', at(0), { dist: 20 }), it('near', at(30), { dist: 8 })]), ['near']);
+  assert.deepEqual(names([it('near', at(0), { dist: 8 }), it('far', at(30), { dist: 20 })]), ['near']);
+});
+
+test('the order of importance: marked, turn, selected, lit, the rest by distance, the dead last', () => {
+  const hl = { marked: 'k', turn: 't', selected: 's', targets: ['l'], allies: ['m'] };
+  assert.deepEqual(['k', 't', 's', 'l', 'm', 'x'].map((id) => tierOf(id, hl)), [0, 1, 2, 3, 3, 4]);
+  assert.equal(tierOf('x', hl, true), TIER.dead);
+  assert.equal(tierOf('t', { turn: 't', selected: 't' }), TIER.turn, 'a creature that is the turn and the selected is the turn');
+  assert.equal(tierOf(7, { selected: '7' }), TIER.selected, 'ids are strings from players and numbers elsewhere');
+  assert.equal(tierOf('x', {}), TIER.rest);
+  const order = ['marked', 'turn', 'selected', 'lit', 'rest', 'dead'];
+  for (let i = 0; i < order.length; i++) {
+    // the more important one keeps its name even when it is the farthest from the eye
+    const worse = order[i + 1]; if (!worse) continue;
+    assert.deepEqual(names([it('hi', at(0), { tier: TIER[order[i]], dist: 99 }), it('lo', at(20), { tier: TIER[worse], dist: 1 })]), ['hi'], `${order[i]} beats ${worse}`);
+  }
+});
+
+test('a name that was lost comes back only with a margin of room', () => {
+  const lost = (gap) => names([it('a', at(0), { dist: 5 }), it('b', at(60 + gap), { dist: 9, named: false })]);
+  assert.deepEqual(lost(0), ['a'], 'touching: no');
+  assert.deepEqual(lost(MARGIN - 1), ['a'], 'just short of the margin: no');
+  assert.deepEqual(lost(MARGIN), ['a', 'b'], 'with the margin: yes');
+  // while a name that is kept needs no margin: it stays when the gap is a pixel
+  assert.deepEqual(names([it('a', at(0), { dist: 5 }), it('b', at(61), { dist: 9, named: true })]), ['a', 'b']);
+});
+
+test('no flicker: a name that is kept is not taken by one a little nearer, only by one clearly nearer', () => {
+  const two = (da, db) => names([it('a', at(0), { dist: da, named: true }), it('b', at(30), { dist: db, named: false })]);
+  assert.deepEqual(two(10, 9), ['a'], 'b a little nearer: a stays');
+  assert.deepEqual(two(10, 5), ['b'], 'b much nearer: b takes it');
+  // and the one that lost it needs room to get it back: the same overlap next frame decides the same
+  const first = names([it('a', at(0), { dist: 10, named: true }), it('b', at(30), { dist: 9, named: true })]);
+  const next = names([it('a', at(0), { dist: 10, named: first.includes('a') }), it('b', at(30), { dist: 9, named: first.includes('b') })]);
+  assert.deepEqual(next, first);
+});
+
+test('a heap of eight: no two kept names meet, and the marked one is kept', () => {
+  const items = Array.from({ length: 8 }, (_, i) => it(`c${i}`, at(i * 12, (i % 3) * 3), { dist: 10 + i }));
+  items[6].tier = TIER.marked;
+  const kept = keepNames(items).names, rects = items.filter((x) => kept.has(x.id)).map((x) => x.name);
+  assert.ok(kept.has('c6') && kept.size >= 1 && kept.size < 8);
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) assert.ok(!meets(rects[i], rects[j]), `${i} and ${j} meet`);
+});
+
+test('a label with no name rectangle (not measured, or nothing to draw) always keeps its name', () => {
+  assert.deepEqual(names([it('a', null), it('b', at(0))]), ['a', 'b']);
+});
+
+test('a place pill gives way to any creature name, and comes back with a margin', () => {
+  const pill = at(10, 20, 80, 14);
+  assert.equal(keepNames([it('a', at(0, 0), { pill }), it('n', at(0, 18), { dist: 99 })]).pills.has('a'), false, 'a far creature\'s name is over the pill: the pill goes');
+  assert.equal(keepNames([it('a', at(0, 0), { pill })]).pills.has('a'), true, 'on its own it stays (its own name never counts)');
+  const lone = (gap, pilled) => keepNames([it('a', at(0, 0), { pill: at(0, 100, 80, 14), pilled }), it('n', at(0, 114 + gap), { dist: 1 })]).pills.has('a');
+  assert.equal(lone(0, false), false); assert.equal(lone(MARGIN - 1, false), false); assert.equal(lone(MARGIN, false), true);
+  assert.equal(lone(1, true), true, 'a pill that is drawn stays at a pixel');
+  // the marked one's name is over the pill of another; the name that gave way draws nothing, so it does not count
+  const covered = keepNames([it('a', at(200), { pill: at(0, 100, 80, 14) }), it('x', at(0, 100), { tier: TIER.marked }), it('y', at(10, 104), { dist: 1 })]);
+  assert.equal(covered.names.has('y'), false); assert.equal(covered.pills.has('a'), false);
+  const clear = keepNames([it('a', at(200), { pill: at(0, 100, 80, 14) }), it('y', at(10, 104), { dist: 1, name: at(10, 104), tier: TIER.rest }), it('x', at(10, 104), { tier: TIER.marked })]);
+  assert.equal(clear.names.has('y'), false);
+});
+
+test('the input is not changed, and an empty list is fine', () => {
+  const items = [it('a', at(0)), it('b', at(10))], copy = JSON.stringify(items);
+  keepNames(items); assert.equal(JSON.stringify(items), copy);
+  assert.equal(keepNames([]).names.size, 0);
+});
+
+test('#1851: a bar of a creature that has no name takes no name away; the name is drawn over it', () => {
+  const bar = at(0, 20, 44, 6), r = keepNames([it('far', at(200), { dist: 20, bars: [bar] }), it('near', at(10, 14), { dist: 1 }), it('x', at(10, 14), { dist: 30 })]);
+  assert.deepEqual([...r.names].sort(), ['far', 'near'], 'x loses to the name of near, not to bars');
+  const lost = keepNames([it('a', at(0, 0), { dist: 1 }), it('b', at(0, 4), { dist: 2, bars: [bar] }), it('c', at(10, 14), { dist: 3 })]);
+  assert.equal(lost.names.has('b'), false); assert.equal(lost.names.has('c'), true, 'the bar of b, whose name was lost, does not count');
+  assert.ok(r.z.get('near') > r.z.get('x') || !r.z.has('x'), 'a name that is kept is over the others');
+});
+
+test('#1851: a bar counts against a name only when its label is drawn above it (its own name was kept first)', () => {
+  const bar = at(0, 20, 44, 6);
+  assert.deepEqual(names([it('a', at(200), { dist: 1, bars: [bar] }), it('b', at(10, 14), { dist: 9 })]), ['a'], 'a is nearer and kept: its bar is over the name of b');
+  assert.deepEqual(names([it('a', at(200), { dist: 9, bars: [bar] }), it('b', at(10, 14), { dist: 1 })]), ['a', 'b'], 'b is the nearer: the bar of a is under it');
+  const r = keepNames([it('a', at(200), { dist: 1 }), it('b', at(0), { dist: 5 }), it('c', at(0, 40), { dist: 9 })]);
+  assert.ok(r.z.get('a') > r.z.get('b') && r.z.get('b') > r.z.get('c'), 'the more important is on top');
+  assert.deepEqual([...keepNames([it('a', at(200), { dist: 1, bars: [bar] }), it('b', at(10, 14), { dist: 9, tier: TIER.lit })]).names].sort(), ['a', 'b'], 'a lit name wins over a bar');
+  assert.deepEqual(names([it('b', at(10, 14), { bars: [at(10, 14, 20, 6)] })]), ['b'], 'its own parts never count');
+});
+
+test('#1851: marks with words and the height tag count against the names of every other creature, whatever the order', () => {
+  const mark = at(0, 20, 50, 16);
+  assert.deepEqual(names([it('a', at(200), { dist: 20, parts: [mark] }), it('b', at(10, 14), { dist: 1 })]), ['a'], 'a nearer name under the words of a far creature goes');
+  assert.deepEqual(names([it('a', at(200), { dist: 20, parts: [mark] }), it('b', at(10, 14), { dist: 1, tier: TIER.lit })]), ['a', 'b'], 'a lit one stays');
+  const gap = (g, named) => names([it('a', at(200), { parts: [at(0, 100, 40, 6)] }), it('b', at(0, 106 + g, 40, 14), { named })]);
+  assert.deepEqual(gap(0, false), ['a'], 'a lost name needs the margin from a mark'); assert.deepEqual(gap(MARGIN, false), ['a', 'b']);
+  assert.deepEqual(gap(1, true), ['a', 'b']);
+});
+
+test('#1851: "Following" gives way to a kept name and to the parts of another, not to its own label', () => {
+  const f = at(0, 0, 50, 16), own = at(0, 16, 50, 14);
+  const fol = (more) => [...keepNames([it('a', own, { follow: f }), ...more]).follows].filter((x) => x === 'a');
+  assert.deepEqual(fol([]), ['a']);
+  assert.deepEqual(fol([it('b', at(10, 4, 30, 14), { dist: 1 })]), [], 'a name over it: it goes');
+  assert.deepEqual(fol([it('b', at(300), { bars: [at(20, 8, 44, 6)] })]), [], 'a bar over it: it goes');
+  assert.deepEqual(fol([it('b', at(300, 300))]), ['a']);
+});
+
+// #1858: a name whole on the screen.
+import { shiftIn } from '../labels.js';
+test('shiftIn: a label hanging over the left or right side is moved inward by what overhangs', () => {
+  assert.equal(shiftIn(20, 100, 4, 386, 390), 34, 'left: its left edge is at -30, it goes to 4');
+  assert.equal(shiftIn(370, 100, 4, 386, 390), -34, 'right: its right edge is at 420, it goes to 386');
+  assert.equal(shiftIn(200, 100, 4, 386, 390), 0, 'a label inside is not moved');
+});
+test('shiftIn: the TV margin counts: inside the margin is cut', () => {
+  assert.equal(shiftIn(60, 100, 30, 360, 390), 20, 'its left edge at 10 is inside a margin of 30');
+});
+test('shiftIn: wider than the room, the name starts at the left side', () => {
+  assert.equal(shiftIn(100, 500, 4, 386, 390), 4 - (100 - 250));
+});
+test('shiftIn: a creature off the screen leaves its label alone, and the move fades out so that nothing jumps', () => {
+  assert.equal(shiftIn(-300, 100, 4, 386, 390), 0);
+  assert.equal(shiftIn(700, 100, 4, 386, 390), 0);
+  let last = shiftIn(0, 100, 4, 386, 390);
+  for (let x = -1; x >= -100; x--) { const d = shiftIn(x, 100, 4, 386, 390); assert.ok(Math.abs(d - last) <= 2, `at ${x}: ${last} then ${d}`); assert.ok(d >= 0); last = d; }
+  assert.equal(last, 0);
+});
+test('shiftIn: the same input gives the same move, and a move is continuous as the camera turns', () => {
+  let prev = shiftIn(-50, 80, 4, 386, 390);
+  for (let x = -49; x <= 440; x++) { const d = shiftIn(x, 80, 4, 386, 390); assert.ok(Math.abs(d - prev) <= 2.5, `jump at ${x}`); prev = d; }
+});

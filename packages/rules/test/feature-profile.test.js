@@ -19,8 +19,10 @@ const action = (id) => {
 };
 const one = (steps, extra = {}) => ({ time: 'action', target: { creature: { range: [30, 30] } }, effects: steps, ...extra });
 
-test('Stunning Strike (a save, then a condition) harms the one creature in reach', () => {
-  assert.deepEqual(featureProfile(action('stunning-strike')), { harmful: true, helps: false, single: true, far: 5 });
+test('Stunning Strike (a save, then a condition) harms the one creature hit: it is aimed at that creature, so it has no reach of its own', () => {
+  // docs/specs/on-hit.md, Decision 4: its action has `hit`, so it is a choice made after a hit, not aimed from afar; far is null.
+  assert.deepEqual(featureProfile(action('stunning-strike')), { harmful: true, helps: false, single: true, far: null });
+  assert.deepEqual(action('stunning-strike').hit, { with: 'monk', once: 'turn' });
 });
 test('Hurl Through Hell (a save, damage) harms one creature far off', () => {
   const p = featureProfile(action('hurl-through-hell'));

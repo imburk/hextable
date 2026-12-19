@@ -16,10 +16,21 @@ export const ACTIONS = {
   lookRight: { words: 'Look right', kind: 'look' },
   tiltUp: { words: 'Tilt the view toward the horizon', kind: 'look' },
   tiltDown: { words: 'Tilt the view toward straight down', kind: 'look' },
+  panUp: { words: 'Pan the view up (hold)', kind: 'look' },
+  panDown: { words: 'Pan the view down (hold)', kind: 'look' },
+  panLeft: { words: 'Pan the view left (hold)', kind: 'look' },
+  panRight: { words: 'Pan the view right (hold)', kind: 'look' },
   zoomIn: { words: 'Zoom in', kind: 'press' },
   zoomOut: { words: 'Zoom out', kind: 'press' },
   recentre: { words: 'Return the view to the direction of travel', kind: 'press' },
   sheet: { words: 'Open the character sheet', kind: 'press' },
+  goActive: { words: 'Go to the creature whose turn it is (the DM)', kind: 'press' },
+  chat: { words: 'Say something to the table', kind: 'press' },
+  // #1839 (docs/specs/keyboard.md, "A turn by keys"): end the turn, and choose a target among the creatures an armed attack, action or spell lit.
+  endTurn: { words: 'End the turn (as the End turn button)', kind: 'press' },
+  targetNext: { words: 'Armed: mark the next target (nearest first)', kind: 'press' },
+  targetPrev: { words: 'Armed: mark the previous target', kind: 'press' },
+  confirmTarget: { words: 'Armed: take the marked target (as a tap on it)', kind: 'press' },
   // A flyer's height (docs/specs/fly-swim-control.md): the first press opens the column, each one after moves the pick one block.
   heightUp: { words: 'Fly: pick a height, one block higher', kind: 'press' },
   heightDown: { words: 'Fly: one block lower', kind: 'press' },
@@ -46,15 +57,22 @@ const WASD = { forward: ['KeyW'], back: ['KeyS'], left: ['KeyA'], right: ['KeyD'
 const ARROWS = { forward: ['ArrowUp'], back: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] };
 // Page Up and Page Down, and R and F for a keyboard with neither (a laptop). Q and E turn the map and W A S D walk, so they are left alone.
 const HEIGHT = { heightUp: ['PageUp', 'KeyR'], heightDown: ['PageDown', 'KeyF'], heightGround: ['Home'], heightTop: ['End'] };
-const BASE = { rotateLeft: ['KeyQ'], rotateRight: ['KeyE'], recentre: ['Space'], ...HEIGHT };
+// A turn by keys (#1839): N ends the turn (not X: that lies under the hand that walks on W A S D, and a slip would end a turn that cannot be taken back), V and C go through the targets an aim lit, Enter takes the marked one. None is a movement key, so every preset has them.
+const TURN = { endTurn: ['KeyN'], targetNext: ['KeyV'], targetPrev: ['KeyC'], confirmTarget: ['Enter'] };
+// Pan and zoom (#1840): I J K L pan where a preset leaves them free, the number pad's 8 4 6 2 pan in every preset; = and - zoom where a preset has no zoom keys of its own, the number pad's + and - in every preset.
+const PAD_PAN = { panUp: ['Numpad8'], panLeft: ['Numpad4'], panRight: ['Numpad6'], panDown: ['Numpad2'] };
+const IJKL = { panUp: ['KeyI', 'Numpad8'], panLeft: ['KeyJ', 'Numpad4'], panDown: ['KeyK', 'Numpad2'], panRight: ['KeyL', 'Numpad6'] };
+const PAD_ZOOM = { zoomIn: ['NumpadAdd'], zoomOut: ['NumpadSubtract'] };
+const ZOOM = { zoomIn: ['Equal', 'NumpadAdd'], zoomOut: ['Minus', 'NumpadSubtract'] };
+const BASE = { rotateLeft: ['KeyQ'], rotateRight: ['KeyE'], recentre: ['Space'], goActive: ['KeyG'], chat: ['KeyT'], ...TURN, ...HEIGHT };
 const ARROW_LOOK = { lookLeft: ['ArrowLeft'], lookRight: ['ArrowRight'], tiltUp: ['ArrowUp'], tiltDown: ['ArrowDown'] };
 // The presets, by their layout. The default is first. `like` is for the spec and the tests, never shown.
 export const PRESETS = {
-  default: { name: 'WASD and arrows', like: 'the usual default', keys: { forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], ...BASE } },
-  arrows: { name: 'Arrows only', like: 'keyboard-only play', keys: { ...ARROWS, ...BASE } },
-  block: { name: 'Block-builder style', like: 'block-building survival games', keys: { ...WASD, ...ARROW_LOOK, rotateLeft: ['KeyQ'], recentre: ['Space'], sheet: ['KeyE'], ...HEIGHT } },
-  world: { name: 'World-builder style', like: 'world-building platforms', keys: { forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA'], right: ['KeyD'], lookLeft: ['ArrowLeft'], lookRight: ['ArrowRight'], zoomIn: ['KeyI'], zoomOut: ['KeyO'], ...BASE } },
-  fps: { name: 'First-person style', like: 'first-person shooters', keys: { ...WASD, ...ARROW_LOOK, ...BASE } },
+  default: { name: 'WASD and arrows', like: 'the usual default', keys: { forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], ...BASE, ...IJKL, ...ZOOM } },
+  arrows: { name: 'Arrows only', like: 'keyboard-only play', keys: { ...ARROWS, ...BASE, ...IJKL, ...ZOOM } },
+  block: { name: 'Block-builder style', like: 'block-building survival games', keys: { ...WASD, ...ARROW_LOOK, rotateLeft: ['KeyQ'], recentre: ['Space'], sheet: ['KeyE'], goActive: ['KeyG'], chat: ['KeyT'], ...TURN, ...HEIGHT, ...IJKL, ...ZOOM } },
+  world: { name: 'World-builder style', like: 'world-building platforms', keys: { forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA'], right: ['KeyD'], lookLeft: ['ArrowLeft'], lookRight: ['ArrowRight'], zoomIn: ['KeyI', 'NumpadAdd'], zoomOut: ['KeyO', 'NumpadSubtract'], ...BASE, ...PAD_PAN } },
+  fps: { name: 'First-person style', like: 'first-person shooters', keys: { ...WASD, ...ARROW_LOOK, ...BASE, ...IJKL, ...ZOOM } },
 };
 export const presetOf = (id) => PRESETS[id] ?? PRESETS.default;
 export const presetId = (id) => (PRESETS[id] ? id : 'default');
@@ -74,7 +92,8 @@ export function actionOf(ev, preset) {
 export function keyLabel(code) {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
-  return { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Space: 'Space', PageUp: 'Page Up', PageDown: 'Page Down' }[code] ?? code;
+  if (/^Numpad\d$/.test(code)) return `Num ${code.slice(6)}`;
+  return { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Space: 'Space', PageUp: 'Page Up', PageDown: 'Page Down', Equal: '=', Minus: '-', NumpadAdd: 'Num +', NumpadSubtract: 'Num -' }[code] ?? code;
 }
 // The keys list for Settings: [{ words, keys: [label] }], the preset's own actions in ACTIONS order, then the fixed keys.
 export function keyList(preset) {
@@ -109,7 +128,8 @@ export function stepFor(G, yaw, f, r) {
 export function yawFacing(G, dq, dr) { const [x, z] = vec(G, [dq, dr]); return Math.atan2(-x, -z); }
 
 // ---------- when the keys do nothing ----------
-const visible = (el) => !el.hidden && !el.closest?.('[hidden]') && el.getClientRects().length > 0;
+// An inert dialog (the menu while it slides shut) is not on screen to the keys: with an aim armed by keys, V and Enter work at once (#1839).
+const visible = (el) => !el.hidden && !el.inert && !el.closest?.('[hidden]') && el.getClientRects().length > 0;
 // Why a key must be left alone, or null. `ev` the key event, `doc` the document. A control the keyboard focused (:focus-visible)
 // keeps Space; a tab list keeps its arrows, and everything when the keyboard focused it.
 export function leaveAlone(ev, doc) {
@@ -134,7 +154,7 @@ export function leaveAlone(ev, doc) {
 //   grid() the geometry; busy() whether a tap would be skipped now; send(actor, { dq, dr }) true if sent;
 //   look(dyaw, dpitch) turn and tilt the view; stepped(actor, dir, follow, ahead) after an accepted step (`follow`: no manual turn since
 //   the walk began; `ahead`: forward was held, so the step is a direction of travel the view may turn to); stopped(why).
-export const PACE = { explore: 200, fight: 400, chord: 50, timeout: 2000, turnRate: 1.8, tiltRate: 0.9 };      // chord: the first step waits this long for a second key (W and D)
+export const PACE = { explore: 200, fight: 400, chord: 50, timeout: 2000, turnRate: 1.8, tiltRate: 0.9, panRate: 600 };      // panRate: pixels of a drag a second, as `panBy` takes them      // chord: the first step waits this long for a second key (W and D)
 export function createWalker(io) {
   const held = new Set(), looks = new Set(), lifted = new Set();      // lifted: keys let go before the walk's first step went
   let shift = false, walk = null, last = null;
@@ -151,6 +171,8 @@ export function createWalker(io) {
     if (shift) for (const a of held) set.add(WALK_LOOK[a]);
     const turn = (set.has('lookLeft') ? 1 : 0) - (set.has('lookRight') ? 1 : 0), tilt = (set.has('tiltDown') ? 1 : 0) - (set.has('tiltUp') ? 1 : 0);
     if (turn || tilt) io.look(turn * PACE.turnRate * dt, tilt * PACE.tiltRate * dt);
+    const px = (set.has('panLeft') ? 1 : 0) - (set.has('panRight') ? 1 : 0), py = (set.has('panUp') ? 1 : 0) - (set.has('panDown') ? 1 : 0);      // the map goes the way a drag would take it: the view goes the other way
+    if (px || py) io.pan?.(px * PACE.panRate * dt, py * PACE.panRate * dt);
   }
   function tick() {
     const now = io.now(), dt = last === null ? 0.03 : Math.min(0.1, Math.max(0, (now - last) / 1000));

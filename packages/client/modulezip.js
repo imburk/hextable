@@ -12,6 +12,15 @@
 //     manifest is inflated and before anything else is.
 //   scanZip(bytes, limits)     -> the directory pass alone (sync, no inflating): { problems } or { entries, ... }
 //   writeModuleZip({ manifest, data, pictures }) -> Uint8Array   (manifest first, data second, pictures stored)
+//
+// A second kind of zip goes through the same checks (docs/specs/model-packs.md, Decision 1 and stage M1): a model pack, `kind: 'models'`.
+// It is flat: `models.json` and `<name>.glb` files, nothing else, with its own limits (MODEL_ZIP_LIMITS) and entry roles.
+//   readModuleZip(file, { kind: 'models', checkManifest, onFile }) -> { ok: true, manifest, files, found, missing, unnamed, skipped, stripped, inflated }
+//                                                                  | { ok: false, problems, inflated }
+//     models.json is inflated first and checked (checkManifest); then each .glb it names, one at a time, in the order they sit in the zip.
+//     With `onFile(name, bytes)` each file is handed over and not kept (the peak is one model plus the zip); without it `files` is a Map of name to bytes.
+//     A named file the zip lacks is in `missing`, a .glb nothing names is in `unnamed` (and is not inflated): neither refuses the pack.
+//   scanZip(bytes, limits, 'models'), writeModelZip({ manifest, files }) -> Uint8Array (models.json first, then the files by name)
 //   toJsonForm(read)           -> the JSON form { format: 'hextable-adventure-json', v: 1, manifest, data, pictures? }
 //
 // The library is loaded only by the first read or write (a dynamic import of a fixed path), so a page that imports
@@ -43,6 +52,15 @@ export const ZIP_LIMITS = Object.freeze({
 // What the library is told. useWebWorkers: false is the owner's condition (#572); useCompressionStream keeps the
 // platform's own DecompressionStream ('deflate-raw'), which Node 22 and current browsers have.
 export const LIBRARY_CONFIG = Object.freeze({ useWebWorkers: false, useCompressionStream: true, chunkSize: ZIP_LIMITS.chunkBytes });
+// The limits of a model pack: the same checks with room for a table's models (spec: 341 files of the owner's own, 400 KB at most, plus half).
+// `packages/rules/src/modelpack.js` (MODEL_LIMITS) holds the same four zip numbers; a test pins them equal, since this file imports nothing.
+export const MODEL_ZIP_LIMITS = Object.freeze({
+  ...ZIP_LIMITS,
+  fileBytes: 200 * MB, unpackedBytes: 200 * MB, entries: 450, nameBytes: 100,
+  manifestBytes: 256 * KB,    // models.json
+  glbBytes: 4 * MB,           // one model
+  serverMs: 20000, browserMs: 60000,
+});
 const LIBRARY_PATH = './vendor/zip.js/zip-core.js';
 const LIBRARY_VERSION = '2.25.0';
 const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -124,6 +142,14 @@ function roleOf(name, dir) {
   return 'picture';
 }
 
+// After the strip: what an entry of a model pack may be. 'manifest' | 'model' | 'bad' | 'extra'
+function modelRoleOf(name, dir) {
+  if (dir) return 'bad';                         // the top folder itself is stripped to '' before this; any other folder is not allowed
+  if (name === 'models.json') return 'manifest';
+  if (name.includes('/')) return 'bad';
+  return name.endsWith('.glb') && name.length > 4 ? 'model' : 'extra';
+}
+
 // ---- the directory pass (pure, synchronous, no inflating) -------------------------------------------------------
 
 /**
@@ -131,7 +157,13 @@ function roleOf(name, dir) {
  * needs no inflating: the end record, the entry count, names, duplicates, kinds, encryption, methods, ZIP64, disks,
  * the layout (local headers, data descriptors, overlaps), the order, and every declared size against its cap.
  */
-export function scanZip(bytes, limits = ZIP_LIMITS) {
+export function scanZip(bytes, limits, kind = 'module') {
+  const r = scanOne(bytes, limits ?? (kind === 'models' ? MODEL_ZIP_LIMITS : ZIP_LIMITS), kind);
+  if (kind === 'models' && r.problems) r.problems = r.problems.map((m) => m.replace(/\ba module's\b/g, "a model pack's").replace(/\ba module\b/g, 'a model pack').replace(/\bmodule\.json\b/g, 'models.json').replace(/\bnot a module\b/g, 'not a model pack'));
+  return r;
+}
+function scanOne(bytes, limits, kind) {
+  const models = kind === 'models';
   const len = bytes.length;
   if (len > limits.fileBytes) return { problems: [`zip: the file is ${size(len)}; a module may be at most ${size(limits.fileBytes)}.`] };
   if (len < 22) return { problems: ['zip: the file is not a zip (it has no end record).'] };
@@ -203,14 +235,15 @@ export function scanZip(bytes, limits = ZIP_LIMITS) {
   if (kept.length && !firsts.has(null)) {           // nothing at the top: everything sits in folders
     if (firsts.size > 1) return { problems: [`zip: the file has ${num(firsts.size)} top-level folders (${[...firsts].map((f) => `"${f}"`).join(', ')}); a module has its files at the top, or in one folder.`] };
     const only = [...firsts][0];
-    if (only !== 'pictures') stripped = only;
+    if (models || only !== 'pictures') stripped = only;
   }
   for (const en of entries) {
     en.dir = en.rawName.endsWith('/');
     en.name = en.skipped ? en.rawName : stripped && en.rawName.startsWith(stripped + '/') ? en.rawName.slice(stripped.length + 1) : en.rawName;
-    en.role = en.skipped ? 'skipped' : en.name === '' ? 'top-dir' : roleOf(en.name, en.dir);
+    en.role = en.skipped ? 'skipped' : en.name === '' ? 'top-dir' : models ? modelRoleOf(en.name, en.dir) : roleOf(en.name, en.dir);
     if (en.role === 'bad') problems.push(`zip: the entry "${escapeName(en.raw)}" is not a name a module may use.`);
-    else if (en.role === 'extra') problems.push(`zip: the entry "${escapeName(en.raw)}" is not part of a module (only module.json, adventure.json and pictures/ may be in one).`);
+    else if (en.role === 'extra') problems.push(models ? `zip: the entry "${escapeName(en.raw)}" is not part of a model pack (only models.json and .glb files may be in one).`
+      : `zip: the entry "${escapeName(en.raw)}" is not part of a module (only module.json, adventure.json and pictures/ may be in one).`);
   }
   if (problems.length) return { problems };
 
@@ -264,8 +297,25 @@ export function scanZip(bytes, limits = ZIP_LIMITS) {
     if (byOffset[i].start < byOffset[i - 1].end) problems.push(`zip: the entries "${escapeName(byOffset[i - 1].raw)}" and "${escapeName(byOffset[i].raw)}" share data; the file is refused.`);
   if (problems.length) return { problems };
 
-  // Order: module.json is the first file by offset, adventure.json the second (folders and skipped desktop files aside).
   const files = byOffset.filter((en) => !en.dir && !en.skipped);
+  if (models) {
+    // A model pack: models.json and .glb files. The pack is read by its directory, so models.json need not come first (a folder zipped by a
+    // file manager sorts it last); every declared size is held to its cap before anything is inflated, as for a module.
+    const manifest = files.find((en) => en.role === 'manifest');
+    if (!manifest) return { problems: ['zip: the file has no models.json; it is not a model pack.'] };
+    let declared = 0;
+    for (const en of files) {
+      en.cap = en.role === 'manifest' ? limits.manifestBytes : limits.glbBytes;
+      if (en.usize > en.cap) problems.push(`zip: ${en.name} unpacks to ${size(en.usize)}; it may be at most ${size(en.cap)}.`);
+      else if (en.usize > limits.ratio * en.csize) problems.push(`zip: ${en.name} unpacks to more than ${limits.ratio} times its size; the file is refused.`);
+      declared += en.usize;
+    }
+    if (problems.length) return { problems };
+    if (declared > limits.unpackedBytes) return { problems: [`zip: the entries unpack to ${size(declared)} in all; a model pack may unpack to at most ${size(limits.unpackedBytes)}.`] };
+    return { entries, files, manifest, models: files.filter((en) => en.role === 'model'), skipped: entries.filter((en) => en.skipped).map((en) => en.rawName), stripped, cdOffset };
+  }
+
+  // Order: module.json is the first file by offset, adventure.json the second (folders and skipped desktop files aside).
   const manifest = files.find((en) => en.role === 'manifest'), data = files.find((en) => en.role === 'data');
   if (!manifest) return { problems: ['zip: the file has no module.json; it is not a module.'] };
   if (files[0] !== manifest) return { problems: [`zip: module.json must be the first entry; the first is "${escapeName(files[0].raw)}".`] };
@@ -328,7 +378,8 @@ function parseJson(bytes, name) {
  * A Blob is read into a fresh buffer. The pictures returned are new arrays, not views of the input.
  */
 export async function readModuleZip(file, opts = {}) {
-  const limits = { ...ZIP_LIMITS, ...opts.limits };
+  const kind = opts.kind === 'models' ? 'models' : 'module';
+  const limits = { ...(kind === 'models' ? MODEL_ZIP_LIMITS : ZIP_LIMITS), ...opts.limits };
   const now = opts.now ?? (() => Date.now());
   const sha256 = opts.sha256 ?? defaultSha256;
   const timeLimit = opts.timeLimitMs ?? (isNode ? limits.serverMs : limits.browserMs);
@@ -341,7 +392,7 @@ export async function readModuleZip(file, opts = {}) {
   if (length > limits.fileBytes) return refuse(`zip: the file is ${size(length)}; a module may be at most ${size(limits.fileBytes)}.`);
   const bytes = file instanceof Uint8Array ? file : file instanceof ArrayBuffer ? new Uint8Array(file) : new Uint8Array(await file.arrayBuffer());
 
-  const scan = scanZip(bytes, limits);
+  const scan = scanZip(bytes, limits, kind);
   if (scan.problems) return refuse(scan.problems);
 
   const zip = await loadZipLibrary();
@@ -364,6 +415,7 @@ export async function readModuleZip(file, opts = {}) {
   if (now() > deadline) return late();
 
   const inflate = (en) => inflateEntry(byOffset.get(en.offset), en, ctx);
+  if (kind === 'models') return readModelFiles({ scan, inflate, ctx, opts, now, deadline, late });
 
   // The manifest, inflated first and checked (passes 2 to 4, by the caller's checkManifest) before anything else.
   let out = await inflate(scan.manifest);
@@ -426,6 +478,38 @@ export async function readModuleZip(file, opts = {}) {
   const found = Object.keys(lines).filter((id) => inZip.has(id));
   const missing = Object.keys(lines).filter((id) => !inZip.has(id));
   return { ok: true, manifest, data: d.value, dataBytes, found, missing, pictures, skipped: scan.skipped, stripped: scan.stripped, inflated: ctx.inflated };
+}
+
+// The rest of a model pack's read: models.json first (and checked), then the .glb files it names, one at a time.
+async function readModelFiles({ scan, inflate, ctx, opts, now, deadline, late }) {
+  let out = await inflate(scan.manifest);
+  if (out.problem) return refuse(out.problem, ctx.inflated);
+  const m = parseJson(out.bytes, 'models.json');
+  if (m.problem) return refuse(m.problem, ctx.inflated);
+  const manifest = m.value;
+  if (opts.checkManifest) {
+    const problems = opts.checkManifest(manifest) ?? [];
+    if (problems.length) return refuse(problems, ctx.inflated);
+  }
+  // The files the manifest names (a model's own and a rig's), by own-property reads; models.json is at most 256 KB, so these lists are bounded.
+  const named = new Set();
+  const own = (o, k) => (plain(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+  if (plain(manifest.models)) for (const k of Object.keys(manifest.models)) { const f = own(manifest.models[k], 'file'); if (typeof f === 'string') named.add(f); }
+  if (plain(manifest.rigs)) for (const k of Object.keys(manifest.rigs)) if (typeof manifest.rigs[k] === 'string') named.add(manifest.rigs[k]);
+  const held = new Set(scan.models.map((en) => en.name));
+  const missing = [...named].filter((f) => !held.has(f));
+  const unnamed = scan.models.filter((en) => !named.has(en.name)).map((en) => en.name);
+  if (now() > deadline) return late();
+  const files = new Map(), found = [];
+  for (const en of scan.models.filter((e) => named.has(e.name)).sort((a, b) => a.offset - b.offset)) {
+    out = await inflate(en);
+    if (out.problem) return refuse(out.problem, ctx.inflated);
+    if (now() > deadline) return late();
+    found.push(en.name);
+    if (opts.onFile) await opts.onFile(en.name, out.bytes);
+    else files.set(en.name, out.bytes);
+  }
+  return { ok: true, manifest, ...(opts.onFile ? {} : { files }), found, missing, unnamed, skipped: scan.skipped, stripped: scan.stripped, inflated: ctx.inflated };
 }
 
 // One entry through the library, its output counted as it comes and stopped the moment it passes a limit.
@@ -497,6 +581,27 @@ export async function writeModuleZip({ manifest, data, pictures = {} }) {
   await writer.add('adventure.json', text(data), { level: 9 });
   for (const [id, line] of Object.entries(manifest.pictures ?? {}))
     if (pictures[id]) await writer.add(line.file, new zip.Uint8ArrayReader(pictures[id]), { level: 0 });
+  return writer.close();
+}
+
+/**
+ * Writes a model pack: models.json first (deflated), then each file of `files` (a Map or an object of name to bytes) in the order of its names,
+ * deflated lightly (a model's pictures do not shrink, its geometry a little). Fixed dates, no ZIP64, no data descriptors, no extra fields, so the
+ * same pack gives the same bytes. Throws for a name the reader would refuse.
+ */
+export async function writeModelZip({ manifest, files }) {
+  const entries = (files instanceof Map ? [...files] : Object.entries(files ?? {})).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const seen = new Set();
+  for (const [name] of entries) {
+    const raw = new TextEncoder().encode(String(name));
+    if (typeof name !== 'string' || !soundName(raw, name, false, MODEL_ZIP_LIMITS) || modelRoleOf(name, false) !== 'model') throw new Error(`modulezip: "${escapeName(raw)}" is not a model file's name in a pack`);
+    if (seen.has(name)) throw new Error(`modulezip: the file ${name} is named twice`);
+    seen.add(name);
+  }
+  const zip = await loadZipLibrary();
+  const writer = new zip.ZipWriter(new zip.Uint8ArrayWriter(), { useWebWorkers: false, zip64: false, dataDescriptor: false, extendedTimestamp: false, lastModDate: FIXED_DATE, keepOrder: true });
+  await writer.add('models.json', new zip.TextReader(JSON.stringify(manifest, null, 2) + '\n'), { level: 9 });
+  for (const [name, bytes] of entries) await writer.add(name, new zip.Uint8ArrayReader(bytes), { level: 5 });
   return writer.close();
 }
 

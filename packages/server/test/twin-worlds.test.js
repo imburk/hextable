@@ -3952,6 +3952,33 @@ test("tides: a hidden creature lifted by a rising tide, and a tide in a region t
   assert.equal(r.hidden.w.state.tides, undefined, "both tides ran their course");
 });
 
+// ---- swimming (#1887): players are told that the water they can see moved, and by how much; never of a tide in a place they are not sent ----
+// The near tide (q 0 to 3, in view) runs from -5 by 5 to 15: its steps wet the floor at rounds 3 to 5, the last of them (round 5) the tide's end, which is told like the others (the step's own `keys` and `by`).
+// The hidden thing is a tide in the far region (q 5 to 7, not revealed) from -10 by 5 to 20: it steps at rounds 2 to 7, its last step (round 7) its end, and at round 6 its water stands at 15 feet, the height
+// of the near water that has stopped. The players are sent the same bytes with and without it: no `water` event after round 5, none for the far tide's last step, and no tide's name.
+const tideWordsSteps = [
+  { by: "dm", act: { type: "water", level: "ground", cells: tideNear, surface: -5, rise: { by: 5, to: 15 } } },
+  { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 1 } },
+  (w) => { while (w.state.encounter.round < 7) w.must({ type: "endTurn", actor: current(w.state) }); },
+  { by: "Pat", act: { type: "say", as: "fighter", text: "The water is rising." } },
+];
+const hideFarTide = (w) => { w.must({ type: "water", level: "ground", cells: tideFar, surface: -10, rise: { by: 5, to: 20 } }); };
+const waterEvents = (raw) => JSON.stringify(raw).match(/\{[^{}]*"type":"water"[^{}]*\}/g) ?? [];
+test("tides: players are told by how much the water they can see rose, last step included, and a tide in a region the party has not seen is not told of; the worlds with and without it are the same", () => {
+  const r = twin({ players: ["Pat", "Sam"], setup: tideScene, steps: tideWordsSteps }, { hide: hideFarTide, plain: (w) => { w.state.seq += 1; } });
+  for (const who of ["Pat", "Sam"]) {
+    const told = waterEvents(r.hidden.raw[who].filter((m) => m.t === "update"));       // the live updates; the record sent after holds the same again
+    assert.equal(told.length, 3, `${who} is told of the near tide's three steps, the last included: ${told.join(" ")}`);
+    assert.ok(told.every((x) => /"by":5\b/.test(x)), `${who}: each by 5 feet`);
+    assert.equal(waterEvents(r.hidden.raw[who]).length, 6, `${who} is sent the three again in the record`);
+    assert.equal(waterEvents(r.plain.raw[who]).length, 6, `${who} is sent as many in the plain world`);
+    assert.ok(!/"tide"|"surface"|"level"|"cells"|"keys"|T[12]\b/.test(told.join(" ")), `${who} is told of no tide, level, place or cell`);
+  }
+  assert.equal(r.hidden.w.state.tides, undefined, "both tides ran to their end, the far one's last step at round 7");
+  const dm = JSON.stringify(r.hidden.raw.dm);
+  assert.ok(dm.includes('"surface":15') && dm.includes('"surface":20'), "the DM is told of the far tide's steps, the last included");
+});
+
 // ---- swimming (#853, E4): Control Water cast by a DM-hidden caster over water, a hidden creature that swims into it after, and the spell ending ----
 // A pond of water 10 feet deep (q 1 to 4) in a stone cave. A hidden caster (a goblin the DM gave Control Water) floods or parts it (an area spell reveals the creatures it catches, by
 // the engine's own rule, so no hidden creature is in the cube at the cast); a hidden creature then comes to the water's surface, or the trench's bed, and the spell is ended: the water comes down
@@ -7914,4 +7941,44 @@ for (const state of ["hidden"]) test(`following: a follower left behind is sent 
   assert.equal(hidden.w.state.map.objects[0].state, state, "nobody found the trap, so the two worlds must look the same");
   assert.ok(JSON.stringify(hidden.raw.Pat).includes("too far to keep up"), "and the words are the too-far ones");
   assert.ok(!JSON.stringify(hidden.raw.Pat).includes("hazard"), "no hazard is named");
+});
+
+// ---- How far a faller falls, asked of Feather Fall (#1910) ----
+// Pat's fighter walks into a sprung pit; Sam's wizard, who sees it, is asked whether to cast Feather Fall. The room at the bottom is a region the players are not sent, and it lies 30 feet down in one world and
+// 50 in the other: the question must not say how far (it says "falling", as before), nor anything else that depends on the depth, to either player, nor the table's wait to Pat.
+const pitDepth = (depth) => (w) => {
+  const m = w.state.map;
+  m.levels.find((l) => l.id === "cellar").z = -depth;
+  m.objects.find((o) => o.id === "pit").fall = depth;
+};
+test("feather fall: the question about a fall into a room the players are not sent does not say how far (#1910)", () => {
+  const r = twin({
+    seed: 7,
+    setup(w) {
+      for (const [n, id] of [["Pat", "fighter"], ["Sam", "wizard"]]) w.state.entities[id].owner = w.ids[n];
+      const tiles = (z) => Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.col(h), { t: "stone" }]));
+      w.must({ type: "loadMap", map: newMap({ id: "p", name: "Pits", starts: [{ q: -4, r: 0 }],
+        levels: [{ id: "ground", name: "Ground", z: 0, tiles: tiles() }, { id: "cellar", name: "Cellar", z: -30, tiles: tiles() }],
+        regions: [{ id: "below", name: "Below", level: "cellar", hexes: Object.keys(tiles()), revealed: false }],
+        objects: [{ id: "pit", def: "pit-trap", level: "ground", at: { q: 1, r: 0 }, state: "found", fall: 30 }] }) });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const id of Object.keys(w.state.entities)) if (w.state.entities[id].side === "foe") delete w.state.entities[id];
+      w.must({ type: "place", actor: "fighter", to: { q: -2, r: 0 } });
+      w.must({ type: "place", actor: "wizard", to: { q: -3, r: 0 } });
+      const c = w.state.entities.wizard;
+      Object.assign(c, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
+      if (!c.spells.includes("feather-fall")) c.spells.push("feather-fall");
+      c.reactions = { "feather-fall": "ask" };
+    },
+    steps: [
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 1, r: 0 } } },
+      { by: "Sam", send: { t: "sync" } },
+      { by: "Pat", send: { t: "sync" } },
+    ],
+  }, { hide: pitDepth(50), plain: pitDepth(30) });
+  const pending = r.hidden.w.state.pending;
+  assert.ok(pending && pending.ask.trigger === "fall", "the question waits in the hidden world");
+  assert.equal(pending.ask.feet, undefined, "and it was asked without the feet");
+  assert.ok(!JSON.stringify(r.hidden.raw.Sam).includes("\"feet\""), "Sam is sent no feet");
+  assert.ok(JSON.stringify(r.hidden.raw.Sam).includes("\"trigger\":\"fall\""), "but the question itself");
 });

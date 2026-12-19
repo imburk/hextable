@@ -1,11 +1,11 @@
-import { sleep, scenario, wait, state, shown, waitShown, open, calm, panelTab } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, calm, panelTab, closeMenu } from './lib.mjs';
 import { mkdirSync } from 'node:fs';
 
 // ---------- the formation popup (docs/specs/table-ui.md, "E22: formations, client", issue #304) ----------
 // Solo as the DM at 1280x800 and at 390x844 with touch, on hexes and on squares. Lead sends `partyFollow` and the popup opens with the
 // leader fixed in front and a token for exactly those the engine says follow; a preset and OK send `formation { shape }`; a token dragged
 // (mouse) or tapped and then a cell tapped (touch) sends `formation { slots }`; Cancel sends nothing; after the leader has walked, the
-// places show as faint cells on the map; in a fight there is no Lead and no Formation row. SMOKE_SHOTS=<dir> saves screenshots.
+// places show as faint cells on the map; Lead the party falls in at once in three taps (#1828), the sheet one tap further; in a fight there is no Lead and no Formation row. SMOKE_SHOTS=<dir> saves screenshots.
 
 const ids = (page) => state(page, (S) => Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead && !x.hidden && x.follow === 'fighter').map((x) => x.id).sort());
 const rowClick = async (page, id) => {
@@ -33,6 +33,9 @@ async function pass(browser, url, label, opts, grid) {
         await page.click('#lobby-solo'); await wait(page, () => window.hextable?.state?.entities?.fighter);
         await page.evaluate(() => window.hextable.select('fighter'));
         await rowClick(page, 'lead');
+        await sleep(400);
+        if (await shown(page, '#fm')) throw new Error('Lead opened the sheet: the shape is one further tap (#1828)');
+        await rowClick(page, 'formation');
         await waitShown(page, '#fm');
         const want = await ids(page);
         const got = await page.$$eval('#fm .fm-tok:not(.lead)', (t) => t.map((x) => x.dataset.id).sort());
@@ -49,6 +52,42 @@ async function pass(browser, url, label, opts, grid) {
         await page.click('#fm-ok');
         await waitShown(page, '#fm', false);
         await wait(page, () => window.hextable.state.entities.fighter.formation?.shape === 'pairs');
+      });
+
+      // #1828: from a hero selected outside a fight, Lead is the die, the hero, Lead: three taps. The party falls in at once in the shape last used, the
+      // sheet stays shut (also after Done), and the shape is one tap on the row that is then there.
+      await run.do('Lead the party in three taps, in the shape last used; the shape is one tap further and the sheet stays shut after Done', async () => {
+        const unfollow = async () => { await page.evaluate(() => { const h = window.hextable; for (const x of Object.values(h.state.entities)) if (x.side === 'party' && x.follow) h.act({ type: 'follow', actor: x.id, leader: null }); }); await wait(page, () => !Object.values(window.hextable.state.entities).some((x) => x.side === 'party' && x.follow)); };
+        const aTap = async (sel) => { await (touch ? page.locator(sel).first().tap() : page.locator(sel).first().click()); await sleep(700); };
+        const leadByTaps = async () => {
+          await closeMenu(page); await page.evaluate(() => window.hextable.select('fighter')); await sleep(300);
+          let taps = 0;
+          await aTap('#btn-menu'); taps++; await waitShown(page, '#menu-arc');
+          await aTap('#arc [data-place="c:fighter"]'); taps++; await waitShown(page, '#ap-explore [data-row="lead"]');
+          if (!(await shown(page, '#ap-explore [data-row="lead"]'))) { await aTap('#ap-explore .ap-more summary'); taps++; }
+          await aTap('#ap-explore [data-row="lead"]'); taps++;
+          return taps;
+        };
+        await unfollow();
+        const first = await leadByTaps();
+        await wait(page, () => window.hextable.state.entities.fighter.formation?.shape && Object.values(window.hextable.state.entities).filter((x) => x.follow === 'fighter').length >= 2);
+        if (await shown(page, '#fm')) throw new Error('the sheet opened after Lead');
+        if (first > 3) throw new Error(`Lead took ${first} taps`);
+        if ((await shape()) !== 'pairs') throw new Error(`the party fell in as ${await shape()}, not in the shape last used (pairs)`);
+        // The shape is one tap further: the row that is there now; pick Wedge and Done (the shape is remembered for the next Lead).
+        await aTap('#ap-explore [data-row="formation"]'); await waitShown(page, '#fm');
+        await page.click('#fm [data-shape="wedge"]'); await page.click('#fm-ok'); await waitShown(page, '#fm', false);
+        await wait(page, () => window.hextable.state.entities.fighter.formation?.shape === 'wedge');
+        await sleep(600);
+        if (await shown(page, '#fm')) throw new Error('the sheet is open after Done');
+        await unfollow();
+        const again = await leadByTaps();
+        await wait(page, () => window.hextable.state.entities.fighter.formation?.shape === 'wedge' && Object.values(window.hextable.state.entities).filter((x) => x.follow === 'fighter').length >= 2);
+        await sleep(600);
+        if (await shown(page, '#fm')) throw new Error('the sheet opened after the second Lead');
+        if (again > 3) throw new Error(`the second Lead took ${again} taps`);
+        console.log(`    taps ${tag}: Lead ${first}, again ${again}, shape 1 more`);
+        await closeMenu(page);
       });
 
       await run.do('after the leader walks, the places show on the map as cells', async () => {

@@ -1,13 +1,13 @@
 // Making creatures from templates and character sheets, and remaking one when its sheet changes
 // (engine.js).
-import { CONTENT, MONSTER_ACTIONS, SPELLS } from '../content/index.js';
+import { CONTENT, MONSTER_ACTIONS, MONSTERS, SPELLS } from '../content/index.js';
 import { lintRecord, monsterCastIds } from '../content/schema.js';
 import { gridOf } from '../grid.js';
 import { ground, overlapAt } from '../space.js';
 import { xpFor } from '../rewards.js';
 import { barriers } from '../walls.js';
 import { classesOf, derive, missingOf, missingSpeciesOf, validate } from '../derive.js';
-import { fail, featOf, hpOpts, living, RuleError } from './shared.js';
+import { fail, featOf, hbId, hpOpts, living, RuleError } from './shared.js';
 import { fitsOn } from './world.js';
 import { effectsOf, endEffect } from '../durations.js';
 
@@ -88,7 +88,7 @@ export function resheet(s, e, sheet, ev) {
 // A character made again from the sheet it already has (`refresh`): the sheet is checked whole, and a problem it has is named.
 // Unlike `resheet`, a problem the sheet had all along is not let through: the point is a sheet that plays as it is now.
 export function refreshOne(s, e, ev) {
-  e.kind === 'pc' || fail(`${e.name} is not a character.`);
+  if (e.kind !== 'pc') return refreshMonster(s, e, ev);          // a monster is made again from its stat block, below
   e.sheet || fail(`${e.name} was typed in by hand and has no sheet to refresh from.`);
   !e.form || fail(`${e.name} is in the form of a ${e.form.name}. Leave the form first.`);
   // A stored sheet is old data and may be malformed in ways `validate` does not expect: any throw is a problem with the sheet.
@@ -97,6 +97,46 @@ export function refreshOne(s, e, ev) {
   catch (err) { fail(`Its sheet could not be read: ${err instanceof Error ? err.message : String(err)}`); }
   problems.length === 0 || fail(`${e.name}'s sheet can't be played as it is. ${problems[0]}`);
   remake(s, e, record, sheet, ev);
+}
+// A monster made again from its stat block (`refresh` with a monster for `actor`; docs/specs/grapple-shove.md): a placed monster from before the block
+// gained something (the grapple defaults, a trait, a corrected number) has it now, and keeps what play and the DM did to it.
+// Every field of a creature is either REMADE from the block or KEPT; none is lost by being forgotten here: a field that is neither named below nor
+// made by the block is kept as it is, so a kind of play state added later stays.
+//   Remade (`FROM_BLOCK`): what the block gives. Armor Class, Speeds (but see kept), senses, abilities, saves, skills, defences, attacks, actions, traits and their uses, spells and slots,
+//     size, Hit Point maximum, the legendary block. Where the new block has none of one, the creature has none: a trait it lost is gone.
+//   Kept, by the one list `carryPlay` keeps for every remake: Hit Points as damage taken (never below 1 for one that is up; 0 stays 0, a corpse stays one), conditions, death saves, Temporary Hit Points,
+//     reaction, hidden and hiding, light, who it follows, rides or is ridden by, its pocket dimension; slots, feature uses, recharges (`spent`) and daily uses (`charges`) spent; the legendary counters;
+//     what the DM set with `setSpeed`; what it was given (`gear`, `coins`). Also kept, as `carryPlay` has them: a Hit Point maximum lowered by a drain (`maxLost`).
+//   Kept here: who it is (id, `tpl`, name, kind, side, owner, place and height, `enc`), and what the block adds to its Hit Point maximum: Hit Point maximum gained from a lasting effect (Aid, Heroes' Feast)
+//     is read back from the effect's parts, so it is not lost and not given twice when the effect ends.
+//   Not touched: the fight (its place in the order and what it has used this turn live in `s.encounter`, by id), lasting effects, zones and bonds, which name it by id.
+// Refused, nothing changes: no stat block (typed in by hand, or the block's pack is not loaded), a creature a spell made (a summon, a familiar: its numbers came from its caster; a pet or mount the DM bonded is not one), a creature in another form,
+// one with an ability score lowered (the lowered score, and the saves and skills worked from it, would be lost: restore it first), and no room for a changed size.
+// A Hit Point maximum has no way to be set by hand for a monster, and none is rolled (`hp` is the block's number): the block's, plus what is gained, less what is drained.
+const FROM_BLOCK = new Set(['level', 'size', 'ac', 'hp', 'maxHp', 'speed', 'speeds', 'hover', 'senses', 'abil', 'prof', 'initBonus', 'saveProf', 'saveBonus', 'skills', 'expertise', 'tools', 'skillBonus',
+  'features', 'attacks', 'actions', 'spells', 'slots', 'slotsMax', 'feats', 'castAbil', 'uses', 'resist', 'vuln', 'immune', 'conditionImmune', 'legendary']);
+const SETTLED = new Set(['spent', 'charges', 'legend']);         // laid again by `carryPlay` where the new block still has the action or the legendary block
+export const MONSTER_FIELDS = { remade: [...FROM_BLOCK], settled: [...SETTLED] };
+// What lasting effects add to a creature's Hit Point maximum now (Aid, Heroes' Feast: a part with `hpMax`), which a block does not have.
+const hpGained = (s, e) => effectsOf(s).reduce((n, fx) => n + fx.parts.reduce((m, p) => m + (!p.ended && p.target === e.id && Number.isInteger(p.hpMax) ? p.hpMax : 0), 0), 0);
+export function refreshMonster(s, e, ev) {
+  typeof e.tpl === 'string' || fail(`${e.name} was typed in by hand and has no stat block to refresh from.`);
+  // A bond the DM made (`bond`, companions.js: a pet, a hired mount) changes nothing about the creature's numbers, so it is made again like any monster and keeps its bond (bonds name it by id).
+  // A bond a spell made carries `source` (the spell) or `fx` (its lasting effect): that creature's numbers came from its caster.
+  const byDm = e.bond && e.bond.source == null && e.bond.fx == null && e.bond.dominated !== true;
+  ((!e.bond || byDm) && !Object.hasOwn(CONTENT.summons, e.tpl)) || fail(`${e.name} was made by a spell, and its numbers came from its caster, so a stat block cannot make it again.`);
+  !e.form || fail(`${e.name} is in the form of a ${e.form.name ?? 'another creature'}. Leave the form first.`);
+  Object.hasOwn(MONSTERS, e.tpl) || fail(`${e.name}'s stat block "${e.tpl.slice(0, 60)}" is not in this table's rules${hbId(e.tpl) ? ' (its homebrew pack is not loaded)' : ''}, so there is nothing to refresh from.`);
+  const lowered = Object.keys(e.abilLost ?? {});
+  lowered.length === 0 || fail(`${e.name} has a lowered ${lowered.map((k) => k.toUpperCase()).join(', ')} score, which a new stat block would give back. Restore it first.`);
+  const block = MONSTERS[e.tpl];
+  const fresh = makeEntity(block, { id: e.id, tpl: e.tpl, kind: e.kind, side: e.side, name: e.name, pos: e.pos, owner: e.owner ?? null, ...(e.type !== undefined ? { type: e.type } : {}) });
+  fresh.maxHp += hpGained(s, e);
+  carryPlay(e, fresh, block);
+  for (const k of Object.keys(e)) if (!(k in fresh) && !FROM_BLOCK.has(k) && !SETTLED.has(k)) fresh[k] = e[k];
+  if (!e.dead && fresh.size !== e.size) needRoom(s, e, fresh.size);
+  s.entities[e.id] = fresh;
+  ev.push({ type: 'edited', id: e.id, hush: true });        // the DM's alone (`hush`, view-events.js): what a foe is made of is not told to players, hidden or seen
 }
 // Magic items of the pack onto a built character's sheet, carried and not worn, each with the next free key ("i3").
 // Returns the sheet entries. Refused (a variant missing, too many items), nothing changes.
@@ -239,6 +279,14 @@ export function carryPlay(e, fresh, record, sheet, taken) {
     if (f.overchannel && e.uses?.[f.id] !== undefined) fresh.uses[f.id] = e.uses[f.id];     // Overchannel's uses since the last Long Rest
   }
   keepAway(e, fresh, sheet);
+  // A monster's actions that recharge or have uses a day (`spent`: a recharge not yet made; `charges`: uses left, absent when none were used): what was spent stays spent, by the action's id, the new
+  // maximum less what was used. An action the new block no longer has takes its record with it. Its legendary counters (`legend`: actions used, Legendary Resistance used, the lair mark) stay as they are.
+  for (const def of fresh.actions ?? []) {
+    const was = (e.actions ?? []).find((x) => x.id === def.id);
+    if (def.recharge && e.spent?.[def.id]) (fresh.spent ??= {})[def.id] = true;
+    if (def.uses && was?.uses && Number.isInteger(e.charges?.[def.id])) (fresh.charges ??= {})[def.id] = Math.max(0, def.uses.n - Math.max(0, was.uses.n - e.charges[def.id]));
+  }
+  if (e.legend && fresh.legend) fresh.legend = structuredClone(e.legend);
   if (fresh.hitDie && e.hd !== undefined) fresh.hd = Math.max(0, fresh.level - Math.max(0, (e.level ?? 0) - e.hd));
   // Hit Dice of several sizes: what was spent of each size stays spent.
   if (fresh.hdBy && e.hd !== undefined) {
@@ -248,14 +296,16 @@ export function carryPlay(e, fresh, record, sheet, taken) {
   }
   // XP earned is kept; a level given by hand starts at least at its threshold. A record typed in with a LOWER level than the
   // creature had is the DM's word: its XP is the record's own.
-  if (sheet !== undefined || (record.level ?? 0) >= (e.level ?? 0)) fresh.xp = Math.max(e.xp ?? 0, fresh.xp ?? 0);
+  if (e.kind === 'pc' && (sheet !== undefined || (record.level ?? 0) >= (e.level ?? 0))) fresh.xp = Math.max(e.xp ?? 0, fresh.xp ?? 0);      // (a monster has no Experience Points)
   // Gear handed over in play (give, loot) is kept, unless the new sheet changes the gear list itself.
   // A hand-typed record (`sheet` undefined, `editCharacter`) is the DM's word on the gear: it stands.
-  if (sheet && Array.isArray(e.gear) && JSON.stringify(sheet.gear ?? []) === JSON.stringify(e.sheet?.gear ?? [])) fresh.gear = [...e.gear];
+  // A monster's stat block lists none, so what it was given stays.
+  if (e.kind !== 'pc' ? Array.isArray(e.gear) : sheet && Array.isArray(e.gear) && JSON.stringify(sheet.gear ?? []) === JSON.stringify(e.sheet?.gear ?? [])) fresh.gear = [...e.gear];
   // What the DM set with `setSpeed` is laid over what the sheet gives (a creature with no record is made exactly as before).
   // A record typed in wins: a grant stays only for a way of moving where the record's Speed is what the creature has now (the form sends
   // back what it shows, so an untouched Speed keeps the grant; a Speed the DM typed differently drops it).
-  if (e.speedSet !== undefined) regrant(fresh, sheet !== undefined ? e.speedSet : untouchedGrants(e, record));
+  // A monster, like a creature with a sheet, is made from content, not typed in: the DM's grant is laid over what its block gives.
+  if (e.speedSet !== undefined) regrant(fresh, sheet !== undefined || e.kind !== 'pc' ? e.speedSet : untouchedGrants(e, record));
   // A familiar in its pocket dimension (companions.md, stage C5c) is still this creature's: it comes with it, and only that.
   delete fresh.pocket;
   if (e.pocket !== undefined) fresh.pocket = e.pocket;
@@ -269,6 +319,13 @@ export function tellMissing(ev, e, sheet) {
   for (const m of sheet ? missingOf(sheet) : []) ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}: its subclass "${m.id}" is not loaded at this table, so its subclass features and spells are absent until its pack is added again.` });
   for (const m of sheet ? missingSpeciesOf(sheet) : []) ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}: its species "${m.id.slice(0, 60)}" is not loaded at this table, so it has none of its species traits until its pack is added again.` });
 }
+// The creature itself at its new size (`...e`: its id and its ride), so the other half of a ridden pair is never in
+// its way (space.js, `paired`; DEBT W13). Refused, nothing changes, when there is no room for it where it stands.
+function needRoom(s, e, size) {
+  const body = { ...e, size };
+  (!ground(s.map, e.pos) || fitsOn(s.map, body, e.pos, barriers(s.map))) || fail(`There isn't room for ${e.name} to be ${body.size} there.`);
+  !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, body, e.pos, gridOf(s.map))) || fail(`Someone is in the way of ${e.name} growing.`);
+}
 export function remake(s, e, record, sheet, ev) {
   let taken;
   // A drained creature is made again with its reduction taken off the sheet's scores before `derive` works out what it can (attacks, Armor Class, ...): one source of truth (#1187).
@@ -277,11 +334,7 @@ export function remake(s, e, record, sheet, ev) {
   e.kind === 'pc' || fail(`${e.name} is not a character.`);
   const problems = lintRecord(record, { spells: SPELLS });
   problems.length === 0 || fail(`That change can't be made. ${problems[0]}`);
-  // The creature itself at its new size (`...e`: its id and its ride), so the other half of a ridden pair is never in
-  // its way (space.js, `paired`; DEBT W13).
-  const body = { ...e, size: record.size ?? 'medium' };
-  (!ground(s.map, e.pos) || fitsOn(s.map, body, e.pos, barriers(s.map))) || fail(`There isn't room for ${e.name} to be ${body.size} there.`);
-  !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, body, e.pos, gridOf(s.map))) || fail(`Someone is in the way of ${e.name} growing.`);
+  needRoom(s, e, record.size ?? 'medium');
   const fresh = makeEntity(record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos, owner: e.owner, ownerName: e.ownerName });
   carryPlay(e, fresh, record, sheet, taken);
   fresh.sheet = sheet;

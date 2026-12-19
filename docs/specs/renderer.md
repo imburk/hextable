@@ -269,12 +269,16 @@ How the wait works without the server waiting:
 - Each client queues the updates it receives and plays them. In `wait`, the
   action bar shows a quiet "…" while the queue plays; a tap on a control, or on
   the map, skips instead of acting. Nothing the player taps is lost silently:
-  the skip is the visible answer.
+  the skip is the visible answer. Since #1820 the first tap on the map while beats play
+  says whose turn is playing ("Tap again to skip.") and the next one skips; buttons skip at once, as before.
 - The monster AI runs in the DM's browser. It now starts its next step when
   the DM's queue is empty plus a short pause, instead of after a fixed 800 ms,
   so monsters act at the pace the DM sees. Players' queues are usually a beat
   behind or level with the DM's, never ahead, since they receive the same
   updates at the same time.
+  *Amended (#1860, #1862):* the pause is 350 ms at `wait` and at `flow`, and 150 ms at `instant` (it was 800 ms there, so whoever picked Instant waited longest; the smoke passes ask for the 800 ms by the device preference `hextable.aiPauseInstant`, set once in `scripts/smoke/lib.mjs`, which only they use). A skip (the "…", Esc, a tap) pressed while a foe's turn plays also hurries the rest of that run of foe turns:
+  their updates are shown at once (log lines and floating numbers still come), their dice are not thrown (#1867: they held every attack of the run for 2 to 4 s; the rolls stay in the log), and the pause is 120 ms, until a hero's turn, a question or the end of the fight (`packages/client/pace.js`). At `flow` the "…" is offered while a foe's turn plays, and Esc skips. The dice of a foe's attack are in the air with the timeline idle (#1870): at every pace the "…" is offered then, and the button, Esc (nothing armed) and a tap on the dice each end the throw and hurry the rest of the run. Whose turn it is comes from the state of the update the dice belong to, not the one before it. A hero's own dice: a tap ends that throw and nothing else.
+  *Amended (#1873):* the monsters' run has gaps (something moves for half a second, then nothing for a second or more), and the "…" used to come and go with the beats. On the screen that plays the monsters (the DM's, or solo, with the switch "Run monsters automatically" on and nothing waiting for a party creature) it is offered for the whole run, from the first foe's turn to the hero's turn, a question or the end of the fight, moving or not, at every pace; the button stays put, Esc with nothing armed does the same, the waiting note names the turn, and a press between two steps starts the hurry as one during a step does (the step that waits for its pause is sent after the short one). Once the hurry is on, the button goes. A legendary window that plays itself after a foe's turn is part of the run. On a screen that does not play the monsters, and for a DM who plays them by hand, nothing changes: it is offered while something plays. One pure function in `pace.js` (`skipOffered`) answers for the button, Esc and the note, and `autoSends` says what the screen sends next, for the pause (app.js `idled`) and the offer alike.
 - Another player's action that arrives while your queue is playing is queued
   after it. Two players acting at once in exploration see both, in the order
   the server applied them.
@@ -569,6 +573,29 @@ Antialiasing is chosen when the canvas is created and cannot change later; it
 is off on phones whose screens have a pixel ratio of 2 or more, where it buys
 little.
 
+**A name whole on the screen (#1858).** A label is centred on its creature, so one near the side of the screen hung over it. `shiftIn` (labels.js, pure) is how far the renderer moves a label sideways, from the label's cached width and the room the page leaves (`edgeNow`: the TV margin counts as cut; read when the page's size or margin changes, never every frame): inward by as much as it overhangs, while the creature is on the screen. A creature off the screen leaves its label alone, and the move fades out over a label's width beyond the edge, so nothing jumps as the camera turns. A label wider than the room starts at the left side. `keepNames` judges the moved place; only the label's transform changes, so which creature a tap picks is as before. `SMOKE_ONLY=labelheap` checks it at 390x844 at Large.
+
+**The camera at the start of a turn (#1823).** On a screen up to 600 CSS pixels wide, the start of a turn the viewer plays no longer
+looks at the hero alone, with the foes 20 to 60 ft off cut by the edge. The renderer's `frame(ids, rect, { snap, centre, zoom })` takes the hero
+and the foes nearest it (every one within 70 ft, nearest first, up to twelve: #1837, the 7th and 8th of a fight stood cut by the edge when only six were offered, only those of the viewer's own state: never a hidden one, and the renderer leaves out any it
+does not draw) and the part of the map that shows (`visibleRect` in `nexttarget.js`: the page less the bars). The pure `fitCamera` slides the
+middle towards the group and pulls the camera back, never in, as far as the zoom stops (`ZOOM`: 7 to 48), until the hero and every foe are
+whole in the clear part. Where they cannot all fit, the farthest foe is let go and it is tried again, the hero kept; where all are in view
+already, or none can be fitted, nothing is done and the camera goes to the hero as it always did. The move is a goal the camera eases to
+(`goal` for the middle, `distGoal` for the distance); reduced motion snaps it; a pan, a pinch or the wheel of the player's drops both, so a
+player's own view is never fought. A wide screen is unchanged.
+
+**The turn's framing is made again when the hint bar grows (#1837).** An armed attack or spell lays a taller hint bar over the top of the map than the one the turn was framed under. The bar's resize asks the same look again
+(`frame(..., { refit: true })`, from where the camera is going): the renderer does it only while the view is as the last `frame` or `focus` left it; its `hand` counts the player's own pans, zooms and turns, and any since drops the refit.
+Next target brings one creature to the middle and lets the refit go. While a reaction question's card waits for the viewer the aim's hint bar is put away (the aim stays; the bar is back when it is answered).
+
+**A creature is a body, not a point (#1823).** `bodyOf(id)` is where a creature is drawn: its foot, its head and how wide a finger must be to
+take it (never under 22 pixels on a phone). "Next target" counts a creature off the map when its body is cut by the edge or a bar, or when
+no point of it is free of the boxes over the map; it brings one to the middle of the clear part (`frame` with `centre`), clear of the hint
+bar. A tap reports `under`, the creatures whose drawn bodies are under the finger, nearest first: with an attack, a harmful spell or an
+action that wants a foe armed, where the ray meets a friend first and a lit foe's body is under the same finger, the foe is meant
+(`foeUnderFinger` in `tilepick.js`); a tap on the friend alone still asks (#1659), and an aim that may take friends is unchanged.
+
 ## Known costs and risks
 
 - **Fill to walls draws floor outside the hex grid.** A player sees floor in a
@@ -719,7 +746,7 @@ can run in parallel after R2. R10 decides the rest.
     then picture. The character card, tracker, sheet and action bar are redrawn when the picture is still, not per
     beat. In `wait` the dock shows a quiet "…" (a tap on it, on the map or on a control, or Escape, skips and does
     not act), and the monster AI starts its next step 350 ms after the picture is still; in `flow` and `instant` it
-    keeps its 800 ms. The server never waits.
+    kept its 800 ms (as built; #1860 and #1862 changed that: 350 ms at `flow`, 150 ms at `instant`, see Decision 3's amendment). The server never waits.
   - Programmatic `act()` (`window.hextable.act`) settles the beats first and then sends, never dropped (#705); the UI's own controls skip and do not act.
   - `pace` is read in one place, `pace()` in `app.js`, from `paceFor({ table, mine, reduced })`: the table's setting
     (`state.settings.pace`, `wait` if absent), which a player may only make quicker through their own preference
@@ -984,3 +1011,18 @@ Creatures are glTF models from CC0 packs, drawn in place of the pawn. What stand
 - *Smoke.* New pass `models` (`scripts/smoke/models.mjs`; `smoke.yml` lists it), at 1280 x 800 and 390 x 844 with touch, at pace `flow` (at `instant` nothing plays): the lobby fetches no model and no loader; the valley's heroes, goblins and skeletons are the models the theme names and the wolf is not; no ogre file with no ogre; a hero is 5 ft tall and a goblin no wider than a hex; a walk plays run and ends idle; a hero's blow plays attack, turned to the goblin, and ends idle; a goblin at 0 falls and holds, and brought back plays the stand; an ogre is 9 ft across at most and 10 ft tall at most and its file is fetched when it appears; a tap on a model picks its creature; and `?models=off` shows pawns and fetches nothing. Test: `models.test.js` (the pure half and the pack's data and files; `render-three.test.js` copies `models.js` too, the only change to it).
 - *Left out / not verified.* Models do not receive shadows (nor do pawns); the last-seen outline, the line down to a flier and the outline of a creature under a floor use the pawn or nothing; nothing but the starter pack; no Settings control; the KayKit models are not compressed (quantising would save about a third); the pictures were seen in software GL only: frame times, memory and battery of skinned models on a phone are unknown (the governor was not changed: it counts pixels and shadows, not skinned meshes).
 
+
+### Names in a heap (#1845)
+
+Name labels no longer lie over each other. `labels.js` (pure, tested in Node) chooses, once a frame, which labels keep their name: the creature the keys marked, then the one whose turn it is, the selected one, those an armed action lit, then the nearest to the eye, the dead last. A name that would be drawn over a kept name loses it: the label keeps its bar and its marks and the class `nameless` draws its name in no colour (the words stay in the page, so a screen reader has what it had, and nothing moves). A place pill ("Sea cave (-140 ft)", the `.lvl` tag) gives way to any name the same way (`pillless`, clear, its words kept). Against flicker: a name that has its place keeps it unless another of the same importance is clearly nearer (15 %), and a name that lost it needs `MARGIN` (6 px) of room around it before it comes back. The sizes of a label's parts are measured once, when its words or classes change (`setState`, the level tag, the key mark, the fonts arriving), and every frame only compares numbers; no layout is read per frame. The height tag (`.alt`, a button that sends `hextable-height-tag`) is never taken away, so it stays tappable when its creature's name gave way; a name of another creature may still be drawn over it (not settled: see the pull request). Smoke pass `labelheap`: eight creatures in a heap at 390x844 with touch and at 1280x800, no two drawn names meet.
+
+### What else is drawn over a name (#1851, second pass)
+
+The first pass counted only names, so a name could still lie under the bar, a mark or the height tag of another creature, and the "Following" mark of a creature that kept its name could lie over another name. The rule now, in `keepNames` (labels.js), whose items carry `parts`, `bars` and `follow` rectangles measured with the rest of a label:
+
+1. A label that keeps its name is drawn above the labels that lost theirs, and the more important above the less (`z`, an inline z-index from the order the names were chosen in; it changes only when that order does, so it does not flicker). A bar or breath bar of a creature with no name therefore never takes a name away: the name is over it.
+2. A bar or breath bar (`bars`) counts against a name only when its label is above that name, that is, its creature's name was kept before (more important, or nearer). Between two kept names the more important is on top.
+3. Marks with words ("Dodging", "Prone", "Dying") and the height tag (`parts`) count against the names of every other creature, because words over words cannot be read. The turn's, the selected, the marked and an armed action's names (tier lit or better) win over every part, and are drawn on top.
+4. "Following" is clear (class `followless`) when it would lie over a kept name or over a part or bar of another creature. The margin rules of the first pass apply to all of it (a lost name needs `MARGIN` of room from a part, a kept one needs none).
+
+Smoke pass `labelheap` also puts a gargoyle and an Archmage in the heap, some following, one dodging, and checks by what is on top (`elementFromPoint` with the labels made hit-testable) that a kept name has nothing of another label over it.

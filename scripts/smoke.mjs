@@ -25,14 +25,21 @@
 import { mkdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { ARGS, startServer, stopServer, failures, seeded } from './smoke/lib.mjs';
+import { ARGS, startServer, stopServer, failures, seeded, slowAi } from './smoke/lib.mjs';
 
 // SMOKE_ONLY name -> the pass files (in scripts/smoke/) it runs, in order.
 const REGISTRY = {
   base: ['solo', 'multiplayer'],
   armed: ['armed'],
+  walkup: ['walkup'],
   aimrange: ['aimrange'],
-  objectaim: ['objectaim', 'objectstate'],
+  nextaims: ['nextaims'],
+  cancelaim: ['cancelaim'],
+  nametap: ['nametap'],       // #1881
+  lobbywait: ['lobbywait'],       // #1889
+  tvsize: ['tvsize'],
+  classfeatures: ['classfeatures'],
+  objectaim: ['objectaim', 'objectstate', 'objectuse'],       // #1918: objectuse
   placeaim: ['placeaim'],
   walls: ['walls'],
   circle: ['circle'],
@@ -84,6 +91,7 @@ const REGISTRY = {
   standin: ['standin'],
   slotforms: ['slotforms'],
   models: ['models'],
+  modelhost: ['modelhost'],
   allowance: ['allowance'],
   rolledhp: ['rolledhp'],
   windows: ['windows'],
@@ -102,7 +110,7 @@ const REGISTRY = {
   editorbar: ['editorbar'],
   water: ['water'],
   menushift: ['menushift'],
-  seating: ['seating', 'desks'],
+  seating: ['seating', 'desks', 'open-saved'],
   bringchar: ['bringchar'],
   legendary: ['legendary'],
   destaim: ['destaim'],
@@ -119,8 +127,10 @@ const REGISTRY = {
   fissures: ['fissures'],
   wallshape: ['wallshape'],
   cubes: ['cubes'],
-  dmscreens: ['dmscreens', 'askroll'],
+  dmscreens: ['dmscreens', 'askroll', 'dmhero'],
   adventure: ['adventure'],
+  pad: ['pad'],
+  labelheap: ['labelheap'],
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
@@ -151,6 +161,7 @@ try {
   browser.newContext = async (opts, { pace = 'instant' } = {}) => {
     const c = await newContext(opts);
     await seeded(c);                                              // SMOKE_SEED=<n> replays a solo valley (lib.mjs)
+    await slowAi(c);                                              // the monsters pause as long at `instant` as before #1862 (lib.mjs), so the passes are paced as they were
     // Google Chrome (CI's SMOKE_CHROME) asks for /favicon.ico on a context's first page, unlike Playwright's Chromium; the game has none, and the
     // 404 is a console error that failed the first scenario of every job on #1129's first run. Answer it empty.
     await c.route('**/favicon.ico', (r) => r.fulfill({ status: 204, body: '' }));

@@ -17,6 +17,29 @@ export function surfaces(map, h) {
   }
   return out.sort((a, b) => a.z - b.z);
 }
+// The columns of surfaces of a map, kept for a run of searches that read the map and change nothing (#1894: the searches of one `march`). `cache(map)` is the lookup `(h) => surfaces(map, h)` over what was
+// read before, so long as the map is what it was: it is checked each time the lookup is asked for (the levels, their heights, and each tile and its height), and a map that has changed in any of them
+// starts the cache over. A change of the map inside the run (a trap that gives way, a tide, a door's own) never shows an older column. Nothing in it is sent or saved.
+export function columnCache() {
+  let held = null;
+  const by = new Map();
+  const stamp = (map) => map.levels.map((l) => { const tiles = Object.values(l.tiles); return { l, z: l.z, dict: l.tiles, tiles, hs: tiles.map((x) => x.h ?? 0) }; });
+  const same = (map) => {
+    if (map.levels.length !== held.length) return false;
+    for (let i = 0; i < held.length; i++) {
+      const was = held[i], l = map.levels[i];
+      if (l !== was.l || l.z !== was.z || l.tiles !== was.dict) return false;
+      const now = Object.values(l.tiles);
+      if (now.length !== was.tiles.length) return false;
+      for (let j = 0; j < now.length; j++) if (now[j] !== was.tiles[j] || (now[j].h ?? 0) !== was.hs[j]) return false;
+    }
+    return true;
+  };
+  return (map) => {
+    if (!held || !same(map)) { held = stamp(map); by.clear(); }
+    return (h) => { const k = h.q * 100003 + h.r; let c = by.get(k); if (!c) by.set(k, c = surfaces(map, h)); return c; };
+  };
+}
 export const hasColumn = (map, h) => map.levels.some((l) => l.tiles[col(h)]);
 
 // The water a position is in (docs/specs/fly-swim-control.md, stage E1): water is a volume from the bed of a water tile up to its
@@ -43,6 +66,8 @@ export function ground(map, pos) {
   return standsOn(surfaces(map, pos), pos.z ?? 0);
 }
 const standsOn = (column, z) => column.find((sf) => sf.z === z) ?? waterIn(column, z);
+// `ground` on the surfaces already read of the position's column.
+export const groundIn = (column, pos) => standsOn(column, pos.z ?? 0);
 
 // A floor between two positions (line of effect, #240; a lasting area's reach, #1433, DEBT T191): a surface over the head of the lower one and at or below the higher one, so something standing on a floor
 // is above it and something under it is below. Only the lower position's own column is read (the surfaces a creature has over its head), unless the higher simply stands at its own edge: the exemption is for a

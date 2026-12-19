@@ -12,7 +12,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 await imp('shared/engine.js');
-const { cardModel, placeClear, spellAttrs, decorateLine, rangeWords, durationWords, componentWords, HOVER_MS } = await imp('spellcard.js');
+const { cardModel, clarificationsOf, CLARIFY_LABELS, placeClear, spellAttrs, decorateLine, rangeWords, durationWords, componentWords, HOVER_MS } = await imp('spellcard.js');
 const { CONTENT } = await imp('shared/content/index.js');
 
 test('a levelled spell: header, facts, text, the reading and higher levels', () => {
@@ -20,7 +20,7 @@ test('a levelled spell: header, facts, text, the reading and higher levels', () 
   assert.equal(m.name, 'Fireball'); assert.equal(m.meta, 'Level 3 Evocation');
   assert.deepEqual(m.facts, [['Casting time', '1 action'], ['Range', '150 feet'], ['Components', 'V, S, M'], ['Duration', 'Instantaneous']]);
   assert.equal(m.text, CONTENT.spells.fireball.text);
-  assert.match(m.tierText, /^The game applies most; the DM applies: /);
+  assert.match(m.tierText, /^The game applies most; the DM applies /);
   assert.ok(m.lines.some((l) => /Dexterity saving throw/.test(l.text)));
   assert.ok(m.lines.every((l) => !/^"|^Components:|^Tier:/.test(l.text)));
   assert.ok(m.higher.length && /higher slot/.test(m.higher[0]));
@@ -36,6 +36,16 @@ test('the tier in words', () => {
   assert.deepEqual(cardModel('prestidigitation').lines, []);
   const auto = Object.keys(CONTENT.spells).find((id) => CONTENT.spells[id].tier === 'auto');
   assert.equal(cardModel(auto).tierText, 'The game applies all of it.');
+});
+test('what the DM does is on the card in full, for a spell the DM runs and for one the game runs in part (#1813)', () => {
+  const s = cardModel('scrying');
+  assert.equal(s.dm.length, 1); assert.match(s.dm[0], /Wisdom save modified by how well/); assert.match(s.dm[0], /The DM runs the save and the sensor\.$/, 'not cut short');
+  for (const id of Object.keys(CONTENT.spells)) {
+    const m = cardModel(id);
+    for (const t of m.dm) { assert.doesNotMatch(t, /^Step |\u2026$/, id); assert.ok(!t.startsWith(`${m.name}:`), id); }
+    if (m.tier === 'manual') assert.ok(m.dm.length, `${id}: a spell the DM runs says what to do`);
+    assert.ok(m.lines.every((l) => !/^The engine does not do this/.test(l.text)), id);
+  }
 });
 test('a ritual says so; every pack spell makes a card without throwing', () => {
   const rit = Object.keys(CONTENT.spells).find((id) => CONTENT.spells[id].ritual);
@@ -61,6 +71,19 @@ test('the card stays inside the screen and clear of the die', () => {
   assert.ok(q.top >= 150 && q.top + 200 <= die.top, 'below a row high on the screen, still clear');
   assert.deepEqual(placeClear(row, 340, 100, vw, vh, null), placeClear(row, 340, 100, vw, vh));
 });
+// #1924 (4): the card of a desk's hover stands beside the list, not over its foot; above the row when there is no room beside; a phone passes no list and is placed as before.
+test('a desk hover card goes beside the list it explains, else above the row', () => {
+  const vw = 1280, vh = 800, list = { left: 20, right: 420, top: 100, bottom: 780 }, row = { left: 30, right: 410, top: 300, bottom: 340 };
+  const p = placeClear(row, 340, 400, vw, vh, null, 10, 12, null, list);
+  assert.ok(p.left >= list.right, 'to the right of the list'); assert.equal(p.top, 300, 'level with the row'); assert.equal(p.width, 340);
+  const low = placeClear({ ...row, top: 700, bottom: 740 }, 340, 400, vw, vh, null, 10, 12, null, list);
+  assert.ok(low.top + 400 <= vh - 12, 'pulled up inside the screen');
+  const right = { left: 900, right: 1270, top: 100, bottom: 780 };
+  assert.ok(placeClear({ ...row, left: 910, right: 1260 }, 340, 400, vw, vh, null, 10, 12, null, right).left + 340 <= right.left, 'left of a list on the right edge');
+  const wide = { left: 12, right: 1268, top: 100, bottom: 780 }, above = placeClear({ left: 30, right: 400, top: 500, bottom: 540 }, 340, 200, vw, vh, null, 10, 12, null, wide);
+  assert.equal(above.top, 500 - 10 - 200, 'above the row when no side has room');
+  assert.deepEqual(placeClear(row, 340, 400, vw, vh, null, 10, 12, null, null), placeClear(row, 340, 400, vw, vh));
+});
 test('markup for callers', () => {
   assert.equal(spellAttrs('fireball'), ' data-spellcard="fireball"');
   assert.equal(spellAttrs('a"b'), ' data-spellcard="a&quot;b"');
@@ -80,4 +103,24 @@ test('the log keeps the spell of a cast, so its name can open the card', async (
 test('the action panel row of a spell carries its id', async () => {
   const src = (await import('node:fs')).readFileSync(join(tmp, 'actionpanel.js'), 'utf8');
   assert.match(src, /spellAttrs\(r\.spell\)/);
+});
+
+test('clarifications: official first, then common, then open, each with its label; none for a spell without', () => {
+  assert.deepEqual(CLARIFY_LABELS, { official: 'Official ruling', common: 'Common reading, not a rule', open: 'Tables differ, the DM decides' });
+  const g = cardModel('guardian-of-faith').clarifications;
+  assert.deepEqual(g.map((c) => c.by), ['official', 'open']);
+  assert.deepEqual(g.map((c) => c.label), ['Official ruling', 'Tables differ, the DM decides']);
+  const f = cardModel('flame-blade').clarifications;
+  assert.ok(f.length && f.every((c) => c.by === 'common' && c.label === 'Common reading, not a rule'));
+  for (const id of ['confusion', 'arcane-eye', 'silence', 'command']) { const order = cardModel(id).clarifications.map((c) => ['official', 'common', 'open'].indexOf(c.by)); assert.deepEqual(order, [...order].sort(), id); }
+  assert.deepEqual(cardModel('fireball').clarifications, []);
+  assert.deepEqual(cardModel('hb-x-nothing').clarifications, []);
+  assert.deepEqual(clarificationsOf('guardian-of-faith', { id: 'guardian-of-faith', name: 'a homebrew one' }), [], 'a def that is not the SRD pack\'s has none');
+});
+test('only an official line is called a ruling; a spell with no lines has none (the page puts no block for it)', () => {
+  for (const id of Object.keys(CONTENT.spells)) {
+    for (const c of cardModel(id).clarifications) assert.equal(/^Official/.test(c.label), c.by === 'official', id);
+  }
+  assert.equal(cardModel('guardian-of-faith').clarifications.length > 0, true);
+  assert.equal(cardModel('fireball').clarifications.length, 0);
 });

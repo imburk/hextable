@@ -1,0 +1,87 @@
+// Which name labels keep their name (#1845). With heroes and foes in one heap the names overlap ("GargoyleJed"), and a player reads a
+// name to know which creature to tap. Where two names would be drawn over each other the more important one keeps its name; the other
+// keeps its bar and its marks (the label draws its name in no colour: the words stay in the page for a screen reader) and gets the
+// name back as soon as there is room. A place pill ("Sea cave (-140 ft)") gives way to any creature's name in the same way.
+// The height tag ("up 10 ft") is a button and is never taken away: it is not handled here.
+//
+// Pure: no page, no clock. The renderer (render-three.js) measures a label's sizes when its words change, not every frame, and calls
+// `keepNames` once a frame with the places they are drawn at. It imports nothing, so Node tests it as it is.
+
+// Room, in pixels, a name that has lost its place must have around it before it comes back. A name that has it needs none: that is the
+// hysteresis that keeps a label from flickering while the camera moves or a creature walks.
+export const MARGIN = 6;
+// A name that has its place beats another of the same importance unless the other is this much nearer the eye (a share of the distance).
+export const STICK = 0.85;
+
+// Importance, lowest first: the creature the keys marked, the one whose turn it is, the selected one, those an armed action lit,
+// the others (by distance to the eye), the dead last.
+export const TIER = { marked: 0, turn: 1, selected: 2, lit: 3, rest: 4, dead: 5 };
+export function tierOf(id, hl = {}, dead = false) {
+  const s = String(id), is = (x) => x !== null && x !== undefined && String(x) === s, has = (l) => Array.isArray(l) && l.some(is);
+  if (is(hl.marked)) return TIER.marked;
+  if (is(hl.turn)) return TIER.turn;
+  if (is(hl.selected)) return TIER.selected;
+  if (has(hl.targets) || has(hl.allies)) return TIER.lit;
+  return dead ? TIER.dead : TIER.rest;
+}
+
+// Whether two rectangles { x, y, w, h } come within `pad` pixels of each other (pad 0: they share some area).
+export const meets = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+
+// items: [{ id, tier, dist, name, pill, follow, parts, bars, named, pilled, followed }] for the labels drawn now. `name`, `pill` and `follow` are rectangles in screen
+// pixels (null: nothing to draw, or not measured yet); `parts` and `bars` are lists of them: what else the label draws and never takes away. `parts` are the words
+// and the button (its marks but "Following", its height tag): words over words cannot be read, so they count against the names of every other creature. `bars` are
+// its bar and its breath bar: they count only when the label is drawn above the name, that is, when its own name was kept first (#1851). `named`, `pilled` and `followed`
+// say whether the name, the pill and the "Following" mark were drawn last frame.
+// Returns { names, pills, follows, z }: sets of the ids that keep the name, the pill, the mark, and z, the stacking of the labels that keep their name (id -> number,
+// the more important the higher): a kept name is drawn over the labels that lost theirs, so a bar behind it takes nothing away, and over the less important kept ones.
+// A label with no name rectangle always keeps its name. The turn's, the selected and the armed action's names (tier lit or better) win over every part.
+export function keepNames(items, { margin = MARGIN, stick = STICK } = {}) {
+  const eff = (it) => it.dist * (it.named ? stick : 1);
+  const order = [...items].sort((a, b) => a.tier - b.tier || eff(a) - eff(b) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+  const hit = (r, list, pad) => list.some((q) => meets(r, q, pad));
+  const names = new Set(), pills = new Set(), follows = new Set(), z = new Map(), drawn = [], kept = [];
+  for (const it of order) {
+    const pad = it.named ? 0 : margin, mine = it.tier <= TIER.lit;
+    if (!it.name || (!hit(it.name, drawn, pad) && (mine || !(items.some((o) => o !== it && hit(it.name, o.parts ?? [], pad)) || kept.some((o) => hit(it.name, o.bars ?? [], pad)))))) {
+      names.add(it.id); kept.push(it); z.set(it.id, items.length - order.indexOf(it) + 1); if (it.name) drawn.push(it.name);
+    }
+  }
+  // What gives way to a kept name, in turn: the level pill, then "Following", which also gives way to the parts of another creature.
+  const all = (o) => [...(o.parts ?? []), ...(o.bars ?? [])];
+  for (const it of items) {
+    if (!it.pill || !drawn.some((r) => r !== it.name && meets(it.pill, r, it.pilled ? 0 : margin))) pills.add(it.id);
+  }
+  for (const it of items) {
+    const pad = it.followed ? 0 : margin;
+    if (!it.follow || (!drawn.some((r) => r !== it.name && meets(it.follow, r, pad)) && !items.some((o) => o !== it && hit(it.follow, all(o), pad)))) follows.add(it.id);
+  }
+  return { names, pills, follows, z };
+}
+
+// A name whole on the screen (#1858). A label is centred on its creature, so one near the edge hangs over it ("ed Flying Sword 3"). `shiftIn` is how far to move
+// the label (its box `w` wide, centred on `x`) sideways to lie inside [lo, hi], the clear part of the screen less the TV margin: inward by as much as it overhangs.
+// A label wider than the room is put against the left side (the name starts there). A creature that is off the screen (x outside [0, vw]) is not moved, and the move
+// fades out over `ramp` pixels beyond the edge, so that a creature walking off the screen does not make its label jump (no flicker while the camera turns).
+// Pure: the renderer calls it once a label a frame with sizes it measured earlier, and `keepNames` then judges the moved place.
+export function shiftIn(x, w, lo, hi, vw = hi, ramp = w) {
+  const out = x < 0 ? -x : x > vw ? x - vw : 0, f = out >= ramp ? 0 : 1 - out / (ramp || 1);
+  if (f <= 0 || !(w > 0)) return 0;
+  const l = x - w / 2, r = x + w / 2;
+  const d = w > hi - lo ? lo - l : l < lo ? lo - l : r > hi ? hi - r : 0;
+  return d * f;
+}
+
+// #1945 (table-ui.md T3b, "The lead"): who leads the party now. A leader is a living party member the party is following outside a fight; the state a viewer
+// is sent already holds `follow` on each follower, so nothing more is sent. Returns a Set of ids (empty in a fight, where nobody falls in line).
+export function leaderIds(S) {
+  const out = new Set();
+  if (!S || S.encounter) return out;
+  for (const x of Object.values(S.entities ?? {})) if (x.side === 'party' && !x.dead && !x.hidden && x.follow && x.follow !== x.id && S.entities[x.follow]) out.add(x.follow);
+  return out;
+}
+// #1945: the marks on a creature's pawn label, in the order they are drawn (render-three.js keeps the words, MARKS). `leaders` is leaderIds(S), worked out once for all the pawns.
+export function labelMarks(S, e, leaders) {
+  if (e.dead) return [];
+  return [e.hp <= 0 && !e.cond.stable && 'dying', e.cond.prone && e.hp > 0 && 'prone', e.cond.dodging && 'dodging', e.follow && !S.encounter && 'following', !S.encounter && leaders.has(e.id) && 'leading'].filter(Boolean);
+}

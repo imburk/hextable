@@ -214,7 +214,9 @@ export default async function stonewall(browser, url) {
           const dist = (x) => { const p = G.center(x), dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], t = Math.max(0, Math.min(1, ((p[0] - w.a[0]) * dx + (p[1] - w.a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(p[0] - (w.a[0] + t * dx), p[1] - (w.a[1] + t * dy)); };
           const near = free.filter((x) => dist(x) <= 5).sort((x, y) => dist(x) - dist(y));
           if (near.length < 2) throw new Error(`no two free spaces beside the panel: ${JSON.stringify(near)}`);
-          return { stand: { q: near[0].q, r: near[0].r }, tap: { q: near[1].q, r: near[1].r } };
+          // #1812: a tap strikes a wall only from a space that touches its line (a centre within half a space's width of it), not from the open floor one space further off.
+          const on = near.slice(1).find((x) => dist(x) <= 3) ?? near[0];      // none free: the attacker's own space, which the wall runs by, is tapped
+          return { stand: { q: near[0].q, r: near[0].r }, tap: { q: on.q, r: on.r } };
         }, id);
         const walls = () => state(page, (S) => S.timeline.filter((e) => e.type === 'attack' && e.wall).length);
         const standing = (id) => state(page, (S, wid) => S.map.walls.some((x) => x.id === wid), id);

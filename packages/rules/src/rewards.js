@@ -103,6 +103,39 @@ function publish(s, ev, land = null) {
     tags: ['fight'], public: true, fight: c.fight });
 }
 
+// What the foes of a fight carried, for the DM's card (#1914): each foe of the fight that is down and still has a body on the
+// map, with the items in its `gear` (a pack item's name as that item) and its coins as one line ("35 gp, 5 sp"). `added` is how
+// many of each the loot lines already hold: the lines are matched by name and handed out foe by foe, so two daggers and one
+// Dagger line show one of them added. Nothing here changes the state, and publishing never takes a thing off a foe: the loot
+// line is a copy, the DM's decision. The DM's card only; `playerConclusion` sends none of it.
+export function foeCarry(s, c) {
+  const pool = new Map();
+  for (const l of c.loot) pool.set(l.name.toLowerCase(), (pool.get(l.name.toLowerCase()) ?? 0) + l.qty);
+  const packed = new Map(Object.values(CONTENT.items).filter((d) => !d.variant).map((d) => [d.name.toLowerCase(), Object.keys(CONTENT.items).find((k) => CONTENT.items[k] === d)]));
+  const out = [];
+  for (const f of c.foes) {
+    const e = s.entities[f.id];
+    if (!e || e.side !== 'foe' || up(e)) continue;
+    const have = new Map(), lines = [];
+    for (const g of Array.isArray(e.gear) ? e.gear : []) {
+      const name = text(String(g));
+      if (!name || name.length > REWARD_LIMITS.name) continue;
+      const k = name.toLowerCase(), at = have.get(k);
+      if (at) at.qty++; else { const l = { name, qty: 1, ...(packed.has(k) ? { item: packed.get(k) } : {}) }; have.set(k, l); lines.push(l); }
+    }
+    const purse = Object.entries(e.coins ?? {}).filter(([, n]) => isInt(n) && n > 0);
+    const coins = ['cp', 'sp', 'ep', 'gp', 'pp'].flatMap((k) => purse.filter(([x]) => x === k)).map(([k, n]) => `${n} ${k}`).join(', ');
+    if (coins) lines.push({ name: coins, qty: 1, coins: true });
+    for (const l of lines) {
+      const k = l.name.toLowerCase(), took = Math.min(pool.get(k) ?? 0, l.qty);
+      pool.set(k, (pool.get(k) ?? 0) - took);
+      l.added = took;
+    }
+    if (lines.length) out.push({ id: f.id, name: e.name ?? f.name, lines });
+  }
+  return out;
+}
+
 // The record as it is kept and sent to the DM; view.js shapes it for players.
 const record = (c) => structuredClone({ fight: c.fight, result: c.result, rounds: c.rounds, where: c.where, foes: c.foes, party: c.party, xp: c.xp, loot: c.loot });
 

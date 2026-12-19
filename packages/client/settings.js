@@ -7,6 +7,7 @@
 import { THEMES, LOOK, lookLocked } from './themes.js';
 import { PRESETS, presetId, presetOf, keyList } from './keys.js';
 import { esc } from './esc.js';
+import { SIZES, MARGINS } from './uiscale.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -52,6 +53,27 @@ export function initSettings(ctx) {
   $('set-cutaway').onchange = (ev) => { prefs.set('hextable.cutaway', ev.target.checked); ctx.look('cutaway', ev.target.checked); };
   $('set-caves').onchange = (ev) => { prefs.set('hextable.caves', ev.target.checked); ctx.look('caves', ev.target.checked); };
 
+  // Size of text and panels and the edge margin (uiscale.js, #1848): this device's choice, kept in `hextable.uiSize` and `hextable.uiMargin`; nothing is sent to the table.
+  // A screen under 600 px offers Normal and Large only. The label of a stored TV size on such a screen says what it is using for now.
+  if (ctx.ui) {
+    const ui = ctx.ui, uw = document.createElement('div');
+    uw.innerHTML = '<label class="assign">Size of text and panels <select id="set-ui-size"></select></label><p class="note" id="set-ui-note"></p>'
+      + `<label class="assign">Edge margin <select id="set-ui-margin">${MARGINS.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></label>`
+      + '<p class="note">For a TV that cuts the picture off: the buttons, bars and panels keep this far from each edge of the screen.</p>';
+    $('set-look-note').before(...uw.children);
+    const paintUi = () => {
+      const offered = ui.sizes(), saved = ui.saved();
+      $('set-ui-size').innerHTML = offered.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+      $('set-ui-size').value = ui.id; $('set-ui-margin').value = saved.margin;
+      $('set-ui-note').textContent = offered.length < SIZES.length
+        ? 'A screen this narrow offers Normal and Large only: a bigger size would leave no room on it.'
+        : 'Larger text, buttons and panels for a screen across the room. The map is drawn as it was. Normal is the page as it always was.';
+    };
+    $('set-ui-size').onchange = (ev) => ui.setSize(ev.target.value);
+    $('set-ui-margin').onchange = (ev) => ui.setMargin(ev.target.value);
+    window.addEventListener('hextable-ui', paintUi); paintUi();
+  }
+
   // Health bars over creatures (docs/specs/one-token-menu.md, Decision 7a): this device's own choice; the table's rule for foes is the DM's.
   { const saved = prefs.get('hextable.bars'); $('set-bars').value = ['always', 'fight', 'never'].includes(saved) ? saved : 'always'; }
   $('set-bars').onchange = (ev) => { prefs.set('hextable.bars', ev.target.value); ctx.bars?.(); };
@@ -70,6 +92,22 @@ export function initSettings(ctx) {
     ? 'The address of this page sets the shadows for this visit, so that control is off.'
     : 'Real shadows are drawn by the 3D view. Automatic draws them on a computer or tablet and, on a phone, only once the screen shows it has room; it drops them first if the screen falls behind. On keeps them whatever happens.';
   shadows.onchange = (ev) => { prefs.set('hextable.shadows', ev.target.value); window.dispatchEvent(new CustomEvent('hextable-shadows', { detail: ev.target.value })); };
+
+  // Models (docs/specs/model-packs.md, Decision 2): the creatures drawn with 3D models, this device's choice; it takes effect at once, with no reload. The address `?models=` for
+  // one visit still wins (then the control says so and is off). The renderer hears by the page event `hextable-models` and reads the stored preference itself when it starts.
+  const modelsAddr = (() => { try { return new URLSearchParams(location.search).get('models'); } catch { return null; } })();
+  const mw = document.createElement('div');
+  mw.innerHTML = '<label class="assign">Models <select id="set-models"><option value="on">On</option><option value="off">Off</option></select></label>'
+    + '<p class="note" id="set-models-note"></p>';
+  $('set-look-note').before(...mw.children);
+  const models = $('set-models');
+  models.value = prefs.get('hextable.models') === 'off' ? 'off' : 'on';
+  models.disabled = modelsAddr === 'on' || modelsAddr === 'off';
+  if (models.disabled) models.value = modelsAddr;
+  $('set-models-note').textContent = models.disabled
+    ? 'The address of this page sets the models for this visit, so that control is off.'
+    : 'Creatures are drawn with 3D models where the theme or the table\'s own model pack has one, and as pawns otherwise. Off draws every creature as a pawn, which is lighter for a slow phone. At most 12 creatures on a phone and 40 elsewhere are drawn with models, the nearest first.';
+  models.onchange = (ev) => { prefs.set('hextable.models', ev.target.value); window.dispatchEvent(new CustomEvent('hextable-models', { detail: ev.target.value })); };
 
   // The edge of a fight (docs/specs/renderer.md, arena-edge notes): hexes and squares. 'dim' is the lighting change alone.
   const ae = document.createElement('div');
@@ -90,6 +128,10 @@ export function initSettings(ctx) {
   const camOn = prefs.get('hextable.camButtons') === true;
   document.body.dataset.cam = camOn ? 'on' : 'off'; $('set-cam').checked = camOn;
   $('set-cam').onchange = (ev) => { prefs.set('hextable.camButtons', ev.target.checked); document.body.dataset.cam = ev.target.checked ? 'on' : 'off'; };
+
+  // The turn timer (waiting.js, #1819): on by default; off hides it on this device only. Nothing is sent to the table.
+  $('set-turntimer').checked = prefs.get('hextable.turnTimer') !== false;
+  $('set-turntimer').onchange = (ev) => prefs.set('hextable.turnTimer', ev.target.checked);
 
   // The keys (docs/specs/keyboard.md): a preset for this device, and the list of what each key does. Nothing is sent to the table.
   const kd = document.createElement('div');

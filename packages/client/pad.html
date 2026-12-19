@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hextable pad check</title>
+<link rel="stylesheet" href="./padtest.css">
+</head>
+<body>
+<div id="edge"></div>
+<header id="top" class="bar">
+  <h1>Hextable pad check</h1>
+  <span id="clock" class="dim">starting</span>
+  <button id="b-summary" class="ui" type="button">Summary</button>
+</header>
+<noscript><p class="warn">The script did not run: nothing arrived.</p></noscript>
+<p class="intro">Press Start with A or the cursor. It runs by itself and ends on the Summary: photograph the TV and send the photo. Nothing is sent anywhere.</p>
+
+<main id="grid">
+<section class="card" id="c-guide">
+  <h2>1. Guided list</h2>
+  <p id="g-now" class="big">Press Start (or wait: it starts by itself). Every step skips itself.</p>
+  <p id="g-left" class="dim"></p>
+  <div class="row">
+    <button id="g-start" class="ui" type="button">Start</button>
+    <button id="g-skip" class="ui" type="button">Skip</button>
+    <button id="g-stop" class="ui" type="button">Stop</button>
+  </div>
+  <div id="box" tabindex="0">Box: hold the cursor button here and drag across it. Wheel, right-click and long press count here too.</div>
+  <ol id="g-list" class="mini"></ol>
+</section>
+
+<section class="card" id="c-pads">
+  <h2>2. Gamepads</h2>
+  <p id="p-state" class="big"></p>
+  <div id="p-list"></div>
+</section>
+
+<section class="card" id="c-keys">
+  <h2>3. Keys</h2>
+  <p id="k-state"></p>
+  <ol id="k-list" class="mini"></ol>
+</section>
+
+<section class="card" id="c-ptr">
+  <h2>4. Pointer</h2>
+  <p id="m-state"></p>
+</section>
+
+<section class="card" id="c-emu">
+  <h2>5. gamepadInputEmulation</h2>
+  <p id="e-state"></p>
+  <div class="row">
+    <button id="e-gp" class="ui" type="button">Set to gamepad</button>
+    <button id="e-back" class="ui" type="button">Set back</button>
+  </div>
+  <p id="e-log"></p>
+</section>
+
+<section class="card" id="c-env">
+  <h2>6. This browser</h2>
+  <p id="v-state"></p>
+  <div class="row">
+    <button id="v-full" class="ui" type="button">Try full screen</button>
+    <button id="v-file" class="ui" type="button">Open file chooser</button>
+  </div>
+  <input id="v-input" type="file" class="hidden">
+  <canvas id="v-canvas" width="320" height="180"></canvas>
+  <div class="row"><button id="v-scene" class="ui" type="button">Run the 5 s scene again</button></div>
+</section>
+
+<section class="card" id="c-focus">
+  <h2>7. Focus, keyboard</h2>
+  <p id="f-state">Move to another button with the D-pad or Tab, press A or Enter on it. Then try the fields.</p>
+  <div class="row"><button id="f1" class="ui" type="button">F1</button><button id="f2" class="ui" type="button">F2</button><button id="f3" class="ui" type="button">F3</button></div>
+  <div class="row"><input id="t-text" class="ui" type="text" placeholder="text field" aria-label="text field"><input id="t-num" class="ui" type="number" placeholder="number" aria-label="number field"></div>
+  <p id="f-text" class="dim"></p>
+</section>
+
+<section class="card" id="c-edge">
+  <h2>8. Screen edge, text size</h2>
+  <p>A magenta border is drawn at the very edge of the page. Are all four sides visible?</p>
+  <div class="row"><button id="a-edge-ok" class="ui" type="button">All four sides visible</button><button id="a-edge-bad" class="ui" type="button">A side is cut off</button></div>
+  <p>Press the smallest line you can read from the couch:</p>
+  <div class="szlist">
+    <button class="ui sz s12" data-px="12" type="button">12 px The quick brown fox</button>
+    <button class="ui sz s14" data-px="14" type="button">14 px The quick brown fox</button>
+    <button class="ui sz s16" data-px="16" type="button">16 px The quick brown fox</button>
+    <button class="ui sz s18" data-px="18" type="button">18 px The quick brown fox</button>
+    <button class="ui sz s20" data-px="20" type="button">20 px The quick brown fox</button>
+    <button class="ui sz s24" data-px="24" type="button">24 px The quick brown fox</button>
+    <button class="ui sz s28" data-px="28" type="button">28 px The quick brown fox</button>
+    <button class="ui sz s32" data-px="32" type="button">32 px The quick brown fox</button>
+  </div>
+</section>
+</main>
+
+<section id="summary" hidden>
+  <div class="sumbar">
+    <h2>Summary</h2>
+    <span id="s-when" class="dim"></span>
+    <button id="s-close" class="ui" type="button">Close</button>
+    <button id="s-copy" class="ui" type="button">Copy text</button>
+  </div>
+  <div class="sumgrid">
+    <table id="s-main"><tbody></tbody></table>
+    <div class="sumside">
+      <table id="s-guide"><tbody></tbody></table>
+      <textarea id="s-text" readonly rows="12" aria-label="Summary as text"></textarea>
+    </div>
+  </div>
+</section>
+<script src="./padtest.js" defer></script>
+</body>
+</html>

@@ -60,6 +60,38 @@ export function downloadTable(table) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// A saved table (the file Export table made) opened as a NEW table (docs/specs/dm-desks.md, "Opening a saved table"; POST ./table-import, the table server's
+// table-import.js). The file goes up as it is, as a Blob: the browser streams it from disk, and `onProgress({ sent, total })` says how far it is. The desk key, if this
+// browser holds one, rides in a header (never in the URL); the server answers { code, token, ... } and this window is then seated with `{ t: 'resume', code, token }`.
+// Resolves { status, body } as the server answered (a network failure is status 0). On 201 the new table is remembered for this window and a desk key the server made is kept.
+export function openSavedTable(file, { name = '', onProgress = () => {}, make = () => new XMLHttpRequest() } = {}) {
+  return new Promise((resolve) => {
+    const x = make();
+    const fail = (error) => resolve({ status: 0, body: { error } });
+    x.open('POST', './table-import');
+    x.setRequestHeader('content-type', 'application/json');
+    if (desk.has()) x.setRequestHeader('x-hextable-desk', desk.get());
+    if (name) x.setRequestHeader('x-hextable-name', encodeURIComponent(name));
+    if (file.name) x.setRequestHeader('x-hextable-file', encodeURIComponent(file.name));
+    if (x.upload) {
+      x.upload.onprogress = (e) => onProgress({ sent: e.loaded, total: e.lengthComputable ? e.total : file.size });
+      x.upload.onload = () => onProgress({ sent: file.size, total: file.size, done: true });
+    }
+    x.onerror = x.ontimeout = x.onabort = () => fail('The server could not be reached, so nothing was opened. Check the connection and try again.');
+    x.onload = () => {
+      let body = null; try { body = JSON.parse(x.responseText); } catch { /* not JSON */ }
+      if (!body || typeof body !== 'object') body = { error: `The server answered ${x.status} and nothing was opened.` };
+      if (x.status === 201 && typeof body.code === 'string' && typeof body.token === 'string') {
+        keeper.remember({ code: body.code, token: body.token, name: String(body.name ?? name) });
+        if (typeof body.deskKey === 'string') desk.set(body.deskKey);
+        delete body.deskKey;                                   // kept, never shown or passed on
+      }
+      resolve({ status: x.status, body });
+    };
+    x.send(file);
+  });
+}
+
 // ---------- solo: the homebrew packs this browser keeps (docs/specs/homebrew.md, "pack vetting moves into the rules package"; DEBT T51) ----------
 // The packs are the browser's, kept beside the saved game under `hextable.solo.packs` as a list of `{ id, version, hash, data }`. What storage holds is NEVER
 // trusted: it is size-checked before it is parsed, and every record goes through `cleanPacks` (the registry's budget and strict lint, the hash, the
@@ -605,7 +637,9 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     export: async () => {
       let files = { assets: [], skipped: [], limit: EXPORT_ASSET_BYTES };
       try { files = await t.assets.pack({ first: exportFirst(state, world) }); } catch { /* this browser keeps no files: the export has the game only */ }
-      return { code: 'solo', exportedAt: new Date().toISOString(), state: structuredClone(state), packs: records.map(({ id, version, hash, data }) => ({ id, version, hash, data })), world: world ? structuredClone(world) : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit };
+      let modelPack = null;           // the model pack's name, never its files (model-packs.md, Decision 2): only when this device holds one
+      try { if (prefs.get('hextable.modelpack')) { const ms = await import('./modelstore.js'); modelPack = ms.recordOf(await ms.modelStore().manifest()); } } catch { /* the export goes without it */ }
+      return { code: 'solo', exportedAt: new Date().toISOString(), state: structuredClone(state), ...(modelPack && { modelPack }), packs: records.map(({ id, version, hash, data }) => ({ id, version, hash, data })), world: world ? structuredClone(world) : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit };
     },
     // A new game starts without a world: the record this browser kept and its pictures are let go (in turn with any world message).
     reset({ grid: g = grid, party: p = party } = {}) {
@@ -701,6 +735,60 @@ const linkConfig = () => { try { return new URLSearchParams(location.search).get
 // (the DM-only refusal, the four-pack limit, an unknown operation, the budget of pack messages). Any other error (a refused action, a packData rate limit)
 // is not the pack's answer and goes on to the page as it always did.
 export const answersPack = (msg) => Array.isArray(msg.problems) || Array.isArray(msg.blockers) || /pack|homebrew|Too many requests|add, update or remove|could.?n.t make sense/i.test(String(msg.error ?? ''));
+// A table's model files over HTTP (docs/specs/model-packs.md, Decisions 2 and 4; packages/server/README.md "Model packs"), with the session token in a header, never in a URL.
+// `session()` gives { code, token } or null. `file(sha)` is every member's: the bytes, or it throws with a sentence (the page draws the pawn, and does not say why). The rest are the
+// DM's: each answers { status, body } as the server did (status 0: the table could not be reached), and never throws.
+export const MODEL_FILE_MOST = 4 * 1024 * 1024;
+// The body of a response, at most `most` bytes: it stops reading at the cap (a body with no Content-Length is not read whole first). An ArrayBuffer.
+async function readCapped(res, most) {
+  const reader = res.body?.getReader?.();
+  if (!reader) { const all = await res.arrayBuffer(); if (all.byteLength > most) throw new Error('The file is larger than a model may be.'); return all; }
+  const parts = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > most) { try { await reader.cancel(); } catch { /* it is being dropped */ } throw new Error('The file is larger than a model may be.'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n); let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.byteLength; }
+  return out.buffer;
+}
+export function modelpackClient(session, fetcher = (...a) => fetch(...a)) {
+  const path = (s, sha) => `./modelpack/${s.code}${sha ? `/${sha}` : ''}`;
+  const call = async (method, sha, body, type) => {
+    const s = session();
+    if (!s) return { status: 0, body: { error: 'This window is not seated at a table.' } };
+    let res;
+    try { res = await fetcher(path(s, sha), { method, headers: { 'x-hextable-token': s.token, ...(type && { 'content-type': type }) }, ...(body !== undefined && { body }), cache: 'no-store' }); }
+    catch { return { status: 0, body: { error: 'The table could not be reached.' } }; }
+    let json = null; try { json = await res.json(); } catch { /* no body, or not JSON */ }
+    return { status: res.status, body: json && typeof json === 'object' ? json : {} };
+  };
+  return {
+    async file(sha) {
+      const s = session();
+      if (!s || !/^[0-9a-f]{64}$/.test(String(sha))) throw new Error('No table to ask.');
+      const res = await fetcher(path(s, sha), { headers: { 'x-hextable-token': s.token } });
+      if (!res.ok) throw new Error(`The table did not give the file (${res.status}).`);
+      if (Number(res.headers.get('content-length')) > MODEL_FILE_MOST) throw new Error('The file is larger than a model may be.');
+      const bytes = await readCapped(res, MODEL_FILE_MOST);
+      // The file is named by its SHA-256: bytes that are not those of the name asked for are not used (where this page has crypto.subtle; a page without it relies on lintGlb).
+      const subtle = globalThis.crypto?.subtle;
+      if (subtle) {
+        const got = Array.from(new Uint8Array(await subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+        if (got !== sha) throw new Error('The file is not the one that was asked for.');
+      }
+      return bytes;
+    },
+    list: () => call('GET'),
+    putList: (manifest) => call('PUT', null, JSON.stringify(manifest), 'application/json'),
+    putFile: (sha, bytes) => call('PUT', sha, bytes, 'model/gltf-binary'),
+    remove: () => call('DELETE'),
+  };
+}
+
 export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   const t = { solo: false, you: null, on: {}, lobby: { members: [], pending: [] }, undoInfo: { undo: [], redo: [] } };
   let ws, retry = 0, hello = first;
@@ -709,6 +797,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // Table files are fetched over HTTP with the session token in a header (never in a URL).
   const session = () => (hello?.t === 'resume' ? { code: hello.code, token: hello.token } : null);
   t.assets = serverAssets(session);
+  t.modelpack = modelpackClient(session);       // a DM's model pack and every member's model files (modelpackClient)
   tableNow = t;
   // The DM adds an adventure module to this table (docs/specs/adventure-module.md, Decision 7; `POST /adventure/<code>`, the table server's A3): `body` is the zip, as a Blob or
   // bytes. Resolves { status, body } as the server answered (a network failure is status 0); the dialog (adventureimport.js) reads the answer, and nothing here decides anything.
@@ -815,6 +904,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
         if (pendingPack && msg.changed) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.resolve(msg); }
       }
       else if (msg.t === 'packData') t.on.packData?.(msg);
+      else if (msg.t === 'models') t.on.models?.(msg);       // this member's own sheet of models (modelpack, Decision 4); outside the numbering of updates
       else if (msg.t === 'modules' || msg.t === 'module') t.on[msg.t]?.(msg);       // the DM's copies of the campaign's modules (adventurepanel.js); only a DM is sent them
       else if (msg.t === 'world') { t.on.world?.(msg); if (pendingWorld) { clearTimeout(pendingWorld.timer); const p = pendingWorld; pendingWorld = null; p.resolve(msg); } }
       else if (msg.t === 'error' && pendingWorld && !msg.expired && (msg.world === true || /world|Too many requests/i.test(String(msg.error ?? '')))) { clearTimeout(pendingWorld.timer); const p = pendingWorld; pendingWorld = null; p.reject(msg); }

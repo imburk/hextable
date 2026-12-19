@@ -46,7 +46,8 @@ test('a drag on the dimmed map folds the open sheet while a target is aimed, and
 test('the folded sheet is a tab above the token, the scrim goes, and the sheet stays under the hint', () => {
   assert.match(drawerCss, /body\.aim-fold\[data-menu-shape="sheet"\] #drawer\.open \{ top: auto; bottom: calc\(92px/);
   assert.match(drawerCss, /body\.aim-fold\[data-menu-shape="sheet"\] #drawer-scrim \{ display: none; \}/);
-  assert.match(drawerCss, /#drawer \{ top: max\(12vh, env\(safe-area-inset-top\), calc\(var\(--hint-bottom, 0px\) \+ 8px\)\); \}/);
+  // #1848: 12vh is divided by the zoom (--ui, 1 at Normal) and the safe area is --safe-t (the phone's or the edge margin); the rule is the same.
+  assert.match(drawerCss, /#drawer \{ top: max\(calc\(12vh \/ var\(--ui\)\), var\(--safe-t\), calc\(var\(--hint-bottom, 0px\) \+ 8px\)\); \}/);
   assert.match(styleCss, /#hint \{ z-index: 5; \}/, 'over the scrim (4), level with the sheet (5), which is later in the page: a column keeps its close control');
   assert.match(app, /setProperty\('--hint-bottom'/);
 });

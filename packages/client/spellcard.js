@@ -9,11 +9,14 @@
 //   model     cardModel(id) -> what the card says, as plain data (no page); tested
 //   place     placeClear(): where the card goes, inside the screen and clear of the die's confirm (#750)
 //   page      initSpellCards(), openSpellCard(anchor, id), closeSpellCard(), spellAttrs(id), decorateLine()
-// Community notes (unofficial, the DM first) are a later job: there is a place for them in the model (`notes`, always empty here) and none on the card.
+// Clarifications (packages/rules/src/content/clarifications.js: not SRD text and not rules) are shown last, each line under its label; a common reading is never shown as a rule.
+// Other community notes (unofficial, the DM first) are a later job: there is a place for them in the model (`notes`, always empty here) and none on the card.
 import { SPELLS, CONTENT } from './shared/content/index.js';
 import { readEntry } from './shared/content/reader.js';
+import { CLARIFICATIONS } from './shared/content/clarifications.js';
 import { dwellTimer, placeCard, PRESS_MS } from './scrolltip.js';
 import { esc } from './esc.js';
+import { pageRect, currentK, edgeNow } from './uiscale.js';
 
 export const HOVER_MS = 400;           // a computer: the mouse rests on a spell this long (the scroll card's own 3 s is for text that is not a spell)
 export const CARD_KEYS = ['i', '?'];   // focus plus one of these
@@ -45,13 +48,30 @@ const HEADER = [/^"/, /^Components:/, /^On the spell lists of/, /^Sorted under/,
 const HIGHER = /^(Cast with a higher slot|As the caster gains levels|The (damage|healing) grows|At higher)/i;
 const GENERIC = 'Whatever the description says beyond the steps above.';
 const TIER_WORDS = { auto: 'The game applies all of it.', assist: 'The game applies most', manual: 'The DM applies it.' };
+// The three labels of a clarification, in the order the card shows them. A common reading is labelled as one; only `official` is called a ruling.
+export const CLARIFY_LABELS = { official: 'Official ruling', common: 'Common reading, not a rule', open: 'Tables differ, the DM decides' };
+const CLARIFY_ORDER = Object.keys(CLARIFY_LABELS);
+// The lines for a spell of the SRD pack (a homebrew spell with the same id has none), official first, then common, then open; the file's own order within each.
+export function clarificationsOf(id, def = defOf(id)) {
+  if (!def || SPELLS[id]?.def !== def) return [];
+  return CLARIFY_ORDER.flatMap((by) => (CLARIFICATIONS[id] ?? []).filter((c) => c.by === by).map((c) => ({ by, label: CLARIFY_LABELS[by], text: String(c.text) })));
+}
 const cap = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
-// What the card says. `lines` are {text, depth}; `dm` is what the DM applies by hand (assist), each a short sentence.
+// A hand-over in plain words: without the reader's "Step effects.0:" and without the spell's own name at its head.
+const plainStep = (t, name) => { const s = String(t).replace(/^Step [\w.[\]]+:\s*/, '').replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), ''); return s.charAt(0).toUpperCase() + s.slice(1); };
+// Every text the entry's steps hand to the DM (`manual`), whole, each once.
+function handOvers(def) {
+  const out = [], walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (k === 'manual' && typeof x === 'string') { const s = plainStep(x, def.name); if (!out.includes(s)) out.push(s); } else walk(x); } };
+  walk(def.effects); walk(def.again); walk(def.higher);
+  return out;
+}
+
+// What the card says. `lines` are {text, depth}; `dm` is what the DM applies by hand (assist and manual), each in full.
 const cache = new WeakMap();
 export function cardModel(id) {
   const def = defOf(id);
-  if (!def) return { id, name: String(id), known: false, meta: '', tags: [], facts: [], text: '', tier: null, tierText: '', lines: [], dm: [], higher: [], notes: [] };
+  if (!def) return { id, name: String(id), known: false, meta: '', tags: [], facts: [], text: '', tier: null, tierText: '', lines: [], dm: [], higher: [], clarifications: [], notes: [] };
   if (cache.has(def)) return cache.get(def);
   let r = null;
   try { r = readEntry('spell', def, { strict: false }); } catch { r = null; }
@@ -59,15 +79,16 @@ export function cardModel(id) {
   const tier = readable ? r.tier : def.tier ?? null;
   const all = (readable ? r.lines : []).map((l) => ({ text: l.trimStart(), depth: Math.floor((l.length - l.trimStart().length) / 2) }));
   const higher = all.filter((l) => HIGHER.test(l.text)).map((l) => l.text);
-  const lines = tier === 'manual' ? [] : all.filter((l) => !HEADER.some((h) => h.test(l.text)) && !HIGHER.test(l.text)).map((l) => ({ text: cap(l.text, 400), depth: l.depth }));
-  const dm = tier === 'manual' || !readable ? [] : (r.doesNot ?? []).map((t) => (t === GENERIC ? 'whatever the description says beyond these steps' : cap(t, 300)));
-  const tierText = tier === 'assist' ? `${TIER_WORDS.assist}; the DM applies: ${dm.length ? dm.join('; ') : 'whatever the description says beyond these steps'}.` : (TIER_WORDS[tier] ?? 'The game does not read this spell; the DM applies it.');
+  const lines = tier === 'manual' ? [] : all.filter((l) => !HEADER.some((h) => h.test(l.text)) && !HIGHER.test(l.text) && !/^The engine does not do this; the DM does this:/.test(l.text)).map((l) => ({ text: cap(l.text, 400), depth: l.depth }));
+  // What the DM does (#1813): every hand-over of the entry in full, as the DM needs it to act, and then what else the reader says the engine leaves (a hand-over it quotes is not said twice).
+  const steps = handOvers(def), dm = [...steps, ...(readable ? r.doesNot ?? [] : []).filter((t) => t !== GENERIC).map((t) => plainStep(t, def.name)).filter((t) => !steps.some((s) => t.toLowerCase().includes(s.slice(0, 40).toLowerCase())))];
+  const tierText = tier === 'assist' ? `${TIER_WORDS.assist}; the DM applies ${dm.length ? 'what is under "What the DM does"' : 'whatever the description says beyond these steps'}.` : (TIER_WORDS[tier] ?? 'The game does not read this spell; the DM applies it.');
   const m = {
     id, name: def.name, known: true,
     meta: def.level ? `Level ${def.level} ${SCHOOL(def.school)}` : `${SCHOOL(def.school)} cantrip`,
     tags: [def.concentration ? 'Concentration' : '', def.ritual ? 'Ritual' : ''].filter(Boolean),
     facts: [['Casting time', castWords(def.time)], ['Range', rangeWords(def.range)], ['Components', componentWords(def.components)], ['Duration', durationWords(def.duration, def.concentration)]].filter(([, v]) => v),
-    text: String(def.text ?? ''), tier, tierText, lines, dm, higher, notes: [],
+    text: String(def.text ?? ''), tier, tierText, lines, dm, higher, clarifications: clarificationsOf(id, def), notes: [],
   };
   cache.set(def, m);
   return m;
@@ -76,13 +97,23 @@ export function cardModel(id) {
 // ---------- where it goes (pure) ----------
 // placeCard keeps the card inside the screen. `avoid` is a rect the card must not cover (the die at the bottom: its confirm is a tap on it, #750): when the card would
 // touch it, the card sits above it, and shrinks (it scrolls inside) when there is not room.
-export function placeClear(a, w, h, vw, vh, avoid = null, gap = 10, margin = 12) {
-  const p = placeCard(a, w, h, vw, vh, gap, margin), ch = Math.min(h, p.maxH);
+// #1924 (4): `list` (a desk's hover card) is the rect of the list the spell stands in. Below the row the card covered the foot of that list, which it explains, so it goes beside the list (the side with room for its width, level with the row),
+// else above the row when that fits, else where placeCard puts it. A phone's long press passes no list and is placed as before.
+export function placeClear(a, w, h, vw, vh, avoid = null, gap = 10, margin = 12, edge = null, list = null) {
+  const e = edge ?? { t: 0, r: 0, b: 0, l: 0 };
+  let p = placeCard(a, w, h, vw, vh, gap, margin, edge);
+  if (list && list.right > list.left) {
+    const ch0 = Math.min(h, p.maxH), top = Math.max(e.t + margin, Math.min(a.top, vh - e.b - margin - ch0));
+    if (vw - e.r - margin - (list.right + gap) >= w) p = { left: list.right + gap, width: w, maxH: p.maxH, top };
+    else if (list.left - gap - (e.l + margin) >= w) p = { left: list.left - gap - w, width: w, maxH: p.maxH, top };
+    else if (a.top - gap - ch0 >= e.t + margin) p = { ...p, top: a.top - gap - ch0 };
+  }
+  const ch = Math.min(h, p.maxH), top0 = (edge?.t ?? 0) + margin;
   if (!avoid || !(avoid.right > avoid.left) || !(avoid.bottom > avoid.top)) return p;
   const hit = p.left < avoid.right && p.left + p.width > avoid.left && p.top < avoid.bottom && p.top + ch > avoid.top;
   if (!hit) return p;
-  const room = Math.max(80, avoid.top - gap - margin), nh = Math.min(ch, room);
-  return { left: p.left, width: p.width, maxH: nh, top: Math.max(margin, avoid.top - gap - nh) };
+  const room = Math.max(80, avoid.top - gap - top0), nh = Math.min(ch, room);
+  return { left: p.left, width: p.width, maxH: nh, top: Math.max(top0, avoid.top - gap - nh) };
 }
 
 // ---------- markup for callers ----------
@@ -122,7 +153,14 @@ export function buildCard(m) {
   const does = sec('What the game does');
   does.append(mk('p', `sc-tier t-${m.tier ?? 'none'}`, m.tierText));
   if (m.lines.length) { const ul = mk('ul', 'sc-lines'); for (const l of m.lines) { const li = mk('li', '', l.text); if (l.depth) li.style.marginLeft = `${l.depth * 12}px`; ul.append(li); } does.append(ul); }
+  if (m.dm.length) { const d = sec('What the DM does'); const ul = mk('ul', 'sc-lines sc-dm'); for (const t of m.dm) ul.append(mk('li', '', t)); d.append(ul); }
   if (m.higher.length) { const h = sec('At higher levels'); const ul = mk('ul', 'sc-lines'); for (const t of m.higher) ul.append(mk('li', '', t)); h.append(ul); }
+  if (m.clarifications?.length) {
+    const cl = sec('Clarifications'); cl.classList.add('sc-clar');
+    const ul = mk('ul', 'sc-lines sc-clarify');
+    for (const x of m.clarifications) { const li = mk('li', `sc-cl sc-cl-${x.by}`); li.append(mk('b', 'sc-by', `${x.label}: `), x.text); ul.append(li); }
+    cl.append(ul);
+  }
   c.append(body);
   return c;
 }
@@ -137,11 +175,12 @@ export function openSpellCard(anchor, id, via = 'key') {
   closeSpellCard(); cssOnce();
   const m = cardModel(id);
   card = buildCard(m); how = via; anchorNow = anchor;
-  const vw = document.documentElement.clientWidth, vh = window.innerHeight, r = anchor.getBoundingClientRect();
-  card.style.visibility = 'hidden'; card.style.width = `${Math.min(340, vw - 24)}px`; card.style.maxHeight = `${Math.max(80, vh - 24)}px`; document.body.append(card);
-  const die = document.getElementById('btn-menu'), dr = die && die.getClientRects().length ? die.getBoundingClientRect() : null;
-  const p = placeClear(r, 340, card.offsetHeight, vw, vh, dr);
-  card.style.left = `${p.left}px`; card.style.top = `${p.top}px`; card.style.maxHeight = `${p.maxH}px`; card.style.visibility = '';
+  // In page pixels; the card's own style is in its own pixels (the zoom multiplies them again), so each length is divided by the zoom when it is written (#1852).
+  const k = currentK(), e = edgeNow(), vw = document.documentElement.clientWidth, vh = window.innerHeight, r = pageRect(anchor);
+  card.style.visibility = 'hidden'; card.style.width = `${Math.min(340 * k, vw - e.l - e.r - 24) / k}px`; card.style.maxHeight = `${Math.max(80, vh - e.t - e.b - 24) / k}px`; document.body.append(card);
+  const die = document.getElementById('btn-menu'), dr = die && die.getClientRects().length ? pageRect(die) : null;
+  const lr = via === 'hover' ? anchor.closest('#drawer') : null, p = placeClear(r, 340 * k, card.offsetHeight * k, vw, vh, dr, 10, 12, e, lr && lr.getClientRects().length ? pageRect(lr) : null);
+  card.style.left = `${p.left / k}px`; card.style.top = `${p.top / k}px`; card.style.maxHeight = `${p.maxH / k}px`; card.style.visibility = '';
   anchor.setAttribute('aria-describedby', ID);
   card.addEventListener('pointerleave', (e) => { if (how === 'hover' && e.pointerType === 'mouse') closeSpellCard(); });
   return card;

@@ -40,6 +40,28 @@ export function trackerRows(S, { dm = false } = {}) {
   return [...ordered, ...party.filter((e) => !ordered.includes(e)), ...(dm ? all.filter((e) => e.hidden && e.side !== 'party') : [])].map((e) => ({ e, now: false }));
 }
 
+export { leaderIds, labelMarks } from './labels.js';       // #1945: they live in labels.js (pure, no imports) so render-three.js can read them without the tracker
+import { leaderIds } from './labels.js';
+export const LEAD_TAG = 'Leads the party';
+
+// What an update changed about the lead, from who led before it (`was`, a Set of ids from `leaderIds`, kept by the caller: a solo table hands the page the one state object each
+// time, changed in place, so the state before cannot be read back from it), the state after and the events between: { takes: [{ id, ev }], left: [ids] }. `takes`: a creature that
+// leads now and did not before, with the first `follow` event that put somebody behind it (the log line hangs on that event). `left`: those who led before and do not now (the old
+// leader, fallen in behind the new one). A repeat tap by the one who already leads changes nothing; nothing is said of a first state (`was` null) or a fight.
+export function leadChange(was, after, events) {
+  const none = { takes: [], left: [] };
+  if (!was || !after) return none;
+  const now = leaderIds(after), takes = [];
+  for (const id of now) {
+    if (was.has(id)) continue;
+    const ev = (events ?? []).find((o) => o?.type === 'follow' && o.leader === id);
+    if (ev) takes.push({ id, ev });
+  }
+  return takes.length ? { takes, left: [...was].filter((id) => !now.has(id)) } : none;
+}
+// The words, for the log and for the toast the old leader's player is shown.
+export const takesLeadWords = (name) => `${name} takes the lead.`;
+
 // Of these creatures, the ones an action in play may be aimed at: in a fight, only those in it; outside one, all (#1390: an aim hint names no cover for a creature that is not in the fight).
 export const inTheFight = (S, ids) => (S?.encounter ? ids.filter((id) => inFight(S, id)) : ids);
 
@@ -78,7 +100,7 @@ export const turnsAway = (S, mine = () => false) => {
   }
   return 0;
 };
-export function screenTurnLine(S, mine = () => false, { dm = false } = {}) {
+export function screenTurnLine(S, mine = () => false, { dm = false, player = () => null, youIn = true } = {}) {       // #1924 (5): `youIn` false (the DM at a shared table, who has no turn of its own) drops "you in N" and "you next"; a player and a solo table keep them
   const enc = S?.encounter; if (!enc) return null;
   const o = enc.order[enc.turn], round = `Round ${enc.round}`;
   // The table waits between two turns for a legendary creature (legendary.js): a player is told only that, never for whom (Decision 9).
@@ -91,9 +113,46 @@ export function screenTurnLine(S, mine = () => false, { dm = false } = {}) {
   if (o.someone) return { text: S.settings?.unseenTurns === 'quiet' ? round : `${round} \u00b7 Something moves unseen`, mine: false };
   if (!cur) return { text: round, mine: false };
   if (myTurn) return { text: `${round} \u00b7 Your turn`, mine: true };
-  const away = turnsAway(S, mine);
-  return { text: `${round} \u00b7 ${shownName(S, cur)}'s turn${away === 1 ? ' \u00b7 you next' : away ? ` \u00b7 you in ${away}` : ''}`, mine: false };
+  const away = youIn ? turnsAway(S, mine) : 0, by = dm ? player(cur) : null;       // #1809: the DM is told whose hero it is: "Ventus's turn (Cal)" (`player` says the name, or blank when it is not known)
+  return { text: `${round} \u00b7 ${shownName(S, cur)}'s turn${by && by.trim() ? ` (${by.trim()})` : ''}${away === 1 ? ' \u00b7 you next' : away ? ` \u00b7 you in ${away}` : ''}`, mine: false };
 }
+
+// The order strip (docs/specs/player-screen.md, Decision 2; #1954): one chip to a turn of the fight, in the order the tracker has it. `mine(e)` says whether the viewer plays e: its chip says "You" under the name.
+// A slot the viewer is not sent is one blank chip with no name, no id and no number (as the tracker counts it). A mount carried by its rider has no turn and no chip.
+export function orderChips(S, mine = () => false) {
+  if (!S?.encounter) return [];
+  return trackerRows(S).filter((r) => !r.carried).map((r, i) => (r.unseen
+    ? { key: `unseen-${i}`, unseen: true, now: r.now, name: '', you: false, dead: false }
+    : { key: r.e.id, id: r.e.id, unseen: false, now: r.now, name: shownName(S, r.e), you: !r.e.dead && !!mine(r.e), dead: !!r.e.dead }));
+}
+
+// Which chip the strip starts at, so that the current turn is in view and, when both fit in `room`, the viewer's own next turn too. `widths` is each chip's width with its gap, in the order of `chips`.
+// The next turn of mine is the first chip of mine after the current one, going on round to the start of the order (a turn next round is the one before the current chip). When the two do not fit
+// together the current turn wins. The strip never starts so late that it leaves a gap at its right end.
+export function keepInView(chips, widths, room) {
+  const n = chips.length; if (!n) return 0;
+  const c = Math.max(0, chips.findIndex((x) => x.now));
+  let m = -1;
+  for (let k = 1; k < n; k++) { const i = (c + k) % n; if (chips[i].you) { m = i; break; } }
+  const span = (a, b) => widths.slice(a, b + 1).reduce((t, w) => t + w, 0);
+  let start = m >= 0 && span(Math.min(c, m), Math.max(c, m)) <= room ? Math.min(c, m) : c;
+  while (start > 0 && span(start, n - 1) < room) start--;
+  return start;
+}
+
+// A chip's words for a screen reader.
+export const chipLabel = (c) => (c.unseen ? `Someone unseen${c.now ? ', turn now' : ''}` : `${c.name}${c.you ? ', you' : ''}${c.dead ? ', dead' : ''}${c.now ? ', turn now' : ''}`);
+export const orderHTML = (chips) => chips.map((c) => `<button type="button" class="ord${c.now ? ' now' : ''}${c.you ? ' you' : ''}${c.unseen ? ' unseen' : ''}${c.dead ? ' dead' : ''}" data-ord="${esc(c.key)}"${c.now ? ' aria-current="true"' : ''} aria-label="${esc(chipLabel(c))}">${c.unseen ? '' : `<span class="ord-n">${esc(c.name)}</span>${c.you ? '<span class="ord-you">You</span>' : ''}`}</button>`).join('');
+
+// #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
+// waits on for e (a player's own hero; for the DM a monster the engine does not play by itself). Never a turn between turns, an unseen creature, or one that cannot act.
+export function yourTurnId(S, waits = () => false) {
+  const enc = S?.encounter; if (!enc || enc.between) return null;
+  const o = enc.order?.[enc.turn], e = o && !o.someone ? S.entities?.[o.id] : null;
+  return e && !e.dead && up(e) && waits(e) ? e.id : null;
+}
+export const YOUR_TURN_TITLE = '\u25cf Your turn \u00b7 ';
+export const turnTitle = (base, marked) => (marked ? YOUR_TURN_TITLE : '') + base;
 
 // One row. `opts`: { dm, mine(e), ticked: Set } . The same function draws every viewer's row; what differs is what the state holds.
 export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null } = {}) {
@@ -109,6 +168,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   if (e.size && e.size !== 'medium') tags.push(e.size[0].toUpperCase() + e.size.slice(1));
   let sf = null; try { sf = e.pos && S.map ? under(S.map, e.pos) : null; } catch { /* no surface: say nothing */ }
   if (sf && e.pos.z - sf.z >= FT) tags.push(`\u2191 ${Math.floor((e.pos.z - sf.z) / FT) * FT} ft`);
+  if (leaderIds(S).has(e.id)) tags.push(LEAD_TAG);
   if (e.hidden) tags.push('Hidden from players');
   if (e.inspired && e.side === 'party') tags.push('\u2605 Inspired');
   // Companions (C8): whose it is, whose turn it is, the words of its order (typed by a person: escaped below with every tag), and riding.
@@ -140,7 +200,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
       <span class="tr-init">${init !== undefined ? init : ''}</span>
       <button type="button" class="tr-main" data-do="pick"><span class="tr-name">${now ? '<b class="tr-turn" aria-hidden="true">\u25B6</b>' : ''}${esc(nm)}${now ? '<span class="sr-only"> (current turn)</span>' : ''}${dm && link(e) ? `<span class="tr-link">${rowDotHTML(link(e).state, link(e).who ?? e.name, link(e).text)}</span>` : ''}</span>
         ${bar.show ? `<span class="tr-hp"><span class="bar${bar.notch ? ' notch' : ''}"><i style="width:${bar.frac * 100}%"></i></span><span>${esc(hp)}</span></span>` : ''}
-        ${tags.length || conds.length || fx.length ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}</li>`;
+        ${tags.length || conds.length || fx.length ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : ''}>${esc(t)}</span>`).join('')}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}</li>`;
 }
 
 // ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e) } where link(e) is the connection state of the
@@ -205,7 +265,7 @@ export function createTracker(ctx) {
     else if (w === 'dmg') setHp(id, -1);
     else if (w === 'heal') setHp(id, 1);
     else if (w === 'inspire') ctx.act({ type: 'inspire', actor: id, on: !ctx.state().entities[id]?.inspired });
-    else if (w === 'skip') ctx.act({ type: 'endTurn', actor: id });
+    else if (w === 'skip') ctx.act({ type: 'endTurn', actor: id, skip: true });
     else if (w === 'reveal') ctx.act({ type: 'reveal', actor: id, hidden: false });
   });
   q('tr-dm').addEventListener('click', (ev) => {

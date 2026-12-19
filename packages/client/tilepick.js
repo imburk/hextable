@@ -15,3 +15,200 @@ export function tileAlongRay({ eye, dir, level, G, topOf, planeAt, step = 0.08, 
   }
   return fallback;
 }
+
+// #1820 (playtest ben6, 14 Dec items 9 and 19): which a tap means when the picture under the finger is a friend's but the floor under the finger is another hex. The ray meets the friend's drawn body first
+// (on a phone a body is never narrower than a finger), and `ground` is the hex the same ray comes down on with no creature in the way. With a creature selected and nothing armed the tap is the floor's when
+// that hex is empty (no living creature's space includes it) and in reach of a move (`canStop`); otherwise it is the friend's, and selects. A tap on the
+// hex the friend stands on has `ground` in its own cells (`own`), and its lower body comes down there too: those select. Returns the hex to move to, or null for "it is the friend".
+// `own(h)`: h is one of the picture owner's cells. `filled(h)`: a living creature's space includes h. `canStop(h)`: the mover can end a move on h. All three are asked of the ground hex alone.
+export function floorOfFriend(ground, { own, filled, canStop }) {
+  if (!ground || own(ground) || filled(ground) || !canStop(ground)) return null;
+  return ground;
+}
+
+// #1823 (finding 3 of the Warden replay): with an attack, a harmful spell or an action that wants a foe armed, which creature a tap means when the ray met a friend first. `picked` is the creature the walk along the ray chose (a foe the ray
+// passes through, else the one met first: pickui.js `sideFirst`); `under` is every creature whose drawn body (foot to head, a finger wide) is under the finger, nearest the eye first (the renderer's `hit.under`): a foe's picture can be under the
+// finger where the ray, which is as thin as a cylinder, goes by it. Where `picked` is not a foe the action may take and a foe it may take is under the finger, that foe is meant: the friend drawn in front of it is not. Where none is, `picked` stays,
+// so a tap on the friend alone still asks (#1659). `valid(id)`: the action may take it; `want(id)`: it is a foe of the one acting. Only for an aim that prefers foes: a spell that heals takes the friend as it did.
+export function foeUnderFinger(picked, { under = [], valid = () => true, want = () => false } = {}) {
+  if (!picked || (valid(picked) && want(picked))) return picked;
+  const may = (under ?? []).find((id) => id !== picked && valid(id) && want(id));
+  if (may) return may;
+  // #1842: a foe is under the finger that the action may not take (a wall between, out of reach) and the creature picked is a friend the action is not meant for: the foe is named, so the engine says why it
+  // may not be taken, and no confirm is armed for the friend. A picked creature that is itself a foe (it fails the action) keeps its own reason.
+  return want(picked) ? picked : (under ?? []).find((id) => id !== picked && want(id)) ?? picked;
+}
+
+// #1935 (playtest KT39): a spell's marking for one creature, a second tap on the body of a creature already marked, with another body drawn under the same finger (Sword 3 behind Gargoyle 1, in the hit's `under`, which the ray never met):
+// the tap is for that other creature, as #1929's `markBehind` makes it where a name took the tap. `picked` is the creature the tap came to (`foeUnderTap`'s result), `marked` the creatures marked so far, `under` as `foeUnderFinger`
+// (nearest the eye first), `valid(id)` the spell may be aimed at it. Returns the nearest creature in `under` that is not `picked` and is valid, or `picked` as it was (a first tap, a creature not marked, none other under the finger). Pure.
+// #1938: only a creature on the side the spell wants (`want(id)`: a friend for Healing Word, a foe for Fire Bolt) is moved to: the second tap on a marked friend went to the foe behind it. `want` unknown: either side, as before.
+export function markUnder(picked, { marked = [], under = [], valid = () => true, want = () => true } = {}) {
+  if (picked == null || !(marked ?? []).includes(picked)) return picked;
+  return (under ?? []).find((id) => id != null && id !== picked && valid(id) && want(id)) ?? picked;
+}
+
+// #1881 (survey of 16 Dec, KT19 finding 3 and KT20 finding 4): a creature's name, its Hit Point bar and the marks beside them are drawn over it and take no taps (the labels have no pointer events, so drags and pinches
+// that start on one reach the map), and the pick is a ray against a cylinder: at a low tilt the name floats over ground behind the creature, so a tap on it met nothing or the creature standing behind. A name that is drawn counts as part of
+// its creature, at that creature's distance from the eye. Pure; the renderer measures the boxes (render-three.js `#labels`, after labels.js has judged which names are kept) and the app asks only where a creature is what the armed action takes.
+export const NAME_PAD = 4;
+// Which drawn labels a tap at `at` ([x, y], screen pixels) is on. `labels`: [{ id, far, boxes: [{ x, y, w, h }] }], `far` the creature's distance from the eye; only the boxes that are drawn now (a name that gave way to another, a bar that is not shown,
+// the label of a creature that is hidden, gone, dead or under a floor: none of these has a box, or is not listed). `pad`: how far outside a box still counts (a finger is not a point). Returns [{ id, far, exact }], nearest the eye first;
+// `exact`: the tap is inside a box itself, not only in its margin.
+export function namesUnder(at, labels = [], pad = NAME_PAD) {
+  const [x, y] = at ?? [];
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return [];
+  const within = (b, p) => b && b.w > 0 && b.h > 0 && x >= b.x - p && x <= b.x + b.w + p && y >= b.y - p && y <= b.y + b.h + p;
+  return (labels ?? [])
+    .filter((l) => l?.id != null && Number.isFinite(l.far) && (l.boxes ?? []).some((b) => within(b, pad)))
+    .sort((p, q) => p.far - q.far)
+    .map((l) => ({ id: l.id, far: l.far, exact: l.boxes.some((b) => within(b, 0)) }));
+}
+// The creature a tap on a label means, given the one its ray met (`bodyId` at `bodyFar`, or none): the creature of the nearest label the tap is inside of, or failing one the nearest whose margin it is in, when no body was met, or the nearest label the tap is inside of when it stands nearer the eye than the body met; else null (the body is the tap, nothing changes).
+// A label of the very creature the ray met is the body's own. `bodyFar` unknown counts as nearer (the body wins): a label never takes a tap from a body it cannot be compared with.
+// `margin` false: the margin of a label counts for nothing (the tap's ground is a lit wall's, and a foe's name wins there only where the tap is inside the label itself).
+export function nameOrBody({ bodyId = null, bodyFar = null, named = [], margin = true } = {}) {
+  if (bodyId == null) return ((named ?? []).find((x) => x?.exact) ?? (margin ? (named ?? [])[0] : null))?.id ?? null;       // a label the tap is inside of comes before another's margin, however near
+  const n = (named ?? []).find((x) => x?.id != null && x.exact);       // a body is under the tap: only the drawn label itself takes it from the body, not the margin around it that a finger is allowed
+  return n && n.id !== bodyId && Number.isFinite(bodyFar) && n.far < bodyFar ? n.id : null;
+}
+// The hit the app reads (`raw` from the renderer: `id`, `hex`, `along`, `under`, `ground`, `far`, and `named`, the labels under the tap), where a name is taken for the creature it belongs to: that creature is the hit, standing where it stands, the only one the ray
+// met (`along`), and what was ground under the tap stays the ground (`ground`). `posOf(id)` is the creature's space, or null for one that is not on the map (then nothing is taken). A hit that is a fly column (`block`) or the plane of one is left as it was.
+// Whether the name of creature `id` counts for the armed action: never the acting hero's own (`self`); with `foe(id)`, only a foe of the one acting (an attack, an action: a friend's name is ground there); with `ids`, only a creature the action can be aimed at (a spell or
+// a feature aimed at one creature); with neither, any other creature (the choice of who to follow).
+export function nameMay(id, { self = null, foe = null, ids = null } = {}) {
+  if (id == null || id === self) return false;
+  if (foe && !foe(id)) return false;
+  return !ids || ids.includes(id);
+}
+// Where the name loses to a body, or no label is under the tap, `raw` comes back as it was.
+// Which names count is the app's to say (the creatures the armed action is for), `may(id)`: only those labels are looked at, the others are ground (`nameMay`; the acting hero's own name is never one: an attack armed beside a lit wall had the tap on the floor
+// next to the hero taken for the hero's own name, which made the hex the hero's and struck nothing); `margin`: see `nameOrBody`; `marked` (#1929): the creatures a spell has marked so far, see `markBehind`.
+export function takeName(raw, posOf = () => null, { may = () => true, margin = true, marked = null, bodyWins = false } = {}) {
+  if (!raw || raw.block !== undefined || raw.plane) return raw;
+  const id = nameOrBody({ bodyId: raw.id ?? null, bodyFar: raw.far ?? null, named: (raw.named ?? []).filter((x) => x && may(x.id)), margin }), pos = id == null ? null : posOf(id);
+  if (!pos) return raw;
+  const behind = bodyWins ? bodyBehind(raw, id, { may, posOf, ownUnder: true }) : marked ? markBehind(raw, id, { marked, may, posOf }) : null;       // #1929; #1938: a spell aimed at one creature takes the body under the finger on a first tap too
+  if (behind) return behind;
+  const ground = raw.ground ?? (!raw.id && raw.hex && !raw.hidden ? { q: raw.hex.q, r: raw.hex.r, z: raw.hex.z } : null);
+  const { none, hidden, ghost, named, far, ...rest } = raw;
+  return { ...rest, id, hex: pos, along: [id], under: (raw.under ?? []).filter((x) => x !== id), ground, byName: true };
+}
+
+// #1929 (playtest KT38, probe PICK3): a spell marks first and the die casts (#1884's doubt ask runs only for an attack or a feature), so a name drawn over another creature's body took every tap on that body for the name's creature, and tapping the
+// marked creature's name again marked it again: four swords close together, sword 3 nearer the eye, its name over sword 1's body, left sword 1 reachable by its lowest part only. #1881's first-tap rule stays: a nearer label the tap is inside of wins a FIRST tap.
+// A SECOND tap, where the creature `id` the name took is already marked (`marked`), is for what the finger is on: the body the ray met (`raw0.id`), else the nearest other body drawn under the finger (`raw0.under`), where `may(id)` says the spell can be
+// aimed at it (the test the names pass). Returns the hit to use instead (the renderer's own, no name in it), or null: nothing changes (a first tap, no other body under the finger, or one the spell cannot take). `takeName` asks it where `marked` is given
+// (the app gives it for a spell's marking only). `posOf(id)`: as `takeName` (a creature that is not on the map is not taken). Pure.
+export function markBehind(raw0, id, { marked = [], may = () => true, posOf = () => null } = {}) {
+  if (!(marked ?? []).includes(id)) return null;
+  return bodyBehind(raw0, id, { may, posOf });
+}
+// #1938 (playtest KT40, probe PICK4): the same walk with no marking asked. A name drawn over a body took the tap from it, and with four flying swords in a line on a phone a nearer sword's name took 4 of 12 first taps meant for the body touched, though the
+// renderer had that body 48 of 48 (a tap means what is drawn under the finger, #1908). For a spell aimed at one creature (`bodyWins` in `takeName`, which the app gives it) the body under the finger wins where the name's creature `id` is another and the spell can take
+// the body: the one the ray met, else the nearest other drawn under the finger. `ownUnder`: where the ray met no body and the name's own creature is among those under the finger, the name is on its own creature and stays (its label over its own body). Attacks keep
+// #1884's doubt ask and do not come here. Returns the hit to use instead (no name in it), or null.
+export function bodyBehind(raw0, id, { may = () => true, posOf = () => null, ownUnder = false } = {}) {
+  if (!raw0 || id == null || raw0.block !== undefined || raw0.plane) return null;
+  const other = (x) => x != null && x !== id && may(x) && !!posOf(x);
+  if (other(raw0.id)) return { ...raw0, named: [] };
+  if (ownUnder && (raw0.under ?? []).includes(id)) return null;
+  const to = (raw0.under ?? []).find(other);
+  if (to == null) return null;
+  const { none, hidden, ghost, far, ...rest } = raw0;
+  return { ...rest, id: to, hex: posOf(to), along: [to], under: (raw0.under ?? []).filter((x) => x !== to), ground: raw0.ground ?? null, named: [] };
+}
+
+// #1907 (replay KT27, 17 Dec): a tap on the drawn name of a creature the action cannot be aimed at (two flyers over one hex, both out of reach) met the body of the other, and the refusal spoke of that body: Sword 3's name
+// and distance for a tap on Sword 2's name. Where the tap ends in a refusal and it was inside a label (`exact`), the refusal speaks of the label's creature: the nearest label the tap is inside of whose creature `ok(id)` counts
+// (alive, on the map, a foe where the action is for foes) and `aim(id)` says cannot be aimed at (so the words are true of it), and which is not the creature the refusal would name (`tapped`) nor the acting hero's own (`self`).
+// WORDS ONLY (#1881, settled): this never decides where a tap goes, only whom a refusal that comes anyway is about. Returns the creature's id, or null (the refusal stands as it was).
+export function labelBehind(raw, { tapped = null, self = null, ok = () => true, aim = () => false } = {}) {
+  if (!raw || raw.block !== undefined || raw.plane) return null;
+  return (raw.named ?? []).find((x) => x?.id != null && x.exact && x.id !== tapped && x.id !== self && ok(x.id) && !aim(x.id))?.id ?? null;
+}
+
+// #1884 (replay KT24, 17 Dec): where a name takes a tap, is the tap in doubt? An attack goes on the tap itself, and a name drawn over another creature's body took two of five taps meant for that body. The tap is in doubt where the creature
+// `takeName` would take it for is not the only one the tap could be for, and the action armed could be aimed at both: the body the ray met (`raw.id`) is another creature the action may take, or, where no body was met, another creature's label is under the
+// tap too (the margin of one name against another's, or two names over each other). `raw` is the hit as the renderer made it, before `takeName`; `may(id)`: the name of that creature counts for the armed action (`nameMay`); `aim(id)`: the action can be aimed at it now
+// (in reach, not behind a wall); `margin`: as `takeName`. Returns null where one tap is plain, else `{ took, other }`: the creature the tap is taken for and the one it may have been meant for. Pure.
+export function nameDoubt(raw, { may = () => true, aim = () => true, margin = true } = {}) {
+  if (!raw || raw.block !== undefined || raw.plane) return null;
+  const named = (raw.named ?? []).filter((x) => x && may(x.id));
+  const took = nameOrBody({ bodyId: raw.id ?? null, bodyFar: raw.far ?? null, named, margin });
+  if (took == null || !aim(took)) return null;
+  if (raw.id != null) return raw.id !== took && may(raw.id) && aim(raw.id) ? { took, other: raw.id } : null;
+  const other = named.find((x) => x.id != null && x.id !== took && (x.exact || margin) && aim(x.id));
+  return other ? { took, other: other.id } : null;
+}
+
+// #1897: a tap on a creature's height tag is for that creature (`took`), but the tag is drawn over a name, a bar and often another creature's body, and an attack goes on the tap itself. Is the tap in doubt? As `nameDoubt`:
+// where the pixel under the tag is also on another creature the armed action may be aimed at now: the body the ray met (`raw.id`), else another creature's label under it (a margin counts only where margins count). `raw` is the hit
+// the renderer reports for that point (`hitAt`), `may(id)` and `aim(id)` as in `nameDoubt`. Returns null (one tap is plain) or `{ took, other }`. Pure.
+export function tagDoubt(raw, took, { may = () => true, aim = () => true, margin = true } = {}) {
+  if (!raw || took == null || !aim(took)) return null;
+  if (raw.id != null && raw.id !== took && may(raw.id) && aim(raw.id)) return { took, other: raw.id };
+  const other = (raw.named ?? []).find((x) => x && x.id != null && x.id !== took && may(x.id) && (x.exact || margin) && aim(x.id));
+  return other ? { took, other: other.id } : null;
+}
+
+// #1908 (replay KT28, 17 Dec: a tap on the black of an unrevealed passage walked the party ten hexes to the first revealed floor behind it). A player is never sent the tiles of a place the party has not seen, so the ray of a tap on the
+// black passes over empty columns; the march then called the lowest floor of a column "under the finger" at ANY depth below its top (a plane without a bottom), so the ray, sinking as it goes on, came into the side of a revealed yard far
+// beyond, below anything drawn. The drawing gives the lowest floor of a column a skirt of 1.5 units (three-build.js `buildTerrain`: `Math.min(-1.5, y - 1.5)`); a floor above another is drawn a slab thick (`SLAB`). A tap means what is drawn under
+// the finger: the pick takes a floor only where the ray is inside what is drawn of it, and a ray that comes into no drawn thing meets nothing (the app says so, `TAP_WORDS.void`, the same words as at the edge of the map: nothing tells an unseen
+// place from no place). `tops`: the drawn tops of a column's floors, lowest first (after the ceiling has lifted some away); `y`: the ray's height. Returns the index of the highest floor the ray is inside, or -1.
+export const SKIRT = 1.5, SLAB = 0.35;
+export const drawnBottom = (top, lowest) => (lowest ? Math.min(-SKIRT, top - SKIRT) : top - SLAB);
+// `deep`: the lowest floor taken at any depth, as the pick did before #1908 (see `rayMeets`).
+export function floorHit(tops, y, deep = false) {
+  for (let i = (tops?.length ?? 0) - 1; i >= 0; i--) if (y <= tops[i] && (y >= drawnBottom(tops[i], i === 0) || (deep && i === 0))) return i;
+  return -1;
+}
+
+// #1908, second round (CI: three-parity): the skirt is not all that is drawn. The face of a drop between two floors of a room goes down to the lower floor (three-build.js `toTop`), a wall stands up from its floor, a door swings, so a ray
+// that comes into the side of a floor deeper than the skirt may still be on a drawn face. The pick no longer guesses from numbers: only where the bounded rule met no floor, it asks whether anything is drawn along the ray at all (`rayMeets`
+// over the triangles of the terrain, the walls and the doors, as the renderer draws them: a face seen from behind is not drawn). Where something is, the pick is what it was before (`floorHit` with `deep`: a tap on a wall or a cliff is for
+// the floor the ray comes down on); where nothing is, it is black under the finger and the tap meets nothing.
+// Whether the ray from `eye` along unit `dir` meets a triangle of `arr` (positions at the start of each vertex, `stride` floats apart, three vertices to a triangle, `n` vertices) from its front (counter-clockwise, as Three.js draws a
+// FrontSide material) within `far`. The test is Three.js's own `Ray.intersectTriangle` with back faces culled.
+export function rayMeets(eye, dir, arr, n, stride = 10, far = 200) {
+  if (!arr || !(n >= 3)) return false;
+  const [ox, oy, oz] = eye, [dx, dy, dz] = dir;
+  for (let v = 0; v + 2 < n; v += 3) {
+    const i = v * stride, ax = arr[i], ay = arr[i + 1], az = arr[i + 2];
+    const e1x = arr[i + stride] - ax, e1y = arr[i + stride + 1] - ay, e1z = arr[i + stride + 2] - az, e2x = arr[i + 2 * stride] - ax, e2y = arr[i + 2 * stride + 1] - ay, e2z = arr[i + 2 * stride + 2] - az;
+    const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    let DdN = dx * nx + dy * ny + dz * nz;
+    if (!(DdN < 0)) continue;                    // behind it, or edge-on: not drawn
+    DdN = -DdN;
+    const qx = ox - ax, qy = oy - ay, qz = oz - az;
+    const DdQxE2 = -(dx * (qy * e2z - qz * e2y) + dy * (qz * e2x - qx * e2z) + dz * (qx * e2y - qy * e2x));
+    if (DdQxE2 < 0) continue;
+    const DdE1xQ = -(dx * (e1y * qz - e1z * qy) + dy * (e1z * qx - e1x * qz) + dz * (e1x * qy - e1y * qx));
+    if (DdE1xQ < 0 || DdQxE2 + DdE1xQ > DdN) continue;
+    const QdN = qx * nx + qy * ny + qz * nz;      // -sign * diff.n with sign -1
+    if (QdN < 0) continue;
+    const t = QdN / DdN;
+    if (t > 0 && t < far) return true;
+  }
+  return false;
+}
+
+// #1913 (replays KT28 and KT30, 17 Dec): the player taps the hex right in front of the selected hero and the tap is taken for him: his body is drawn over that hex (the hero's head and shoulders stand over the floor behind him), he is selected
+// already, so nothing happens, and a second tap opens his sheet. Measured on the flat valley (390x844 touch and 1280x800, camera 22 and 14 away, tilt 0.95 and 0.6, every yaw tried): 22 to 25% of the floor of the hex ahead answered with the hero
+// (28 to 36% at the low tilt), and all of that was the upper part of his body: the lower half of the body (foot to waist) is over his own hex at every tilt measured, the head over the next one. So the part of the selected hero's body that stands
+// over ANOTHER hex's floor goes to that hex, where it is empty and in reach (`floorOfFriend`); his feet and trunk (`SELF_CORE`, the lower half of the segment from foot to head, a finger wide), his own hex's floor and his drawn name stay his, and a tap on
+// his body that meets no other floor selects him as before (#1741, #1820). `t` is where the tap falls along the body, 0 at the foot and 1 at the head (the nearest point of the segment); `body`: { x, y, head: { x, y } } as the renderer's `bodyOf` says.
+export const SELF_CORE = 0.5;
+export function alongBody(at, body) {
+  const [x, y] = at ?? [], f = body, h = body?.head;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !f || !h) return null;
+  const dx = h.x - f.x, dy = h.y - f.y, len = dx * dx + dy * dy;
+  return len ? Math.max(0, Math.min(1, ((x - f.x) * dx + (y - f.y) * dy) / len)) : 0;
+}
+// Whether the tap on the selected hero's own body is on the part that gives way to the floor behind it: above the trunk, and not on his own drawn name (`named`: the labels under the tap, `self`: his id). Unknown geometry: no, the hero is the tap.
+export function headOverFloor(at, body, named = [], self = null) {
+  if ((named ?? []).some((n) => n?.id != null && n.id === self && n.exact)) return false;
+  const t = alongBody(at, body);
+  return t !== null && t > SELF_CORE;
+}

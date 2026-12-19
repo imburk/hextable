@@ -10,14 +10,19 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
+import { keepNames, shiftIn, tierOf, labelMarks, leaderIds } from './labels.js';       // #1945: labelMarks, leaderIds: the lead mark
+import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
-import { tileAlongRay } from './tilepick.js';
-import { createGovernor, shadowLevels } from './governor.js';
+import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
+import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
+import { levelOfPos } from './floors.js';
+import { chooseModelled, createGovernor, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
-import { Models, fit, makeBase, modelFor, modelsMode } from './models.js';
-import { BLOCK, THUMB, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, girth, lightAt, makeBlob, makePawn, makeVeil, model, outlineSig, pawnHeight, sightSig, spot, stand, surfY, swingDoor, tileSig, zoneHexes, zoneLabel } from './three-build.js';
+import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
+import { BLOCK, THUMB, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, girth, lightAt, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel } from './three-build.js';
 
-const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following' };
+const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
+const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
 const FLASH = 0.45, SHAKE = 0.5, RETRY_MS = 8000, HOLD_MAX = 4, SLAB = 0.35;
 const MELD_SINK = 0.55, MELD_ALPHA = 0.38;       // how plain the marker of a creature merged with stone is drawn
 const SECS = { door: 0.5, portcullis: 0.8, region: 0.6, rise: 1.2, sink: 0.6, fall: 0.6, prone: 0.3, stand: 0.4, appear: 0.4, vanish: 0.3, placed: 0.3, drop: 0.6 };
@@ -44,6 +49,12 @@ void main() {
 const FS = `
 varying vec4 vCol; varying float vFog; uniform vec3 uSky;
 void main() { gl_FragColor = vec4(mix(vCol.rgb, uSky, vFog * 0.8), vCol.a); }`;
+// The see-through pass (#1792): a creature of the party is drawn a second time where something nearer (a wall block, the floor of the level above) hides it, as a screen-door of its own
+// colours, so it is never lost behind wall geometry or under a floor. It is opaque (every other pixel is dropped, not blended) so it sorts with the pawns, and it is drawn before them:
+// a pawn standing in front of another's silhouette covers it.
+const FS_X = `
+varying vec4 vCol; varying float vFog; uniform vec3 uSky;
+void main() { if (mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard; gl_FragColor = vec4(mix(vCol.rgb, uSky, vFog * 0.8), 1.0); }`;
 // Real shadows (R15). The floors read a depth map drawn from the sun: `uSMap` the depths, `uSVP` the sun's matrix, `uSP` = (the size of
 // a texel in drawing units, how dark a shadow is, the depth bias, the width of the soft edge in texels). The point is nudged along the
 // surface's normal by a texel and a half so a floor does not shadow itself; nine taps, turned a different way at each pixel, make the edge soft.
@@ -114,17 +125,23 @@ export const isPhone = ({ coarse, w, h }) => !!coarse && Math.min(w, h) < 600;
 // The follow camera's ease toward its goal (pure: tested in Node). The goal is a point the camera looks at: x and z along the board and `y`, its height in drawing units,
 // from the focused creature's place (#1715: a hero on a level at z60 is at y 21, and a camera that looked at 0.6 lost them above the picture). A goal with no `y` (a smoke script's) leaves the height alone.
 // Returns true while it still moves; the goal is dropped once it is reached.
+// #1823: a `distGoal` is how far back it is to stand once the move is done (a turn's framing pulls back to show the foes); it eases as the look-at point does, and a player's own pan or zoom drops it.
 export function stepCamera(c, dt) {
-  const g = c.goal; if (!g) return false;
-  const k = Math.min(1, dt * 5);
+  const g = c.goal, k = Math.min(1, dt * 5);
+  let moving = false;
+  if (c.distGoal != null) {
+    c.dist += (c.distGoal - c.dist) * k;
+    if (Math.abs(c.distGoal - c.dist) < 0.02) { c.dist = c.distGoal; c.distGoal = null; } else moving = true;
+  }
+  if (!g) return moving;
   c.x += (g.x - c.x) * k; c.z += (g.z - c.z) * k;
   if (g.y !== undefined) c.y += (g.y - c.y) * k;
-  if (Math.hypot(g.x - c.x, g.z - c.z) < 0.02 && (g.y === undefined || Math.abs(g.y - c.y) < 0.02)) { c.goal = null; return false; }
+  if (Math.hypot(g.x - c.x, g.z - c.z) < 0.02 && (g.y === undefined || Math.abs(g.y - c.y) < 0.02)) { c.goal = null; return moving; }
   return true;
 }
 // A drag across the board (pixels dx, dy) slides the point the camera looks at, by the same distance on screen whatever its height: the step is the camera's distance from the point, which a look-at that follows the floor keeps true at every level.
 export function panBy(c, dx, dy) {
-  const k = c.dist * 0.0021; c.goal = null;
+  const k = c.dist * 0.0021; c.goal = null; c.distGoal = null;
   c.x -= (Math.cos(c.yaw) * dx + Math.sin(c.yaw) * dy) * k; c.z -= (-Math.sin(c.yaw) * dx + Math.cos(c.yaw) * dy) * k;
 }
 // The sun's box over the board (pure: tested in Node). `bounds` is the board's extent in drawing units, `focus` where the camera looks,
@@ -149,12 +166,13 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // One drawable: a Mesh over a geometry built from a Builder, with its own material (its tint is its own).
 // order: draw order among the blended things (the default renderer's order); blend: drawn with alpha and without writing depth.
 class Piece {
-  constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false } = {}) {
-    this.R = R; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
+  constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false, x = false } = {}) {
+    this.R = R; this.x = x; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}) },
-      vertexShader: recv ? VS_R : VS, fragmentShader: recv ? FS_R : FS, transparent: blend, depthWrite: !blend, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: recv ? VS_R : VS, fragmentShader: x ? FS_X : recv ? FS_R : FS, transparent: blend, depthWrite: !blend && !x, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
+    if (x) this.mat.depthFunc = THREE.GreaterDepth;       // drawn only where the depth already there (the nearer thing) is in front of it
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
     this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.matrixWorldAutoUpdate = false; this.mesh.renderOrder = order; this.mesh.visible = false;
     if (cast) this.mesh.layers.enable(1);                    // layer 1 is what the sun's camera sees: the things that cast shadows
@@ -180,7 +198,7 @@ class Piece {
   tint(r, g, b, a) {
     const t = this.t;
     if (!t || t[0] !== r || t[1] !== g || t[2] !== b || t[3] !== a) { this.R.dirty = true; this.t = [r, g, b, a]; }
-    this.mat.uniforms.uTint.value.set(r, g, b, a); this.mat.transparent = this.blend || a < 1; this.mat.depthWrite = !this.blend;
+    this.mat.uniforms.uTint.value.set(r, g, b, a); this.mat.transparent = this.blend || (a < 1 && !this.x); this.mat.depthWrite = !this.blend && !this.x;
   }
   place(m) {
     const o = this.m;
@@ -211,6 +229,14 @@ export const aboveCeiling = (map, e, ceiling = Infinity) => {
 // A hit on a creature also says which hex the ray came down on (`ground`, the same ray with no creature in the way, #1724): a tap beside or behind a token meets the token first, and the app needs the hex to go there.
 // `bare` is that second march; a hit that met no creature already is the ground.
 export const withGround = (hit, bare) => (hit?.id && bare?.hex ? { ...hit, ground: { q: bare.hex.q, r: bare.hex.r, z: bare.hex.z } } : hit);
+// #1800: a tap on a creature that a nearer bit of the ground is drawn over (the rim of the pit it stands in, the step in front of it) meets that ground first, and the app, finding no creature under the
+// finger, may take the hex for the wall beside it and strike that. Two pure tests say when the creature is the tap instead. `restsBy`: the ground the ray came down on is the creature's own space or the next to it,
+// higher than its feet (only ground above them can hide them: level ground beside a creature is the tap's own) but no more than 10 ft (a floor overhead is the silhouette's business, #1792). `bodyUnder`: the tap is on the creature's drawn body, the segment from foot to head (screen points), within `r` pixels.
+export const restsBy = (hex, e, G) => !!hex && !!e?.pos && (hex.z ?? 0) - e.pos.z > 0 && (hex.z ?? 0) - e.pos.z <= 10 && footprint(e, e.pos, G).some((f) => G.dist(f, hex) <= 1);
+export function bodyUnder(tap, foot, head, r) {
+  const dx = head.x - foot.x, dy = head.y - foot.y, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, ((tap[0] - foot.x) * dx + (tap[1] - foot.y) * dy) / len)) : 0;
+  return Math.hypot(tap[0] - (foot.x + t * dx), tap[1] - (foot.y + t * dy)) <= r;
+}
 export const firstSeenStep = (events, id) => events.find((ev) => ev.type === 'moved' && ev.id === id && ev.path?.length)?.path[0] ?? null;
 
 export class ThreeRenderer {
@@ -229,18 +255,21 @@ export class ThreeRenderer {
     const o = (order, extra) => ({ flat: true, lit: 0, blend: true, order, ...extra });
     this.terrain = new Piece(this, { recv: true }); this.wallMesh = new Piece(this, { cast: true }); this.doorMesh = new Piece(this, { cast: true });
     this.grid = new Piece(this, o(10, { offset: true })); this.shadows = new Piece(this, o(11, { offset: true })); this.overlay = new Piece(this, o(13));
+    this.mist = new Piece(this, o(12)); this.mistKey = '';       // a lasting spell's terrain (fog, Grease, Darkness, Silence): built when `mistSig` changes, not every update (three-build.js, `buildMist`)
+    this.reachLine = new Piece(this, o(15));       // the reach's edge and the path to the pointer (three-build.js, `rim`)
     this.overlayX = new Piece(this, o(13)); this.overlayX.mat.depthTest = false;       // the faint outlines of a flyer's plane and column, drawn through walls and floors (three-build.js, `through`)
     this.colEls = [];
+    try { document.fonts?.ready.then(() => { for (const a of this.actors.values()) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
     this.edge = new Piece(this, o(14)); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
-    this.actors = new Map(); this.models = null; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
+    this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
     this.ceiling = Infinity;
-    this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following)
-    this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
+    this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
+    this.hl = { move: [], path: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
     this.G = HEX;                             // the grid the map is drawn on (gridOf(map) once there is one)
     this.state = null; this.terrainKey = ''; this.floaters = []; this.inset = 0;
     this.onTap = () => {}; this.onHover = () => {}; this.onPoint = null; this.onDrag = null;
@@ -250,6 +279,10 @@ export class ThreeRenderer {
     this.#ladder();
     this.onShadows = (ev) => this.setShadows(ev.detail);          // the Settings tab says so (settings.js), for it has no other way to this renderer
     window.addEventListener('hextable-shadows', this.onShadows);
+    this.onModels = (ev) => this.setModelsMode(ev.detail);          // Setup's Models setting (settings.js)
+    window.addEventListener('hextable-models', this.onModels);
+    this.onUi = () => { this.room = null; for (const a of this.actors.values()) a.box = null; };          // the size of text and panels changed (uiscale.js): every label is measured again
+    window.addEventListener('hextable-ui', this.onUi);
     this.frameTimes = []; this.drawCalls = 0; this.dead = false;
     this.dirty = true; this.renders = 0; this.sig = ''; this.drawnAt = 0;      // dirty: something drawn has changed since the last render (Piece sets it on a real change; every path that changes the scene without a Piece sets it too)
     this.onWake = () => { this.dirty = true; };
@@ -277,7 +310,7 @@ export class ThreeRenderer {
     const k = Math.hypot(n.x - w.x, n.z - w.z) / (Math.hypot(nf[0] - cf[0], nf[1] - cf[1]) || 1);       // drawing units in a foot
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
-  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
+  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
 
   setState(state, events = [], opt = {}) {
     this.dirty = true;
@@ -286,6 +319,7 @@ export class ThreeRenderer {
     const idsOf = (type) => new Set(events.filter((e) => e.type === type && e.id !== undefined).map((e) => e.id));
     if (snap) this.#finish(false);
     this.state = state; this.G = gridOf(state.map);
+    this.#recap();
     const want = lightAt(state.clock ?? 480);
     this.tod = { goal: want, now: this.tod?.now ?? want };
     this.#syncEdge(events, snap, now);
@@ -300,32 +334,33 @@ export class ThreeRenderer {
     for (const [id, a] of this.actors) if (!state.entities[id]) {
       if (!snap && removed.has(id) && !a.unseen) { this.#ghost(a, { t0: now, dur: SECS.vanish, el: a.el, label: true }); a.piece.show(false); }      // a removed creature fades out
       else { a.el.remove(); a.piece.free(); }
-      a.blob.free(); a.dying?.piece.free(); a.pup?.dispose();
+      a.blob.free(); a.xray.free(); a.dying?.piece.free(); a.pup?.dispose();
       this.actors.delete(id);
     }
+    const leaders = leaderIds(state);       // #1945: who leads the party, once for all the labels
     for (const e of Object.values(state.entities)) {
       let a = this.actors.get(e.id);
       const w = e.melded ? this.#sunk(e, state.map) : spot(state.map, e, e.pos), calm = snap || !!e.hidden;
       if (!a) {
         const el = document.createElement('div');
-        el.className = 'label'; el.innerHTML = '<span></span><button type="button" class="alt" hidden></button><div class="bar"><i></i></div><div class="breath" hidden role="img"><i></i></div><em class="marks"></em>';
+        el.className = 'label'; el.innerHTML = '<span></span><small class="lvl" hidden></small><button type="button" class="alt" hidden></button><div class="bar"><i></i></div><div class="breath" hidden role="img"><i></i></div><em class="marks"></em>';
         // The height tag of a creature off the ground (fly-swim-control.md): a tap on it asks the app for the column of heights. The renderer only says which tag (a page event, as the arena flash is).
-        el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id } })); });
+        el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id, at: [ev.clientX, ev.clientY], pointer: ev.pointerType || (ev.detail ? 'mouse' : 'keyboard') } })); });       // #1897: with the kind of pointer, for the app's choice between the column and a tap on the creature
         this.labels.append(el);
-        a = { piece: new Piece(this, { order: 5, cast: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
+        a = { piece: new Piece(this, { order: 5, cast: true }), xray: new Piece(this, { order: 4, x: true, offset: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
         const walk = calm ? null : firstSeenStep(events, e.id);
         if (walk) { Object.assign(a, spot(state.map, e, walk)); a.fade = 0; a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }       // it walks in from the first step sent, fading in there, not held (T262)
         else if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
         this.actors.set(e.id, a);
       }
-      a.unseen = !!e.hidden; a.melded = !!e.melded;
       a.above = aboveCeiling(state.map, e, this.ceiling);       // on a floor the ceiling lifts away: not drawn, not named, not picked
+      a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead && !a.above ? levelOfPos(state.map, e.pos) : null;       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       if (snap) a.lift = undefined;
       if (a.hold && (calm || appeared.has(e.id))) { a.hold = false; if (calm) a.fade = 1; else a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }
       const mid = this.#modelOf(e);
       if (mid !== (a.pup?.id ?? null)) {
         a.pup?.dispose(); a.pup = null;
-        if (mid) { a.pup = this.models.spawn(mid); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }
+        if (mid) { a.pup = (mid.startsWith(TABLE) ? this.tbl.models : this.models).spawn(mid.slice(mid.startsWith(TABLE) ? TABLE.length : 0)); a.pup.id = mid; this.scene.add(a.pup.root); a.pup.root.traverse((o) => { o.renderOrder = 6; }); a.pup.setBase(this.#base(a, e, a.pup), true); a.pup.update(0); }       // order 6: after the see-through silhouettes (4), so a model is never painted over by one
         a.key = '';
       }
       if (a.pup && snap) { const want = this.#base(a, e, a.pup); if (want !== a.pup.base) a.pup.setBase(want, true); }       // at pace instant (and on a new map) a fall or a getting up is not played, as a pawn's tilt is not
@@ -334,7 +369,7 @@ export class ThreeRenderer {
       if (key !== a.key) {
         const dies = !calm && a.key !== '' && e.dead && a.wasDead === false;
         if (dies) { const gp = new Piece(this, { order: 5, cast: true }).set(makePawn({ ...e, dead: false }, this.theme, this.G)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
-        a.key = key; a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : makePawn(e, this.theme, this.G));
+        a.key = key; a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : makePawn(e, this.theme, this.G)); a.xray.set(makePawn(e, this.theme, this.G));
       }
       a.wasDead = !!e.dead;
       a.el.dataset.side = e.side; a.el.classList.toggle('dead', e.dead); a.el.classList.toggle('down', !e.dead && e.hp <= 0 && !(state.barRule?.foeHealth === 'hidden' && !state.barRule.dm && e.side !== 'party')); a.el.classList.toggle('unseen', !!e.hidden); a.el.classList.toggle('melded', !!e.melded);      // the "(down)" word is health: not for a player under Hidden
@@ -346,9 +381,10 @@ export class ThreeRenderer {
         el.hidden = !bar.show; el.classList.toggle('notch', bar.notch); a.el.querySelector('i').style.width = `${bar.frac * 100}%`; }
       { const air = e.dead ? null : breathView(state, e), el = a.el.querySelector('.breath');       // under the surface and holding breath (breath.js): a bar that empties, in the warning colour in the last two rounds
         el.hidden = !air; if (air) { el.classList.toggle('warn', air.warn); el.firstChild.style.width = `${air.frac * 100}%`; el.setAttribute('aria-label', `${shown}: ${air.words}`); el.title = air.words; } }
-      const marks = e.dead ? [] : [e.hp <= 0 && !e.cond.stable && 'dying', e.cond.prone && e.hp > 0 && 'prone', e.cond.dodging && 'dodging', e.follow && !state.encounter && 'following'].filter(Boolean);
+      const marks = labelMarks(state, e, leaders);
       const mk = marks.join();
       if (mk !== a.marks) { a.marks = mk; a.el.lastChild.replaceChildren(...marks.map((m) => Object.assign(document.createElement('b'), { className: m, textContent: MARKS[m] }))); }
+      { const sig = `${a.el.textContent}|${a.el.className}|${a.el.querySelector('.bar').hidden}${a.el.querySelector('.breath').hidden}`; if (sig !== a.sig) { a.sig = sig; a.box = null; } }       // #1845: the label's words or parts changed: it is measured again (labels.js), once, not every frame
       const tilt = e.dead ? 1.45 : e.hp <= 0 ? 1.2 : e.cond.prone ? 0.9 : 0;
       if (a.tilt === undefined || calm) { a.tilt = tilt; a.tiltNow = tilt; a.tiltTw = null; }
       else if (tilt !== a.tilt) {
@@ -385,18 +421,90 @@ export class ThreeRenderer {
         else if (!a.fall) { a.y = yy; }
       }
     }
+    this.#buildMist();
     this.#buildOverlay();
   }
   // ---------- models (R12) ----------
   // The model a creature is drawn with now: the first time one is wanted the loader is made and the load started. The id when it is ready,
   // null while it loads (the pawn is drawn) and when the creature has none.
+  // Which model a creature would be drawn with, if any: { table, id } (the table's pack, by the sheet; else the theme's, by `modelFor`). Loads nothing.
+  #choice(e) {
+    if (this.modelMode === 'off') return null;
+    const t = this.tbl;
+    if (t) {
+      if (!t.fixed && t.state !== this.state) { t.state = this.state; t.sheet = this.sheetOf(t.manifest, this.state, (tpl) => CONTENT.monsters[tpl]?.type); addSheet(t.pack, t.sheet); }
+      const ref = sheetModel(t.pack, t.sheet, e.id);
+      if (ref) return { table: true, id: ref };
+    }
+    const pack = this.theme.models;
+    const id = pack && modelFor(pack, e, (tpl) => CONTENT.monsters[tpl]?.type);
+    return id ? { table: false, id, pack } : null;
+  }
+  // The creatures that may be drawn as models now: the nearest to the camera's focus, at most `modelCap` (12 on a phone, 40 on a desktop, half at the governor's last step).
+  // The rest are pawns. A creature that has a model is treated as nearer than it is, so none flickers at the edge. Returns true when the set changed.
+  #recap() {
+    const S = this.state, cap = modelCap(this.phone, this.gov?.level), items = [];
+    if (S) for (const e of Object.values(S.entities)) {
+      if (!this.#choice(e)) continue;
+      const p = spot(S.map, e, e.pos);
+      items.push({ id: e.id, dist: Math.hypot(p.x - this.cam.x, p.z - this.cam.z) });
+    }
+    const next = chooseModelled(items, cap, this.capSet);
+    const same = next.size === this.capSet.size && [...next].every((id) => this.capSet.has(id));
+    this.capSet = next;
+    return !same;
+  }
+  // The model a creature is drawn with now: the first time one is wanted the loader is made and the load started. A key when it is ready (the theme's plain id, or `table:` and the
+  // file's hash), null while it loads (the pawn is drawn), when the creature has none and when the cap keeps it a pawn.
   #modelOf(e) {
-    const pack = this.modelMode === 'off' ? null : this.theme.models;
-    if (!pack) return null;
-    const id = modelFor(pack, e, (tpl) => CONTENT.monsters[tpl]?.type);
-    if (!id) return null;
-    if (this.models?.pack !== pack) { this.#dropModels(); this.models = new Models(THREE, pack, this.u, { onReady: () => this.#modelsReady() }); }
-    return this.models.want(id) ? id : null;
+    const c = this.#choice(e);
+    if (!c || !this.capSet.has(e.id)) return null;
+    if (c.table) {
+      const t = this.tbl;
+      t.models ??= new Models(THREE, t.pack, this.u, { onReady: () => this.#modelsReady(), source: t.source, budget: modelBudget(this.phone) });
+      return t.models.want(c.id) ? TABLE + c.id : null;
+    }
+    if (this.models?.pack !== c.pack) { this.#dropModels(); this.models = new Models(THREE, c.pack, this.u, { onReady: () => this.#modelsReady() }); }
+    return this.models.want(c.id) ? c.id : null;
+  }
+  // The Models setting changed (Setup: `hextable.models`): drawn again at once, with no reload.
+  setModelsMode(mode) {
+    const m = mode === 'off' ? 'off' : 'on';
+    if (m === this.modelMode) return;
+    this.modelMode = m;
+    for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.dirty = true;
+    if (this.state && !this.dead) this.setState(this.state, [], { instant: true });
+  }
+  // The DM's pack for this table (modelstore.js): `manifest` with each model's hash, `source(sha) -> ArrayBuffer`. null takes it away; the theme's models and the pawns are drawn as before.
+  async setModelPack(manifest, source) {
+    if (manifest && !this.sheetOf) this.sheetOf = (await import('./shared/modelpack.js')).sheetOf;       // the checks and the sheet are fetched only by a table that has a pack
+    if (this.dead) return;
+    for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+    this.tbl?.models?.dispose();
+    this.tbl = manifest ? { manifest, source, pack: emptyPack(), models: null, state: null, sheet: null } : null;
+    this.dirty = true;
+    if (this.state && !this.dead) this.setState(this.state, [], { instant: true });
+  }
+  // At a hosted table every browser is given its own sheet by the table (the `models` frame; docs/specs/model-packs.md, Decision 4) and `source(sha)` fetches a file: nothing is
+  // worked out here, and no list is ever held. A sheet with no model puts the table's models away. The files already loaded are kept for the next sheet; a file that failed to
+  // arrive is tried again with it (Models.forgetFailed, a few times at most). A DM's own pack on this device (setModelPack) is not replaced by a sheet.
+  setModelSheet(sheet, source) {
+    if (this.dead || (this.tbl && !this.tbl.fixed)) return;
+    const has = !!sheet && Array.isArray(sheet.models) && sheet.models.length > 0;
+    if (!has) {
+      if (!this.tbl) return;
+      for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
+      this.tbl.models?.dispose(); this.tbl = null; this.dirty = true;
+      if (this.state) this.setState(this.state, [], { instant: true });
+      return;
+    }
+    if (!this.tbl) this.tbl = { fixed: true, manifest: null, source, pack: emptyPack(), models: null, state: null, sheet };
+    else { this.tbl.sheet = sheet; this.tbl.source = source; }
+    addSheet(this.tbl.pack, sheet);
+    this.tbl.models?.forgetFailed();
+    this.dirty = true;
+    this.#modelsReady();
   }
   // A model has loaded (or failed, and the pawn stays): the creatures that wait for it are drawn again.
   #modelsReady() {
@@ -406,7 +514,7 @@ export class ThreeRenderer {
   }
   #dropModels() {
     for (const a of this.actors.values()) { a.pup?.dispose(); a.pup = null; a.key = ''; }
-    this.models = null;
+    this.models?.dispose(); this.models = null;
   }
   // What a model does while nothing else is asked of it.
   #base(a, e, p) {
@@ -498,20 +606,64 @@ export class ThreeRenderer {
   #dropGhost(g) { if (g.label) { g.el.remove(); g.src.piece.free(); } g.piece.free(); }
 
   setCeiling(z) { if (z !== this.ceiling) { this.ceiling = z; this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
-  setHighlights(hl) { this.dirty = true; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null, ...hl }; if (this.state) this.#buildOverlay(); }
+  setHighlights(hl) { this.dirty = true; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], marked: null, selected: null, turn: null, column: null, plane: null, ...hl }; if (this.state) this.#buildOverlay(); }
   focus(id, snap = false) {
     const a = this.actors.get(id); if (!a) return false;      // false: it has no figure yet (app.js's first look tries again, #1737)
-    const end = a.way.length ? a.way[a.way.length - 1] : a;
+    const end = a.way.length ? a.way[a.way.length - 1] : a; this.handAt = this.hand; this.look = { x: end.x, z: end.z };
     // The view goes to the creature's place at its height too (#1715), so a level above or below the ground is looked at, not past.
     if (snap) { this.cam.x = end.x; this.cam.y = end.y; this.cam.z = end.z; this.cam.goal = null; } else this.cam.goal = { x: end.x, y: end.y, z: end.z };
+    return true;
+  }
+  // Where a creature's drawn body is on the screen (#1823): its foot, its head and how wide a finger must be to take it (the width of its cylinder, and on a phone never under 22 pixels: the same body `#march` and `#bodyAt` tap).
+  // null where it has no figure (or none the viewer is shown). `at` is the camera's matrices (the current ones by default).
+  bodyOf(id, C = this.C) {
+    const a = this.actors.get(id); if (!a || !C || a.unseen) return null;
+    const end = a.way.length ? a.way[a.way.length - 1] : a, y0 = end.y + (a.lift ?? 0), k = a.k ?? 1;
+    const foot = this.#project(C, end.x, y0, end.z), head = this.#project(C, end.x, y0 + 1.7 * k, end.z); if (!foot || !head) return null;
+    return { x: foot.x, y: foot.y, head, r: this.#fingerR(C, end.x, y0, end.z, k) };
+  }
+  #fingerR(C, x, y, z, k) {
+    const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), far = Math.hypot(x - C.eye[0], y - C.eye[1], z - C.eye[2]) || 1;
+    return Math.max(0.5 * k * pxUnit / far, this.phone ? 22 : 0);
+  }
+  // The camera that shows the creatures `ids` (the first, the hero, always) whole in `rect` (page pixels: the part of the map that shows, `visibleRect`), or false where it is not needed or cannot be done: the caller then looks at the first as before.
+  // It slides the middle towards the group and pulls back as far as the zoom may go (#1823); `centre`: bring just the first to the middle of `rect`, the zoom as it is (Next target); `snap` at once.
+  // The view is a goal the camera eases to: the player's own pan or zoom drops it. Creatures with no figure, hidden ones, ones the ceiling lifts away and ones still appearing are not shown by it: they are left out.
+  // `refit` (#1837): the same look asked again because the clear part of the map has changed (an armed attack's hint bar is taller): it is done only while the view is as the last `frame` or `focus` left it, from where the camera stands now; a pan, a zoom or a turn of the player's since drops it (false).
+  frame(ids, rect, { snap = false, centre = false, zoom = true, refit = false } = {}) {
+    const hero = this.actors.get(ids[0]); if (!hero || !this.C || !rect) return false;
+    if (refit && this.hand !== this.handAt) return false;
+    if (refit) { const to = this.cam.goal ?? this.cam; if (!this.look || Math.hypot(to.x - this.look.x, to.z - this.look.z) > 0.3) return false; }       // the view stands somewhere else than that look left it (set there by anything but a look): it is kept
+    if (!refit) this.handAt = this.hand;
+    const at = (a) => (a.way.length ? a.way[a.way.length - 1] : a), he = at(hero), c0 = this.cam;
+    const keep = ids.filter((id, i) => { const a = this.actors.get(id); return i === 0 || (a && !a.unseen && !a.above && !a.melded && a.fade >= 1 && !this.state?.entities[id]?.dead); });
+    const start = refit ? { x: c0.goal?.x ?? c0.x, y: he.y, z: c0.goal?.z ?? c0.z, dist: c0.distGoal ?? c0.dist, yaw: c0.yaw, pitch: c0.pitch }       // where the camera is going, or stands
+      : { x: centre ? c0.x : he.x, y: he.y, z: centre ? c0.z : he.z, dist: c0.dist, yaw: c0.yaw, pitch: c0.pitch };
+    const bodies = keep.map((id) => { const a = this.actors.get(id), e = at(a), y0 = e.y + (a.lift ?? 0), k = a.k ?? 1; return { x: e.x, y: y0, z: e.z, up: 1.7 * k, pad: this.#fingerR(this.C, e.x, y0, e.z, k) }; });
+    let got = null;
+    try { got = fitCamera({ project: (c, x, y, z) => this.#project(this.#camera(c), x, y, z), cam: start, bodies, rect, centre, zoom }); }
+    finally { this.#camera(); }       // the picking reads the lens as the camera left it: put it back
+    if (!got) return false;
+    const g = got.cam; this.look = { x: g.x, z: g.z };
+    if (snap) { c0.x = g.x; c0.y = g.y; c0.z = g.z; c0.dist = g.dist; c0.goal = null; c0.distGoal = null; }
+    else { c0.goal = { x: g.x, y: g.y, z: g.z }; c0.distGoal = g.dist === c0.dist ? null : g.dist; }
     return true;
   }
   // A tap the menu's dimmed map took on the canvas's behalf (#793): x and y are the page's (client) coordinates; it goes where a tap on the canvas would.
   tapAt(cx, cy, pointer = 'touch') {
     const r = this.canvas.getBoundingClientRect(), p = [cx - r.left, cy - r.top];
     if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
-    const hit = this.#pick(...p); if (hit) this.onTap({ ...hit, pointer, at: p });
+    this.#tapped(p, pointer);
   }
+  // What a tap reports (#1820: a tap that met nothing is reported as that, so the app can say so). #1881: with `named`, the labels under the tap, and `far`, the distance of the creature the ray met, for the app's choice between them (tilepick.js `takeName`).
+  #tapped(p, pointer) { this.onTap(this.#hitOf(p, pointer)); }
+  #hitOf(p, pointer) {
+    const hit = this.#pick(...p), named = this.#namesAt(...p), a = hit?.id ? this.actors.get(hit.id) : null, far = a && this.C ? this.#farOf(a, this.C) : null;
+    const more = named.length ? { named, ...(far !== null ? { far } : {}) } : {};
+    return hit ? { ...hit, ...more, pointer, at: p } : { none: true, hex: null, id: null, along: [], ...more, pointer, at: p };
+  }
+  // #1897: what a tap at a page point would report, sent nowhere: the app asks it for what lies under a height tag besides the tag's own creature.
+  hitAt(cx, cy, pointer = 'touch') { const r = this.canvas.getBoundingClientRect(); return this.#hitOf([cx - r.left, cy - r.top], pointer); }
   planeHex(px, py, feet = 0) { const p = this.#plane(px, py, feet); return p && this.G.fromWorld(p[0], p[1]); }
   // The cell of a level's tile that the ray through a pixel meets first, at the tile's drawn top (the map editor's tap, #738); the base plane's cell where it meets none.
   tileHex(px, py, level) {
@@ -553,7 +705,8 @@ export class ThreeRenderer {
   }
   zonesAt(hex) {
     if (!hex || !this.state) return [];
-    return (this.state.effects ?? []).filter((fx) => { const zh = zoneHexes(this.state, fx); return zh?.hexes.some((h) => h.q === hex.q && h.r === hex.r); }).map(zoneLabel);
+    const at = (hs) => hs?.some((h) => h.q === hex.q && h.r === hex.r);
+    return (this.state.effects ?? []).filter((fx) => at(zoneHexes(this.state, fx)?.hexes) || at(terrainCells(this.state, fx)?.cells)).map(zoneLabel);
   }
   screenOf(hex, up = 0) { const w = this.#stand(hex); return this.C ? this.#project(this.C, w.x, w.y + up, w.z) : null; }       // `up`: drawing units above the floor (a rider's saddle)
   screenOfPawn(id, up = 0) { const a = this.actors.get(id); return a && this.C ? this.#project(this.C, a.x, a.y + up, a.z) : null; }       // where a pawn is drawn, `up` drawing units over its foot (the smoke script's, to tap a rider and a mount apart)
@@ -564,21 +717,22 @@ export class ThreeRenderer {
     if (snap) { c.yaw = goal; c.yawGoal = null; } else c.yawGoal = goal;
   }
   tilt(d) { this.cam.pitch = Math.max(0.45, Math.min(1.45, this.cam.pitch + d)); this.#turned(); }
-  #turned() { this.cam.yawGoal = null; this.turns++; }
-  zoom(f) { this.cam.dist = Math.max(7, Math.min(48, this.cam.dist * f)); }
+  #turned() { this.cam.yawGoal = null; this.turns++; this.hand++; }
+  pan(dx, dy) { panBy(this.cam, dx, dy); this.#turned(); }       // #1840: the pan keys; a manual move of the view, counted as a turn (following stops until the next walk or Space)
+  zoom(f) { this.hand++; this.cam.distGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(ZOOM.max, this.cam.dist * f)); }
   stats() {
     const f = this.frameTimes, s = [...f].sort((a, b) => a - b);
     return { frameMs: s.length ? s[s.length >> 1] : 0, quality: this.gov.step, pixelRatio: this.gov.ratio, drawCalls: this.drawCalls, shadows: this.sh.on, shadowMode: this.shMode, shadowCalls: this.sh.calls, shadowPasses: this.sh.passes, renders: this.renders, shadowSize: this.sh.on ? this.sh.size : 0 };
   }
   dispose() {
     if (this.dead) return;
-    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
-    for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
-    this.models = null;
+    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
+    for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
+    this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
-    for (const p of [this.terrain, this.wallMesh, this.grid, this.overlay, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
+    for (const p of [this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -587,7 +741,7 @@ export class ThreeRenderer {
   #measure(ms, now) {
     this.frameTimes.push(ms); if (this.frameTimes.length > 120) this.frameTimes.shift();
     this.drawCalls = this.three.info.render.calls;
-    if (this.gov.sample(ms, now) !== null) { this.#applyLevel(); this.#resize(); }
+    if (this.gov.sample(ms, now) !== null) { this.#applyLevel(); this.#resize(); if (this.#recap()) this.#modelsReady(); }       // the last step halves the cap
   }
   floater(id, text, cls = '', delay = 0) {
     const el = document.createElement('div');
@@ -664,9 +818,14 @@ export class ThreeRenderer {
     this.doorInfo = doorInfo;
     this.wallMesh.set(b);
   }
+  #buildMist() {
+    const k = mistSig(this.state, this.theme);
+    if (k === this.mistKey) return;
+    this.mistKey = k; this.mist.set(k ? buildMist({ state: this.state, theme: this.theme }) : new Builder(this.G));
+  }
   #buildOverlay() {
     const b = buildOverlay({ state: this.state, hl: this.hl, theme: this.theme, pins: this.pins, pinZ: this.pinZ, bars: this.bars, barZ: this.barZ });
-    this.overlay.set(b); this.overlayX.set(b.through);
+    this.overlay.set(b); this.overlayX.set(b.through); this.reachLine.set(b.rim);
     this.#columnLabels();
   }
   // The height numbers on the side of a flyer's column: at every 10 ft, on the picked block and on the ground (fly-swim-control.md, "Cost on the column").
@@ -713,7 +872,7 @@ export class ThreeRenderer {
   // ---------- shadows ----------
   // The governor's ladder for this device and setting: shadows are given up before any pixel ratio.
   #ladder() {
-    const { levels, start } = shadowLevels(window.devicePixelRatio, { shadows: this.shMode, phone: this.phone });
+    const { levels, start } = shadowLevels(window.devicePixelRatio, { shadows: this.shMode, phone: this.phone, half: true });
     this.gov = createGovernor(levels, { start });
     this.#applyLevel();
   }
@@ -799,8 +958,8 @@ export class ThreeRenderer {
   }
   set C(v) { this.Cs = v; this.Ckey = v ? this.#camKey() : ''; }
   // The camera: the eye on a sphere round the focus, a 0.75 rad lens, and the picture slid up by the inset.
-  #camera() {
-    const c = this.cam, cp = Math.cos(c.pitch), cam = this.camera;
+  #camera(c = this.cam) {
+    const cp = Math.cos(c.pitch), cam = this.camera;
     cam.position.set(c.x + c.dist * cp * Math.sin(c.yaw), c.y + c.dist * Math.sin(c.pitch), c.z + c.dist * cp * Math.cos(c.yaw));
     cam.up.set(0, 1, 0); cam.lookAt(c.x, c.y, c.z);
     cam.aspect = this.canvas.width / this.canvas.height; cam.updateProjectionMatrix();
@@ -868,6 +1027,8 @@ export class ThreeRenderer {
   }
   // Each model plays what its creature is doing: down, walking, flying, or standing; a blow or a hit has played once already (setState).
   #puppets(dt) {
+    this.capAt += dt;
+    if (this.capAt >= 0.5) { this.capAt = 0; if (this.#recap()) this.#modelsReady(); }       // the camera moved: the nearest creatures are the ones with models
     for (const [id, a] of this.actors) {
       const p = a.pup, e = this.state?.entities[id];
       if (!p || !e) continue;
@@ -910,14 +1071,19 @@ export class ThreeRenderer {
       let lx = 0, lz = 0;
       if (a.lunge) { const k = (this.now - a.lunge.t0) / a.lunge.dur; if (k >= 1) a.lunge = null; else { lx = a.lunge.x * 0.4 * Math.sin(Math.PI * k); lz = a.lunge.z * 0.4 * Math.sin(Math.PI * k); } }
       const y = a.y + (a.lift ?? 0) + 0.15 * Math.min(1, tl / 0.5);
-      p.scale = fit(p.entry.dim, a.size, this.G.kind);
-      p.place(model(a.x + lx + sh * Math.cos(this.cam.yaw), y, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw, tl, p.scale));
+      // A table's pack may trim the fit (`scale`, inside it), turn a model that faces the wrong way (`turn`, degrees) and float it (`height`, feet). Footprint, picking and reach do not change.
+      const d = p.def, trim = d.scale ?? 1;
+      p.scale = fit(p.entry.dim, a.size, this.G.kind) * trim;
+      p.place(model(a.x + lx + sh * Math.cos(this.cam.yaw), y + (d.height ?? 0) * UNIT, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw + (d.turn ?? 0) * Math.PI / 180, tl, p.scale));
       if (f) p.tint(1 + f * 1.4, 1 - f * 0.55, 1 - f * 0.55, alpha); else p.tint(1, 1, 1, alpha);
       p.show(true);
       a.piece.place(model(a.x, a.y + (a.lift ?? 0), a.z, a.yaw, 0)); a.piece.tint(1, 1, 1, alpha); a.piece.show(true);       // the token it stands on
     };
-    for (const a of this.actors.values()) {
-      if (a.above) { a.pup?.show(false); a.piece.show(false); a.blob.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
+    for (const [id, a] of this.actors) {
+      if (a.above) { a.pup?.show(false); a.piece.show(false); a.blob.show(false); a.xray.show(false); a.dying?.piece.show(false); continue; }       // on a floor the ceiling lifts away: nothing of it is drawn
+      const seen = (a.party || id === this.hl.selected) && !a.unseen && !a.melded && a.fade >= 1;       // #1792: shown through a wall block or a floor that hides it, where it truly is
+      a.xray.show(seen);
+      if (seen) { a.xray.place(model(a.x, a.y + (a.lift ?? 0) + 0.15 * Math.min(1, (a.tiltNow ?? 0) / 0.5) + (a.hop ?? 0), a.z, a.yaw, a.tiltNow ?? 0)); a.xray.tint(1.1, 1.15, 1.35, 1); }
       const fading = a.fade < 1, ghostly = a.melded ? MELD_ALPHA * a.fade : fading ? a.fade : 1;       // merged with stone: a faint marker on the wall point
       if (a.pup) { puppet(a, ghostly); a.dying?.piece.show(false); }
       else { a.piece.show(!(a.dying && fading)); pawn(a, a.piece, ghostly); }
@@ -950,15 +1116,58 @@ export class ThreeRenderer {
       sk.piece.place(edgeM(Math.max(0.001, sink), sk.base)); sk.piece.tint(1, 1, 1, (1 - p * p) * pulse);
     }
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
-    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay]) p.place(ident);
+    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist]) p.place(ident);
     for (const v of this.veils.values()) v.piece.place(ident);
   }
   #labels(C, dt) {
-    for (const a of this.actors.values()) {
+    // #1792: the level in view is the selected creature's (else where most of the party is). A creature on another level names it; the selected one always does (a map of several levels).
+    let here = null;
+    if (this.state?.map.levels.length > 1) {
+      const sel = this.actors.get(this.hl.selected);
+      if (sel?.lvl) here = sel.lvl.id;
+      else { const n = {}; let best = 0; for (const a of this.actors.values()) if (a.party && a.lvl) { n[a.lvl.id] = (n[a.lvl.id] ?? 0) + 1; if (n[a.lvl.id] > best) { best = n[a.lvl.id]; here = a.lvl.id; } } }
+    }
+    for (const [id, a] of this.actors) {
+      { const tag = a.el.querySelector('.lvl'), words = a.lvl && (a.lvl.id !== here || id === this.hl.selected) ? a.lvl.words : '';
+        if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; a.box = null; } }
       // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
       const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
+      a.at = p && !a.above ? p : null;
       a.el.style.display = p && !a.above ? '' : 'none';
-      if (p) a.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
+      { const on = id === this.hl.marked; if (on !== a.keymark) { a.keymark = on; a.el.classList.toggle('keymark', on); a.box = null; } }       // #1839: the creature the keys marked: a ring and a word on its label (style.css), not a colour alone
+    }
+    // #1845: where two names would be drawn over each other, the more important keeps its name (labels.js). The sizes are measured only for a label whose words changed
+    // (all reads together, one layout), and nothing else here reads the page.
+    const items = [], eye = C.eye;
+    // #1858: the room a name may use sideways, measured when the page's size or margin changes and kept (not every frame).
+    if (!this.room || this.room.cw !== this.canvas.clientWidth) { const e = edgeNow(), vw = this.canvas.clientWidth; this.room = { cw: vw, lo: e.l + 4, hi: vw - e.r - 4 }; }
+    for (const [id, a] of this.actors) {
+      if (!a.at) continue;
+      if (!a.box) {
+        const el = a.el, nm = el.firstChild, pl = el.querySelector('.lvl');
+        // #1848: in page pixels (the pixels the label is placed in): the parts of a label are zoomed (style.css), and offsetWidth and offsetLeft answer in a zoomed element's own pixels.
+        const er = pageRect(el), rel = (x) => { const r = pageRect(x); return [r.left - er.left, r.top - er.top, r.width, r.height]; };
+        // #1851: what else is drawn on the label and is never taken away (the bar, the breath bar, the height tag, the marks but "Following"), and "Following" itself, which gives way.
+        const parts = [...el.querySelectorAll('.alt, .marks b:not(.following)')].map(rel), bars = [...el.querySelectorAll('.bar, .breath')].map(rel), fol = el.querySelector('.marks b.following');
+        a.box = { w: er.width, h: er.height, n: rel(nm), p: pl.hidden ? null : rel(pl), f: fol ? rel(fol) : null, parts, bars };
+      }
+      const b = a.box, rm = this.room; a.dx = shiftIn(a.at.x, b.w, rm.lo, rm.hi, rm.cw);       // #1858: moved inward by what hangs over the edge, while its creature is on the screen
+      const x0 = a.at.x + a.dx - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
+      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
+    }
+    const keep = keepNames(items), drawnBy = new Map(items.map((it) => [it.id, it]));
+    for (const [id, a] of this.actors) {
+      if (!a.at) { a.boxes = null; continue; }
+      const nameless = !keep.names.has(id), pillless = !keep.pills.has(id);
+      if (nameless !== !!a.nameless) { a.nameless = nameless; a.el.classList.toggle('nameless', nameless); }
+      if (pillless !== !!a.pillless) { a.pillless = pillless; a.el.classList.toggle('pillless', pillless); }
+      const followless = !keep.follows.has(id);
+      if (followless !== !!a.followless) { a.followless = followless; a.el.classList.toggle('followless', followless); }
+      const z = keep.z.has(id) ? String(keep.z.get(id)) : '';       // #1851: a label that keeps its name is over the ones that lost theirs, the more important over the less (labels.js)
+      if (z !== a.zTop) { a.zTop = z; a.el.style.zIndex = z; }
+      a.el.style.transform = `translate(${a.at.x + a.dx}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
+      // #1881: what is drawn of this label now, for a tap on it (`#namesAt`): the name where it kept its name, the bar and the marks always (the ones that are not shown have no size).
+      const it = drawnBy.get(id); a.boxes = it ? [...(nameless ? [] : [it.name]), ...it.parts, ...it.bars].filter(Boolean) : null;
     }
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
     this.floaters = this.floaters.filter((f) => {
@@ -1009,7 +1218,83 @@ export class ThreeRenderer {
   // ---------- picking and input ----------
   // The hex-column march, as the old renderer had it (Decision 8); only the ray comes from Three.
   // A creature the ray meets as it is wins; only where it meets none, a finger's width is allowed (a widened cylinder in front must not steal a tap that is on another creature).
+  // #1823: the creatures whose drawn bodies (foot to head, a finger wide on a phone) are under a pixel, nearest the eye first, however the ray met them. A friend drawn over a foe is met first by the ray;
+  // `under` tells the app the foe's body is under the same finger, so that an attack aimed at a foe is not given to the friend (tilepick.js `foeUnderFinger`).
+  #bodiesUnder(px, py) {
+    const C = this.C; if (!C || !this.state) return [];
+    const near = [];
+    for (const [id, a] of this.actors) {
+      const e = this.state.entities[id];
+      if (!e || e.dead || e.melded || a.above || a.unseen || a.fade < 1) continue;
+      const y0 = a.y + (a.lift ?? 0), k = a.k ?? 1, foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + 1.7 * k, a.z);
+      if (foot && head && bodyUnder([px, py], foot, head, this.#fingerR(C, a.x, y0, a.z, k))) near.push({ id, far: Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) });
+    }
+    return near.sort((p, q) => p.far - q.far).map((n) => n.id);
+  }
+  // #1881: the creatures whose drawn label (name, bar, marks) is under a pixel, nearest the eye first (tilepick.js `namesUnder`). The same creatures `#bodiesUnder` leaves out have no label to tap: hidden from the viewer, dead, merged with stone, lifted
+  // away by the ceiling, still fading in. The label has no pointer events of its own: a drag or a pinch that starts on it still reaches the map; the app decides whether a tap on one means its creature (tilepick.js `takeName`).
+  #namesAt(px, py) {
+    const C = this.C; if (!C || !this.state) return [];
+    const list = [];
+    for (const [id, a] of this.actors) {
+      const e = this.state.entities[id];
+      if (!a.boxes?.length || !e || e.dead || e.melded || a.above || a.unseen || a.fade < 1) continue;
+      list.push({ id, far: this.#farOf(a, C), boxes: a.boxes });
+    }
+    return namesUnder([px, py], list);
+  }
+  #farOf(a, C) { return Math.hypot(a.x - C.eye[0], a.y + (a.lift ?? 0) - C.eye[1], a.z - C.eye[2]); }
   #pick(px, py) {
+    const hit = this.#pickAt(px, py);
+    if (hit?.id && !hit.hidden) { const under = this.#bodiesUnder(px, py); if (under.length) hit.under = under; }
+    return hit;
+  }
+  #pickAt(px, py) {
+    const hit = this.#pickDrawn(px, py);
+    // #1908: where the ray comes down on nothing drawn (the black of a place the party has not seen), a creature whose drawn body is under the finger is still the tap: it was met by way of the far ground before.
+    if (!hit) { const [id] = this.#bodiesUnder(px, py); if (id) return { id, hex: this.state.entities[id].pos, along: [id] }; }
+    const ground = hit && !hit.id && hit.hex && !hit.hidden && !hit.plane && hit.block === undefined;
+    // #1800: a creature drawn under the finger wins over the ground drawn in front of it (see `restsBy`): the tap is on it, not on the wall beside it.
+    const body = ground ? this.#bodyAt(px, py, hit.hex) : null;
+    if (body) return { id: body, hex: this.state.entities[body].pos, along: [body], ground: { q: hit.hex.q, r: hit.hex.r, z: hit.hex.z } };
+    // #1792: a tap on the silhouette of a party creature the floor above hides is also a tap on it. The hit stays the floor hex under the finger (every mode that aims at a hex, a place or an area, uses that);
+    // `ghost` names the creature, and the app takes it for a pick only where a tap selects (mode move).
+    if (ground) { const ghost = this.#ghostAt(px, py); if (ghost) return { ...hit, ghost }; }
+    return hit;
+  }
+  // The creature whose drawn body (foot to head, at least a finger wide on a phone) is under a pixel where the ray met only ground beside or in front of it (#1800), the nearest to the eye.
+  #bodyAt(px, py, at) {
+    const C = this.C; if (!C || !this.state) return null;
+    const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    let best = null;
+    for (const [id, a] of this.actors) {
+      const e = this.state.entities[id];
+      if (!e || id === this.hl.selected || e.dead || e.melded || a.above || a.unseen || a.fade < 1 || !restsBy(at, e, this.G)) continue;       // never the creature acting: a tap beside it is the ground's
+      const y0 = a.y + (a.lift ?? 0), k = a.k ?? 1, far = Math.hypot(a.x - C.eye[0], y0 - C.eye[1], a.z - C.eye[2]) || 1;
+      const foot = this.#project(C, a.x, y0, a.z), head = this.#project(C, a.x, y0 + 1.7 * k, a.z);
+      if (foot && head && bodyUnder([px, py], foot, head, Math.max(0.5 * k * pxUnit / far, this.phone ? 22 : 0)) && (!best || far < best.far)) best = { id, far };
+    }
+    return best?.id ?? null;
+  }
+  // The party creature whose see-through silhouette (a floor over it hides the pawn itself) is under a pixel: the ray goes on through the floors, as the pawn is drawn.
+  #ghostAt(px, py) {
+    const C = this.C; if (!C || !this.state) return null;
+    const acts = [...this.actors].filter(([id, a]) => a.party && !a.above && !a.unseen && !a.melded && !this.state.entities[id]?.dead);
+    if (!acts.length) return null;
+    const d = this.#dir(C, px, py), pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    for (let t = 1; t < 140; t += 0.08) {
+      const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t;
+      let top = null;
+      for (const [id, a] of acts) {
+        const y0 = a.y + (a.lift ?? 0), minR = this.phone ? 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : 0;
+        if (y > y0 && y < y0 + 1.7 * (a.k ?? 1) && Math.hypot(x - a.x, z - a.z) < Math.max(0.5 * (a.k ?? 1), minR) && (!top || y0 > top.y0)) top = { id, y0 };
+      }
+      if (top) return top.id;
+      if (y < -60) break;
+    }
+    return null;
+  }
+  #pickDrawn(px, py) {
     const fly = this.#pickFly(px, py);
     if (fly) return fly.block !== undefined ? { block: fly.block, hex: { ...this.hl.column.at, z: fly.block }, id: null } : fly;
     const exact = this.#march(px, py, false);
@@ -1025,8 +1310,15 @@ export class ThreeRenderer {
     const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), minR = widen ? (a) => 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : () => 0;
     // `along` is every creature the ray meets on its way to the ground, nearest first (#1387): the one met first is the hit as before, but an attack or a hostile spell that
     // aims at one creature may prefer a foe further along the ray to a friend drawn in front of it (app.js, pickui.js `foeFirst`).
-    const along = []; let first = null, lifted = null;       // `lifted`: the first column the ray met whose only floors are lifted out of the drawing by the ceiling (#1711)
+    const along = []; let first = null, lifted = null, deepAt = null;       // `lifted`: the first column the ray met whose only floors are lifted out of the drawing by the ceiling (#1711)
     const meet = (id) => { if (id && !along.includes(id)) along.push(id); };
+    const land = (h, column, i) => {
+      const hex = { q: h.q, r: h.r, z: column[i].z };
+      const here = Object.values(this.state.entities).filter((e) => !e.dead && !e.melded && e.pos.z === hex.z && footprint(e, e.pos, this.G).some((f) => f.q === hex.q && f.r === hex.r));
+      const occ = here.find((e) => !e.riding) ?? here[0];       // on the ground of a ridden pair: the mount (the rider is on top of it)
+      meet(occ?.id);
+      return first ? { id: first, hex: this.state.entities[first].pos, along } : { hex, id: occ?.id ?? null, along };
+    };
     for (let t = 1; t < 140; t += 0.08) {
       const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t;
       // A ridden pair stands on one spot: the rider's pawn is the higher, so where both are met the rider is the one tapped.
@@ -1037,32 +1329,37 @@ export class ThreeRenderer {
       }
       if (top) { meet(top.id); first ??= top.id; continue; }
       const h = this.G.fromWorld(x, z), column = pickable(this.state.map, h, this.ceiling);
-      for (let i = column.length - 1; i >= 0; i--) {
-        const top = surfY(column[i].z, column[i].tile);
-        if (y > top || (i > 0 && y < top - SLAB)) continue;
-        const hex = { q: h.q, r: h.r, z: column[i].z };
-        const here = Object.values(this.state.entities).filter((e) => !e.dead && !e.melded && e.pos.z === hex.z && footprint(e, e.pos, this.G).some((f) => f.q === hex.q && f.r === hex.r));
-        const occ = here.find((e) => !e.riding) ?? here[0];       // on the ground of a ridden pair: the mount (the rider is on top of it)
-        meet(occ?.id);
-        return first ? { id: first, hex: this.state.entities[first].pos, along } : { hex, id: occ?.id ?? null, along };
-      }
+      const tops = column.map((sf) => surfY(sf.z, sf.tile)), i = floorHit(tops, y);       // #1908: inside what is drawn of the floor (tilepick.js), not at any depth below its top
+      if (i >= 0) return land(h, column, i);
+      if (!deepAt) { const j = floorHit(tops, y, true); if (j >= 0) deepAt = { h, column, j }; }       // where the old rule would have landed: used only if something is drawn along the ray (below)
       if (!lifted && !column.length) lifted = liftedFloor(this.state.map, h, y, this.ceiling);
       if (y < -60) break;
     }
+    // #1908: no floor is drawn where the ray comes down. If a wall, a door or a face of the terrain is drawn along it (a cliff of a room's drop, a wall: the pick is the floor the ray comes down on, as it was), the tap is that; if nothing is, it is
+    // black under the finger (a place the party has not seen is not sent) and the tap goes nowhere.
+    if (!first && !lifted && deepAt && [this.terrain, this.wallMesh, this.doorMesh].some((pc) => pc.geom && rayMeets(C.eye, d, pc.geom.attributes.position.data.array, pc.n))) return land(deepAt.h, deepAt.column, deepAt.j);
     // Nothing drawn was met, but the tap fell on a floor the ceiling lifts away: reported, so the app can say so (#1711). A tap on a visible floor or a creature never gets here.
     return first ? { id: first, hex: this.state.entities[first].pos, along } : lifted ? { hidden: true, hex: lifted, id: null, along } : null;
   }
   #input() {
     const el = this.canvas, pts = new Map(), c = this.cam, ac = new AbortController(), on = { signal: ac.signal };
     this.off = () => ac.abort();
-    let moved = 0, downAt = 0, pinch = null, stroke = false;
+    let moved = 0, downAt = 0, pinch = null, stroke = false, press = 0, pressed = false, labelled = false;
     const xy = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     el.addEventListener('contextmenu', (e) => e.preventDefault(), on);
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId); pts.set(e.pointerId, xy(e));
-      if (pts.size === 1) { moved = 0; downAt = performance.now(); stroke = !!this.onDrag?.down(...xy(e), e); }
+      if (pts.size === 1) { moved = 0; downAt = e.timeStamp; pressed = false; stroke = !!this.onDrag?.down(...xy(e), e); }
       else if (stroke) { stroke = false; moved = 99; this.onDrag.cancel(); }
       pinch = null;
+      // A touch that stays where it fell for 400 ms is a press, not a tap and not a drag: the app may show what it knows of the space (the cost of a walk there). If it took the press (returned true), the lift is no tap and nothing moves.
+      clearTimeout(press);
+      if (e.pointerType === 'touch' && labelled) { labelled = false; this.onHover(null, null, 'clear'); }
+      if (e.pointerType === 'touch' && pts.size === 1 && !stroke && !this.onPoint) press = setTimeout(() => {
+        const at = pts.get(e.pointerId); if (!at || pts.size !== 1 || moved >= 8 || stroke) return;
+        const hit = this.#pick(...at), took = this.onHover(hit?.hidden ? null : hit?.hex ?? null, hit?.hidden ? null : hit, 'press');
+        if (took) { pressed = true; labelled = true; }
+      }, 400);
     }, on);
     el.addEventListener('pointermove', (e) => {
       const p = xy(e), old = pts.get(e.pointerId);
@@ -1073,9 +1370,10 @@ export class ThreeRenderer {
       if (pts.size === 1) {
         moved += Math.abs(dx) + Math.abs(dy);
         if (moved < 8) return;
+        if (labelled) { labelled = false; this.onHover(null, null, 'clear'); }       // the map is moving under a label: it goes
         if (e.buttons === 2 || e.shiftKey) { c.yaw -= dx * 0.008; c.pitch = Math.max(0.45, Math.min(1.45, c.pitch + dy * 0.006)); this.#turned(); }
         else {
-          panBy(c, dx, dy);
+          panBy(c, dx, dy); this.hand++;
         }
       } else if (pts.size === 2) {
         moved = 99;
@@ -1084,15 +1382,18 @@ export class ThreeRenderer {
         pinch = { dist, ang };
       }
     }, on);
+    // A tap is a press of under 600 ms by the events' own times (when the finger moved), not by when the page got round to them: on a busy phone a quick tap was handled late and lost.
     const up = (e) => {
-      const p = pts.get(e.pointerId); pts.delete(e.pointerId); pinch = null;
+      const p = pts.get(e.pointerId); pts.delete(e.pointerId); pinch = null; clearTimeout(press);
+      if (pressed && !pts.size) { pressed = false; return; }       // the press was answered with a label: it is not a tap
       if (stroke) { stroke = false; if (e.type === 'pointerup') this.onDrag.end(); else this.onDrag.cancel(); return; }
-      if (p && e.type === 'pointerup' && !pts.size && moved < 8 && performance.now() - downAt < 600 && e.button !== 2) {
+      if (p && e.type === 'pointerup' && !pts.size && moved < 8 && e.timeStamp - downAt < 600 && e.button !== 2) {
         if (this.onPoint) { this.onPoint(p[0], p[1]); return; }
-        const hit = this.#pick(...p); if (hit) this.onTap({ ...hit, pointer: e.pointerType, at: p });
+        this.#tapped(p, e.pointerType);       // #1820: a tap that met nothing is reported as that, so the app can say so
       }
     };
     el.addEventListener('pointerup', up, on); el.addEventListener('pointercancel', up, on);
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.onHover(null, null); }, on);
     el.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom(e.deltaY > 0 ? 1.1 : 0.9); }, { passive: false, signal: ac.signal });
   }
 }

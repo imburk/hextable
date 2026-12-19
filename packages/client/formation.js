@@ -6,7 +6,8 @@
 // Nothing here decides what the rules allow. Who can be placed is the engine's own list (a living member of the party that follows
 // the leader and is not hidden, in marching order), the presets' places are `presetSlots` and the current ones `slotsFor`, both from
 // engine.js. The popup only offers what those say, and the engine checks again on every action.
-import { presetSlots, slotsFor, SLOT_MAX } from './shared/engine.js';
+import { presetSlots, slotsFor, SLOT_MAX, ownerOf, up } from './shared/engine.js';
+import { noteAsked } from './groupmove.js';
 import { gridOf, key as cellKey } from './shared/grid.js';
 import { escStrict as esc } from './esc.js';
 
@@ -18,6 +19,16 @@ export const PRESETS = [
   { shape: 'line', label: 'Four across', short: 'Four across' },
   { shape: 'wedge', label: 'Wedge', short: 'Wedge' },
 ];
+// #1828: the shape last used at this table in this browser. "Lead the party" sends it with `partyFollow`, so the party falls in at once in it and the
+// sheet is one further tap, not a step. Only a name from this list is believed (a stale or mangled stored value is the engine's own default), and
+// 'custom' is remembered too, as "no shape": the leader keeps the places it has. `store` is { get(key), set(key, value) } (the page's own, which never throws).
+export const REMEMBERED = ['held', 'column', 'pairs', 'line', 'wedge', 'custom'];
+export const leadKey = (table) => `hextable.leadShape.${String(table || 'solo')}`;
+export const lastShape = (store, table) => { let v = null; try { v = store?.get?.(leadKey(table)); } catch { v = null; } return REMEMBERED.includes(v) ? v : null; };
+export const rememberShape = (store, table, shape) => { if (!REMEMBERED.includes(shape)) return false; try { return store?.set?.(leadKey(table), shape) !== false; } catch { return false; } };
+// What "Lead the party" sends: the engine's own `partyFollow`, with the remembered preset when there is one (never one for 'custom': the engine keeps those places).
+export const leadAction = (leaderId, last = null) => ({ type: 'partyFollow', leader: leaderId, ...(last && last !== 'custom' && REMEMBERED.includes(last) ? { shape: last } : {}) });
+
 export const shapeLabel = (shape) => PRESETS.find((p) => p.shape === shape)?.short ?? (shape === 'custom' ? 'Your own places' : 'Column');
 
 const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
@@ -106,7 +117,7 @@ export function ghostCells(S, leader, slots) {
 // ---------- the popup ----------
 const initial = (name) => ([...String(name).trim()][0] ?? '?').toUpperCase();
 
-// ctx: { state(), act(action), isDM(), mine(e), refresh() (redraw the map so its ghosts follow) }. Returns { open(leaderId), close(), cancel(),
+// ctx: { state(), act(action), isDM(), mine(e), remember?(shape), refresh() (redraw the map so its ghosts follow) }. Returns { open(leaderId), close(), cancel(),
 // isOpen(), ghosts() }. The popup builds its own element and loads its own stylesheet, so index.html does not change.
 export function initFormation(ctx) {
   if (!document.getElementById('fm-css')) {
@@ -204,6 +215,7 @@ export function initFormation(ctx) {
     const l = leader(); if (!l || !draft) return close();
     const a = sendFor(l, draft);
     const send = a && stillValid() ? a : null;
+    ctx.remember?.(draft.edited ? 'custom' : draft.shape);      // what Lead the party uses next time
     close();
     if (send) ctx.act(send);
   };
@@ -225,5 +237,89 @@ export function initFormation(ctx) {
     // The state changed under an open popup: redraw it, or close it when it is not valid any more.
     sync() { if (!root.hidden && !drag) draw(); },
     ghosts: () => ghost,
+  };
+}
+
+// ---------- "X wants to lead. Follow with Y?" (#1811) ----------
+// A player's Lead takes only the heroes that player controls and asks the rest (engine `partyFollow`, one `followAsked` event naming them). The page of whoever
+// controls an asked hero (the DM for a hero nobody plays) shows a small prompt: Follow sends the engine's own `follow`, Not now only puts the prompt away. Nothing
+// is kept in the game: the prompt goes by itself when the hero follows, when a fight starts, when the leader or the hero cannot take part, or after a while.
+export const ASK_MS = 45000;
+
+// Who answers for an asked hero on this page: its player, or the DM when nobody plays it. `dm`: the viewer is the DM; `mine(e)`: the viewer controls `e`.
+export const answers = (S, e, { dm = false, mine = () => false } = {}) => !!S && !!e && (dm ? !ownerOf(S, e) : mine(e));
+// The asks in one event that this page answers: [{ leader, id }].
+export function asksIn(S, ev, who) {
+  if (!S || !ev || ev.type !== 'followAsked' || !Array.isArray(ev.ids)) return [];
+  const l = S.entities[ev.leader];
+  if (!l || l.side !== 'party') return [];
+  return ev.ids.filter((id) => typeof id === 'string' && answers(S, S.entities[id], who)).map((id) => ({ leader: ev.leader, id }));
+}
+// Whether an ask still stands: a hero that follows already, a fight, or either of them gone or down ends it.
+export function askStands(S, ask) {
+  const l = S?.entities[ask.leader], x = S?.entities[ask.id];
+  return !!l && !!x && !S.encounter && l.side === 'party' && x.side === 'party' && !l.dead && !x.dead && up(x) && up(l) && x.follow !== l.id && l.follow !== x.id;
+}
+const listOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+export const askedWords = (names) => `Asked ${listOf(names)} to follow.`;
+export const askWords = (leader, hero) => `${leader} wants to lead. Follow with ${hero}?`;
+
+// ctx: { state(), act(action), isDM(), mine(e), name(e), toast(text, quiet), skipping(), asked(ev) (called for an event whose leader this viewer controls), ttl? }.
+// Returns { feed(events, fresh), sync(), asked (Map: leader id -> Set of ids this page was told of), rows() }.
+export function initLeadAsks(ctx) {
+  if (!document.getElementById('fm-css')) {
+    const l = document.createElement('link'); l.id = 'fm-css'; l.rel = 'stylesheet'; l.href = './formation.css'; document.head.append(l);
+  }
+  const root = document.createElement('div');
+  root.id = 'lead-asks'; root.hidden = true; root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Asked to follow'); root.setAttribute('aria-live', 'polite');
+  document.body.append(root);
+  const asked = new Map(), rows = new Map();     // rows: `${leader}>${id}` -> { leader, id, timer }
+  const who = () => ({ dm: ctx.isDM(), mine: ctx.mine });
+  const key = (a) => `${a.leader}>${a.id}`;
+  const drop = (k) => { const r = rows.get(k); if (r) { clearTimeout(r.timer); rows.delete(k); } };
+
+  function draw() {
+    const S = ctx.state();
+    for (const [k, r] of [...rows]) if (!askStands(S, r)) drop(k);
+    root.hidden = rows.size === 0;
+    root.innerHTML = [...rows.entries()].map(([k, r]) => `<div class="la-row" data-key="${esc(k)}"><span class="la-text">${esc(askWords(ctx.name(S.entities[r.leader]), ctx.name(S.entities[r.id])))}</span>`
+      + `<button type="button" class="la-yes" data-follow>Follow</button><button type="button" class="la-no" data-no>Not now</button></div>`).join('');
+  }
+  root.addEventListener('click', (ev) => {
+    const row = ev.target.closest('.la-row'), r = row && rows.get(row.dataset.key);
+    if (!r || !ev.target.closest('button')) return;
+    if (ev.target.closest('[data-follow]')) {
+      if (ctx.skipping?.()) return;                       // the beats are playing: the prompt stays, for a tap that counts
+      const S = ctx.state();
+      if (askStands(S, r)) ctx.act({ type: 'follow', actor: r.id, leader: r.leader });
+    }
+    drop(row.dataset.key); draw();
+  });
+
+  return {
+    asked,
+    rows: () => [...rows.values()].map((r) => ({ leader: r.leader, id: r.id })),
+    // The events of an update. A page that was only just opened is not told what happened before it.
+    feed(events, fresh) {
+      const S = ctx.state();
+      if (fresh) { for (const k of [...rows.keys()]) drop(k); asked.clear(); root.hidden = true; root.innerHTML = ''; }      // a table that was just opened (or opened again) has asked nobody
+      if (!S || fresh) return;
+      for (const ev of events) {
+        if (ev?.type !== 'followAsked') continue;
+        noteAsked(asked, ev);
+        const l = S.entities[ev.leader];
+        if (l && !ctx.isDM() && ctx.mine(l)) {
+          ctx.toast(askedWords(ev.ids.map((id) => S.entities[id]).filter(Boolean).map((x) => ctx.name(x))), true, 3600);
+          ctx.asked?.(ev);
+        }
+        for (const a of asksIn(S, ev, who())) {
+          drop(key(a));
+          rows.set(key(a), { ...a, timer: setTimeout(() => { drop(key(a)); draw(); }, ctx.ttl ?? ASK_MS) });
+        }
+      }
+      draw();
+    },
+    // The state changed: what no longer stands goes. A fight also forgets who was asked.
+    sync() { if (ctx.state()?.encounter) asked.clear(); if (rows.size || !root.hidden) draw(); },
   };
 }

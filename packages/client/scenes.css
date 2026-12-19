@@ -1,6 +1,6 @@
 /* Scenes (scenes.js): a conversation screen over the map, phone first. */
-#scene { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; top: calc(max(10px, env(safe-area-inset-top)) + 54px);
-  max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+#scene { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; top: calc(max(10px, var(--safe-t)) + 54px);
+  max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding: 10px 12px max(10px, var(--safe-b));
   background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; backdrop-filter: blur(8px); }
 body.in-scene #turnline, body.in-scene #cam, body.in-scene #hint, body.in-scene #join { visibility: hidden; }
 .sc-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
@@ -46,7 +46,7 @@ body:not(.dm) .sc-lines li[data-line] { cursor: default; }
 .sc-skills small { color: var(--muted); }
 #log-list li.say { border-left-color: var(--accent); } #log-list li.ooc { font-style: italic; opacity: .8; }
 @media (max-width: 480px) {
-  #scene { padding: 8px 8px max(8px, env(safe-area-inset-bottom)); border-radius: 0; }
+  #scene { padding: 8px 8px max(8px, var(--safe-b)); border-radius: 0; }
   .sc-say { flex-wrap: wrap; } .sc-say select { flex: 1 1 100%; max-width: none; }
   .sc-say input { flex: 1 1 0; }
 }

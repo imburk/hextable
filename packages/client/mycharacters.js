@@ -299,6 +299,15 @@ export function initMyCharacters({ twoTap, toast }) {
     offer(sheet);
     return '';
   }
+  // With no table (#1943): the same importer, and the character lands in the list as one made here does; nothing is offered.
+  function keepOnly(sheet) {
+    const bad = sheetProblems(sheet)[0];
+    if (bad) return `This sheet cannot be played here: ${bad}`;
+    if (list.length >= LIMITS.saved) return `This browser keeps ${LIMITS.saved} characters. Delete one to make room.`;
+    if (!commit(addFile(list, makeFile(sheet, { how: 'imported-fgxml' })))) return msg;
+    msg = `${sheet.name} was imported from Fantasy Grounds.`; notes = []; drawParty(); drawManager();
+    return '';
+  }
   const say = (m, ...more) => { msg = m; notes = more; drawManager(); };
   function download(f) {
     const url = URL.createObjectURL(new Blob([fileText(f)], { type: 'application/json' }));
@@ -346,8 +355,8 @@ export function initMyCharacters({ twoTap, toast }) {
       if (chooser) offer(sheet); else drawManager();
       return ''; } }) });
     const imp = el('button', { type: 'button', id: 'mc-import', text: 'Import a file', disabled: list.length >= LIMITS.saved, onclick: () => fileInput.click() });
-    const fg = chooser ? FG.button('Import a Fantasy Grounds file', { use: keepAndOffer }) : null;
-    if (fg) fg.id = 'mc-fg';
+    const fg = FG.button('Import a Fantasy Grounds file', { use: chooser ? keepAndOffer : keepOnly });
+    fg.id = 'mc-fg'; fg.disabled = list.length >= LIMITS.saved && !chooser;
     panel.replaceChildren(...[head,
       el('p', { class: 'note', text: `These characters are kept in this browser on this device (${list.length} of ${LIMITS.saved}). Clearing the browser's site data deletes them, so use Export to keep a file of each one you care about.` }),
       chooser ? el('p', { class: 'note', id: 'mc-bring-note', text: 'Choose a character to offer to the DM, or make a new one. The DM reads it and lets it in or not. You keep your own copy either way.' }) : null,

@@ -19,6 +19,7 @@ const { gridOf } = await imp('shared/grid.js');
 const { titleOf, nextSource } = await imp('dice.js');
 const { barriers } = await imp('shared/walls.js');
 const { view } = await imp('shared/view.js');
+const { wallAt } = await imp('wallpick.js');
 
 const DM = { role: 'dm', userId: 'dm' };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -288,4 +289,37 @@ test('a mouse over a space names the one wall a click there would attack, as a t
   assert.match(H.hoverWords({ feet: 10, dir: 'north' }), /^Click to attack this wall: 10 ft north$/);
   assert.match(H.hoverWords({ feet: 0, dir: 'east' }), /beside you, east$/);
   assert.equal(H.hoverWords({ feet: 0, dir: '' }), 'Click to attack this wall: beside you');
+});
+
+// ---------- #1812: a wall is struck only when the tap is on the wall ----------
+test('a tap on the space where a creature stands or a dead one lies names no wall; nor does open floor off the wall\'s line; the attacker\'s own space still does', () => {
+  const s = field(), e = s.entities.fighter, G = gridOf(s.map), offers = H.wallsToHit(s, e, longsword(s)), beside = { q: 4, r: 0 };
+  assert.ok(H.wallTapped(s, offers, beside, longsword(s), e, G), 'the space beside the wall is on it');
+  ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: beside }, DM));
+  const foe = Object.values(s.entities).find((x) => x.side !== 'party' && x.pos.q === beside.q && x.pos.r === beside.r);
+  assert.ok(foe, 'a goblin stands beside the wall');
+  assert.equal(H.wallTapped(s, offers, beside, longsword(s), e, G), null, 'a creature there is what the tap means (app.js sends it the attack)');
+  assert.equal(H.wallHovered(s, offers, beside, longsword(s), e, G), null, 'and a mouse over it lights no wall');
+  foe.hp = 0; foe.dead = true;
+  assert.equal(H.wallTapped(s, offers, beside, longsword(s), e, G), null, 'the dead one\'s space is no wall (Zaarth and the Greataxe, T14 Dec)');
+  const spots = [...new Set(offers.flatMap((o) => o.hexes))];
+  const off = Object.keys(s.map.levels[0].tiles).map((k) => ({ q: +k.split(',')[0], r: +k.split(',')[1] })).filter((h) => !spots.includes(`${h.q},${h.r}`) && wallAt(s, offers, h) );
+  assert.ok(off.length, 'there is open floor within a finger of the line that is not beside it');
+  for (const h of off) assert.equal(H.wallTapped(s, offers, h, longsword(s), e, G), null, `open floor ${h.q},${h.r} off the line`);
+  // the attacker's own space is never blocked by the attacker: say the wall's space is the attacker's
+  const own = offers.map((o) => ({ ...o, hexes: [`${e.pos.q},${e.pos.r}`] }));
+  assert.ok(H.wallTapped(s, own, e.pos, longsword(s), e, G), 'a wall beside the attacker is tapped on the attacker\'s own space');
+  assert.equal(H.wallTapped(s, own, e.pos, longsword(s), { ...e, id: 'someone-else' }, G), null, 'and on anyone else\'s it is the creature standing there');
+});
+test('a tap that is none of these says what can be tapped', () => {
+  const s = field(), offers = H.wallsToHit(s, s.entities.fighter, longsword(s));
+  assert.match(H.strayWords('Longsword', offers), /^Longsword: tap a foe in reach, or (the|a) lit wall\.$/);
+  assert.equal(H.strayWords('Longsword', []), 'Longsword: tap a foe in reach.');
+});
+test('app.js asks before a touch tap sends a guessed attack, and says what a stray tap with a weapon armed can tap (#1812)', () => {
+  const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(src, /wallOk, strayWords \}/);
+  assert.equal(src.match(/return toast\(strayWords\(/g)?.length, 2, 'both armed branches (an attack, a monster\'s action) say it and keep the aim');
+  assert.match(src, /tap again to attack/);
+  assert.match(src, /D\.changedAt < DRAWER_QUIET_MS/);
 });

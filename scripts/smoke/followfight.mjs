@@ -130,6 +130,92 @@ async function pass(browser, url, label, opts) {
         await waitShown(page, '#join', false, PLAYED);
         if (await inFight(page, 'rogue')) throw new Error('the rogue joined anyway');
       });
+
+      // #1802: the camera never follows a turn by itself on the DM's screen; "Go to active" in the turn line frames the creature whose turn it is.
+      await run.do('Go to active frames the creature whose turn it is after the view was panned away', async () => {
+        await calm(page, PLAYED);
+        if (!(await shown(page, '#turn-go'))) throw new Error('Go to active is not shown in a fight');
+        const b = await box(page, '#turn-go'); if (opts.hasTouch && (b.height < 44 || b.width < 44)) throw new Error(`the touch target is ${b.width}x${b.height}`);
+        // How far the active creature's place is from the middle of the map's picture, as a share of the picture's short side (null: it has no place on screen).
+        const away = () => page.evaluate(() => {
+          const h = window.hextable, S = h.state, e = S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect();
+          return p ? Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) : null;
+        });
+        await page.evaluate(() => { const c = window.hextable.R.cam; c.x += 90; c.z += 90; c.goal = null; });
+        await new Promise((r) => setTimeout(r, 500));
+        const far = await away(); if (far === null || far < 0.3) throw new Error(`the view did not pan away: ${far}`);
+        await shot(page, 'panned');
+        await page.locator('#turn-go')[opts.hasTouch ? 'tap' : 'click']({ timeout: 8000 });
+        // A monster's turn can end just after the tap, and on a phone the hero whose turn comes then is framed with its foes (#1823): in view, not always in the middle.
+        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); if (!p) return false;
+          if (innerWidth <= 600 && e.side === 'party' && e.kind === 'pc') return p.x > 0 && p.x < v.width && p.y > 0 && p.y < v.height;
+          return Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
+          .catch(async () => { throw new Error(`the active creature is not framed: ${await away()}`); });
+        await shot(page, 'framed');
+      });
+
+      // #1802: on a turn change the DM's camera follows (Settings, default on); with the setting off it stays where the DM left it.
+      await run.do('a turn change frames the new creature; with the setting off the camera stays', async () => {
+        await calm(page, PLAYED);
+        const cur = () => page.evaluate(() => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id ?? null; });
+        const frameOf = () => page.evaluate(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); return p ? Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) : null; });
+        // Pass the turn to the next creature (whoever has it; the DM may end any turn) and wait until the turn is someone else's and the beats are played.
+        const pass = async () => { const was = await cur(); await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), was); await wait(page, (w) => { const S = window.hextable.state; return !S.encounter || S.encounter.order[S.encounter.turn]?.id !== w; }, was, PLAYED); await calm(page, PLAYED); };
+        const panOut = () => page.evaluate(() => { const c = window.hextable.R.cam; c.x += 90; c.z += 90; c.goal = null; });
+        await panOut();
+        await pass();
+        // #1823: on a phone a hero's turn is framed with the foes near it, so the hero is in view and not always in the middle (the view was panned 90 away, so being in view is the camera having followed). A wide screen, and a foe's turn, keep the middle.
+        await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); if (!p) return false;
+          if (innerWidth <= 600 && e.side === 'party' && e.kind === 'pc') return p.x > 0 && p.x < v.width && p.y > 0 && p.y < v.height;
+          return Math.hypot(p.x - v.width / 2, p.y - v.height / 2) / Math.min(v.width, v.height) < 0.15; }, null, { timeout: 15000 })
+          .catch(async () => { throw new Error(`the camera did not follow the turn: ${await frameOf()}`); });
+        await page.evaluate(() => { const el = document.getElementById('set-follow'); el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true })); });
+        await panOut();
+        const before = await page.evaluate(() => { const c = window.hextable.R.cam; return [c.x, c.z]; });
+        await pass();
+        await new Promise((r) => setTimeout(r, 800));
+        const after = await page.evaluate(() => { const c = window.hextable.R.cam; return [c.x, c.z]; });
+        if (Math.hypot(after[0] - before[0], after[1] - before[1]) > 0.01) throw new Error(`the camera moved with the setting off: ${before} -> ${after}`);
+        await page.evaluate(() => { const el = document.getElementById('set-follow'); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); });
+      });
+
+      // #1806: the page is blurred (another tab) and the turn comes to a hero: the title says so, until the page is focused or the turn ends. Never on a foe's turn.
+      await run.do('a hero\'s turn with the page blurred marks the title; focus or the turn ending clears it', async () => {
+        await calm(page, PLAYED);
+        const focus = (on) => page.evaluate((f) => { document.hasFocus = () => f; window.dispatchEvent(new Event(f ? 'focus' : 'blur')); }, on);
+        const title = () => page.title();
+        const cur = () => page.evaluate(() => { const S = window.hextable.state, id = S.encounter?.order[S.encounter.turn]?.id; return id ? [id, S.entities[id].side] : null; });
+        // End the turn of whoever has it, until a hero holds it (monsters play by themselves, so this is a few steps).
+        const toHero = async () => {
+          for (let i = 0; i < 12; i++) {
+            const c = await cur(); if (c && c[1] === 'party' && i > 0) return c[0];
+            await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), c[0]);
+            await wait(page, (w) => { const S = window.hextable.state; return !S.encounter || S.encounter.order[S.encounter.turn]?.id !== w; }, c[0], PLAYED); await calm(page, PLAYED);
+            await new Promise((r) => setTimeout(r, 300));
+          }
+          throw new Error('the turn never came to a hero');
+        };
+        await focus(false);
+        const hero = await toHero();
+        await page.waitForFunction(() => document.title.startsWith('\u25cf Your turn'), null, { timeout: 8000 }).catch(async () => { throw new Error(`no marker on a hero's turn: ${await title()}`); });
+        await shot(page, 'yourturn');
+        await focus(true);
+        if ((await title()).includes('Your turn')) throw new Error(`the marker stays when the page is focused: ${await title()}`);
+        await focus(false);
+        await page.waitForFunction(() => document.title.startsWith('\u25cf Your turn'), null, { timeout: 8000 });
+        await page.evaluate((id) => window.hextable.act({ type: 'endTurn', actor: id }), hero);
+        await page.waitForFunction(() => !document.title.includes('Your turn') || (() => { const S = window.hextable.state, e = S.entities[S.encounter?.order[S.encounter.turn]?.id]; return e?.side === 'party'; })(), null, { timeout: 15000 });
+        const c = await cur();
+        if (c[1] !== 'party' && (await title()).includes('Your turn')) throw new Error(`the marker stays on a foe's turn: ${await title()}`);
+        await focus(true);
+        // The setting off: a hero's turn does not mark the page.
+        await page.evaluate(() => { const el = document.getElementById('set-turnalert'); el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true })); });
+        await focus(false); await toHero();
+        await new Promise((r) => setTimeout(r, 400));
+        if ((await title()).includes('Your turn')) throw new Error('the marker shows with the setting off');
+        await page.evaluate(() => { const el = document.getElementById('set-turnalert'); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); });
+        await focus(true);
+      });
     } finally { for (const c of ctxs) await c.close(); }
   });
 }

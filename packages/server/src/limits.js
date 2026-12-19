@@ -13,7 +13,9 @@
 //   const slot = limits.uploadSlot(addr, code)      // { release } or { refused: "server" | "address" | "table" }
 //   limits.uploadPace(elapsedMs, bytes)             // null, "slow" or "deadline": cut an upload body off?
 //   limits.allowAssetRead(addr)                     // false when the address reads files too fast
+//   limits.allowModelUpload(addr)                   // false when the address has put or deleted too many model files this hour (modelpack-http.js; the pictures' budget above cannot carry a session's models)
 //   const slot = limits.moduleSlot(code)            // { release } or { refused: "server" | "table" }: an adventure module's upload (adventure-http.js), one per table and a few per server
+//   const slot = limits.importSlot(addr)            // { release } or { refused: "server" | "address" }: a saved table's file being read (table-import.js), a few on the server and one per address
 //   limits.allowFeedback(addr)                      // false when the address has sent too many feedback reports (a minute's and an hour's budget); IPv6 counts by /64
 //   limits.allowForward()                           // false when the server as a whole has filed enough feedback issues on GitHub this hour or day
 
@@ -61,6 +63,21 @@ export const DEFAULT_LIMITS = {
   moduleBodyMs: 15 * 60 * 1000,
   tableModuleBytes: 400 * 1024 * 1024, // the pictures of every module of one table
   tableModuleFiles: 1200,
+  // Opening a saved table (table-import.js): the export's own bounds (24 MiB of pictures as base64, a 4 MiB world, the packs, the game) in 64 MiB; the body is
+  // held in memory and parsed once, so two at once on the server and one per address; a body has a deadline of its own and the rate above.
+  importBytes: 64 * 1024 * 1024,       // one saved table's file
+  importStateBytes: 6 * 1024 * 1024,   // the game inside it, as JSON (500 creatures, two maps of 20,000 tiles and a full timeline come to about 4 MB; see `WEIGHT` in table-import.js)
+  importsAtOnce: 2,                    // files being read or opened at once, on the whole server
+  addressImportsAtOnce: 1,             // and from one address
+  importBodyMs: 10 * 60 * 1000,
+  // A DM's own 3D models (docs/specs/model-packs.md, Decision 2; modelpack-http.js). A file is a GLB the DM's browser has checked and the server checks again;
+  // the bodies are read as the pictures' are (the slots, deadline and pace above). The server's 1 GiB is for model files alone, apart from the pictures' 2 GiB.
+  modelBytes: 4 * 1024 * 1024,         // one model file
+  tableModelBytes: 128 * 1024 * 1024,  // all the model files of one table
+  tableModels: 450,                    // how many model files one table may have
+  totalModelBytes: 1024 * 1024 * 1024, // all the model files of every table on the server (1 GiB)
+  modelUploads: 300,                   // model files, lists and deletions per address per modelUploadWindowMs (a session's models are about 30 files; a whole pack of 341 fits)
+  modelUploadWindowMs: 60 * 60 * 1000,
   assetReadBurst: 120,                 // file reads per address at once
   assetReadsPerSecond: 10,             // and sustained
   feedbackPerMinute: 5,                // feedback reports (POST /feedback) per address per minute
@@ -93,6 +110,9 @@ export function limitsFromEnv(env = {}) {
     uploadMinBytesPerSec: n("LIMIT_UPLOAD_MIN_RATE", d.uploadMinBytesPerSec),
     moduleBytes: n("LIMIT_MODULE_BYTES", d.moduleBytes), modulesAtOnce: n("LIMIT_MODULES_AT_ONCE", d.modulesAtOnce), tableModulesAtOnce: n("LIMIT_TABLE_MODULES_AT_ONCE", d.tableModulesAtOnce),
     moduleBodyMs: n("LIMIT_MODULE_BODY_MS", d.moduleBodyMs), tableModuleBytes: n("LIMIT_TABLE_MODULE_BYTES", d.tableModuleBytes), tableModuleFiles: n("LIMIT_TABLE_MODULE_FILES", d.tableModuleFiles),
+    importBytes: n("LIMIT_IMPORT_BYTES", d.importBytes), importStateBytes: n("LIMIT_IMPORT_STATE_BYTES", d.importStateBytes), importsAtOnce: n("LIMIT_IMPORTS_AT_ONCE", d.importsAtOnce), addressImportsAtOnce: n("LIMIT_ADDRESS_IMPORTS_AT_ONCE", d.addressImportsAtOnce), importBodyMs: n("LIMIT_IMPORT_BODY_MS", d.importBodyMs),
+    modelBytes: n("LIMIT_MODEL_BYTES", d.modelBytes), tableModelBytes: n("LIMIT_TABLE_MODEL_BYTES", d.tableModelBytes), tableModels: n("LIMIT_TABLE_MODELS", d.tableModels),
+    totalModelBytes: n("LIMIT_MODELS_TOTAL_BYTES", d.totalModelBytes), modelUploads: n("LIMIT_MODEL_UPLOADS", d.modelUploads), modelUploadWindowMs: n("LIMIT_MODEL_UPLOAD_WINDOW_MS", d.modelUploadWindowMs),
     assetReadBurst: n("LIMIT_ASSET_READ_BURST", d.assetReadBurst), assetReadsPerSecond: n("LIMIT_ASSET_READ_RATE", d.assetReadsPerSecond),
     feedbackPerMinute: n("LIMIT_FEEDBACK_MINUTE", d.feedbackPerMinute), feedbackPerHour: n("LIMIT_FEEDBACK_HOUR", d.feedbackPerHour),
     forwardPerHour: n("LIMIT_FEEDBACK_FORWARD_HOUR", d.forwardPerHour), forwardPerDay: n("LIMIT_FEEDBACK_FORWARD_DAY", d.forwardPerDay),
@@ -110,7 +130,9 @@ export function createLimits(config = {}, now = Date.now) {
   const packMsgs = new Map();      // table code -> timestamps of recent pack messages
   const packDatas = new Map();     // member id -> timestamps of recent packData requests
   const uploads = new Map();       // address -> timestamps of recent uploads and deletions
+  const modelUploads = new Map();  // address -> timestamps of recent model files, lists and deletions
   const uploading = { all: 0, byAddr: new Map(), byTable: new Map() };   // upload bodies being read now
+  const importing = { all: 0, byAddr: new Map() };                         // saved tables' files being read or opened now
   const moduling = { all: 0, byTable: new Map() };                        // module uploads being read or unpacked now
   const reads = new Map();         // address -> { tokens, last }: file reads
   const healthReads = new Map();   // address -> timestamps of recent /api/health reads
@@ -164,6 +186,7 @@ export function createLimits(config = {}, now = Date.now) {
     allowPackData: (key) => admit(packDatas, key, c.packData, c.packDataWindowMs),
     allowHealth: (addr) => admit(healthReads, rateKey(addr), c.healthPerMinute, 60_000),
     allowUpload: (addr) => admit(uploads, addr, c.uploads, c.uploadWindowMs),
+    allowModelUpload: (addr) => admit(modelUploads, addr, c.modelUploads, c.modelUploadWindowMs),
     // Two windows at once: a report is admitted only if both the minute's and the hour's budget have room (a refusal costs nothing).
     allowFeedback(address) {
       const addr = rateKey(address);
@@ -197,6 +220,14 @@ export function createLimits(config = {}, now = Date.now) {
       let done = false;
       return { release() { if (done) return; done = true; moduling.all--; bump(moduling.byTable, code, -1); } };
     },
+    importSlot(addr) {
+      const a = rateKey(addr);
+      if (importing.all >= c.importsAtOnce) return { refused: "server" };
+      if ((importing.byAddr.get(a) ?? 0) >= c.addressImportsAtOnce) return { refused: "address" };
+      importing.all++; bump(importing.byAddr, a, 1);
+      let done = false;
+      return { release() { if (done) return; done = true; importing.all--; bump(importing.byAddr, a, -1); } };
+    },
     // `deadlineMs`: a module's body has its own (moduleBodyMs); a file's is uploadBodyMs.
     uploadPace(elapsedMs, bytes, deadlineMs = c.uploadBodyMs) {
       if (elapsedMs >= deadlineMs) return "deadline";
@@ -229,7 +260,7 @@ export function createLimits(config = {}, now = Date.now) {
     // Forget addresses whose windows have passed, so the maps do not grow for ever.
     sweep() {
       const t = now();
-      for (const [map, windowMs] of [[hosts, c.hostWindowMs], [joins, c.joinWindowMs], [uploads, c.uploadWindowMs], [packMsgs, c.packWindowMs], [packDatas, c.packDataWindowMs]]) {
+      for (const [map, windowMs] of [[hosts, c.hostWindowMs], [joins, c.joinWindowMs], [uploads, c.uploadWindowMs], [modelUploads, c.modelUploadWindowMs], [packMsgs, c.packWindowMs], [packDatas, c.packDataWindowMs]]) {
         for (const [addr, list] of map) if (!list.some((x) => t - x < windowMs)) map.delete(addr);
       }
       for (const map of Object.values(failures)) for (const [addr, list] of map) if (!list.some((x) => t - x < c.failureWindowMs)) map.delete(addr);
