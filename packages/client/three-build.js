@@ -703,9 +703,10 @@ export function buildMist({ state: s, theme: th }) {
         b.flatHex(w.x, w.z, hy - 0.002, 0, 1.0, [...look.hatch, 0.14]);
       }
       if (tc.kinds.includes('silence')) {
-        const ry = y + 0.01, o = ring(0.96), i = ring(0.86), col = [...look.hush, 0.5];
-        if (c.rim) { for (const k of sides) { const j = (k + 1) % n; b.quad(o[j], o[k], i[k], i[j], col); } }
-        else b.flatHex(w.x, w.z, ry, 0.9, 0.93, [...look.hush, 0.12]);
+        // a ring just inside the edge: a light band with a dark one inside it, so it reads on any floor; inside cells, a very faint hush
+        const o = ring(1), m = ring(0.9), i = ring(0.78), lite = [...look.hush, 0.7], deep = [...look.hush.map((v) => v * 0.3), 0.5];
+        b.flatHex(w.x, w.z, y + 0.008, 0, 1.0, [...look.hush, 0.07]);
+        for (const k of sides) { const j = (k + 1) % n; both(b, o[j], o[k], m[k], m[j], lite); both(b, m[j], m[k], i[k], i[j], deep); }
       }
     }
   }
