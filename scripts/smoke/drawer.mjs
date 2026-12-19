@@ -115,7 +115,9 @@ async function drawerPass(browser, url, label, opts) {
         // M3 (round 6): the token is at the bottom edge and stays there; M4: the dock is gone, the action rows are the groups of the Character screen.
         if (r.vh - r.b > 24 || r.vh - r.b < 8) throw new Error(`the token is not at the bottom edge: ${JSON.stringify(r)}`);
         if (await page.$('#dock, #ap-tabs')) throw new Error('the dock is still in the page (M4 took it away)');
-        for (const gone of ['#top', '#order', '#status']) if (await page.$(gone)) throw new Error(`${gone} is still on the page (M3 took it away)`);
+        for (const gone of ['#top', '#status']) if (await page.$(gone)) throw new Error(`${gone} is still on the page (M3 took it away)`);
+        // #1954: the order strip is back, in a fight only (player-screen.md, Decision 2): outside a fight it is hidden.
+        if (await page.$eval('#order', (o) => !o.hidden || o.getClientRects().length > 0)) throw new Error('the order strip is showing outside a fight');
         const who = await page.evaluate(() => { const b = document.getElementById('btn-menu'), q = b.getBoundingClientRect(); return { hit: document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('#btn-menu') !== null, name: b.getAttribute('aria-label'), face: getComputedStyle(b.querySelector('.tk-face')).fill }; });
         if (!who.hit) throw new Error('something covers the token');
         if (who.name !== 'Menu') throw new Error(`the token is called ${who.name}`);

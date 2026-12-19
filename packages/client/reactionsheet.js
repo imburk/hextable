@@ -37,13 +37,19 @@ export function hitRows(S, e) {
   return hitChoicesOf(e).map((c) => ({ ...c, now: hitInstruction(S, at, c), dflt: hitInstruction(S, { ...e, hitChoices: {} }, c) }));
 }
 
+// The Reactions tab's summary (docs/specs/player-screen.md, Decision 2; #1954): one line to a reaction, "Shield \u00b7 asks you", "Opportunity Attack \u00b7 always". The words are the engine's instruction in plain speech.
+const SAYS = { ask: 'asks you', always: 'always', never: 'never', miss: 'only if it turns a hit into a miss', leveled: 'spells of level 1 or higher' };
+export const reactionWords = (now) => SAYS[now] ?? WHEN[now] ?? String(now);
+export const reactionLine = (r) => `${r.name} \u00b7 ${reactionWords(r.now)}`;
+
 // What a `free` instruction waits for (#230): not a trigger of a Reaction, a moment of the fight.
 const FREE_ON = { initiative: 'when you roll Initiative', reroll: 'when you fail a saving throw', damagingHit: 'when your hit deals damage (in a fight)' };       // damagingHit: a species' rider (Fire's Burn, Frost's Chill, Hill's Tumble; T122 (7))
 
 // `panel`: drawn in the action panel (ids are prefixed, so the sheet's own copy keeps its ids, and it has no heading or long note).
 // The `free` instructions (Persistent Rage, Uncanny Metabolism, Indomitable, Disciplined Survivor) are not Reactions: they are listed apart, under their own heading,
 // and say that they do nothing until set to Always.
-export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
+// `edit` (panel only): the selects are drawn, with Done; otherwise the real Reactions are the summary and a Change button (#1954). The rest (the `free` ones, Legendary Resistance, Heroic Inspiration, the choices after a hit) keep their selects.
+export function reactionsHtml(S, e, { panel = false, dm = false, edit = false } = {}) {
   const rows = reactionRows(S, e), hits = hitRows(S, e);
   if (!rows.length && !hits.length) return '';
   const fight = !!S.encounter && inFight(S, e.id), pre = panel ? 'ap-' : '';
@@ -67,7 +73,10 @@ export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
   const hitRow = (r) => `<div class="rx" data-hit="${esc(r.id)}"><label for="${pre}hit-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc('when your attack hits: a Bonus Action, and it spends a spell slot or the free use of its feature')}</small></label>
       <select id="${pre}hit-${esc(r.id)}" data-hit-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(HIT_WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select></div>`;
   const after = hits.length ? `<section class="rx-group" data-rx-group="hit">${hits.map(hitRow).join('')}</section>` : '';
-  const body = real.map(row).join('') + (hi ? hiRow(hi) : '') + after;
+  const summary = panel && real.length && !edit
+    ? `<div class="rx-sum" data-rx-sum><ul>${real.map((r) => `<li data-rx-line="${esc(r.id)}">${esc(reactionLine(r))}</li>`).join('')}</ul><button type="button" class="rx-change" data-rx-change="open" aria-expanded="false">Change</button></div>` : '';
+  const done = panel && real.length && edit ? '<div class="rx-sum-done"><button type="button" class="rx-change" data-rx-change="close" aria-expanded="true">Done</button></div>' : '';
+  const body = (summary || real.map(row).join('') + done) + (hi ? hiRow(hi) : '') + after;
   if (panel) return `<section id="ap-rx">${status}${body}${apart}${legend}</section>`;
   return `<section id="sheet-reactions"><h3>Reactions</h3>${status}${body}${apart}${legend}<p class="note">Standing instructions: the engine follows them when the moment comes, even on someone else's turn. Only you and the DM see them.</p></section>`;
 }

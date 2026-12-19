@@ -171,6 +171,8 @@ async function solo(browser, url, label, opts) {
         for (const no of ['attacks', 'move', 'defend', 'spells']) if (bars.includes(no)) throw new Error(`on another's turn the page offers ${no}: ${bars}`);
         if (has) {
           await waitTab(page, 'reactions'); await waitShown(page, '#ap-reactions'); await waitShown(page, '#ap-spells', false);
+          await waitShown(page, '#ap-reactions [data-rx-sum]');       // #1954: the summary first; Change opens the selects in place
+          await page.click('#ap-reactions [data-rx-change="open"]');
           await waitShown(page, '#ap-reactions .rx select');
           if (await page.$('#ap-reactions #sheet-reactions')) throw new Error('the sheet\'s section id is used twice');
         } else if (!/\S/.test(await page.$eval('#ap-empty', (e) => e.textContent))) throw new Error('an empty page does not say why');
@@ -283,12 +285,14 @@ async function freeReactions(browser, url, label, opts, size) {
         if (order[0] !== 'explore' || order[order.length - 1] !== 'sheet' || order[order.length - 2] !== 'reactions') throw new Error(`Reactions is not the last bar before the sheet: ${order}`);
         const sc0 = await page.evaluate(() => document.getElementById('drawer-body').scrollTop);
         await page.click('#ap-bar-reactions');                                                       // tap 2: the bar
+        await waitShown(page, '#ap-reactions [data-rx-sum]');                                       // #1954: the summary; tap 3: Change
+        await page.click('#ap-reactions [data-rx-change="open"]');
         await waitShown(page, '#ap-reactions select[data-rx-set="shield"]');
         await shot(`reactions-free-${size}`);
         // the select is really there: its middle is the select itself (not under the dock or a bar) and it lies inside the screen, at every text size (#1893, round 2)
         const at = await page.$eval('#ap-reactions select[data-rx-set="shield"]', (el) => { const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), w: innerWidth, h: innerHeight, hit: !!hit && (hit === el || el.contains(hit)), what: hit ? (hit.id || hit.className || hit.tagName) : null }; });
         if (!at.hit || at.top < 0 || at.bottom > at.h || at.left < 0 || at.right > at.w) throw new Error(`the Shield choice is not visible and tappable: ${JSON.stringify(at)}`);
-        await page.selectOption('#ap-reactions select[data-rx-set="shield"]', 'always');            // tap 3: the choice
+        await page.selectOption('#ap-reactions select[data-rx-set="shield"]', 'always');            // tap 4: the choice
         await wait(page, (i) => window.hextable.state.entities[i].reactions?.shield === 'always' || window.hextable.state.reactions?.[i]?.shield === 'always', ria);
         if ((await page.evaluate(() => document.getElementById('drawer-body').scrollTop)) !== sc0) throw new Error('the sheet scrolled to reach the choice');
         await closeMenu(page);

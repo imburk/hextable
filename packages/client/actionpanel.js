@@ -1384,11 +1384,15 @@ export function initActionPanel(ctx) {
       lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${!it.any ? `<p class="ap-why-line">${fight ? 'Nothing to do with what you carry now.' : 'Nothing carried.'}</p>` : ''}`);
   }
 
+  let rxEdit = null;       // #1954: the creature whose Reactions summary is open as selects (the Change button)
   function reactionsPane(S, e, r) {
     const el = panes.reactions;
     el.classList.toggle('ap-free', !(S.encounter && inFight(S, e.id)));      // #1893: out of a fight the pane is short at Large text (actionpanel.css)
-    const html = `${r.pending ? '<p class="ap-q" role="status">A question is waiting.</p>' : ''}${!r.ok && S.encounter && inFight(S, e.id) ? `<p class="ap-why-line">${esc(r.why)}</p>` : ''}${reactionsHtml(S, e, { panel: true, dm: ctx.isDM() })}`;
-    if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; bindReactions(el, e, ctx.act); }
+    const html = `${r.pending ? '<p class="ap-q" role="status">A question is waiting.</p>' : ''}${!r.ok && S.encounter && inFight(S, e.id) ? `<p class="ap-why-line">${esc(r.why)}</p>` : ''}${reactionsHtml(S, e, { panel: true, dm: ctx.isDM(), edit: rxEdit === e.id })}`;
+    if (el.dataset.sig !== html) {
+      el.dataset.sig = html; el.innerHTML = html; bindReactions(el, e, ctx.act);
+      for (const b of el.querySelectorAll('[data-rx-change]')) b.onclick = () => { rxEdit = b.dataset.rxChange === 'open' ? e.id : null; reactionsPane(S, e, r); (el.querySelector('[data-rx-change]') ?? el).focus?.(); };      // #1954: Change opens the selects in place; Done folds them back to the summary
+    }
   }
   function downPane(S, e) {
     const k = e.dead ? null : howItEnds(S, e, 'dying');

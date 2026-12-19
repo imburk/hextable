@@ -117,6 +117,33 @@ export function screenTurnLine(S, mine = () => false, { dm = false, player = () 
   return { text: `${round} \u00b7 ${shownName(S, cur)}'s turn${by && by.trim() ? ` (${by.trim()})` : ''}${away === 1 ? ' \u00b7 you next' : away ? ` \u00b7 you in ${away}` : ''}`, mine: false };
 }
 
+// The order strip (docs/specs/player-screen.md, Decision 2; #1954): one chip to a turn of the fight, in the order the tracker has it. `mine(e)` says whether the viewer plays e: its chip says "You" under the name.
+// A slot the viewer is not sent is one blank chip with no name, no id and no number (as the tracker counts it). A mount carried by its rider has no turn and no chip.
+export function orderChips(S, mine = () => false) {
+  if (!S?.encounter) return [];
+  return trackerRows(S).filter((r) => !r.carried).map((r, i) => (r.unseen
+    ? { key: `unseen-${i}`, unseen: true, now: r.now, name: '', you: false, dead: false }
+    : { key: r.e.id, id: r.e.id, unseen: false, now: r.now, name: shownName(S, r.e), you: !r.e.dead && !!mine(r.e), dead: !!r.e.dead }));
+}
+
+// Which chip the strip starts at, so that the current turn is in view and, when both fit in `room`, the viewer's own next turn too. `widths` is each chip's width with its gap, in the order of `chips`.
+// The next turn of mine is the first chip of mine after the current one, going on round to the start of the order (a turn next round is the one before the current chip). When the two do not fit
+// together the current turn wins. The strip never starts so late that it leaves a gap at its right end.
+export function keepInView(chips, widths, room) {
+  const n = chips.length; if (!n) return 0;
+  const c = Math.max(0, chips.findIndex((x) => x.now));
+  let m = -1;
+  for (let k = 1; k < n; k++) { const i = (c + k) % n; if (chips[i].you) { m = i; break; } }
+  const span = (a, b) => widths.slice(a, b + 1).reduce((t, w) => t + w, 0);
+  let start = m >= 0 && span(Math.min(c, m), Math.max(c, m)) <= room ? Math.min(c, m) : c;
+  while (start > 0 && span(start, n - 1) < room) start--;
+  return start;
+}
+
+// A chip's words for a screen reader.
+export const chipLabel = (c) => (c.unseen ? `Someone unseen${c.now ? ', turn now' : ''}` : `${c.name}${c.you ? ', you' : ''}${c.dead ? ', dead' : ''}${c.now ? ', turn now' : ''}`);
+export const orderHTML = (chips) => chips.map((c) => `<button type="button" class="ord${c.now ? ' now' : ''}${c.you ? ' you' : ''}${c.unseen ? ' unseen' : ''}${c.dead ? ' dead' : ''}" data-ord="${esc(c.key)}"${c.now ? ' aria-current="true"' : ''} aria-label="${esc(chipLabel(c))}">${c.unseen ? '' : `<span class="ord-n">${esc(c.name)}</span>${c.you ? '<span class="ord-you">You</span>' : ''}`}</button>`).join('');
+
 // #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
 // waits on for e (a player's own hero; for the DM a monster the engine does not play by itself). Never a turn between turns, an unseen creature, or one that cannot act.
 export function yourTurnId(S, waits = () => false) {
