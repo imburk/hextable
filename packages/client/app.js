@@ -51,7 +51,7 @@ import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, j
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
 import { initWaiting, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -805,9 +805,13 @@ const tideSay = (ev) => {
   return tideSaid.get(ev);
 };
 // The log's line for an event: [text, class, kind], kind being what the log filters by (logview.js). null when the event says nothing.
+// #1945: the `follow` events of an update that put a new leader at the head of the party (tracker.js `leadChange`), found by the update that brought them; the log's line for one says so.
+const takesLead = new WeakSet();
+let leadsSeen = new Set();       // who led after the last update: a solo table's state is one object changed in place, so the update before cannot be looked back at
 function describe(ev) {
   const t = tideSay(ev);
   if (t) return withLuck([t.line, '', kindOf(ev)], ev);
+  if (ev.type === 'follow' && ev.leader && takesLead.has(ev)) return withLuck([`${takesLeadWords(name(ev.leader))} ${name(ev.id)} follows ${name(ev.leader)}.`, '', kindOf(ev)], ev);       // the follow that put somebody behind a new leader (kept out of `words`: follow-line.test.js reads that case alone)
   const c = counterWords(ev, name);       // #1750: a spell that was countered says so (hints.js; not in `words`, so LINE_KINDS and the feedback doc stay as they are: an unclassified line is kept out of a report)
   const d = c ? [c, ''] : words(ev);
   return d ? withLuck([d[0], d[1] || '', kindOf(ev)], ev) : null;
@@ -1041,6 +1045,8 @@ function onUpdate(state, events, fresh) {
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') toast(String(ev.text), true);      // a hero who could not get into the fight (`joinFight`)
+  { const ch = leadChange(first ? null : leadsSeen, S, events); leadsSeen = leaderIds(S);       // #1945 (T3b): a new leader is in the log, and the player who led before is told (not the one who took it, who knows)
+    for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   TL.setPace(pace());
   if (first) {
@@ -1782,13 +1788,14 @@ function refresh() {
     };
     for (const m of masters) push(m, false);
     for (const c of mineRows.filter((k) => k.bond && !list.some((l) => l.x === k))) list.push({ x: c, under: true });
+    const leading = leaderIds(S);
     const html = list.map(({ x, under }) => {
       const claimable = x.kind === 'pc' && !isDM() && !hasChar && !x.owner;
       const boss = x.bond ? S.entities[x.bond.to] : null;
-      const sub = x.bond ? `${MONSTERS[x.tpl]?.name ?? x.bond.kind} \u00b7 ${boss ? shownName(S, boss) : 'someone'}'s ${x.bond.kind}` : `Level ${x.level} ${classTitle(x)}`;
+      const leads = leading.has(x.id), sub0 = x.bond ? `${MONSTERS[x.tpl]?.name ?? x.bond.kind} \u00b7 ${boss ? shownName(S, boss) : 'someone'}'s ${x.bond.kind}` : `Level ${x.level} ${classTitle(x)}`, sub = leads ? `${sub0} \u00b7 leads the party` : sub0;
       const state = claimable ? 'Play as\u2026' : x.dead ? 'Dead' : x.hp <= 0 ? 'Down' : enc && x.id === cur ? 'Your turn' : x.abil ? `${x.hp} / ${x.maxHp} HP` : '';
       const frac = Math.round(Math.max(0, Math.min(1, hpFraction(x))) * 100);
-      return `<button type="button" class="pr${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${claimable ? '<span class="pr-pre">Play as </span>' : ''}${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
+      return `<button type="button" class="pr${leads ? ' lead' : ''}${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${claimable ? '<span class="pr-pre">Play as </span>' : ''}${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
     }).join('');
     if (party.dataset.sig !== html) { party.dataset.sig = html; party.innerHTML = html; }
   }

@@ -40,6 +40,39 @@ export function trackerRows(S, { dm = false } = {}) {
   return [...ordered, ...party.filter((e) => !ordered.includes(e)), ...(dm ? all.filter((e) => e.hidden && e.side !== 'party') : [])].map((e) => ({ e, now: false }));
 }
 
+// #1945 (table-ui.md T3b, "The lead"): who leads the party now. A leader is a living party member the party is following outside a fight; the state a viewer
+// is sent already holds `follow` on each follower, so nothing more is sent. Returns a Set of ids (empty in a fight, where nobody falls in line).
+export function leaderIds(S) {
+  const out = new Set();
+  if (!S || S.encounter) return out;
+  for (const x of Object.values(S.entities ?? {})) if (x.side === 'party' && !x.dead && !x.hidden && x.follow && x.follow !== x.id && S.entities[x.follow]) out.add(x.follow);
+  return out;
+}
+export const LEAD_TAG = 'Leads the party';
+// #1945: the marks on a creature's pawn label, in the order they are drawn (render-three.js keeps the words, MARKS). `leaders` is leaderIds(S), worked out once for all the pawns.
+export function labelMarks(S, e, leaders) {
+  if (e.dead) return [];
+  return [e.hp <= 0 && !e.cond.stable && 'dying', e.cond.prone && e.hp > 0 && 'prone', e.cond.dodging && 'dodging', e.follow && !S.encounter && 'following', !S.encounter && leaders.has(e.id) && 'leading'].filter(Boolean);
+}
+
+// What an update changed about the lead, from who led before it (`was`, a Set of ids from `leaderIds`, kept by the caller: a solo table hands the page the one state object each
+// time, changed in place, so the state before cannot be read back from it), the state after and the events between: { takes: [{ id, ev }], left: [ids] }. `takes`: a creature that
+// leads now and did not before, with the first `follow` event that put somebody behind it (the log line hangs on that event). `left`: those who led before and do not now (the old
+// leader, fallen in behind the new one). A repeat tap by the one who already leads changes nothing; nothing is said of a first state (`was` null) or a fight.
+export function leadChange(was, after, events) {
+  const none = { takes: [], left: [] };
+  if (!was || !after) return none;
+  const now = leaderIds(after), takes = [];
+  for (const id of now) {
+    if (was.has(id)) continue;
+    const ev = (events ?? []).find((o) => o?.type === 'follow' && o.leader === id);
+    if (ev) takes.push({ id, ev });
+  }
+  return takes.length ? { takes, left: [...was].filter((id) => !now.has(id)) } : none;
+}
+// The words, for the log and for the toast the old leader's player is shown.
+export const takesLeadWords = (name) => `${name} takes the lead.`;
+
 // Of these creatures, the ones an action in play may be aimed at: in a fight, only those in it; outside one, all (#1390: an aim hint names no cover for a creature that is not in the fight).
 export const inTheFight = (S, ids) => (S?.encounter ? ids.filter((id) => inFight(S, id)) : ids);
 
@@ -119,6 +152,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   if (e.size && e.size !== 'medium') tags.push(e.size[0].toUpperCase() + e.size.slice(1));
   let sf = null; try { sf = e.pos && S.map ? under(S.map, e.pos) : null; } catch { /* no surface: say nothing */ }
   if (sf && e.pos.z - sf.z >= FT) tags.push(`\u2191 ${Math.floor((e.pos.z - sf.z) / FT) * FT} ft`);
+  if (leaderIds(S).has(e.id)) tags.push(LEAD_TAG);
   if (e.hidden) tags.push('Hidden from players');
   if (e.inspired && e.side === 'party') tags.push('\u2605 Inspired');
   // Companions (C8): whose it is, whose turn it is, the words of its order (typed by a person: escaped below with every tag), and riding.
@@ -150,7 +184,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
       <span class="tr-init">${init !== undefined ? init : ''}</span>
       <button type="button" class="tr-main" data-do="pick"><span class="tr-name">${now ? '<b class="tr-turn" aria-hidden="true">\u25B6</b>' : ''}${esc(nm)}${now ? '<span class="sr-only"> (current turn)</span>' : ''}${dm && link(e) ? `<span class="tr-link">${rowDotHTML(link(e).state, link(e).who ?? e.name, link(e).text)}</span>` : ''}</span>
         ${bar.show ? `<span class="tr-hp"><span class="bar${bar.notch ? ' notch' : ''}"><i style="width:${bar.frac * 100}%"></i></span><span>${esc(hp)}</span></span>` : ''}
-        ${tags.length || conds.length || fx.length ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}</li>`;
+        ${tags.length || conds.length || fx.length ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : ''}>${esc(t)}</span>`).join('')}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}</li>`;
 }
 
 // ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e) } where link(e) is the connection state of the
