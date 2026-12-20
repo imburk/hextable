@@ -1450,6 +1450,17 @@
   },
   {
     "when": [
+      "packages/rules/src/content/srd52/spells-0.js",
+      "packages/rules/src/effects.js"
+    ],
+    "pattern": "weaponAttack",
+    "tests": [
+      "packages/rules/test/spell-roll.test.js"
+    ],
+    "why": "#1971: a spell's `roll` is read against its steps and counted by kind (spell-roll.test.js); a `weaponAttack` step (True Strike) makes an attack roll, and a change to it or to `spellRoll` moves those counts. The preflight did not pick it, and CI failed."
+  },
+  {
+    "when": [
       "packages/client/app.js"
     ],
     "tests": [

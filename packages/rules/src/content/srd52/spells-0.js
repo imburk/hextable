@@ -312,12 +312,13 @@ export const spells0 = [
     level: 0, school: "divination", classes: ["bard", "sorcerer", "warlock", "wizard"],
     time: "action", range: "self", components: ["s", "m"],
     duration: "instant", concentration: false, ritual: false,
-    target: { self: true },
-    effects: [{ manual: "True Strike: the caster makes one attack with the weapon used to cast the spell, using the spellcasting ability instead of Strength or Dexterity for the attack and damage rolls. On a hit the damage can be Radiant or the weapon's normal type, plus extra Radiant damage of 1d6 at character level 5, 2d6 at 11 and 3d6 at 17. The DM resolves the weapon attack." }],
+    // The SRD's range is Self, and the attack is the weapon's own: the cast names the weapon (`weapon`) and one creature (`target`), reached by that weapon's reach or range, not the spell's (docs/specs/on-hit.md, Decision 8, `weaponAttack`).
+    target: { creature: { count: 1 } },
+    effects: [{ weaponAttack: { abil: "spell", types: ["radiant"], extra: { type: "radiant", dice: { byLevel: { 5: "1d6", 11: "2d6", 17: "3d6" } } } } }],
     kinds: ["damage"],
-    roll: "none",
-    tier: "manual", checked: true,
-    text: "The caster attacks once with a weapon they are proficient with, using their spellcasting ability, and may turn the damage radiant. Extra radiant damage is added at higher character levels.",
+    roll: "attack",
+    tier: "auto", checked: true,
+    text: "The caster attacks once with a weapon they are proficient with, using their spellcasting ability for the attack and damage rolls, and may turn the damage radiant. Extra radiant damage is added at higher character levels.",
   },
   {
     id: "vicious-mockery", name: "Vicious Mockery", source: "SRD 5.2.1",

@@ -626,7 +626,15 @@ export function rangeIssue(S, e, sp) {
 const rangeWhy = (S, e, sp) => rangeIssue(S, e, sp).why;
 // What the cast turns on, for a creature that is sent the numbers of its casts and not its ability scores (a foe the party's caster holds, on its commanded turn: rules view.js `castStats`, #1712): the save
 // DC its target makes, or the spell attack bonus. Nothing for a creature that is sent no such numbers (a hero's own sheet shows them), or a spell that rolls neither.
-export function castNote(e, sp) {
+export function castNote(e, sp, S = null, pick = null) {
+  // A spell that attacks with a weapon (True Strike, `weaponAttack`): a weapon attack in the spellcasting ability, so the number is the weapon's own, read as the engine reads it (imbue.js `armed`, over the
+  // record with the spell's ability in place of its own): its magic bonus, Archery and a Shillelagh on it count. No number until the weapon is the chosen or only one.
+  if (sp.def.effects?.some((st) => st.weaponAttack)) {
+    const fits = (e.attacks ?? []).filter((a) => a.weapon && !a.spell && typeof a.die === 'string' && !a.untrained), rec = fits.find((a) => a.id === pick) ?? (fits.length === 1 ? fits[0] : null);
+    const abil = e.spellAbil?.[sp.id] ?? e.castAbil;
+    if (!rec || !S || !e.abil || !abil) return 'weapon attack';
+    return `weapon attack ${signed(armed(S, e, { ...rec, abil, bonus: rec.bonus + mod(e.abil[abil] ?? 10) - mod(e.abil[rec.abil] ?? 10) }).bonus)}`;
+  }
   const c = e.castStats;
   if (!c || typeof c !== 'object') return '';
   if (sp.roll === 'attack') return `spell attack ${signed(c.attack)}`;
@@ -637,7 +645,7 @@ export function spellRow(S, e, id, { mode = null } = {}) {
   const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod && e.abil ? signed(mod(e.abil[e.castAbil])) : ''}` : sp.short;
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
   const early = spellWhy(S, e, sp), issue = early ? null : rangeIssue(S, e, sp);
-  return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp)].filter(Boolean).join(' · '),
+  return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp, S, mode?.kind === 'spell' && mode.id === id ? mode.choice : null)].filter(Boolean).join(' · '),
     why: early || issue.why, ...(issue?.sight ? { keep: true, sight: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }

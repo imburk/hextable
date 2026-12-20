@@ -6,13 +6,13 @@ import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, chargeDice, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, savedBy, barBy, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, unsentFloors, unsentFloorsText, wallWay, waveHit, zonesOf } from '../zones.js';
-import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
+import { globesOf, inGlobe, rangedBarred, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
@@ -23,7 +23,8 @@ import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { dominate } from './companionsteps.js';
 import { layPortal, planPortal } from './crossing.js';
-import { weaponsFor } from '../imbue.js';
+import { baked, isWeapon, weaponsFor } from '../imbue.js';
+import { attackRefusal } from '../weapons.js';
 import { incapacitatedBy, pryBarred, speedOf, untrainedGear } from '../modifiers.js';
 
 // A lasting effect ended, and had marked a creature with `afterEnd` steps (Haste: Incapacitated and no Speed until the end of its next turn): they are run on it now, by the effect's source, as an effect of their own
@@ -1661,6 +1662,28 @@ function imbueFor(s, e, sp, a, targets, ctx) {
   return hit[0].id;
 }
 
+// The weapon a spell with a `weaponAttack` step attacks with (docs/specs/on-hit.md, Decision 8; stage O5, True Strike): `a.weapon` is the id of one of the caster's weapon attack records ("rapier", "handaxe-thrown"); left out, the only
+// one that fits. A record fits when the engine can read it (made with its `die`: engine/resolve.js `weaponAttack`), its wielder is proficient with it ("a weapon with which you have proficiency") and nothing holds its hands
+// (weapons.js `attackRefusal`). Refused, before anything is spent, when none fits, or more than one does and none is named. Returns the record, or null for a spell that attacks with no weapon.
+function strikeFor(s, e, sp, a) {
+  let step = null;
+  walkSteps(sp.def.effects ?? [], (st) => { if (!step && 'weaponAttack' in st) step = st; });
+  if (!step) return null;
+  const why = (r) => !baked(r) ? 'it was made before the engine could change a weapon: remake it first (equip it, rest or level up)' : r.untrained ? `${e.name} is not proficient with it` : attackRefusal(s, e, r).replace(/\.$/, '');
+  const list = (e.attacks ?? []).filter(isWeapon).map((r) => [r, why(r)]), fits = list.filter(([, w]) => !w).map(([r]) => r);
+  const nameOf = (r) => `${r.name} (${r.id})`;
+  if (a.weapon === undefined) {
+    if (fits.length === 1) return fits[0];
+    if (fits.length > 1) fail(`Name the weapon ${sp.name} attacks with: ${fits.map(nameOf).join(', ')}.`);
+    fail(`${e.name} has no weapon ${sp.name} can attack with${list.length ? ` (${list.map(([r, w]) => `${r.name}: ${w}`).join('; ')})` : ' (it has no weapon)'}.`);
+  }
+  typeof a.weapon === 'string' || fail('Name the weapon by its id.');
+  const hit = list.find(([r]) => r.id === a.weapon);
+  hit || fail(`${e.name} has no weapon "${a.weapon}".`);
+  if (hit[1]) fail(`${sp.name} can't attack with ${hit[0].name}: ${hit[1]}.`);
+  return hit[0];
+}
+
 // The id of the stat block's feature a pack monster casts `spell` through when the cast names none (DEBT M6, stage 1), or undefined: a creature made
 // from a pack monster (not a character) that does not know the spell the ordinary way, and a feature with `freeCast` that lists it, the one at will
 // first, then the first with a use left, else the first (whose refusal says that no use is left).
@@ -1722,7 +1745,7 @@ function castSpell(s, a, ctx, ev, item) {
       e.spells.includes(a.spell) || fail(`${e.name} doesn't have ${sp.name} prepared: a Ritual is cast from a prepared spell.`);
     }
     // A companion that can't attack (a familiar) makes no attack roll by a spell either (review of #313, M3).
-    if (e.bond?.noAttack) { let roll = false; walkSteps(sp.def.effects ?? [], (st) => { if ('attack' in st) roll = true; }); !roll || fail(`${e.name} can't attack, and ${sp.name} makes an attack roll.`); }
+    if (e.bond?.noAttack) { let roll = false; walkSteps(sp.def.effects ?? [], (st) => { if ('attack' in st || 'weaponAttack' in st) roll = true; }); !roll || fail(`${e.name} can't attack, and ${sp.name} makes an attack roll.`); }
     // A spell cast right after a hit is a choice made at the hit (engine/resolve.js, castOnHit), never cast by hand (docs/specs/on-hit.md, Decision 2).
     !sp.def.hit || fail(`${sp.name} is cast right after a hit: answer the question when the attack hits, or name it in \`onHit\` on the attack.`);
     up(e) || fail(`${e.name} is down.`);
@@ -1802,7 +1825,8 @@ function castSpell(s, a, ctx, ev, item) {
     const spear = (e.feats ?? []).reduce((n, f) => n + (f.spellRange?.spell === a.spell ? f.spellRange.add : 0), 0);
     // The range grown by character level (`higher.range`: Spare the Dying) is the spell's own before a Metamagic or the Spear changes it.
     const grown = typeof sp.range === 'number' ? rangeAt(sp.def, casterLevel) : sp.range;
-    const range = typeof (mm.range ?? grown) === 'number' && spear ? (mm.range ?? grown) + spear : mm.range ?? grown;
+    // True Strike's range is Self, and its attack is the weapon's: the target is reached by the weapon's reach or range, as an attack with it would be (engine/attacks.js `checkRange`).
+    const strike = strikeFor(s, e, sp, a), range = strike ? (strike.type === 'melee' ? strike.reach : strike.range[1]) : typeof (mm.range ?? grown) === 'number' && spear ? (mm.range ?? grown) + spear : mm.range ?? grown;
     const most = targetCount(sp.def, casterLevel, Math.max(slot, sp.level) + (mm.has.twinned ? 1 : 0));
     let targets = [], hexes = null, areaOrigin = null, object = null, wall = null, spaceBody = null, point = null;
     let unreached = false;      // a player's Dispel Magic at a place whose line only what players are not sent blocks (`aimPoint`, DEBT W103 (4)): run as if clear, the DM told
@@ -1950,7 +1974,9 @@ function castSpell(s, a, ctx, ev, item) {
     const summoning = summonFor(s, e, sp, a, Math.max(slot, sp.level), range, ctx, via?.freeCast);
     const evo = item ? {} : evokerFor(e, sp, a, slot, via, targets);
     const repel = repelFor(e, sp, a);
-    const weapon = imbueFor(s, e, sp, a, targets, ctx);
+    // The weapon attack's own refusals, as the `attack` action has them, before anything is spent: Storm of Vengeance's cloud for a ranged one, an Antilife Shell for a melee one.
+    if (strike) for (const t of targets) { const why = strike.type === 'ranged' ? rangedBarred(s, e, t, strike) : shellRefusal(s, e, t, strike.reach); if (why) fail(why); }
+    const weapon = strike ? strike.id : imbueFor(s, e, sp, a, targets, ctx);
     // Glyph of Warding: the cell or container, the trigger and the stored spell, all checked now, before anything is spent.
     const glyph = planGlyph(s, e, sp, a, ctx, slot, { item, via });
     // Teleportation Circle: the circle named, the cells it is drawn on, all checked now, before anything is spent.
@@ -2043,7 +2069,7 @@ function castSpell(s, a, ctx, ev, item) {
     // put on this cast's own copy of the steps, so the spell's data and any other cast of it are unchanged.
     if (via?.freeCast.ends) walkSteps(steps, (x) => { if ('summon' in x && x.bond) x.bond.ends = [...new Set([...(x.bond.ends ?? []), ...via.freeCast.ends])]; });
     // Repelling Blast: a hit with the spell's attack pushes a Large or smaller target so many feet away.
-    if (repel) walkSteps(steps, (x) => { if ('attack' in x) (x.onHit ??= []).push({ move: repel, dir: 'away', largest: 'large' }); });
+    if (repel) walkSteps(steps, (x) => { if ('attack' in x || 'weaponAttack' in x) (x.onHit ??= []).push({ move: repel, dir: 'away', largest: 'large' }); });
     if (mm.has.transmuted) walkSteps(steps, (st) => { if ('damage' in st && TRANSMUTE.includes(st.type)) st.type = a.transmute; });
     ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes: point ? [{ q: point.q, r: point.r }] : hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
     if (summoning && UNSENT.has(summoning)) unsentAt.push(UNSENT.get(summoning));

@@ -7,10 +7,10 @@ import { readEntry } from "../src/content/reader.js";
 import { spellRoll, walk } from "../src/effects.js";
 
 const spells = Object.values(CONTENT.spells);
-// What a spell's steps say of its roll: any attack step, else the saving throws its save steps make.
+// What a spell's steps say of its roll: any attack step (a `weaponAttack` step, True Strike, makes an attack roll too, #1971), else the saving throws its save steps make.
 const fromSteps = (def) => {
   let attack = false; const saves = new Set();
-  walk(def.effects, (st) => { if ("attack" in st) attack = true; if ("save" in st) saves.add(`save:${st.save}`); });
+  walk(def.effects, (st) => { if ("attack" in st || "weaponAttack" in st) attack = true; if ("save" in st) saves.add(`save:${st.save}`); });
   return { attack, saves: [...saves] };
 };
 
@@ -43,7 +43,8 @@ test("a spell's roll is not 'none' while its steps make one, and a spell with no
 
 test("the counts by kind of roll", () => {
   const n = {}; for (const s of spells) n[s.roll] = (n[s.roll] ?? 0) + 1;
-  assert.deepEqual(n, { attack: 21, "save:dex": 37, none: 197, "save:wis": 38, "save:cha": 10, "save:con": 26, "save:str": 7, "save:int": 3 });
+  // True Strike moved from none to attack (#1971): its `weaponAttack` step rolls to hit.
+  assert.deepEqual(n, { attack: 22, "save:dex": 37, none: 196, "save:wis": 38, "save:cha": 10, "save:con": 26, "save:str": 7, "save:int": 3 });
 });
 
 test("well-known spells", () => {

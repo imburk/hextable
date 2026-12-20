@@ -75,7 +75,7 @@ export const CALM_WORDS = { immunity: 'Immunity to Charmed and Frightened', indi
 export const WATER_WORDS = { flood: 'Flood (the standing water rises)', part: 'Part Water (a trench opens)', redirect: 'Redirect Flow (the DM runs it)', whirlpool: 'Whirlpool (the DM runs it)' };
 export const SHAPE_WORDS = { passage: 'a 5-foot passage cut through a wall', other: 'any other shape (a weapon, a coffer, a statue, a door shaped shut)' };
 // A spell's roll in plain words (`roll`: 'attack', 'save:<ability>' or 'none').
-export const ROLL_WORDS = (r) => (r === 'attack' ? 'the caster makes a spell attack roll' : r === 'none' ? 'no attack roll and no saving throw' : `the target makes a ${ABILITY_WORDS[r.slice(5)] ?? r.slice(5)} saving throw`);
+export const ROLL_WORDS = (r, weapon = false) => (r === 'attack' ? (weapon ? 'the caster makes a weapon attack roll with the spellcasting ability (not a spell attack)' : 'the caster makes a spell attack roll') : r === 'none' ? 'no attack roll and no saving throw' : `the target makes a ${ABILITY_WORDS[r.slice(5)] ?? r.slice(5)} saving throw`);
 // `pry` (#1556): what a spell does to a creature that a lasting effect (`{ on: "pry", op: "immune" }`) can shield it from.
 export const PRY_WORDS = { sense: 'senses a creature\'s emotions or alignment', read: 'reads a creature\'s thoughts', locate: 'magically finds where a creature is', learn: 'gathers information about a creature', watch: 'observes a creature from afar', control: 'controls a creature\'s mind' };
 export const KIND_WORDS = { damage: 'damage', healing: 'healing', control: 'control', utility: 'utility' };
@@ -297,7 +297,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond', 'dominate'],
   modifier: ['ends', 'to', 'whileCond', 'allies'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], weaponAttack: [], nextHit: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object', 'ends', 'to'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond', 'allies'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
@@ -526,7 +526,7 @@ class Reading {
     const kinds = this.structOk() ? spellKinds(d) : [];
     this.line(kinds.length ? `Sorted under: ${list(kinds.map((x) => KIND_WORDS[x]))}.` : 'Sorted under no kind: the engine cannot tell what it is for, so the list shows it under every kind.');
     const roll = this.structOk() ? spellRoll(d) : null;
-    if (roll) this.line(`Its roll: ${ROLL_WORDS(roll)}${d.roll === undefined ? ' (read from its steps, since the entry does not say)' : ''}.`);
+    if (roll) this.line(`Its roll: ${ROLL_WORDS(roll, Array.isArray(d.effects) && d.effects.some((st) => isObj(st) && 'weaponAttack' in st))}${d.roll === undefined ? ' (read from its steps, since the entry does not say)' : ''}.`);
     else if (this.structOk()) this.line('Its roll: the entry does not say, and the steps cannot tell, so the list shows no roll for it.');
   }
 
@@ -1627,6 +1627,19 @@ export const STEP_SENTENCES = {
     }
     if (Array.isArray(i.types)) does.push(`its damage may be ${i.types.map(shown).join(' or ')} instead of its own type (the engine takes the one that hurts the target most)`);
     say(`${Who} changes ${bits.length ? bits.join(', ') : 'a weapon it holds'}, named when it is cast or used, for as long as the effect lasts: ${does.join('; ') || 'nothing the engine reads'}. The change ends if it is cast or used again, or the weapon is no longer held.`);
+  },
+  // `weaponAttack` (docs/specs/on-hit.md, Decision 8; stage O5, True Strike): one attack with the weapon the cast names, in the spellcasting ability, at the creature the cast names.
+  weaponAttack({ st, at, say }) {
+    const w = st.weaponAttack;
+    if (!isObj(w) || w.abil !== 'spell') return this.bad(`Step ${at}: \`weaponAttack\` is { abil: "spell", types?, extra? }.`);
+    const bits = ["it uses the caster's spellcasting ability instead of Strength or Dexterity for the attack and damage rolls"];
+    if (Array.isArray(w.types) && w.types.length) bits.push(`its damage may be ${w.types.map(shown).join(' or ')} instead of the weapon's own type (the caster chooses)`);
+    if (isObj(w.extra)) {
+      const type = DAMAGE_TYPES.includes(w.extra.type) ? `${w.extra.type} damage` : 'damage of an unreadable type', by = isObj(w.extra.dice) && isObj(w.extra.dice.byLevel) ? w.extra.dice.byLevel : {};
+      bits.push(`a hit also deals extra ${type}, in dice that grow with the caster's character level (${Object.entries(by).map(([l, d]) => `${typeof d === 'string' && MOD_DICE.test(d) ? d : 'unreadable dice'} from level ${l}`).join(', ')})`);
+      deepNums(this, w.extra.dice ?? {}, `${at}.weaponAttack.extra.dice`, 'level');
+    }
+    say(`The caster makes one attack with a weapon they name when casting it (one they are proficient with), at the one creature the cast names, within that weapon's reach or range: ${bits.join('; ')}. It is a weapon attack, not a spell attack and not the Attack action: Sneak Attack and the choices after a hit apply, Extra Attack does not.`);
   },
   // `maxHp: { drain: 1, of? }` (effects.js): the target's Hit Point maximum goes down by the damage the damage step before it dealt (of that type, with `of`).
   maxHp({ st, at, say, o }) {

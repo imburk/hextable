@@ -60,9 +60,9 @@ test("the warlock's features at levels 7 to 15 appear at their levels; invocatio
   assert.ok(validate(wl(12, ["lifedrinker"])).some((p) => /needs Pact of the Blade/.test(p)));
   assert.deepEqual(validate(wl(12, ["pact-of-the-blade", "thirsting-blade", "devouring-blade", "lifedrinker"])), []);
   assert.ok(validate(wl(9, ["agonizing-blast-poison-spray"])).some((p) => /Poison Spray among/.test(p)));
-  // True Strike is a Warlock cantrip that attacks and deals damage (review L2): its Agonizing and Repelling Blast are entered, manual.
+  // True Strike is a Warlock cantrip that attacks and deals damage (review L2): its Agonizing and Repelling Blast are entered, and auto since True Strike is a weapon attack the engine makes (#1971).
   assert.ok(validate(wl(5, ["agonizing-blast-true-strike"])).some((p) => /True Strike among/.test(p)));
-  assert.equal(derive(wl(5, ["repelling-blast-true-strike"], { spells: ["true-strike", "eldritch-blast", "hex"] })).record.feats.find((f) => f.id === "eldritch-invocations-repelling-blast-true-strike").tier, "manual");
+  assert.equal(derive(wl(5, ["repelling-blast-true-strike"], { spells: ["true-strike", "eldritch-blast", "hex"] })).record.feats.find((f) => f.id === "eldritch-invocations-repelling-blast-true-strike").tier, "auto");
   // The manual ones are on the record, marked so.
   assert.equal(derive(wl(12, ["pact-of-the-blade", "lifedrinker"])).record.feats.find((f) => f.id === "eldritch-invocations-lifedrinker").tier, "manual");
   // Ability Score Improvement at 8 and 12.

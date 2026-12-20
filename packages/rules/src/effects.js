@@ -99,7 +99,7 @@ export function walk(steps, visit, path = '', inAttack = false) {
   steps.forEach((step, i) => {
     const at = `${path}${i}`;
     visit(step, at, inAttack);
-    for (const b of BRANCHES) if (step[b]) walk(step[b], visit, `${at}.${b}.`, inAttack || 'attack' in step);
+    for (const b of BRANCHES) if (step[b]) walk(step[b], visit, `${at}.${b}.`, inAttack || 'attack' in step || 'weaponAttack' in step);
   });
 }
 
@@ -143,6 +143,13 @@ export function scaleSteps(def, casterLevel = 0, slot = def.level) {
     const dmg = first('damage') ?? first('arm')?.arm;          // a cantrip that gives an attack (`arm`: Produce Flame) grows it as its damage
     if (reached !== undefined && dmg) dmg.damage = byLevel[reached];
   }
+  // A weapon attack's extra dice grow with the caster's character level (`weaponAttack.extra.dice.byLevel`, True Strike): the dice of the highest level reached; below the first, there are none.
+  walk(steps, (st) => {
+    const x = st.weaponAttack?.extra;
+    if (!x?.dice?.byLevel) return;
+    const reached = Object.keys(x.dice.byLevel).map(Number).filter((l) => l <= casterLevel).sort((a, b) => b - a)[0];
+    if (reached === undefined) delete st.weaponAttack.extra; else x.dice = x.dice.byLevel[reached];
+  });
   const up = slot - def.level, bySlot = def.higher?.slot;
   if (up > 0 && bySlot) {
     // `allDamage` (Flame Strike): the damage dice grow every damage step outside an `eachTurn` (those are grown below), not only the first.
@@ -330,7 +337,7 @@ export function spellRoll(def) {
   if (SPELL_ROLLS.includes(def?.roll)) return def.roll;
   if (!Array.isArray(def?.effects)) return null;
   let attack = false, save = null, manual = false;
-  walk(def.effects, (st) => { if ('attack' in st) attack = true; else if ('save' in st) save ??= `save:${st.save}`; else if ('manual' in st) manual = true; });
+  walk(def.effects, (st) => { if ('attack' in st || 'weaponAttack' in st) attack = true; else if ('save' in st) save ??= `save:${st.save}`; else if ('manual' in st) manual = true; });
   const found = attack ? 'attack' : save;
   return found && SPELL_ROLLS.includes(found) ? found : manual ? null : 'none';
 }
@@ -342,7 +349,7 @@ export function derivedKinds(def) {
     if (at.includes('.blocked.')) return;                 // what befalls the caster when a teleport is blocked
     const kind = stepKind(st);
     if (!['manual', 'save', 'attack'].includes(kind)) steps = true;     // a roll whose result the DM applies says nothing of what the spell is for
-    if (kind === 'damage' || kind === 'fall' || kind === 'kill') k.add('damage');
+    if (kind === 'damage' || kind === 'fall' || kind === 'kill' || kind === 'weaponAttack') k.add('damage');
     else if (kind === 'heal' || kind === 'tempHp' || kind === 'cure' || kind === 'revive') k.add('healing');
     else if (kind === 'condition') k.add(BENEFICIAL_CONDITIONS.includes(st.condition) ? 'utility' : 'control');
     else if (kind === 'move' || kind === 'counter' || kind === 'noCast') k.add('control');
@@ -365,7 +372,7 @@ export function spellProfile(def) {
     // A base Armor Class that ends when the target dons armour (Mage Armor, "a willing creature who isn't wearing armor", #1564): a creature the engine knows to wear armour is not a valid target (engine/casting.js).
     if (k === 'modifier' && st.modifier.on === 'ac' && st.modifier.op === 'baseAc' && st.ends?.on === 'armour') noArmour = true;
     // A save asked only of a creature on another side than the caster's (`when: ['target.enemy']`: Enlarge/Reduce, "if the target is unwilling") is not an attack by itself: the spell is a buff first, and casting it outside a fight starts none.
-    if (k === 'attack' || (k === 'save' && !(st.when ?? []).includes('target.enemy')) || k === 'damage' || k === 'fall' || (k === 'condition' && !BENEFICIAL_CONDITIONS.includes(st.condition))) harmful = true;
+    if (k === 'attack' || k === 'weaponAttack' || (k === 'save' && !(st.when ?? []).includes('target.enemy')) || k === 'damage' || k === 'fall' || (k === 'condition' && !BENEFICIAL_CONDITIONS.includes(st.condition))) harmful = true;
     if (k === 'modifier' && st.modifier.against) harmful = true;     // a mark or curse that works only against its target (Hex, Hunter's Mark) is cast at a foe
     if (k === 'heal' && !isDrain(st)) { heals = true; healStep ??= st; }
   });
@@ -876,6 +883,13 @@ function exec(s, ev, kit, f, step, at) {
     // `cut`: a reaction cut this attack's damage (Uncanny Dodge). It holds for the damage steps
     // right under the hit, not for those under a save the hit calls for.
     return branch(r.hit ? 'onHit' : 'onMiss', { crit: r.crit, mode: r.mode, half: false, hit: r.hit, weapon: step.kind === 'weapon', ...(r.cut ? { cut: r.cut } : {}) });
+  }
+  // `weaponAttack` (docs/specs/on-hit.md, Decision 8; stage O5, True Strike): one attack with the weapon the cast named (`src.weapon`, one of the caster's weapon attack records), read through the spellcasting ability and made as
+  // the `attack` action makes one, apart from what the Attack action alone gives. A Repelling Blast the cast carries sits in `onHit` (engine/casting.js), as it does on a spell attack.
+  if (kind === 'weaponAttack') {
+    const r = f.actor !== null && typeof f.src.weapon === 'string' ? kit.weaponAttack(s, e, t, step.weaponAttack, f, ev) : null;
+    if (!r) return handOver(`${f.src.name} makes one attack with a weapon, but ${e.name} has no weapon attack of the one the cast named any more (or none was named). The DM makes the attack.`);
+    return branch(r.hit ? 'onHit' : 'onMiss', { crit: r.crit, mode: r.mode, half: false, hit: r.hit, weapon: true });
   }
   if (kind === 'save' && step.around !== undefined) {
     // A burst around the target (`around`, Ice Knife; docs/specs/rules-expansion.md, "Build notes: #1131"): the target and every creature within `around` feet of it make the save, each in a frame of its own,

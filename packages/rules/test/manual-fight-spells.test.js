@@ -28,11 +28,14 @@ const fight = (s) => ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 
 const lint = (d) => lintEntry("spells", d, { strict: false });
 const HAS_MANUAL = (d) => JSON.stringify(d.effects).includes('"manual"');
 
-test("the five that stay manual (Levitate moved to assist, #1338) are still one honest manual step, and the six that moved lint clean and are assist", () => {
-  for (const id of ["true-strike", "dragons-breath", "alter-self", "blink", "elementalism"]) {
+test("the four that stay manual (Levitate moved to assist, #1338; True Strike to auto, #1971) are still one honest manual step, and the six that moved lint clean and are assist", () => {
+  for (const id of ["dragons-breath", "alter-self", "blink", "elementalism"]) {
     const d = SPELLS[id].def;
     assert.equal(d.tier, "manual", id); assert.equal(d.effects.length, 1, id); assert.ok(d.effects[0].manual, id);
   }
+  // True Strike moved to auto with the `weaponAttack` step (#1971): true-strike.test.js plays it.
+  assert.equal(SPELLS["true-strike"].def.tier, "auto");
+  assert.ok(SPELLS["true-strike"].def.effects.every((x) => "weaponAttack" in x));
   for (const id of ["sorcerous-burst", "expeditious-retreat", "stinking-cloud", "holy-aura", "mass-heal", "power-word-heal"]) {
     const d = SPELLS[id].def;
     assert.equal(d.tier, "assist", id); assert.deepEqual(lint(d), [], id);

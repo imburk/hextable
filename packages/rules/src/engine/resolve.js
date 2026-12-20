@@ -25,7 +25,7 @@ import { bottomHolds, STRANDED, straddles, knownAt, plunge, circlesFor, cutWall,
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
-import { armed, weaponKey } from '../imbue.js';
+import { armed, baked, isWeapon, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { nextFight } from '../shopids.js';
 import { stepTides } from '../tides.js';
@@ -1988,7 +1988,7 @@ function strikeDamage(s, e, t, atk, h, casts, ev) {
   // An Unarmed Strike is a melee attack made with the body, not "an attack with a weapon" (SRD, Unarmed Strike): `weapon` is false for it, and
   // `unarmed` says so, so a rider the SRD gives to "a weapon or an Unarmed Strike" can still tell it from a spell (`attack.weaponOrUnarmed`).
   const unarmed = isUnarmed(atk);
-  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
+  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}), ...(atk.strike ? { cantrip: true, spellId: atk.strike.spell } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
   return { paid, sneakLost, sneakOwed };
 }
 
@@ -2007,11 +2007,13 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (wardCheck(s, e, t, ev, 'attack')) return;
   endWards(s, ev, e.id, `${e.name} made an attack roll`);
   // A weapon changed by a spell or a feature (imbue.js): every attack with it reads the record through `armed`; the type that hurts the target most is taken.
-  const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, t, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
+  // A weapon attack a spell makes (`weaponAttack`, below; True Strike) may deal the spell's own type instead (`strike.types`): added to what a spell that changed the weapon allows.
+  const atk0b = armed(s, e, atk0), alts = [...new Set([...(atk0b.alt ?? []), ...(atk0.strike?.types ?? [])])].filter((x) => x !== atk0b.dtype), atk = alts.length ? { ...atk0b, alt: alts, dtype: bestType(s, t, [atk0b.dtype, ...alts]) } : atk0b;
   const keepHidden = !!e.hiding && !!cunning?.some((o) => o.keepHidden);
   const { hit, crit, mode, real, cut, lurk = null } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
   endActs(s, ev, e.id, `${e.name} made an attack roll`);      // Invisibility ends after the roll that ends it: the roll had its Advantage (#1206)
   const boost = spendExtras(s, e, atk0, hit, ev);
+  if (hit && atk0.strike?.extra) boost.used.push({ ...atk0.strike.extra });           // the dice a spell's weapon attack adds to its hit (True Strike), rolled and doubled on a Critical Hit with the rest
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
   const h = { crit, mode, real, cut, lurk, boost, brutal, cunning, keepHidden };
@@ -2029,6 +2031,32 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // The second moment (Decision 1): the choices with no damage of the hit's, offered now the damage is dealt, and only while the creature hit is up (Stunning Strike, Open Hand Technique).
   hitStage(s, e, t, atk, crit, ev, plan, 'damaged', null, offTurn, taken);
   nextHits(s, e, t, atk, ev);                                      // a rider armed for the next hit with this item (Decision 7), after every choice
+}
+
+// A weapon attack record's damage with `d` more (or less) added to the flat number its dice carry: "1d8+3" and 1 is "1d8+4"; a weapon that deals a fixed number ("+1") is the number.
+const shifted = (damage, d) => {
+  if (!d) return damage;
+  const sign = (n) => (n >= 0 ? `+${n}` : `${n}`);
+  if (/^[+-]?\d+$/.test(damage)) return sign(Number(damage) + d);
+  const m = /^(.*?)([+-]\d+)?$/.exec(damage), flat = (m[2] ? Number(m[2]) : 0) + d;
+  return flat ? `${m[1]}${sign(flat)}` : m[1];
+};
+
+// `weaponAttack` (docs/specs/on-hit.md, Decision 8; stage O5, True Strike; the effect step runs it, effects.js): one attack with the caster's weapon attack record the cast named (`f.src.weapon`), made by `resolveAttack` as the `attack`
+// action makes one and so with all of it: Advantage and Disadvantage, cover, Sneak Attack, the choices after a hit (a smite) and the damage by type. It is not the Attack action, so Extra Attack and what only that action gives are
+// not in it, and it is not a spell attack. The spellcasting ability takes the place of Strength or Dexterity in the attack and damage rolls (the record's numbers move by the difference of the two modifiers); `step.types` are the
+// damage types it may deal instead of the weapon's own (the one that hurts the target most is taken, as Divine Strike's is); `step.extra` ({ type, dice }, worked out for the caster's level by effects.js `scaleSteps`)
+// is rolled with a hit as more damage of its own type. A record made before the engine could change one (no `die`), one the caster is not trained with, or one the caster no longer has returns null: the cast was checked
+// before it was paid for (engine/casting.js `strikeFor`), so this is only a weapon put away between, and the DM makes the attack. Returns { hit, crit, mode } for the branches that follow.
+export function weaponAttack(s, e, t, step, f, ev) {
+  const rec = (e.attacks ?? []).find((a) => a.id === f.src.weapon);
+  if (!rec || !isWeapon(rec) || !baked(rec) || rec.untrained || !e.abil) return null;
+  const abil = castAbilOf(e, f.src.spell), d = mod(e.abil[abil] ?? 10) - mod(e.abil[rec.abil] ?? 10);
+  const strike = { spell: f.src.spell, ...(step.types?.length ? { types: [...step.types] } : {}), ...(step.extra?.dice && step.extra.type ? { extra: { name: f.src.name, dice: step.extra.dice, type: step.extra.type } } : {}) };
+  const from = ev.length;
+  resolveAttack(s, e, t, { ...rec, abil, bonus: rec.bonus + d, damage: shifted(rec.damage, d), strike }, ev);
+  const last = ev.slice(from).findLast((x) => x.type === 'attack' && x.actor === e.id && x.target === t.id);
+  return { hit: !!last?.hit, crit: !!last?.crit, mode: last?.mode };
 }
 
 // The Shove option of an Unarmed Strike (SRD "Unarmed Strike", Shove; docs/specs/grapple-shove.md, Decision 1): no attack roll, so
@@ -2342,4 +2370,4 @@ function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   }
   return out;
 }
-export const KIT = { nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+export const KIT = { nextHit: nextHitArm, endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, weaponAttack, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
