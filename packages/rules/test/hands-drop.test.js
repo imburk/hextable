@@ -222,13 +222,45 @@ test("the table rule: a weapon lying loose is not in hand, and is attacked with 
   assert.equal(heldRefusal(s, hero, atk), "");
 });
 
-test("an attack's `first` cannot draw a weapon that lies loose: refused, the hands as they were (picking up with `first` waits for engine/attacks.js)", () => {
+test("an attack's `first` picks up a weapon that lies in reach, as part of the attack: no interaction, no change left for after", () => {
   const s = field();
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
   down(s); wake(s);
   fight(s);
-  refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "unarmed-strike", first: { draw: "longsword" } }, PAT, /no such weapon/);
+  const hero = s.entities.hero;
+  const r = ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword", first: { draw: "longsword" } }, PAT));
+  assert.deepEqual(hero.hands, ["longsword"]);
+  assert.equal(hero.loose, undefined);
+  assert.deepEqual(handsEv(r).map((e) => [e.drew, e.picked, e.by]), [["longsword", true, "attack"]]);
+  assert.notEqual(s.encounter.flags.interact, true);
+  assert.equal(s.encounter.budget.swap, undefined, "the change was this attack's");
+});
+
+test("an attack's `first` too far from the weapon: refused, nothing changes (no attack, the weapon still lies, the hands as they were)", () => {
+  const s = field();
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
+  down(s); wake(s);
+  ok(apply(s, { type: "place", actor: "hero", to: { q: 2, r: 0 } }, DM));
+  fight(s);
+  refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "unarmed-strike", first: { draw: "longsword" } }, PAT, /Longsword lies where it was dropped, 10 ft from Brenna\./);
   assert.equal(s.entities.hero.loose.length, 1);
+  assert.deepEqual(s.entities.hero.hands, []);
+  // A copy on the person is drawn by `first` before the one on the ground, and a name that is neither held nor loose is still refused.
+  refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "unarmed-strike", first: { draw: "greataxe" } }, PAT, /no such weapon/);
+});
+
+test("a remake keeps what lies loose: the weapon is not handed back to the person; one the new record no longer has goes", () => {
+  const s = field();
+  down(s);
+  const hero = s.entities.hero;
+  const sheet = structuredClone(hero.sheet);
+  ok(apply(s, { type: "setSheet", actor: "hero", sheet }, DM));
+  assert.deepEqual(looseOf(s.entities.hero, "longsword").length, 1, "the sword still lies where it fell");
+  assert.equal(copiesOf(s.entities.hero, "longsword"), 0);
+  assert.deepEqual(s.entities.hero.hands, []);
+  assert.ok(s.entities.hero.cond.unconscious, "and it is still down");
+  ok(apply(s, { type: "setSheet", actor: "hero", sheet: { ...structuredClone(sheet), weapons: ["javelin"] } }, DM));
+  assert.equal(s.entities.hero.loose, undefined, "a weapon the sheet no longer lists is gone with it");
 });
 
 test("the DM's drop: a held weapon goes to the ground where the creature stands; players cannot; refusals change nothing", () => {

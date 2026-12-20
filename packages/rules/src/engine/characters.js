@@ -692,7 +692,7 @@ export function looseReach(s, e, at) {
   return gridOf(s.map).dist(e.pos, at) <= 1;
 }
 // " (N ft away)" for the nearest copy of `key` that lies loose, or '' when it cannot be told.
-function looseFar(s, e, key) {
+export function looseFar(s, e, key) {
   const G = gridOf(s.map), ds = looseOf(e, key).map((l) => G.dist(e.pos, l.at)).filter(Number.isFinite);
   return ds.length ? `, ${Math.round(Math.min(...ds) * FT)} ft from ${e.name}` : '';
 }
