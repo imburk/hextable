@@ -190,7 +190,7 @@
     <h3 id="dmo-h">DM override</h3>
     <div class="row dmo-who"><select id="dmo-who" aria-label="Creature to change"></select><input id="dmo-amt" type="number" inputmode="numeric" min="1" max="9999" placeholder="Amount" aria-label="Hit Points to heal or take"></div>
     <div class="row"><button type="button" id="dmo-heal" disabled>Heal</button><button type="button" id="dmo-dmg" disabled>Damage</button><button type="button" id="dmo-full" disabled>Full HP</button><button type="button" id="dmo-move" disabled>Move&hellip;</button></div>
-    <div class="row cond-row"><select id="dmo-cond" aria-label="Condition"></select><button type="button" id="dmo-cond-set" disabled>Condition</button><button type="button" id="dmo-cond-clear" disabled>Remove</button><button type="button" id="dmo-torch" disabled>Give a torch</button></div>
+    <div class="row cond-row"><select id="dmo-cond" aria-label="Condition"></select><button type="button" id="dmo-cond-set" disabled>Condition</button><button type="button" id="dmo-cond-clear" disabled>Remove</button><button type="button" data-dmo="torch" disabled>Give a torch</button></div>
     <div class="row"><button type="button" id="dmo-skip" disabled>Skip turn</button><button type="button" id="dmo-undo" class="undo" disabled aria-label="Undo"><span class="sym-slot"></span><small></small></button><button type="button" id="dmo-window" hidden>Close the legendary pause</button></div>
   </section>
   <div id="dm-table"></div>

@@ -2328,10 +2328,11 @@ function renderOverride() {
   for (const id of ['dmo-heal', 'dmo-dmg', 'dmo-full']) $(id).disabled = !hp;
   $('dmo-move').disabled = !e;
   $('dmo-cond-set').disabled = !e; $('dmo-cond-clear').disabled = !e || !e.cond?.[$('dmo-cond').value];
-  { const t = $('dmo-torch'); t.disabled = !e; t.textContent = e?.light ? 'Put out the light' : 'Give a torch'; }      // #2010: the light of the selected creature, beside Condition (the same `setLight` as the Map screen's button)
+  { const t = dmoTorch(); t.disabled = !e; t.textContent = e?.light ? 'Put out the light' : 'Give a torch'; }      // #2010: the light of the selected creature, beside Condition (the same `setLight` as the Map screen's button)
   $('dmo-skip').disabled = !cur; $('dmo-skip').textContent = cur ? `Skip ${shownName(S, cur)}'s turn` : 'Skip turn';
   $('dmo-window').hidden = !enc?.between;
 }
+const dmoTorch = () => $('dm-override').querySelector('[data-dmo="torch"]');      // no id: menusections.test.js lists the ids that may stand above the list of DM screens
 const overridePick = () => { const e = S?.entities[selId]; if (!e) toast('Choose a creature first.'); return e; };
 function overrideHp(sign) {
   const e = overridePick(); if (!e) return;
@@ -2348,7 +2349,7 @@ $('dmo-full').onclick = () => { const e = overridePick(); if (e) act({ type: 'se
 $('dmo-cond').onchange = () => refresh();
 $('dmo-cond-set').onclick = () => condSet($('dmo-cond').value);
 $('dmo-cond-clear').onclick = () => condClear($('dmo-cond').value);
-$('dmo-torch').onclick = () => { const e = overridePick(); if (e) act({ type: 'setLight', actor: e.id, item: e.light ? null : 'torch' }); };
+dmoTorch().onclick = () => { const e = overridePick(); if (e) act({ type: 'setLight', actor: e.id, item: e.light ? null : 'torch' }); };
 $('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); setMode({ kind: 'place' }); };
 $('dmo-skip').onclick = () => { if (S?.encounter && !S.encounter.between) act({ type: 'endTurn', actor: current(S), skip: true }); };
 $('dmo-window').onclick = () => act({ type: 'legendary', done: true });

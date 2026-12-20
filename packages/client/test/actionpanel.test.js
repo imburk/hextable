@@ -530,8 +530,8 @@ test('the DM override has "Give a torch" beside Condition, wired like the Map sc
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   const box = html.slice(html.indexOf('id="dm-override"'), html.indexOf('<div id="dm-table">'));
   const cond = box.split('\n').find((l) => l.includes('id="dmo-cond"'));
-  assert.ok(cond.includes('id="dmo-torch"') && cond.includes('Give a torch'), 'on the Condition row');
-  assert.match(app, /\$\('dmo-torch'\)\.onclick = \(\) => \{ const e = overridePick\(\); if \(e\) act\(\{ type: 'setLight', actor: e\.id, item: e\.light \? null : 'torch' \}\); \};/);
+  assert.ok(cond.includes('data-dmo="torch"') && cond.includes('Give a torch'), 'on the Condition row');
+  assert.match(app, /dmoTorch\(\)\.onclick = \(\) => \{ const e = overridePick\(\); if \(e\) act\(\{ type: 'setLight', actor: e\.id, item: e\.light \? null : 'torch' \}\); \};/);
   assert.match(app, /t\.textContent = e\?\.light \? 'Put out the light' : 'Give a torch'/);
 });
 
