@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (p) => import(pathToFileURL(join(tmp, p)).href);
-const { trackerRows, rowHTML, createTracker, heldWords, effectsOn } = await imp('tracker.js');
+const { trackerRows, rowHTML, createTracker, heldWords, effectsOn, timeOffer } = await imp('tracker.js');
 const { apply } = await imp('shared/engine.js');
 const { newGame } = await imp('shared/scenario.js');
 const { view } = await imp('shared/view.js');
@@ -124,5 +124,116 @@ test('a player\'s tracker sends nothing from a stray End', () => {
   const tr = createTracker({ root, state: () => view(s, PAT), isDM: () => false, mine: () => false, act: (a) => sent.push(a), pick() {}, openSheet() {}, toast() {}, link: () => null });
   tr.render();
   tap(list, 'endfx', s.effects[0].id, 'fighter');
+  assert.deepEqual(sent, []);
+});
+
+// #1977: the Time control (the engine half is `effectTime`, #1975). `inside`: Shield of Faith cast on the cleric's own turn, so it is timed in rounds; `outside`: the same before any fight, timed by the clock.
+const { current } = await imp('shared/engine.js');
+const turnOf = (s, id) => { for (let i = 0; i < 80 && current(s) !== id; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM)); assert.equal(current(s), id); };
+function inside() {
+  const s = newGame(5);
+  ok(apply(s, { type: 'startEncounter', center: s.entities.fighter.pos, radius: 30 }, DM)); turnOf(s, 'cleric');
+  ok(apply(s, { type: 'cast', actor: 'cleric', spell: 'shield-of-faith', targets: ['fighter'] }, DM));
+  return s;
+}
+function outside() {
+  const s = newGame(5);
+  ok(apply(s, { type: 'cast', actor: 'cleric', spell: 'shield-of-faith', targets: ['fighter'] }, DM));
+  return s;
+}
+const timeBtn = (html, fx) => new RegExp(`data-do="fxtime" data-fx="${fx}"`).test(html);
+const rows = (S, dm = true) => trackerRows(S, { dm }).filter((r) => r.e).map((r) => rowHTML(S, r, { dm, mine: () => false })).join('');
+
+test('Time is offered on a timed effect in the DM\'s row, beside End, in the unit the effect is timed in; a player is offered none', () => {
+  const s = inside(), fx = s.effects.find((f) => f.spell === 'shield-of-faith');
+  assert.ok(fx.until.enc !== undefined);
+  const html = rowOf(s, 'fighter', { dm: true });
+  assert.ok(timeBtn(html, fx.id));
+  assert.match(html, new RegExp(`data-do="endfx" data-fx="${fx.id}"`), 'End is still there');
+  assert.equal(timeOffer(s, fx).unit, 'rounds');
+  assert.equal(timeOffer(s, fx).left, fx.until.round - s.encounter.round);
+  const o = outside(), fo = o.effects[0];
+  assert.deepEqual(timeOffer(o, fo), { unit: 'minutes', left: 10 });
+  assert.ok(timeBtn(rowOf(o, 'fighter', { dm: true }), fo.id));
+  // Cast before the fight and still on the clock: minutes, though the fight is on.
+  ok(apply(o, { type: 'startEncounter', center: o.entities.fighter.pos, radius: 30 }, DM));
+  assert.equal(timeOffer(o, o.effects[0]).unit, 'minutes');
+  for (const S of [s, o]) {
+    const V = view(S, PAT);
+    assert.ok(!rows(V, false).includes('fxtime') && !rows(V, false).includes('tr-time'), 'a player\'s row has no Time');
+  }
+});
+
+test('no Time on an effect that cannot be timed: until the DM ends it, parts that end on their own turns, a fight that is not on', () => {
+  const s = inside(), fx = s.effects.find((f) => f.spell === 'shield-of-faith');
+  assert.ok(timeOffer(s, fx));
+  const copy = (f) => { const c = structuredClone(s); f(c.effects.find((x) => x.id === fx.id)); return c; };
+  const none = copy((x) => { x.until = null; });
+  assert.equal(timeOffer(none, none.effects.find((x) => x.id === fx.id)), null);
+  assert.ok(!rows(none).includes(`data-do="fxtime" data-fx="${fx.id}"`));
+  assert.match(rows(none), new RegExp(`data-do="endfx" data-fx="${fx.id}"`), 'it can still be ended');
+  const own = copy((x) => { x.parts.forEach((p) => { p.ends = { on: 'turnStart' }; }); });
+  assert.equal(timeOffer(own, own.effects.find((x) => x.id === fx.id)), null);
+  assert.ok(!rows(own).includes('fxtime'));
+  const over = structuredClone(s); over.encounter = null;
+  assert.equal(timeOffer(over, over.effects.find((x) => x.id === fx.id)), null, 'timed by a fight that is not on');
+});
+
+test('Time opens an editor beside the tag, filled with what is left; Set sends effectTime in the right shape; Cancel puts it away', () => {
+  const s = inside(), fx = s.effects.find((f) => f.spell === 'shield-of-faith');
+  const sent = [];
+  const { root, list } = fakeRoot();
+  const tr = createTracker({ root, state: () => s, isDM: () => true, mine: () => false, act: (a) => sent.push(a), pick() {}, openSheet() {}, toast() {}, link: () => null });
+  tr.render();
+  tap(list, 'fxtime', fx.id, 'fighter');
+  const left = fx.until.round - s.encounter.round;
+  assert.match(list.innerHTML, new RegExp(`class="tr-time-n" type="number" inputmode="numeric" min="1" step="1" value="${left}"`));
+  assert.equal(list.innerHTML.match(/data-do="fxtime-set"/g).length, 1, 'one editor, in the row that was tapped (the effect is drawn in its caster\'s row too)');
+  assert.equal(list.innerHTML.match(new RegExp(`data-do="endfx" data-fx="${fx.id}"`, 'g')).length, 1, 'the editor takes the place of End while it is open, in that row');
+  tap(list, 'fxtime-no', fx.id, 'fighter');
+  assert.ok(!list.innerHTML.includes('fxtime-set') && timeBtn(list.innerHTML, fx.id), 'Cancel: back to the tag');
+  assert.deepEqual(sent, []);
+  tap(list, 'fxtime', fx.id, 'fighter');
+  list.fire('input', { target: { classList: { contains: (c) => c === 'tr-time-n' }, value: '3' } });
+  tap(list, 'fxtime-set', fx.id, 'fighter');
+  assert.deepEqual(sent, [{ type: 'effectTime', effect: fx.id, rounds: 3 }]);
+  tr.render();
+  assert.match(list.innerHTML, /value="3"/, 'the number typed is kept through a redraw');
+  assert.match(list.innerHTML, /data-do="fxtime-set"/, 'it stays until the time changes, so a refused or dropped Set can be made again');
+  // The engine takes it: the time is the new one, and the editor goes.
+  ok(apply(s, sent[0], DM));
+  tr.render();
+  assert.ok(!list.innerHTML.includes('fxtime-set'));
+  assert.equal(s.effects.find((f) => f.id === fx.id).until.round, s.encounter.round + 3);
+});
+
+test('outside a fight Set sends minutes; the number is not checked here, the engine\'s refusal is what the DM reads', () => {
+  const s = outside(), fx = s.effects[0], sent = [];
+  const { root, list } = fakeRoot();
+  const tr = createTracker({ root, state: () => s, isDM: () => true, mine: () => false, act: (a) => sent.push(a), pick() {}, openSheet() {}, toast() {}, link: () => null });
+  tr.render();
+  tap(list, 'fxtime', fx.id, 'fighter');
+  assert.match(list.innerHTML, /type="number" inputmode="decimal" min="0.1" step="any" value="10"/);
+  list.fire('input', { target: { classList: { contains: (c) => c === 'tr-time-n' }, value: '45' } });
+  tap(list, 'fxtime-set', fx.id, 'fighter');
+  assert.deepEqual(sent, [{ type: 'effectTime', effect: fx.id, minutes: 45 }]);
+  sent.length = 0;
+  list.fire('input', { target: { classList: { contains: (c) => c === 'tr-time-n' }, value: '0' } });
+  tap(list, 'fxtime-set', fx.id, 'fighter');
+  assert.deepEqual(sent, [{ type: 'effectTime', effect: fx.id, minutes: 0 }]);
+  const was = JSON.stringify(s);
+  assert.match(apply(s, sent[0], DM).error, /at least 1 round/);
+  assert.equal(JSON.stringify(s), was);
+  // Starting End's ask (Concentration) puts the editor away.
+  tap(list, 'endfx', fx.id, 'fighter');
+  assert.ok(!list.innerHTML.includes('fxtime-set'));
+});
+
+test('a player\'s tracker sends nothing from a stray Time or Set', () => {
+  const s = inside(), sent = [];
+  const { root, list } = fakeRoot();
+  const tr = createTracker({ root, state: () => view(s, PAT), isDM: () => false, mine: () => false, act: (a) => sent.push(a), pick() {}, openSheet() {}, toast() {}, link: () => null });
+  tr.render();
+  for (const w of ['fxtime', 'fxtime-set']) tap(list, w, s.effects[0].id, 'fighter');
   assert.deepEqual(sent, []);
 });

@@ -1407,7 +1407,7 @@
     "smoke": [
       "labelheap"
     ],
-    "why": "#1845: which name labels keep their name in a heap is the pure labels.js (labels.test.js) and what render-three.js's label loop draws from it (the `nameless` and `pillless` classes, the sizes measured when a label's words change); the labelheap pass plays eight creatures in a heap at 390x844 with touch and 1280x800 and checks that no two drawn names meet, that a name that gave way keeps its words, and that its height tag is still tapped"
+    "why": "#1845: which name labels keep their name in a heap is the pure labels.js (labels.test.js) and what render-three.js's label loop draws from it (the `nameless` and `pillless` classes, the sizes measured when a label's words change); the labelheap pass plays eight creatures in a heap at 390x844 with touch and 1280x800 and checks that no two drawn names meet, that a name that gave way keeps its words, and that its height tag is still tapped. #1978: a level pill also gives way to the words and buttons of another creature (the lead mark first), and \"Following\" to a pill that is drawn, so no mark lies under a plate; labels.test.js pins both, the labelheap pass still checks that no name lies under a part"
   },
   {
     "when": [
@@ -1468,5 +1468,16 @@
     ],
     "smoke": [],
     "why": "#1966: flame-hint.test.js runs coverHint cut out of app.js with stubs for every name it uses; a new helper coverHint calls needs a stub there (branch CI caught it, preflight did not)"
+  },
+  {
+    "when": [
+      "packages/client/tracker.js",
+      "packages/rules/src/durations.js"
+    ],
+    "tests": [
+      "packages/client/test/tracker-effects.test.js"
+    ],
+    "smoke": [],
+    "why": "#1977: the tracker's Time control (`timeOffer`) asks durations.js `retimed` whether an effect may be retimed, so a change to either moves what the DM's row offers; tracker-effects.test.js drives the rows from the full state"
   }
 ]
