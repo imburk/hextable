@@ -148,12 +148,12 @@ function intoPit(s, t, feet, ev, o) {
 // The `fell` event of a creature that fell through a map object (`via`: a pit, a trapdoor; #2010): the event names the object and the level it landed on when that is another level than the one it fell from, so that
 // every screen that may know of it can say what happened (view-events.js sends the object only where the object is sent, and the level only where players are sent it). Any other fall carries neither.
 function fellEvent(s, t, feet, from, via, more = {}) {
-  const e = { type: 'fell', id: t.id, feet, ...more };
-  if (!via) return e;
+  const out = { type: 'fell', id: t.id, feet, ...more };
+  if (!via) return out;
   const to = t.pos ? under(s.map, t.pos)?.level : null, top = from ? under(s.map, from)?.level : null;
-  e.object = via.id; e.name = objectName(via);
-  if (to && (!top || top.id !== to.id)) { e.level = to.name; e.levelId = to.id; }      // the name is what is said; the id is what view-events.js reads to tell whether players are sent that level, and it is not sent
-  return e;
+  out.object = via.id; out.name = objectName(via);
+  if (to && (!top || top.id !== to.id)) { out.level = to.name; out.levelId = to.id; }      // the name is what is said; the id is what view-events.js reads to tell whether players are sent that level, and it is not sent
+  return out;
 }
 export function fall(s, t, feet, ev, into = null, from = null, sent = false, via = null) {
   // A pit's own depth is read in the pit's own column (not under a big creature's anchor, which may be another hex, or one an earlier pit of a wide pit has dug).
