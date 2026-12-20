@@ -1447,5 +1447,15 @@
     ],
     "smoke": [],
     "why": "#1954: the panel's Reactions are a summary (one line each and a Change button) until Change opens the selects; a test that reads a Reaction's select from `reactionsHtml(..., { panel: true })` needs `edit: true` (species-play.test.js, the Goliath's Stone's Endurance)"
+  },
+  {
+    "when": [
+      "packages/client/app.js"
+    ],
+    "tests": [
+      "packages/client/test/flame-hint.test.js"
+    ],
+    "smoke": [],
+    "why": "#1966: flame-hint.test.js runs coverHint cut out of app.js with stubs for every name it uses; a new helper coverHint calls needs a stub there (branch CI caught it, preflight did not)"
   }
 ]
