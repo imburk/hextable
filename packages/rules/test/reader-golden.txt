@@ -762,7 +762,7 @@ Not checked against any rulebook.
 Components: Somatic and Material.
 On the spell lists of: wizard.
 Sorted under: damage.
-Its roll: the caster makes a spell attack roll.
+Its roll: the caster makes a weapon attack roll with the spellcasting ability (not a spell attack).
 The caster makes one attack with a weapon they name when casting it (one they are proficient with), at the one creature the cast names, within that weapon's reach or range: it uses the caster's spellcasting ability instead of Strength or Dexterity for the attack and damage rolls; its damage may be "radiant" instead of the weapon's own type (the caster chooses); a hit also deals extra radiant damage, in dice that grow with the caster's character level (1d6 from level 5, 2d6 from level 11, 3d6 from level 17). It is a weapon attack, not a spell attack and not the Attack action: Sneak Attack and the choices after a hit apply, Extra Attack does not.
 The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
 It is instant: nothing it does is kept as a lasting effect.

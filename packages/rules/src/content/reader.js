@@ -75,7 +75,7 @@ export const CALM_WORDS = { immunity: 'Immunity to Charmed and Frightened', indi
 export const WATER_WORDS = { flood: 'Flood (the standing water rises)', part: 'Part Water (a trench opens)', redirect: 'Redirect Flow (the DM runs it)', whirlpool: 'Whirlpool (the DM runs it)' };
 export const SHAPE_WORDS = { passage: 'a 5-foot passage cut through a wall', other: 'any other shape (a weapon, a coffer, a statue, a door shaped shut)' };
 // A spell's roll in plain words (`roll`: 'attack', 'save:<ability>' or 'none').
-export const ROLL_WORDS = (r) => (r === 'attack' ? 'the caster makes a spell attack roll' : r === 'none' ? 'no attack roll and no saving throw' : `the target makes a ${ABILITY_WORDS[r.slice(5)] ?? r.slice(5)} saving throw`);
+export const ROLL_WORDS = (r, weapon = false) => (r === 'attack' ? (weapon ? 'the caster makes a weapon attack roll with the spellcasting ability (not a spell attack)' : 'the caster makes a spell attack roll') : r === 'none' ? 'no attack roll and no saving throw' : `the target makes a ${ABILITY_WORDS[r.slice(5)] ?? r.slice(5)} saving throw`);
 // `pry` (#1556): what a spell does to a creature that a lasting effect (`{ on: "pry", op: "immune" }`) can shield it from.
 export const PRY_WORDS = { sense: 'senses a creature\'s emotions or alignment', read: 'reads a creature\'s thoughts', locate: 'magically finds where a creature is', learn: 'gathers information about a creature', watch: 'observes a creature from afar', control: 'controls a creature\'s mind' };
 export const KIND_WORDS = { damage: 'damage', healing: 'healing', control: 'control', utility: 'utility' };
@@ -526,7 +526,7 @@ class Reading {
     const kinds = this.structOk() ? spellKinds(d) : [];
     this.line(kinds.length ? `Sorted under: ${list(kinds.map((x) => KIND_WORDS[x]))}.` : 'Sorted under no kind: the engine cannot tell what it is for, so the list shows it under every kind.');
     const roll = this.structOk() ? spellRoll(d) : null;
-    if (roll) this.line(`Its roll: ${ROLL_WORDS(roll)}${d.roll === undefined ? ' (read from its steps, since the entry does not say)' : ''}.`);
+    if (roll) this.line(`Its roll: ${ROLL_WORDS(roll, Array.isArray(d.effects) && d.effects.some((st) => isObj(st) && 'weaponAttack' in st))}${d.roll === undefined ? ' (read from its steps, since the entry does not say)' : ''}.`);
     else if (this.structOk()) this.line('Its roll: the entry does not say, and the steps cannot tell, so the list shows no roll for it.');
   }
 

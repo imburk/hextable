@@ -6,6 +6,7 @@ import { derive } from "../src/derive.js";
 import { lintPack } from "../src/content/schema.js";
 import { SPELLS } from "../src/content/index.js";
 import { newGame } from "../src/scenario.js";
+import { readEntry } from "../src/content/reader.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -239,4 +240,11 @@ test("Repelling Blast (True Strike) pushes a Large or smaller creature 10 feet s
 test("a spell that attacks with no weapon, or a weapon named for another spell, is refused", () => {
   const s = ready(paladin(4));
   no(apply(s, { type: "cast", actor: "hero", spell: "magic-missile", target: "m1", slot: 1, weapon: "longsword" }, DM), /changes no weapon/);
+});
+
+test("its reading calls the roll a weapon attack in the spellcasting ability, not a spell attack; a spell attack still reads as one", () => {
+  const roll = (id) => readEntry("spell", SPELLS[id].def).lines.find((l) => l.startsWith("Its roll"));
+  assert.match(roll("true-strike"), /weapon attack roll with the spellcasting ability \(not a spell attack\)/);
+  assert.doesNotMatch(roll("true-strike"), /the caster makes a spell attack roll/);
+  assert.match(roll("fire-bolt"), /the caster makes a spell attack roll/);
 });
