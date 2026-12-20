@@ -212,3 +212,24 @@ export function headOverFloor(at, body, named = [], self = null) {
   const t = alongBody(at, body);
   return t !== null && t > SELF_CORE;
 }
+
+// #1992 (dress rehearsal, finding 3): a phone tap on a drawn map object that stands beside revealed ground (the Cliff Keep's lowered outer portcullis, tapped from outside: the slab is drawn over ground the party has not seen, where no tile
+// is sent) met no tile, so the app said "Nothing there. Tap the ground." and the players had no word for the dark bar in front of them. A tap that met nothing (`hex` null) is taken for the object drawn under the finger, if there is one:
+// `objects` are the candidates the card read from the state it shows (`{ id, mid }`: the page point of the middle of the object's cells, the middle of a door's stretch; objects a player is not sent are not among them), `at` is the finger's point
+// in the same space and `near` how close it must be. The nearest wins. A tap that met a hex is never taken here (a tap beside a gate is a step towards it). Returns the object's id or null. Pure.
+export const OBJECT_NEAR_PX = 40;
+export function objectUnderFinger(objects, { hex = null, at = null, near = OBJECT_NEAR_PX } = {}) {
+  if (hex || !Array.isArray(at) || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return null;
+  let best = null, bestD = Infinity;
+  for (const o of objects ?? []) {
+    if (!o?.mid || !Number.isFinite(o.mid.x) || !Number.isFinite(o.mid.y)) continue;
+    const d = Math.hypot(o.mid.x - at[0], o.mid.y - at[1]);
+    if (d <= near && (d < bestD || (d === bestD && o.id < best))) { best = o.id; bestD = d; }
+  }
+  return best;
+}
+// What the card says of an object that offers no use from here (the same finding): the line under its name and state. `door`: it is a door kind of thing, `blocks`: its state blocks movement. A gate is worked from a lever or winch
+// elsewhere; the words never say where. Pure.
+export function objectWhy({ door = false, blocks = false } = {}) {
+  return door ? `${blocks ? 'It bars the way. ' : ''}It is worked from elsewhere.` : 'There is nothing to do with it from here.';
+}
