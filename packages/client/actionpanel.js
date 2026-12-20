@@ -661,7 +661,7 @@ export function spellRow(S, e, id, { mode = null } = {}) {
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
   const early = spellWhy(S, e, sp), issue = early ? null : rangeIssue(S, e, sp);
   return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp, S, mode?.kind === 'spell' && mode.id === id ? mode.choice : null)].filter(Boolean).join(' · '),
-    why: early || issue.why, ...(issue?.sight ? { keep: true, sight: true } : early && early === strikeWhy(S, e, sp) ? { keep: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
+    why: early || issue.why, ...(issue?.sight ? { keep: true, sight: true } : early && early === strikeWhy(S, e, sp) ? { keep: true, apart: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }
 
@@ -944,7 +944,7 @@ export function stabilizeRows(S, e) {
       else if (fighting && blocked(S, e, 'action')) why = blocked(S, e, 'action');
       else if (!unblocked(S, e, t)) why = `There is a wall between ${e.name} and ${t.name}.`;
       else if (apart(S, e, t) * FT > 5) { why = `${t.name} is out of reach: stabilising is done within 5 feet.`; far = true; }
-      return { id: `stabilize:${t.id}`, kind: 'send', label: `Stabilise ${t.name}`, sub: `A friend is down · Medicine, DC 10${fighting ? '' : ' · a round of time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null, ...(far ? { keep: true } : {}),      // a friend out of reach stays in a fight, greyed with the reason (Decision 6)
+      return { id: `stabilize:${t.id}`, kind: 'send', label: `Stabilise ${t.name}`, sub: `A friend is down · Medicine, DC 10${fighting ? '' : ' · a round of time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null, ...(far ? { keep: true, apart: true } : {}),      // a friend out of reach stays in a fight, greyed with the reason (Decision 6)
         send: { type: 'stabilize', actor: e.id, target: t.id } };
     });
 }
@@ -1025,7 +1025,7 @@ export function groupsFor(S, e, ctx, o = {}) {
       g.shown = fight ? g.offered.length > 0 : g.rows.length > 0 || id === 'heal' || id === 'explore';
       if (id === 'spells' && g.rows.some((r) => r.spell) && untrainedLine(e)) { g.shown = true; g.why = untrainedLine(e); }      // #1249 kept in a fight too, with the reason
       if (id === 'heal' && !g.rows.length) g.why = `${e.name} has no healing spell or item.`;
-      const usable = g.offered.filter((r) => !(r.sight && r.why));      // a spell kept greyed for its sight reason is not a thing to do now: the tip names what can be done, else says why
+      const usable = g.offered.filter((r) => !((r.sight || r.apart) && r.why));      // a spell kept greyed for its sight reason is not a thing to do now: the tip names what can be done, else says why
       g.tip = usable.length ? names(usable) : g.why || g.offered.find((r) => r.why)?.why || g.rows.find((r) => r.why)?.why || '';
     }
     groups.push(g);

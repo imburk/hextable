@@ -1442,6 +1442,7 @@ test('True Strike is greyed with the engine\'s reason when no weapon fits, befor
   const f = inFightAs(s, 'hero');
   const g = groupsFor(s, f, panelContext(s, f, { mine: true }), {}).groups.find((x) => x.id === 'spells');
   assert.ok(g.offered.some((x) => x.id === 'spell:true-strike' && x.why), 'kept greyed in the fight');
+  assert.doesNotMatch(g.tip, /True Strike/, 'the bar does not name it as something to cast');
   assert.equal(spellRow(s, f, 'light').why, '', 'Light is not a weapon spell');
   assert.ok(sp);
 });
@@ -1462,6 +1463,8 @@ test('Stabilise is spelled one way in the panel, and a friend 15 ft away keeps a
   assert.ok(row, 'the Heal tab shows the friend in a fight');
   assert.match(row.why, /out of reach/);
   assert.ok(G.shown.some((x) => x.id === 'heal'), 'the Heal tab is drawn');
+  assert.match(heal.tip, /out of reach/, 'the bar names the reason, not a greyed row as something to do');
+  assert.doesNotMatch(heal.tip, /Stabilise/);
   s.entities.pal.pos = { q: 1, r: 0, z: 0 };
   assert.equal(groupsFor(s, f, panelContext(s, f, { mine: true }), {}).groups.find((x) => x.id === 'heal').offered.find((r) => r.id === 'stabilize:pal').why, '', 'in reach: open');
   // a wall or a spent action still hides the row in a fight, as every greyed row is
