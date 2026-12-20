@@ -345,6 +345,7 @@ one map (or a world whose root leads to one).
   handouts:   [ { id: 'deed', title: 'The mill deed', text: '…', asset: 'a-deed' } ],
   notes:      [ { id: 'n-cellar', at: { map: 'mill', region: 'cellar' }, title: 'The cellar', readAloud: '…', dm: '…' } ],
   pregens:    [ { id: 'tamsin', sheet: { … } } ],    // ready-made heroes the DM offers (Decision 3)
+  guide:      { scripted, skip, turns, hints, videos },   // a guided first game's words, turn by turn (guided-scenario.md, G2; amended 14 December 2026)
 }
 ```
 
@@ -368,6 +369,9 @@ never carry the campaign's prefix: the alias is added when the module is added
   had uploaded it (Decision 3).
 - **Progress.** No state, no seed, no dice key, no undo history, no timeline. A
   module is the same file before and after any number of tables have run it.
+  (Amended 14 December 2026, [guided scenarios](guided-scenario.md) G1: a module may
+  name a *starting* seed, `start.seed`, so a guided first game rolls the same dice at
+  every table. That is setup, not progress: the module still holds no dice state.)
 - **Secrets outside DM-only fields.** Every field is DM-only unless the table of
   Decision 8 lists it as something a player may be sent once shown. There is no
   "public" field a module can set to push text to players: text reaches a player only

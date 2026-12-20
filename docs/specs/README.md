@@ -38,6 +38,7 @@ Last checked against the code: 2026-11-20 (tested by `packages/rules/test/guides
 | [Prompts](prompts.md) | The DM's call for a roll (a called save, DM-granted Advantage or Disadvantage); later, choices after a roll | Draft; the engine part of "Call for a roll" built (#676) |
 | [Shops and loot](shops.md) | Market pack, shops, purses, haggling | Draft; P1, P2, P3a built |
 | [Adventure modules](adventure-module.md) | A zip the DM prepares and adds to a game | Draft; A0b (the zip library) built |
+| [Guided scenarios](guided-scenario.md) | A Wingspan-style first game: the module's seed, private per-turn cues, skip, video links | Draft; G1 (the module's seed) and G2 (the guide section) built |
 | [Model packs](model-packs.md) | The DM's own GLB models for a table: a zip kept in the DM's browser, files sent to the server only for creatures on the table, players told of a model only when its creature is in their view | Draft; nothing built (M1 to M3, M4 optional) |
 | [Legendary actions and Legendary Resistance](legendary.md) | The window after each turn, the DM's one-tap choice, Legendary Resistance asked of the DM, the monster data (DEBT M5) | Draft; nothing built |
 | [DM desks](dm-desks.md) | A DM identity kept on the server (desk key in the browser, pairing codes, `owner` on each table) so a DM can come back to their tables from any device; reseat codes for players | Draft; step 1 (the desks store) built |

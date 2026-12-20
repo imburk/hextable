@@ -21,7 +21,7 @@ import { HOMEBREW_LIMITS } from './content/schema.js';
 import { CONTENT } from './content/index.js';
 import { AMBIENT } from './content/lights.js';
 import { applyMapDelta, diffMap, holdingMap, lintMap, migrateMap } from './map.js';
-import { apply, PILE_MAX, SETTINGS } from './engine.js';
+import { ACTION_TYPES, apply, PILE_MAX, SETTINGS } from './engine.js';
 import { emptyCampaign, unresolvedHomebrew } from './engine/dm.js';
 import { VERSION } from './migrate.js';
 import { partyProblems, seatParty } from './scenario.js';
@@ -43,6 +43,7 @@ export const ADVENTURE_LIMITS = Object.freeze({
   pictures: 300, pictureBytes: 5 * MB, picturesBytes: 90 * MB,
   encounters: 200, creatures: 40, creaturesTotal: 1000,
   npcs: 200, scenes: 100, handouts: 200, notes: 500, links: 20, pregens: 8,
+  guideRounds: 10, guideTurns: 120, guideHints: 40, guideVideos: 100, guideExpect: 8, link: 500,
   name: 60, title: 80,
   text: 2000, blurb: 500, weather: 500, licenceText: 8000,
   id: 40, by: 200, attribution: 500, srd: 1000, present: 20,
@@ -61,7 +62,7 @@ const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
 const HIDING = /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 const TEXT_KEYS = new Set(['readAloud', 'notes', 'dm', 'roleplay', 'tactics', 'text', 'weather', 'blurb', 'attribution', 'srd']);
 const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-const SECTIONS = ['settings', 'start', 'links', 'maps', 'world', 'markets', 'shops', 'homebrew', 'encounters', 'npcs', 'scenes', 'handouts', 'notes', 'pregens'];
+const SECTIONS = ['settings', 'start', 'links', 'maps', 'world', 'markets', 'shops', 'homebrew', 'encounters', 'npcs', 'scenes', 'handouts', 'notes', 'pregens', 'guide'];
 // Not in this game yet: read, named in the report, and the module is added without them.
 const LATER = { world: 'the atlas', markets: 'markets', shops: 'stores' };
 // Settings a module may preset that `SETTINGS` does not hold yet (docs/specs/portable-characters.md, Decision 5).
@@ -75,7 +76,7 @@ const KEYS = {
   dataRef: ['file', 'bytes', 'sha256'],
   picture: ['file', 'mime', 'bytes', 'sha256'],
   data: SECTIONS,
-  start: ['map', 'entry', 'node', 'clock', 'light', 'weather', 'scene', 'stage', 'objects'],
+  start: ['map', 'entry', 'node', 'clock', 'seed', 'light', 'weather', 'scene', 'stage', 'objects'],
   link: ['to', 'text', 'from', 'node'],
   encounter: ['id', 'name', 'map', 'region', 'creatures', 'budget', 'tactics', 'stage'],
   creature: ['monster', 'count', 'at', 'hidden', 'name'],
@@ -85,6 +86,11 @@ const KEYS = {
   handout: ['id', 'title', 'text', 'asset'],
   note: ['id', 'at', 'title', 'readAloud', 'dm'],
   pregen: ['id', 'sheet'],
+  guide: ['scripted', 'skip', 'opening', 'turns', 'hints', 'videos'],
+  guideTurn: ['id', 'round', 'actor', 'dm', 'encounter', 'sees', 'do', 'why', 'rule', 'cue', 'control', 'expect', 'video'],
+  guideControl: ['action', 'pick'],
+  guideHint: ['from', 'text'],
+  guideVideo: ['id', 'title', 'seconds', 'picture', 'link', 'sheet'],
 };
 
 const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -704,6 +710,109 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
     if (!bad.length) { const miss = unresolvedHomebrew(p.sheet); if (miss.length) say(`${path}/sheet`, `names ${miss.slice(0, 3).join(', ')}${miss.length > 3 ? ' and more' : ''}, which neither the module's packs nor this table's rules have.`); }
   });
 
+  // guide: a guided first game (docs/specs/guided-scenario.md, G2). Words for each scripted turn, shown to the player of one hero (or to the
+  // DM), the control to light and the actions the script means; advice only, never a rule: the engine takes any legal action.
+  if (data.guide !== undefined) {
+    const g = data.guide;
+    if (!isRec(g)) say('guide', 'must be { scripted, turns }.');
+    else {
+      closed(g, KEYS.guide, 'guide');
+      const scripted = whole(g.scripted, 1, L.guideRounds) ? g.scripted : null;
+      if (scripted === null) say('guide/scripted', `must be the number of rounds on rails, 1 to ${L.guideRounds}.`);
+      if (g.skip !== undefined && typeof g.skip !== 'boolean') say('guide/skip', 'must be true or false.');
+      const heroIds = new Set(pregens.filter(isRec).map((p) => p.id));
+      const videos = g.videos === undefined ? [] : list('guide/videos', g.videos, L.guideVideos, 'videos') ?? [];
+      const videoIds = taken('guide/videos', videos);
+      videos.forEach((v, i) => {
+        if (!isRec(v)) return;
+        const path = `guide/videos/${idOf(v, i)}`;
+        closed(v, KEYS.guideVideo, path);
+        str(`${path}/title`, v.title, L.title, { label: 'a title' });
+        if (v.seconds !== undefined && !whole(v.seconds, 1, 600)) say(`${path}/seconds`, 'must be a whole number of seconds, 1 to 600.');
+        picture(`${path}/picture`, v.picture);
+        // A link the DM typed: shown as a button that opens it, never fetched or embedded (Decision 5). null: the video is not made yet.
+        if (v.link !== undefined && v.link !== null && !(str(`${path}/link`, v.link, L.link, { label: 'an address' }) && /^https:\/\/[^\s/]+\.[^\s]+$/.test(v.link))) say(`${path}/link`, 'must be an https:// address, or null while the video is not made.');
+        if (v.sheet !== undefined && (typeof v.sheet !== 'string' || !heroIds.has(v.sheet))) say(`${path}/sheet`, `the hero ${quote(v.sheet)} is not one of this module's pregens.`);
+      });
+      // What the DM sends before round 1 (starting the fight): actions of this game, checked like `expect`.
+      if (g.opening !== undefined) {
+        const l = list('guide/opening', g.opening, L.guideExpect, 'actions');
+        if (l) l.forEach((a, j) => { if (!isRec(a) || typeof a.type !== 'string' || !ACTION_TYPES.includes(a.type)) say(`guide/opening/${j}`, `${quote(a?.type)} is not an action of this game.`); });
+      }
+      const turns = list('guide/turns', g.turns, L.guideTurns, 'turns') ?? [];
+      taken('guide/turns', turns);
+      const whose = new Set();
+      turns.forEach((t, i) => {
+        if (!isRec(t)) return;
+        const path = `guide/turns/${idOf(t, i)}`;
+        closed(t, KEYS.guideTurn, path);
+        if (!whole(t.round, 1, L.guideRounds) || (scripted !== null && t.round > scripted)) say(`${path}/round`, `must be a scripted round, 1 to ${scripted ?? L.guideRounds}.`);
+        const dm = t.dm === true;
+        if (t.dm !== undefined && t.dm !== true) say(`${path}/dm`, 'is true for a cue to the DM, or left out.');
+        let who;
+        if (dm) {
+          if (t.actor !== undefined) say(`${path}/actor`, 'a cue to the DM names an encounter, not a hero.');
+          if (typeof t.encounter !== 'string' || !encIds.has(t.encounter)) say(`${path}/encounter`, `the encounter ${quote(t.encounter)} is not in this module.`);
+          str(`${path}/cue`, t.cue, L.text, { label: 'the words for the DM' });
+          for (const k of ['sees', 'do', 'why', 'rule', 'control', 'video']) if (t[k] !== undefined) say(`${path}/${k}`, 'is for a player\'s turn; a cue to the DM has only its cue and the actions it means.');
+          who = `dm:${t.encounter}`;
+        } else {
+          if (t.encounter !== undefined) say(`${path}/encounter`, 'is for a cue to the DM ("dm": true).');
+          if (t.cue !== undefined) say(`${path}/cue`, 'is for a cue to the DM; a player\'s turn says what to do in "do".');
+          if (typeof t.actor !== 'string' || !heroIds.has(t.actor)) say(`${path}/actor`, `the hero ${quote(t.actor)} is not one of this module's pregens.`);
+          str(`${path}/do`, t.do, L.text, { label: 'the one thing the player is asked to do' });
+          for (const k of ['sees', 'why', 'rule']) str(`${path}/${k}`, t[k], L.text, { required: false });
+          if (t.control !== undefined) {
+            if (!isRec(t.control)) say(`${path}/control`, 'must be { action, pick }.');
+            else {
+              closed(t.control, KEYS.guideControl, `${path}/control`);
+              if (typeof t.control.action !== 'string' || !ACTION_TYPES.includes(t.control.action)) say(`${path}/control/action`, `${quote(t.control.action)} is not an action of this game.`);
+              if (t.control.pick !== undefined && !(typeof t.control.pick === 'string' && idOk(t.control.pick))) say(`${path}/control/pick`, 'must be the id of what the action picks (a spell, a skill, an attack).');
+            }
+          }
+          if (t.video !== undefined && (typeof t.video !== 'string' || !videoIds.has(t.video))) say(`${path}/video`, `the video ${quote(t.video)} is not in the guide's videos.`);
+          who = `hero:${t.actor}`;
+        }
+        const key = `${t.round}/${who}`;
+        if (whole(t.round, 1, L.guideRounds)) { if (whose.has(key)) say(path, `a second turn for the same ${dm ? 'encounter' : 'hero'} in round ${t.round}.`); else whose.add(key); }
+        if (t.expect !== undefined) {
+          const l = list(`${path}/expect`, t.expect, L.guideExpect, 'actions');
+          if (l) l.forEach((a, j) => {
+            if (!isRec(a)) say(`${path}/expect/${j}`, 'must be an action: { type, … }.');
+            else if (typeof a.type !== 'string' || !ACTION_TYPES.includes(a.type)) say(`${path}/expect/${j}/type`, `${quote(a.type)} is not an action of this game.`);
+            else if (!dm && a.actor !== undefined) say(`${path}/expect/${j}/actor`, 'is left out: the table fills in the hero who has the turn.');
+            // A DM cue names one of its encounter's creatures by its place in the encounter (1 is the first placed), never by an id the table gives.
+            else if (dm && a.actor !== undefined) say(`${path}/expect/${j}/actor`, 'is left out: a cue to the DM names its creature by "creature", its place in the encounter (1, 2, ...).');
+            else if (dm && a.creature !== undefined && !whole(a.creature, 1, L.creatures)) say(`${path}/expect/${j}/creature`, `must be the creature's place in the encounter, 1 to ${L.creatures}.`);
+            else if (!dm && a.creature !== undefined) say(`${path}/expect/${j}/creature`, 'is for a cue to the DM.');
+            // Who an action is aimed at is named the same way: { encounter, creature } or { hero }, since the table gives the ids.
+            if (isRec(a)) for (const [k, v] of [['target', a.target], ...(Array.isArray(a.targets) ? a.targets.map((x, n) => [`targets/${n}`, x]) : [])]) {
+              const tp = `${path}/expect/${j}/${k}`;
+              if (v === undefined) continue;
+              if (typeof v === 'string') say(tp, 'names who the action is aimed at as { "encounter", "creature" } or { "hero" }: the table gives the ids, so a module cannot know them.');
+              else if (isRec(v) && v.encounter !== undefined) {
+                if (typeof v.encounter !== 'string' || !encIds.has(v.encounter)) say(`${tp}/encounter`, `the encounter ${quote(v.encounter)} is not in this module.`);
+                if (!whole(v.creature, 1, L.creatures)) say(`${tp}/creature`, `must be the creature's place in the encounter, 1 to ${L.creatures}.`);
+                closed(v, ['encounter', 'creature'], tp);
+              } else if (isRec(v) && v.hero !== undefined) {
+                if (typeof v.hero !== 'string' || !heroIds.has(v.hero)) say(`${tp}/hero`, `the hero ${quote(v.hero)} is not one of this module's pregens.`);
+                closed(v, ['hero'], tp);
+              }
+            }
+          });
+        }
+      });
+      const hints = g.hints === undefined ? [] : list('guide/hints', g.hints, L.guideHints, 'hints') ?? [];
+      hints.forEach((h, i) => {
+        const path = `guide/hints/${i}`;
+        if (!isRec(h)) { say(path, 'must be { from, text }.'); return; }
+        closed(h, KEYS.guideHint, path);
+        if (!whole(h.from, 1, 1000)) say(`${path}/from`, 'must be the round the hint starts, 1 or more.');
+        str(`${path}/text`, h.text, L.text, { label: 'the hint' });
+      });
+    }
+  }
+
   // links: the id of a module that may follow (it need not resolve: that module may never be added)
   if (data.links !== undefined) {
     const l = list('links', data.links, L.links, 'links');
@@ -734,6 +843,8 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
     }
     if (st.node !== undefined) out.unsupported.push({ section: 'start/node', sentence: 'start/node: the atlas is not in this game yet; the module starts on its map.' });
     if (st.clock !== undefined && !whole(st.clock, 0, 1000000)) say('start/clock', 'must be a whole number of minutes, 0 to 1,000,000.');
+    // The module's own seed (docs/specs/guided-scenario.md, G1): a guided first game names one so every table that begins it rolls the same dice.
+    if (st.seed !== undefined && !whole(st.seed, 0, 2147483647)) say('start/seed', 'must be a whole number from 0 to 2,147,483,647.');
     str('start/weather', st.weather, L.weather, { required: false });
     if (st.light !== undefined) {
       if (!isRec(st.light)) say('start/light', 'must be an object of light by level.');
@@ -877,6 +988,7 @@ export function rewriteAssets(data, ids = {}) {
   for (const m of Object.values(isRec(out.maps) ? out.maps : {})) for (const l of Array.isArray(m?.levels) ? m.levels : []) if (isRec(l?.image)) { const a = to(l.image.asset); if (a) l.image.asset = a; else delete l.image; }
   for (const sc of Array.isArray(out.scenes) ? out.scenes : []) if (sc?.image !== undefined) { const a = to(sc.image); if (a) sc.image = a; else delete sc.image; }
   for (const n of Array.isArray(out.npcs) ? out.npcs : []) if (n?.portrait !== undefined) { const a = to(n.portrait); if (a) n.portrait = a; else delete n.portrait; }
+  for (const v of Array.isArray(out.guide?.videos) ? out.guide.videos : []) if (v?.picture !== undefined) { const a = to(v.picture); if (a) v.picture = a; else delete v.picture; }
   if (Array.isArray(out.handouts)) {
     for (const h of out.handouts) if (h?.asset !== undefined) { const a = to(h.asset); if (a) h.asset = a; else delete h.asset; }
     out.handouts = out.handouts.filter((h) => (typeof h?.text === 'string' && h.text.trim()) || h?.asset !== undefined);
@@ -987,7 +1099,7 @@ export function fillStage(state, modules, action) {
 
 // A new game from a module (Decision 7): an empty game, the module added, then the party taken to its start, in one pure step. `opts`:
 // `hash` (64 hex digits, or "sha256:" and them: the caller hashes `canonical`), `party` (as `newGame` takes it; the four starters without
-// it; or the string `'pregens'`: the module's own heroes, #1727), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out). The
+// it; or the string `'pregens'`: the module's own heroes, #1727), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out), `guided` (true: the DM chose the guided version, so a module's own `start.seed` is the game's seed; without it the caller's `seed` is kept, so a group replaying the module for real gets fresh dice, docs/specs/guided-scenario.md G1). The
 // module's settings are the game's (`takeaway` is not in this game yet and is left out); its clock is the game's. Throws an Error with the
 // first refusal sentence when the module is refused, as `newGame` throws on a bad party. Replaying the game's history starts from here.
 export function startAdventure(unpacked, seed = 7, opts = {}) {
@@ -1008,7 +1120,7 @@ export function startAdventure(unpacked, seed = 7, opts = {}) {
     const n = party?.length ?? 4, spots = [];
     for (let q = 0; spots.length < n; q++) spots.push({ q, r: 0, z: 0 });
     const s = {
-      version: VERSION, rng: seed | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
+      version: VERSION, rng: (Number.isInteger(data.start.seed) && opts.guided === true ? data.start.seed : seed) | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
       map: holdingMap(n), entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], campaign: emptyCampaign(), timeline: [],
       settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
     };
