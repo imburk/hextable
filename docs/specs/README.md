@@ -41,5 +41,6 @@ Last checked against the code: 2026-11-20 (tested by `packages/rules/test/guides
 | [Model packs](model-packs.md) | The DM's own GLB models for a table: a zip kept in the DM's browser, files sent to the server only for creatures on the table, players told of a model only when its creature is in their view | Draft; nothing built (M1 to M3, M4 optional) |
 | [Legendary actions and Legendary Resistance](legendary.md) | The window after each turn, the DM's one-tap choice, Legendary Resistance asked of the DM, the monster data (DEBT M5) | Draft; nothing built |
 | [DM desks](dm-desks.md) | A DM identity kept on the server (desk key in the browser, pairing codes, `owner` on each table) so a DM can come back to their tables from any device; reseat codes for players | Draft; step 1 (the desks store) built |
+| [Hands](hands.md) | What a built character holds in each hand; drawing and stowing weapons in a fight at the SRD's cost (the Attack action's change, the free interaction, Utilize); what an attack needs of the hands; dropped weapons; the Light extra attack (R10) | Draft; nothing built (R10a to R10h) |
 
 Still to write: the rest of prompts (reactions and decisions made after a roll), persistent world and the AI DM interface.
