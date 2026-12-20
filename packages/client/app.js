@@ -19,7 +19,7 @@ import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wal
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
-import { nameDoubt, tagDoubt, labelBehind, headOverFloor, pastOpenWay, pastWays } from './tilepick.js';       // #1884, #1913
+import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { aimableIn } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
@@ -77,7 +77,9 @@ import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
 import { initWater, tideWords } from './water.js';
-import { initObjectState, blockerFor, blockerWords, useChecks, waysIntoUnseen } from './objectstate.js';
+import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
+import { waysIntoUnseen } from './objectstate.js';       // #2009
+import { pastOpenWay, pastWays } from './tilepick.js';       // #2009
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { initTodo, waitingWords } from './todo.js';
