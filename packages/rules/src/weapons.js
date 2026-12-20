@@ -25,8 +25,9 @@ const riding = (s, e) => {
 // A hand that holds a creature (a grapple with an Unarmed Strike, `with: 'hand'`; docs/specs/grapple-shove.md, Decision 4) is not
 // free either: a Two-Handed weapon, or a Versatile weapon's two-handed attack (`<weapon>-two-handed`, derive.js), is refused while
 // `e` holds one, and `grapple` (a new grapple with a hand) is refused when a Shield and one hold, or two holds, take both hands.
+// The weapons in hand are asked only at a table whose rule `weaponsInHand` is on (`handsHeld`, below): off, the default, this answers exactly what it did before hands were kept.
 export function handsFull(s, e, atk, grapple = false, hands = inHand(e)) {
-  const held = handHolds(s, e), mine = hands ?? [];
+  const held = handHolds(s, e), mine = handsHeld(s) ? hands ?? [] : [];
   if (grapple) {
     // A new grapple with a hand counts the weapons in hand too (Decision 2, rule 5): the sword is stowed first.
     const used = held.length + (e.shield ? 1 : 0) + mine.length;
@@ -39,8 +40,11 @@ export function handsFull(s, e, atk, grapple = false, hands = inHand(e)) {
   if (w?.properties?.includes('two-handed') && e.shield && !(w.twoHandedUnlessMounted && riding(s, e))) return e.sheet
     ? `${atk.name} is a Two-Handed weapon and needs both hands, and ${e.name} carries a Shield. ${e.name} can put the Shield away first (Put Shield away; in a fight it takes the Utilize action).`
     : `${atk.name} is a Two-Handed weapon and needs both hands, and ${e.name} carries a Shield, which only the DM can change.`;
-  return heldRefusal(s, e, atk, hands);          // the weapons in hand (rules 1 to 4), after the refusals that were there before them, whose words are unchanged
+  return handsHeld(s) ? heldRefusal(s, e, atk, hands) : '';          // the weapons in hand (rules 1 to 4), after the refusals that were there before them, whose words are unchanged
 }
+// The table rule `weaponsInHand` (engine/dm.js SETTINGS; docs/specs/hands.md, build notes of #1993): are attacks, a new grapple and taking up a Shield held to the weapons in hand?
+// 'off' (the default, and what an absent setting or no game means): hands are kept, drawn, stowed and thrown from, and refuse nothing. 'on': Decision 2 is enforced.
+export const handsHeld = (s) => s?.settings?.weaponsInHand === 'on';
 
 // The creatures `e` holds with a hand (engine/world.js, holdsOf, keeps the full list; this one is here so the checks above need
 // nothing from engine/). Without the game state (a list of a creature's reactions) none is known. A dead creature fills no hand:

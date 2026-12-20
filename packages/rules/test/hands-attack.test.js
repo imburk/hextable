@@ -1,4 +1,4 @@
-// Hands and attacks (docs/specs/hands.md, stages R10b and R10d, #1993). R10b: the change of weapon an attack of the Attack action carries, before it (`attack.first`) or after it
+// Hands and attacks (docs/specs/hands.md, stages R10b and R10d, #1993). R10d is the table rule `weaponsInHand`, off by default: `field()` turns it on unless told not to. R10b: the change of weapon an attack of the Attack action carries, before it (`attack.first`) or after it
 // (`budget.swap`, which the next `wield` uses), and a thrown weapon leaving the hand. R10d: `handsFull` reads the hands (Decision 2: a weapon must be in hand, two hands, a throw, a hand
 // free to load, a grapple and a Shield), the Opportunity Attack takes what is in hand or else the Unarmed Strike, and `equip` points to `wield` for a weapon in a fight.
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import { apply, current, makeEntity, wieldCost } from "../src/engine.js";
 import { derive } from "../src/derive.js";
 import { newGame } from "../src/scenario.js";
 import { opportunityAttack } from "../src/reactions.js";
-import { afterThrow, attackRefusal, handsFull, handsUsed, inHand, isThrow, LOADS_BESIDE_SHIELD, readyBy } from "../src/weapons.js";
+import { afterThrow, attackRefusal, handsFull, handsUsed, heldRefusal, inHand, isThrow, LOADS_BESIDE_SHIELD, readyBy } from "../src/weapons.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -27,10 +27,11 @@ const built = (s, id, sheet, pos, owner) => {
   return s.entities[id];
 };
 // Brenna ("hero", Pat's, a Fighter 5 with Extra Attack: a longsword and javelins unless told otherwise), the goblin m1 beside her with Hit Points to spare, the starters kept away.
-function field(more = {}, gap = 1) {
+function field(more = {}, gap = 1, rule = "on") {
   const s = newGame(7);
   for (const id of Object.keys(s.entities)) if (id !== "m1") delete s.entities[id];
   s.settings.autoEngage = false;
+  if (rule !== "off") ok(apply(s, { type: "setting", key: "weaponsInHand", value: rule }, DM));          // the table rule that holds attacks to the hands; off by default
   built(s, "hero", sheetOf(more), { q: 0, r: 0 }, "pat");
   ok(apply(s, { type: "place", actor: "m1", to: { q: gap, r: 0 } }, DM));
   s.entities.m1.hp = s.entities.m1.maxHp = 500;
@@ -164,6 +165,8 @@ test("rule 5: taking up a Shield counts the weapons in hand", () => {
 
 test("monsters and hand-typed creatures are held to nothing new", () => {
   const s = newGame(5);
+  ok(apply(s, { type: "setting", key: "weaponsInHand", value: "on" }, DM));
+  assert.match(attackRefusal(s, s.entities.rogue, rec(s.entities.rogue, "shortbow")), /Shortbow is not in hand/, "the rule is on: a starter is held to it");
   const m = s.entities.m1;
   assert.equal(inHand(m), null);
   for (const a of m.attacks ?? []) assert.equal(attackRefusal(s, m, a), "");
@@ -228,6 +231,49 @@ test("a creature in a form: its weapons are part of the form; wield and an attac
   refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "bite", first: { stow: "longsword" } }, PAT, /is in another form/);
   assert.equal(attackRefusal(s, hero, hero.attacks[0]), "", "the form's own attack names no weapon");
   ok(apply(s, { type: "wield", actor: "hero", stow: "longsword", free: true }, DM), "the DM's tool still may");
+});
+
+// ---------- the table rule off (the default): hands are bookkeeping only ----------
+
+test("rule off: nothing is refused for the hands; a weapon thrown from the hand can be thrown again, and the starters play as before", () => {
+  const s = field({ weapons: ["javelin", "longbow", "greatsword"], shield: true, shieldStowed: true }, 2, "off");
+  const hero = s.entities.hero;
+  assert.equal(s.settings.weaponsInHand, undefined);
+  assert.deepEqual(hero.hands, ["javelin"]);
+  fight(s);
+  let r = ok(hit(s, "javelin-thrown"));
+  assert.deepEqual(handsEv(r), [{ type: "hands", id: "hero", hands: [], by: "thrown" }], "the hands are still kept");
+  r = ok(hit(s, "javelin-thrown"), "and the next throw goes");
+  assert.deepEqual(handsEv(r), []);
+  for (const id of ["javelin", "javelin-thrown", "longbow", "greatsword"]) assert.equal(attackRefusal(s, hero, rec(hero, id)), "", `${id}: carried, so allowed`);
+  assert.equal(handsFull(s, hero, rec(hero, "unarmed-strike"), true), "", "a grapple does not count weapons");
+  assert.match(heldRefusal(s, hero, rec(hero, "longbow")), /Longbow is not in hand/, "the question a screen may ask is still answered");
+  // Two weapons in hand and a Shield taken up: not refused; the second weapon is put away, as R10a built it.
+  const t = field({ weapons: ["dagger", "shortsword"], shield: true, shieldStowed: true }, 1, "off");
+  assert.deepEqual(t.entities.hero.hands, ["dagger", "shortsword"]);
+  ok(apply(t, { type: "shield", actor: "hero", on: true }, PAT));
+  assert.deepEqual(t.entities.hero.hands, ["dagger"]);
+  ok(hit(t, "shortsword"), "and the sword not in hand still strikes");
+  // The Opportunity Attack is what it was: the first melee weapon, in hand or not.
+  const u = field({ weapons: ["longbow", "longsword"] }, 1, "off");
+  assert.deepEqual(u.entities.hero.hands, ["longbow"]);
+  assert.equal(opportunityAttack(u.entities.hero, u).id, "longsword");
+  // The starters: Brenna's Javelin beside sword and Shield, Pip's Shortbow.
+  const v = newGame(5);
+  for (const [who, id] of [["fighter", "javelin-thrown"], ["fighter", "javelin"], ["rogue", "shortbow"], ["wizard", "dagger-thrown"]]) assert.equal(attackRefusal(v, v.entities[who], rec(v.entities[who], id)), "", `${who} ${id}`);
+});
+
+test("rule off: an attack's change before and after still works (R10b is always on), and a throw with the other hand full is not refused", () => {
+  const s = field({ shield: true }, 1, "off");
+  const hero = s.entities.hero;
+  fight(s);
+  ok(hit(s, "javelin-thrown"), "sword and Shield in hand, and the Javelin is thrown all the same");
+  assert.deepEqual(hero.hands, ["longsword"]);
+  assert.equal(s.encounter.budget.swap, true);
+  assert.deepEqual(wieldCost(s, hero), { why: "", time: "attack" });
+  const r = ok(hit(s, "longsword", { first: { stow: "longsword" } }), "stowed first, and it strikes with it anyway: nothing is asked of the hands");
+  assert.deepEqual(handsEv(r), [{ type: "hands", id: "hero", hands: [], stowed: "longsword", by: "attack" }]);
+  assert.equal(s.encounter.budget.swap, undefined);
 });
 
 // ---------- R10b: the Attack action's equip or unequip (Decision 4) ----------

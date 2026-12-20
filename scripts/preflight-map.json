@@ -1482,16 +1482,18 @@
       "packages/rules/src/engine/characters.js",
       "packages/rules/src/reactions.js",
       "packages/rules/src/derive.js",
-      "packages/rules/src/scenario.js"
+      "packages/rules/src/scenario.js",
+      "packages/rules/src/engine/dm.js"
     ],
     "tests": [
       "packages/rules/test/hands-attack.test.js",
+      "packages/rules/test/settings.test.js",
       "packages/rules/test/weapon-properties.test.js",
       "packages/rules/test/grapple.test.js",
       "packages/rules/test/shield-action.test.js"
     ],
     "smoke": [],
-    "why": "#1993: an attack needs its weapon in hand (weapons.js `handsFull` reads `e.hands`), an attack of the Attack action carries one change of weapon (`attack.first`, `budget.swap`) and a thrown weapon leaves the hand; hands-attack.test.js plays each rule, and the weapon, grapple and Shield tests pin the refusals that were there before, word for word. What a character holds by default comes from its record (derive.js, the starters of scenario.js): a change there moves what every test may attack with."
+    "why": "#1993: at a table whose rule `weaponsInHand` is on (engine/dm.js SETTINGS, off by default) an attack needs its weapon in hand (weapons.js `handsFull` reads `e.hands`); at every table an attack of the Attack action carries one change of weapon (`attack.first`, `budget.swap`) and a thrown weapon leaves the hand; hands-attack.test.js plays each rule, and the weapon, grapple and Shield tests pin the refusals that were there before, word for word. What a character holds by default comes from its record (derive.js, the starters of scenario.js): a change there moves what every test may attack with."
   },
   {
     "when": [

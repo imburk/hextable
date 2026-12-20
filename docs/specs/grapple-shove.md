@@ -185,7 +185,7 @@ the Attack action (32705), so a sword in hand does not refuse a grapple. Two mor
 
 A monster's grapples go by its parts, not hands (Decision 7).
 
-*Amended by `hands.md`, Decision 2, rule 5 (#1993; build note below): since hands are kept, a weapon in hand does count, and is stowed first.*
+*Amended by `hands.md`, Decision 2, rule 5 (#1993; build note below): at a table whose rule `weaponsInHand` is on, a weapon in hand does count, and is stowed first. Off (the default), this Decision stands as written.*
 
 ### Decision 5: escape and release are actions of their own
 
@@ -414,10 +414,12 @@ Each has the default the jobs above are written to.
 ## Build notes
 
 **Hands (#1993, `docs/specs/hands.md` stage R10d).** Decision 4 above said "a sword in hand does not refuse a grapple", because the engine did not know what a hand held. It does now
-(`e.hands`, for a character made from a sheet), so `handsFull(s, e, atk, true)` counts the weapons in hand with the Shield and the holds: a new Unarmed grapple (the action's, Punch
+(`e.hands`, for a character made from a sheet), so at a table whose rule `weaponsInHand` is on (off by default: `engine/dm.js` SETTINGS, `weapons.js` `handsHeld`)
+`handsFull(s, e, atk, true)` counts the weapons in hand with the Shield and the holds: a new Unarmed grapple (the action's, Punch
 and Grab, and the one offered as an Opportunity Attack, `reactions.js` `grappleInstead`) needs a hand that holds nothing. The refusal names what fills the hands and says to stow a
 weapon first; the attack's own change does it in one action (`attack` with `first: { stow: key }` and `option: 'grapple'`). Taking up a Shield (`freeHandForShield`) counts them
-too. A creature with no `hands` (a monster, a hand-typed creature) is counted as before, and a refusal that names only a Shield and holds keeps its words.
+too. A creature with no `hands` (a monster, a hand-typed creature) is counted as before, and a refusal that names only a Shield and holds keeps its words. With the rule off nothing here
+changes: a sword in hand does not refuse a grapple.
 
 **G1 (Shove), #462.** Built to Decisions 1 and 9 and the defaults of Q2 and Q8. What the build settled:
 

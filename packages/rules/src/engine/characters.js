@@ -15,7 +15,7 @@ import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, obj
 import { cure } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { timePasses } from './travel.js';
-import { copiesOf, handHolds, handsUsed, inHand, weaponName } from '../weapons.js';
+import { copiesOf, handHolds, handsHeld, handsUsed, inHand, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
 import { cleanPurse, COINS } from '../market.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
@@ -23,9 +23,10 @@ import { mod } from '../derive.js';
 
 const COIN_MOST = 10_000_000;        // coins of one kind a purse holds (docs/specs/shops.md, Decision 4)
 
-// A Shield needs a hand: one holding a creature in each (docs/specs/grapple-shove.md, Decision 4) has none, and the weapons in hand count (docs/specs/hands.md, Decision 2, rule 5).
+// A Shield needs a hand: one holding a creature in each (docs/specs/grapple-shove.md, Decision 4) has none, and at a table that holds attacks to the hands (the rule `weaponsInHand`)
+// the weapons in hand count (docs/specs/hands.md, Decision 2, rule 5). With the rule off a Shield taken up beside two weapons puts the second away (engine/sheets.js, carryPlay), as R10a built it.
 function freeHandForShield(s, e) {
-  const held = handHolds(s, e), mine = inHand(e) ?? [];
+  const held = handHolds(s, e), mine = handsHeld(s) ? inHand(e) ?? [] : [];
   if (held.length >= 2) fail(`${e.name} has no hand free for a Shield: it is holding ${held.map((t) => t.name).join(' and ')}. Let go first (letGo).`);
   if (held.length + mine.length >= 2) fail(`${e.name} has no hand free for a Shield: it is holding ${[...mine.map((k) => weaponName(e, k) ?? k), ...held.map((t) => t.name)].join(' and ')}. Stow a weapon first (wield).`);
 }
