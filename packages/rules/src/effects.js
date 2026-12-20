@@ -337,7 +337,7 @@ export function spellRoll(def) {
   if (SPELL_ROLLS.includes(def?.roll)) return def.roll;
   if (!Array.isArray(def?.effects)) return null;
   let attack = false, save = null, manual = false;
-  walk(def.effects, (st) => { if ('attack' in st) attack = true; else if ('save' in st) save ??= `save:${st.save}`; else if ('manual' in st) manual = true; });
+  walk(def.effects, (st) => { if ('attack' in st || 'weaponAttack' in st) attack = true; else if ('save' in st) save ??= `save:${st.save}`; else if ('manual' in st) manual = true; });
   const found = attack ? 'attack' : save;
   return found && SPELL_ROLLS.includes(found) ? found : manual ? null : 'none';
 }
