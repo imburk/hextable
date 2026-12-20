@@ -18,7 +18,7 @@ const { skillBonus } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { findWords, findRow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
 const { digitIndex, tabAt } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));       // #1840
-const { hitDieRows, dieOf, restOpenFor, stabilizeRows, shakeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { hitDieRows, dieOf, restOpenFor, stabilizeRows, shakeRows, groupRows, groupsFor, stepOutRow, meldedLeft, usableFirst } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
 const { castNote, exploreRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
@@ -1565,4 +1565,20 @@ test('1994: a caster with no weapon leads its quick bar with its attack cantrips
   const G = groupsFor(s, e, panelContext(s, e, { dm: true }), { dm: true }), bar = AP.quickPlan(G).rows.map((r) => r.label);
   assert.equal(bar[0], 'Fire Bolt', `the bar: ${bar}`);
   assert.ok(!/Unarmed/.test(bar[1] ?? ''), `then a spell, not the punch: ${bar}`);
+});
+
+test('1999: the Heal group lists what can be used now first and the greyed rows after, in a fight and out of one', () => {
+  assert.deepEqual(usableFirst([{ id: 'a', why: 'far' }, { id: 'b', why: '' }, { id: 'c', why: 'far', armed: true }, { id: 'd' }]).map((r) => r.id), ['b', 'c', 'd', 'a'], 'usable and armed rows first, each kind in its own order');
+  const s = hero(fighter()), e = s.entities.hero;
+  for (const [id, name, q] of [['far', 'Aaa', 3], ['near', 'Zzz', 1]]) {
+    s.entities[id] = makeEntity(derive({ ...fighter(), name }).record, { id, kind: 'pc', side: 'party', pos: { q, r: 0, z: 0 }, owner: 'u2' });
+    s.entities[id].hp = 0;
+  }
+  const f = inFightAs(s, 'hero');
+  for (const [label, who, fight] of [['out of a fight', e, false], ['in a fight', f, true]]) {
+    const rows = groupRows(s, who, 'heal').filter((r) => r.id.startsWith('stabilize:'));
+    assert.deepEqual(rows.map((r) => r.id), ['stabilize:near', 'stabilize:far'], `${label}: the one in reach leads although its name sorts last`);
+    assert.ok(!rows[0].why && rows[1].why, label);
+    if (fight) assert.equal(groupsFor(s, who, panelContext(s, who, { mine: true }), {}).groups.find((x) => x.id === 'heal').offered[0].id, 'stabilize:near');
+  }
 });
