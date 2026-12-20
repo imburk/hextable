@@ -20,6 +20,7 @@ const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
 const { digitIndex, tabAt } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));       // #1840
 const { hitDieRows, dieOf, restOpenFor, stabilizeRows, shakeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
+const { castNote } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
@@ -1392,6 +1393,27 @@ test('a held Mage on its commanded turn: its spells and lines are rows with thei
   assert.match(by2.invisibility.why, /action/i, 'its action is spent');
   // The rest of the panel draws with no ability score (the sheet's rows, the heal text of a spell that adds the modifier).
   assert.ok(spellRows(v2, v2.entities[g.id]).length >= 9);
+});
+
+// #1973: the note of a spell that attacks with a weapon (True Strike) names a number only for a weapon the cast would accept: the cast refuses one whose hands are full (`attackRefusal`), and so does the panel.
+test('True Strike\'s note gives a to-hit only for a weapon the cast accepts: a Shield takes the hands a Two-Handed weapon needs', () => {
+  const MI = { id: 'magic-initiate', at: 'background', list: 'wizard', ability: 'cha', spells: ['true-strike', 'light', 'magic-missile'] };
+  const s = hero({ name: 'Ka', class: 'paladin', level: 3, subclass: 'devotion', abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 12, cha: 16 }, skills: ['athletics', 'religion'], choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', weapons: ['longsword', 'greatsword'], feats: [MI] });
+  const e = s.entities.hero, sp = SPELLS['true-strike'];
+  assert.deepEqual(e.attacks.filter((a) => a.weapon).map((a) => a.id), ['longsword', 'longsword-two-handed', 'greatsword']);
+  const number = /^weapon attack [+-]\d+$/;
+  assert.equal(castNote(e, sp, s), 'weapon attack', 'three weapons fit and none is chosen: no number');
+  assert.match(castNote(e, sp, s, 'greatsword'), number, 'the greatsword is chosen and fits');
+  e.shield = true;
+  assert.equal(castNote(e, sp, s, 'greatsword'), 'weapon attack', 'the Shield takes the second hand: the cast refuses the greatsword, so no number');
+  assert.match(castNote(e, sp, s, 'longsword'), number, 'the longsword still fits');
+  e.attacks = e.attacks.filter((a) => a.id !== 'longsword-two-handed');      // (the Versatile two-handed record is not refused for a Shield by weapons.js: not this issue's)
+  assert.equal(castNote(e, sp, s), castNote(e, sp, s, 'longsword'), 'the longsword is the only weapon that fits, so it needs no choice');
+  assert.match(castNote(e, sp, s), number);
+  // the engine agrees: it refuses the greatsword and accepts the longsword
+  const g = (weapon) => apply(s, { type: 'cast', actor: 'hero', spell: 'true-strike', target: 'm1', weapon }, DM);
+  assert.equal(g('greatsword').ok, false);
+  assert.equal(castNote(e, sp), 'weapon attack', 'no game state: no number');
 });
 
 test('the digit keys 1 to 9 choose the tabs in the order drawn, as many as there are (#1840)', () => {

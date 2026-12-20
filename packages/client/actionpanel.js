@@ -12,7 +12,8 @@ import { gridOf, col as cellCol } from './shared/grid.js';
 import { farUseRows } from './objectuse.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
-import { armed } from './shared/imbue.js';
+import { armed, isWeapon, baked } from './shared/imbue.js';
+import { attackRefusal } from './shared/weapons.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
@@ -630,7 +631,8 @@ export function castNote(e, sp, S = null, pick = null) {
   // A spell that attacks with a weapon (True Strike, `weaponAttack`): a weapon attack in the spellcasting ability, so the number is the weapon's own, read as the engine reads it (imbue.js `armed`, over the
   // record with the spell's ability in place of its own): its magic bonus, Archery and a Shillelagh on it count. No number until the weapon is the chosen or only one.
   if (sp.def.effects?.some((st) => st.weaponAttack)) {
-    const fits = (e.attacks ?? []).filter((a) => a.weapon && !a.spell && typeof a.die === 'string' && !a.untrained), rec = fits.find((a) => a.id === pick) ?? (fits.length === 1 ? fits[0] : null);
+    // The same list the cast picks from (engine/casting.js `strikeFor`): a weapon record the engine can read, its wielder proficient, and nothing holding its hands or its Loading (`attackRefusal`).
+    const fits = S ? (e.attacks ?? []).filter((a) => isWeapon(a) && baked(a) && !a.untrained && !attackRefusal(S, e, a)) : [], rec = fits.find((a) => a.id === pick) ?? (fits.length === 1 ? fits[0] : null);
     const abil = e.spellAbil?.[sp.id] ?? e.castAbil;
     if (!rec || !S || !e.abil || !abil) return 'weapon attack';
     return `weapon attack ${signed(armed(S, e, { ...rec, abil, bonus: rec.bonus + mod(e.abil[abil] ?? 10) - mod(e.abil[rec.abil] ?? 10) }).bonus)}`;

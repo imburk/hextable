@@ -14,6 +14,15 @@ const clone = (x) => structuredClone(x);
 const withSpell = (change) => { const s = clone(srd.spells[0]); change(s); return lintPack({ ...srd, spells: [s] }); };
 const withMonster = (change) => { const m = clone(srd.monsters[0]); change(m); return lintPack({ ...srd, monsters: [m, ...srd.monsters.slice(1)] }); };
 
+// #1973: a `weaponAttack` step (True Strike) is an attack roll, so a spell with one says `roll: "attack"`, as a spell with an `attack` step must.
+test("a spell with a weaponAttack step must say its roll is attack", () => {
+  const strike = clone(SPELLS["true-strike"].def);
+  const lint = (roll) => lintPack({ ...srd, spells: [{ ...strike, roll }] }).join("\n");
+  assert.equal(strike.roll, "attack");
+  assert.doesNotMatch(lint("attack"), /has an attack step/);
+  for (const roll of ["none", "save:dex"]) assert.match(lint(roll), /has an attack step, so `roll` is "attack"/, roll);
+});
+
 test("the SRD pack passes the linter", () => {
   assert.deepEqual(lintPack(srd), []);
 });

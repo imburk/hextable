@@ -1840,7 +1840,7 @@ function lintSpell(e, say) {
     if (!SPELL_ROLLS.includes(e.roll)) say(`\`roll\` is one of ${SPELL_ROLLS.join(', ')}`);
     else if (Array.isArray(e.effects)) {
       let attack = false; const saves = new Set();
-      walkSteps(e.effects, (st) => { if (st && 'attack' in st) attack = true; });
+      walkSteps(e.effects, (st) => { if (st && ('attack' in st || 'weaponAttack' in st)) attack = true; });      // a `weaponAttack` step (True Strike) is an attack roll too
       if (!e.zone || e.zone.atCast) for (const st of e.effects) if (st && 'save' in st && ABILITIES.includes(st.save)) saves.add(`save:${st.save}`);
       const words = [...saves].map((x) => `a ${ABILITY_NAMES[x.slice(5)]} saving throw`);
       if (attack && e.roll !== 'attack') say('has an attack step, so `roll` is "attack"');
