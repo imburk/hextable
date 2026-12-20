@@ -147,6 +147,9 @@ export function keepInView(chips, widths, room) {
   return start;
 }
 
+// #2001: what the strip is redrawn on: a chip's key, name, turn, "You", dead, and the held words (a set-aside creature's hold ending changes the words, not the key).
+export const chipsSig = (chips) => chips.map((c) => `${c.key}|${c.name}|${+c.now}|${+c.you}|${+c.dead}|${c.held ?? ''}`).join(';');
+
 // A chip's words for a screen reader.
 export const chipLabel = (c) => (c.unseen ? `Someone unseen${c.now ? ', turn now' : ''}` : `${c.name}${c.you ? ', you' : ''}${c.dead ? ', dead' : ''}${c.held ? `, ${c.held}` : ''}${c.now ? ', turn now' : ''}`);
 export const orderHTML = (chips) => chips.map((c) => `<button type="button" class="ord${c.now ? ' now' : ''}${c.you ? ' you' : ''}${c.unseen ? ' unseen' : ''}${c.dead ? ' dead' : ''}${c.held ? ' held' : ''}" data-ord="${esc(c.key)}"${c.now ? ' aria-current="true"' : ''} aria-label="${esc(chipLabel(c))}">${c.unseen ? '' : `<span class="ord-n">${esc(c.name)}</span>${c.you ? '<span class="ord-you">You</span>' : ''}${c.held ? '<span class="ord-held" title="Set aside">Held</span>' : ''}`}</button>`).join('');

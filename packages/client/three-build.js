@@ -3,7 +3,7 @@
 // BufferGeometry per kind. The geometry comes from floors.js. This is the only place the table's picture is built (the hand-written
 // renderer that once had its own copy was removed by R14 step 2, #355).
 import { HEX, gridOf, col as cellCol, key as cellKey, parse as cellParse } from './shared/grid.js';
-import { allTiles, footprint, ground, shown, surfaces, under } from './shared/space.js';
+import { allTiles, footprint, ground, regionAt, shown, surfaces, under } from './shared/space.js';
 import { objectBlocks, objectDef, objectSegment } from './shared/walls.js';
 import { ambientAt, inView } from './shared/sight.js';
 import { buildFloors, caveLevels, caveOf, cellParts, cutaway } from './floors.js';
@@ -275,16 +275,54 @@ export function sentSources(map, sight, entities) {
   const seen = (lv, h) => !!sight.now?.[lv]?.includes(cellCol(h)), out = [];
   for (const o of map.objects ?? []) {
     const l = objectDef(o)?.states[o.state]?.light, lv = l && map.levels.find((x) => x.id === o.level);
-    if (lv && seen(lv.id, o.at)) out.push({ level: lv.id, pos: { q: o.at.q, r: o.at.r, z: lv.z + (lv.tiles[cellCol(o.at)]?.h ?? 0) }, bright: l.bright, dim: l.dim });
+    if (lv && seen(lv.id, o.at)) out.push({ id: `o:${o.id}`, level: lv.id, pos: { q: o.at.q, r: o.at.r, z: lv.z + (lv.tiles[cellCol(o.at)]?.h ?? 0) }, bright: l.bright, dim: l.dim });
   }
   for (const e of Object.values(entities ?? {})) {
     if (!e?.pos || !e.light || !(e.light.bright > 0 || e.light.dim > 0)) continue;
     const sf = under(map, e.pos);
-    if (sf && seen(sf.level.id, e.pos)) out.push({ level: sf.level.id, pos: e.pos, bright: e.light.bright, dim: e.light.dim });
+    if (sf && seen(sf.level.id, e.pos)) out.push({ id: `e:${e.id}`, level: sf.level.id, pos: e.pos, bright: e.light.bright, dim: e.light.dim });
   }
   return out;
 }
 export const sourceSig = (map, sight, entities) => sentSources(map, sight, entities).map((s) => `${s.level}@${s.pos.q},${s.pos.r},${s.pos.z}:${s.bright}/${s.dim}`).join(';');
+// ---- Real lights (S8b, docs/specs/sight.md, Decision 3 and 7) ----
+// The sources the terrain shader may take as points, in drawing units: { id, x, y, z, r } (r the radius, bright + dim). The same sources the baked term uses (`sentSources`: only what the view sends, in view now),
+// and for the DM, who is sent the whole state and no `sight`, every source on the map when the table is on the rule `light` (Decision 7). None under any other rule, so a page not on `light` takes no point.
+export const LAMP = 1.0;       // how high above the floor a point of light is, in drawing units (about three feet: a hand, a bowl)
+export function lightPoints({ map, sight, entities, settings, ceiling = Infinity }) {
+  let src;
+  if (sight?.light) src = sentSources(map, sight, entities);
+  else if (!sight && settings?.sight === 'light') {
+    src = [];
+    for (const o of map.objects ?? []) {
+      const l = objectDef(o)?.states[o.state]?.light, lv = l && map.levels.find((x) => x.id === o.level);
+      if (lv && lv.tiles[cellCol(o.at)]) src.push({ id: `o:${o.id}`, level: lv.id, pos: { q: o.at.q, r: o.at.r, z: lv.z + (lv.tiles[cellCol(o.at)].h ?? 0) }, bright: l.bright, dim: l.dim });
+    }
+    for (const e of Object.values(entities ?? {})) {
+      if (!e?.pos || !e.light || !(e.light.bright > 0 || e.light.dim > 0) || e.dead || e.away || e.vanished) continue;
+      const sf = under(map, e.pos);
+      if (sf) src.push({ id: `e:${e.id}`, level: sf.level.id, pos: e.pos, bright: e.light.bright, dim: e.light.dim });
+    }
+  } else return [];
+  const G = gridOf(map), a = G.toWorld({ q: 0, r: 0 }), n = G.toWorld({ q: 1, r: 0 }), ft = Math.hypot(n.x - a.x, n.z - a.z) / 5;       // drawing units in a foot
+  return src.filter((s) => s.bright + s.dim > 0 && (map.levels.find((l) => l.id === s.level)?.z ?? 0) <= ceiling).map((s) => { const w = stand(map, s.pos); return { id: s.id, x: w.x, y: w.y + LAMP, z: w.z, r: (s.bright + s.dim) * ft }; });
+}
+// A fingerprint of the lit things on the map, for the flame meshes: they are rebuilt when it changes.
+export const flameSig = (map) => (map.objects ?? []).filter((o) => objectDef(o)?.states[o.state]?.light).map((o) => `${o.id}@${o.level}:${o.at.q},${o.at.r}`).join(';');
+// A flame on each lit map object (a brazier, a campfire): a dark bowl and two cones, one inside the other. Drawn as last seen, so a remembered brazier keeps its flame though it lights nothing now.
+// Presentation only: it is built from what the map sends. A level the ceiling lifts away shows none.
+export function buildFlames({ map, ceiling = Infinity }) {
+  const G = gridOf(map), b = new Builder(G);
+  for (const o of map.objects ?? []) {
+    const lv = objectDef(o)?.states[o.state]?.light && map.levels.find((x) => x.id === o.level);
+    if (!lv || lv.z > ceiling || !lv.tiles[cellCol(o.at)]) continue;
+    const w = stand(map, { q: o.at.q, r: o.at.r, z: lv.z + (lv.tiles[cellCol(o.at)].h ?? 0) });
+    b.lathe(w.x, w.z, w.y, [[0.3, 0], [0.34, 0.16], [0.3, 0.3], [0, 0.3]], 8, 0, () => [0.2, 0.17, 0.15, 1]);
+    b.lathe(w.x, w.z, w.y + 0.3, [[0.24, 0], [0.16, 0.34], [0.05, 0.62], [0, 0.78]], 7, 0.2, (i) => [[1, 0.5, 0.1, 1], [1, 0.62, 0.15, 1], [1, 0.75, 0.25, 1]][i]);
+    b.lathe(w.x, w.z, w.y + 0.3, [[0.12, 0], [0.07, 0.24], [0, 0.46]], 6, 0.5, (i) => [[1, 0.88, 0.5, 1], [1, 0.95, 0.7, 1]][i]);
+  }
+  return b;
+}
 // How warm a tile `d` feet from a source is, 0 to 1: full at the source, 0.7 at the edge of its bright light, half just past it, falling to nothing at bright + dim.
 export const warmthAt = (d, bright, dim) => (d > bright + dim ? 0 : d <= bright ? 1 - 0.3 * (d / bright) : 0.5 * (1 - (d - bright) / (dim + 5)));
 // What the party's sight makes of each tile of the ground: { f: how bright (the server's three steps; 0.5 remembered), w: warmth, g: 1 for a tile seen only by Darkvision }.
@@ -306,13 +344,34 @@ export function litLook({ map, sight, entities, torch = WARM }) {
       top.set(k, w);
     }
   }
+  // The ambient light of a level as far as the client can tell. A player's map is sent without `light` on its levels and regions (view-map.js), so `ambientAt` on it always says bright and a torch
+  // would never read as the reason a tile is lit (KT45 finding 2, #2005). Where the map does carry one (the DM's, a test's) it is used; otherwise it is the brightest sent light of a tile in view
+  // that no sent source reaches: that light is not any of these sources'. A tile lit by a source that is not sent only raises the guess, so the warmth is withheld, never wrongly added.
+  const guess = new Map();
+  const ambientGuess = (levelId) => {
+    if (guess.has(levelId)) return guess.get(levelId);
+    const srcs = sentSources(map, sight, entities).filter((s) => s.level === levelId);
+    let best = 0;
+    for (const k of now.get(levelId) ?? []) {
+      const h = cellParse(k);
+      if (srcs.some((s) => G.dist(s.pos, h) * 5 <= s.bright + s.dim)) continue;
+      best = Math.max(best, RANK[sight.light?.[levelId]?.[k]] ?? 2);
+      if (best === 2) break;
+    }
+    guess.set(levelId, best);
+    return best;
+  };
+  const ambientRank = (levelId, lv, t, k) => {
+    const h = { ...cellParse(k), z: lv.z + (t.h ?? 0) };
+    return regionAt(map, levelId, h)?.light !== undefined || lv.light !== undefined ? RANK[ambientAt(map, h)] ?? 2 : ambientGuess(levelId);
+  };
   const look = (levelId, k) => {
     const mk = `${levelId}|${k}`;
     if (memo.has(mk)) return memo.get(mk);
     let v = null;
     if (now.get(levelId)?.has(k)) {
       const l = sight.light?.[levelId]?.[k], t = tileOf(levelId, k), lv = levelOf(levelId);
-      const sent = RANK[l] ?? 2, amb = t ? RANK[ambientAt(map, { ...cellParse(k), z: lv.z + (t.h ?? 0) })] ?? 2 : 2;
+      const sent = RANK[l] ?? 2, amb = t ? ambientRank(levelId, lv, t, k) : 2;
       v = { f: l === 'dark' ? 0.38 : l === 'dim' ? 0.7 : 1, w: sent > amb ? warm.get(levelId)?.get(k) ?? 0 : 0, g: l === 'dark' ? 1 : 0 };
     }
     memo.set(mk, v);

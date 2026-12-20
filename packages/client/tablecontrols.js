@@ -67,6 +67,18 @@ export const handsRule = (settings) => {
   return { value: v, text: HANDS_LINE[v] };
 };
 
+// The house rule `loadBesideShield` (engine/dm.js SETTINGS; docs/specs/hands.md, build notes of #2002), beside the hands rule: off unless the state says otherwise, one line for each value.
+export const LOAD_ASK = 'A Sling or Hand Crossbow beside a Shield?';
+export const LOAD_NAMES = { off: 'Refused: it needs a free hand (the SRD)', on: 'Allowed: load it beside a Shield (house rule)' };
+export const LOAD_LINE = {
+  off: 'A one-handed Ammunition weapon needs a hand free of a Shield to load. Only while attacks need their weapon in hand.',
+  on: 'A Sling, Blowgun or Hand Crossbow may be loaded with a Shield on the other arm. A house rule, not the SRD.',
+};
+export const loadRule = (settings) => {
+  const v = SETTINGS.loadBesideShield.includes(settings?.loadBesideShield) ? settings.loadBesideShield : 'off';
+  return { value: v, text: LOAD_LINE[v] };
+};
+
 // Turning on 'Spells and attacks' ('all') asks first (#649); turning it off, or choosing the other values, does not. Plain words on what changes in play.
 export const STRIKE_FIRST_WARNING = 'From now on, an attack, a hostile spell or a monster\'s action at the other side lands first, before anyone rolls Initiative, whether you or a player makes it. This is a table rule that is not in the SRD, and it changes who gets the first blow in every fight.';
 export const strikeFirstNeedsAsk = (from, to) => to === 'all' && strikeFirstRule({ strikeFirst: from }).value !== 'all';
@@ -141,6 +153,9 @@ export function initTableControls({ act, getState, isDM, toast }) {
   $('dm-strike-first-text').insertAdjacentHTML('afterend', `<label class="assign">${esc(HANDS_ASK)} <select id="dm-hands" style="min-height:44px">${SETTINGS.weaponsInHand.map((v) => `<option value="${esc(v)}">${esc(HANDS_NAMES[v] ?? v)}</option>`).join('')}</select></label>
     <p class="note" id="dm-hands-text"></p>`);
   $('dm-hands').onchange = (ev) => { if (!isDM()) { $('dm-hands').value = handsRule(getState()?.settings).value; return; } act({ type: 'setting', key: 'weaponsInHand', value: ev.target.value }); };
+  $('dm-hands-text').insertAdjacentHTML('afterend', `<label class="assign">${esc(LOAD_ASK)} <select id="dm-load" style="min-height:44px">${SETTINGS.loadBesideShield.map((v) => `<option value="${esc(v)}">${esc(LOAD_NAMES[v] ?? v)}</option>`).join('')}</select></label>
+    <p class="note" id="dm-load-text"></p>`);
+  $('dm-load').onchange = (ev) => { if (!isDM()) { $('dm-load').value = loadRule(getState()?.settings).value; return; } act({ type: 'setting', key: 'loadBesideShield', value: ev.target.value }); };
 
   // Rolled ability scores (docs/specs/ability-scores.md): may a score be rolled again, below what number, and which result stands. A section of its own after the one that
   // holds the XP choice (it is not a fight rule). Each choice is a label over a select the whole width and at least 44 px high (a thumb), as the square rules are (`#dm-scores` in style.css).
@@ -201,6 +216,7 @@ export function initTableControls({ act, getState, isDM, toast }) {
       scoreRule(S); hpRule(S);
       const sf = strikeFirstRule(S?.settings);
       const hr = handsRule(S?.settings); $('dm-hands').value = hr.value; $('dm-hands-text').textContent = hr.text;
+      const lr = loadRule(S?.settings); $('dm-load').value = lr.value; $('dm-load-text').textContent = lr.text;
       $('dm-strike-first').value = sf.value; $('dm-strike-first-text').textContent = sf.text;
       $('pace-table').textContent = `The DM has set the table to: ${PACE_NAME[pace] ?? pace}. ${dm ? '' : 'Only the DM can change this.'}`;
       btn.disabled = !!S?.encounter;

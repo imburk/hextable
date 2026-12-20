@@ -15,6 +15,9 @@ import { gainsFromSlot } from './upcast.js';
 
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
 
+// #2001: whether a state holds a question this viewer is to answer (a player's `prompt`, not the waiting notice others get; the DM's `pending`).
+export const questionUp = (st, dm) => !!(dm ? st?.pending : (st?.prompt && !st.prompt.waiting));
+
 // The DM's note under a question (T279): a question with a player's number waits for that player, and the DM may answer for them; one with no player (`n < 0`: the hit of a hero
 // nobody has claimed, Legendary Resistance) is the DM's own to answer.
 export const dmNote = (q, who) => (q.n < 0 ? `You are asked for ${who}, whom no player controls.` : 'A player is being asked. The table waits until it is answered; you may answer for them.');

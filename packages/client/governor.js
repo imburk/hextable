@@ -94,3 +94,13 @@ export function chooseModelled(items, cap, held = new Set(), keep = 0.85) {
   const rank = items.map((x) => ({ id: x.id, d: held.has(x.id) ? x.dist * keep : x.dist })).sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : 1));
   return new Set(rank.slice(0, Math.max(0, cap)).map((x) => x.id));
 }
+
+// How many real lights the terrain shader may take at most (docs/specs/sight.md, S8b, Decision 3): 4 on a desktop or tablet, 2 on a phone, none at the governor's last step (`half`, which also halves the
+// model cap) and none when the player has turned them off (`on` false). They are given up before any pixel ratio is: only the shader's loop is, the baked light stays.
+export const LIGHT_CAP = Object.freeze({ phone: 2, desktop: 4 });
+export const lightCap = (phone, level, on = true) => (!on || level?.half ? 0 : phone ? LIGHT_CAP.phone : LIGHT_CAP.desktop);
+// Which lights are real now: `items` are { id, dist } (the lights the view sends, and how far each is from the camera's focus). The nearest `cap` win, with the same 15 % lean toward one that has a place
+// now (`held`) as `chooseModelled`, so two lights at the edge of the cap do not trade places with every small turn of the camera. Returns the set of ids; never more than `cap`.
+export const chooseLights = (items, cap, held = new Set(), keep = 0.85) => chooseModelled(items, cap, held, keep);
+// A light's strength moves toward its goal (1 chosen, 0 not) in `secs` (about a quarter of a second), so a light does not pop on or off as the camera moves or a torch is lit. Pure.
+export const fadeStep = (v, goal, dt, secs = 0.25) => (goal > v ? Math.min(goal, v + dt / secs) : Math.max(goal, v - dt / secs));
