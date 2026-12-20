@@ -16,10 +16,10 @@ import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { levelOfPos } from './floors.js';
-import { chooseModelled, createGovernor, modelCap, shadowLevels } from './governor.js';
+import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
-import { BLOCK, THUMB, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, girth, lightAt, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -38,17 +38,40 @@ const VS = `
 attribute vec4 aCol;
 uniform vec3 uLight, uGrade; uniform vec4 uTint; uniform float uLit; uniform vec2 uFog;
 varying vec4 vCol; varying float vFog;
+#ifdef LIGHTS
+varying vec3 vLp;
+#endif
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
+#ifdef LIGHTS
+  vLp = w.xyz;
+#endif
   vec3 n = normalize(mat3(modelMatrix) * normal);
   float l = mix(1.0, 0.56 + 0.5 * max(dot(n, uLight), 0.0), uLit);
   vCol = vec4(aCol.rgb * l * uTint.rgb * uGrade, aCol.a * uTint.a);
   gl_Position = projectionMatrix * viewMatrix * w;
   vFog = clamp((gl_Position.w - uFog.x) / uFog.y, 0.0, 1.0);
 }`;
+// The real lights (S8b): up to four warm points, `uPts` (x, y, z, radius in drawing units) and `uPf` (how strong each is now: the fade and the flicker), one colour `uTorch`. A point warms and brightens what is
+// within its radius, falling off with the square of the distance left. Only in a program with LIGHTS defined: a page not on the rule `light` pays nothing, and draws exactly what it drew before.
+const LIGHT_FS = `
+#ifdef LIGHTS
+varying vec3 vLp; uniform vec4 uPts[4]; uniform vec4 uPf; uniform vec3 uTorch;
+vec3 lit(vec3 col) {
+  float a = 0.0;
+  for (int i = 0; i < 4; i++) { float r = uPts[i].w; if (r > 0.0) { float t = clamp(1.0 - distance(vLp, uPts[i].xyz) / r, 0.0, 1.0); a += t * t * uPf[i]; } }
+  return col + col * uTorch * min(a, 1.0) * 0.6;
+}
+#endif`;
 const FS = `
-varying vec4 vCol; varying float vFog; uniform vec3 uSky;
-void main() { gl_FragColor = vec4(mix(vCol.rgb, uSky, vFog * 0.8), vCol.a); }`;
+varying vec4 vCol; varying float vFog; uniform vec3 uSky;${LIGHT_FS}
+void main() {
+  vec3 col = vCol.rgb;
+#ifdef LIGHTS
+  col = lit(col);
+#endif
+  gl_FragColor = vec4(mix(col, uSky, vFog * 0.8), vCol.a);
+}`;
 // The see-through pass (#1792): a creature of the party is drawn a second time where something nearer (a wall block, the floor of the level above) hides it, as a screen-door of its own
 // colours, so it is never lost behind wall geometry or under a floor. It is opaque (every other pixel is dropped, not blended) so it sorts with the pawns, and it is drawn before them:
 // a pawn standing in front of another's silhouette covers it.
@@ -82,11 +105,14 @@ float shadowAt(vec3 wp, vec3 n) {
 #endif`;
 const SH_TINT = 'vec3(0.5, 0.55, 0.72)';       // what a full shadow multiplies a floor's colour by (cooler than the light)
 const VS_R = VS.replace('varying vec4 vCol;', `${SH_VS_DECL}\nvarying vec4 vCol;`).replace('  gl_Position =', '#ifdef SHADOWS\n  vWp = w.xyz; vWn = n;\n#endif\n  gl_Position =');
-const FS_R = `varying vec4 vCol; varying float vFog; uniform vec3 uSky;${SH_FS}
+const FS_R = `varying vec4 vCol; varying float vFog; uniform vec3 uSky;${SH_FS}${LIGHT_FS}
 void main() {
   vec3 col = vCol.rgb;
 #ifdef SHADOWS
   col *= mix(vec3(1.0), ${SH_TINT}, shadowAt(vWp, normalize(vWn)));
+#endif
+#ifdef LIGHTS
+  col = lit(col);
 #endif
   gl_FragColor = vec4(mix(col, uSky, vFog * 0.8), vCol.a);
 }`;
@@ -120,6 +146,13 @@ export function shadowMode(search = '', pref) {
   const k = q ?? pref;
   return SHADOW_MODES.includes(k) ? k : 'auto';
 }
+// The real-lights setting (S8b): the address (`?lights=on|off`), then the device preference `hextable.lights`, else on. 'off' draws no point of light; the baked light of the ground stays.
+export const lightsMode = (search = '', pref) => {
+  let q = null;
+  try { q = new URLSearchParams(search).get('lights'); } catch { /* no address */ }
+  const k = q ?? pref;
+  return k === 'off' ? 'off' : 'on';
+};
 // A phone: a touch screen whose shorter side is under 600 CSS pixels. (A tablet is not, and starts with its shadows on.)
 export const isPhone = ({ coarse, w, h }) => !!coarse && Math.min(w, h) < 600;
 // The follow camera's ease toward its goal (pure: tested in Node). The goal is a point the camera looks at: x and z along the board and `y`, its height in drawing units,
@@ -166,10 +199,10 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // One drawable: a Mesh over a geometry built from a Builder, with its own material (its tint is its own).
 // order: draw order among the blended things (the default renderer's order); blend: drawn with alpha and without writing depth.
 class Piece {
-  constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false, x = false } = {}) {
+  constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false, x = false, lights = false } = {}) {
     this.R = R; this.x = x; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}) },
+      uniforms: { uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}), ...(lights ? R.u.pt : {}) },
       vertexShader: recv ? VS_R : VS, fragmentShader: x ? FS_X : recv ? FS_R : FS, transparent: blend, depthWrite: !blend && !x, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
     if (x) this.mat.depthFunc = THREE.GreaterDepth;       // drawn only where the depth already there (the nearer thing) is in front of it
@@ -177,6 +210,7 @@ class Piece {
     this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.matrixWorldAutoUpdate = false; this.mesh.renderOrder = order; this.mesh.visible = false;
     if (cast) this.mesh.layers.enable(1);                    // layer 1 is what the sun's camera sees: the things that cast shadows
     if (recv) R.receivers.add(this.mat);
+    if (lights) { R.lit.add(this.mat); if (R.lit.on) this.mat.defines = { ...this.mat.defines, LIGHTS: '' }; }       // the real lights (S8b): the terrain and the pawns take them
     R.scene.add(this.mesh);
   }
   #geometry(arr) {
@@ -206,7 +240,7 @@ class Piece {
     else for (let i = 0; i < 16; i++) if (o[i] !== m[i]) { this.R.dirty = true; for (let j = i; j < 16; j++) o[j] = m[j]; break; }
     this.mesh.matrixWorld.fromArray(m);
   }
-  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.mat.dispose(); }
+  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.R.lit.delete(this.mat); this.mat.dispose(); }
 }
 
 // A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,
@@ -248,12 +282,14 @@ export class ThreeRenderer {
     this.camera = new THREE.PerspectiveCamera((0.75 * 180) / Math.PI, 1, 0.3, 200);       // the lens the table has always had: 0.75 rad, near 0.3, far 200
     const V3 = (...a) => ({ value: new THREE.Vector3(...a) });
     this.u = { light: V3(...norm([0.45, 0.8, 0.35])), grade: V3(1, 1, 1), flat: V3(1, 1, 1), sky: V3(0, 0, 0), fog: { value: new THREE.Vector2(60, 34) } };
+    this.u.pt = { uPts: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uPf: { value: new THREE.Vector4(0, 0, 0, 0) }, uTorch: V3(...WARM) };       // the real lights (S8b): four points, how strong each is, their one colour
+    this.lit = new Set(); this.lit.on = false;       // the materials that take them, and whether their program has LIGHTS defined now
     this.u.sh = { uSMap: { value: null }, uSVP: { value: new THREE.Matrix4() }, uSP: { value: new THREE.Vector4(0.02, 0.85, 0.01, 4) } };       // what the floors read the shadow map through
     this.receivers = new Set(); this.sh = { on: false, size: 0, rt: null, cam: null, mat: null, key: '', calls: 0, passes: 0 }; this.bounds = { x0: -10, x1: 10, z0: -10, z1: 10, y0: 0, y1: 4 };
     this.images = new Map(); this.picMeshes = []; this.onPicture = null; this.assetUrl = null;
     this.bars = []; this.barZ = 0; this.pins = []; this.pinZ = 0;
     const o = (order, extra) => ({ flat: true, lit: 0, blend: true, order, ...extra });
-    this.terrain = new Piece(this, { recv: true }); this.wallMesh = new Piece(this, { cast: true }); this.doorMesh = new Piece(this, { cast: true });
+    this.terrain = new Piece(this, { recv: true, lights: true }); this.wallMesh = new Piece(this, { cast: true }); this.doorMesh = new Piece(this, { cast: true });
     this.grid = new Piece(this, o(10, { offset: true })); this.shadows = new Piece(this, o(11, { offset: true })); this.overlay = new Piece(this, o(13));
     this.mist = new Piece(this, o(12)); this.mistKey = '';       // a lasting spell's terrain (fog, Grease, Darkness, Silence): built when `mistSig` changes, not every update (three-build.js, `buildMist`)
     this.reachLine = new Piece(this, o(15));       // the reach's edge and the path to the pointer (three-build.js, `rim`)
@@ -267,6 +303,10 @@ export class ThreeRenderer {
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
+    this.flames = new Piece(this, { flat: true, lit: 0, order: 6 }); this.flameKey = '';       // a flame on each lit map object (three-build.js, `buildFlames`)
+    this.reduced = (() => { try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
+    this.lightsMode = lightsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.lights')); } catch { return null; } })());
+    this.lights = { pts: [], chosen: new Set(), fade: new Map(), flickAt: 0, held: new Set() };       // S8b: the sources the view sends now, the ones that are real lights, and how strong each is
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
     this.ceiling = Infinity;
     this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
@@ -280,6 +320,8 @@ export class ThreeRenderer {
     this.#ladder();
     this.onShadows = (ev) => this.setShadows(ev.detail);          // the Settings tab says so (settings.js), for it has no other way to this renderer
     window.addEventListener('hextable-shadows', this.onShadows);
+    this.onLights = (ev) => this.setLights(ev.detail);          // the Settings tab says so, when it has the control
+    window.addEventListener('hextable-lights', this.onLights);
     this.onModels = (ev) => this.setModelsMode(ev.detail);          // Setup's Models setting (settings.js)
     window.addEventListener('hextable-models', this.onModels);
     this.onUi = () => { this.room = null; for (const a of this.actors.values()) a.box = null; };          // the size of text and panels changed (uiscale.js): every label is measured again
@@ -330,6 +372,9 @@ export class ThreeRenderer {
     this.#fetchPictures();
     if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
     else if (this.wallsDirty) { this.wallsDirty = false; this.#buildWalls(true); }
+    const fk = `${flameSig(state.map)}|${this.ceiling}`;
+    if (fk !== this.flameKey) { this.flameKey = fk; this.flames.set(buildFlames({ map: state.map, ceiling: this.ceiling })); }
+    this.#recapLights();
     const removed = new Set([...idsOf('removed'), ...idsOf('vanished')]), appeared = new Set([...idsOf('spawned'), ...idsOf('revealed'), ...idsOf('placed')]);
     this.fell = idsOf('fell');
     for (const [id, a] of this.actors) if (!state.entities[id]) {
@@ -348,7 +393,7 @@ export class ThreeRenderer {
         // The height tag of a creature off the ground (fly-swim-control.md): a tap on it asks the app for the column of heights. The renderer only says which tag (a page event, as the arena flash is).
         el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id, at: [ev.clientX, ev.clientY], pointer: ev.pointerType || (ev.detail ? 'mouse' : 'keyboard') } })); });       // #1897: with the kind of pointer, for the app's choice between the column and a tap on the creature
         this.labels.append(el);
-        a = { piece: new Piece(this, { order: 5, cast: true }), xray: new Piece(this, { order: 4, x: true, offset: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
+        a = { piece: new Piece(this, { order: 5, cast: true, lights: true }), xray: new Piece(this, { order: 4, x: true, offset: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
         const walk = calm ? null : firstSeenStep(events, e.id);
         if (walk) { Object.assign(a, spot(state.map, e, walk)); a.fade = 0; a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }       // it walks in from the first step sent, fading in there, not held (T262)
         else if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
@@ -369,7 +414,7 @@ export class ThreeRenderer {
       const key = `${e.dead}|${e.side}|${e.size}|${this.G.kind}|${a.pup ? 1 : 0}`; a.k = girth(e, this.G);
       if (key !== a.key) {
         const dies = !calm && a.key !== '' && e.dead && a.wasDead === false;
-        if (dies) { const gp = new Piece(this, { order: 5, cast: true }).set(makePawn({ ...e, dead: false }, this.theme, this.G)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
+        if (dies) { const gp = new Piece(this, { order: 5, cast: true, lights: true }).set(makePawn({ ...e, dead: false }, this.theme, this.G)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
         a.key = key; a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : makePawn(e, this.theme, this.G)); a.xray.set(makePawn(e, this.theme, this.G));
       }
       a.wasDead = !!e.dead;
@@ -490,6 +535,57 @@ export class ThreeRenderer {
     if (this.models?.pack !== c.pack) { this.#dropModels(); this.models = new Models(THREE, c.pack, this.u, { onReady: () => this.#modelsReady() }); }
     return this.models.want(c.id) ? c.id : null;
   }
+  // ---------- real lights (S8b) ----------
+  // The sources the view sends (`lightPoints`) and which of them are real lights now: the nearest to the camera's focus, at most `lightCap` (4, 2 on a phone, none at the governor's last step or when the
+  // player has turned them off). The rest light the ground by the baked term only. A light that has a place is treated as nearer than it is, so none trades places at the edge of the cap.
+  #recapLights() {
+    const S = this.state, L = this.lights;
+    L.pts = S ? lightPoints({ map: S.map, sight: S.sight, entities: S.entities, settings: S.settings, ceiling: this.ceiling }) : [];
+    const cap = lightCap(this.phone, this.gov?.level, this.lightsMode === 'on');
+    const next = chooseLights(L.pts.map((p) => ({ id: p.id, dist: Math.hypot(p.x - this.cam.x, p.z - this.cam.z) })), cap, L.held);
+    const same = next.size === L.chosen.size && [...next].every((id) => L.chosen.has(id));
+    L.chosen = next; L.held = next;
+    for (const p of L.pts) { const f = L.fade.get(p.id) ?? (L.fade.set(p.id, { v: 0, x: p.x, y: p.y, z: p.z, r: p.r }), L.fade.get(p.id)); Object.assign(f, { x: p.x, y: p.y, z: p.z, r: p.r }); }
+    if (!same) this.dirty = true;
+  }
+  // Each frame: every light's strength eases toward its goal (about 0.25 s), a carried light follows its bearer's drawn place, and the four strongest fill the shader's points. The program has LIGHTS
+  // defined only while some point is lit (so a table with none draws as it always did), and a slow 2 % flicker is left off with reduced motion.
+  #lightStep(dt) {
+    const L = this.lights, ids = new Set(L.pts.map((p) => p.id));
+    let moving = false;
+    for (const [id, f] of L.fade) {
+      const goal = L.chosen.has(id) && ids.has(id) ? 1 : 0, v = fadeStep(f.v, goal, dt);
+      if (v !== f.v) { f.v = v; moving = true; }
+      if (v === 0 && goal === 0) L.fade.delete(id);
+    }
+    const live = [...L.fade.entries()].filter(([, f]) => f.v > 0).sort((a, b) => b[1].v - a[1].v).slice(0, 4);
+    const P = this.u.pt.uPts.value, F = this.u.pt.uPf.value, T = this.u.pt.uTorch.value, w = this.theme.torch ?? WARM;
+    T.set(w[0] * 1.15, w[1] * 1.15, w[2] * 1.15);
+    const flick = !this.reduced && live.length > 0;
+    for (let i = 0; i < 4; i++) {
+      const [id, f] = live[i] ?? [];
+      if (!f) { P[i].set(0, 0, 0, 0); F.setComponent(i, 0); continue; }
+      const a = id.startsWith('e:') ? this.actors.get(id.slice(2)) : null;
+      P[i].set(a ? a.x : f.x, a ? a.y + (a.lift ?? 0) + LAMP : f.y, a ? a.z : f.z, f.r);
+      F.setComponent(i, f.v * (flick ? 1 + 0.02 * Math.sin(this.now * 2.3 + i * 1.9) + 0.01 * Math.sin(this.now * 5.1 + i) : 1));
+    }
+    const on = live.length > 0;
+    if (on !== this.lit.on) {
+      this.lit.on = on;
+      for (const m of this.lit) { const d = { ...m.defines }; if (on) d.LIGHTS = ''; else delete d.LIGHTS; m.defines = d; m.needsUpdate = true; }
+      this.dirty = true;
+    }
+    if (moving || (on && live.some(([id]) => id.startsWith('e:') && this.actors.get(id.slice(2))?.way.length))) this.dirty = true;
+    else if (flick && this.now - L.flickAt >= 0.12) { L.flickAt = this.now; this.dirty = true; }
+    if (!flick) this.flames.tint(1, 1, 1, 1);
+    else if (this.dirty) this.flames.tint(1, Math.round((1 + 0.05 * Math.sin(this.now * 7)) * 100) / 100, 1, 1);       // a flame stirs about eight times a second; a table of no lights is drawn only when something changes
+  }
+  // The lights setting changed (`hextable-lights`, or a script): 'on' or 'off'.
+  setLights(mode) {
+    const m = mode === 'off' ? 'off' : 'on';
+    if (m === this.lightsMode) return;
+    this.lightsMode = m; this.#recapLights(); this.dirty = true;
+  }
   // The Models setting changed (Setup: `hextable.models`): drawn again at once, with no reload.
   setModelsMode(mode) {
     const m = mode === 'off' ? 'off' : 'on';
@@ -558,7 +654,7 @@ export class ThreeRenderer {
   }
   // A creature that stays on screen a moment after it is gone from where it was: it fades out as a copy of its pawn (its geometry is shared).
   #ghost(a, g) {
-    const piece = new Piece(this, { order: 5, cast: true }).share(a.piece);
+    const piece = new Piece(this, { order: 5, cast: true, lights: true }).share(a.piece);
     this.ghosts.push({ piece, src: a, x: a.x, y: a.y, z: a.z, lift: a.lift ?? 0, yaw: a.yaw, tiltNow: a.tiltNow ?? 0, k: a.k ?? 1, ...g });
   }
 
@@ -765,7 +861,7 @@ export class ThreeRenderer {
   #measure(ms, now) {
     this.frameTimes.push(ms); if (this.frameTimes.length > 120) this.frameTimes.shift();
     this.drawCalls = this.three.info.render.calls;
-    if (this.gov.sample(ms, now) !== null) { this.#applyLevel(); this.#resize(); if (this.#recap()) this.#modelsReady(); }       // the last step halves the cap
+    if (this.gov.sample(ms, now) !== null) { this.#applyLevel(); this.#resize(); this.#recapLights(); if (this.#recap()) this.#modelsReady(); }       // the last step halves the cap
   }
   floater(id, text, cls = '', delay = 0) {
     const el = document.createElement('div');
@@ -911,7 +1007,7 @@ export class ThreeRenderer {
     this.sh.on = on;
     if (on) this.#shadowMake(); else this.#shadowFree();
     const defines = on ? { SHADOWS: '' } : {};
-    for (const m of this.receivers) { m.defines = { ...defines }; m.needsUpdate = true; }
+    for (const m of this.receivers) { m.defines = { ...defines, ...(this.lit.on && this.lit.has(m) ? { LIGHTS: '' } : {}) }; m.needsUpdate = true; }
     this.u.sh.uSMap.value = on ? this.sh.rt.depthTexture : null;
   }
   #shadowMake() {
@@ -1035,6 +1131,7 @@ export class ThreeRenderer {
     if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
     if (this.cutYaw === null || Math.abs(Math.atan2(Math.sin(c.yaw - this.cutYaw), Math.cos(c.yaw - this.cutYaw))) > 0.015) this.#buildWalls();
     this.#placeThings(dt);
+    this.#lightStep(dt);
     this.anim += dt;
     // A model's skeleton moves with no Piece to say so (its idle clip breathes): while one is shown, the table is drawn at least IDLE_MODEL_S apart
     // (a walk, a blow or a turn changes a Piece and so is drawn every frame). A table of pawns, or of nothing but still things, is not drawn at all.
@@ -1052,7 +1149,7 @@ export class ThreeRenderer {
   // Each model plays what its creature is doing: down, walking, flying, or standing; a blow or a hit has played once already (setState).
   #puppets(dt) {
     this.capAt += dt;
-    if (this.capAt >= 0.5) { this.capAt = 0; if (this.#recap()) this.#modelsReady(); }       // the camera moved: the nearest creatures are the ones with models
+    if (this.capAt >= 0.5) { this.capAt = 0; this.#recapLights(); if (this.#recap()) this.#modelsReady(); }       // the camera moved: the nearest creatures are the ones with models
     for (const [id, a] of this.actors) {
       const p = a.pup, e = this.state?.entities[id];
       if (!p || !e) continue;
