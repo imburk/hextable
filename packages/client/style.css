@@ -607,3 +607,18 @@ body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just und
 .rx-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .rx-sum ul { list-style: none; margin: 0; padding: 0; } .rx-sum li { padding: 4px 0; } .rx-sum-done { text-align: right; margin-bottom: 6px; }
 .rx-change { min-height: 44px; padding: 0 14px; }
+
+/* G5 (#1777, guided-scenario.md Decision 5): a guided module's videos. Play on the turn line, a row of its own above the words; a Videos part on the hero's sheet. Play is a
+   link out (a new tab, or the phone's own browser), a thumb high; a video not made yet shows its title and says so; Still shows the module's picture full screen. */
+#turn-video { flex: 1 0 100%; min-width: 0; padding: 2px 2px 4px 0; } #turn-video[hidden] { display: none; }
+#turnline:has(#turn-video:not([hidden])) { flex-wrap: wrap; justify-content: space-between; max-width: min(calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px)), 420px); }
+.gv-turn, .gv-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gv-row { padding: 4px 0; border-top: 1px solid var(--line); } #sheet-videos .gv-row:first-of-type { border-top: 0; }
+.gv-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gv-title small { color: var(--muted); }
+.gv-play { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 64px; padding: 0 14px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--accent-ink); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.gv-none { color: var(--muted); font-style: italic; white-space: nowrap; }
+.gv-still { min-height: 44px; white-space: nowrap; }
+#gv-stillview { position: fixed; inset: 0; z-index: 15; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: max(12px, var(--safe-t)) max(12px, var(--safe-r)) max(12px, var(--safe-b)) max(12px, var(--safe-l)); background: #000e; color: #fff; }
+#gv-stillview[hidden] { display: none; }
+#gv-stillview img { max-width: 100%; max-height: calc(100% - 110px); object-fit: contain; }
+.gv-caption { margin: 0; text-align: center; max-width: 40em; } .gv-close { min-height: 44px; min-width: 88px; }
