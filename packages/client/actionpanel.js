@@ -1350,7 +1350,7 @@ export function initActionPanel(ctx) {
       case 'arm': return ctx.setMode(r.armed ? ctx.move : r.mode);
       case 'again': return ctx.again(e, r.again, r.armed);
       case 'strike': return ctx.openAttack(e, r.attack);
-      case 'hands': handsOpen = 'empty'; handsFor = e.id; ctx.toast(r.handsWhy, true, 4200); return ctx.render();       // handsrow.js: the weapon is not ready and no one change fixes it: the Hands row, with the engine's sentence
+      case 'hands': handsOpen = 'empty'; handsFor = e.id; ctx.toast(r.handsWhy, true, 4200); ctx.render(); return panes.attacks.querySelector('.ap-hands')?.scrollIntoView?.({ block: 'nearest' });       // handsrow.js: the weapon is not ready and no one change fixes it: the Hands row, with the engine's sentence
       case 'spell': return r.via && !r.armed ? castVia(e, r.via, r.spell) : ctx.castSpell(e, r.spell, r.armed);
       case 'meta': return ctx.metamagic?.(e)?.onClick();
       case 'chooser': return ctx.openFeature(e, r.feature, r.leave ? { leave: true } : undefined);       // #1900: the End form chip opens the card with "Leave the form" as its main button
