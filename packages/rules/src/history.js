@@ -457,7 +457,7 @@ function describeStepOf(action, events, before, after) {
     case 'move': label = `${who} moved`; break;
     case 'leap': label = `${who} leaped`; break;
     case 'shield': label = ev('shield')?.on === false ? 'Shield away' : 'Shield up'; break;
-    case 'wield': { const h = ev('hands'); label = h?.stowed !== undefined ? `${who} stowed a weapon` : `${who} drew a weapon`; break; }
+    case 'wield': { const h = ev('hands'); label = h?.dropped !== undefined ? `${who} dropped a weapon` : h?.stowed !== undefined ? `${who} stowed a weapon` : h?.picked ? `${who} picked up a weapon` : `${who} drew a weapon`; break; }
     // An Unarmed Strike's Grapple and Shove options are named for what they are (docs/specs/grapple-shove.md).
     case 'attack': label = `${who} ${a.option === 'grapple' ? 'grappled' : a.option === 'shove' ? 'shoved' : 'attacked'} ${name(a.target)}`; break;
     case 'use': label = a.shake !== undefined ? `${who} shook ${name(a.shake)} awake` : `${who} ${ACTS.use}`; break;      // `use` with `shake` (#1614); the creature shaken is named, so players are told only if they know of it

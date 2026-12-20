@@ -10,7 +10,8 @@ import { grantOf, rollMode, withGrant } from './rolls.js';
 import { targetable, aimAction, heldRefusal, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
-import { afterThrow, attackRefusal, carriesWeapon, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, steadiest, weaponName } from '../weapons.js';
+import { afterThrow, attackRefusal, carriesWeapon, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, looseName, looseOf, steadiest, weaponName } from '../weapons.js';
+import { looseFar, looseReach } from './characters.js';
 import { canSee } from '../sight.js';
 import { makesRangedWeapon, rangedBarred } from '../terrain.js';
 import { conditionName, speedOf } from '../modifiers.js';
@@ -411,19 +412,26 @@ function firstChange(s, e, first) {
   (how.length === 1 && Object.keys(first).length === 1) || fail('Name one weapon to draw or stow before the attack.');
   const key = first[how[0]];
   (typeof key === 'string' && key.length > 0 && key.length <= 80) || fail('Name the weapon by its key.');
-  const name = weaponName(e, key);
+  const name = weaponName(e, key) ?? looseName(e, key);
   name !== null || fail(`${e.name} has no such weapon.`);
   !e.form || fail(`${e.name} is in another form: its weapons are part of it until it turns back.`);
   const had = hands.filter((k) => k === key).length;
   if (how[0] === 'stow') { had > 0 || fail(`${e.name} is not holding ${name}.`); return { how: 'stow', key, hands: hands.filter((k, i) => i !== hands.indexOf(key)) }; }
-  had < copiesOf(e, key) || fail(`${e.name} already holds ${name}.`);
+  // Not on the person but lying where it was dropped (docs/specs/hands.md, Decision 5): picked up as `wield` picks it up, if it is within reach.
+  let lift = null;
+  if (had >= copiesOf(e, key)) {
+    looseOf(e, key).length || fail(`${e.name} already holds ${name}.`);
+    lift = looseOf(e, key).find((l) => looseReach(s, e, l.at) === true) ?? null;
+    lift || fail(`${name} lies where it was dropped${looseFar(s, e, key)}.`);
+  }
   hands.length + (e.shield ? 1 : 0) + handHolds(s, e).length < 2 || fail(`${e.name} has no hand free for ${name}.`);
-  return { how: 'draw', key, hands: [...hands, key] };
+  return { how: 'draw', key, hands: [...hands, key], ...(lift ? { lift } : {}) };
 }
 // Make the change (after every check of the attack has passed). `by`: 'attack' in a fight; 'free' outside one, where a change costs nothing.
 function takeFirst(e, change, by, ev) {
   e.hands = change.hands;
-  ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [change.how === 'draw' ? 'drew' : 'stowed']: change.key, by });
+  if (change.lift) { e.loose.splice(e.loose.indexOf(change.lift), 1); if (!e.loose.length) delete e.loose; }
+  ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [change.how === 'draw' ? 'drew' : 'stowed']: change.key, ...(change.lift ? { picked: true } : {}), by });
 }
 // A thrown weapon leaves the hand as the throw is made, hit or miss (Decision 2, rule 3). One drawn as part of its throw was never in hand: nothing changes and nothing is said.
 function throwAway(e, atk, ev) {
