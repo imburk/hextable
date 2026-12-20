@@ -20,7 +20,7 @@ const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
 const { digitIndex, tabAt } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));       // #1840
 const { hitDieRows, dieOf, restOpenFor, stabilizeRows, shakeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
-const { castNote } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { castNote, exploreRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
@@ -1414,6 +1414,62 @@ test('True Strike\'s note gives a to-hit only for a weapon the cast accepts: a S
   const g = (weapon) => apply(s, { type: 'cast', actor: 'hero', spell: 'true-strike', target: 'm1', weapon }, DM);
   assert.equal(g('greatsword').ok, false);
   assert.equal(castNote(e, sp), 'weapon attack', 'no game state: no number');
+});
+
+// #1980 (KT44): True Strike is greyed before any aiming when the caster has no weapon the cast can attack with, in the engine's own words (engine/casting.js `strikeFor`), and the row stays in a fight.
+test('True Strike is greyed with the engine\'s reason when no weapon fits, before a foe is tapped; a weapon that fits opens it', () => {
+  const MI = { id: 'magic-initiate', at: 'background', list: 'wizard', ability: 'cha', spells: ['true-strike', 'light', 'magic-missile'] };
+  const s = hero({ name: 'Jed', class: 'paladin', level: 3, subclass: 'devotion', abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 12, cha: 16 }, skills: ['athletics', 'religion'], choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', weapons: ['longsword'], feats: [MI] });
+  const e = s.entities.hero, sp = SPELLS['true-strike'];
+  assert.equal(spellRow(s, e, 'true-strike').why, '', 'a weapon fits: the row is open');
+  e.attacks = e.attacks.filter((a) => !a.weapon);      // Unarmed Strike and the like only
+  const row = spellRow(s, e, 'true-strike');
+  assert.match(row.why, /has no weapon True Strike can attack with \(it has no weapon\)/);
+  assert.ok(row.keep, 'greyed and kept in a fight');
+  assert.doesNotMatch(row.sub, /0 ft/, 'no "reaches 0 ft" in its note');
+  // the engine says the same words when the cast is sent
+  const r = apply(s, { type: 'cast', actor: 'hero', spell: 'true-strike', target: 'm1' }, DM);
+  assert.equal(r.ok, false);
+  assert.ok(r.error.includes(row.why.replace(/\.$/, '')), `${r.error} / ${row.why}`);
+  // a weapon the cast refuses is named with its reason, as the engine names it
+  const s2 = hero({ name: 'Jed', class: 'paladin', level: 3, subclass: 'devotion', abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 12, cha: 16 }, skills: ['athletics', 'religion'], choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', weapons: ['greatsword'], feats: [MI] });
+  const e2 = s2.entities.hero; e2.attacks = e2.attacks.filter((a) => a.id === 'greatsword'); e2.shield = true;
+  const why2 = spellRow(s2, e2, 'true-strike').why;
+  assert.match(why2, /greatsword|Greatsword/i); assert.match(why2, /\(.*: .*\)/);
+  const r2 = apply(s2, { type: 'cast', actor: 'hero', spell: 'true-strike', target: 'm1' }, DM);
+  assert.ok(r2.error.includes(why2.replace(/\.$/, '')), `${r2.error} / ${why2}`);
+  // in a fight the greyed row is kept on the Spells tab; a spell with no weapon step is untouched
+  const f = inFightAs(s, 'hero');
+  const g = groupsFor(s, f, panelContext(s, f, { mine: true }), {}).groups.find((x) => x.id === 'spells');
+  assert.ok(g.offered.some((x) => x.id === 'spell:true-strike' && x.why), 'kept greyed in the fight');
+  assert.doesNotMatch(g.tip, /True Strike/, 'the bar does not name it as something to cast');
+  assert.equal(spellRow(s, f, 'light').why, '', 'Light is not a weapon spell');
+  assert.ok(sp);
+});
+
+// #1980 (KT44): one spelling, and a downed friend out of reach keeps a greyed row in a fight.
+test('Stabilise is spelled one way in the panel, and a friend 15 ft away keeps a greyed row in a fight, as in Explore', () => {
+  const s = hero(fighter()), e = s.entities.hero;
+  s.entities.pal = makeEntity(derive({ ...fighter(), name: 'Pal' }).record, { id: 'pal', kind: 'pc', side: 'party', pos: { q: 3, r: 0, z: 0 }, owner: 'u2' });
+  s.entities.pal.hp = 0;
+  assert.equal(stabilizeRows(s, e)[0].label, 'Stabilise Pal');
+  assert.match(stabilizeRows(s, e)[0].why, /out of reach: stabilising/);
+  const ex = exploreRows(s, e).find((r) => r.id === 'stabilize:pal');
+  assert.match(ex.label, /^Stabilise with Medicine/);
+  assert.match(ex.why, /out of reach/, 'Explore: greyed with the reason');
+  const f = inFightAs(s, 'hero');
+  const G = groupsFor(s, f, panelContext(s, f, { mine: true }), {}), heal = G.groups.find((x) => x.id === 'heal');
+  const row = heal.offered.find((r) => r.id === 'stabilize:pal');
+  assert.ok(row, 'the Heal tab shows the friend in a fight');
+  assert.match(row.why, /out of reach/);
+  assert.ok(G.shown.some((x) => x.id === 'heal'), 'the Heal tab is drawn');
+  assert.match(heal.tip, /out of reach/, 'the bar names the reason, not a greyed row as something to do');
+  assert.doesNotMatch(heal.tip, /Stabilise/);
+  s.entities.pal.pos = { q: 1, r: 0, z: 0 };
+  assert.equal(groupsFor(s, f, panelContext(s, f, { mine: true }), {}).groups.find((x) => x.id === 'heal').offered.find((r) => r.id === 'stabilize:pal').why, '', 'in reach: open');
+  // a wall or a spent action still hides the row in a fight, as every greyed row is
+  s.entities.pal.pos = { q: 3, r: 0, z: 0 }; s.encounter.budget.action = 0;
+  assert.ok(!groupsFor(s, f, panelContext(s, f, { mine: true }), {}).groups.find((x) => x.id === 'heal').offered.some((r) => r.id === 'stabilize:pal'), 'action spent: not offered');
 });
 
 test('the digit keys 1 to 9 choose the tabs in the order drawn, as many as there are (#1840)', () => {
