@@ -39,6 +39,7 @@ import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
 import { tapAttack, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
 import { coverOf } from './shared/sight.js';
+import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
 import { SAVES_PAST_COVER } from './shared/effects.js';      // #1763: the saves the engine judges with no cover (Sacred Flame), so the aim hint names none
 import { autoPlays } from './shared/ai.js';
 import { aiAction } from './standin.js';
@@ -646,22 +647,25 @@ function select(id) { if (id !== selId) { keepAim(); liftAsk(); moveAsk = null; 
 function coverHint(e, ids, spellId) {
   if (SAVES_PAST_COVER.has(spellId)) return '';      // #1763: the engine rolls this save with no cover at all (#1749), so the hint must not tell of any
   ids = inTheFight(S, ids);      // #1390: in a fight, a creature that is not in it is no target of the action, so no cover is told of it
-  const all = Object.values(S.entities), tags = [];
+  const all = Object.values(S.entities), tags = [], light = sightOf(e, ids, spellId);
   // The DM holds every creature, hidden ones too: ask what the engine will roll with (`knownCover`, #1465); a player's state holds only what the player is sent, so `coverOf` agrees with the roll already.
   for (const id of ids) {
     const t = S.entities[id], k = isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all), lost: null };
-    const c = COVER_NAME[k.cover];
+    const c = [COVER_NAME[k.cover], ...(light.get(id) ?? [])].filter(Boolean).join(', ');
     if (c) tags.push(`${name(id)}: ${c}`);
     else if (k.lost) tags.push(`${name(id)}: no cover (${COVER_NAME[coverOf(S, e, t, all)].replace(' cover', '')} from a hidden creature: not counted)`);
   }
   return tags.length ? ` (${tags.join(', ')})` : '';
 }
 const COVER_NAME = { half: 'half cover', threeQuarters: 'three-quarters cover' };
+// #1966: what light and sight do to the roll against each of these targets, in the engine's own words (aimlight.js); a player is told only from the state they were sent.
+const sightOf = (e, ids, spellId) => (mode.kind === 'attack' || spellId ? aimLight(S, e, ids, { kind: spellId ? 'spell' : 'attack', sp: spellId ? SPELLS[spellId] : null, dm: isDM() }) : new Map());
 // #1750: the cover each of these targets stands behind, as words, for the ones that have any (the aim line names a foe with its cover beside it).
 function coverOnly(e, ids) {
-  const all = Object.values(S.entities), out = new Map();
-  for (const id of inTheFight(S, ids)) {
-    const t = S.entities[id], c = COVER_NAME[(isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all) }).cover];
+  ids = inTheFight(S, ids);
+  const all = Object.values(S.entities), out = new Map(), light = sightOf(e, ids, mode.kind === 'spell' ? mode.id : null);
+  for (const id of ids) {
+    const t = S.entities[id], c = [COVER_NAME[(isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all) }).cover], ...(light.get(id) ?? [])].filter(Boolean).join(', ');
     if (c) out.set(id, c);
   }
   return out;

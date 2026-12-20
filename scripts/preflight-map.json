@@ -1458,5 +1458,15 @@
       "packages/rules/test/spell-roll.test.js"
     ],
     "why": "#1971: a spell's `roll` is read against its steps and counted by kind (spell-roll.test.js); a `weaponAttack` step (True Strike) makes an attack roll, and a change to it or to `spellRoll` moves those counts. The preflight did not pick it, and CI failed."
+  },
+  {
+    "when": [
+      "packages/client/app.js"
+    ],
+    "tests": [
+      "packages/client/test/flame-hint.test.js"
+    ],
+    "smoke": [],
+    "why": "#1966: flame-hint.test.js runs coverHint cut out of app.js with stubs for every name it uses; a new helper coverHint calls needs a stub there (branch CI caught it, preflight did not)"
   }
 ]
