@@ -34,7 +34,7 @@ import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing,
 import { leapState } from './leapui.js';
 import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
-import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
+import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
 import { tapAttack, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
@@ -1253,7 +1253,7 @@ const lightFor = (e, sp) => (unaimed(sp) && !mode.again ? lightObjects(S, e, sp)
 // #1064: the area is laid out at the slot picked (or the item's level), as the engine casts it; a later action of a running spell has its own area.
 const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again, !!mode.other); return mode.again ? sp : sizedAt(sp, mode.item ? mode.item.level ?? mode.item.base : slotOf(S.entities[selId], sp)); };
 // Who a spell mode may be aimed at, as the engine lists them (a later action of its own: by its own range).
-const spellTargets = (e, sp) => (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) ? laterTargets(S, e, sp) : targetsFor(S, e, { spell: mode.id }));
+const spellTargets = (e, sp) => (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) ? laterTargets(S, e, sp) : weaponSpell(sp) ? (strikeIds(e).length ? targetsFor(S, e, { attack: chosen(sp).weapon ?? strikeIds(e)[0] }) : []) : targetsFor(S, e, { spell: mode.id }));
 // #1011: a spell's later action. Nothing to aim ('same', or a spell on its caster): one tap sends it. Otherwise the cast's own aim (area, line, creatures) is armed with `mode.again`.
 // The zone move being aimed (#1019), or null: { name, feet, from, area } of the running effect `mode.again`, read from the state each time (the area may have moved).
 // #1689: a later action that names a direction (Compulsion's, Gust of Wind's turn): the effect `mode.again`, or false.
@@ -1281,8 +1281,13 @@ const choiceWord = (of, v) => (of === 'ability' ? v.toUpperCase() : v.replace(/-
 const imbueOf = (sp) => (sp?.def.effects ?? []).find((st) => st.imbue)?.imbue ?? null;
 // `holder`: the creature whose weapon it changes: the caster for a spell on itself, else the creature tapped (`mode.holder`), whose weapons are listed, not the caster's.
 const weaponsOf = (e, sp) => { const spec = imbueOf(sp); return e && spec ? fitting(S, e, spec, skipOf(sp)) : []; };
+// A spell that attacks with a weapon (True Strike, `weaponAttack`; docs/specs/on-hit.md, O5) names the attack record: the caster's weapon attacks, each [record, why not]; the cast is aimed by that weapon's reach or range.
+const weaponSpell = (sp) => !!sp && !mode.again && (sp.def.effects ?? []).some((st) => st.weaponAttack);
+const strikePairs = (e) => (e?.attacks ?? []).filter(isWeapon).map((a) => [a, !baked(a) ? 'made before the engine could change a weapon: remake it first' : a.untrained ? 'not a weapon it is proficient with' : '']);
+const strikeIds = (e) => strikePairs(e).filter(([, why]) => !why).map(([a]) => a.id);
 const holderOf = (sp) => (unaimed(sp) ? selId : mode.holder ?? null);
 const choicesOf = (sp) => {
+  if (weaponSpell(sp)) { const list = strikeIds(S.entities[selId]); return list.length > 1 ? list : null; }
   if (imbueOf(sp)) { const h = holderOf(sp), list = h ? weaponsOf(S.entities[h], sp) : []; return list.length > 1 ? list.map((a) => a.id) : null; }
   if (isWard(sp)) return null;       // Magic Circle's kinds are a list kept in `mode.wards`, not one pick (wallaim.js)
   if (sp?.def.choice?.of === 'side') return isRing(sp, mode) ? ['inside', 'outside'] : ['left', 'right'];       // #1353: a ring has an inside and an outside, a straight wall a left and a right; the engine refuses the other pair
@@ -1291,6 +1296,12 @@ const choicesOf = (sp) => {
 const weaponName = (id) => S.entities[holderOf(SPELLS[mode.id]) ?? selId]?.attacks?.find((a) => a.id === id)?.name ?? id;
 function chosen(sp, holder = null) {
   if (isWard(sp)) return wardArg(sp, mode);
+  if (weaponSpell(sp)) {
+    const list = strikeIds(S.entities[selId]);
+    if (list.length < 2) return {};
+    if (!list.includes(mode.choice)) mode.choice = list[0];
+    return { weapon: mode.choice };
+  }
   if (imbueOf(sp)) {
     const list = weaponsOf(S.entities[holder ?? selId], sp).map((a) => a.id);
     if (list.length < 2) return {};
@@ -1307,7 +1318,7 @@ function chosen(sp, holder = null) {
 // `choicesFor()` is { key, name, groups: [{ id: 'slot' | 'pick', label, options }] } (confirm.js says what an option is), or null. actionpanel.js draws it at the top of the open section.
 // A tap on an option comes back as `choose(group, value)`; one that cannot be used says why (a toast) and changes nothing.
 const skipOf = (sp) => ({ fx }) => fx.source === selId && fx.spell === sp.id;
-const pickLabel = (sp) => (imbueOf(sp) ? `Which weapon does ${sp.name} change?` : sp.def.choice?.of === 'side' ? `Which side of ${sp.name} burns those within 10 feet?` : `Which ${(sp.def.choice?.of ?? 'one').replace(/([A-Z])/g, ' $1').toLowerCase()} for ${sp.name}?`);
+const pickLabel = (sp) => (weaponSpell(sp) ? `Which weapon does ${sp.name} attack with?` : imbueOf(sp) ? `Which weapon does ${sp.name} change?` : sp.def.choice?.of === 'side' ? `Which side of ${sp.name} burns those within 10 feet?` : `Which ${(sp.def.choice?.of ?? 'one').replace(/([A-Z])/g, ' $1').toLowerCase()} for ${sp.name}?`);
 function choicesFor() {
   if (!S || mode.kind !== 'spell') return null;
   const e = S.entities[selId], sp = SPELLS[mode.id];
@@ -1347,7 +1358,7 @@ function choicesFor() {
   const list = choicesOf(sp);
   if (list) {
     const now = list.includes(mode.choice) ? mode.choice : mode.again ? null : list[0];
-    groups.push({ id: 'pick', label: pickLabel(sp), options: imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : isSymbol(sp) ? symbolOptions(now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });
+    groups.push({ id: 'pick', label: pickLabel(sp), options: weaponSpell(sp) ? weaponOptions(strikePairs(S.entities[selId]), now) : imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : isSymbol(sp) ? symbolOptions(now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });
     if (wallNeeded(sp, now)) { const offers = wallsFor(S, e, sp); if (offers.length) groups.push({ id: 'wall', label: `Which wall does ${sp.name} cut?`, options: wallOptions(offers, mode.wall?.id ?? null) }); }
   }
   return groups.length ? { key: `${selId}|${mode.id}|${mode.holder ?? ''}`, name: sp.name, groups } : null;
