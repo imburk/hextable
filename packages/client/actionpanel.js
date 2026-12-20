@@ -151,6 +151,19 @@ export const FIND_MIN = 8;
 export const findSpells = (rows, q) => { const t = String(q ?? '').trim().toLowerCase(); return t ? rows.filter((r) => String(r.label ?? '').toLowerCase().includes(t)) : rows; };
 export const findShown = (count, q) => count > FIND_MIN || String(q ?? '').trim() !== '';
 const TURN_TIMES = ['action', 'bonus', 'reaction', 'free'];      // the casting times that fit in a turn; any other is a minute or more
+// A spell that attacks with a weapon (True Strike, `weaponAttack`): each weapon record of `e` with the reason the cast would refuse it ('' for one it takes), as engine/casting.js `strikeFor` builds its list. `strikeFor` is not exported, so the
+// words are kept in step with it here (the test in actionpanel.test.js sends the cast to the engine and compares).
+const weaponStrike = (sp) => (sp.def.effects ?? []).some((st) => st?.weaponAttack);
+function strikeList(S, e) {
+  const why = (r) => !baked(r) ? 'it was made before the engine could change a weapon: remake it first (equip it, rest or level up)' : r.untrained ? `${e.name} is not proficient with it` : attackRefusal(S, e, r).replace(/\.$/, '');
+  return (e.attacks ?? []).filter(isWeapon).map((r) => [r, why(r)]);
+}
+// The engine's refusal when no weapon fits ('' when one does, or the spell attacks with none): said before any aiming, so the row is greyed and no foe is tapped for nothing.
+const strikeWhy = (S, e, sp) => {
+  if (!weaponStrike(sp)) return '';
+  const list = strikeList(S, e);
+  return list.some(([, w]) => !w) ? '' : `${e.name} has no weapon ${sp.name} can attack with${list.length ? ` (${list.map(([r, w]) => `${r.name}: ${w}`).join('; ')})` : ' (it has no weapon)'}.`;
+};
 export function spellWhy(S, e, sp) {
   const unfit = untrainedLine(e);      // armour worn without training bars every spell (SRD Armor Training): said before any aiming
   if (unfit) return unfit;
@@ -160,7 +173,7 @@ export function spellWhy(S, e, sp) {
   // A casting time longer than a turn (1 minute, 1 hour...) is refused in a fight (engine/casting.js): the row says so here, so it is not offered as a quick action nor left as noise (#1751).
   if (S.encounter && !TURN_TIMES.includes(sp.time)) return `${sp.name} takes longer than a turn to cast, so it can't be cast during a fight.`;
   return blocked(S, e, sp.time) || (sp.level > 0 && !ritual && !slotChoices(e, sp).length && `${e.name} has no level ${sp.level} spell slots left.`) ||
-    (sp.level > 0 && S.encounter?.flags.slot && 'Only one spell slot can be spent per turn.') || '';
+    (sp.level > 0 && S.encounter?.flags.slot && 'Only one spell slot can be spent per turn.') || strikeWhy(S, e, sp);
 }
 // Features and spells that give Hit Points back, found by what the record says.
 const HEAL_FEATS = ['second-wind', 'lay-on-hands'];
@@ -648,7 +661,7 @@ export function spellRow(S, e, id, { mode = null } = {}) {
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
   const early = spellWhy(S, e, sp), issue = early ? null : rangeIssue(S, e, sp);
   return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what, castNote(e, sp, S, mode?.kind === 'spell' && mode.id === id ? mode.choice : null)].filter(Boolean).join(' · '),
-    why: early || issue.why, ...(issue?.sight ? { keep: true, sight: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
+    why: early || issue.why, ...(issue?.sight ? { keep: true, sight: true } : early && early === strikeWhy(S, e, sp) ? { keep: true } : {}), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }
 
@@ -926,12 +939,12 @@ export function stabilizeRows(S, e) {
   const fighting = !!S.encounter && inFight(S, e.id);
   return Object.values(S.entities).filter((t) => t.id !== e.id && t.side === e.side && t.pos && !t.dead && t.hp <= 0 && !t.cond?.stable && !t.hidden)
     .sort((a, b) => a.name.localeCompare(b.name)).map((t) => {
-      let why = '';
+      let why = '', far = false;
       if (e.hp <= 0) why = `${e.name} is down.`;
       else if (fighting && blocked(S, e, 'action')) why = blocked(S, e, 'action');
       else if (!unblocked(S, e, t)) why = `There is a wall between ${e.name} and ${t.name}.`;
-      else if (apart(S, e, t) * FT > 5) why = `${t.name} is out of reach: stabilizing is done within 5 feet.`;
-      return { id: `stabilize:${t.id}`, kind: 'send', label: `Stabilize ${t.name}`, sub: `A friend is down · Medicine, DC 10${fighting ? '' : ' · a round of time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null,
+      else if (apart(S, e, t) * FT > 5) { why = `${t.name} is out of reach: stabilising is done within 5 feet.`; far = true; }
+      return { id: `stabilize:${t.id}`, kind: 'send', label: `Stabilise ${t.name}`, sub: `A friend is down · Medicine, DC 10${fighting ? '' : ' · a round of time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null, ...(far ? { keep: true } : {}),      // a friend out of reach stays in a fight, greyed with the reason (Decision 6)
         send: { type: 'stabilize', actor: e.id, target: t.id } };
     });
 }
