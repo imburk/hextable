@@ -131,7 +131,7 @@ button.ap-fchip[aria-pressed="true"] { background: var(--accent); color: var(--a
 #sheet.pin .ap-sec.open > .ap-pane { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
 #sheet.pin .ap-sec.open > .ap-h { flex: none; }
 #sheet.pin .ap-likely { display: none; }
-/* #1999: the open Cast pane keeps room for the slot line, the finder, a heading and one whole spell row (about 230 px) whatever the status block takes; the body scrolls instead of squeezing it. */
+/* #1999: the open Cast pane keeps room for the slot line, the finder, a heading and one whole spell row (about 230 px) whatever the status block takes; the grid row has the same floor (actionpanel.js rowsCss), so the body scrolls instead of the pane spilling over the next bar. */
 #sheet.pin .ap-sec.open > #ap-spells { min-height: 230px; }
 #sheet.pin .ap-bar { min-height: 44px; }
 #sheet.pin .ap-bar[aria-expanded="false"] { grid-template-columns: minmax(0, 1fr); padding: 4px 6px; text-align: center; font-size: 13px; }

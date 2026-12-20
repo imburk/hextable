@@ -1759,7 +1759,8 @@ export function initActionPanel(ctx) {
       for (const id of Object.keys(secs)) { const sp = `span ${plan.span[id] ?? cols}`; if (secs[id].style.gridColumn !== sp) secs[id].style.gridColumn = sp; secs[id].classList.toggle('open', plan.pinned && id === openId); }
       { const tc = fold ? `repeat(${cols}, minmax(0, 1fr))` : ''; if (body.style.gridTemplateColumns !== tc) body.style.gridTemplateColumns = tc; body.toggleAttribute('data-fold', fold); }
       const lead = (noteEl.hidden ? 0 : 1) + (panes.down.hidden ? 0 : 1);
-      const rowsCss = plan.pinned ? [...Array(lead).fill('auto'), ...plan.rows.map((r) => (r === 'open' ? 'minmax(164px, 1fr)' : 'auto'))].join(' ') : '';
+      // the open row keeps 164 px; the Cast pane's 274 (bar 44 + the pane's 230, actionpanel.css) so a whole spell row shows and the body scrolls (#1999)
+      const rowsCss = plan.pinned ? [...Array(lead).fill('auto'), ...plan.rows.map((r) => (r === 'open' ? (openId === 'spells' ? 'minmax(274px, 1fr)' : 'minmax(164px, 1fr)') : 'auto'))].join(' ') : '';
       if (body.style.gridTemplateRows !== rowsCss) body.style.gridTemplateRows = rowsCss;
       page.classList.toggle('pin', plan.pinned);
       body.dataset.open = tab && !cost ? tab : cost ? 'cost' : '';
