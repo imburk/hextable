@@ -1,0 +1,157 @@
+// The Hands row (docs/specs/hands.md, Decision 11; stage R10c, #1998): what is in each hand, what Draw and Stow cost in words, "Draw and attack", the log line and the DM's rule.
+// The client imports the rules as ./shared, so the test lays the two side by side in a temporary folder, as actionpanel.test.js does.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'handsrow-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const imp = (f) => import(pathToFileURL(join(tmp, f)));
+const H = await imp('handsrow.js');
+const { attackRows, groupsFor, panelContext } = await imp('actionpanel.js');
+const { handsLine } = await imp('logview.js');
+const { handsRule, HANDS_LINE, HANDS_NAMES } = await imp('tablecontrols.js').catch(() => ({}));
+const { apply, current, makeEntity, SETTINGS } = await imp('shared/engine.js');
+const { derive } = await imp('shared/derive.js');
+const { newGame } = await imp('shared/scenario.js');
+const { viewEvents } = await imp('shared/view.js');
+
+const DM = { role: 'dm', userId: 'dm' };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+const A = { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 8 };
+const sheetOf = (more) => ({ name: 'Brenna', class: 'fighter', level: 5, subclass: 'champion', abilities: A, skills: ['athletics', 'perception'], choices: { 'fighting-style': 'defense' }, weapons: ['longsword', 'longbow'], ...more });
+function field(more = {}, rule = true) {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (id !== 'm1') delete s.entities[id];
+  s.settings.autoEngage = false;
+  const sheet = sheetOf(more);
+  s.entities.hero = makeEntity(derive(sheet).record, { id: 'hero', kind: 'pc', side: 'party', pos: { q: 0, r: 0, z: 0 }, owner: 'pat', ownerName: 'pat' });
+  s.entities.hero.sheet = structuredClone(sheet);
+  ok(apply(s, { type: 'place', actor: 'm1', to: { q: 3, r: 0 } }, DM));
+  if (rule) ok(apply(s, { type: 'setting', key: 'weaponsInHand', value: 'on' }, DM));
+  return s;
+}
+const fight = (s) => {
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 6 }, DM));
+  for (let i = 0; i < 20 && current(s) !== 'hero'; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+};
+
+test('the row: a chip for each hand, the weapon held, the Shield, empty; none for a monster or a form', () => {
+  const s = field();
+  const h = H.handsRow(s, s.entities.hero);
+  assert.deepEqual(h.chips.map((c) => [c.kind, c.label]), [['weapon', 'Longsword'], ['empty', 'empty']]);
+  assert.deepEqual(h.draws.map((d) => d.key), ['longbow']);
+  assert.equal(H.handsSummary(s, s.entities.hero), 'Longsword');
+  const t = field({ shield: true });
+  assert.deepEqual(H.handsRow(t, t.entities.hero).chips.map((c) => c.kind), ['weapon', 'shield']);
+  assert.equal(H.handsRow(t, t.entities.hero).draws[0].why, 'Brenna has no hand free for Longbow.', 'no hand free: the engine\'s words');
+  assert.equal(H.handsSummary(t, t.entities.hero), 'Longsword and Shield');
+  assert.equal(H.handsRow(s, s.entities.m1), null, 'a monster keeps no hands');
+  s.entities.hero.form = { kept: { attacks: [] } };
+  assert.equal(H.handsRow(s, s.entities.hero), null, 'a creature in a form has its weapons in the form');
+});
+
+test('costs in words: free outside a fight, with the attack, the one interaction, then the Utilize action; the engine\'s own reason when it is not the turn', () => {
+  const s = field();
+  assert.equal(H.handsRow(s, s.entities.hero).draws[0].words, 'free');
+  assert.equal(H.handsRow(s, s.entities.hero).stows.longsword.words, 'free');
+  fight(s);
+  const h = () => H.handsRow(s, s.entities.hero);
+  assert.equal(h().draws[0].words, 'free: your one interaction');
+  assert.deepEqual(h().draws[0].send, { type: 'wield', actor: 'hero', draw: 'longbow' });
+  ok(apply(s, { type: 'wield', actor: 'hero', stow: 'longsword' }, DM));
+  assert.equal(h().draws[0].words, 'Utilize action', 'the interaction is used');
+  assert.equal(H.costWords({ time: 'attack' }), 'free with your attack');
+  assert.equal(H.costWords({ time: null }), 'free');
+  const t = field();
+  fight(t);
+  while (current(t) === 'hero') ok(apply(t, { type: 'endTurn', actor: 'hero' }, DM));
+  assert.match(H.handsRow(t, t.entities.hero).draws[0].why, /isn't Brenna's turn/);
+});
+
+test('"Draw and attack": the rule on and the weapon sheathed, the row arms the attack with first; off, the row is as it was', () => {
+  const s = field({ weapons: ['longsword', 'dagger', 'longbow'] });
+  fight(s);
+  const row = () => attackRows(s, s.entities.hero).find((r) => r.id === 'atk:dagger');
+  assert.equal(row().mode.extra.first.draw, 'dagger');
+  assert.match(row().sub, /^Draw and attack · /);
+  assert.deepEqual(attackRows(s, s.entities.hero).find((r) => r.id === 'atk:longsword').mode, { kind: 'attack', id: 'longsword' }, 'the weapon in hand is the plain row');
+  assert.equal(row().armed, false);
+  assert.equal(attackRows(s, s.entities.hero, { mode: row().mode }).find((r) => r.id === 'atk:dagger').armed, true, 'armed with its own change');
+  assert.equal(attackRows(s, s.entities.hero, { mode: row().mode }).find((r) => r.id === 'atk:longsword').armed, false);
+  ok(apply(s, { type: 'place', actor: 'm1', to: { q: 1, r: 0 } }, DM));
+  const act = { type: 'attack', actor: 'hero', target: 'm1', attack: 'dagger', ...row().mode.extra };
+  const r = ok(apply(s, act, DM));
+  assert.ok(r.events.some((e) => e.type === 'hands' && e.drew === 'dagger' && e.by === 'attack'), 'the one send draws and attacks');
+  assert.equal(attackRows(s, s.entities.hero).find((r) => r.id === 'atk:longbow').kind, 'hands', 'a Longbow beside a sword takes two changes, and one is all a row can send: the sentence');
+  const off = field({ weapons: ['longsword', 'dagger'] }, false); fight(off);
+  assert.equal(attackRows(off, off.entities.hero).find((r) => r.id === 'atk:dagger').mode.extra, undefined);
+  assert.doesNotMatch(attackRows(off, off.entities.hero).find((r) => r.id === 'atk:dagger').sub, /Draw/);
+});
+
+test('a weapon no one change makes ready is a dimmed row that opens the Hands row with the engine\'s sentence', () => {
+  const s = field({ shield: true, weapons: ['greatsword', 'longsword'] });
+  fight(s);
+  const g = attackRows(s, s.entities.hero).find((r) => r.id === 'atk:greatsword');
+  assert.equal(g.kind, 'hands');
+  assert.equal(g.dim, true);
+  assert.match(g.handsWhy, /Two-Handed weapon and needs both hands/);
+  assert.match(g.sub, /^Hands full/);
+  assert.equal(g.why, '', 'not greyed away: it is kept, so the tap can say why');
+});
+
+test('a Bonus Action attack carries no change: its row is the sentence, not a draw', () => {
+  const s = field({ weapons: ['longsword', 'dagger'] });
+  const hf = H.drawFirst(s, s.entities.hero, s.entities.hero.attacks.find((a) => a.id === 'dagger'), { bonus: true });
+  assert.equal(hf.first, null);
+  assert.match(hf.why, /not in hand/);
+  assert.equal(H.drawFirst(field({}, false), field({}, false).entities.hero, s.entities.hero.attacks[0]), null, 'the rule off: nothing');
+});
+
+test('the HTML of the row: a button for each weapon and empty hand, what a tap offers under it', () => {
+  const s = field();
+  const h = H.handsRow(s, s.entities.hero);
+  const html = H.handsHtml(h);
+  assert.match(html, /data-hand="stow:longsword"/);
+  assert.match(html, /data-hand="empty"/);
+  assert.doesNotMatch(html, /data-wield/);
+  const stow = H.handsHtml(h, { open: 'stow:longsword' });
+  assert.match(stow, /data-wield="stow:longsword"[^>]*>.*Stow Longsword/s);
+  const draw = H.handsHtml(h, { open: 'empty' });
+  assert.match(draw, /data-wield="draw:longbow"/);
+  assert.match(draw, /Draw Longbow<\/span><small>free</);
+  assert.equal(H.handsHtml(null), '');
+  assert.match(H.sheetHandsHtml(s, s.entities.hero), /In hand: Longsword\./);
+  assert.equal(H.sheetHandsHtml(s, s.entities.m1), '');
+});
+
+test('the hands row goes in the Attack group; the log says who drew or stowed what, and a throw says nothing', () => {
+  const s = field();
+  fight(s);
+  const ctx = panelContext(s, s.entities.hero, { dm: true });
+  assert.ok(groupsFor(s, s.entities.hero, ctx, { dm: true }).groups.find((g) => g.id === 'attacks').rows.some((r) => r.id === 'atk:longbow'));
+  const name = (id) => (id === 'hero' ? 'Brenna' : id);
+  const w = (id, k) => (k === 'longsword' ? 'Longsword' : null);
+  assert.equal(handsLine({ type: 'hands', id: 'hero', hands: [], stowed: 'longsword', by: 'free' }, name, w), 'Brenna stows their Longsword.');
+  assert.equal(handsLine({ type: 'hands', id: 'hero', hands: [], drew: 'longsword', by: 'utilize' }, name, w), 'Brenna draws their Longsword (Utilize action).');
+  assert.equal(handsLine({ type: 'hands', id: 'm1', drew: true }, name, w), 'm1 draws a weapon.');
+  assert.equal(handsLine({ type: 'hands', id: 'hero', hands: [], by: 'thrown' }, name, w), null);
+  assert.equal(handsLine({ type: 'attack', id: 'hero' }, name, w), null);
+  const r = ok(apply(s, { type: 'wield', actor: 'hero', stow: 'longsword' }, DM));
+  assert.match(handsLine(r.events.find((e) => e.type === 'hands'), name, (id, k) => H.carriedKeys(s.entities[id]).includes(k) ? 'Longsword' : null), /stows their Longsword/);
+  assert.ok(viewEvents, 'events as players are told them are the same type');
+});
+
+test('the table rule control: off by default, a line for each value, the engine\'s two choices', () => {
+  assert.deepEqual(Object.keys(HANDS_NAMES), SETTINGS.weaponsInHand);
+  assert.deepEqual(Object.keys(HANDS_LINE), SETTINGS.weaponsInHand);
+  for (const v of SETTINGS.weaponsInHand) assert.ok(HANDS_LINE[v].length > 40 && HANDS_LINE[v].length < 140, `${v}: one line`);
+  assert.deepEqual(handsRule(undefined), { value: 'off', text: HANDS_LINE.off });
+  assert.deepEqual(handsRule({ weaponsInHand: 'on' }), { value: 'on', text: HANDS_LINE.on });
+  assert.equal(handsRule({ weaponsInHand: 'maybe' }).value, 'off');
+});

@@ -207,3 +207,18 @@ body:is(.drawer-open, .menu-arc, .df-open, .cc-open) #rest-chip { display: none;
 #turn-quick .tq-br { flex: 0 0 100%; height: 0; padding: 0; margin: -4px 0 0; }
 #turn-quick .tq[data-quick="feat-more"] { flex: 0 1 auto; border-style: dashed; background: transparent; font-weight: 600; }      /* the second row's own "more": the word says it is the features, not the attacks above */
 #turn-quick .tq-feat .tq-sfx { color: var(--muted); font-weight: 600; margin-left: 5px; }
+
+/* The Hands row (handsrow.js, docs/specs/hands.md, Decision 11): a chip for each hand, one line on a phone, and what a tap on a chip offers under it. 44 px for a thumb. */
+.ap-hands { display: flex; align-items: stretch; gap: 6px; margin: 0 0 6px; }
+.ap-handl { align-self: center; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; flex: 0 0 auto; }
+.ap-hand { flex: 1 1 0; min-width: 0; min-height: 48px; display: grid; align-content: center; gap: 1px; padding: 4px 8px; text-align: left; border-radius: var(--radius); }
+.ap-hand b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-hand small { color: var(--muted); font-size: 11px; }
+.ap-hand.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); } .ap-hand.on small { color: inherit; }
+.ap-hand.empty { border-style: dashed; } .ap-hand.empty b { font-weight: 400; color: var(--muted); }
+span.ap-hand { border: 1px solid var(--line); }
+.ap-handoffer { display: grid; gap: 6px; margin: 0 0 8px; padding: 6px; border: 1px solid var(--accent); border-radius: var(--radius); }
+.ap-handgo { min-height: 44px; display: grid; gap: 1px; padding: 4px 12px; text-align: left; }
+.ap-handgo small { color: var(--muted); font-size: 12px; } .ap-handgo.off { border-style: dashed; opacity: .75; } .ap-handgo.off small { color: var(--ink); }
+.ap-handnote { color: var(--muted); }
+.ap-row.dim { opacity: .75; } .ap-row.dim .ap-t { font-weight: 400; }
