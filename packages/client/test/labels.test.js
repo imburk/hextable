@@ -118,6 +118,52 @@ test('#1851: "Following" gives way to a kept name and to the parts of another, n
   assert.deepEqual(fol([it('b', at(300, 300))]), ['a']);
 });
 
+test('#1978: a level pill gives way to the lead mark, a chip or a height tag of another creature, not to its own', () => {
+  const plate = at(150, 40, 70, 16), mark = at(160, 44, 80, 16);
+  const pillOf = (more, pilled = true) => keepNames([it('jed', at(150, 22), { tier: TIER.selected, pill: plate, pilled }), ...more]).pills.has('jed');
+  assert.equal(pillOf([]), true, 'alone it stays');
+  assert.equal(pillOf([it('zaarth', at(300, 300), { dist: 5, parts: [mark] })]), false, 'Zaarth\'s lead mark is under the selected creature\'s plate: the plate goes');
+  assert.equal(pillOf([it('zaarth', at(300, 300), { dist: 5, parts: [at(300, 40, 80, 16)] })]), true, 'a mark that is clear of it: it stays');
+  assert.equal(keepNames([it('jed', at(150, 22), { pill: plate, parts: [mark] })]).pills.has('jed'), true, 'its own parts never count');
+  assert.equal(pillOf([it('zaarth', at(300, 300), { dist: 5, parts: [at(plate.x + plate.w + MARGIN - 1, 40, 40, 16)] })], false), false, 'a plate that was not drawn needs the margin');
+  assert.equal(pillOf([it('zaarth', at(300, 300), { dist: 5, parts: [at(plate.x + plate.w + MARGIN, 40, 40, 16)] })], false), true, 'and has it');
+  assert.equal(pillOf([it('zaarth', at(300, 300), { dist: 5, parts: [at(plate.x + plate.w + 1, 40, 40, 16)] })], true), true, 'a plate that is drawn stays at a pixel');
+  const heap = (sel) => keepNames([it('zaarth', at(300, 300), { dist: 5, parts: [mark] }), it('jed', at(150, 22), { tier: sel, pill: plate })]);
+  for (const t of [TIER.marked, TIER.turn, TIER.selected, TIER.lit, TIER.rest]) assert.equal(heap(t).pills.has('jed'), false, `whatever its tier (${t}), the plate goes and the mark does not`);
+  assert.equal(heap(TIER.selected).pills.has('zaarth'), true, 'Zaarth has no plate to take away');
+});
+
+test('#1978: "Following" gives way to a pill that is drawn; a pill that gave way takes nothing', () => {
+  const f = at(100, 40, 80, 16), own = at(100, 70, 50, 14), plate = at(120, 44, 70, 16);
+  const fol = (more) => keepNames([it('a', own, { follow: f }), ...more]).follows.has('a');
+  assert.equal(fol([it('b', at(300, 300), { dist: 1, pill: plate })]), false, 'the plate of another is over the mark: the mark goes');
+  assert.equal(fol([it('b', at(300, 300), { dist: 1, pill: at(300, 300, 70, 16) })]), true, 'a plate that is clear of it');
+  // a plate that gave way is not drawn and takes nothing from a mark: b's plate is under a's own mark here, so it goes, and a's follow mark stays
+  const r = keepNames([it('a', own, { follow: f, parts: [at(110, 44, 40, 16)] }), it('b', at(300, 300), { dist: 1, pill: plate })]);
+  assert.equal(r.pills.has('b'), false, 'the plate of b is under a\'s mark: it goes'); assert.equal(r.follows.has('a'), true, 'and so a\'s follow mark, which no plate is over, stays');
+  const own1 = keepNames([it('a', own, { follow: f, pill: plate })]);
+  assert.equal(own1.follows.has('a'), true, 'its own pill is not another creature\'s');
+  const pad = (g, followed) => keepNames([it('a', own, { follow: f, followed }), it('b', at(300, 300), { dist: 1, pill: at(f.x + f.w + g, 40, 30, 16) })]).follows.has('a');
+  assert.equal(pad(MARGIN - 1, false), false); assert.equal(pad(MARGIN, false), true); assert.equal(pad(1, true), true, 'a mark that is drawn needs no margin');
+});
+
+test('#1978: the crowd on a phone: the leader\'s mark shows whole, the followers\' marks are folded into it, and no mark lies under a plate that is drawn', () => {
+  // Five heroes within two hexes. Zaarth leads (mark among his parts), the four others follow, Jed is selected and has a plate over Zaarth's mark.
+  const row = (id, x, y, extra = {}) => it(id, at(x, y + 16, 50, 14), { dist: 10, follow: at(x - 10, y, 80, 16), ...extra });
+  const heroes = [
+    row('zaarth', 200, 300, { dist: 12, parts: [at(190, 300, 68, 16)], follow: null }),
+    row('jed', 160, 300, { tier: TIER.selected, dist: 9, pill: at(165, 312, 90, 16) }),
+    row('sanator', 120, 316), row('ventus', 170, 322), row('kagrul', 210, 330),
+  ];
+  const r = keepNames(heroes);
+  assert.equal(r.pills.has('jed'), false, 'Jed\'s plate gives way to Zaarth\'s mark');
+  const shown = heroes.filter((h) => r.follows.has(h.id) && h.follow).map((h) => h.follow);
+  const marks = [...heroes.flatMap((h) => h.parts ?? []), ...shown], plates = heroes.filter((h) => h.pill && r.pills.has(h.id)).map((h) => h.pill);
+  for (const m of marks) for (const p of plates) assert.ok(!meets(m, p), 'a mark that is drawn is under no plate that is drawn');
+  for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) assert.ok(!meets(shown[i], shown[j]), 'and the marks that are drawn do not meet one another');
+  assert.equal(r.follows.has('zaarth'), true, 'the leader has no follow mark to give way');
+});
+
 test('#1962: the lead mark of a label that lost its name says whose it is; a label that kept its name draws "Leading"', () => {
   assert.equal(leadWords('Zaarth', false), '★ Leading', 'the name is drawn under the mark: as before');
   assert.equal(leadWords('Zaarth', true), '★ Zaarth leads');
