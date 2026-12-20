@@ -34,3 +34,13 @@ test('the bar says who is choosing and what', () => {
   assert.equal(deskLine({ trigger: 'hit', options: [{ name: 'Shield' }] }, 'Ventus'), 'Ventus is choosing: use Shield?');
   assert.equal(deskLine({ trigger: 'ownHit' }, 'Ventus'), 'Ventus is choosing: add a smite?');
 });
+
+test('#2001: a question is up for a player while their prompt is a question, and not once it is cleared or only a waiting notice', async () => {
+  const { questionUp } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+  assert.equal(questionUp({ prompt: { n: 1, trigger: 'ownHit', options: [] } }, false), true);
+  assert.equal(questionUp({ prompt: null }, false), false, 'the desk answered: the card must close');
+  assert.equal(questionUp({}, false), false);
+  assert.equal(questionUp({ prompt: { waiting: true } }, false), false);
+  assert.equal(questionUp({ pending: { n: 1 } }, true), true);
+  assert.equal(questionUp({ pending: null }, true), false);
+});
