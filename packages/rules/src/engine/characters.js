@@ -537,7 +537,7 @@ export const handlers = {
       time = cost.time;
       if (time === 'action') need(s, e, 'action', 'utilize');
     }
-    if (lift) { const i = e.loose.indexOf(lift); e.loose.splice(i, 1); if (!e.loose.length) delete e.loose; }
+    if (lift) { const i = e.loose.indexOf(lift); if (i >= 0) e.loose.splice(i, 1); if (!e.loose.length) delete e.loose; }
     if (how[0] === 'draw') e.hands = [...hands, key];
     else e.hands = hands.filter((k, i) => i !== hands.indexOf(key));
     if (a.free !== true) pay(s, e, time);

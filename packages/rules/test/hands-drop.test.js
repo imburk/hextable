@@ -54,7 +54,7 @@ test("0 Hit Points: the weapon in hand lies loose where the creature stood; the 
   assert.ok(hero.cond.unconscious);
   assert.deepEqual(hero.hands, []);
   assert.deepEqual(hero.loose, [{ key: "longsword", at: { q: 0, r: 0, z: 0, level: s.map.levels[0].id } }]);
-  assert.deepEqual(handsEv(r), [{ type: "hands", id: "hero", hands: [], dropped: ["longsword"], by: "fell" }]);
+  assert.deepEqual(handsEv(r), [{ type: "hands", id: "hero", hands: [], dropped: ["longsword"], cause: "fell" }]);
   assert.equal(copiesOf(hero, "longsword"), 0, "the longsword is not on the person");
   assert.equal(copiesOf(hero, "javelin"), 1, "the javelin is");
   // Hit by a blow in a fight: the same, through `damage`.
@@ -123,7 +123,7 @@ test("Sleep: a creature put to sleep drops what it holds", () => {
   assert.ok(g.cond.unconscious, "the second save failed");
   assert.deepEqual(g.hands, []);
   assert.deepEqual(g.loose.map((l) => l.key), ["longsword"]);
-  assert.deepEqual(handsEv(r).map((e) => [e.dropped, e.by]), [[["longsword"], "fell"]]);
+  assert.deepEqual(handsEv(r).map((e) => [e.dropped, e.cause]), [[["longsword"], "fell"]]);
 });
 
 test("pick up where it lies in a fight: the turn's free interaction, then the Utilize action; the loose entry goes", () => {
@@ -272,7 +272,7 @@ test("the DM's drop: a held weapon goes to the ground where the creature stands;
   refusedClean(s, { type: "wield", actor: "hero", drop: "longsword", draw: "javelin" }, DM, /Name one weapon/);
   refusedClean(s, { type: "wield", actor: "hero", drop: "longsword", free: true }, DM, /costs nothing already/);
   const r = ok(apply(s, { type: "wield", actor: "hero", drop: "longsword" }, DM));
-  assert.deepEqual(handsEv(r), [{ type: "hands", id: "hero", hands: [], dropped: ["longsword"], by: "dm" }]);
+  assert.deepEqual(handsEv(r), [{ type: "hands", id: "hero", hands: [], dropped: ["longsword"], cause: "dm" }]);
   assert.deepEqual(hero.loose.map((l) => l.key), ["longsword"]);
   assert.ok(!hero.cond.unconscious, "the creature is not hurt by it");
   // It picks it up again, in a fight at the cost of an interaction.
@@ -293,7 +293,7 @@ test("what players are told: their own in full; a creature they see, that it dro
   const foe = built(s, "bandit", sheetOf({ name: "Marl", weapons: ["shortsword", "shortbow"] }), { q: 2, r: 1 }, null);
   foe.side = "foe";
   const r = down(s);
-  assert.deepEqual(viewEvents(handsEv(r), s, SAM), [{ type: "hands", id: "hero", hands: [], dropped: ["longsword"], by: "fell" }]);
+  assert.deepEqual(viewEvents(handsEv(r), s, SAM), [{ type: "hands", id: "hero", hands: [], dropped: ["longsword"], cause: "fell" }]);
   assert.deepEqual(view(s, PAT).entities.hero.loose, s.entities.hero.loose);
   const r2 = ok(apply(s, { type: "wield", actor: "bandit", drop: "shortsword" }, DM));
   assert.deepEqual(viewEvents(handsEv(r2), s, PAT), [{ type: "hands", id: "bandit", dropped: true }]);

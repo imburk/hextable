@@ -430,7 +430,7 @@ function firstChange(s, e, first) {
 // Make the change (after every check of the attack has passed). `by`: 'attack' in a fight; 'free' outside one, where a change costs nothing.
 function takeFirst(e, change, by, ev) {
   e.hands = change.hands;
-  if (change.lift) { e.loose.splice(e.loose.indexOf(change.lift), 1); if (!e.loose.length) delete e.loose; }
+  if (change.lift) { const i = e.loose.indexOf(change.lift); if (i >= 0) e.loose.splice(i, 1); if (!e.loose.length) delete e.loose; }
   ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [change.how === 'draw' ? 'drew' : 'stowed']: change.key, ...(change.lift ? { picked: true } : {}), by });
 }
 // A thrown weapon leaves the hand as the throw is made, hit or miss (Decision 2, rule 3). One drawn as part of its throw was never in hand: nothing changes and nothing is said.
