@@ -493,6 +493,7 @@ function describeStepOf(action, events, before, after) {
     case 'endEncounter': label = 'The fight was ended'; break;
     case 'again': label = `${who} used ${(events.find((e) => e.type === 'act' && e.actor === a.actor)?.name) ?? 'a spell'} again`; break;
     case 'endEffect': label = 'A lasting effect was ended'; break;
+    case 'effectTime': label = 'A lasting effect was given a new time'; break;
     case 'unmeld': label = `${who} left the stone`; break;
     case 'moveZone': label = a.drift === true ? `${who} moved a drifting cloud to ${a.to && Number.isInteger(a.to.q) ? `${a.to.q},${a.to.r}` : 'a new place'}` : `${who} rolled a lasting area to ${a.to && Number.isInteger(a.to.q) ? `${a.to.q},${a.to.r}` : 'a new place'}`; break;
     case 'rest': label = 'The long rest'; break;

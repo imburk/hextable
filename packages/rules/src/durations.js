@@ -345,7 +345,30 @@ export function restamp(enc, key) {
   return id ? `${m[1]}:${m[2]}:${id}` : key;
 }
 // A part with `ends.second` (Sleep, Sleep Breath) is not one: it waits for its creature's turn end only while the spell runs. If the spell's time runs out first it ends with it, and no second save is made (the spell is over: it has nothing to put on the creature).
-const ownTiming = (p) => !p.ended && (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd') && p.ends.second !== true;
+export const ownTiming = (p) => !p.ended && (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd') && p.ends.second !== true;
+
+// The DM changes how long a lasting effect has left (`effectTime`, docs/specs/rules-expansion.md, "Build notes: T2 effect edit"). `a` is the action: `rounds` for an effect timed by a fight, `minutes` for one timed by the clock,
+// counted from now. Gives `{ until }`, the effect's new end (its `turn` kept), or `{ refuse }`, the words for a DM who cannot have it. It changes nothing: the caller sets `fx.until` once it has been given one.
+export const MOST_MINUTES = 1000000;            // the bound `advanceTime` has
+export function retimed(s, fx, a) {
+  const u = fx.until;
+  if (!u) return { refuse: `${fx.name} has no time to change: it lasts until the DM ends it.` };
+  const live = fx.parts.filter((p) => !p.ended);
+  if (live.length && live.every(ownTiming)) return { refuse: `${fx.name} ends on turn boundaries of its own: a new time would change none of them.` };
+  const rounded = u.enc !== undefined;
+  if (rounded && s.encounter?.id !== u.enc) return { refuse: `${fx.name} is timed by a fight that is not on.` };
+  const key = rounded ? 'rounds' : 'minutes', other = rounded ? 'minutes' : 'rounds';
+  if (a[other] !== undefined || a[key] === undefined) return { refuse: `${fx.name} is timed in ${key}${rounded ? ' of the fight' : ' of the world clock'}: give ${key}, and not ${other}.` };
+  const n = a[key];
+  if (rounded) {
+    if (!Number.isInteger(n) || n < 1) return { refuse: `${fx.name} needs a whole number of rounds, at least 1.` };
+    if (n > MOST_MINUTES / ROUND) return { refuse: `${fx.name} cannot last more than ${MOST_MINUTES / ROUND} more rounds.` };
+    return { until: { ...u, round: s.encounter.round + n } };
+  }
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < ROUND - EPS) return { refuse: `${fx.name} needs at least 1 round (${ROUND} minute) more.` };
+  if (n > MOST_MINUTES) return { refuse: `${fx.name} cannot last more than ${MOST_MINUTES} more minutes.` };
+  return { until: { ...u, clock: s.clock + n } };
+}
 
 // An effect's time ran out: it ends, except parts that keep their own turn boundary.
 function expire(s, ev, fx) {
