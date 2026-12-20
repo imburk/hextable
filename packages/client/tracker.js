@@ -252,7 +252,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
 export function createTracker(ctx) {
   const { root } = ctx;
   const ticked = new Set();
-  let lastKey = '', held = false, stale = false, heldTimer = 0, ask = null, edit = null;      // ask: the Concentration effect whose End waits for its confirm (#1958); edit: { id, on, val, until }, the effect whose Time editor is open, the number typed so far, and its `until` when it opened (#1977); edit: { id, val, until } the effect whose Time editor is open, the number typed so far, and the time it had when the editor opened (#1977)
+  let lastKey = '', held = false, stale = false, heldTimer = 0, ask = null, edit = null;      // ask: the Concentration effect whose End waits for its confirm (#1958); edit: { id, on, val, until }, the effect whose Time editor is open, the number typed so far, and its `until` when it opened (#1977)
   root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span><span id="tr-clock"></span></div><button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
     <p class="tr-split" id="tr-split" hidden></p>
     <div class="tr-dm" id="tr-dm" hidden><input id="tr-amt" type="number" inputmode="numeric" min="0" placeholder="Amount" aria-label="Hit Points amount">
