@@ -191,7 +191,7 @@ export function effectsOn(S, e, dm = false) {
 }
 
 // One row. `opts`: { dm, mine(e), ticked: Set, ask } . The same function draws every viewer's row; what differs is what the state holds.
-// `ask`: the id of the Concentration effect whose End waits for its confirm (#1958). `edit`: { id, val } for the effect whose Time editor is open (#1977). The End and Time controls are the DM's alone.
+// `ask`: the id of the Concentration effect whose End waits for its confirm (#1958). `edit`: { id, on, val } for the effect whose Time editor is open, in the row of the creature `on` (#1977). The End and Time controls are the DM's alone.
 export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null, edit = null } = {}) {
   if (item.unseen) return `<li class="tr-ghost${item.now ? ' now' : ''}" data-side="unseen"${item.now ? ' aria-current="step"' : ''}><span class="tr-init"></span><span class="tr-main"><span class="tr-name">Something moves unseen</span></span></li>`;
   const { e, now, init } = item, enc = S.encounter, nm = shownName(S, e);
@@ -224,7 +224,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   if (e.cond?.stable && !stable) conds.push('Stable');
   const fxs = effectsOn(S, e, dm), fx = dm ? [] : fxs.map((f) => f.text);      // the DM's effects are drawn below the row, each with its End
   const fxRow = dm && fxs.length ? `<span class="tr-fx">${fxs.map((f) => {
-    const id = esc(f.id), editing = edit?.id === f.id && f.time;
+    const id = esc(f.id), editing = edit?.id === f.id && edit.on === e.id && f.time;      // an effect is drawn in its caster's row and its target's: the editor opens in the row that was tapped
     const body = editing
       ? `<span class="tr-time" role="group" aria-label="Time left of ${esc(f.name)}"><input class="tr-time-n" type="number" inputmode="${f.time.unit === 'rounds' ? 'numeric' : 'decimal'}" min="${f.time.unit === 'rounds' ? 1 : 0.1}" step="${f.time.unit === 'rounds' ? 1 : 'any'}" value="${esc(edit.val)}" aria-label="${f.time.unit === 'rounds' ? 'Rounds' : 'Minutes'} left of ${esc(f.name)}"><span class="tr-unit">${f.time.unit === 'rounds' ? 'rounds' : 'min'}</span><button type="button" data-do="fxtime-set" data-fx="${id}">Set</button><button type="button" data-do="fxtime-no" data-fx="${id}">Cancel</button></span>`
       : ask === f.id
@@ -252,7 +252,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
 export function createTracker(ctx) {
   const { root } = ctx;
   const ticked = new Set();
-  let lastKey = '', held = false, stale = false, heldTimer = 0, ask = null, edit = null;      // ask: the Concentration effect whose End waits for its confirm (#1958); edit: { id, val, until }, the effect whose Time editor is open, the number typed so far, and its `until` when it opened (#1977); edit: { id, val, until } the effect whose Time editor is open, the number typed so far, and the time it had when the editor opened (#1977)
+  let lastKey = '', held = false, stale = false, heldTimer = 0, ask = null, edit = null;      // ask: the Concentration effect whose End waits for its confirm (#1958); edit: { id, on, val, until }, the effect whose Time editor is open, the number typed so far, and its `until` when it opened (#1977); edit: { id, val, until } the effect whose Time editor is open, the number typed so far, and the time it had when the editor opened (#1977)
   root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span><span id="tr-clock"></span></div><button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
     <p class="tr-split" id="tr-split" hidden></p>
     <div class="tr-dm" id="tr-dm" hidden><input id="tr-amt" type="number" inputmode="numeric" min="0" placeholder="Amount" aria-label="Hit Points amount">
@@ -290,7 +290,7 @@ export function createTracker(ctx) {
     const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link, ask, edit };
     list.innerHTML = rs.map((r) => rowHTML(S, r, opts)).join('') || '<li class="tr-empty">Nobody yet.</li>';
     list.scrollTop = keep;
-    if (typing) list.querySelector?.('.tr-time-n')?.focus?.();
+    if (typing || edit?.focus) { const n = list.querySelector?.('.tr-time-n'); n?.focus?.(); if (edit?.focus) { n?.select?.(); edit.focus = false; } }      // a freshly opened editor takes the cursor (and the phone's keyboard), once
     const key = `${enc ? 'f' : 'x'}${enc?.turn}${enc?.round}`;
     if (key !== lastKey) { lastKey = key; list.querySelector('.now')?.scrollIntoView({ block: 'nearest' }); }
   }
@@ -325,8 +325,7 @@ export function createTracker(ctx) {
     if (!fx) return;
     if (w === 'fxtime') {      // #1977: the Time editor opens beside the tag, filled with what is left; it and the End ask do not stand together
       const t = timeOffer(ctx.state(), fx); if (!t) return;
-      ask = null; edit = { id: fx.id, val: String(t.left), until: JSON.stringify(fx.until) }; render();
-      list.querySelector?.('.tr-time-n')?.focus?.(); list.querySelector?.('.tr-time-n')?.select?.();
+      ask = null; edit = { id: fx.id, on: b.closest('li')?.dataset.id, val: String(t.left), until: JSON.stringify(fx.until), focus: true }; render();      // the redraw may wait for a finger to lift (#1390): render() puts the cursor in when it does draw
       return;
     }
     if (w === 'fxtime-no') { edit = null; render(); return; }

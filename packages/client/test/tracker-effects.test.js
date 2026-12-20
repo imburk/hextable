@@ -188,8 +188,8 @@ test('Time opens an editor beside the tag, filled with what is left; Set sends e
   tap(list, 'fxtime', fx.id, 'fighter');
   const left = fx.until.round - s.encounter.round;
   assert.match(list.innerHTML, new RegExp(`class="tr-time-n" type="number" inputmode="numeric" min="1" step="1" value="${left}"`));
-  assert.match(list.innerHTML, /data-do="fxtime-set"/);
-  assert.ok(!list.innerHTML.includes(`data-do="endfx" data-fx="${fx.id}"`), 'the editor takes the place of End while it is open');
+  assert.equal(list.innerHTML.match(/data-do="fxtime-set"/g).length, 1, 'one editor, in the row that was tapped (the effect is drawn in its caster\'s row too)');
+  assert.equal(list.innerHTML.match(new RegExp(`data-do="endfx" data-fx="${fx.id}"`, 'g')).length, 1, 'the editor takes the place of End while it is open, in that row');
   tap(list, 'fxtime-no', fx.id, 'fighter');
   assert.ok(!list.innerHTML.includes('fxtime-set') && timeBtn(list.innerHTML, fx.id), 'Cancel: back to the tag');
   assert.deepEqual(sent, []);
