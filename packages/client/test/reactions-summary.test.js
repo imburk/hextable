@@ -75,3 +75,29 @@ test('the rest of the tab is not summarised: the choices after a hit keep their 
   const html = RX.reactionsHtml(s, e, { panel: true });
   assert.match(html, /data-hit-set="divine-smite"/);
 });
+
+// #1988: Change brings the editor's first row to the top of the scrolling pane (the summary may have been scrolled so only its button showed).
+test('opening Change asks for the editor to be brought into view, once, and the rule leaves a margin', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { s, e } = game({ shield: 'ask' });
+  const calls = [];
+  const el = (cls) => ({ scrollIntoView: (o) => calls.push([cls, o]) });
+  const btn = { listeners: [], addEventListener(t, f) { if (t === 'click') this.listeners.push(f); } };
+  const first = el('rx');
+  const root = { querySelectorAll: (q) => (q === '[data-rx-change="open"]' ? [btn] : []), querySelector: (q) => (q === '.rx' ? first : null) };
+  RX.bindReactions(root, e, () => {});
+  assert.equal(calls.length, 0, 'a bind alone scrolls nothing');
+  RX.bindReactions(root, e, () => {});
+  assert.equal(calls.length, 0, 'a redraw alone scrolls nothing');
+  btn.listeners[0]();                                   // the click on Change, before the panel redraws
+  assert.equal(calls.length, 0, 'not before the editor is drawn');
+  RX.bindReactions(root, e, () => {});                  // the redraw with the selects
+  assert.equal(calls.length, 0, 'a frame later, after the focus has moved to Done');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].block, 'start');
+  RX.bindReactions(root, e, () => {}); await new Promise((r) => setTimeout(r, 60));
+  assert.equal(calls.length, 1, 'a later redraw (a select changed) does not move the pane again');
+  assert.match(readFileSync(join(here, '../style.css'), 'utf8'), /#ap-reactions \.rx[^{]*\{ scroll-margin-top: \d+px; \}/);
+  assert.ok(s);
+});

@@ -81,7 +81,13 @@ export function reactionsHtml(S, e, { panel = false, dm = false, edit = false } 
   return `<section id="sheet-reactions"><h3>Reactions</h3>${status}${body}${apart}${legend}<p class="note">Standing instructions: the engine follows them when the moment comes, even on someone else's turn. Only you and the DM see them.</p></section>`;
 }
 
+// #1988: Change opens the selects where the summary was; if the summary had been scrolled so only its button showed, the editor's top was above the fold. The click is seen here before the panel
+// redraws (its own handler is bound after this one), and the next bind, for the drawn editor, brings its first row to the top of the scrolling pane (`scroll-margin-top`, style.css).
+const opened = new WeakSet();
 export function bindReactions(root, e, act) {
+  for (const b of root.querySelectorAll('[data-rx-change="open"]')) b.addEventListener('click', () => opened.add(root));
+  // After the click's own handler has moved the focus to Done (which scrolls Done into view, the bottom of the editor), a frame later.
+  if (opened.delete(root)) (globalThis.requestAnimationFrame ?? ((f) => setTimeout(f, 0)))(() => root.querySelector('.rx')?.scrollIntoView?.({ block: 'start', inline: 'nearest' }));
   for (const c of root.querySelectorAll('[data-lg-set]')) c.onchange = () => act({ type: 'legendarySet', actor: e.id, set: { [c.dataset.lgSet]: c.checked } });
   for (const sel of root.querySelectorAll('[data-lg-self]')) sel.onchange = () => act({ type: 'legendarySet', actor: e.id, set: { self: sel.value === 'self' } });
   for (const sel of root.querySelectorAll('[data-hit-set]')) sel.onchange = () => act({ type: 'hitChoices', actor: e.id, set: { [sel.dataset.hitSet]: sel.value } });
