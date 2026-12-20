@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, closePanels, openTab, panelTab, tapGuarded, placeBeside, chip, waitShown } from './lib.mjs';
+import { spawnNear, sleep, scenario, wait, state, open, playSolo, closePanels, openTab, panelTab, tapGuarded, placeBeside, chip, waitShown } from './lib.mjs';
 
 // ---------- the Hands row (docs/specs/hands.md, Decision 11; stage R10c, #1998) ----------
 // The DM turns the table rule `weaponsInHand` on from the table rules; a fighter (Hal: Longsword in hand, a Dagger and a Greatsword sheathed) in a fight on his turn has a Hands row at the top of Attack:
@@ -42,7 +42,7 @@ async function hands(browser, url, label, opts) {
         });
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Hal'));
         id = (await hal()).id;
-        foe = await state(page, (S) => Object.values(S.entities).find((e) => e.side === 'foe' && e.hp > 0).id);
+        foe = await spawnNear(page, 'ogre', { near: id, radius: 6, min: 3, sightFrom: id, name: 'Target' });       // an Ogre: a Dagger does not end the fight
         await placeBeside(page, foe, id);
         await page.evaluate((f) => { document.getElementById('dm-auto').checked = false; const S = window.hextable.state; window.hextable.act({ type: 'startEncounter', center: S.entities[f].pos, radius: 8 }); }, foe);
         await wait(page, () => window.hextable.state.encounter, null, 8000);
