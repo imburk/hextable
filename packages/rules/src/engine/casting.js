@@ -4,7 +4,7 @@ import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, chargeDice, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
-import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, savedBy, barBy, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
+import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, retimed, savedBy, barBy, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, unsentFloors, unsentFloorsText, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, rangedBarred, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
@@ -1227,6 +1227,21 @@ export const handlers = {
     // Leaving the stone costs 5 feet of movement (`unmeld`); a player may not end the spell any cheaper.
     if (ctx.role !== 'dm' && fx.parts.some((p) => p.meld && !p.ended)) fail(`${fx.name} ends when its caster leaves the stone: use unmeld.`);
     endEffect(s, ev, fx, own || !src ? `${src?.name ?? 'its caster'} ended it` : 'the DM ended it');
+  },
+  // The DM changes how long a lasting effect has left: `rounds` for one timed by the fight, `minutes` for one timed by the clock, counted from now. durations.js `retimed` says what it may be
+  // (docs/specs/rules-expansion.md, "Build notes: T2 effect edit"). { type: 'effectTime', effect, rounds | minutes }
+  effectTime(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can change how long an effect lasts.');
+    const fx = effectsOf(s).find((x) => x.id === a.effect) || fail('No such effect.');
+    const t = retimed(s, fx, a);
+    if (t.refuse) fail(t.refuse);
+    fx.until = t.until;
+    // Told to the players only where they are sent the effect (view-zones.js): it is the party's by its caster or by a creature it is on. The new time is told only where the caster is the party's; elsewhere the state
+    // they are sent may hold it back (a zone of a caster they do not know of), so only that it changed. An effect that is not the party's is the DM's alone (`hush`).
+    const src = s.entities[fx.source], mine = src?.side === 'party' ? src : fx.parts.map((p) => s.entities[p.target]).find((c) => c?.side === 'party');
+    const left = a.rounds !== undefined ? `${a.rounds} round${a.rounds === 1 ? '' : 's'}` : `${a.minutes} minute${a.minutes === 1 ? '' : 's'}`;
+    ev.push(mine ? { type: 'note', id: mine.id, text: src?.side === 'party' ? `${fx.name}: the DM made it last ${left} more` : `${fx.name} on ${mine.name}: the DM changed how long it lasts` }
+      : { type: 'note', hush: true, text: `${fx.name}: the DM made it last ${left} more` });
   },
   // A spell's later action (`again` on the spell; docs/specs/rules-expansion.md, "A spell's later action (`again`)"): the caster runs the spell's own steps again while its lasting effect runs.
   // { type: 'again', actor, effect, ...the cast's own aim fields (hex, toward, target, targets) }
