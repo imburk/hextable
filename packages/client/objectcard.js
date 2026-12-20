@@ -1,8 +1,10 @@
 // The card at a map object (issue #1918): a tap on a lever, a chest or a door the selected hero could use shows its name and its uses as buttons; one tap on a use sends it, or walks the hero to the nearest cell
 // the engine's own reach (`nearObject`) holds from and then sends it (`pending`, taken up by `updated` when the walk's own update comes). Where the tap met the hero's body over the object's cell or edge, the card
 // first asks which was meant. What decides is objectuse.js (pure, tested); this is the screen and the memory of the walk. Nothing new is sent to players: only objects the view already sends are read.
-import { usesFor, objectName } from './shared/engine.js';
-import { objectDef } from './shared/walls.js';
+import { usesFor, objectName, objectShown } from './shared/engine.js';
+import { objectDef, objectHexes } from './shared/walls.js';
+import { gridOf } from './shared/grid.js';
+import { objectUnderFinger, objectWhy } from './tilepick.js';       // #1992
 import { objectUses, reachPlan, objectsTapped, afterWalk, dropWords, askStep, standOf, askSay, armedWords, armUse } from './objectuse.js';
 
 const turnOf = (S) => (S?.encounter ? `${S.encounter.id ?? 0}:${S.encounter.round}:${S.encounter.turn}` : 'none');
@@ -51,6 +53,13 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
       const o = S.map.objects.find((x) => x.id === card.object);
       if (!o) return close();
       const uses = objectUses(S, e, o.id);
+      if (card.info && !uses.length) {       // #1992: an object seen where no tile was sent: its name, its state and why nothing is offered from here
+        const d = objectDef(o);
+        host.innerHTML = `<p class="uc-t"><b>${esc(objectName(o))}</b> <small>${esc(d.states[o.state]?.name ?? o.state)}</small></p><p class="uc-why">${esc(objectWhy({ door: d.kind === 'door', blocks: !!d.states[o.state]?.blocks?.includes('move') }))}</p><button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
+        host.hidden = false; place(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
+        return;
+      }
+      if (card.info) card.info = false;       // a use has come up since: it is the ordinary card
       if (!uses.length) return close();
       const opts = options(e), plan = reachPlan(S, e, o.id, opts, plans(e, opts));
       const state_ = objectDef(o).states[o.state]?.name ?? o.state;
@@ -98,13 +107,32 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
   });
   addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && card) close(); });
 
+  // #1992: a tap that met no tile (`hit.hex` null) on an object drawn where none was sent opens its card, which says what it is. Only objects the state shows are read, as the Use list reads them.
+  function seen(S, e, raw) {
+    const G = gridOf(S.map), candidates = [];
+    for (const o of S.map.objects ?? []) {
+      const d = objectDef(o);
+      if (!d || d.kind === 'pile' || d.connects || !objectShown(S.map, o) || !standOf(S, o)) continue;
+      const pts = objectHexes(o, G).map((h) => screen({ q: h.q, r: h.r, z: standOf(S, o).z })).filter(Boolean);
+      if (pts.length) candidates.push({ id: o.id, mid: { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length } });
+    }
+    const id = objectUnderFinger(candidates, { hex: null, at: raw.at ?? null });
+    if (!id) { close(); return false; }
+    disarm();
+    card = { object: id, raw, at: raw.at ?? null, info: true };
+    openHero = e.id; openAt = { ...e.pos };
+    render();
+    return true;
+  }
+
   return {
     close, go, open: () => !!card,
     // A tap on the map (move mode): true if it was the card's. `raw`: the renderer's hit; `hit`: the settled hit (its `hex`); `tapped`: the creature under the finger, if any.
     tap(raw, hit, tapped) {
       if (raw.noObject) return false;
       const S = state(), e = S?.entities[selected()];
-      if (!S || !e || !mine(e) || !e.pos || !hit.hex || (tapped && tapped.id !== e.id)) { close(); return false; }
+      if (!S || !e || !mine(e) || !e.pos || (tapped && tapped.id !== e.id)) { close(); return false; }
+      if (!hit.hex) return seen(S, e, raw);       // #1992: a tap that met no tile
       const found = objectsTapped(S, e, { hex: hit.hex, at: raw.at ?? null, screen });
       if (!found.length) { close(); return false; }
       const first = found[0].id, many = found.length > 1;
