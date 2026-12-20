@@ -14,6 +14,7 @@ import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked } from './shared/imbue.js';
 import { attackRefusal } from './shared/weapons.js';
+import { handsRow, handsHtml, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
@@ -418,7 +419,7 @@ function strikeRow(S, e, a, base, mode) {
   const what = [ch.use, ch.brutal, ch.cunning].filter(Boolean).map((o) => o.name).join(' or ');
   const bits = [ch.use ? `${ch.use.name} changes the weapon` : '', ch.brutal ? `${ch.brutal.dice} more damage and an effect, no Advantage` : '', ch.cunning ? `${ch.cunning.dice} dice of Sneak Attack${ch.cunning.dice ? ' for effects' : ''}` : ''].filter(Boolean);
   const offered = [ch.use, ch.brutal, ch.cunning].filter(Boolean), stuck = offered.every((o) => o.why);
-  return { id: `strike:${a.id}`, kind: 'strike', attack: a.id, label: `${a.name} with ${what}`, sub: bits.join(' · '), chip: base.chip, time: base.time, armed: armedBy(mode, 'attack', a.id) && !!mode.extra,
+  return { id: `strike:${a.id}`, kind: 'strike', attack: a.id, label: `${a.name} with ${what}`, sub: bits.join(' · '), chip: base.chip, time: base.time, armed: armedBy(mode, 'attack', a.id) && !!mode.extra && !onlyFirst(mode.extra),
     why: base.why || (stuck ? offered[0].why : '') };
 }
 
@@ -458,10 +459,12 @@ export function attackRows(S, e, { mode = null } = {}) {
     const time = flurry || pooled ? null : bonusTime ? 'bonus' : 'action';
     const reach = a.type === 'melee' ? `reach ${a.reach ?? 5} ft` : a.range ? `range ${a.range[0]}/${a.range[1]} ft` : '';
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
-    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, sub: [`${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
-      chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && !mode.extra, arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id }, ranged: a.type === 'ranged' };
+    const hf = drawFirst(S, e, a, { bonus: flurry || bonusTime });       // handsrow.js: the table holds attacks to the weapons in hand and this one is not ready
+    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, sub: [hf ? (hf.first ? hf.words : /is not in hand/.test(hf.why) ? 'Sheathed' : 'Hands full') : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
+      chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && (!mode.extra || (!!hf?.first && onlyFirst(mode.extra))), arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id, ...(hf?.first ? { extra: { first: hf.first } } : {}) }, ranged: a.type === 'ranged' };
+    if (hf && !hf.first) Object.assign(row, { kind: 'hands', handsWhy: hf.why, dim: true, arm: undefined, mode: undefined });       // nothing one change fixes: a tap opens the Hands row with the engine's sentence
     rows.push(row);
-    const strike = strikeRow(S, e, a, row, mode);
+    const strike = hf ? null : strikeRow(S, e, a, row, mode);
     if (strike) rows.push(strike);
     rows.push(...strikeRows(S, e, a, row, mode));                  // Grapple, Shove and Punch and Grab: the Unarmed Strike's other options (grapple.js)
   }
@@ -1347,6 +1350,7 @@ export function initActionPanel(ctx) {
       case 'arm': return ctx.setMode(r.armed ? ctx.move : r.mode);
       case 'again': return ctx.again(e, r.again, r.armed);
       case 'strike': return ctx.openAttack(e, r.attack);
+      case 'hands': handsOpen = 'empty'; handsFor = e.id; ctx.toast(r.handsWhy, true, 4200); ctx.render(); return panes.attacks.querySelector('.ap-hands')?.scrollIntoView?.({ block: 'nearest' });       // handsrow.js: the weapon is not ready and no one change fixes it: the Hands row, with the engine's sentence
       case 'spell': return r.via && !r.armed ? castVia(e, r.via, r.spell) : ctx.castSpell(e, r.spell, r.armed);
       case 'meta': return ctx.metamagic?.(e)?.onClick();
       case 'chooser': return ctx.openFeature(e, r.feature, r.leave ? { leave: true } : undefined);       // #1900: the End form chip opens the card with "Leave the form" as its main button
@@ -1432,7 +1436,7 @@ export function initActionPanel(ctx) {
   const rollTagHtml = (roll) => (rollLabel(roll) ? `<span class="ap-roll" data-roll="${roll === 'attack' || roll === 'none' ? roll : 'save'}">${esc(rollLabel(roll))}</span> ` : '');
   const rowHtml = (r) => {
     const wid = `ap-w-${esc(r.id).replace(/[^\w-]/g, '_')}`, tag = r.kind === 'none' && !r.why ? 'div' : 'button';
-    return `<${tag}${tag === 'button' ? ' type="button"' : ''} class="ap-row${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}${r.far ? ' far' : ''}${tag === 'div' ? ' info' : ''}${r.bad ? ' bad' : ''}" data-row="${esc(r.id)}"${r.spell && SPELLS[r.spell] ? spellAttrs(r.spell) : ''}${tag === 'button' ? ` aria-disabled="${r.why ? 'true' : 'false'}"` : ''}${r.why ? ` aria-describedby="${wid}"` : ''}>
+    return `<${tag}${tag === 'button' ? ' type="button"' : ''} class="ap-row${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}${r.far ? ' far' : ''}${tag === 'div' ? ' info' : ''}${r.bad ? ' bad' : ''}${r.dim ? ' dim' : ''}" data-row="${esc(r.id)}"${r.spell && SPELLS[r.spell] ? spellAttrs(r.spell) : ''}${tag === 'button' ? ` aria-disabled="${r.why ? 'true' : 'false'}"` : ''}${r.why ? ` aria-describedby="${wid}"` : ''}>
     <span class="ap-top"><span class="ap-t">${r.sign ? `<span class="ap-sign" aria-hidden="true">${esc(r.sign)}</span> ` : ''}${esc(r.label)}</span>${r.chip ? `<span class="ap-chip">${esc(r.chip)}</span>` : ''}</span>${r.sub || rollLabel(r.roll) ? `<small class="ap-s">${rollTagHtml(r.roll)}${esc(r.sub ?? '')}</small>` : ''}${pipsHtml(r.pips)}${r.why ? `<small class="ap-why" id="${wid}">${esc(r.why)}</small>` : ''}</${tag}>`;
   };
   const rowsHtml = (list) => list.map((r) => { const on = r.kind === 'item' && picking?.id === r.id; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, curE) : ''); }).join('');
@@ -1511,7 +1515,7 @@ export function initActionPanel(ctx) {
     const names = it.names.map((n) => carriedRow(n.id, n.label, n.count > 1 ? `x${n.count}` : '', n.acts, '')).join('');
     const ground = it.ground.map((p) => `<div class="ap-row ap-gear info" data-pile="${esc(p.object)}"><span class="ap-top"><span class="ap-t">${esc(p.label)}</span>${p.unseen ? '<span class="ap-chip">Not seen by the players</span>' : ''}</span>${
       p.things.map((x) => `<span class="ap-line"><span>${esc(x.label)}</span>${btn({ ...x, label: 'Pick up' }, wid(p.things[0]))}</span>`).join('')}${p.all ? `<span class="ap-acts">${btn(p.all, wid(p.things[0]))}</span>` : ''}${timeLine}${why(p.things.slice(0, 1))}</div>`).join('');
-    setHtml(panes.items, `${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
+    setHtml(panes.items, `${handsHead(S, e)}${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
       ground ? `<h4 class="ap-head">On the ground here</h4><div class="ap-list">${ground}</div>` : ''}${
       lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${!it.any ? `<p class="ap-why-line">${fight ? 'Nothing to do with what you carry now.' : 'Nothing carried.'}</p>` : ''}`);
   }
@@ -1553,11 +1557,35 @@ export function initActionPanel(ctx) {
   const pick = $('set-paneltab');
   if (pick) { pick.value = pref(); pick.onchange = () => { prefs.set('hextable.panelTab', pick.value); sel = { key: '', tab: null }; ctx.render(); }; }
 
+  // The Hands row (handsrow.js): what is in each hand and what a tap on a chip offers. `handsOpen`: 'stow:<key>', 'empty' or 'shield', for the creature `handsFor`.
+  let handsOpen = '', handsFor = null;
+  const handsHead = (S, e) => {
+    if (handsFor !== e.id) { handsFor = e.id; handsOpen = ''; }
+    const h = ctx.mine(e) ? handsRow(S, e, { dry: ctx.canDry?.() ? ctx.dry : null }) : null;
+    if (!h) return '';
+    const sh = shieldRow(S, e);
+    return handsHtml(h, { open: handsOpen, shield: sh && e.shield ? { ...sh, why: sh.why || '' } : null });
+  };
+  const handsClick = (ev) => {
+    const S = ctx.state(), e = S.entities[ctx.selected()];
+    const chip = ev.target.closest('[data-hand]'), go = ev.target.closest('[data-wield]');
+    if (!e || (!chip && !go)) return;
+    if (chip) { handsOpen = handsOpen === chip.dataset.hand ? '' : chip.dataset.hand; return ctx.render(); }
+    if (ctx.skipping()) return;
+    const h = handsRow(S, e, { dry: ctx.canDry?.() ? ctx.dry : null }), k = go.dataset.wield;
+    const c = k === 'shield' ? shieldRow(S, e) : k.startsWith('stow:') ? h?.stows[k.slice(5)] : h?.draws.find((d) => `draw:${d.key}` === k);
+    if (!c) { handsOpen = ''; return ctx.render(); }
+    if (c.why) return ctx.toast(c.why);
+    handsOpen = ''; ctx.act(c.send);
+  };
+  body.addEventListener('click', handsClick);
+
   // The list of one group, as HTML: the move meter and the companions' picker above it where they belong.
   function groupPane(S, e, id, list, mode) {
     let head = '';
     if (id === 'move') head = moveHead(S, e);
     if (id === 'move' || id === 'attacks' || id === 'companions') head += ctx.comp?.picker(e) ?? '';
+    if (id === 'attacks') head = handsHead(S, e) + head;
     if (id === 'heal' && !list.length) head += `<p class="ap-why-line">${esc(`${e.name} has no healing spell or item.`)}</p>`;
     rowsBy[id] = list;
     setHtml(panes[id], listHtml(head, list));
@@ -1701,7 +1729,7 @@ export function initActionPanel(ctx) {
         panes[id].hidden = !isOpen;
         rowsBy[id] = g.offered;
         // The likeliest row, inline, on my turn: the first group's first usable row (it replaces the old choice of a tab)
-        const lk = secs[id].querySelector('.ap-likely'), top = g === first && !isOpen ? g.offered.find((r) => !r.why && r.kind !== 'none') : null;
+        const lk = secs[id].querySelector('.ap-likely'), top = g === first && !isOpen ? g.offered.find((r) => !r.why && r.kind !== 'none' && r.kind !== 'hands') : null;
         lk.hidden = !top;
         if (top) { lk.dataset.rid = top.id; const t = `${top.label}${top.sub ? ` · ${top.sub}` : ''}`; if (lk.textContent !== t) lk.textContent = t; lk.setAttribute('aria-label', `${g.label}: ${top.label}`); }
         order++;

@@ -24,6 +24,7 @@ export const PARTY_FIELDS = {
   // Its numbers: defences, speeds, senses, abilities, proficiencies.
   ac: 'sent', acBase: 'sent', acNow: 'sent', acWhy: 'sent', hp: 'sent', maxHp: 'sent', maxLost: 'sent', maxLostHits: 'sent', abilLost: 'sent', tempHp: 'sent', tempFx: 'sent', speed: 'sent', speeds: 'sent', hover: 'sent', senses: 'sent', prof: 'sent', abil: 'sent', initBonus: 'sent',
   saveProf: 'sent', saveBonus: 'sent', skills: 'sent', expertise: 'sent', skillBonus: 'sent', tools: 'sent', resist: 'sent', vuln: 'sent', immune: 'sent', conditionImmune: 'sent',
+  hands: 'sent',               // the weapons it holds, as keys of its own attack records (docs/specs/hands.md, Decision 10)
   armour: 'sent', shield: 'sent', untrained: 'sent', critOn: 'sent', bonusActs: 'sent',
   // What it can do and what it has left.
   features: 'sent', feats: 'sent', attacks: 'sent', actions: 'sent', spells: 'sent', spellAbil: 'sent', castAbil: 'sent', pact: 'sent', slots: 'sent', slotsMax: 'sent',
@@ -92,6 +93,7 @@ export const SETTING_FIELDS = {
   sight: 'sent', diagonals: 'sent', squareRange: 'sent', areaFill: 'sent', squareCover: 'sent', autoEngage: 'sent', passiveFind: 'sent', vertical: 'sent', climbing: 'sent',
   cover: 'sent', creatureCover: 'sent', engageRange: 'sent', unseenTurns: 'sent', foeHealth: 'sent', diceThrow: 'sent', pace: 'sent', conclusion: 'sent', xpShare: 'sent', watching: 'sent',
   strikeFirst: 'sent', away: 'sent', breaks: 'sent', scoreReroll: 'sent', scoreRerollBelow: 'sent', scoreRerollResult: 'sent', hpMethod: 'sent', hpRollLow: 'sent',
+  weaponsInHand: 'sent',       // whether attacks are held to the weapons in hand (docs/specs/hands.md): a rule the players play by
   legendaryWindows: 'sent', legendaryResistance: 'sent', characters: 'sent', level: 'sent',     // that a table takes characters people bring, and the adventure's levels, are no secret (portable-characters.md, Decision 5)
 };
 

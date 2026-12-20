@@ -39,7 +39,7 @@ export { BOND_KINDS, BOND_MAX } from './engine/companions.js';   // companions (
 export { vanish } from './engine/resolve.js';
 export { presetSlots, SHAPES, SLOT_MAX, slotsFor, validFormation, validSlot } from './engine/world.js';   // formations (#303)
 export { aimArea, aloft, areaHexes, areaTargets, CATCH_UP, contentName, creatureType, holdsOf, isPile, moveOptions, nearObject, NOTICE_FEET, objectName, objectShown, openContents, PILE_MAX, pileContents, pileOpen, SEARCH_FEET, shelledReach, targetsFor } from './engine/world.js';
-export { GEAR_MAX, HAND_FEET, interactionOf, passTargets, pickUpsFor } from './engine/characters.js';
+export { GEAR_MAX, HAND_FEET, interactionOf, passTargets, pickUpsFor, wieldCost } from './engine/characters.js';
 export { acBaseOf, acNow, acOf, acShown, checkBonus, knownCover, passive, rollMode } from './engine/rolls.js';
 export { makeEntity } from './engine/sheets.js';
 export { ENGAGE_RANGE } from './engine/movement.js';

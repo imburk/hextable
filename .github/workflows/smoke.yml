@@ -168,7 +168,7 @@ jobs:
           - {group: g16, minutes: 12.5, timeout: 24, passes: 'dieconfirm link bringchar water species swapstab portal'}
           - {group: g17, minutes: 11.0, timeout: 23, passes: 'rolledhp cubes placeaim keys windows fly import breath'}
           - {group: aimrange, minutes: 6.3, timeout: 14, passes: 'aimrange'}
-          - {group: nextaims, minutes: 5.5, timeout: 13, passes: 'nextaims'}
+          - {group: nextaims, minutes: 8.5, timeout: 17, passes: 'nextaims hands'}
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
           - {group: g19, minutes: 12.0, timeout: 26, passes: 'fissures adventure pad labelheap'}
           - {group: g21, minutes: 11, timeout: 17, passes: 'modelhost cancelaim tvsize classfeatures'}

@@ -18,7 +18,10 @@ const FIXTURE = new URL("./fixtures/starters-built-golden.json", import.meta.url
 // also carry `legendary` and `legend`; none of the creatures here does, and they are left out of the hash all the same, so a later monster in the starter valley cannot move it.
 // #1297 (W82 6): Ritual Adept's text is reworded (it now says what #980 built); read back as main had it, so the recorded hashes stand.
 const RITUAL_NOW = "Cast a Ritual spell from your spellbook as a Ritual without preparing it. The engine builds Ritual casts (10 minutes longer, no slot) but holds no spellbook, so it casts only the spells the Wizard has prepared; the DM checks the spellbook and makes the cast.", RITUAL_MAIN = "Cast any Ritual spell in your spellbook as a Ritual without preparing it. Ritual casting is not built.";
-const old = (x) => { const o = JSON.stringify(x, (k, v) => (k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 35 ? 31 : k === "legendary" || k === "legend" ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v)); return o; };
+// `hands` (R10a, #1987) is a sent view field the old golden never had, so every view hash would change: read it back as it was (the golden is not re-recorded).
+// `swap: true` (R10b, #1993) is in the turn's budget after an attack of the Attack action by a character that carries a weapon (the change of weapon that attack left for after), and the budget is
+// sent on the party's turn: read back as it was, without it. Nothing else here is named `swap`.
+const old = (x) => { const o = JSON.stringify(x, (k, v) => (k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 35 ? 31 : k === "legendary" || k === "legend" || k === "hands" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v)); return o; };
 const sha = (x) => createHash("sha256").update(old(x)).digest("hex").slice(0, 16);
 
 function run() {

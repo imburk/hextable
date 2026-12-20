@@ -131,6 +131,7 @@ const REGISTRY = {
   adventure: ['adventure'],
   pad: ['pad'],
   labelheap: ['labelheap'],
+  hands: ['hands'],       // #1998
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);

@@ -15,7 +15,7 @@ import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, obj
 import { cure } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { timePasses } from './travel.js';
-import { handHolds } from '../weapons.js';
+import { copiesOf, handHolds, handsHeld, handsUsed, inHand, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
 import { cleanPurse, COINS } from '../market.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
@@ -23,10 +23,12 @@ import { mod } from '../derive.js';
 
 const COIN_MOST = 10_000_000;        // coins of one kind a purse holds (docs/specs/shops.md, Decision 4)
 
-// A Shield needs a hand: one holding a creature in each (docs/specs/grapple-shove.md, Decision 4) has none.
+// A Shield needs a hand: one holding a creature in each (docs/specs/grapple-shove.md, Decision 4) has none, and at a table that holds attacks to the hands (the rule `weaponsInHand`)
+// the weapons in hand count (docs/specs/hands.md, Decision 2, rule 5). With the rule off a Shield taken up beside two weapons puts the second away (engine/sheets.js, carryPlay), as R10a built it.
 function freeHandForShield(s, e) {
-  const held = handHolds(s, e);
+  const held = handHolds(s, e), mine = handsHeld(s) ? inHand(e) ?? [] : [];
   if (held.length >= 2) fail(`${e.name} has no hand free for a Shield: it is holding ${held.map((t) => t.name).join(' and ')}. Let go first (letGo).`);
+  if (held.length + mine.length >= 2) fail(`${e.name} has no hand free for a Shield: it is holding ${[...mine.map((k) => weaponName(e, k) ?? k), ...held.map((t) => t.name)].join(' and ')}. Stow a weapon first (wield).`);
 }
 
 // Who is rolling ability scores: a member by their user id, the DM by theirs (or 'dm' where there is none, as in a game on one device).
@@ -278,6 +280,7 @@ export const handlers = {
         handlers.addCharacter(s, { record: derive(sheet, hpOpts(s)).record, ...(a.at ? { at: a.at } : {}) }, ctx, ev);
         const made = s.entities[ev.findLast((x) => x.type === 'spawned').id];
         made.sheet = sheet;
+        made.hands ??= [];
         if (rolled.done.length) ev.push(hpEvent('hpRolled', made, ctx, rolled.done, rolled.con, { why: 'built' }));
         tellMissing(ev, made, sheet);
       } catch (err) { s.rng = rng0; throw err; }
@@ -409,11 +412,16 @@ export const handlers = {
   },
   // Put on or take off a magic item, or a plain suit of armour of the sheet (`item`: its id; `armour` worn, `armourCarried` carried): armour donned, a Shield or weapon held, a ring worn, an Ioun Stone sent to
   // orbit. { type: 'equip', actor, item: key on the sheet, on?: true | false } By its controller or the DM, outside a
-  // fight (donning and doffing take longer than a turn here; drawing a weapon in a fight is not built).
+  // fight (donning and doffing take longer than a turn here). A weapon is drawn or stowed in a fight with `wield` (docs/specs/hands.md, Decision 3): the refusal says so for a magic weapon item.
   equip(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
     e.sheet || fail(`${e.name} was typed in by hand. Build a sheet for them first.`);
-    !inFight(s, e.id) || fail(`${e.name} can't change what they wear in the middle of a fight.`);
+    if (inFight(s, e.id)) {
+      const it = (e.sheet.items ?? []).find((y) => y?.id === a.item), name = it ? weaponName(e, `item-${it.id}`) : null;
+      fail(name !== null
+        ? `${e.name} can't change what they wear in the middle of a fight. ${name} is a weapon: draw or stow it instead (wield).`
+        : `${e.name} can't change what they wear in the middle of a fight.`);
+    }
     const on = a.on ?? true;
     typeof on === 'boolean' || fail('On is true or false.');
     const sheet = structuredClone(e.sheet), x = (sheet.items ?? []).find((y) => y.id === a.item);
@@ -481,6 +489,40 @@ export const handlers = {
     resheet(s, e, sheet, ev);
     if (fight) payAction(s, e, 'utilize');
     ev.push({ type: 'shield', id: e.id, on, ...(key !== undefined ? { key, item: name } : {}) });
+  },
+  // Draw a weapon into a hand, or stow one (docs/specs/hands.md, Decision 3; an attack needs its weapon in hand: weapons.js `handsFull`).
+  // { type: 'wield', actor, draw: key } or { type: 'wield', actor, stow: key } By its controller or the DM, for a creature made from a sheet (`e.hands`); `key` is a weapon id of its
+  // sheet, or `item-<id>` for a magic weapon item. Outside a fight it costs nothing; in one, on its turn, the change its last attack of the Attack action left unused (`budget.swap`, Decision 4),
+  // then the turn's free object interaction, then the Utilize action (`wieldCost`). The DM may add `free: true`: no cost, whoever's turn it is. One weapon each action; refused, nothing changes.
+  // A creature in a form (Wild Shape, Polymorph) is refused: its weapons are merged into the form (the DM's `free` still may, to apply what the engine does not).
+  wield(s, a, ctx, ev) {
+    const e = ent(s, a.actor); control(s, e, ctx);
+    Array.isArray(e.hands) || fail(`${e.name} has no hands the engine keeps: only a character built from a sheet has.`);
+    const how = ['draw', 'stow'].filter((k) => a[k] !== undefined);
+    how.length === 1 || fail('Name one weapon to draw or stow.');
+    const key = a[how[0]];
+    (typeof key === 'string' && key.length > 0 && key.length <= 80) || fail('Name the weapon by its key.');
+    (a.free === undefined || typeof a.free === 'boolean') || fail('Free is true or false.');
+    !a.free || ctx.role === 'dm' || fail('Only the DM can change what a creature holds for nothing.');
+    const name = weaponName(e, key);
+    name !== null || fail(`${e.name} has no such weapon.`);
+    !e.form || a.free === true || fail(`${e.name} is in another form: its weapons are part of it until it turns back.`);
+    const hands = inHand(e), had = hands.filter((k) => k === key).length;         // a key that names no weapon it carries holds nothing (weapons.js `inHand`), and is gone with this change
+    if (how[0] === 'draw') {
+      had < copiesOf(e, key) || fail(`${e.name} already holds ${name}.`);
+      handsUsed(s, e) < 2 || fail(`${e.name} has no hand free for ${name}.`);
+    } else had > 0 || fail(`${e.name} is not holding ${name}.`);
+    let time = null;
+    if (a.free !== true) {
+      const cost = wieldCost(s, e);
+      !cost.why || fail(cost.why);
+      time = cost.time;
+      if (time === 'action') need(s, e, 'action', 'utilize');
+    }
+    if (how[0] === 'draw') e.hands = [...hands, key];
+    else e.hands = hands.filter((k, i) => i !== hands.indexOf(key));
+    if (a.free !== true) pay(s, e, time);
+    ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [how[0] === 'draw' ? 'drew' : 'stowed']: key, by: a.free === true ? 'dm' : time === 'action' ? 'utilize' : time === 'attack' ? 'attack' : 'free' });
   },
   // Attune to a magic item, or end an Attunement, during the next Short Rest (SRD "Attunement": a Short Rest
   // focused on only that item). { type: 'attune', actor, item: key | null, end?: true } By its controller or the DM,
@@ -640,7 +682,14 @@ function interaction(s, e) {
   if (time === 'action') need(s, e, 'action', 'utilize');
   return time;
 }
-const pay = (s, e, time) => { if (time === 'free') s.encounter.flags.interact = true; else if (time === 'action') payAction(s, e, 'utilize'); };
+const pay = (s, e, time) => { if (time === 'free') s.encounter.flags.interact = true; else if (time === 'action') payAction(s, e, 'utilize'); else if (time === 'attack') delete s.encounter.budget.swap; };
+// What drawing or stowing a weapon would cost `e` now (docs/specs/hands.md, Decision 3): `time` null (nothing: outside a fight), 'attack' (nothing: the change its last attack of the Attack action left
+// unused, `budget.swap`, Decision 4; attacks.js sets it), 'free' (the turn's one object interaction) or 'action' (the Utilize action), with `why` when it can't be done now. The first that applies, as `interactionOf` answers for
+// any object; `time` is 'free' or 'action' only on the creature's own turn in a fight, so the budget read here is its own.
+export function wieldCost(s, e) {
+  const cost = interactionOf(s, e);
+  return cost.time !== null && s.encounter.budget.swap === true ? { why: '', time: 'attack' } : cost;
+}
 
 // Run `fn`; if it is refused part way (a sheet that can't take the item), these creatures and the events are put
 // back as they were, so a refused action changes nothing.

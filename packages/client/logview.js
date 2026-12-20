@@ -27,6 +27,18 @@ const TALK = new Set(['say', 'note', 'privateNote', 'checkAsked']);
 // but a thing that happened ("reached level 2"), which reads as "Brenna reached level 2."
 export const stdLine = (name, action) => (/^reached level \d+$/.test(String(action)) ? `${name} ${action}.` : action === 'Shake awake' ? `${name} shakes a creature awake.` : `${name} uses ${action}.`);
 
+// The line for a `hands` event (docs/specs/hands.md, Decision 10): "Brenna draws their Longsword." `weapon(id, key)` is the name of the weapon a key stands for on that creature, or null (a viewer who is
+// only told "it drew" has no key). A throw has its own line (the attack's), so the hands event of one says nothing. Null for an event that is not one, or says nothing.
+export function handsLine(ev, name, weapon = () => null) {
+  if (ev?.type !== 'hands' || ev.by === 'thrown') return null;
+  const who = name(ev.id), key = [ev.drew, ev.stowed].find((k) => typeof k === 'string'), w = key ? weapon(ev.id, key) : null, what = w ? `their ${w}` : 'a weapon';
+  const how = ev.by === 'utilize' ? ' (Utilize action)' : '';
+  if (ev.drew !== undefined) return `${who} draws ${what}${how}.`;
+  if (ev.stowed !== undefined) return `${who} stows ${what}${how}.`;
+  if (ev.dropped !== undefined || ev.by === 'fell') return `${who} drops what they were holding.`;
+  return null;
+}
+
 // A line said at the table, as the log draws it: [text, class]. #1830: narration (Read aloud) is the words alone; a line of the DM's with no speaker and no `narration` field
 // (a ruling, an answer, and every line saved before the field existed) is "DM: ..."; a player out of character is marked as that; a character or NPC speaks in quotes.
 export const sayWords = (ev) => (ev.narration === true ? [ev.text, 'narr']

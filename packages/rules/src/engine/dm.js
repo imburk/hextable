@@ -558,9 +558,16 @@ export const SETTINGS = { sight: SIGHT_RULES,
   legendaryWindows: [true, false],
   // Legendary Resistance (engine/rolls.js, resistFailure; docs/specs/legendary.md, Decision 6): whether a legendary creature spends its uses at a failed save by its standing
   // instruction. On (the first, and the default when absent, old saves too: only an explicit `false` turns it off; stage L4b).
-  legendaryResistance: [true, false] };
+  legendaryResistance: [true, false],
+  // Hands (weapons.js `handsHeld`; docs/specs/hands.md, Decision 2 and the build notes of #1993): whether an attack needs its weapon in hand, and a new grapple or a Shield a hand that holds no weapon.
+  // Off (the first, and the default when absent): what a character holds is kept, drawn, stowed and thrown from, and refuses nothing. Words in SETTING_TEXT.
+  weaponsInHand: ['off', 'on'] };
 // What the square-map settings and the stepping-away rules mean, in words a DM reads beside the choice.
 export const SETTING_TEXT = {
+  weaponsInHand: {
+    off: 'A character may attack with any weapon it carries, whatever it holds (the default). What is in each hand is still kept: drawing, stowing and throwing change it, and it refuses nothing.',
+    on: 'A character made from a sheet needs a weapon in hand to attack with it: both hands for a Two-Handed weapon, a hand free to throw one not in hand or to load a Sling or Hand Crossbow, and a hand that holds no weapon to grapple or take up a Shield. Drawing or stowing is free with each attack of the Attack action, then once a turn, then the Utilize action. Monsters are not held to it. The SRD\'s rule.',
+  },
   characters: {
     'own-trusted': 'Players may offer a character from their own device. You review each one, and tick that you have looked at its history before it is let in (the default).',
     own: 'Players may offer a character from their own device. You review each one; no tick is asked for.',

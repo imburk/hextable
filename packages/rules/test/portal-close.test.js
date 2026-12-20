@@ -65,7 +65,7 @@ test("a parked place's portal is left open by a DM tool and closed by the caster
 const CREATURE_ACTS = new Set([
   "stepAway", "stepBack", "attune", "equip", "shield", "drop", "pickUp", "pass",
   "act", "attack", "dodge", "endTurn", "hitChoices", "hitWall", "reactions", "moveZone", "unmeld",
-  "companionOrder", "command", "dismiss", "recall",
+  "companionOrder", "command", "dismiss", "recall", "wield",
   "check", "escape", "feature", "hide", "letGo", "search", "secondWind", "stabilize", "use", "legendary",
   "dash", "disengage", "dismount", "follow", "forgoMove", "mount", "move", "stand", "buy", "chipIn", "sell", "take",
 ]);

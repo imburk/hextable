@@ -1461,6 +1461,42 @@
   },
   {
     "when": [
+      "packages/rules/src/weapons.js",
+      "packages/rules/src/engine/sheets.js",
+      "packages/rules/src/engine/characters.js",
+      "packages/rules/src/migrate.js",
+      "packages/rules/src/view-events.js",
+      "packages/rules/src/view-fields.js",
+      "packages/rules/src/history.js"
+    ],
+    "tests": [
+      "packages/rules/test/hands.test.js"
+    ],
+    "smoke": [],
+    "why": "#1987: hands (docs/specs/hands.md) are kept by makeEntity, carryPlay and the migration, drawn and stowed by `wield`, told by the `hands` event and labelled in history; hands.test.js plays them together (the twin of a hidden creature's hands is in server/test/twin-worlds.test.js)"
+  },
+  {
+    "when": [
+      "packages/rules/src/weapons.js",
+      "packages/rules/src/engine/attacks.js",
+      "packages/rules/src/engine/characters.js",
+      "packages/rules/src/reactions.js",
+      "packages/rules/src/derive.js",
+      "packages/rules/src/scenario.js",
+      "packages/rules/src/engine/dm.js"
+    ],
+    "tests": [
+      "packages/rules/test/hands-attack.test.js",
+      "packages/rules/test/settings.test.js",
+      "packages/rules/test/weapon-properties.test.js",
+      "packages/rules/test/grapple.test.js",
+      "packages/rules/test/shield-action.test.js"
+    ],
+    "smoke": [],
+    "why": "#1993: at a table whose rule `weaponsInHand` is on (engine/dm.js SETTINGS, off by default) an attack needs its weapon in hand (weapons.js `handsFull` reads `e.hands`); at every table an attack of the Attack action carries one change of weapon (`attack.first`, `budget.swap`) and a thrown weapon leaves the hand; hands-attack.test.js plays each rule, and the weapon, grapple and Shield tests pin the refusals that were there before, word for word. What a character holds by default comes from its record (derive.js, the starters of scenario.js): a change there moves what every test may attack with."
+  },
+  {
+    "when": [
       "packages/client/app.js"
     ],
     "tests": [
@@ -1492,5 +1528,22 @@
       "three"
     ],
     "why": "#1986: three-build.js `buildTerrain` paints the ground by vertex (the shade of the tiles in view blended, the warm cast of a sent light, grey for Darkvision, `litLook`); the three-parity golden must not change under the `rooms` rule, and `three` takes shots of a lit cave at 1280x800 and 390x844"
+  },
+  {
+    "when": [
+      "packages/client/handsrow.js",
+      "packages/client/actionpanel.js",
+      "packages/client/logview.js",
+      "packages/client/tablecontrols.js",
+      "packages/rules/src/weapons.js",
+      "packages/rules/src/engine/characters.js"
+    ],
+    "tests": [
+      "packages/client/test/handsrow.test.js"
+    ],
+    "smoke": [
+      "hands"
+    ],
+    "why": "#1998: the Hands row, \"Draw and attack\" and the log line read the engine's own `wieldCost`, `heldRefusal`, `readyBy` and the `hands` event (weapons.js, engine/characters.js); handsrow.test.js and the smoke pass `hands` play them at a table whose rule `weaponsInHand` is on"
   }
 ]
