@@ -619,3 +619,7 @@ body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just und
 .rx-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .rx-sum ul { list-style: none; margin: 0; padding: 0; } .rx-sum li { padding: 4px 0; } .rx-sum-done { text-align: right; margin-bottom: 6px; }
 .rx-change { min-height: 44px; padding: 0 14px; }
+
+/* The rest card and "Long rest (everyone)" warn of a dying hero (#1991). */
+.rest-dying { color: var(--bad); font-weight: 600; font-size: 14px; margin: 0 0 8px; }
+.rest-dying[hidden] { display: none; }
