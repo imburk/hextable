@@ -1236,12 +1236,16 @@ export const handlers = {
     const t = retimed(s, fx, a);
     if (t.refuse) fail(t.refuse);
     fx.until = t.until;
-    // Told to the players only where they are sent the effect (view-zones.js): it is the party's by its caster or by a creature it is on. The new time is told only where the caster is the party's; elsewhere the state
-    // they are sent may hold it back (a zone of a caster they do not know of), so only that it changed. An effect that is not the party's is the DM's alone (`hush`).
-    const src = s.entities[fx.source], mine = src?.side === 'party' ? src : fx.parts.map((p) => s.entities[p.target]).find((c) => c?.side === 'party');
-    const left = a.rounds !== undefined ? `${a.rounds} round${a.rounds === 1 ? '' : 's'}` : `${a.minutes} minute${a.minutes === 1 ? '' : 's'}`;
-    ev.push(mine ? { type: 'note', id: mine.id, text: src?.side === 'party' ? `${fx.name}: the DM made it last ${left} more` : `${fx.name} on ${mine.name}: the DM changed how long it lasts` }
-      : { type: 'note', hush: true, text: `${fx.name}: the DM made it last ${left} more` });
+    // Told to the players only where they are sent the effect, and then as view-zones.js `viewEffects` sends it: it is the party's by its caster or by a creature it is on. Mirrored from there (it is not exported, and
+    // the engine takes nothing from the view modules): `viewEffects` leaves out a glyph the party does not know of and a `kid` effect with no part on a creature of the party, so such an effect is the DM's alone, and
+    // so is one that is nobody's the party knows of; the note is then marked `hush` (view-events.js). It errs to silence: a `kid` effect the party sees only by a visible condition on a creature it sees is hushed too.
+    // The new time is told only where the caster is the party's; elsewhere the state they are sent may hold it back (a zone of a caster they do not know of), so only that it changed.
+    const src = s.entities[fx.source], onParty = fx.parts.map((p) => s.entities[p.target]).find((c) => c?.side === 'party');
+    const sent = !(fx.parts.some((p) => p.glyph) && !glyphKnown(s, fx)) && !(fx.kid && !onParty);
+    const mine = !sent ? null : src?.side === 'party' ? src : onParty;
+    const end = a.rounds !== undefined ? `${a.rounds} round${a.rounds === 1 ? '' : 's'}` : `${a.minutes} minute${a.minutes === 1 ? '' : 's'}`;
+    ev.push(mine ? { type: 'note', id: mine.id, text: src?.side === 'party' ? `${fx.name}: the DM set it to end in ${end}` : `${fx.name} on ${mine.name}: the DM changed when it ends` }
+      : { type: 'note', hush: true, text: `${fx.name}: the DM set it to end in ${end}` });
   },
   // A spell's later action (`again` on the spell; docs/specs/rules-expansion.md, "A spell's later action (`again`)"): the caster runs the spell's own steps again while its lasting effect runs.
   // { type: 'again', actor, effect, ...the cast's own aim fields (hex, toward, target, targets) }
