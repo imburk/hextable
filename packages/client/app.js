@@ -48,7 +48,7 @@ import { holdWords, heldEndText, noteText, previewState, targetRefusals } from '
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
-import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, lapseStep, deskWaitWords, turnWaitWords, LAPSE_MS } from './allowance.js';
+import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
@@ -1159,9 +1159,7 @@ const offlineOf = (uid) => !!T && !T.solo && (T.lobby?.members ?? []).some((m) =
 const playerHere = (id) => { const e = S?.entities[id], o = e ? ownerOf(S, e) : null; return !e || !!T?.solo || (!!o && (T?.lobby?.members ?? []).some((m) => m.id === o && m.online !== false)); };
 // The party creatures the DM's auto-play is waiting for now (allowance.js): none unless this screen would play the current turn.
 function autoWaits() {
-  const cur = S?.encounter ? current(S) : null;
-  if (!cur || !isDM() || !$('dm-auto').checked || !autoPlays(S, cur, { offline: offlineOf })) return [];
-  return waitingFor(S, { offline: offlineOf });
+  return S?.encounter && isDM() ? deskWaits(S, { auto: $('dm-auto').checked, offline: offlineOf, claimed: playerHere }) : [];
 }
 // #1990: the countdown of a free move nobody is there to take (allowance.js `lapseStep`, set in refresh): the seconds and the bar's run are redrawn here, and at zero the
 // movement is given up as the DM's Don't move does. A beat playing holds it (act is dropped then and the next tick tries again); an offline desk sends nothing.
@@ -1172,7 +1170,7 @@ setInterval(() => {
   lapse = lapseStep(lapse, desk, Date.now(), { turn: `${S.encounter.round}.${S.encounter.turn}` });
   const bar = $('hint');
   bar.style.setProperty('--lapse', String(lapse.left / LAPSE_MS));
-  if (!lapse.due) { if (owedUi === 'wait' && owedDesk.length) { const w = deskWaitWords(desk, lapse.secs, waits.filter((x) => !desk.some((d) => d.id === x.id))); if ($('hint-text').textContent !== w) $('hint-text').textContent = w; } else if (owedUi === 'offer' && lapseDrawn !== lapse.secs) { lapseDrawn = lapse.secs; refresh(); } return; }
+  if (!lapse.due) { if (owedUi === 'wait' && owedDesk.length) { const w = deskWaitWords(desk, lapse.secs, waits.filter((x) => !desk.some((d) => d.id === x.id)), { auto: $('dm-auto').checked }); if ($('hint-text').textContent !== w) $('hint-text').textContent = w; } else if (owedUi === 'offer' && lapseDrawn !== lapse.secs) { lapseDrawn = lapse.secs; refresh(); } return; }
   if (lapse.sent || skipping() || isOffline() || T?.readOnly) return;
   lapse.sent = true;
   for (const d of desk) act({ type: 'forgoMove', actor: d.id }, true);
@@ -1568,8 +1566,7 @@ function showTurnLine() {
   const tl = WAIT.line(screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) })), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
   box.hidden = !tl;
   if (!tl) return;
-  { const cur = S.entities[current(S)], os = cur && cur.side !== 'party' && !tl.mine && !tl.down && !tl.waiting && !S.encounter.between ? offers(S) : [];       // #1990: on every screen, why a foe's turn is not going on
-    if (os.length) tl.text = `${tl.text} \u00b7 ${turnWaitWords(os, (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId))}`; }
+  { const why = turnLineWhy(S, tl, (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId)); if (why) tl.text = `${tl.text} \u00b7 ${why}`; }       // #1990, #2004: on every screen, why a foe's turn is not going on
   if ($('turn-text').textContent !== tl.text) $('turn-text').textContent = tl.text;
   box.classList.toggle('mine', tl.mine); box.classList.toggle('down', !!tl.down);
   const now = S.entities[current(S)];
@@ -2109,11 +2106,11 @@ function refresh() {
   const desk = mode.kind === 'owed' ? [] : unclaimed(waits, playerHere);
   lapse = lapseStep(lapse, desk, Date.now(), { turn: S?.encounter ? `${S.encounter.round}.${S.encounter.turn}` : '' });
   if (offer) {
-    owedUi = 'offer'; hint = offerWords(offer, { armed: mode.kind === 'owed', waiting: waits.some((w) => w.id === offer.id), secs: lapse && desk.some((d) => d.id === offer.id) ? lapse.secs : null });
+    owedUi = 'offer'; hint = offerWords(offer, { armed: mode.kind === 'owed', waiting: waits.some((w) => w.id === offer.id), secs: lapse && desk.some((d) => d.id === offer.id) ? lapse.secs : null, auto: $('dm-auto').checked });
     { const row = flyRow(e); hl.move = reachOf(S, e, (v) => inRow(S.map, row, v.h)); }
   } else if (!hint && mode === MOVE && waits.length) {
     owedUi = 'wait'; owedWho = waits.map((w) => w.id); hint = waitWords(waits);
-    if (desk.length) { owedDesk = desk.map((d) => d.id); hint = deskWaitWords(desk, lapse.secs, waits.filter((w) => !desk.some((d) => d.id === w.id))); }
+    if (desk.length) { owedDesk = desk.map((d) => d.id); hint = deskWaitWords(desk, lapse.secs, waits.filter((w) => !desk.some((d) => d.id === w.id)), { auto: $('dm-auto').checked }); }
   }
   document.getElementById('hint').classList.toggle('owed-desk', owedUi === 'wait' && owedDesk.length > 0);
   if (lapse) document.getElementById('hint').style.setProperty('--lapse', String(lapse.left / LAPSE_MS));
