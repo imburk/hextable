@@ -250,10 +250,10 @@ test("what players are told: the party's own creature, in full; a creature they 
   assert.equal(describeStep(a2, r3.events, b2, s).label, "Brenna drew a weapon");
 });
 
-test("a player's view does not carry hands yet (withheld at this stage); the DM's whole state does", () => {
+test("a party creature's hands are sent to players, as the state keeps them", () => {
   const s = field();
-  assert.equal(view(s, PAT).entities.hero.hands, undefined);
-  assert.deepEqual(s.entities.hero.hands, ["longsword"]);
+  assert.deepEqual(view(s, PAT).entities.hero.hands, ["longsword"]);
+  assert.equal(view(s, PAT).entities.m1.hands, undefined);
 });
 
 test("a remake keeps what is held: a weapon the record no longer has goes, a Shield donned trims, a hand-typed edit drops them", () => {
