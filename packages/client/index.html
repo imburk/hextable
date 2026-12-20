@@ -190,6 +190,7 @@
     <h3 id="dmo-h">DM override</h3>
     <div class="row dmo-who"><select id="dmo-who" aria-label="Creature to change"></select><input id="dmo-amt" type="number" inputmode="numeric" min="1" max="9999" placeholder="Amount" aria-label="Hit Points to heal or take"></div>
     <div class="row"><button type="button" id="dmo-heal" disabled>Heal</button><button type="button" id="dmo-dmg" disabled>Damage</button><button type="button" id="dmo-full" disabled>Full HP</button><button type="button" id="dmo-move" disabled>Move&hellip;</button></div>
+    <div class="row cond-row"><select id="dmo-cond" aria-label="Condition"></select><button type="button" id="dmo-cond-set" disabled>Condition</button><button type="button" id="dmo-cond-clear" disabled>Remove</button></div>
     <div class="row"><button type="button" id="dmo-skip" disabled>Skip turn</button><button type="button" id="dmo-undo" class="undo" disabled aria-label="Undo"><span class="sym-slot"></span><small></small></button><button type="button" id="dmo-window" hidden>Close the legendary pause</button></div>
   </section>
   <div id="dm-table"></div>
@@ -229,6 +230,7 @@
   <section id="dm-creatures-box"><h3>Add monsters</h3>
     <div class="row" id="dm-spawn"></div>
     <label class="check"><input type="checkbox" id="dm-hidden"> Add them hidden from the players</label>
+    <h4 class="cond-h">Condition on the selected creature</h4>
     <div class="row cond-row"><select id="dm-cond" aria-label="Condition"></select><button type="button" id="dm-cond-set">Apply to selected</button><button type="button" id="dm-cond-clear">Remove</button></div>
     <div class="row"><button type="button" id="dm-place">Place selected…</button><button type="button" id="dm-hide" disabled>Hide selected</button><button type="button" id="dm-remove" disabled>Remove selected</button><button type="button" id="dm-fly" disabled>Give selected flight</button><select id="dm-size" disabled aria-label="Size of the selected creature"><option value="tiny">Tiny</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="huge">Huge</option><option value="gargantuan">Gargantuan</option></select><button type="button" id="dm-rest">Long rest</button><button type="button" id="dm-rest-all" title="Everyone on the map rests: monsters get back their uses per day">Long rest (everyone)</button></div>
     <div class="row qe-sure" id="dm-remove-sure" role="alertdialog" aria-labelledby="dm-remove-ask" hidden><span id="dm-remove-ask"></span><button type="button" id="dm-remove-yes" class="leave">Yes, remove</button><button type="button" id="dm-remove-no">Keep</button></div>

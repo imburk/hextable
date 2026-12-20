@@ -2293,6 +2293,7 @@ function renderOverride() {
   const e = S.entities[selId], hp = typeof e?.maxHp === 'number', enc = S.encounter, cur = enc && !enc.between ? S.entities[current(S)] : null;
   for (const id of ['dmo-heal', 'dmo-dmg', 'dmo-full']) $(id).disabled = !hp;
   $('dmo-move').disabled = !e;
+  $('dmo-cond-set').disabled = !e; $('dmo-cond-clear').disabled = !e || !e.cond?.[$('dmo-cond').value];
   $('dmo-skip').disabled = !cur; $('dmo-skip').textContent = cur ? `Skip ${shownName(S, cur)}'s turn` : 'Skip turn';
   $('dmo-window').hidden = !enc?.between;
 }
@@ -2309,6 +2310,9 @@ $('dmo-who').onchange = (ev) => { const id = ev.target.value; if (id) select(id)
 $('dmo-heal').onclick = () => overrideHp(1);
 $('dmo-dmg').onclick = () => overrideHp(-1);
 $('dmo-full').onclick = () => { const e = overridePick(); if (e) act({ type: 'setHp', actor: e.id, hp: e.maxHp }); };
+$('dmo-cond').onchange = () => refresh();
+$('dmo-cond-set').onclick = () => condSet($('dmo-cond').value);
+$('dmo-cond-clear').onclick = () => condClear($('dmo-cond').value);
 $('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); setMode({ kind: 'place' }); };
 $('dmo-skip').onclick = () => { if (S?.encounter && !S.encounter.between) act({ type: 'endTurn', actor: current(S), skip: true }); };
 $('dmo-window').onclick = () => act({ type: 'legendary', done: true });
@@ -3339,15 +3343,18 @@ $('dm-refresh-party').onclick = () => { refreshAsk = { party: true, at: Date.now
 $('dm-rest-all').onclick = () => act({ type: 'rest', ids: Object.values(S.entities).filter((e) => !e.dead).map((e) => e.id) });
 // Conditions: pick one, then put it on the selected creature or take it off.
 $('dm-cond').innerHTML = Object.values(CONTENT.conditions).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-$('dm-cond-set').onclick = () => {
-  const e = S.entities[selId], id = $('dm-cond').value;
+function condSet(id) {
+  const e = S.entities[selId];
   if (!e) return toast('Select a creature first.');
   const def = CONTENT.conditions[id], level = e.cond[id]?.level ?? 0;
   if (!e.cond[id]) act({ type: 'condition', actor: e.id, condition: id, on: true });
   else if (def.levels && level < def.levels) act({ type: 'condition', actor: e.id, condition: id, on: true, level: level + 1 });   // tap again to stack a level
   else act({ type: 'condition', actor: e.id, condition: id, on: false });
-};
-$('dm-cond-clear').onclick = () => { const e = S.entities[selId], id = $('dm-cond').value; if (e?.cond[id]) act({ type: 'condition', actor: e.id, condition: id, on: false }); else toast(e ? `${e.name} doesn't have that condition.` : 'Select a creature first.'); };
+}
+function condClear(id) { const e = S.entities[selId]; if (e?.cond[id]) act({ type: 'condition', actor: e.id, condition: id, on: false }); else toast(e ? `${e.name} doesn't have that condition.` : 'Select a creature first.'); }
+$('dm-cond-set').onclick = () => condSet($('dm-cond').value);
+$('dm-cond-clear').onclick = () => condClear($('dm-cond').value);
+$('dmo-cond').innerHTML = $('dm-cond').innerHTML;   // the override box (#1995) offers the same list
 // Remove selected (#1725): asked again on the page, beside the button, before the engine's `remove` is sent. It names who, and shuts if the selection moves to someone else.
 let removeTimer = 0;
 const removeSure = $('dm-remove-sure');
