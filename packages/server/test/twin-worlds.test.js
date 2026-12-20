@@ -8031,3 +8031,70 @@ const handsTwin = (kind) => {
 test("hands: a creature the party does not know of that draws and stows weapons changes nothing a player is sent (alive)", () => { handsTwin("alive"); });
 test("hands: a dead one the DM still changes the hands of changes nothing a player is sent", () => { handsTwin("dead"); });
 test("hands: one that drew a weapon and was then taken off the map changes nothing a player is sent", () => { handsTwin("gone"); });
+
+// ---- hands, R10e (docs/specs/hands.md, Decision 5, #2006): a creature the party does not know of falls Unconscious and drops what it holds ----
+// The same hidden character as above. The DM's tools put it at 0 Hit Points (it drops its shortbow where it stands: `loose`), a player names it in a `wield` to pick the weapon up (refused in the words of a creature that is not
+// there), the DM drops its weapon by hand and picks it up again, and, in the last state, takes it off the map with a weapon lying (a card for the DM alone). Each state of it: alive (and woken), dead, gone. The party's own fighter
+// falls too in both worlds, so what is told of a creature they know goes on being told: the players are sent the same bytes in both worlds, message for message.
+const handsFallTwin = (kind) => {
+  const ghost = (w) => w.state.entities.ghost;
+  let happened = false;
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r2] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r: r2 } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.putIn();
+    },
+    steps: [
+      (w) => {
+        const g = ghost(w);
+        if (!g) return;
+        w.must({ type: "wield", actor: "ghost", stow: "shortsword" });
+        w.must({ type: "wield", actor: "ghost", draw: "shortbow" });
+        w.must({ type: "setHp", actor: "ghost", hp: 0 });
+        assert.deepEqual(g.hands, [], "it fell and dropped what it held");
+        assert.deepEqual(g.loose.map((l) => l.key), ["shortbow"], "and the hidden case happened: its bow lies where it fell");
+        happened = true;
+      },
+      { by: "Pat", act: { type: "wield", actor: "ghost", draw: "shortbow" } },                     // refused in the words of a creature that is not there, in both worlds
+      { by: "Pat", act: { type: "wield", actor: "ghost", drop: "shortbow" } },
+      { by: "Pat", send: { type: "sync" } },
+      (w) => {                                                                                     // the party's own, which they see in full, falls in both worlds
+        w.must({ type: "setHp", actor: "fighter", hp: 0 });
+        assert.deepEqual(w.state.entities.fighter.loose.map((l) => l.key), ["longsword"]);
+      },
+      (w) => {
+        const g = ghost(w);
+        if (!g) return;
+        if (kind === "alive") {
+          w.must({ type: "setHp", actor: "ghost", hp: 4 });
+          w.must({ type: "wield", actor: "ghost", draw: "shortbow", free: true });
+          assert.deepEqual(g.hands, ["shortbow"]);
+          assert.equal(g.loose, undefined);
+          w.must({ type: "wield", actor: "ghost", drop: "shortbow" });
+          assert.deepEqual(g.loose.map((l) => l.key), ["shortbow"], "the DM dropped it again");
+        }
+        if (kind === "dead") Object.assign(g, { hp: 0, dead: true });
+        if (kind === "gone") { w.must({ type: "remove", actor: "ghost" }); assert.ok(w.state.entities.ghost === undefined); }
+      },
+      { by: "Pat", send: { type: "sync" } },
+    ],
+  }, {
+    hide: (w) => {
+      const e = makeEntity(derive(SHARP).record, { id: "ghost", kind: "pc", side: "foe", pos: { q: 5, r: 0, z: 0 } });
+      w.state.entities.ghost = Object.assign(e, { sheet: structuredClone(SHARP), hidden: true });
+    },
+    plain: () => {},
+  });
+  assert.ok(happened, "the hidden fall happened in the hidden world");
+  if (kind === "gone") assert.equal(r.hidden.w.state.entities.ghost, undefined, "and it is gone at the end");
+  else assert.deepEqual(r.hidden.w.state.entities.ghost.loose.map((l) => l.key), ["shortbow"], "its weapon lies on the ground at the end");
+};
+test("hands: a creature the party does not know of that falls Unconscious and drops its weapon changes nothing a player is sent (alive)", () => { handsFallTwin("alive"); });
+test("hands: one that fell and is dead changes nothing a player is sent", () => { handsFallTwin("dead"); });
+test("hands: one that fell and was taken off the map with its weapon lying changes nothing a player is sent", () => { handsFallTwin("gone"); });
