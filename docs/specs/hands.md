@@ -198,7 +198,7 @@ weapon really lands on a miss (Decision 6 puts it in the target's space). Each i
 
 ## Saved games
 
-State version 35 to 36 (`migrate.js`): every creature with a `sheet` gets `hands: defaultHands(e)`; nothing else changes, so a saved
+The state version stays 35. The step in `migrate.js` is idempotent: it runs on every load and leaves a whole list alone, so a saved game gets its hands without a bump (a bump would change the 21 test files that pin 35). Every creature with a `sheet` gets `hands: defaultHands(e)`; nothing else changes, so a saved
 fight goes on with the first weapon in hand. `loose` and `budget.swap` and `budget.light` are optional and need no migration. No
 sheet field is added, so characters in files and offers are untouched.
 
@@ -208,7 +208,7 @@ Each is one engine-M pull request unless it says client; in this order, because 
 
 | Stage | What | Files (besides its test) | Tests |
 |---|---|---|---|
-| **R10a** | `e.hands`, `defaultHands`, `handsUsed`, `readyBy` (pure, unused yet); `makeEntity` and `carryPlay`; version 36; `wield` with the free interaction and Utilize, and the DM's `free`; `wieldCost`; the `hands` event and views; undo label. Nothing is refused yet | `weapons.js`, `engine/sheets.js`, `engine/characters.js`, `engine.js` (exports), `migrate.js`, `view-fields.js`, `view-events.js`, `history.js` | default hands for each pregen; draw and stow cost nothing outside a fight, the interaction then Utilize in one; refusals change nothing; migration golden; the twin |
+| **R10a** | `e.hands`, `defaultHands`, `handsUsed`, `readyBy` (pure, unused yet); `makeEntity` and `carryPlay`; the migration step (version stays 35); `wield` with the free interaction and Utilize, and the DM's `free`; `wieldCost`; the `hands` event and views; undo label. Nothing is refused yet | `weapons.js`, `engine/sheets.js`, `engine/characters.js`, `engine.js` (exports), `migrate.js`, `view-fields.js`, `view-events.js`, `history.js` | default hands for each pregen; draw and stow cost nothing outside a fight, the interaction then Utilize in one; refusals change nothing; migration golden; the twin |
 | **R10b** | `attack.first` and `budget.swap` (Decision 4); a thrown weapon leaves the hand | `engine/attacks.js`, `weapons.js`, `engine/characters.js` | each order of two attacks and two changes; not with a Bonus Action attack or a Reaction; a refused attack leaves the hands as they were |
 | **R10c** (client) | The Hands row, costs, the log line (Decision 11, without the dimmed attacks' refusal) | `packages/client` | smoke `hands`, both sizes |
 | **R10d** | `handsFull` reads `hands` (Decision 2); `equip`'s message; "Draw and attack" (a small client part). Strikes T60 (4) and (8); a build note in `grapple-shove.md` | `weapons.js`, `engine/characters.js`, `packages/client/actionpanel.js`, `docs` | each rule of Decision 2; the Opportunity Attack takes what is in hand, else the Unarmed Strike; every existing test changed is named in the pull request with why |
@@ -218,6 +218,14 @@ Each is one engine-M pull request unless it says client; in this order, because 
 | **R10h** | Thrown weapons counted (Decision 6), if agreed | `engine/attacks.js`, `derive.js`, `engine/characters.js`, `packages/client/buildsheet.js` | two daggers, three throws; the DM's gather |
 
 Between R10a and R10d the engine keeps hands and does not yet hold attacks to them: R10a's DEBT line says so, and R10d strikes it.
+
+## Build notes
+
+**R10a (#1987).** Built: `e.hands` (`makeEntity`: a character whose record names a weapon; `carryPlay`, `setSheet` and the migration: any creature with a sheet, the empty list when it holds nothing; a hand-typed record loses them), `defaultHands`, `handsUsed`, `heldRefusal` (Decision 2, rules 1 to 4, asked of a list of hands) and `readyBy` in `weapons.js`; `wield { draw | stow, free? }` and `wieldCost` in `engine/characters.js` (`wieldCost` is `interactionOf` until R10b adds `time: 'attack'`); the `hands` event, told to the party in full and to anyone who sees the creature as "it drew" or "it stowed"; the undo label. Settled on the way:
+- `hands` is `sent` (Decision 10), so every view hash changes: `starters-built-golden.test.js` reads it back as it was (its `old()` replacer drops the key, with a comment; the golden is not re-recorded).
+- The state version stays 35 (the lead's decision, V126): the migration step is idempotent (it runs on every load and leaves a whole list alone), so a saved game gets its hands without a bump, and the 21 test files that pin 35 and the version read-back in `e23-replay.test.js` are untouched.
+- The DM's `{ drop: key }` and `loose` are R10e. A creature that is down is refused `wield` unless the DM sends `free: true`.
+- A hand-typed record that names weapons given to `addCharacter` is given `hands` as a built one is (the engine cannot tell it from a sheet's record until the sheet is set); `editCharacter` and a monster's refresh drop them. DEBT T413.
 
 ## Not in this spec
 

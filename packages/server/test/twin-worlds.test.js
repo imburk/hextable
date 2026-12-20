@@ -7982,3 +7982,52 @@ test("feather fall: the question about a fall into a room the players are not se
   assert.ok(!JSON.stringify(r.hidden.raw.Sam).includes("\"feet\""), "Sam is sent no feet");
   assert.ok(JSON.stringify(r.hidden.raw.Sam).includes("\"trigger\":\"fall\""), "but the question itself");
 });
+
+// ---- hands (docs/specs/hands.md, stage R10a, #1987): what a creature the party does not know of holds, and that it drew or stowed a weapon ----
+// The hidden thing is a character built from a sheet, on the foe's side, that the party does not know of. The DM draws and stows its weapons (outside a fight, free) and a player names it in a `wield` of their own, which is refused in
+// the words any creature that is not there gets. In the other world the creature is not there. Each state of it: alive, dead (the DM's `free` still changes what it holds), gone (taken off the map after).
+const SHARP = { name: "Vex", class: "rogue", level: 3, subclass: "thief", abilities: { str: 10, dex: 16, con: 12, int: 10, wis: 12, cha: 10 }, skills: ["stealth", "acrobatics", "perception", "sleight-of-hand"], expertise: ["stealth", "acrobatics"], weapons: ["shortsword", "shortbow"] };
+const handsTwin = (kind) => {
+  const ghost = (w) => w.state.entities.ghost;
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r2] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r: r2 } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.putIn();
+    },
+    steps: [
+      (w) => {
+        const g = ghost(w);
+        if (!g) return;
+        assert.deepEqual(g.hands, ["shortsword"], "it holds its first weapon");
+        w.must({ type: "wield", actor: "ghost", stow: "shortsword" });
+        w.must({ type: "wield", actor: "ghost", draw: "shortbow" });
+        assert.deepEqual(g.hands, ["shortbow"], "the DM changed what it holds, and the hidden case happened");
+      },
+      { by: "Pat", act: { type: "wield", actor: "ghost", draw: "shortsword" } },                   // refused in the words of a creature that is not there, in both worlds
+      { by: "Pat", act: { type: "wield", actor: "fighter", stow: "longsword" } },                  // a player's own, seen by all
+      (w) => {
+        const g = ghost(w);
+        if (!g) return;
+        if (kind === "dead") { Object.assign(g, { hp: 0, dead: true }); w.must({ type: "wield", actor: "ghost", draw: "shortsword", free: true }); assert.deepEqual(g.hands, ["shortbow", "shortsword"]); }
+        if (kind === "gone") { w.must({ type: "wield", actor: "ghost", draw: "shortsword" }); delete w.state.entities.ghost; }
+      },
+      { by: "Pat", send: { type: "sync" } },
+    ],
+  }, {
+    hide: (w) => {
+      const e = makeEntity(derive(SHARP).record, { id: "ghost", kind: "pc", side: "foe", pos: { q: 5, r: 0, z: 0 } });
+      w.state.entities.ghost = Object.assign(e, { sheet: structuredClone(SHARP), hidden: true });
+    },
+    plain: () => {},
+  });
+  if (kind === "gone") assert.equal(r.hidden.w.state.entities.ghost, undefined, "and it is gone at the end");
+};
+test("hands: a creature the party does not know of that draws and stows weapons changes nothing a player is sent (alive)", () => { handsTwin("alive"); });
+test("hands: a dead one the DM still changes the hands of changes nothing a player is sent", () => { handsTwin("dead"); });
+test("hands: one that drew a weapon and was then taken off the map changes nothing a player is sent", () => { handsTwin("gone"); });
