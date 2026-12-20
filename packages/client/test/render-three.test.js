@@ -17,8 +17,8 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, firstSeenStep, shadowMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
-const { createGovernor, shadowLevels } = await load('governor.js');
+const { ThreeRenderer, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
 
@@ -396,4 +396,116 @@ test('S8a draws the ground as before where there is no sight, and costs no extra
   assert.equal(a.terrain.count, none.terrain.count, 'the same triangles: only the colours differ');
   assert.equal(B.sourceSig(c.S.map, null, c.S.entities), '');
   assert.ok(B.sourceSig(c.S.map, c.sight, c.S.entities).length > 0);
+});
+
+// ---------- a carried torch warms the floor the player is sent (KT45 finding 2, #2005) ----------
+// What a player is sent is a map with no `light` on its levels or regions (view-map.js), so the client cannot read the ambient from it: it reads it from what the party is told of tiles no source reaches.
+const viewed = (c) => { const m = structuredClone(c.S.map); for (const l of m.levels) delete l.light; for (const r of m.regions) delete r.light; return m; };
+test('a torch warms the floor on the map a player is sent, which carries no ambient light', () => {
+  const c = cave(), map = viewed(c), tile = (n) => `${n},0`;
+  assert.equal(map.levels[0].light, undefined, 'the level carries no light, as the view sends it');
+  const lit = B.buildTerrain({ map, enc: null, sight: c.sight, entities: c.S.entities, theme, ceiling: Infinity }), base = B.buildTerrain({ map, enc: null, sight: c.sight, entities: {}, theme, ceiling: Infinity });
+  const w = (n) => warmth(centreOf(lit, c.S, tile(n))) / warmth(centreOf(base, c.S, tile(n)));
+  assert.ok(w(0) > 1.2 && w(2) > 1.2, 'the floor at the torch and in its bright ring is warm');
+  assert.ok(w(6) > 1.02 && w(6) < w(2), 'the dim ring less so');
+  assert.deepEqual(lit.terrain.d, build(c).terrain.d, 'the same ground as when the map does say the level is dark');
+});
+test('a torch in a lit hall, on the map a player is sent, still warms nothing', () => {
+  const hall = cave(); hall.lv.light = 'bright'; hall.sight.light = {};
+  const map = viewed(hall), a = B.buildTerrain({ map, enc: null, sight: hall.sight, entities: hall.S.entities, theme, ceiling: Infinity }), b = B.buildTerrain({ map, enc: null, sight: hall.sight, entities: {}, theme, ceiling: Infinity });
+  assert.deepEqual(a.terrain.d, b.terrain.d);
+});
+test('a dim level with a torch: the torch warms what it lights above the dim, not the dim beyond it', () => {
+  const c = cave(); c.lv.light = 'dim';
+  const src = SIGHT.lightSources(c.S, { party: true }), light = { [c.lv.id]: {} };
+  for (const k of c.near) { const [q, r] = k.split(',').map(Number), l = SIGHT.lightAt(c.S, { q, r, z: 0 }, src); if (l !== 'bright') light[c.lv.id][k] = l; }
+  const sight = { ...c.sight, light }, map = viewed(c);
+  const lit = B.buildTerrain({ map, enc: null, sight, entities: c.S.entities, theme, ceiling: Infinity }), base = B.buildTerrain({ map, enc: null, sight, entities: {}, theme, ceiling: Infinity });
+  const w = (n) => warmth(centreOf(lit, c.S, `${n},0`)) / warmth(centreOf(base, c.S, `${n},0`));
+  assert.ok(w(2) > 1.2, 'the bright ring is warm');
+  assert.ok(Math.abs(w(9) - 1) < 1e-9, 'past the torch the dim is the level\'s own');
+});
+
+// ---------- real lights (S8b, docs/specs/sight.md) ----------
+test('the cap of real lights: 4 on a desktop or tablet, 2 on a phone, none at the last step and none when turned off', () => {
+  assert.deepEqual({ ...LIGHT_CAP }, { phone: 2, desktop: 4 });
+  const lv = shadowLevels(2, { phone: false, half: true }).levels, last = lv.at(-1);
+  assert.ok(last.half, 'the ladder ends on the half step');
+  assert.equal(lightCap(false, lv[0]), 4); assert.equal(lightCap(true, lv[0]), 2);
+  assert.equal(lightCap(false, last), 0, 'the governor\'s last step has none, as it halves the model cap');
+  assert.equal(lightCap(true, last), 0);
+  assert.equal(lightCap(false, lv[0], false), 0, 'turned off');
+  assert.equal(lightCap(true, lv[1], true), 2, 'a step with no shadows still has them: they go before any pixel ratio only at the last step');
+  assert.equal(lightCap(false, undefined), 4, 'before the governor is made');
+  // the governor reaches the half step only by being slow at every step before it, so the lights are the last real cost given up
+  const g = createGovernor(shadowLevels(2, { half: true }).levels), at = []; let s = 0;
+  while (s < 40) { s += 0.05; if (g.sample(50, s) !== null) at.push(lightCap(false, g.level)); }
+  assert.deepEqual(at, [4, 4, 4, 0]);
+});
+test('the nearest lights win, a light that has a place leans to keep it, and a cap of none chooses none', () => {
+  const items = [{ id: 'a', dist: 9 }, { id: 'b', dist: 3 }, { id: 'c', dist: 5 }, { id: 'd', dist: 1 }, { id: 'e', dist: 7 }];
+  assert.deepEqual([...chooseLights(items, 4)].sort(), ['b', 'c', 'd', 'e']);
+  assert.deepEqual([...chooseLights(items, 2)].sort(), ['b', 'd']);
+  assert.equal(chooseLights(items, 0).size, 0, 'none at the half step or when turned off');
+  assert.equal(chooseLights([], 0).size, 0);
+  assert.deepEqual([...chooseLights(items.slice(0, 2), 4)].sort(), ['a', 'b'], 'fewer than the cap: all of them');
+  const close = [{ id: 'x', dist: 5 }, { id: 'y', dist: 4.5 }, { id: 'z', dist: 1 }];
+  assert.deepEqual([...chooseLights(close, 2)].sort(), ['y', 'z'], 'the nearer takes the place');
+  assert.deepEqual([...chooseLights(close, 2, new Set(['x', 'z']))].sort(), ['x', 'z'], 'unless the one that has it is within 15 % of it');
+  assert.equal(chooseLights(Array.from({ length: 30 }, (_, i) => ({ id: `l${i}`, dist: i })), 4).size, 4, 'never more than the cap');
+});
+test('a light fades in and out in about a quarter of a second, and never overshoots', () => {
+  let v = 0, n = 0; while (v < 1 && n < 100) { v = fadeStep(v, 1, 1 / 60); n++; }
+  assert.ok(n >= 14 && n <= 16, `about 0.25 s at 60 frames a second: ${n}`);
+  assert.equal(fadeStep(0.9, 1, 1), 1); assert.equal(fadeStep(0.1, 0, 1), 0); assert.equal(fadeStep(0.5, 0.5, 1), 0.5);
+  assert.ok(fadeStep(0, 1, 0.05) < 1, 'a slow frame does not skip the fade');
+});
+test('the lights setting: the address, then the device preference, else on', () => {
+  assert.equal(lightsMode('', undefined), 'on'); assert.equal(lightsMode('?lights=off', 'on'), 'off');
+  assert.equal(lightsMode('', 'off'), 'off'); assert.equal(lightsMode('?lights=on', 'off'), 'on'); assert.equal(lightsMode('?lights=banana', undefined), 'on');
+});
+test('the viewer\'s own torch is a point of light, in drawing units, with the radius of its bright and dim light', () => {
+  const c = cave(), pts = B.lightPoints({ map: viewed(c), sight: c.sight, entities: c.S.entities, settings: { sight: 'light' } });
+  assert.equal(pts.length, 1); assert.equal(pts[0].id, `e:${c.me.id}`);
+  const G = gridOf(c.S.map), a = G.toWorld({ q: 0, r: 0 }), at = B.stand(c.S.map, { q: 0, r: 0, z: 0 });
+  assert.ok(Math.abs(pts[0].x - a.x) < 1e-9 && Math.abs(pts[0].z - a.z) < 1e-9 && pts[0].y > at.y, 'at the bearer, above the floor');
+  assert.ok(Math.abs(pts[0].r - 40 * B.UNIT) < 1e-9, '40 feet in drawing units');
+  const sq = cave('square', 9), ps = B.lightPoints({ map: sq.S.map, sight: sq.sight, entities: sq.S.entities, settings: {} });
+  assert.equal(ps.length, 1, 'on squares too'); assert.ok(ps[0].r > 0 && Number.isFinite(ps[0].r));
+});
+test('no point of light unless the table is on the rule light, none for a source not in view, none from a level the ceiling lifts away', () => {
+  const c = cave();
+  assert.deepEqual(B.lightPoints({ map: c.S.map, sight: null, entities: c.S.entities, settings: { sight: 'rooms' } }), [], 'the DM on rooms');
+  assert.deepEqual(B.lightPoints({ map: c.S.map, sight: null, entities: c.S.entities, settings: {} }), [], 'no setting');
+  assert.deepEqual(B.lightPoints({ map: c.S.map, sight: { rule: 'los', now: c.sight.now }, entities: c.S.entities, settings: { sight: 'los' } }), [], 'the rule los sends no light');
+  const away = structuredClone(c); away.S.entities[c.me.id].pos = { q: 12, r: 0, z: 0 };
+  assert.deepEqual(B.lightPoints({ map: away.S.map, sight: away.sight, entities: away.S.entities, settings: { sight: 'light' } }), [], 'a torch whose tile is not in view');
+  assert.deepEqual(B.lightPoints({ map: c.S.map, sight: c.sight, entities: c.S.entities, settings: { sight: 'light' }, ceiling: -10 }), [], 'the level it stands on is lifted out of the drawing');
+});
+test('the DM, sent the whole state and no sight, has a point for every source on the rule light', () => {
+  const c = cave(); c.S.map.objects.push({ id: 'br1', def: 'brazier', level: c.lv.id, at: { q: 4, r: 0 }, state: 'lit' }); c.S.map.objects.push({ id: 'br2', def: 'brazier', level: c.lv.id, at: { q: -4, r: 0 }, state: 'out' });
+  const pts = B.lightPoints({ map: c.S.map, sight: null, entities: c.S.entities, settings: { sight: 'light' } });
+  assert.deepEqual(pts.map((p) => p.id).sort(), [`e:${c.me.id}`, 'o:br1'].sort(), 'the lit brazier and the torch, not the one that is out');
+  const hidden = structuredClone(c); const f = Object.values(hidden.S.entities).find((e) => e.id !== c.me.id); f.pos = { q: -2, r: 3, z: 0 }; f.light = { bright: 5, dim: 5 }; f.hidden = true;
+  assert.equal(B.lightPoints({ map: hidden.S.map, sight: null, entities: hidden.S.entities, settings: { sight: 'light' } }).length, pts.length + 1, 'the DM sees a hidden creature\'s torch too');
+});
+test('a player is sent a lit brazier only as a point while it is in view now, but its flame is drawn as last seen', () => {
+  const c = cave(); c.S.map.objects.push({ id: 'br1', def: 'brazier', level: c.lv.id, at: { q: 4, r: 0 }, state: 'lit' });
+  const none = { ...c.sight, now: { [c.lv.id]: c.near.filter((k) => k !== '4,0') } };
+  assert.ok(B.lightPoints({ map: c.S.map, sight: c.sight, entities: {}, settings: {} }).some((p) => p.id === 'o:br1'), 'in view: a point');
+  assert.ok(!B.lightPoints({ map: c.S.map, sight: none, entities: {}, settings: {} }).some((p) => p.id === 'o:br1'), 'remembered: no point');
+  const f = B.buildFlames({ map: c.S.map });
+  assert.ok(f.count > 20 && finite({ d: f.d }), 'a flame is built on it');
+  c.S.map.objects[c.S.map.objects.length - 1].state = 'out';
+  assert.equal(B.buildFlames({ map: c.S.map }).count, 0, 'none on one that is out');
+  c.S.map.objects[c.S.map.objects.length - 1].state = 'lit';
+  assert.equal(B.buildFlames({ map: c.S.map, ceiling: -20 }).count, 0, 'none on a level the ceiling lifts away');
+  assert.notEqual(B.flameSig(c.S.map), ''); c.S.map.objects[c.S.map.objects.length - 1].state = 'out'; assert.equal(B.flameSig(c.S.map), '');
+});
+test('the shader takes the real lights only in a program that defines LIGHTS, so a table not on light draws as before', async () => {
+  const src = await (await import('node:fs/promises')).readFile(join(client, 'render-three.js'), 'utf8');
+  assert.match(src, /#ifdef LIGHTS\nvarying vec3 vLp;/, 'the vertex shader');
+  assert.match(src, /uniform vec4 uPts\[4\]/, 'a fixed array of four points');
+  assert.ok(!/uPts\[[5-9]\]/.test(src));
+  assert.match(src, /LIGHTS: ''/, 'the define is set only while a light is lit');
 });
