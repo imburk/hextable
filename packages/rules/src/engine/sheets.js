@@ -65,10 +65,10 @@ export function makeEntity(tpl, over = {}) {
     cond: {}, death: { s: 0, f: 0 }, dead: false, reactionUsed: false, ...over,
     // A party character's Experience Points: the total its level starts at, unless it has its own.
     ...((over.kind ?? t.kind) === 'pc' ? { xp: Number.isInteger(over.xp ?? t.xp) ? (over.xp ?? t.xp) : xpFor(over.level ?? t.level ?? 1) } : {}),
-    // The weapons a creature made from a sheet's record holds (docs/specs/hands.md, Decision 1; nothing is refused by them yet): what its record's weapons give (`defaultHands`), of whatever kind it is (a monster's
-    // attacks name no weapon, so it has none). A record that names none leaves the field out, and `migrate` leaves such a creature as it is, so a save and a load give the same creature; a built character that holds nothing
-    // is given the empty list where its sheet is set (`carryPlay`, `setSheet`).
-    ...(defaultHands(t).length ? { hands: defaultHands(t) } : {}),
+    // The weapons a party character made from a sheet's record holds (docs/specs/hands.md, Decision 1; nothing is refused by them yet): what its record's weapons give (`defaultHands`). A creature of any other kind (a monster, a DM's
+    // character of the foe side) has none, and a record that names no weapon leaves the field out; `migrate` gives hands to exactly the same (a character with a sheet and a weapon to hold), so a save and a load give the same creature.
+    // A built character that holds nothing is given the empty list where its sheet is set (`carryPlay`, `setSheet`).
+    ...((over.kind ?? t.kind) === 'pc' && defaultHands(t).length ? { hands: defaultHands(t) } : {}),
   };
 }
 // A built character's features with uses (Rage, Second Wind, Channel Divinity) start full. Kept in

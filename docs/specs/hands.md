@@ -198,7 +198,7 @@ weapon really lands on a miss (Decision 6 puts it in the target's space). Each i
 
 ## Saved games
 
-The state version stays 35. The step in `migrate.js` is idempotent: it runs on every load and leaves a whole list alone, so a saved game gets its hands without a bump (a bump would change the 21 test files that pin 35). Every creature with a `sheet`, no whole list and a weapon to hold gets `hands: defaultHands(e)` (one whose record names no weapon is left as it is, as `makeEntity` leaves it, so a save and a load give the same creature); nothing else changes, so a saved
+The state version stays 35. The step in `migrate.js` is idempotent: it runs on every load and leaves a whole list alone, so a saved game gets its hands without a bump (a bump would change the 21 test files that pin 35). Every party character (`kind: 'pc'`) with a `sheet`, no whole list and a weapon to hold gets `hands: defaultHands(e)` (one whose record names no weapon is left as it is, as `makeEntity` leaves it, so a save and a load give the same creature); nothing else changes, so a saved
 fight goes on with the first weapon in hand. `loose` and `budget.swap` and `budget.light` are optional and need no migration. No
 sheet field is added, so characters in files and offers are untouched.
 
@@ -221,7 +221,7 @@ Between R10a and R10d the engine keeps hands and does not yet hold attacks to th
 
 ## Build notes
 
-**R10a (#1987).** Built: `e.hands` (`makeEntity`: any creature whose record names a weapon, and no field when it names none; `carryPlay` and `setSheet`: a built character, the empty list when it holds nothing; the migration: a creature with a sheet and a weapon to hold, no more; `editCharacter` remakes as a refresh does, so it keeps what was held), `defaultHands`, `handsUsed`, `heldRefusal` (Decision 2, rules 1 to 4, asked of a list of hands) and `readyBy` in `weapons.js`; `wield { draw | stow, free? }` and `wieldCost` in `engine/characters.js` (`wieldCost` is `interactionOf` until R10b adds `time: 'attack'`); the `hands` event, told to the party in full and to anyone who sees the creature as "it drew" or "it stowed"; the undo label. Settled on the way:
+**R10a (#1987).** Built: `e.hands` (`makeEntity`: a party character whose record names a weapon, and no field when it names none; `carryPlay` and `setSheet`: a built character, the empty list when it holds nothing; the migration: a party character with a sheet and a weapon to hold, no more; `editCharacter` remakes as a refresh does, so it keeps what was held), `defaultHands`, `handsUsed`, `heldRefusal` (Decision 2, rules 1 to 4, asked of a list of hands) and `readyBy` in `weapons.js`; `wield { draw | stow, free? }` and `wieldCost` in `engine/characters.js` (`wieldCost` is `interactionOf` until R10b adds `time: 'attack'`); the `hands` event, told to the party in full and to anyone who sees the creature as "it drew" or "it stowed"; the undo label. Settled on the way:
 - `hands` is `sent` (Decision 10), so every view hash changes: `starters-built-golden.test.js` reads it back as it was (its `old()` replacer drops the key, with a comment; the golden is not re-recorded).
 - The state version stays 35 (the lead's decision, V126): the migration step is idempotent (it runs on every load and leaves a whole list alone), so a saved game gets its hands without a bump, and the 21 test files that pin 35 and the version read-back in `e23-replay.test.js` are untouched.
 - The DM's `{ drop: key }` and `loose` are R10e. A creature that is down is refused `wield` unless the DM sends `free: true`.

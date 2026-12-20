@@ -298,7 +298,7 @@ test("a save and a load give the same creature: one with a sheet set by hand, of
     const s = newGame(5), sheet = sheetOf({ name: "Mara", weapons });
     s.entities.x = makeEntity(derive(sheet).record, { id: "x", kind, side: kind === "pc" ? "party" : "foe", pos: { ...s.entities.m1.pos, q: s.entities.m1.pos.q + 4 } });
     s.entities.x.sheet = structuredClone(sheet);
-    assert.deepEqual(s.entities.x.hands, weapons.length ? ["mace"] : undefined, `${kind} with ${weapons.length} weapons`);
+    assert.deepEqual(s.entities.x.hands, kind === "pc" && weapons.length ? ["mace"] : undefined, `${kind} with ${weapons.length} weapons`);
     assert.equal(JSON.stringify(migrate(JSON.parse(JSON.stringify(s)))), JSON.stringify(s), `${kind} with ${weapons.length} weapons: loaded as it was saved`);
   }
 });
