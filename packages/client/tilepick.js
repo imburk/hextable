@@ -233,3 +233,19 @@ export function objectUnderFinger(objects, { hex = null, at = null, near = OBJEC
 export function objectWhy({ door = false, blocks = false } = {}) {
   return door ? `${blocks ? 'It bars the way. ' : ''}It is worked from elsewhere.` : 'There is nothing to do with it from here.';
 }
+
+// #2009 (dress rehearsal KT47, finding 1): the DM raised the gate and the leader tapped the passage beyond it, ground no tile was sent for: "Nothing there. Tap the ground." The way is open; what is past it is not yet shown. `ways` are the open ways that
+// stand next to unsent ground (objectstate.js `waysIntoUnseen`), each `{ id, name, spots }`, `spots` the page points of the way's middle and of the unsent hexes by it; `at` is the finger's point in the same space. The way whose nearest spot is nearest
+// the finger and within `near` wins (a room is wide: the reach is wider than a tap on an object's own picture). Returns { id, name } or null. Pure.
+export const PAST_NEAR_PX = 260;
+export function pastOpenWay(ways, { at = null, near = PAST_NEAR_PX } = {}) {
+  if (!Array.isArray(at) || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return null;
+  let best = null, bestD = Infinity;
+  for (const w of ways ?? []) {
+    const d = Math.min(...(w?.spots ?? []).filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => Math.hypot(p.x - at[0], p.y - at[1])));
+    if (d <= near && (d < bestD || (d === bestD && w.id < best.id))) { best = w; bestD = d; }
+  }
+  return best && { id: best.id, name: best.name };
+}
+// What the player is told: the room past it is not shown to them yet, and who can change that.
+export const pastWays = (w) => `You have not seen past the ${String(w?.name ?? 'way').toLowerCase()}. Ask the DM.`;
