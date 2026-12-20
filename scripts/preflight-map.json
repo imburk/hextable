@@ -1545,5 +1545,16 @@
       "hands"
     ],
     "why": "#1998: the Hands row, \"Draw and attack\" and the log line read the engine's own `wieldCost`, `heldRefusal`, `readyBy` and the `hands` event (weapons.js, engine/characters.js); handsrow.test.js and the smoke pass `hands` play them at a table whose rule `weaponsInHand` is on"
+  },
+  {
+    "when": [
+      "packages/client/actionpanel.css",
+      "packages/client/accordion.js"
+    ],
+    "smoke": [
+      "cubes",
+      "classfeatures"
+    ],
+    "why": "#2008: the pinned Character screen (actionpanel.css's `#sheet.pin` rules, accordion.js's rows of bars) gives the open group's pane what is left of a phone's height and what the next bar leaves at 1280x800: a floor on the Cast pane pushed bars off a phone (classfeatures) and under the next bar (cubes), and #2003's change to the css missed cubes; both passes measure the bars and the pane at both sizes"
   }
 ]

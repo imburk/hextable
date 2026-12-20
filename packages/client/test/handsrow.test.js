@@ -13,7 +13,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 const H = await imp('handsrow.js');
-const { attackRows, groupsFor, panelContext } = await imp('actionpanel.js');
+const { attackRows, groupsFor, groupRows, readyFirst, panelContext } = await imp('actionpanel.js');
 const { handsLine } = await imp('logview.js');
 const { handsRule, HANDS_LINE, HANDS_NAMES, loadRule, LOAD_LINE, LOAD_NAMES } = await imp('tablecontrols.js').catch(() => ({}));
 const { apply, current, makeEntity, SETTINGS } = await imp('shared/engine.js');
@@ -184,4 +184,23 @@ test('the house rule control: loadBesideShield, off by default, a line for each 
   assert.deepEqual(loadRule(undefined), { value: 'off', text: LOAD_LINE.off });
   assert.deepEqual(loadRule({ loadBesideShield: 'on' }), { value: 'on', text: LOAD_LINE.on });
   assert.equal(loadRule({ loadBesideShield: 'maybe' }).value, 'off');
+});
+
+test('the Attack group lists what is in hand first, then what one change draws, then the dimmed rows; the header names what can be used (#2008)', () => {
+  const s = field({ weapons: ['longsword', 'dagger', 'longbow'] });
+  s.entities.hero.attacks.sort((a, b) => (a.id === 'longsword') - (b.id === 'longsword'));        // the sheet lists the held weapon last, as a sheet may
+  fight(s);
+  const ids = (list) => list.filter((r) => r.id.startsWith('atk:')).map((r) => r.id);
+  const raw = ids(attackRows(s, s.entities.hero));
+  assert.equal(raw[raw.length - 1], 'atk:longsword', 'the raw order puts the weapon in hand last');
+  const g = groupsFor(s, s.entities.hero, panelContext(s, s.entities.hero, { dm: true }), { dm: true }).groups.find((x) => x.id === 'attacks');
+  const mine = (list) => ids(list).filter((x) => ['atk:longsword', 'atk:dagger', 'atk:longbow'].includes(x));
+  assert.deepEqual(mine(g.rows), ['atk:longsword', 'atk:dagger', 'atk:longbow'], 'in hand, then Draw and attack, then the dimmed row');
+  assert.equal(g.rows.find((r) => r.id === 'atk:longbow').kind, 'hands');
+  assert.deepEqual(mine(g.offered), mine(g.rows), 'a fight shows them in the same order');
+  assert.match(g.tip, /^Longsword/, 'the header names what is in hand, not the sheathed weapon');
+  assert.doesNotMatch(g.tip, /Longbow/);
+  assert.deepEqual(readyFirst([{ id: 'a', unready: true, kind: 'hands' }, { id: 'b', unready: true }, { id: 'c' }]).map((r) => r.id), ['c', 'b', 'a']);
+  const rule = field({ weapons: ['longsword', 'longbow'] }, false); fight(rule);
+  assert.deepEqual(ids(groupRows(rule, rule.entities.hero, 'attacks')), ids(attackRows(rule, rule.entities.hero)), 'the rule off: no row is unready, the order is the sheet\'s');
 });

@@ -57,6 +57,9 @@ button.ap-row.off { opacity: 1; border-style: dashed; }
 .ap-spellhead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 6px; padding: 2px 6px; border-radius: var(--radius); background: var(--panel-2); }
 .ap-slots { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; }
 .ap-slot .pips { letter-spacing: 1px; color: var(--accent); } .ap-slot.spent b { opacity: .6; }
+.ap-host { display: contents; }
+.ap-spellhead .ap-find { flex: 1 1 0; min-width: 0; margin: 0; }
+.ap-spellhead:has(.ap-find:not([hidden])) .ap-slots { flex: 0 0 100%; }       /* #2008: with the finder there the slots keep a line of their own, and the finder and the sort button share the next */
 .ap-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .ap-tools button { min-height: 44px; padding: 2px 14px; }
 /* The sheet: a card in the pane on a wide screen, a sheet from the bottom on a phone. */
@@ -221,4 +224,6 @@ span.ap-hand { border: 1px solid var(--line); }
 .ap-handgo { min-height: 44px; display: grid; gap: 1px; padding: 4px 12px; text-align: left; }
 .ap-handgo small { color: var(--muted); font-size: 12px; } .ap-handgo.off { border-style: dashed; opacity: .75; } .ap-handgo.off small { color: var(--ink); }
 .ap-handnote { color: var(--muted); }
+/* #2008: on a phone the offer is two columns (the whole of a Draw offer of five weapons is three rows, in a pane about 250 px high), an odd one last and a lone offer across the width. */
+@media (max-width: 600px) { .ap-handoffer { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ap-handoffer > :last-child:nth-child(odd) { grid-column: 1 / -1; } .ap-handgo { align-content: center; min-width: 0; } .ap-handgo small { overflow-wrap: anywhere; } }
 .ap-row.dim { opacity: .75; } .ap-row.dim .ap-t { font-weight: 400; }
