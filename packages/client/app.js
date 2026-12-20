@@ -53,7 +53,7 @@ import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, j
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, orderChips, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, orderChips, orderSig, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
 import { initWaiting, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -83,7 +83,7 @@ import { initAdventurePanel } from './adventurepanel.js';
 import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
 import { initScenes } from './scenes.js';
-import { initReactionPrompt } from './reactionprompt.js';
+import { initReactionPrompt, questionUp as askUp } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
@@ -1054,6 +1054,7 @@ function onUpdate(state, events, fresh) {
   if (first) known.clear();
   const hadOffer = new Set(first ? [] : offers(S).map((o) => o.id));      // who held movement from an Opportunity Attack before this update
   for (const e of Object.values(S?.entities ?? {})) known.set(e.id, shownName(S, e));      // what a creature that vanishes in these events was called
+  const hadAsk = !first && askUp(S, isDM());
   S = state; stamp++; dryCache.clear();
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
@@ -1104,6 +1105,7 @@ function onUpdate(state, events, fresh) {
   { const back = rearmWalk(); if (back && (mode === MOVE || mode === back)) mode = back; }       // #1856: the attack the walk was for is armed again
   // Attacks a feature granted (Flurry of Blows) are armed for the player at once, and again after each strike, so a tap on a foe makes them (flurry.js).
   { const me = S.entities[selId], fl = me && mine(me) && up(me) ? rearm(S, me, events) : null; if (fl && mode === MOVE) mode = fl; }
+  if (hadAsk && !askUp(S, isDM())) RP.refresh();      // #2001: a question answered (by the desk, for the player) closes its card at once, not after the beats queued behind it
   clearTimeout(aiTimer); aiDue = false;
   aiSent = null;
   tookBack = events.some((e) => e.type === 'undone' || e.type === 'redone');     // a monster would only do the same again
@@ -1598,7 +1600,7 @@ function showOrder() {
   const box = $('order'), on = !!S?.encounter && (!isDM() || !!T?.solo);
   box.hidden = !on; document.body.classList.toggle('order-on', on);
   if (!on) { orderSig = ''; return; }
-  const chips = orderChips(S, plays), sig = chips.map((c) => `${c.key}|${c.name}|${+c.now}|${+c.you}|${+c.dead}`).join(';');
+  const chips = orderChips(S, plays), sig = orderSig(chips);
   if (sig === orderSig) return;
   orderSig = sig; box.innerHTML = orderHTML(chips); snapOrder(chips);
 }
