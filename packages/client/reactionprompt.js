@@ -18,6 +18,12 @@ const ARM_MS = 600;      // a tap meant for the map, a moment before the questio
 // nobody has claimed, Legendary Resistance) is the DM's own to answer.
 export const dmNote = (q, who) => (q.n < 0 ? `You are asked for ${who}, whom no player controls.` : 'A player is being asked. The table waits until it is answered; you may answer for them.');
 
+// #1996: what the DM's desk gets for a question. One a connected player is answering (`n >= 0`) is a one-line bar with "Answer for them", the full card only once the DM asks for it; one with no player
+// (`n < 0`: a hero nobody has claimed, a monster's Legendary Resistance) is the DM's own and keeps the card. A player's own screen always has the card.
+export const deskForm = (q, dm, opened = false) => (dm && q && !q.waiting && q.n >= 0 && !opened ? 'bar' : 'card');
+// The bar's words: who is choosing and about what, short.
+export const deskLine = (q, who) => `${who} is choosing: ${q.trigger === 'ownHit' ? 'add a smite?' : q.trigger === 'save' ? 'use Legendary Resistance?' : q.trigger === 'reroll' ? 'reroll with Heroic Inspiration?' : q.trigger === 'light' ? 'which light?' : (q.options ?? []).length ? `use ${q.options.map((o) => o.name).join(' or ')}?` : 'use a reaction?'}`;
+
 // What the hit has dealt so far, as a question after it says it (`total` and `dtype`: the weapon's damage alone, sent only where the party knows of the foe; rules engine/resolve.js `previewStrike`).
 // A smite adds to it. Nothing is said where the question carries no damage (a creature the party does not know of).
 export const dealtText = (q) => (q.total > 0 ? ` So far it deals ${q.total}${q.dtype ? ` ${q.dtype}` : ''} damage; a smite adds to that.` : '');
@@ -115,7 +121,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   bar.id = 'rp-wait'; bar.hidden = true; bar.setAttribute('role', 'status');
   document.body.append(modal, bar);
 
-  let key = '', broughtFor = '', armedAt = 0, sent = false, slotPick = {}, slotMore = {}, error = '';
+  let key = '', opened = '', broughtFor = '', armedAt = 0, sent = false, slotPick = {}, slotMore = {}, error = '';
   const quiet = new Set();      // "Not this turn" (turnKey): kept on this device only, in memory
   let autoTries = 0, autoKey = '', instr = null;      // a question answered No by itself, tries made; a standing instruction waiting to be sent after the answer: { actor, type: 'hitChoices' | 'reactions', set }
   const S = () => state();
@@ -250,6 +256,15 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     bar.hidden = !waiting;
     if (waiting) bar.textContent = 'The table is waiting for a reaction to be answered…';       // the others are not told what is asked, so the words stay the same for a light question
     modal.hidden = !q || waiting;
+    const asBar = !!q && !waiting && deskForm(q, dm, opened === k) === 'bar';
+    modal.classList.toggle('rp-deskbar', asBar);
+    if (asBar) {      // #1996: a player is answering; the desk gets a line, and the card only when the DM asks
+      document.body.classList.remove('rp-open', 'rp-compact');
+      modal.classList.add('rp-dm', 'rp-low'); modal.classList.remove('rp-side');
+      if (broughtFor) { broughtFor = ''; bring(null); }
+      modal.innerHTML = `<div class="rp-bar" role="status"><span class="rp-bar-text">${esc(deskLine(q, nameOf(q.reactor) ?? 'A player'))}</span><button type="button" class="rp-bar-open" data-open="1">Answer for them</button></div>`;
+      return;
+    }
     const compact = !!q;      // every question is the compact card at the foot of the screen, the map left in view (reactionprompt.css)
     modal.classList.toggle('rp-dm', dm);
     modal.classList.toggle('rp-low', compact);
@@ -271,6 +286,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     if (!b || b.disabled) return;
     const st = S(), q = isDM() ? (st?.pending ? { n: st.pending.n } : null) : st?.prompt;
     if (!q || q.waiting) return;
+    if (b.dataset.open) { opened = key; draw(true); return; }
     if (b.dataset.more) { slotMore[`${q.n}:${b.dataset.more}`] = true; draw(true); return; }
     if (b.dataset.slot) { slotPick[`${q.n}:${b.dataset.for}`] = +b.dataset.slot; draw(true); return; }
     if (b.dataset.quiet === 'turn' || b.dataset.crit) {
@@ -302,6 +318,6 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       sent = false; error = msg; draw(true);
       modal.querySelector('.rp-err')?.scrollIntoView({ block: 'nearest' });
     },
-    fresh() { key = ''; if (broughtFor) { broughtFor = ''; bring(null); } sent = false; error = ''; quiet.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
+    fresh() { key = ''; opened = ''; if (broughtFor) { broughtFor = ''; bring(null); } sent = false; error = ''; quiet.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
   };
 }

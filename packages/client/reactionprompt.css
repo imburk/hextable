@@ -70,3 +70,8 @@ body.rp-open.rp-compact #gl { touch-action: auto; }
 }
 /* #1927: a desk or a tablet on its side: the card after a hit stands at the right-hand edge, a fixed place, not in the middle of the map where the foes beside the one struck are. */
 @media (min-width: 900px) and (min-height: 560px) { #rp.rp-low.rp-side { place-items: end end; padding-right: max(16px, var(--safe-r, 0px)); padding-bottom: max(16px, var(--safe-b)); } #rp.rp-low.rp-side .rp-card { width: min(380px, 100%); max-height: min(calc((100vh - 32px) / var(--ui, 1)), 560px); } }
+/* #1996: the desk's one-line bar for a question a connected player is answering ("Answer for them" opens the card). */
+#rp.rp-deskbar, #rp.rp-deskbar.rp-low { padding-bottom: max(8px, var(--safe-b)); }
+#rp .rp-bar { pointer-events: auto; display: flex; align-items: center; gap: 10px; width: min(560px, 100%); padding: 6px 8px 6px 12px; background: var(--panel-2); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 4px 22px #0009; }
+#rp .rp-bar-text { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 600; }
+#rp .rp-bar-open { flex: none; min-height: 44px; padding: 0 12px; font-size: 14px; font-weight: 700; background: transparent; color: inherit; border: 1px solid var(--accent); }
