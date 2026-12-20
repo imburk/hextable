@@ -59,11 +59,36 @@ const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -
 export const moveLabel = (o) => `Move up to ${o.feet} ft (${o.feature})`;
 export const forgoLabel = "Don't move";
 // The offer to the one who spends it. `armed`: the Move button was pressed and the next tap on a place is the move.
-export function offerWords(o, { armed = false, waiting = false } = {}) {
-  const tail = waiting ? ' The foes wait for this.' : '';
+// `secs` (#1990): the seconds the desk's countdown has left, when the offer lapses by itself (the creature has no connected player): said in place of "wait".
+export function offerWords(o, { armed = false, waiting = false, secs = null } = {}) {
+  const tail = waiting ? (secs == null ? ' The foes wait for this.' : ` The foes go on in ${secs} s.`) : '';
   return armed ? `${o.name}: tap a shaded place to move, up to ${o.feet} ft. Nothing it passes gets an Opportunity Attack.${tail}`
     : `${o.name} may move up to ${o.feet} ft, provoking no Opportunity Attacks.${tail}`;
 }
 // What the DM's screen says while its auto-play waits, and the button that gives the movement up for them.
 export const waitWords = (os) => `Waiting for ${list(os.map((o) => o.name))} to move (${list(os.map((o) => `${o.feet} ft`))}). The foes go on when it is spent or given up.`;
 export const giveUpLabel = (os) => (os.length > 1 ? 'Give them up' : 'Give it up');
+
+// ---------- a free move nobody is there to take (#1990) ----------
+// The dress rehearsal of 20 December 2026: a hero the DM runs (no player at the table plays it) hit with its Opportunity Attack, the engine held 15 ft for it, and the
+// DM's auto-play waited for it with no limit; two fights stalled for two minutes. When the waited-for creature has no connected player, the desk puts Move and Don't move
+// on the bar and gives the movement up by itself after `LAPSE_MS`, with the seconds shown. A creature a connected player plays keeps today's wait (no lapse).
+export const LAPSE_MS = 8000;
+// Of the offers waited for, those nobody connected plays: `claimed(id)` says a connected player (or a solo table's one person) plays the creature.
+export const unclaimed = (os, claimed) => os.filter((o) => !claimed(o.id));
+// The countdown: `prev` is what this returned last time (or null), `os` the offers to lapse (none: no countdown, and it starts again from the full time), `turn` says which turn
+// they are held in, so the same creature's next offer is a new countdown. { key, since, left (ms), secs (whole seconds shown), due }.
+export function lapseStep(prev, os, now, { ms = LAPSE_MS, turn = '' } = {}) {
+  if (!os.length) return null;
+  const key = `${turn}|${os.map((o) => `${o.id}:${o.feet}`).join(',')}`;
+  const since = prev && prev.key === key ? prev.since : now, left = Math.max(0, ms - (now - since));
+  return { key, since, left, secs: Math.ceil(left / 1000), due: left <= 0, sent: prev && prev.key === key ? !!prev.sent : false };
+}
+const free = (os) => list(os.map((o) => `${o.name}'s free move`));
+// The desk's bar while the foes wait for a free move nobody is there to take. `others`: offers a connected player still holds (no countdown for those).
+export function deskWaitWords(os, secs, others = []) {
+  const more = others.length ? ` Still waiting for ${free(others)}: its player.` : '';
+  return `Waiting for ${free(os)} (${list(os.map((o) => `${o.feet} ft`))}). The foes go on in ${secs} s.${more}`;
+}
+// The reason on the turn line of every screen, or '' when nothing is held. `yours(o)`: the viewer plays that creature.
+export const turnWaitWords = (os, yours = () => false) => (os.length ? `waiting for ${list(os.map((o) => (yours(o) ? 'your free move' : `${o.name}'s free move`)))}` : '');

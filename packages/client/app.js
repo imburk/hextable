@@ -48,7 +48,7 @@ import { holdWords, heldEndText, noteText, previewState, targetRefusals } from '
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
-import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
+import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, lapseStep, deskWaitWords, turnWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
@@ -510,6 +510,7 @@ let bringUi = false;       // #1088: the teleport's destination is marked and wa
 let fissureUi = false;       // #1408: Earthquake's centre is marked and its fissures are being named (fissureaim.js; hintWords: Done, with Undo last and Skip beside it)
 let exceptUi = false;       // #934: Plant Growth's aim is marked and waits for its Done (hintWords)
 let owedUi = null, owedWho = [];      // what the hint bar is saying about an Opportunity Attack's movement: 'offer' (to its holder) or 'wait' (to the DM, whose auto-play waits for owedWho)
+let owedDesk = [], lapse = null, lapseDrawn = null;      // #1990: of owedWho, those no connected player plays (Move and Don't move on the bar, and the countdown `lapse` that gives them up by itself)
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
@@ -1150,12 +1151,28 @@ for (const ev of ['focus', 'blur']) window.addEventListener(ev, () => turnAlert(
 document.addEventListener('visibilitychange', () => turnAlert());
 
 const offlineOf = (uid) => !!T && !T.solo && (T.lobby?.members ?? []).some((m) => m.id === uid && m.online === false);
+// #1990: a connected person plays this creature (its player, or its master's, at the table now; a solo table's one person plays all). Not one with no player, or whose player's link is lost.
+const playerHere = (id) => { const e = S?.entities[id], o = e ? ownerOf(S, e) : null; return !e || !!T?.solo || (!!o && (T?.lobby?.members ?? []).some((m) => m.id === o && m.online !== false)); };
 // The party creatures the DM's auto-play is waiting for now (allowance.js): none unless this screen would play the current turn.
 function autoWaits() {
   const cur = S?.encounter ? current(S) : null;
   if (!cur || !isDM() || !$('dm-auto').checked || !autoPlays(S, cur, { offline: offlineOf })) return [];
   return waitingFor(S, { offline: offlineOf });
 }
+// #1990: the countdown of a free move nobody is there to take (allowance.js `lapseStep`, set in refresh): the seconds and the bar's run are redrawn here, and at zero the
+// movement is given up as the DM's Don't move does. A beat playing holds it (act is dropped then and the next tick tries again); an offline desk sends nothing.
+setInterval(() => {
+  if (!lapse || !S?.encounter || !isDM()) return;
+  const waits = autoWaits(), desk = mode.kind === 'owed' ? [] : unclaimed(waits, playerHere);
+  if (!desk.length) { lapse = null; return; }
+  lapse = lapseStep(lapse, desk, Date.now(), { turn: `${S.encounter.round}.${S.encounter.turn}` });
+  const bar = $('hint');
+  bar.style.setProperty('--lapse', String(lapse.left / LAPSE_MS));
+  if (!lapse.due) { if (owedUi === 'wait' && owedDesk.length) { const w = deskWaitWords(desk, lapse.secs, waits.filter((x) => !desk.some((d) => d.id === x.id))); if ($('hint-text').textContent !== w) $('hint-text').textContent = w; } else if (owedUi === 'offer' && lapseDrawn !== lapse.secs) { lapseDrawn = lapse.secs; refresh(); } return; }
+  if (lapse.sent || skipping() || isOffline() || T?.readOnly) return;
+  lapse.sent = true;
+  for (const d of desk) act({ type: 'forgoMove', actor: d.id }, true);
+}, 250);
 // The beats of everything received have played: the screen is in line with the table.
 function idled() {
   if (!S || !T) return;
@@ -1526,9 +1543,10 @@ function flyAim(e, hl) {
 function hintWords(offer, waits) {
   const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || friendUi || exceptUi || bringUi || fissureUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
   go.style.minHeight = cancel.style.minHeight = big;
-  cancel.hidden = owedUi === 'wait' || tapUi;       // #1244: the tap hint is a line to read, there is nothing to cancel
-  cancel.textContent = owedUi === 'offer' ? forgoLabel : 'Cancel';
-  go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi || fissureUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
+  const deskBar = owedUi === 'wait' && owedDesk.length > 0;       // #1990: a free move nobody is there to take: Move and Don't move
+  cancel.hidden = (owedUi === 'wait' && !deskBar) || tapUi;       // #1244: the tap hint is a line to read, there is nothing to cancel
+  cancel.textContent = owedUi === 'offer' || deskBar ? forgoLabel : 'Cancel';
+  go.textContent = owedUi === 'offer' ? moveLabel(offer) : deskBar ? 'Move' : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi || fissureUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
   if (exceptUi || bringUi || fissureUi) go.hidden = false;
   if (friendUi) { go.hidden = false; go.textContent = friendAsk.doubt ? doubtGo(doubtVerb(), name(friendAsk.id)) : `Attack ${name(friendAsk.id)}`; }
   if (walkUi && walkNow) { go.hidden = false; go.textContent = `Walk ${Math.round(walkNow.cost)} ft`; go.style.minHeight = cancel.style.minHeight = '44px'; }       // #1856
@@ -1546,6 +1564,8 @@ function showTurnLine() {
   const tl = WAIT.line(screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) })), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
   box.hidden = !tl;
   if (!tl) return;
+  { const cur = S.entities[current(S)], os = cur && cur.side !== 'party' && !tl.mine && !tl.down && !tl.waiting && !S.encounter.between ? offers(S) : [];       // #1990: on every screen, why a foe's turn is not going on
+    if (os.length) tl.text = `${tl.text} \u00b7 ${turnWaitWords(os, (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId))}`; }
   if ($('turn-text').textContent !== tl.text) $('turn-text').textContent = tl.text;
   box.classList.toggle('mine', tl.mine); box.classList.toggle('down', !!tl.down);
   const now = S.entities[current(S)];
@@ -2080,11 +2100,19 @@ function refresh() {
   // Movement an Opportunity Attack gave (allowance.js): to its holder, the reach shaded with Move and Don't move; to the DM whose auto-play waits for it, who is waiting
   // and a button to give it up. A line in the hint bar today; the one-token menu will show it as a prompt arriving while it is closed.
   const waits = autoWaits(), offer = !hint && e && mine(e) && (mode === MOVE || mode.kind === 'owed') ? offerOf(S, e) : null;
-  owedUi = null;
+  owedUi = null; owedDesk = [];
+  // #1990: the waited-for creatures no connected player plays lapse by themselves, unless the desk has pressed Move (armed) and is choosing the place.
+  const desk = mode.kind === 'owed' ? [] : unclaimed(waits, playerHere);
+  lapse = lapseStep(lapse, desk, Date.now(), { turn: S?.encounter ? `${S.encounter.round}.${S.encounter.turn}` : '' });
   if (offer) {
-    owedUi = 'offer'; hint = offerWords(offer, { armed: mode.kind === 'owed', waiting: waits.some((w) => w.id === offer.id) });
+    owedUi = 'offer'; hint = offerWords(offer, { armed: mode.kind === 'owed', waiting: waits.some((w) => w.id === offer.id), secs: lapse && desk.some((d) => d.id === offer.id) ? lapse.secs : null });
     { const row = flyRow(e); hl.move = reachOf(S, e, (v) => inRow(S.map, row, v.h)); }
-  } else if (!hint && mode === MOVE && waits.length) { owedUi = 'wait'; owedWho = waits.map((w) => w.id); hint = waitWords(waits); }
+  } else if (!hint && mode === MOVE && waits.length) {
+    owedUi = 'wait'; owedWho = waits.map((w) => w.id); hint = waitWords(waits);
+    if (desk.length) { owedDesk = desk.map((d) => d.id); hint = deskWaitWords(desk, lapse.secs, waits.filter((w) => !desk.some((d) => d.id === w.id))); }
+  }
+  document.getElementById('hint').classList.toggle('owed-desk', owedUi === 'wait' && owedDesk.length > 0);
+  if (lapse) document.getElementById('hint').style.setProperty('--lapse', String(lapse.left / LAPSE_MS));
   if (!hint && !ED.on && !owedUi && mode === MOVE && S.entities[selId] && mine(S.entities[selId])) { hint = tapHint(S.entities[selId]); tapUi = !!hint; }       // #1244
   else { tapNow = null; tapUi = false; }
   if (hint && mode.kind === 'spell' && S.entities[selId]) hint += CLS.hint(S.entities[selId], mode.id);
@@ -3082,7 +3110,7 @@ let turnMax = 106;      // the join question stands above the tallest the line h
 new ResizeObserver(() => { const h = $('turnline').offsetHeight; document.documentElement.style.setProperty('--turn-h', `${h}px`); if (h > turnMax) { turnMax = h; document.documentElement.style.setProperty('--turn-max', `${h}px`); } }).observe($('turnline'));
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
-$('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : cancelAim());
+$('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
   const t = tapNow, e = S?.entities[selId];
   if (mode.kind === 'spell' && mode.strike && e) {       // #1388: the Unarmed Strike instead of the armed cantrip
@@ -3103,6 +3131,7 @@ $('hint-go').onclick = () => {
   if (friendUi && friendAsk) { const f = friendAsk; friendAsk = null; return skipping() ? refresh() : f.send(); }       // #1659
   if (exceptUi || bringUi || fissureUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
   if (owedUi === 'offer') return setMode(OWED);
+  if (owedUi === 'wait' && owedDesk.length) { const id = owedDesk[0]; select(id); return setMode(OWED); }       // #1990: Move: the creature is selected and its reach shaded, as for its holder
   if (owedUi === 'wait') return owedWho.forEach((id) => act({ type: 'forgoMove', actor: id }));      // the DM gives it up for them; the engine lets the DM
 };
 function castAimed() {
