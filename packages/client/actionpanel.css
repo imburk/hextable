@@ -215,7 +215,7 @@ body:is(.drawer-open, .menu-arc, .df-open, .cc-open) #rest-chip { display: none;
 .ap-hand b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ap-hand small { color: var(--muted); font-size: 11px; }
 .ap-hand.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); } .ap-hand.on small { color: inherit; }
-.ap-hand.empty { border-style: dashed; } .ap-hand.empty b { font-weight: 400; color: var(--muted); }
+.ap-hand.empty { border-style: dashed; } .ap-hand.empty b { font-weight: 400; color: var(--muted); } .ap-hand.on.empty b { color: inherit; }
 span.ap-hand { border: 1px solid var(--line); }
 .ap-handoffer { display: grid; gap: 6px; margin: 0 0 8px; padding: 6px; border: 1px solid var(--accent); border-radius: var(--radius); }
 .ap-handgo { min-height: 44px; display: grid; gap: 1px; padding: 4px 12px; text-align: left; }
