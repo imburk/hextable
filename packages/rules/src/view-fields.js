@@ -93,6 +93,7 @@ export const SETTING_FIELDS = {
   sight: 'sent', diagonals: 'sent', squareRange: 'sent', areaFill: 'sent', squareCover: 'sent', autoEngage: 'sent', passiveFind: 'sent', vertical: 'sent', climbing: 'sent',
   cover: 'sent', creatureCover: 'sent', engageRange: 'sent', unseenTurns: 'sent', foeHealth: 'sent', diceThrow: 'sent', pace: 'sent', conclusion: 'sent', xpShare: 'sent', watching: 'sent',
   strikeFirst: 'sent', away: 'sent', breaks: 'sent', scoreReroll: 'sent', scoreRerollBelow: 'sent', scoreRerollResult: 'sent', hpMethod: 'sent', hpRollLow: 'sent',
+  loadBesideShield: 'sent',    // the house rule that a Sling or Hand Crossbow may be loaded beside a Shield (docs/specs/hands.md): a rule the players play by
   weaponsInHand: 'sent',       // whether attacks are held to the weapons in hand (docs/specs/hands.md): a rule the players play by
   legendaryWindows: 'sent', legendaryResistance: 'sent', characters: 'sent', level: 'sent',     // that a table takes characters people bring, and the adventure's levels, are no secret (portable-characters.md, Decision 5)
 };

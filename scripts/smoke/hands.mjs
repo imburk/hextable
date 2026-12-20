@@ -27,6 +27,15 @@ async function hands(browser, url, label, opts) {
         if (touch && h < 44) throw new Error(`the select is ${h}px high`);
         await page.locator('#dm-hands').scrollIntoViewIfNeeded();
         await shot('1-rule');
+        if ((await page.inputValue('#dm-load')) !== 'off') throw new Error('the house rule loadBesideShield is not off by default');
+        const lo = await page.textContent('#dm-load-text'), lh = await page.evaluate(() => document.getElementById('dm-load').getBoundingClientRect().height);
+        if (!/needs a hand free of a Shield/.test(lo) || lo.length > 140 || (touch && lh < 44)) throw new Error(`the house rule: ${lo} (${lh}px)`);
+        await page.selectOption('#dm-load', 'on');
+        await wait(page, () => window.hextable.state.settings.loadBesideShield === 'on');
+        const lon = await page.textContent('#dm-load-text');
+        if (!/with a Shield on the other arm/.test(lon)) throw new Error(`the line for the house rule on: ${lon}`);
+        await page.selectOption('#dm-load', 'off');
+        await wait(page, () => window.hextable.state.settings.loadBesideShield === 'off');
         await page.selectOption('#dm-hands', RULE.on);
         await wait(page, () => window.hextable.state.settings.weaponsInHand === 'on');
         const on = await page.textContent('#dm-hands-text');
@@ -77,7 +86,8 @@ async function hands(browser, url, label, opts) {
         await click('#ap-attacks [data-row="atk:greatsword"]');
         await wait(page, () => document.querySelector('#ap-attacks [data-hand="empty"]')?.getAttribute('aria-expanded') === 'true');
         const offer = await page.textContent('#ap-attacks .ap-handoffer');
-        if (!/Draw Greatsword/.test(offer) || !/Utilize|free/.test(offer)) throw new Error(`the offer: ${offer}`);
+        if (!/Draw Greatsword[\s\S]*free: your one interaction/.test(offer)) throw new Error(`the offer: ${offer}`);     // drawn beside the Longsword: holding a Two-Handed weapon costs one hand (Decision 2)
+        if ((await page.getAttribute('#ap-attacks [data-wield="draw:greatsword"]', 'aria-disabled')) !== 'false') throw new Error('the Greatsword offer is disabled');
         await shot('3-greatsword');
       });
       await run.do('the empty hand lists what is carried with each cost: the Dagger is the turn\'s free interaction; Stow on the Longsword says the same', async () => {
@@ -96,7 +106,6 @@ async function hands(browser, url, label, opts) {
         await wait(page, () => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === 'dagger' && window.hextable.mode.extra?.first?.draw === 'dagger');
         await tapGuarded(page, touch, foe);
         await wait(page, (i) => window.hextable.state.entities[i].hands?.includes('dagger'), id, 15000);
-        await wait(page, () => window.hextable.waiting === 0 || true, null, 5000);
         const e = await hal();
         if (e.hands.join() !== 'longsword,dagger') throw new Error(`hands after: ${e.hands}`);
       });
@@ -111,7 +120,7 @@ async function hands(browser, url, label, opts) {
         await click('#ap-attacks [data-hand="stow:dagger"]');
         await wait(page, () => document.querySelector('#ap-attacks .ap-handoffer')?.textContent.includes('Stow Dagger'));
         const stow = await page.textContent('#ap-attacks .ap-handoffer');
-        if (!/Stow Dagger/.test(stow) || !/free|Utilize|attack/.test(stow)) throw new Error(`stow: ${stow}`);
+        if (!/Stow Dagger[\s\S]*(free: your one interaction|Utilize action)/.test(stow)) throw new Error(`stow: ${stow}`);
         await shot('5-two-weapons');
         await click('#ap-attacks [data-wield="stow:dagger"]');
         await wait(page, (i) => !window.hextable.state.entities[i].hands.includes('dagger'), id, 10000);
@@ -125,6 +134,19 @@ async function hands(browser, url, label, opts) {
         const t = await page.textContent('#sheet-hands');
         if (!/In hand: Longsword\./.test(t)) throw new Error(`the sheet: ${t}`);
         await shot('6-sheet');
+      });
+      await run.do('a Greatsword in hand: its chip says both hands to attack, and the other hand\'s chip stays', async () => {
+        await closePanels(page); await chip(page, 'Hal');
+        await page.evaluate((x) => { const h = window.hextable; h.act({ type: 'wield', actor: x, stow: 'longsword', free: true }); h.act({ type: 'wield', actor: x, draw: 'greatsword', free: true }); }, id);
+        await wait(page, (i) => window.hextable.state.entities[i].hands?.join() === 'greatsword', id, 10000);
+        await panelTab(page, 'attacks');
+        await waitShown(page, '#ap-attacks .ap-hands');
+        const v = await page.evaluate(() => {
+          const r = document.querySelector('#ap-attacks .ap-hands'), b = [...r.querySelectorAll('.ap-hand')];
+          return { chips: b.map((x) => `${x.querySelector('b').textContent}|${x.querySelector('small').textContent}|${x.classList.contains('both')}`), h: b.map((x) => Math.round(x.getBoundingClientRect().height)), over: r.scrollWidth > r.clientWidth + 1, right: Math.round(r.getBoundingClientRect().right), vw: innerWidth };
+        });
+        if (v.chips.join() !== 'Greatsword|Stow · both hands to attack|true,empty|Draw|false' || v.h.some((h) => h < 44) || v.over || v.right > v.vw) throw new Error(`the Hands row with a Greatsword: ${JSON.stringify(v)}`);
+        await shot('7-greatsword');
       });
     } finally { await ctx.close(); }
   });

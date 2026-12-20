@@ -8,7 +8,7 @@ import { apply, current, makeEntity, wieldCost } from "../src/engine.js";
 import { derive } from "../src/derive.js";
 import { newGame } from "../src/scenario.js";
 import { opportunityAttack } from "../src/reactions.js";
-import { afterThrow, attackRefusal, handsFull, handsUsed, heldRefusal, inHand, isThrow, LOADS_BESIDE_SHIELD, readyBy } from "../src/weapons.js";
+import { afterThrow, attackRefusal, handsFull, handsUsed, heldRefusal, inHand, isThrow, loadsBesideShield, readyBy } from "../src/weapons.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -123,7 +123,7 @@ test("rule 3: a Dart is a Ranged weapon whose one record is the throw", () => {
 });
 
 test("rule 4: a one-handed Ammunition weapon needs the other hand free of weapon, Shield and held creature", () => {
-  assert.equal(LOADS_BESIDE_SHIELD, false, "question 2 of the spec, as the SRD's words have it; a ruling the other way is that one line");
+  assert.equal(loadsBesideShield(field({}, 2)), false, "question 2 of the spec, as the SRD's words have it: off unless the table's house rule `loadBesideShield` says otherwise");
   const s = field({ weapons: ["sling", "dagger"], shield: true }, 2);
   refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "sling" }, PAT, /^Sling needs a free hand to load it, and Brenna's other hand is in use\.$/);
   ok(apply(s, { type: "shield", actor: "hero", on: false }, PAT));
@@ -135,6 +135,38 @@ test("rule 4: a one-handed Ammunition weapon needs the other hand free of weapon
   const t = field({ weapons: ["longbow"] }, 2);
   fight(t);
   ok(hit(t, "longbow"));
+});
+
+test("house rule `loadBesideShield` (#2002): a Sling or Hand Crossbow beside a Shield is refused off, allowed on, with the weapons in hand rule on; a second weapon or a held creature still takes the hand", () => {
+  const s = field({ weapons: ["sling", "dagger"], shield: true }, 2);
+  const hero = s.entities.hero, rec = (id) => hero.attacks.find((a) => a.id === id);
+  assert.equal(s.settings.loadBesideShield, undefined, "a new game does not carry it");
+  fight(s);
+  refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "sling" }, PAT, /^Sling needs a free hand to load it, and Brenna's other hand is in use\.$/);
+  refusedClean(s, { type: "setting", key: "loadBesideShield", value: "on" }, PAT, /Only the DM/);
+  refusedClean(s, { type: "setting", key: "loadBesideShield", value: "yes" }, DM, /That setting can be: off, on\./);
+  ok(apply(s, { type: "setting", key: "loadBesideShield", value: "on" }, DM));
+  assert.equal(loadsBesideShield(s), true);
+  assert.equal(handsFull(s, hero, rec("sling")), "");
+  ok(hit(s, "sling"));
+  // a second weapon in the other hand is still in the way, Shield or not
+  hero.shield = false;          // (put away by hand: the shield action would cost the turn's action)
+  ok(apply(s, { type: "wield", actor: "hero", draw: "dagger", free: true }, DM));
+  assert.match(handsFull(s, hero, rec("sling")), /needs a free hand to load it/);
+  // the Shield back on beside the Sling alone (the Sling's hand): allowed with the setting on, refused with it off
+  ok(apply(s, { type: "wield", actor: "hero", stow: "dagger", free: true }, DM));
+  hero.shield = true;
+  assert.equal(handsFull(s, hero, rec("sling")), "");
+  ok(apply(s, { type: "setting", key: "loadBesideShield", value: "off" }, DM));
+  assert.match(handsFull(s, hero, rec("sling")), /needs a free hand to load it/);
+  // the setting means nothing while the weapons in hand are not asked: the rule off, nothing is refused either way
+  ok(apply(s, { type: "setting", key: "weaponsInHand", value: "off" }, DM));
+  assert.equal(handsFull(s, hero, rec("sling")), "");
+  // a creature held with a hand still takes it with the setting on
+  const t = field({ weapons: ["sling"], shield: true }, 1);
+  ok(apply(t, { type: "setting", key: "loadBesideShield", value: "on" }, DM));
+  t.entities.m1.cond = { grappled: { holds: [{ by: "hero", with: "hand" }] } };
+  assert.match(handsFull(t, t.entities.hero, t.entities.hero.attacks.find((a) => a.id === "sling")), /needs a free hand to load it/);
 });
 
 test("rule 5: a new grapple counts the weapons in hand; the sword is stowed first, with the attack's own change", () => {

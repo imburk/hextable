@@ -145,9 +145,10 @@ export function afterThrow(e, atk, hands = inHand(e)) {
   const i = hands.indexOf(weaponKey(atk));
   return i < 0 ? null : hands.filter((k, j) => j !== i);
 }
-// The open question 2 of docs/specs/hands.md, as one rule: may a one-handed Ammunition weapon (Sling, Hand Crossbow, Blowgun, Pistol) be loaded while the other arm carries a Shield?
-// The SRD's words say no ("you need a free hand to load a one-handed weapon"), so false. A ruling the other way is this line set to true; a second weapon or a held creature is in the way either way.
-export const LOADS_BESIDE_SHIELD = false;
+// Question 2 of docs/specs/hands.md as a house rule, the table setting `loadBesideShield` (engine/dm.js SETTINGS; build notes of #2002): may a one-handed Ammunition weapon (Sling, Blowgun, Hand Crossbow,
+// Pistol) be loaded while the other arm carries a Shield? Off (the default, and when absent): no, the SRD's words ("you need a free hand to load a one-handed weapon"). On: a Shield is not in the way of
+// loading; a second weapon or a held creature still is. It matters only where the weapons in hand are asked (`handsHeld`).
+export const loadsBesideShield = (s) => s?.settings?.loadBesideShield === 'on';
 
 // What a new creature holds: the first weapon of its record (a held magic weapon before the sheet's plain ones), and with no Shield, when that
 // weapon is Light, another Light Melee weapon it carries; with no weapon, nothing.
@@ -158,6 +159,8 @@ export function defaultHands(e) {
   return second ? [first.key, second.key] : [first.key];
 }
 
+// Does the weapon `key` need both hands to attack with: Two-Handed (a Lance only while not riding)? Holding it costs one hand (Decision 2); for a screen's label.
+export const needsBothHands = (s, e, key) => { const w = carried(e).find((r) => r.key === key)?.w; return !!w?.properties?.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e)); };
 // Hands in use: the weapons held, a Shield, and each creature held by a hand; two at most.
 export const handsUsed = (s, e) => Math.min(2, (inHand(e)?.length ?? 0) + (e?.shield ? 1 : 0) + handHolds(s, e).length);
 
@@ -171,7 +174,7 @@ export function heldRefusal(s, e, atk, hands = inHand(e)) {
   if (!hands.includes(key)) return `${label} is not in hand. Draw it first.`;
   const twoHands = (props.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e))) || /-two-handed$/.test(atk.id ?? '');
   if (twoHands && hands.length + other > 1) return `${atk.name} needs both hands, and ${e.name} has another hand in use.`;
-  if (props.includes('ammunition') && !props.includes('two-handed') && hands.length + other - (e.shield && LOADS_BESIDE_SHIELD ? 1 : 0) > 1) return `${atk.name} needs a free hand to load it, and ${e.name}'s other hand is in use.`;
+  if (props.includes('ammunition') && !props.includes('two-handed') && hands.length + other - (e.shield && loadsBesideShield(s) ? 1 : 0) > 1) return `${atk.name} needs a free hand to load it, and ${e.name}'s other hand is in use.`;
   return '';
 }
 

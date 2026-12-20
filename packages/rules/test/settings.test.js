@@ -7,7 +7,7 @@ import { migrate } from "../src/migrate.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
 import { SETTING_FIELDS } from "../src/view-fields.js";
-import { handsHeld } from "../src/weapons.js";
+import { handsHeld, loadsBesideShield } from "../src/weapons.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -45,4 +45,28 @@ test("weaponsInHand: sent to players, with words for each choice; a saved game w
   const loaded = migrate(structuredClone(old));
   assert.equal(handsHeld(loaded), false, "nothing turns it on but the DM");
   assert.equal(loaded.settings.weaponsInHand, undefined);
+});
+
+test("loadBesideShield (#2002): off by default (absent), set by the DM alone, 'off' or 'on'; sent to players with words for each choice", () => {
+  const s = newGame(5);
+  assert.deepEqual(SETTINGS.loadBesideShield, ["off", "on"], "the first is the default");
+  assert.equal(s.settings.loadBesideShield, undefined);
+  assert.equal(loadsBesideShield(s), false);
+  assert.equal(loadsBesideShield(null), false, "no game: off");
+  const was = JSON.stringify(s);
+  for (const [action, ctx, re] of [
+    [{ type: "setting", key: "loadBesideShield", value: "on" }, PAT, /Only the DM/],
+    [{ type: "setting", key: "loadBesideShield", value: true }, DM, /That setting can be: off, on\./],
+  ]) {
+    const r = apply(s, action, ctx);
+    assert.equal(r.ok, false);
+    assert.match(r.error, re);
+    assert.equal(JSON.stringify(s), was);
+  }
+  assert.equal(SETTING_FIELDS.loadBesideShield, "sent");
+  assert.ok(apply(s, { type: "setting", key: "loadBesideShield", value: "on" }, DM).ok);
+  assert.equal(view(s, PAT).settings.loadBesideShield, "on");
+  assert.equal(loadsBesideShield(s), true);
+  for (const v of SETTINGS.loadBesideShield) assert.ok(SETTING_TEXT.loadBesideShield[v].length > 40, `${v} has its words`);
+  assert.equal(migrate(structuredClone(newGame(5))).settings.loadBesideShield, undefined, "nothing turns it on but the DM");
 });
