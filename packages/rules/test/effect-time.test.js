@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current } from "../src/engine.js";
 import { effectsOf, startEffect, ROUND } from "../src/durations.js";
+import { zonesOf } from "../src/zones.js";
 import { newGame } from "../src/scenario.js";
-import { viewEvents } from "../src/view.js";
+import { playerView, viewEvents } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PLAYER = { role: "player", userId: "pat" };
@@ -118,4 +119,64 @@ test("what players are told: the party's own effect says the time, one of a foe 
   const r3 = ok(apply(s, { type: "effectTime", effect: bare.id, rounds: 4 }, DM));
   assert.equal(r3.events.filter((e) => e.type === "note").length, 1);
   assert.equal(viewEvents(r3.events, s, PLAYER).filter((e) => e.type === "note").length, 0);
+});
+
+test("an effect the players are not sent is the DM's alone, even when its caster is the party's: a kid effect on a creature the party does not know of", () => {
+  const s = inside();
+  const kid = startEffect(s, { name: "Blindness", spell: "blindness", source: "cleric", conc: false, duration: "1 minute", here: true });
+  kid.kid = true;
+  kid.parts.push({ target: "m1", cond: "blinded" });
+  s.entities.m1.hidden = true;
+  const seen = () => JSON.stringify(playerView(s).effects);
+  const before = seen();
+  assert.ok(!before.includes("Blindness"), "players are not sent the effect");
+  const r = ok(apply(s, { type: "effectTime", effect: kid.id, rounds: 5 }, DM));
+  const notes = r.events.filter((e) => e.type === "note");
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].hush, true);
+  assert.equal(viewEvents(r.events, s, PLAYER).length, 0);
+  assert.equal(seen(), before);
+  assert.equal(kid.until.round, s.encounter.round + 5);
+  kid.parts.push({ target: "fighter", cond: "blinded" });                      // once a party creature carries it, it is the party's to be told
+  const r2 = ok(apply(s, { type: "effectTime", effect: kid.id, rounds: 6 }, DM));
+  assert.equal(r2.events.find((e) => e.type === "note").hush, undefined);
+  assert.match(viewEvents(r2.events, s, PLAYER).find((e) => e.type === "note").text, /end in 6 rounds/);
+});
+
+test("a glyph the party does not know of is the DM's alone", () => {
+  const s = outside();
+  const fx = shield(s);
+  fx.parts.push({ target: "fighter", glyph: true });
+  const r = ok(apply(s, { type: "effectTime", effect: fx.id, minutes: 7 }, DM));
+  assert.equal(r.events.find((e) => e.type === "note").hush, true);
+});
+
+test("a Concentration spell: its zone goes with it when the new time runs out", () => {
+  const s = newGame(5);
+  Object.assign(s.entities.wizard, { slots: { 2: 2 }, slotsMax: { 2: 2 } });
+  s.entities.wizard.spells.push("moonbeam");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "moonbeam", hex: { q: -8, r: 0 } }, DM));
+  const fx = effectsOf(s).find((x) => x.spell === "moonbeam"), round = s.encounter.round;
+  assert.ok(fx.conc && fx.until.round === round + 10);
+  assert.ok(fx.zone || fx.parts.some((p) => p.zone) || zonesOf(s).length, "it keeps a zone");
+  ok(apply(s, { type: "effectTime", effect: fx.id, rounds: 2 }, DM));
+  assert.equal(fx.until.round, round + 2);
+  while (s.encounter.round < round + 2) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  turnOf(s, "wizard");
+  assert.equal(effectsOf(s).find((x) => x.spell === "moonbeam"), undefined);
+  assert.equal(zonesOf(s).length, 0, "the zone went with it");
+});
+
+test("an effect with some parts on a turn boundary of their own and some not: the time governs the others, and the first keep theirs", () => {
+  const s = inside(), fx = shield(s);
+  fx.parts[0].ends = { on: "turnStart", who: "nobody" };       // a turn boundary that never comes: the part keeps its own ending
+  fx.parts.push({ target: "rogue", cond: "frightened" });
+  ok(apply(s, { type: "effectTime", effect: fx.id, rounds: 1 }, DM));
+  ok(apply(s, { type: "endTurn", actor: "cleric" }, DM));
+  turnOf(s, "cleric");                                                          // the next round: the time ran out
+  const left = effectsOf(s).find((x) => x.id === fx.id);
+  assert.ok(left, "the part on its own boundary keeps the effect up");
+  assert.equal(left.until, null);
+  assert.ok(left.parts[1].ended && !left.parts[0].ended);
 });
