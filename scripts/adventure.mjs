@@ -5,6 +5,7 @@
 //   npm run adventure -- lint  <folder | zip | json file>
 //   npm run adventure -- read  <folder | zip | json file>
 //   npm run adventure -- unpack <zip | json file> <folder>   (the folder must not exist or be empty)
+//   npm run adventure -- guide <folder | zip | json file>   (replays the guide's scripted rounds on the module's seed: docs/specs/guided-scenario.md, G6)
 //
 // Node's standard library, the rules package and the wrapper the game itself reads zips with (packages/client/modulezip.js, over
 // the vendored zip.js). The folder is the unpacked form of the spec ("Build notes: A7"): `adventure.json`, `maps/*.json`,
@@ -15,8 +16,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ADVENTURE_FORMAT, ADVENTURE_V, SRD_ATTRIBUTION, canonical, lintAdventure, pictureType, readAdventureJson, refusal,
+  ADVENTURE_FORMAT, ADVENTURE_V, SRD_ATTRIBUTION, canonical, lintAdventure, modulePacks, pictureType, readAdventureJson, refusal, startAdventure,
 } from '../packages/rules/src/adventure.js';
+import { apply } from '../packages/rules/src/engine.js';
+import { overlayOf, using } from '../packages/rules/src/content/registry.js';
 import { readModuleZip, toJsonForm, writeModuleZip } from '../packages/client/modulezip.js';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -189,6 +192,115 @@ export function summary(m, lint) {
   return out;
 }
 
+// The dice a list of events rolled, in order: every `dice` list of faces anywhere in them, as "d20 12".
+function diceOf(events) {
+  const out = [];
+  const walk = (v) => {
+    if (Array.isArray(v)) { for (const x of v) walk(x); return; }
+    if (!isRec(v)) return;
+    if (Array.isArray(v.dice) && v.dice.every((d) => isRec(d) && Number.isInteger(d.sides) && Number.isInteger(d.value))) { for (const d of v.dice) out.push(`d${d.sides} ${d.value}`); }
+    for (const [k, x] of Object.entries(v)) if (k !== 'dice') walk(x);
+  };
+  walk(events);
+  return out;
+}
+
+/**
+ * Replays a module's guide (docs/specs/guided-scenario.md, G6): starts it on its `start.seed` with its pregens, sends the guide's
+ * opening, then for each scripted round sends each turn's `expect` actions when its hero's turn comes up (a DM cue's, on the turn of
+ * the creature each names), and ends every turn. Returns { lines, problems, turns: [{ id, dice, by }] }. A problem: no guide or no seed, an action the
+ * engine refuses, a scripted turn whose creature never came up in its round, or a fight that ends early. Nothing here picks a die:
+ * the engine rolls from the seed, and this only reports what it rolled.
+ */
+export function replayGuide(m) {
+  const lines = [], problems = [], turns = [];
+  const done = () => ({ lines, problems, turns });
+  const g = m.data.guide;
+  if (!isRec(g)) { problems.push('This module has no guide.'); return done(); }
+  const seed = m.data.start?.seed;
+  if (!Number.isInteger(seed)) { problems.push('start/seed: the module names no seed, so its scripted dice cannot be replayed.'); return done(); }
+  const unpacked = { manifest: m.manifest, data: m.data }, alias = m.manifest.module.id;
+  const packs = modulePacks(unpacked), overlay = packs.length ? overlayOf(packs.map((p) => p.data)) : null;
+  const DM = { role: 'dm', userId: 'guide' };
+  const go = () => {
+    const s = startAdventure(unpacked, seed, { party: 'pregens', hash: hashOf(m), alias, guided: true });
+    const hero = Object.fromEntries((m.data.pregens ?? []).map((p, i) => [p.id, `pc${i + 1}`]));
+    const heroOf = Object.fromEntries(Object.entries(hero).map(([k, v]) => [v, k]));
+    const send = (act, what) => {
+      const r = apply(s, act, DM);
+      if (!r.ok) { problems.push(`${what}: the engine refused ${JSON.stringify(act)}: ${r.error}`); return null; }
+      return r.events;
+    };
+    lines.push(`Seed ${seed}.`);
+    for (const [i, a] of (g.opening ?? []).entries()) {
+      const ev = send(a, `guide/opening/${i}`);
+      if (!ev) return;
+      const start = ev.find((e) => e.type === 'encounterStart');
+      if (start && Array.isArray(start.order)) lines.push(`Initiative: ${start.order.map((o) => `${heroOf[o.id] ?? s.entities[o.id]?.name ?? o.id} ${o.init}`).join(', ')}.`);
+    }
+    if (!s.encounter) { problems.push('guide/opening: no fight is running after the opening, so there are no turns to replay.'); return; }
+    const creaturesOf = (enc) => Object.values(s.entities).filter((e) => e.enc === `${alias}/${enc}`).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).map((e) => e.id);
+    for (let round = 1; round <= g.scripted; round++) {
+      const left = new Map((g.turns ?? []).filter((t) => t.round === round).map((t) => [t.id, t]));
+      const cueSent = new Map();
+      lines.push(`Round ${round}:`);
+      for (let guard = 0; s.encounter && s.encounter.round === round && guard < 100; guard++) {
+        const cur = s.encounter.order[s.encounter.turn]?.id, e = s.entities[cur];
+        const t = [...left.values()].find((x) => (x.dm ? e?.enc === `${alias}/${x.encounter}` : hero[x.actor] === cur));
+        const rolled = [];
+        if (t) {
+          // A DM cue's actions go on the turns of the creatures they name: an encounter's creatures can act on different counts.
+          // The cue is done once each of its actions has been sent; an action with no creature goes on the first of its turns.
+          const first = !cueSent.has(t.id), sent = t.dm ? (cueSent.get(t.id) ?? new Set()) : null;
+          const mine = (t.expect ?? []).map((a, j) => [a, j]).filter(([a, j]) => {
+            if (!t.dm) return true;
+            if (sent.has(j)) return false;
+            if (a.creature === undefined) return first;
+            const id = creaturesOf(t.encounter)[a.creature - 1];
+            if (!id) { problems.push(`guide/turns/${t.id}/expect/${j}: the encounter "${t.encounter}" has no creature ${a.creature}.`); return false; }
+            return id === cur;
+          });
+          if (problems.length) return;
+          if (t.dm) { for (const [, j] of mine) sent.add(j); cueSent.set(t.id, sent); if (sent.size === (t.expect ?? []).length) left.delete(t.id); }
+          else left.delete(t.id);
+          for (const [a, j] of mine) {
+            let act = { ...a };
+            if (t.dm) { const { creature = null, ...rest } = act; act = rest; act.actor = creature !== null ? creaturesOf(t.encounter)[creature - 1] : cur; }
+            else act.actor = cur;
+            const aim = (v, k) => {
+              if (!isRec(v)) return v;
+              if (v.hero !== undefined) return hero[v.hero];
+              if (v.encounter === undefined) return v;
+              const id = creaturesOf(v.encounter)[v.creature - 1];
+              if (!id) problems.push(`guide/turns/${t.id}/expect/${j}/${k}: the encounter "${v.encounter}" has no creature ${v.creature}.`);
+              return id;
+            };
+            if (act.target !== undefined) act.target = aim(act.target, 'target');
+            if (Array.isArray(act.targets)) act.targets = act.targets.map((x, n) => aim(x, `targets/${n}`));
+            if (problems.length) return;
+            const ev = send(act, `guide/turns/${t.id}/expect/${j}`);
+            if (!ev) return;
+            rolled.push(...diceOf(ev));
+          }
+          const name = heroOf[cur] ?? e?.name ?? cur, prev = turns.find((x) => x.id === t.id);
+          if (prev) { prev.dice.push(...rolled); prev.by.push(name); } else turns.push({ id: t.id, dice: rolled, by: [name] });
+          lines.push(`  ${t.id} (${name}): ${rolled.length ? rolled.join(', ') : 'no dice'}`);
+        }
+        if (!s.encounter || s.encounter.round !== round || s.encounter.order[s.encounter.turn]?.id !== cur) continue;   // the action ended the turn or the fight
+        if (!send({ type: 'endTurn', actor: cur }, `round ${round}: ending the turn of ${cur}`)) return;
+      }
+      for (const t of left.values()) if (cueSent.has(t.id)) {
+        const n = (t.expect ?? []).map((a, j) => [a, j]).filter(([, j]) => !cueSent.get(t.id).has(j)).map(([a]) => a.creature);
+        problems.push(`guide/turns/${t.id}: creature ${[...new Set(n)].join(', ')} of the encounter "${t.encounter}" had no turn in round ${round}.`);
+      } else problems.push(`guide/turns/${t.id}: ${t.dm ? `no creature of the encounter "${t.encounter}" had a turn` : `the hero "${t.actor}" had no turn`} in round ${round}.`);
+      if (problems.length) return;
+      if (!s.encounter && round < g.scripted) { problems.push(`The fight ended in round ${round}, before the scripted rounds were over.`); return; }
+    }
+  };
+  if (overlay) using(overlay, go); else go();
+  return done();
+}
+
 function parseArgs(argv) {
   const [cmd, ...rest] = argv;
   const opts = { lean: false, json: false, out: null }, files = [];
@@ -203,7 +315,7 @@ function parseArgs(argv) {
   return { cmd, opts, files };
 }
 
-const USAGE = 'Usage: npm run adventure -- build <folder> [--lean] [--json] [-o <file>]\n       npm run adventure -- lint <folder|zip|json>\n       npm run adventure -- read <folder|zip|json>\n       npm run adventure -- unpack <zip|json> <folder>';
+const USAGE = 'Usage: npm run adventure -- build <folder> [--lean] [--json] [-o <file>]\n       npm run adventure -- lint <folder|zip|json>\n       npm run adventure -- read <folder|zip|json>\n       npm run adventure -- unpack <zip|json> <folder>\n       npm run adventure -- guide <folder|zip|json>';
 
 /** Runs one command. Returns { code, stdout: [lines], stderr: [lines] }. */
 export async function run(argv) {
@@ -211,7 +323,7 @@ export async function run(argv) {
   const fail = (lines, code = 1) => { res.code = code; res.stderr.push(...lines); return res; };
   const { cmd, opts, files, error } = parseArgs(argv);
   if (error) return fail([error, USAGE], 2);
-  if (!['build', 'lint', 'read', 'unpack'].includes(cmd) || files.length !== (cmd === 'unpack' ? 2 : 1)) return fail([USAGE], 2);
+  if (!['build', 'lint', 'read', 'unpack', 'guide'].includes(cmd) || files.length !== (cmd === 'unpack' ? 2 : 1)) return fail([USAGE], 2);
   if (cmd !== 'build' && (opts.lean || opts.json || opts.out)) return fail(['Only build takes --lean, --json and -o.', USAGE], 2);
   if (cmd === 'unpack') {
     const dest = resolve(files[1]);
@@ -236,6 +348,12 @@ export async function run(argv) {
     return res;
   }
   if (cmd === 'read') { res.stdout.push(...summary(m, lint)); return res; }
+  if (cmd === 'guide') {
+    const r = replayGuide(m);
+    if (r.problems.length) { res.stdout.push(...r.lines); return fail(r.problems); }
+    res.stdout.push(...r.lines);
+    return res;
+  }
 
   const pictures = opts.lean ? {} : m.pictures;
   const ext = opts.json ? 'json' : 'zip';
