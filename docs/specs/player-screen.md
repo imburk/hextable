@@ -39,7 +39,7 @@ they need them.
   has, or one the named amendment adds. The client decides nothing: reach, cost, who is
   caught by an area, why something is greyed, all come from the engine's own helpers
   (`moveOptions`, `areaHexes`, `areaTargets`, `blocked`, `hideProblem`, `spellWhy`), as today.
-- **The engine never pretends.** A thing the game cannot do (stabilising with Medicine,
+- **The engine never pretends.** A thing the game cannot do (a Dash edge,
   today) is shown greyed with its reason, never hidden and never faked.
 - **A player is sent nothing hidden.** No line here needs more than the view sends.
 - **Phones are first-class.** Every layout is given at 390 x 844 with one thumb and at
@@ -131,7 +131,7 @@ given instead.
 | Level up, solo | Menu, DM, scroll to Characters, Level up (character selected), the build screen: 5 and a scroll | 4 and a scroll | Decision 8 |
 | Change the party's shape while leading | "more", Formation…: 2 | 1 | Decision 6 |
 | Heal a dying friend while exploring (cleric) | Spells, Cure Wounds, the friend: 3, and nothing tells you they are dying | 3 | Decision 6 |
-| Stabilise a dying friend with Medicine | not possible | not possible | E-P3 |
+| Stabilise a dying friend with Medicine | not possible | 1 (the row, in a friend's block) | Decision 6 (built, #1957) |
 
 ### The kinds of problem
 
@@ -156,10 +156,9 @@ given instead.
 - A line saying what just happened to me: **client only** (the log's `describe`).
 - "Your turn in N": **client only** (`S.encounter.order`, `turn`).
 - A friend down while exploring, with what can help: the rows are **client only**
-  (healing spells and items exist: `cast`, `use`); **stabilising with Medicine is not in
-  the engine** (the SRD's Help action, DEBT C6): **E-P3**. Death saves are not rolled
-  outside a fight (DEBT W10), so a friend at 0 Hit Points while exploring stays dying
-  until healed or the DM steps in; the row says so.
+  (healing spells and items exist: `cast`, `use`); **stabilising with Medicine is the
+  engine's `stabilize` action** (E-P3, built), which the row sends. Outside a fight each
+  6 seconds that pass rolls the dying creature's death save, and the header says so.
 - A player levelling their own character: the engine's `levelUp` is DM only. Asking the
   DM is **client only** (the existing `note` action, `to: 'dm'`); levelling without the DM
   is **E-P2** and a table rule (question 3).
@@ -191,7 +190,7 @@ site that may have been on an older build; each was checked against today's main
 | Arranging the party's grouping under Lead the party | The formation popup opens once, right after Lead; afterwards "Formation…" is a row below "more" on a phone | Discoverability | Cannot be found | Decision 6: "Leading · two abreast · Change" under Lead, always |
 | Can a rogue find Hide? | Hide is in Explore (under "4 more" on a phone), in Move in a fight (fourth row), and in Bonus from level 2 (Cunning Action) | Discoverability | Cannot be found | Decision 6 (Hide is one of four fixed verbs), Decision 1 (Bonus in the turn bar opens the Bonus tab) |
 | Levelling up in game "is currently not possible" | Solo: possible, but only from Menu, DM, Characters, Level up. A player at a table: not possible (`levelUp` is DM only); the card says "ask your DM" with nothing to tap | Discoverability (solo); missing (table) | Both | Decision 8: Level up now (solo, DM), Ask the DM (player), E-P2 if the owner wants players to level themselves |
-| Stabilising a team mate while exploring | Healing spells and potions work outside a fight; the Help action with Medicine does not exist | Missing in the engine (DEBT C6); nothing on the screen points at a dying friend | Missing | Decision 6 (A friend is down), E-P3 |
+| Stabilising a team mate while exploring | Healing spells and potions work outside a fight; the Help action with Medicine does not exist | Was missing in the engine (DEBT C6); nothing on the screen pointed at a dying friend | Fixed: `stabilize` and the friend-down block | Decision 6 (A friend is down), E-P3 |
 | Starting a fight in formation | A fight's start sets followers down on the leader's trail (`catchUp`) | Missing in the engine | Missing | E-P4 (out of the client stages) |
 | XP shares not redistributing when one is edited | By design a share the DM types is kept as typed and the others keep theirs (`rewards.js`, `xp.fixed`) | The DM's card does not say so | Confusing (DM screen) | Out of scope; a line for the DM's card is suggested under "The DM's side" |
 | Searching for a specific monster | The DM's list of monsters to add is a button per monster, a few hundred, with no search (`app.js`, `#dm-spawn`) | Missing (DM screen) | Missing | Out of scope; noted under "The DM's side" |
@@ -515,10 +514,14 @@ movement drawn with an edge, and one line that says what just happened.** Reason
   (0 HP)"**, and under it the ways the selected creature has now: each healing spell and
   each healing item it can use on her (`spellWhy`, `potionTargets`), as rows that arm with
   Brenna already chosen, or, when it has none, the line **"Wren has no healing spell or
-  item."** Then, until E-P3, a greyed row **"Stabilise with Medicine (DC 10)"**
-  with the reason **"Not in the game yet: ask the DM."** Outside a fight the row adds:
-  "Outside a fight Brenna stays dying until healed or the DM steps in." (Death saves are
-  rolled only in a fight, DEBT W10.)
+  item."** Then a live row **"Stabilise with Medicine (DC 10)"** that sends the engine's
+  `stabilize` action (built: `friendRows` takes it from `stabilizeRows`, the row the Heal
+  group has). Its sub-line is **"Takes the Action"** in a fight and **"A round of time"**
+  outside one; it greys with the engine's own reason (out of reach, a wall between, the
+  actor down, no Action left), and a friend already stable has no such row. The header
+  says what time does: outside a fight, **"Each 6 seconds that pass rolls Brenna's death
+  save."** (a stable friend: **"Healing brings them back up."**). Death saves are rolled
+  outside a fight as time passes, so a friend there is no longer left dying for good.
 - **The rogue's Hide in a fight** also appears in Bonus from level 2 (Cunning Action), as
   today; the Bonus segment of the turn bar leads there.
 
@@ -622,8 +625,8 @@ Every label and helper line, as it appears. New ids are marked.
 | Lead, another leads | Pip leads · **Take the lead** | |
 | Friend down | ⚠ Brenna is dying (0 HP) | |
 | | Heal her: (the spell or item rows) · Wren has no healing spell or item. | |
-| | Stabilise with Medicine (DC 10) — Not in the game yet: ask the DM. | |
-| | Outside a fight Brenna stays dying until healed or the DM steps in. | |
+| | Stabilise with Medicine (DC 10) — Takes the Action (in a fight) or A round of time (outside one) | |
+| | Outside a fight, each 6 seconds that pass rolls Brenna's death save. | |
 | Down | Death saves: ✓ ✓ ○ ✗ ○ ○ (spoken: Death saves: 2 successes, 1 failure) | `#ap-down` |
 | | Your friends can heal you. · You can't act while Unconscious. | |
 | Stable | **You are stable.** You stay at 0 Hit Points and Unconscious but no longer roll death saves. Healing brings you back up. | |
@@ -699,12 +702,12 @@ client stages waits for them.**
 | P3 | **The start of my turn and waiting**: the banner, the status words, the wait line, the order strip kept in view with "You", the Reactions summary | No | `app.js` (`beat` on `turn`, `refresh`), `actionpanel.js`, `reactionsheet.js` (summary and Change), `style.css`; smoke: `reactions`, `multiplayer` | On a phone the current turn and my next are in the strip; "Your turn in 3." counts right with an unseen slot; the banner shows once per turn and not under reduced motion's slide |
 | P4 | **The reach edge and the cost of a space** (no Dash edge yet) | No | `render-three.js`, `render.js` (`buildOverlay`: an edge for `hl.move`, a dashed variant, hatched areas), `themes.js` (fill alpha only), `app.js` (hover and long press labels from `moveOptions` `cost`, `prev`); smoke: `three-parity`, `square`, `controls` | Both renderers draw the edge on hexes and squares; the label reads "15 ft · 15 left"; a long press never moves; a tap still moves |
 | P5 | **The last-thing line** | No | `app.js` (from `describe` and the log), `logview.js` (open at a line), `index.html`, `style.css`; smoke: `log` | It names the newest line about my creatures; a tap opens the log there; it is spoken once |
-| P6 | **Exploring**: four verbs, Lead's second line, A friend is down (heal rows; the greyed Stabilise row) | No | `actionpanel.js` (`rankExplore`), `formation.js` (open from Change), `actionpanel.css`; smoke: `formation`, `actionpanel` | On a phone Search, Hide, Follow, Lead are visible without scrolling; a dying friend while exploring shows the row with the cleric's Cure Wounds armed on her |
+| P6 | **Exploring**: four verbs, Lead's second line, A friend is down (heal rows; the live Stabilise row) | No | `actionpanel.js` (`rankExplore`), `formation.js` (open from Change), `actionpanel.css`; smoke: `formation`, `actionpanel` | On a phone Search, Hide, Follow, Lead are visible without scrolling; a dying friend while exploring shows the row with the cleric's Cure Wounds armed on her |
 | P7 | **Down and dead; rewards and level up**: six marks; dead line; the card's rewording and buttons; the chip; the player's note; the DM's button in the note | No | `actionpanel.js`, `conclusion.js`, `buildsheet.js` (opened from the card), `handouts.js` (a note with a level-up button for the DM), `app.js`; smoke: `rewards`, `defeat` | Solo: the card's Level up opens the build screen at the next level; a player at a table sends the note and sees "Asked."; the DM's note opens the build screen |
 | P8 | **Phone and link fixes**: Leave table into Settings, the feedback icon's clearance, Sort and filter, the offline bar | No | `index.html`, `drawer.js`, `settings.js`, `feedback.css` or `conclusion.css`, `actionpanel.js`, `linkdot.js`/`app.js`; smoke: `drawer`, `feedback`, `link` | No tab of the drawer starts with Leave table; the rewards heading is whole at 390 x 844; offline greys the panel with the sentence |
 | E-P1 | **Dash reach**: `moveOptions(s, e, { extra })` counts `extra` more feet of movement, for display only | Engine (helper, no rule change) | `engine/world.js`, a test | The Move segment's "Dash" edge matches what Dash then allows |
 | E-P2 | **A player levels their own character** when its XP reaches the next level, outside a fight (`levelUp` allowed to the controller under a table setting, default per question 3) | Engine, table rule | `engine/characters.js`, `engine.js` (`SETTINGS`), tests | Refused for a player below the XP or in a fight; allowed otherwise when the setting is on; the DM can undo |
-| E-P3 | **Help to stabilise**: the SRD's Help action on a creature at 0 Hit Points, a DC 10 Wisdom (Medicine) check, Stable on a success; in a fight it costs the Action | Engine (DEBT C6, part) | `engine/features.js` or a new handler, tests; then the row in P6 turns live | A success makes the creature Stable; a failure changes nothing but the Action; refused at range over 5 ft |
+| E-P3 | **Help to stabilise**: the SRD's Help action on a creature at 0 Hit Points, a DC 10 Wisdom (Medicine) check, Stable on a success; in a fight it costs the Action | Engine (DEBT C6, part) | `engine/features.js` or a new handler, tests; the row in P6 is live (built with P6, #1957) | A success makes the creature Stable; a failure changes nothing but the Action; refused at range over 5 ft |
 | E-P4 | **A fight starts in formation**: `catchUp` sets followers on their formation places when free, else as now | Engine (amends E21) | `engine/resolve.js`, `engine/world.js`, tests | A party walking two abreast is two abreast when initiative is called |
 
 P1 first (it is the fault the play test hit); then P2 and P3; P4 to P8 in any order (P3,
@@ -749,8 +752,7 @@ Each has a default; the build follows the default unless the owner says otherwis
 7. **The last-thing line: the log's words ("hit Wren"), or "you" for my own creature?**
    *Default: the log's words, so the line and the log agree.*
 8. **Stabilising with Medicine (E-P3) and starting a fight in formation (E-P4): build
-   now?** *Default: after the client stages; until then the screen says "Not in the game
-   yet: ask the DM."*
+   now?** *Settled: E-P3 is built (the `stabilize` action, #1957); E-P4 is built (#615).*
 
 
 ## Build notes: E-P4, a fight starts in formation (#615)
