@@ -14,3 +14,4 @@
 .ap-row.far { opacity: .7; }
 #use-card .armed { background: var(--accent, var(--panel-2)); color: var(--accent-ink, #fff); border-style: dashed; border-width: 2px; }
 #use-card .armed small { opacity: .95; }
+#use-card .uc-t + .uc-why { margin-top: 0; font-size: 1em; opacity: 1; }       /* #1992: the card of an object that offers nothing from here is only its name, its state and this line */

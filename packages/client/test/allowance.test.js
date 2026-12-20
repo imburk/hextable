@@ -13,7 +13,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { owedFeet, offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } = await imp('allowance.js');
+const { owedFeet, offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, LAPSE_MS, unclaimed, lapseStep, deskWaitWords, turnWaitWords } = await imp('allowance.js');
 const { apply, current, makeEntity, moveOptions } = await imp('shared/engine.js');
 const { derive } = await imp('shared/derive.js');
 const { newGame } = await imp('shared/scenario.js');
@@ -148,4 +148,60 @@ test('the reaction prompt and the reactions list have words for `attacks`, namin
   assert.equal(triggerText({ trigger: 'attacks' }), 'A creature under your effect is making an attack.');
   assert.equal(triggerText({ trigger: 'attacks', by: 'gob' }, null, (id) => (id === 'gob' ? 'Gob' : undefined)), 'Gob, under your effect, is making an attack.');
   assert.equal(triggerText({ trigger: 'attacks', by: 'zz' }, 'Sir Bell'), "A creature, under Sir Bell's effect, is making an attack.");
+});
+
+// ---------- #1990: a free move nobody is there to take ----------
+test('which waited-for creatures lapse: only those no connected player plays', () => {
+  using0(() => {
+    const s = held(), w = waitingFor(s, { offline: () => false });
+    assert.deepEqual(unclaimed(w, () => false).map((o) => o.id), ['hero'], 'no player plays it: the desk gives it up');
+    assert.deepEqual(unclaimed(w, () => true), [], 'a connected player plays it: no lapse');
+    assert.deepEqual(unclaimed([], () => false), []);
+  });
+});
+
+test('the countdown: it starts when the wait does, runs eight seconds, falls due once, and starts again for a new turn or new feet', () => {
+  const o = { id: 'hero', name: 'Sir Bell', feet: 15, feature: 'x' }, T0 = 1_000_000;
+  assert.equal(LAPSE_MS, 8000);
+  assert.equal(lapseStep(null, [], T0), null, 'nothing held, no countdown');
+  const a = lapseStep(null, [o], T0, { turn: '1.2' });
+  assert.deepEqual([a.left, a.secs, a.due, a.sent], [8000, 8, false, false]);
+  const b = lapseStep(a, [o], T0 + 2500, { turn: '1.2' });
+  assert.deepEqual([b.left, b.secs, b.due], [5500, 6, false], 'whole seconds are rounded up: 5.5 s shows as 6');
+  assert.equal(b.since, T0, 'the start is kept while the same offer waits');
+  const c = lapseStep(b, [o], T0 + 7999, { turn: '1.2' });
+  assert.deepEqual([c.secs, c.due], [1, false]);
+  const d = lapseStep(c, [o], T0 + 8000, { turn: '1.2' });
+  assert.deepEqual([d.left, d.secs, d.due], [0, 0, true]);
+  assert.equal(lapseStep(d, [o], T0 + 20000, { turn: '1.2' }).due, true, 'it stays due until the offer is gone');
+  d.sent = true;
+  assert.equal(lapseStep(d, [o], T0 + 8500, { turn: '1.2' }).sent, true, 'a give-up already sent is remembered for the same offer');
+  const again = lapseStep(d, [o], T0 + 9000, { turn: '1.3' });
+  assert.deepEqual([again.left, again.sent], [8000, false], 'the next turn is a new countdown');
+  assert.equal(lapseStep(d, [{ ...o, feet: 10 }], T0 + 9000, { turn: '1.2' }).left, 8000, 'other feet, a new countdown');
+  assert.equal(lapseStep(d, [], T0 + 9000, { turn: '1.2' }), null, 'spent, given up or armed: it is gone, and the next one starts from the full time');
+  assert.equal(lapseStep(null, [o], T0 + 9000, { ms: 3000, turn: '1.2' }).left, 3000, 'the time is a setting of the call');
+});
+
+test('the words of the bar and of the turn line', () => {
+  const o = { id: 'k', name: "Ka'Grul", feet: 15, feature: 'Bell chase' }, z = { id: 'z', name: 'Zaarth', feet: 10, feature: 'x' };
+  assert.equal(deskWaitWords([o], 8), "Waiting for Ka'Grul's free move (15 ft). The foes go on in 8 s.");
+  assert.equal(deskWaitWords([o, z], 3), "Waiting for Ka'Grul's free move and Zaarth's free move (15 ft and 10 ft). The foes go on in 3 s.");
+  assert.equal(deskWaitWords([o], 5, [z]), "Waiting for Ka'Grul's free move (15 ft). The foes go on in 5 s. Still waiting for Zaarth's free move: its player.");
+  assert.equal(offerWords(o, { waiting: true, secs: 4 }), "Ka'Grul may move up to 15 ft, provoking no Opportunity Attacks. The foes go on in 4 s.");
+  assert.equal(offerWords(o, { waiting: true }), "Ka'Grul may move up to 15 ft, provoking no Opportunity Attacks. The foes wait for this.", 'a creature a player plays: as before');
+  assert.equal(turnWaitWords([]), '');
+  assert.equal(turnWaitWords([o]), "waiting for Ka'Grul's free move");
+  assert.equal(turnWaitWords([o, z]), "waiting for Ka'Grul's free move and Zaarth's free move");
+  assert.equal(turnWaitWords([o, z], (x) => x.id === 'z'), "waiting for Ka'Grul's free move and your free move");
+});
+
+test('the turn line has its reason on a player\'s screen: the offers are in the view, and lapse once the DM gives them up', () => {
+  using0(() => {
+    const s = held(), pv = view(s, PAT);
+    assert.equal(turnWaitWords(offers(pv)), 'waiting for Sir Bell\'s free move');
+    assert.equal(turnWaitWords(offers(pv), (o) => o.id === 'hero'), 'waiting for your free move');
+    ok(apply(s, { type: 'forgoMove', actor: 'hero' }, DM));
+    assert.equal(turnWaitWords(offers(view(s, PAT))), '', 'given up: the line says nothing more');
+  });
 });
