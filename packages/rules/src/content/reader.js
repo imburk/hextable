@@ -1629,17 +1629,17 @@ export const STEP_SENTENCES = {
     say(`${Who} changes ${bits.length ? bits.join(', ') : 'a weapon it holds'}, named when it is cast or used, for as long as the effect lasts: ${does.join('; ') || 'nothing the engine reads'}. The change ends if it is cast or used again, or the weapon is no longer held.`);
   },
   // `weaponAttack` (docs/specs/on-hit.md, Decision 8; stage O5, True Strike): one attack with the weapon the cast names, in the spellcasting ability, at the creature the cast names.
-  weaponAttack({ st, at, Who, say }) {
+  weaponAttack({ st, at, say }) {
     const w = st.weaponAttack;
     if (!isObj(w) || w.abil !== 'spell') return this.bad(`Step ${at}: \`weaponAttack\` is { abil: "spell", types?, extra? }.`);
-    const bits = [`${Who} makes one attack with a weapon the caster names when casting it (one the caster is proficient with), at the one creature the cast names, within that weapon's reach or range`, "uses the caster's spellcasting ability instead of Strength or Dexterity for the attack and damage rolls"];
-    if (Array.isArray(w.types) && w.types.length) bits.push(`and its damage may be ${w.types.map(shown).join(' or ')} instead of the weapon's own type (the caster chooses)`);
+    const bits = ["it uses the caster's spellcasting ability instead of Strength or Dexterity for the attack and damage rolls"];
+    if (Array.isArray(w.types) && w.types.length) bits.push(`its damage may be ${w.types.map(shown).join(' or ')} instead of the weapon's own type (the caster chooses)`);
     if (isObj(w.extra)) {
       const type = DAMAGE_TYPES.includes(w.extra.type) ? `${w.extra.type} damage` : 'damage of an unreadable type', by = isObj(w.extra.dice) && isObj(w.extra.dice.byLevel) ? w.extra.dice.byLevel : {};
       bits.push(`a hit also deals extra ${type}, in dice that grow with the caster's character level (${Object.entries(by).map(([l, d]) => `${typeof d === 'string' && MOD_DICE.test(d) ? d : 'unreadable dice'} from level ${l}`).join(', ')})`);
       deepNums(this, w.extra.dice ?? {}, `${at}.weaponAttack.extra.dice`, 'level');
     }
-    say(`${bits.join(', ')}. It is a weapon attack, not a spell attack and not the Attack action: Sneak Attack and the choices after a hit apply, Extra Attack does not.`);
+    say(`The caster makes one attack with a weapon they name when casting it (one they are proficient with), at the one creature the cast names, within that weapon's reach or range: ${bits.join('; ')}. It is a weapon attack, not a spell attack and not the Attack action: Sneak Attack and the choices after a hit apply, Extra Attack does not.`);
   },
   // `maxHp: { drain: 1, of? }` (effects.js): the target's Hit Point maximum goes down by the damage the damage step before it dealt (of that type, with `of`).
   maxHp({ st, at, say, o }) {

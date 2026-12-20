@@ -114,6 +114,9 @@ const FIXTURES = [
     effects: [{ imbue: { melee: true, plus: { bySlot: { 3: 1, 5: 2 } }, extra: { bySlot: { 3: '1d4', 5: '2d4' } }, extraType: 'chosen' } }] }),
   base('ember-quiver', 'Ember Quiver', { level: 3, range: 'touch', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto',
     effects: [{ imbue: { weapons: ['shortbow', 'longbow'], extra: '1d6', extraType: 'fire', uses: 12, per: 'attack' } }, { imbue: { extra: '1d4', extraType: 'cold', uses: 5 } }] }),
+  // A weapon attack the spell makes (O5, #1971): the spellcasting ability, a type of its own, extra dice by the caster's level.
+  base('true-aim', 'True Aim', { level: 0, school: 'divination', range: 'self', components: ['s', 'm'], duration: 'instant', target: { creature: { count: 1 } }, tier: 'auto', roll: 'attack',
+    effects: [{ weaponAttack: { abil: 'spell', types: ['radiant'], extra: { type: 'radiant', dice: { byLevel: { 5: '1d6', 11: '2d6', 17: '3d6' } } } } }] }),
   base('dull-curse', 'Dull Curse', { target: { creature: {} }, effects: [{ modifier: { on: 'ac', op: 'add', value: -1 } }, { condition: 'deafened' }] }),
   base('stinging-mark', 'Stinging Mark', { target: { creature: {} },
     effects: [{ condition: 'grappled', ends: { on: 'turnEnd' } }, { condition: 'stunned' }, { modifier: { on: 'speed', op: 'set', value: 0 } }] }),
