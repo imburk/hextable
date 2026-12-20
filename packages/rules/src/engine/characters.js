@@ -15,7 +15,7 @@ import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, obj
 import { cure } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { timePasses } from './travel.js';
-import { copiesOf, drawRefusal, handHolds, handsHeld, inHand, weaponName } from '../weapons.js';
+import { copiesOf, handHolds, handsHeld, handsUsed, inHand, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
 import { cleanPurse, COINS } from '../market.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
@@ -510,8 +510,7 @@ export const handlers = {
     const hands = inHand(e), had = hands.filter((k) => k === key).length;         // a key that names no weapon it carries holds nothing (weapons.js `inHand`), and is gone with this change
     if (how[0] === 'draw') {
       had < copiesOf(e, key) || fail(`${e.name} already holds ${name}.`);
-      const full = drawRefusal(s, e, key);
-      full === '' || fail(full);
+      handsUsed(s, e) < 2 || fail(`${e.name} has no hand free for ${name}.`);
     } else had > 0 || fail(`${e.name} is not holding ${name}.`);
     let time = null;
     if (a.free !== true) {

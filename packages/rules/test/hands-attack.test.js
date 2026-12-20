@@ -65,10 +65,10 @@ test("rule 2: a Two-Handed weapon and a Versatile weapon's two-handed attack nee
   const hero = s.entities.hero;
   assert.deepEqual(hero.hands, ["greatsword"]);
   fight(s);
-  refusedClean(s, { type: "wield", actor: "hero", draw: "dagger" }, PAT, /holds Greatsword in both hands/);   // #2002 amended Decision 2: a Two-Handed weapon in hand fills both hands, so nothing is drawn beside it
-  hero.hands = ["greatsword", "dagger"];          // a save from before that (or a hand-edited one): the attack's own refusal is still asked of it
+  ok(apply(s, { type: "wield", actor: "hero", draw: "dagger" }, PAT));
+  assert.deepEqual(hero.hands, ["greatsword", "dagger"], "holding one costs one hand; only the attack needs two");
   refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "greatsword" }, PAT, /Greatsword needs both hands, and Brenna has another hand in use/);
-  refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "dagger" }, PAT, /no hand free for Dagger: Greatsword fills both hands/);   // the hands are over-full: the dagger is refused too, until the Greatsword is stowed
+  ok(hit(s, "dagger"));
   ok(apply(s, { type: "wield", actor: "hero", stow: "greatsword", free: true }, DM));
   ok(apply(s, { type: "wield", actor: "hero", draw: "longsword", free: true }, DM));
   assert.deepEqual(hero.hands, ["dagger", "longsword"]);

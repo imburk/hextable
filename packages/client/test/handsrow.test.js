@@ -49,34 +49,11 @@ test('the row: a chip for each hand, the weapon held, the Shield, empty; none fo
   assert.equal(H.handsSummary(s, s.entities.hero), 'Longsword');
   const t = field({ shield: true });
   assert.deepEqual(H.handsRow(t, t.entities.hero).chips.map((c) => c.kind), ['weapon', 'shield']);
-  assert.equal(H.handsRow(t, t.entities.hero).draws[0].why, 'Longbow is a Two-Handed weapon and needs both hands free, and Brenna has a hand in use.', 'no hand free: the engine\'s words (a Longbow is Two-Handed since #2002: it needs both hands free, not just one)');
+  assert.equal(H.handsRow(t, t.entities.hero).draws[0].why, 'Brenna has no hand free for Longbow.', 'no hand free: the engine\'s words');
   assert.equal(H.handsSummary(t, t.entities.hero), 'Longsword and Shield');
   assert.equal(H.handsRow(s, s.entities.m1), null, 'a monster keeps no hands');
   s.entities.hero.form = { kept: { attacks: [] } };
   assert.equal(H.handsRow(s, s.entities.hero), null, 'a creature in a form has its weapons in the form');
-});
-
-test('a two-handed weapon in hand is one chip for both hands; nothing to draw beside it; the grapple chip always shows (#2002)', () => {
-  const s = field({ weapons: ['greatsword', 'dagger', 'longsword'] });
-  const hero = s.entities.hero, h = () => H.handsRow(s, hero);
-  assert.deepEqual(hero.hands, ['greatsword']);
-  assert.deepEqual(h().chips.map((c) => [c.kind, c.label, !!c.both]), [['weapon', 'Greatsword', true]], 'one chip, no empty one beside it');
-  assert.match(h().draws.find((d) => d.key === 'dagger').why, /Brenna holds Greatsword in both hands: stow it before drawing Dagger/);
-  assert.match(H.handsHtml(h()), /ap-hand weapon both[^>]*><b>Greatsword<\/b><small>Stow · both hands<\/small>/);
-  assert.doesNotMatch(H.handsHtml(h()), /data-hand="empty"/);
-  ok(apply(s, { type: 'setting', key: 'weaponsInHand', value: 'off' }, DM));
-  assert.match(h().draws.find((d) => d.key === 'dagger').why, /both hands/, 'rule off: the same');
-  ok(apply(s, { type: 'wield', actor: 'hero', stow: 'greatsword' }, DM));
-  assert.deepEqual(h().chips.map((c) => c.kind), ['empty', 'empty']);
-  assert.equal(h().draws.find((d) => d.key === 'greatsword').why, '', 'both hands free: a Two-Handed weapon can be drawn');
-  // a grapple is a hand: with a weapon and a Shield (a third thing) it still shows
-  ok(apply(s, { type: 'wield', actor: 'hero', draw: 'longsword' }, DM));
-  hero.shield = true;
-  s.entities.m1.cond = { grappled: { holds: [{ by: 'hero', with: 'hand' }] } };
-  assert.deepEqual(h().chips.map((c) => c.kind), ['weapon', 'shield', 'hold'], 'a third held thing does not cut the grapple off');
-  assert.equal(h().chips.at(-1).label, s.entities.m1.name);
-  hero.shield = false;
-  assert.deepEqual(h().chips.map((c) => c.kind), ['weapon', 'hold']);
 });
 
 test('costs in words: free outside a fight, with the attack, the one interaction, then the Utilize action; the engine\'s own reason when it is not the turn', () => {
@@ -147,7 +124,7 @@ test('the HTML of the row: a button for each weapon and empty hand, what a tap o
   assert.match(stow, /data-wield="stow:longsword"[^>]*>.*Stow Longsword/s);
   const draw = H.handsHtml(h, { open: 'empty' });
   assert.match(draw, /data-wield="draw:longbow"/);
-  assert.match(draw, /Draw Longbow<\/span><small>Longbow is a Two-Handed weapon and needs both hands free/, 'a Longbow is Two-Handed (#2002): not drawn beside the sword, and the offer says why');
+  assert.match(draw, /Draw Longbow<\/span><small>free</);
   assert.equal(H.handsHtml(null), '');
   assert.match(H.sheetHandsHtml(s, s.entities.hero), /In hand: Longsword\./);
   assert.equal(H.sheetHandsHtml(s, s.entities.m1), '');

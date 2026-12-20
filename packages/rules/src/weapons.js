@@ -159,22 +159,7 @@ export function defaultHands(e) {
 }
 
 // Hands in use: the weapons held, a Shield, and each creature held by a hand; two at most.
-// A Two-Handed weapon in hand (a Lance only when not riding, `twoHandedUnlessMounted`) fills both hands, so it counts two: holding one is not one hand with a second free beside it (build note of #2002).
-export const handWeight = (s, e, key) => {
-  const w = carried(e).find((r) => r.key === key)?.w;
-  return w?.properties?.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e)) ? 2 : 1;
-};
-const weigh = (s, e, hands) => (hands ?? []).reduce((n, k) => n + handWeight(s, e, k), 0);
-export const handsUsed = (s, e) => Math.min(2, weigh(s, e, inHand(e)) + (e?.shield ? 1 : 0) + handHolds(s, e).length);
-// Why the weapon `key` cannot be drawn into a hand now ('' when it can): a Two-Handed weapon needs both hands free and any other weapon one, whether or not the table's rule `weaponsInHand` is on.
-// Asked by `wield`, the Hands row and (through `heldRefusal`) an attack's `first`; pure, changes nothing.
-export function drawRefusal(s, e, key) {
-  const name = weaponName(e, key) ?? key;
-  if (handsUsed(s, e) + handWeight(s, e, key) <= 2) return '';
-  const two = (inHand(e) ?? []).find((k) => handWeight(s, e, k) === 2);
-  if (two !== undefined) return `${e.name} holds ${weaponName(e, two)} in both hands: stow it before drawing ${name}.`;
-  return handWeight(s, e, key) === 2 ? `${name} is a Two-Handed weapon and needs both hands free, and ${e.name} has a hand in use.` : `${e.name} has no hand free for ${name}.`;
-}
+export const handsUsed = (s, e) => Math.min(2, (inHand(e)?.length ?? 0) + (e?.shield ? 1 : 0) + handHolds(s, e).length);
 
 // Why `hands` (the weapons in hand: `e.hands`, or a list laid down to ask what a change would do) do not let `e` make `atk`, or '' (Decision 2, rules 1 to 4).
 // An attack that names no weapon (an Unarmed Strike, a spell attack, a monster's) is held to none. Grapple and Shield (rule 5) are not asked here.
@@ -186,7 +171,6 @@ export function heldRefusal(s, e, atk, hands = inHand(e)) {
   if (!hands.includes(key)) return `${label} is not in hand. Draw it first.`;
   const twoHands = (props.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e))) || /-two-handed$/.test(atk.id ?? '');
   if (twoHands && hands.length + other > 1) return `${atk.name} needs both hands, and ${e.name} has another hand in use.`;
-  if (weigh(s, e, hands) + other > 2) { const two = hands.find((k) => handWeight(s, e, k) === 2); return `${e.name} has no hand free for ${label}${two !== undefined ? `: ${weaponName(e, two) ?? two} fills both hands` : ''}.`; }
   if (props.includes('ammunition') && !props.includes('two-handed') && hands.length + other - (e.shield && LOADS_BESIDE_SHIELD ? 1 : 0) > 1) return `${atk.name} needs a free hand to load it, and ${e.name}'s other hand is in use.`;
   return '';
 }
@@ -201,7 +185,7 @@ export function readyBy(s, e, atk) {
   for (const k of new Set(held)) tries.push({ stow: k });
   for (const t of tries) {
     const next = t.draw !== undefined ? [...held, t.draw] : held.filter((k, i) => i !== held.indexOf(t.stow));
-    if (weigh(s, e, next) + other <= 2 && !heldRefusal(s, e, atk, next)) return t;
+    if (next.length + other <= 2 && !heldRefusal(s, e, atk, next)) return t;
   }
   return null;
 }

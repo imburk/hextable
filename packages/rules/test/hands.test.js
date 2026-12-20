@@ -10,7 +10,7 @@ import { createHistory, describeStep, mark } from "../src/history.js";
 import { migrate, VERSION } from "../src/migrate.js";
 import { newGame } from "../src/scenario.js";
 import { view, viewEvents } from "../src/view.js";
-import { copiesOf, defaultHands, handsUsed, handWeight, heldRefusal, readyBy } from "../src/weapons.js";
+import { copiesOf, defaultHands, handsUsed, heldRefusal, readyBy } from "../src/weapons.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -173,38 +173,6 @@ test("copies: a weapon the sheet lists twice can be held twice, and no more", ()
   assert.deepEqual(hero.hands, ["dagger"]);
   ok(apply(s, { type: "wield", actor: "hero", draw: "dagger" }, PAT));
   refusedClean(s, { type: "wield", actor: "hero", draw: "dagger" }, PAT, /already holds Dagger/);
-});
-
-test("a two-handed weapon in hand fills both hands: another weapon is not drawn beside it, rule on or off; a refused draw changes nothing (#2002)", () => {
-  for (const rule of ["off", "on"]) {
-    const s = field({ weapons: ["longsword", "greatsword", "longbow", "dagger"] });
-    ok(apply(s, { type: "setting", key: "weaponsInHand", value: rule }, DM));
-    const hero = s.entities.hero;
-    ok(apply(s, { type: "wield", actor: "hero", stow: "longsword" }, PAT));
-    ok(apply(s, { type: "wield", actor: "hero", draw: "greatsword" }, PAT));
-    assert.deepEqual(hero.hands, ["greatsword"], rule);
-    assert.equal(handsUsed(s, hero), 2, `${rule}: a Greatsword fills both hands`);
-    refusedClean(s, { type: "wield", actor: "hero", draw: "dagger" }, PAT, /holds Greatsword in both hands: stow it before drawing Dagger/);
-    refusedClean(s, { type: "wield", actor: "hero", draw: "longbow" }, PAT, /holds Greatsword in both hands/);
-    refusedClean(s, { type: "wield", actor: "hero", draw: "dagger", free: true }, DM, /holds Greatsword in both hands/);
-    // stowing it frees both hands again
-    ok(apply(s, { type: "wield", actor: "hero", stow: "greatsword" }, PAT));
-    ok(apply(s, { type: "wield", actor: "hero", draw: "dagger" }, PAT));
-    assert.deepEqual(hero.hands, ["dagger"]);
-    // a two-hander is not drawn beside a weapon either: it needs both hands free
-    refusedClean(s, { type: "wield", actor: "hero", draw: "greatsword" }, PAT, /Two-Handed weapon and needs both hands free/);
-    refusedClean(s, { type: "wield", actor: "hero", draw: "longbow" }, PAT, /needs both hands free/);
-    ok(apply(s, { type: "wield", actor: "hero", draw: "longsword" }, PAT));
-    assert.deepEqual(hero.hands, ["dagger", "longsword"]);
-  }
-  // with the rule on, an attack's `first` that draws beside a two-hander is refused whole, by the hands it would leave
-  const s = field({ weapons: ["greatsword", "dagger"] });
-  ok(apply(s, { type: "setting", key: "weaponsInHand", value: "on" }, DM));
-  const hero = s.entities.hero;
-  assert.deepEqual(hero.hands, ["greatsword"]);
-  assert.match(heldRefusal(s, hero, hero.attacks.find((a) => a.id === "dagger"), ["greatsword", "dagger"]), /no hand free for Dagger: Greatsword fills both hands/);
-  assert.deepEqual(readyBy(s, hero, hero.attacks.find((a) => a.id === "dagger")), null, "a stow and a draw: more than one change");
-  assert.equal(handWeight(s, hero, "greatsword"), 2);
 });
 
 test("heldRefusal and readyBy: the rules of Decision 2, asked of the hands, nothing refused by them yet", () => {

@@ -1,7 +1,7 @@
 // The Hands row (docs/specs/hands.md, Decision 11; stage R10c, #1998): what is in each hand of a character built from a sheet, Draw and Stow with what each would cost,
 // and "Draw and attack" for an attack whose weapon is not in hand. Nothing here decides a rule: the cost is the engine's `wieldCost`, a refusal its own sentence
 // (`heldRefusal`, `readyBy`), and a tap sends the same `wield` or `attack` (with `first`) the engine takes. Pure; actionpanel.js draws it and sends what it says.
-import { copiesOf, drawRefusal, handHolds, handsFull, handsHeld, handWeight, heldRefusal, inHand, readyBy, weaponName } from './shared/weapons.js';
+import { copiesOf, handHolds, handsFull, handsHeld, handsUsed, heldRefusal, inHand, readyBy, weaponName } from './shared/weapons.js';
 import { wieldCost, up } from './shared/engine.js';
 import { weaponKey } from './shared/imbue.js';
 import { esc } from './esc.js';
@@ -21,7 +21,7 @@ export const hasHands = (S, e) => !!e && Array.isArray(e.hands) && !e.form && !e
 // One change the creature could make now: what it would be sent, what it costs, and why it cannot be made ('' if it can).
 function change(S, e, send, name, dry) {
   const cost = wieldCost(S, e), stow = send.stow !== undefined;
-  const own = cost.why || (!stow ? drawRefusal(S, e, send.draw) : '');
+  const own = cost.why || (!stow && handsUsed(S, e) >= 2 ? `${e.name} has no hand free for ${name}.` : '');
   const why = own || (dry ? dry(send) : '') || '';
   return { send, words: costWords(cost), time: cost.time, why };
 }
@@ -31,16 +31,15 @@ function change(S, e, send, name, dry) {
 export function handsRow(S, e, { dry = null } = {}) {
   if (!hasHands(S, e)) return null;
   const held = inHand(e) ?? [], holds = handHolds(S, e), chips = [], stows = {};
-  let used = 0;
   for (const key of held) {
-    const name = weaponName(e, key), both = handWeight(S, e, key) === 2;
-    chips.push({ kind: 'weapon', label: name, key, ...(both ? { both: true } : {}) });      // a Two-Handed weapon is one chip that fills both hands
-    used += both ? 2 : 1;
+    const name = weaponName(e, key);
+    chips.push({ kind: 'weapon', label: name, key });
     stows[key] ??= change(S, e, { type: 'wield', actor: e.id, stow: key }, name, dry);
   }
-  if (e.shield) { chips.push({ kind: 'shield', label: 'Shield' }); used++; }
-  for (const t of holds) { chips.push({ kind: 'hold', label: t.name }); used++; }       // a grapple always shows, even when a third thing is held (nothing here is cut off)
-  for (; used < 2; used++) chips.push({ kind: 'empty', label: 'empty' });
+  if (e.shield) chips.push({ kind: 'shield', label: 'Shield' });
+  for (const t of holds) chips.push({ kind: 'hold', label: t.name });
+  while (chips.length < 2) chips.push({ kind: 'empty', label: 'empty' });
+  chips.length = 2;
   const draws = carriedKeys(e).filter((k) => held.filter((x) => x === k).length < copiesOf(e, k)).map((key) => {
     const name = weaponName(e, key);
     return { key, name, ...change(S, e, { type: 'wield', actor: e.id, draw: key }, name, dry) };
@@ -61,9 +60,9 @@ export function handsHtml(h, { open = '', shield = null } = {}) {
   if (!h) return '';
   const chip = (c) => {
     const id = c.kind === 'weapon' ? `stow:${c.key}` : c.kind === 'empty' ? 'empty' : c.kind === 'shield' ? 'shield' : '';
-    const sub = c.kind === 'weapon' ? (c.both ? 'Stow · both hands' : 'Stow') : c.kind === 'empty' ? 'Draw' : c.kind === 'shield' ? (shield ? 'Put away' : 'In hand') : 'Held';
+    const sub = c.kind === 'weapon' ? 'Stow' : c.kind === 'empty' ? 'Draw' : c.kind === 'shield' ? (shield ? 'Put away' : 'In hand') : 'Held';
     const tag = id ? 'button' : 'span';
-    return `<${tag}${id ? ` type="button" data-hand="${esc(id)}" aria-expanded="${open === id}"` : ''} class="ap-hand ${c.kind}${c.both ? ' both' : ''}${open === id ? ' on' : ''}"><b>${esc(c.label)}</b><small>${esc(sub)}</small></${tag}>`;
+    return `<${tag}${id ? ` type="button" data-hand="${esc(id)}" aria-expanded="${open === id}"` : ''} class="ap-hand ${c.kind}${open === id ? ' on' : ''}"><b>${esc(c.label)}</b><small>${esc(sub)}</small></${tag}>`;
   };
   const offer = (label, c, attr, extra = '') => `<button type="button" class="ap-handgo${c.why ? ' off' : ''}" ${attr} aria-disabled="${c.why ? 'true' : 'false'}"><span>${esc(label)}</span><small>${esc(c.why || extra || c.words)}</small></button>`;
   let more = '';
