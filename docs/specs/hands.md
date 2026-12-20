@@ -1,0 +1,236 @@
+# Spec: hands (drawing and stowing weapons in a fight)
+
+Status: Draft (written by an agent for #1982; not reviewed by the design owner). Docs only: nothing here is built. The rest of R10 of
+[`rules-expansion.md`](rules-expansion.md) (its build table: "Equipment states, hands, charges; attacks derived from what is held"), whose
+Decision 6 says "Hands are tracked". Checked against main on 20 December 2026 (state version 35): the code claims below are as of then.
+Every rule is from `reference/srd52/srd52-flow.txt`; the numbers in brackets are its lines.
+
+## In plain words
+
+- Today a character can attack with every weapon on its sheet, whatever it is holding, and cannot change what it holds once a fight
+  starts. A fighter shoots a longbow, swings a greatsword and throws a javelin in one turn at no cost.
+- With this built, the engine knows what is in each hand. A weapon must be in hand to attack with it. Drawing or stowing one costs what
+  the SRD says: one for free with each attack of the Attack action, one more as the turn's free object interaction, any more by the
+  Utilize action. A thrown weapon is drawn as part of its throw. Outside a fight it all costs nothing.
+- The player sees a Hands row (what is held, with Draw and Stow and what each would cost), and a weapon not in hand is still listed among
+  the attacks: a tap on it draws and attacks in one go when the rules allow that.
+- A creature that falls Unconscious drops its weapons, and picks them up again as it would draw them.
+- Monsters played from a stat block are not touched: their attacks are their own (Decision 9).
+
+## What the SRD says
+
+- **Attack action** (32702-32711): "You can either equip or unequip one weapon when you make an attack as part of this action. You do so
+  either before or after the attack. If you equip a weapon before an attack, you don't need to use it for that attack. Equipping a weapon
+  includes drawing it from a sheath or picking it up. Unequipping a weapon includes sheathing, stowing, or dropping it."
+- **One free interaction** (1587-1592): "When time is short, such as in combat, interactions with objects are limited: one free
+  interaction per turn. That interaction must occur during a creature's movement or action. Any additional interactions require the
+  Utilize action". Again at 1796-1804. An object is "a discrete, inanimate item like a window, door, sword" (1582-1583).
+- **Utilize** (34542-34547): "You normally interact with an object while doing something else, such as when you draw a sword as part of
+  the Attack action. When an object requires an action for its use, you take the Utilize action."
+- **Shield** (21164): "Utilize Action to Don or Doff". "wield only one Shield at a time" (20993-20994).
+- **Two-Handed** (20392-20395): "requires two hands when you attack with it". **Versatile** (20397-20402): "can be used with one or two
+  hands"; the bracketed damage "when used with two hands to make a melee attack".
+- **Thrown** (20383-20390): "you can draw that weapon as part of the attack". A Melee weapon without Thrown that is thrown is an
+  improvised weapon (33633-33637).
+- **Ammunition** (20310-20321): "Drawing the ammunition is part of the attack (you need a free hand to load a one-handed weapon)."
+- **Light** (20337-20347): after an attack with a Light weapon in the Attack action, "one extra attack as a Bonus Action later on the
+  same turn. That extra attack must be made with a different Light weapon, and you don't add your ability modifier to the extra attack's
+  damage unless that modifier is negative." Two-Weapon Fighting (20131-20138) adds the modifier back. Nick (20430-20433) is a mastery.
+- **Loading** (20349, 20353-20356): one piece of ammunition per action, Bonus Action or Reaction. Built (#435, #436); not changed here.
+- **Unconscious** (34522-34525): "you drop whatever you're holding". Fear (26746-26748) makes a creature "drop whatever it is holding".
+- **A free hand** is also asked for by a grapple (33494, 34513) and by spell components (23717-23722, 23724-23731, 23737-23741).
+
+## Where we are (the code as read)
+
+- `derive.js`, `weaponAttacks` (inside `derive`): one attack record for each id in `sheet.weapons` and for each magic weapon item with
+  `equipped: true` (`item-<id>`), plus `<key>-two-handed` for a Versatile weapon while no Shield is held and `<key>-thrown` for a Thrown
+  one. A weapon id listed twice makes two records with one id. The record's `shield` comes from `sheet.shield` without `shieldStowed`, or a
+  worn magic Shield item. Nothing says which weapon is in a hand.
+- `weapons.js`: `handsFull(s, e, atk, grapple)` knows a Shield (`e.shield`) and creatures held by a hand (`handHolds`). It refuses a
+  Two-Handed weapon with a Shield, and a Two-Handed or `-two-handed` attack while a hand holds a creature. `attackRefusal` is `handsFull`
+  and Loading. Its header says a monster's stat-block attack "is held to none". DEBT T60 (4) and (8): two weapons in two hands, or a
+  Two-Handed weapon beside another weapon, are not checked; T60 (2): the Light extra attack is not offered.
+- `imbue.js`: `armed(s, e, atk)` reads a record through the lasting `imbue` parts, by `weaponKey(atk)` (the record's id without
+  `-two-handed` or `-thrown`). It asks nothing about hands.
+- `engine/characters.js`: `equip` (magic items and plain suits) is refused in a fight ("can't change what they wear in the middle of a
+  fight"; its comment: "drawing a weapon in a fight is not built"). `shield` puts a Shield away or takes it up: the Utilize action in a
+  fight, free outside one (#449). `interactionOf`, `interaction` and `pay` keep the turn's free object interaction in
+  `s.encounter.flags.interact`, then charge Utilize; `pass`, `drop`, `pickUp` and `use` share it. `freeHandForShield` counts only holds.
+- `engine/attacks.js`, `attack`: `attackRefusal` twice (before a fight is started, and with `pooled`), then `need`, `payAction`, the pool
+  of Extra Attack in `budget.attacks`, `budget.loaded`. A thrown weapon stays where it was: it can be thrown again for ever.
+- `reactions.js` (the Opportunity Attack, the Unarmed grapple) and `engine/resolve.js` (Retaliation) pick with `steadiest` among attacks
+  `handsFull` allows. `ai.js` filters every weapon pick through `attackRefusal` (`confusedStep`, `weaponScore`, the attack steps) and
+  never sends `shield` (T60 (8)): an AI character plays with what the engine allows and takes Dodge when nothing is allowed.
+- `engine/sheets.js`: `makeEntity` makes a creature from a record; `carryPlay` keeps play state across a remake (its list: `cond`,
+  `light`, `riding`, `coins`...). `engine/resolve.js` sets Unconscious at 0 Hit Points; `engine/rolls.js` `condition` sets it otherwise.
+
+## The decisions
+
+### Decision 1: hands are play state on the creature, not a sheet field
+
+A creature made from a sheet has `e.hands`: a list of at most two **weapon keys** (`weaponKey` of one of its attack records: a weapon id
+of the sheet, or `item-<id>`), the weapons in its hands. The same key twice is two copies, allowed only if the sheet lists the weapon
+twice. A Shield is not in the list: it stays where it is (`e.shield`, from `shieldStowed` or the item's `equipped`), because Armor Class
+is derived from it. Hands in use are `e.hands.length`, plus one for a Shield, plus one for each creature held by a hand; two at most.
+
+- Why not the sheet: what is held changes many times a turn, and a sheet change remakes the creature (`resheet`). The sheet builder, the
+  Fantasy Grounds import and a portable character file need not know of it. It is kept as `light` and `riding` are, in `carryPlay`,
+  which drops a key whose record is gone (a weapon taken off the sheet).
+- A new creature, and every saved one, gets `defaultHands(e)`: the first weapon of the record (a held magic weapon before the sheet's
+  plain ones); with no Shield, if that weapon is Light and another Light Melee weapon is carried, that one too; with no weapon, nothing.
+- All attack records stay, as `derive` makes them today: "attacks derived from what is held" is done by refusing, in one place, so
+  reaction instructions, hit choices, `imbue` parts and the screens keep the ids they have. A creature with no sheet (a monster, a
+  hand-typed creature) has no `hands` and is held to nothing new.
+
+### Decision 2: what an attack needs of the hands
+
+`handsFull` (the one place, as #435 made it) refuses, for a record that names a weapon, on a creature with `hands`:
+
+1. **Not in hand.** The weapon's key is not in `e.hands`: "Longbow is not in hand. Draw it first." Not a thrown record (3).
+2. **Two hands.** A Two-Handed weapon (not a Lance while riding, `twoHandedUnlessMounted`, as today) and a `-two-handed` record need
+  the weapon to be the only thing in use: no Shield, no other weapon, no held creature (20394-20395, 20399-20402). Holding one costs
+  one hand; only the attack needs two.
+3. **Thrown.** A `-thrown` record is allowed with the weapon in hand, or with a hand free to draw it "as part of the attack"
+  (20386-20387). Either way the weapon is in no hand after the throw, hit or miss.
+4. **Ammunition in one hand.** A weapon with Ammunition and without Two-Handed (Sling, Blowgun, Hand Crossbow, Pistol) needs the other
+  hand free of weapon, Shield and held creature (20317-20318). Today a Sling beside a Shield is allowed: this is a change (question 2).
+5. **Grapple and Shield.** A new grapple with a hand (33494, 34513) and taking up a Shield (`freeHandForShield`) count weapons in hand.
+  This amends `grapple-shove.md`, Decision 4 ("a sword in hand does not refuse a grapple"): the sword is stowed first (Decision 4).
+
+An Unarmed Strike and a spell's own blade (the `arm` step) name no weapon and are held to none of this. A property a magic item adds
+is still not read (T60). Great Weapon Fighting (20125-20129) may read rule 2 when it is built.
+
+### Decision 3: `wield`, and what it costs
+
+`{ type: 'wield', actor, draw: key }` or `{ ..., stow: key }`, by the creature's controller or the DM, for a creature with `hands`.
+`draw` needs the weapon on the creature and a hand not in use; `stow` needs it in hand. One weapon each action.
+
+| When | Cost | SRD |
+|---|---|---|
+| Outside a fight, or a creature not in it | none | time is not short (1589) |
+| In a fight, on its turn, an Attack-action attack's change unused (Decision 4) | none: it is that attack's | 32706-32709 |
+| ... else the turn's free interaction unused (`flags.interact`) | the free interaction | 1589-1591 |
+| ... else | the Utilize action (`need`, `payAction` as `pass` does) | 1591, 1801-1802 |
+| In a fight, not its turn; down or Incapacitated | refused | 1591 |
+
+The engine takes the first that applies, as `pass` and `pickUp` do; `wieldCost(s, e)` (beside `interactionOf`, exported through
+`engine.js`) answers `{ why, time: null | 'attack' | 'free' | 'action' }` so a screen can say the cost before the tap. Dropping by
+choice costs what stowing costs (32711), so there is no player's `drop`. A Shield stays the `shield` action (21164). `equip` stays
+outside a fight; its refusal for a weapon item in a fight points to `wield`. The DM may add `free: true` (no cost, any turn) and may
+send `{ drop: key }`: a DM tool to apply what the engine does not (Fear, Command, Heat Metal), never the creature acting.
+
+### Decision 4: the Attack action's equip or unequip
+
+Each attack made **as part of the Attack action** (the action itself, Extra Attack's pool, Haste's Attack action; not a Bonus Action
+attack, Flurry of Blows, a Reaction or an attack a spell makes) carries one change, "before or after the attack" (32706-32709):
+
+- **Before**: `attack` takes `first: { draw: key }` or `first: { stow: key }`. The change and the attack are one action: everything is
+  checked with the hands as they would be, and a refusal changes nothing. The weapon drawn need not be the one used (32709-32710).
+- **After**: an attack made without `first` leaves `budget.swap: true`; the next `wield` uses it. It lasts until the creature's next
+  attack (which has its own) or the end of its turn: the SRD says "after", not "immediately" (question 1). Moving does not end it.
+
+So a fighter with Extra Attack holding a longsword and a Shield may stow the sword after the first attack and draw a javelin before
+the second; the longbow still waits for the Shield to come off (Utilize, already built).
+
+### Decision 5: a creature that drops what it holds
+
+When a creature with `hands` gains Unconscious (both places that set it), its weapons leave its hands (34524-34525) and go to `e.loose`:
+`[{ key, at }]`, `at` being where it was. The donned Shield stays (it is doffed as armour is, 21164; question 3). A loose weapon is
+drawn as any other ("picking it up", 32710) by its owner, within the reach `pickUp` uses; from further: "Longsword lies where Brenna
+fell." Copies are counted here: a key can be drawn from the person only while the sheet lists more copies than are loose. The DM's
+`drop` puts a weapon there too. A creature that leaves the map with loose weapons: a `manual` event tells the DM they were left.
+Another creature cannot pick one up (not built; a DEBT line): the DM uses `give`.
+
+### Decision 6: thrown weapons, counted (last, and only if the owner agrees: question 4)
+
+Until this stage a thrown weapon only leaves the hand, and another is drawn with the next throw, uncounted as ammunition is (T60 (3)).
+With it, the thrown weapon goes to `loose` at the target's space, the copies rule of Decision 5 holds, the sheet builder gets a count
+for a weapon (`sheet.weapons` lists an id once per copy; `derive` makes one record per id), and the DM has `wield { gather: true }` to
+put every loose weapon back on its owner outside a fight: the SRD gives no rule for recovering thrown weapons, so it is the DM's call.
+
+### Decision 7: the Light property's extra attack
+
+`attack` takes `extra: true`: the Bonus Action, on a turn whose Attack action has made an attack with a Light weapon
+(`budget.light`: the keys used), with a Light weapon in hand that is **another** weapon (another key, or the second copy of the same
+key in hand), melee or thrown (20339-20343). Its damage leaves out the ability modifier `armed` gave the record unless that is negative
+(20343); the feat `two-weapon-fighting` keeps it (20135-20138; the feat's tier is then raised in `feats.js`). No change of weapon comes
+with it (it is not part of the Attack action). A Hand Crossbow is Light but needs the free hand of Decision 2, rule 4. Nick waits for
+Weapon Mastery (T60 (1)). This strikes T60 (2).
+
+### Decision 8: built characters the monster brain plays
+
+`ai.js` keeps filtering through `attackRefusal`, so it never sends a refused attack. It gains one step: `readyBy(s, e, atk)`
+(`weapons.js`, pure) answers the one change that would make a refused attack allowed (`{ draw }` or `{ stow }`), or null; when the
+brain's best attack is refused only for its hands and `readyBy` has an answer, it sends the attack with `first`. When only a Shield
+is in the way and nothing else is allowed, it sends `shield` (T60 (8)). It does nothing cleverer: no stowing ahead of a turn.
+
+### Decision 9: monsters stay as today
+
+A stat-block action names no weapon (`atk.weapon` unset; a monster has `e.actions` or flat attacks) and has no `hands`. The SRD's own
+stat blocks swap weapons at no cost: "three attacks, using Shortsword or Light Crossbow in any combination" (Assassin, 43990-43991),
+"two attacks, using Scimitar and Pistol in any combination" (44296). Reading hands into them would break their Multiattack, as T60
+says of Loading and Heavy. A monster that falls Unconscious drops nothing the engine knows of; that is the DM's, as today.
+
+### Decision 10: what players are sent
+
+`hands` and `loose` are `sent` in `view-fields.js` for a party creature (what a companion holds is seen). The event
+`{ type: 'hands', id, hands, drew?, stowed?, dropped?, by: 'attack' | 'free' | 'utilize' | 'thrown' | 'fell' | 'dm' }` goes to players
+as the `shield` event does (`view-events.js`): for a creature they see, never for one the party does not know of. A refusal names only
+the actor's own weapons. The twin: a built creature the party does not know of draws, stows, throws and falls Unconscious in one world
+and stands still in the other; every player is sent the same bytes.
+
+### Decision 11: the client
+
+- **Hands row** on the Attacks tab (above the attacks, one line on a phone): a chip for each hand ("Longsword", "Shield", "empty", a
+  held creature's name). A tap on a weapon chip offers Stow; a tap on an empty one lists the weapons carried, each with its cost from
+  `wieldCost` ("free with your attack", "free: your one interaction", "Utilize action"). The Shield chip opens the row built in #453.
+- **Attacks not in hand** are listed dimmed with "sheathed" (or "lies 15 ft away"). When `readyBy` answers, the tap sends the attack
+  with `first` and the button says "Draw and attack"; when it does not, the tap opens the Hands row with the engine's sentence.
+- A log line and an undo label for `wield` and the `hands` event ("Brenna draws her Longbow"). A new control checks `skipping()` first
+  and keeps its state, as the brief asks. Checked at 1280x800 and 390x844 with touch; a smoke pass `hands`.
+
+## What is handed to the DM
+
+A `manual` event (a to-do card) for: a creature leaving the map with loose weapons (Decision 5). No card for the rest; these stay the
+DM's with the tools named: a spell or effect that makes a creature drop a weapon (the DM's `wield { drop }`); another creature taking a
+loose weapon (`give`); whether an Unconscious creature keeps its Shield (`shield`); a hand-typed creature's hands; where a thrown
+weapon really lands on a miss (Decision 6 puts it in the target's space). Each is a DEBT line when its stage lands.
+
+## Saved games
+
+State version 35 to 36 (`migrate.js`): every creature with a `sheet` gets `hands: defaultHands(e)`; nothing else changes, so a saved
+fight goes on with the first weapon in hand. `loose` and `budget.swap` and `budget.light` are optional and need no migration. No
+sheet field is added, so characters in files and offers are untouched.
+
+## Build stages
+
+Each is one engine-M pull request unless it says client; in this order, because a weapon must be drawable before it can be refused.
+
+| Stage | What | Files (besides its test) | Tests |
+|---|---|---|---|
+| **R10a** | `e.hands`, `defaultHands`, `handsUsed`, `readyBy` (pure, unused yet); `makeEntity` and `carryPlay`; version 36; `wield` with the free interaction and Utilize, and the DM's `free`; `wieldCost`; the `hands` event and views; undo label. Nothing is refused yet | `weapons.js`, `engine/sheets.js`, `engine/characters.js`, `engine.js` (exports), `migrate.js`, `view-fields.js`, `view-events.js`, `history.js` | default hands for each pregen; draw and stow cost nothing outside a fight, the interaction then Utilize in one; refusals change nothing; migration golden; the twin |
+| **R10b** | `attack.first` and `budget.swap` (Decision 4); a thrown weapon leaves the hand | `engine/attacks.js`, `weapons.js`, `engine/characters.js` | each order of two attacks and two changes; not with a Bonus Action attack or a Reaction; a refused attack leaves the hands as they were |
+| **R10c** (client) | The Hands row, costs, the log line (Decision 11, without the dimmed attacks' refusal) | `packages/client` | smoke `hands`, both sizes |
+| **R10d** | `handsFull` reads `hands` (Decision 2); `equip`'s message; "Draw and attack" (a small client part). Strikes T60 (4) and (8); a build note in `grapple-shove.md` | `weapons.js`, `engine/characters.js`, `packages/client/actionpanel.js`, `docs` | each rule of Decision 2; the Opportunity Attack takes what is in hand, else the Unarmed Strike; every existing test changed is named in the pull request with why |
+| **R10e** | Unconscious drops weapons; `loose`, copies, picking up; the DM's `drop` (Decision 5) | `engine/resolve.js`, `engine/rolls.js`, `engine/characters.js`, `weapons.js`, `view-fields.js` | 0 Hit Points and Sleep; pick up with an attack's change; too far; the twin gains the fall |
+| **R10f** | The brain: `first` and `shield` (Decision 8) | `ai.js` | an AI archer with a sword draws it when a foe closes; a Shield and a Greatsword; replays pinned to main still pass |
+| **R10g** | The Light extra attack (Decision 7), with its button | `engine/attacks.js`, `engine/resolve.js`, `weapons.js`, `content/srd52/feats.js`, `packages/client/actionpanel.js` | damage without and with a negative modifier; Two-Weapon Fighting; same weapon refused; no Bonus Action left |
+| **R10h** | Thrown weapons counted (Decision 6), if agreed | `engine/attacks.js`, `derive.js`, `engine/characters.js`, `packages/client/buildsheet.js` | two daggers, three throws; the DM's gather |
+
+Between R10a and R10d the engine keeps hands and does not yet hold attacks to them: R10a's DEBT line says so, and R10d strikes it.
+
+## Not in this spec
+
+Spell components and hands (Somatic, Material, a held focus: 23717-23741; DEBT C4): the engine knows no focus, so it goes on not
+checking. Ammunition counts (T60 (3)). Weapon Mastery and Nick (T60 (1)). Passing a sheet weapon to another creature. Charges and the
+`active` state (`rules-expansion.md`, Decision 6): built with `use` (#276).
+
+## Questions for the owner
+
+1. **"After the attack"**: how long does an unused change last? Default: until the creature's next attack or the end of its turn.
+2. **A Sling, Hand Crossbow, Blowgun or Pistol beside a Shield or a second weapon** is refused by the SRD's words (20317-20318). It
+   changes characters who play that way today. Default: refuse, with the sentence saying why.
+3. **A Shield on a creature that falls Unconscious**: dropped, or still donned? Default: still donned; the DM may take it off.
+4. **Counting thrown weapons** (Decision 6): build it? Default: yes, last, with the DM's Gather; until then throws are uncounted.
+5. **Default hands** for saved and new characters: the first weapon of the sheet (two Light weapons if no Shield). Default: yes.
+6. **A weapon dropped by choice**: no player's `drop`, since the SRD prices it as stowing. Default: none.
