@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { orderChips, orderSig, orderHTML, chipLabel, trackerRows, rowHTML, turnLine, screenTurnLine, turnsAway, deathMarks, yourTurnId, turnTitle, YOUR_TURN_TITLE } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { orderChips, chipsSig, orderHTML, chipLabel, trackerRows, rowHTML, turnLine, screenTurnLine, turnsAway, deathMarks, yourTurnId, turnTitle, YOUR_TURN_TITLE } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
@@ -339,13 +339,13 @@ test('#1979: a creature set aside is marked on its chip in the order strip, for 
 test('#2001: the strip redraws when a held creature is held another way: the held words are in its signature', () => {
   const { s } = fight();
   const mine = (e) => e.owner === 'pat';
-  const before = orderSig(orderChips(s, mine));
+  const before = chipsSig(orderChips(s, mine));
   ok(apply(s, { type: 'stepAway', actor: 'fighter', how: 'hold' }, DM));
-  const held = orderSig(orderChips(s, mine));
+  const held = chipsSig(orderChips(s, mine));
   assert.notEqual(held, before, 'set aside');
   ok(apply(s, { type: 'stepAway', actor: 'fighter', how: 'end' }, DM));
   const other = orderChips(s, mine);
   assert.equal(other.find((c) => c.id === 'fighter').key, `fighter~held`, 'the key is the same for both ways');
-  assert.notEqual(orderSig(other), held, 'the words changed, so the signature does');
-  assert.equal(orderSig(orderChips(s, mine)), orderSig(other), 'and is steady when nothing changed');
+  assert.notEqual(chipsSig(other), held, 'the words changed, so the signature does');
+  assert.equal(chipsSig(orderChips(s, mine)), chipsSig(other), 'and is steady when nothing changed');
 });

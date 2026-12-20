@@ -53,7 +53,7 @@ import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, j
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, orderChips, orderSig, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, orderChips, chipsSig, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
 import { initWaiting, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -1600,7 +1600,7 @@ function showOrder() {
   const box = $('order'), on = !!S?.encounter && (!isDM() || !!T?.solo);
   box.hidden = !on; document.body.classList.toggle('order-on', on);
   if (!on) { orderSig = ''; return; }
-  const chips = orderChips(S, plays), sig = orderSig(chips);
+  const chips = orderChips(S, plays), sig = chipsSig(chips);
   if (sig === orderSig) return;
   orderSig = sig; box.innerHTML = orderHTML(chips); snapOrder(chips);
 }
