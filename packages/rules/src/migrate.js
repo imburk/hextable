@@ -326,7 +326,7 @@ export function migrate(state) {
   for (const e of Object.values(state.entities)) e.saveBonus ??= structuredClone(MONSTERS[e.tpl]?.saveBonus ?? {});
   // Also version 11: a monster's Initiative modifier, from the template (only where the SRD gives one).
   for (const e of Object.values(state.entities)) if (e.initBonus === undefined && MONSTERS[e.tpl]?.initBonus !== undefined) e.initBonus = MONSTERS[e.tpl].initBonus;
-  // Hands (docs/specs/hands.md, Decision 1; stage R10a; the spec calls it state version 36, but the version is not raised yet, DEBT T413): a creature made from a sheet holds the weapons `defaultHands` names, so a saved fight goes on with its first weapon in hand. A creature with no sheet (a monster,
+  // Hands (docs/specs/hands.md, Decision 1; stage R10a; the state version stays 35 and this step is idempotent, so it runs on every load; docs/specs/hands.md, Saved games): a creature made from a sheet holds the weapons `defaultHands` names, so a saved fight goes on with its first weapon in hand. A creature with no sheet (a monster,
   // a character typed in by hand) has none. Nothing else changes. A list that is not whole (more than two, or not weapon keys) is made again as a new creature's is; one that is whole is left as it is, so running this again finds nothing to do.
   // Parked places are covered by the walk above.
   for (const e of Object.values(state.entities)) {
