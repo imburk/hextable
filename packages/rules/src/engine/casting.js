@@ -4,7 +4,7 @@ import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, chargeDice, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
-import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, savedBy, barBy, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
+import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, retimed, savedBy, barBy, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, unsentFloors, unsentFloorsText, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, rangedBarred, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
@@ -1227,6 +1227,25 @@ export const handlers = {
     // Leaving the stone costs 5 feet of movement (`unmeld`); a player may not end the spell any cheaper.
     if (ctx.role !== 'dm' && fx.parts.some((p) => p.meld && !p.ended)) fail(`${fx.name} ends when its caster leaves the stone: use unmeld.`);
     endEffect(s, ev, fx, own || !src ? `${src?.name ?? 'its caster'} ended it` : 'the DM ended it');
+  },
+  // The DM changes how long a lasting effect has left: `rounds` for one timed by the fight, `minutes` for one timed by the clock, counted from now. durations.js `retimed` says what it may be
+  // (docs/specs/rules-expansion.md, "Build notes: T2 effect edit"). { type: 'effectTime', effect, rounds | minutes }
+  effectTime(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can change how long an effect lasts.');
+    const fx = effectsOf(s).find((x) => x.id === a.effect) || fail('No such effect.');
+    const t = retimed(s, fx, a);
+    if (t.refuse) fail(t.refuse);
+    fx.until = t.until;
+    // Told to the players only where they are sent the effect, and then as view-zones.js `viewEffects` sends it: it is the party's by its caster or by a creature it is on. Mirrored from there (it is not exported, and
+    // the engine takes nothing from the view modules): `viewEffects` leaves out a glyph the party does not know of and a `kid` effect with no part on a creature of the party, so such an effect is the DM's alone, and
+    // so is one that is nobody's the party knows of; the note is then marked `hush` (view-events.js). It errs to silence: a `kid` effect the party sees only by a visible condition on a creature it sees is hushed too.
+    // The new time is told only where the caster is the party's; elsewhere the state they are sent may hold it back (a zone of a caster they do not know of), so only that it changed.
+    const src = s.entities[fx.source], onParty = fx.parts.map((p) => s.entities[p.target]).find((c) => c?.side === 'party');
+    const sent = !(fx.parts.some((p) => p.glyph) && !glyphKnown(s, fx)) && !(fx.kid && !onParty);
+    const mine = !sent ? null : src?.side === 'party' ? src : onParty;
+    const end = a.rounds !== undefined ? `${a.rounds} round${a.rounds === 1 ? '' : 's'}` : `${a.minutes} minute${a.minutes === 1 ? '' : 's'}`;
+    ev.push(mine ? { type: 'note', id: mine.id, text: src?.side === 'party' ? `${fx.name}: the DM set it to end in ${end}` : `${fx.name} on ${mine.name}: the DM changed when it ends` }
+      : { type: 'note', hush: true, text: `${fx.name}: the DM set it to end in ${end}` });
   },
   // A spell's later action (`again` on the spell; docs/specs/rules-expansion.md, "A spell's later action (`again`)"): the caster runs the spell's own steps again while its lasting effect runs.
   // { type: 'again', actor, effect, ...the cast's own aim fields (hex, toward, target, targets) }
