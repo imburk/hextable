@@ -17,6 +17,7 @@ import { attackRefusal } from './shared/weapons.js';
 import { handsRow, handsHtml, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
+import { carriesLight } from './shared/engine/dm.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
 import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy } from './shared/modifiers.js';
 import { shakeParts } from './shared/durations.js';
@@ -281,7 +282,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   // 5. Search is always offered. Where nothing else finds things it is in the top four; where passive Perception does part of the work it drops below.
   const search = row(findRow(S, e, 'search', { lead: enc ? 'Action · ' : '' })), studied = row(findRow(S, e, 'study', { lead: enc ? 'Action · ' : '' }));       // Study sits next to Search (#1541)
   // 6. Light, when the party sees by light and it is not Bright here and this creature carries none.
-  const dark = !e.light && dimHere(S, e) ? [row({ id: 'light', kind: 'send', label: 'Light a torch', sub: 'It is not bright here', why: dm ? '' : 'Only the DM hands out light.', send: { type: 'setLight', actor: e.id, item: 'torch' } })] : [];
+  const dark = !e.light && dimHere(S, e) ? [(({ label, why, send }) => row({ id: 'light', kind: 'send', label, sub: 'It is not bright here', why, send }))(lightRow(S, e, { dm }))] : [];
   // 7. Hide, with the engine's reason when it cannot be done.
   const hideTime = e.features?.nimbleEscape ? 'bonus' : 'action';
   const hide = e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.' })
@@ -818,13 +819,20 @@ export function gearRows(S, e) {
   }).concat(plainRows);
 }
 
-// The light a creature carries, as one row: put it out (the DM), or light a torch (the DM; a player is told so, as in Explore).
+// The light a creature carries, as one row (#2010): put it out, or light one. The DM does either, free, and lights a torch; the one who plays the creature (this panel is drawn only for a creature its viewer controls) lights
+// the first of its torch, lamp, hooded lantern or candle that its gear holds, and puts out one it lit, as the engine's `setLight` has it: in a fight, lighting takes a Bonus Action and putting out burning Oil in a Lamp or Lantern
+// the Utilize action (SRD "Tinderbox", "Fuel"); out of one, nothing. `why` is the engine's own reason, or the one it would give.
+const LIGHT_ORDER = ['torch', 'lamp', 'hooded-lantern', 'candle'];
 export function lightRow(S, e, { dm = false } = {}) {
+  const fight = !!S.encounter && inFight(S, e.id), word = (k) => (LIGHTS[k]?.name ?? 'light').replace(/ \(.*\)$/, '').toLowerCase();
   if (e.light) {
-    const l = e.light, name = l.item && LIGHTS[l.item] ? LIGHTS[l.item].name.toLowerCase() : 'light';
-    return { id: 'light', kind: 'send', label: `Put out the ${name}`, sub: `Carried: Bright ${l.bright} ft, then Dim ${l.dim} ft more`, chip: '', why: dm ? '' : 'Only the DM hands out light.', send: { type: 'setLight', actor: e.id, item: null } };
+    const l = e.light, oil = l.item !== 'torch' && l.item !== 'candle', name = l.item && LIGHTS[l.item] ? LIGHTS[l.item].name.toLowerCase() : 'light';
+    const why = dm ? '' : !up(e) ? `${e.name} is down.` : !l.item ? 'This light is not one you carry. Ask the DM.' : oil && fight ? blocked(S, e, 'action', 'utilize') : '';
+    return { id: 'light', kind: 'send', label: `Put out the ${name}`, sub: `Carried: Bright ${l.bright} ft, then Dim ${l.dim} ft more${!dm && oil && fight ? ' · Action' : ''}`, chip: '', why, send: { type: 'setLight', actor: e.id, item: null } };
   }
-  return { id: 'light', kind: 'send', label: 'Light a torch', sub: 'Bright 20 ft, then Dim 20 ft more', chip: '', why: dm ? '' : 'Only the DM hands out light.', send: { type: 'setLight', actor: e.id, item: 'torch' } };
+  const item = dm ? 'torch' : LIGHT_ORDER.find((k) => carriesLight(e, k)) ?? 'torch', l = LIGHTS[item];
+  const why = dm ? '' : !up(e) ? `${e.name} is down.` : !carriesLight(e, item) ? `${e.name} carries no torch, lamp or candle to light.` : fight ? blocked(S, e, 'bonus') : '';
+  return { id: 'light', kind: 'send', label: `Light a ${word(item)}`, sub: `Bright ${l.bright} ft, then Dim ${l.dim} ft more${!dm && fight ? ' · Bonus Action' : ''}`, chip: '', why, send: { type: 'setLight', actor: e.id, item } };
 }
 
 // The Items tab: { uses, gear, also, light }. `also`: what the creature carries that is only a name (`gear`, for a creature typed in by hand or plain kit).

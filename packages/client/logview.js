@@ -91,6 +91,14 @@ export function objectLogWords(ev, n, dist) {
   const is = ev.was === 'locked' && ev.state === 'closed' ? 'is unlocked' : ev.state === 'locked' && ev.was !== undefined ? 'is locked' : `is now ${ev.stateName}`;
   return ev.actor ? `${n(ev.actor)}: ${the.toLowerCase()} ${is}.` : `${the} ${is}.`;
 }
+// A fall (#2010). Through a map object the event names the object (`name`, only where the viewer was sent it) and the level landed on (`level`, its name, only where the viewer is sent that level): "Gate pit 1 opens under
+// Zaarth: Zaarth falls 30 ft into the Cellars." Neither field, or only the level: "Zaarth falls 30 ft." / "Zaarth falls 30 ft into the Cellars." `n` names a creature. `fellToast` says whether the line is one to toast: a fall through an object.
+export const fallLine = (ev, n) => {
+  const who = n(ev.id), lv = typeof ev.level === 'string' && ev.level ? ` into ${/^the\s|\d/i.test(ev.level) ? '' : 'the '}${ev.level}` : '';
+  const fell = `${who} falls ${ev.feet} ft${lv}.`;
+  return typeof ev.name === 'string' && ev.object !== undefined ? `${ev.name} opens under ${who}: ${fell}` : fell;
+};
+export const fellToast = (ev) => ev?.type === 'fell' && (ev.object !== undefined || ev.level !== undefined);
 // The log's kind of an event: combat, explore, loot, talk or dm. Where it stands (inside a fight or not) refines combat and explore.
 export function kindOf(ev) {
   const t = ev?.type;

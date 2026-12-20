@@ -11,6 +11,7 @@ import { fall } from "../src/engine/resolve.js";
 import * as H from "../src/hex.js";
 import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
+import { viewEvents } from "../src/view-events.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -165,4 +166,82 @@ test("a foe level with a loft not revealed, Prone, falls to the surface below 8 
   assert.deepEqual(ea.filter((e) => e.type !== "manual"), eb.filter((e) => e.type !== "manual"));
   assert.deepEqual(a.s.rng, b.s.rng);
   assert.equal(a.s.entities[a.foe.id].pos.z, 0);
+});
+
+// #2010: a fall through a map object names the object and the level landed on, to every screen that may know of them (view-events.js `fell`); the DM's own event has both always.
+const tilesOf = (n) => Object.fromEntries(H.range({ q: 0, r: 0 }, n).map((h) => [H.col(h), { t: "stone" }]));
+function gatePit({ light = false, depth = 30, feather = false, state = "hidden" } = {}) {
+  const s = newGame(8);
+  const levels = [{ id: "ground", name: "Ground", z: 0, tiles: tilesOf(6), ...(light ? { light: "dark" } : {}) }, { id: "cellar", name: "Cellars", z: -depth, tiles: tilesOf(6) }];
+  must(s, { type: "loadMap", map: newMap({ id: "p", name: "Pits", starts: [{ q: -4, r: 0 }], levels, objects: [{ id: "pit", def: "pit-trap", level: "ground", at: { q: 1, r: 0 }, state, fall: depth, name: "Gate pit 1" }] }) });
+  must(s, { type: "setting", key: "autoEngage", value: false });
+  if (light) must(s, { type: "setting", key: "sight", value: "light" });
+  must(s, { type: "claim", entity: "fighter", user: "pat", userName: "Pat" }, PAT);
+  for (const [id, q, r] of [["fighter", 0, 0], ["wizard", -5, 3], ["rogue", -5, 4], ["cleric", -4, 4]]) must(s, { type: "place", actor: id, to: { q, r } });
+  if (feather) {
+    Object.assign(s.entities.wizard, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
+    s.entities.wizard.spells.push("feather-fall");
+    must(s, { type: "reactions", actor: "wizard", set: { "feather-fall": "always" } });
+    must(s, { type: "place", actor: "wizard", to: { q: -2, r: 0 } });
+  }
+  return s;
+}
+const walkIn = (s) => must(s, { type: "move", actor: "fighter", to: { q: 1, r: 0 } }, PAT);
+const PLAYER = { role: "player", userId: "zed" };
+const fellOf = (evs) => evs.find((e) => e.type === "fell");
+
+test("a fall through a pit: the event names the pit and the level landed on; every screen that is sent the pit is told both, and the level's name is the one they are sent", () => {
+  const s = gatePit();
+  const r = walkIn(s);
+  assert.deepEqual(fellOf(r.events), { type: "fell", id: "fighter", feet: 30, object: "pit", name: "Gate pit 1", level: "Cellars", levelId: "cellar" });
+  assert.deepEqual(fellOf(viewEvents(r.events, s, PLAYER)), { type: "fell", id: "fighter", feet: 30, object: "pit", name: "Gate pit 1", level: "Cellars" });
+  assert.deepEqual(fellOf(viewEvents(r.events, s, DM)), fellOf(r.events), "the DM is told what the engine said");
+});
+
+test("the same with Feather Fall slowing it: the slowed fall names the pit and the level as well (the rehearsal's case)", () => {
+  const s = gatePit({ feather: true });
+  const f = fellOf(walkIn(s).events);
+  assert.equal(f.slowed, true);
+  assert.equal(f.object, "pit");
+  assert.equal(f.level, "Cellars");
+});
+
+test("a pit that is not sent is never named to a player, and the level only where it is sent; the dice and the other events are those of a fall through a pit that is sent", () => {
+  const s = gatePit({ light: true });
+  const r = walkIn(s);
+  const told = viewEvents(r.events, s, PLAYER);
+  assert.ok(!told.some((e) => e.type === "triggered" || e.type === "object"), "the hidden case happened: the pit is not in anyone's view");
+  const f = fellOf(told);
+  assert.ok(f, "the fall itself is told, as before");
+  assert.equal(f.object, undefined);
+  assert.equal(f.levelId, undefined, "the id of a level is never sent");
+  assert.equal(f.name, undefined, "no name of the pit");
+  assert.ok(!JSON.stringify(told).includes("Gate pit"), "nothing a player is sent says the word");
+  // The level is told only where players are sent it: with the cellar's tiles taken out of what they are sent, the fall names none.
+  const t = gatePit({ light: true });
+  const u = walkIn(t);
+  const lv = t.map.levels.find((l) => l.id === "cellar");
+  t.map.regions.push({ id: "c", name: "Cellar", level: "cellar", hexes: Object.keys(lv.tiles), revealed: false });
+  t.settings.sight = "rooms";
+  const g = fellOf(viewEvents(u.events, t, PLAYER));
+  assert.equal(g.level, undefined, "a level not sent is not named");
+  assert.equal(g.levelId, undefined);
+  assert.equal(g.feet, 30);
+});
+
+test("a fall that is not through an object carries neither (a spell's, a creature knocked out of the air)", () => {
+  const a = table({ z: 18, loft: "none" });
+  const r = knock(a.s, a.foe);
+  const f = fell(r);
+  assert.equal(f.object, undefined);
+  assert.equal(f.level, undefined);
+  assert.equal(f.name, undefined);
+});
+
+test("the 10 ft pit is one level: it names the pit and no level", () => {
+  const s = gatePit({ depth: 30 });
+  s.map.objects[0].fall = 10;
+  const f = fellOf(walkIn(s).events);
+  assert.equal(f.object, "pit");
+  assert.equal(f.level, undefined, "it fell within its own level");
 });
