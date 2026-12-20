@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../tilepick.js'), join(tmp, 'tilepick.js'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind, objectUnderFinger, objectWhy, OBJECT_NEAR_PX } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
+const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind, objectUnderFinger, objectWhy, OBJECT_NEAR_PX, pastOpenWay, pastWays, PAST_NEAR_PX } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
 const { HEX } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
 
 const UNIT = Math.sqrt(3) / 5, topOf = (t) => (t.h ?? 0) * UNIT + 0.6, planeAt = 0.6 + 0.035;
@@ -178,4 +178,24 @@ test('#1992: the line under an object that offers nothing from here', () => {
   assert.equal(objectWhy({ door: true }), 'It is worked from elsewhere.');
   assert.equal(objectWhy({}), 'There is nothing to do with it from here.');
   assert.equal(objectWhy(), 'There is nothing to do with it from here.');
+});
+
+// #2009: a tap past an open way, into ground no tile was sent for, is told why.
+test('a tap near an open way whose far side is unsent finds that way: the nearest spot, within reach; none with no point or none near', () => {
+  const ways = [{ id: 'gate', name: 'Outer portcullis', spots: [{ x: 100, y: 100 }, { x: 100, y: 40 }] }, { id: 'door', name: 'Side door', spots: [{ x: 400, y: 300 }] }];
+  assert.deepEqual(pastOpenWay(ways, { at: [105, 20] }), { id: 'gate', name: 'Outer portcullis' }, 'beyond the gate, in the room');
+  assert.deepEqual(pastOpenWay(ways, { at: [390, 310] }), { id: 'door', name: 'Side door' });
+  assert.deepEqual(pastOpenWay(ways, { at: [230, 180] }), { id: 'gate', name: 'Outer portcullis' }, 'between: the nearer');
+  assert.equal(pastOpenWay(ways, { at: [100, 100 + PAST_NEAR_PX + 5] }), null, 'too far from every way');
+  assert.equal(pastOpenWay(ways, { at: null }), null);
+  assert.equal(pastOpenWay(ways, { at: [NaN, 3] }), null);
+  assert.equal(pastOpenWay([], { at: [1, 1] }), null);
+  assert.equal(pastOpenWay([{ id: 'x', name: 'X', spots: [null, { x: NaN, y: 1 }] }], { at: [1, 1] }), null, 'a way whose spots are off screen is not found');
+  assert.equal(pastOpenWay([{ id: 'b', name: 'B', spots: [{ x: 10, y: 0 }] }, { id: 'a', name: 'A', spots: [{ x: -10, y: 0 }] }], { at: [0, 0] }).id, 'a', 'a tie goes to the lower id');
+});
+
+test('the words say what was not seen and who can change it, by the way\'s own name', () => {
+  assert.equal(pastWays({ name: 'Outer portcullis' }), 'You have not seen past the outer portcullis. Ask the DM.');
+  assert.equal(pastWays({ name: 'Gate' }), 'You have not seen past the gate. Ask the DM.');
+  assert.equal(pastWays(null), 'You have not seen past the way. Ask the DM.');
 });

@@ -19,7 +19,7 @@ import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wal
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
-import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
+import { nameDoubt, tagDoubt, labelBehind, headOverFloor, pastOpenWay, pastWays } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
 import { aimableIn } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
@@ -77,7 +77,7 @@ import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
 import { initWater, tideWords } from './water.js';
-import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
+import { initObjectState, blockerFor, blockerWords, useChecks, waysIntoUnseen } from './objectstate.js';
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
 import { initTodo, waitingWords } from './todo.js';
@@ -2577,6 +2577,13 @@ function blockedWords(e, hex) {
   const b = blockerFor(onLevelShown(S, e, hex), e, hex);
   return b ? blockerWords(b, usesFor(S, e).some((u) => u.object === b.id)) : '';
 }
+// #2009: a player's tap that met no tile, near an open way beside ground nobody was sent: the way is open and the room past it is not shown yet, which is the DM's to change. '' where it is no such tap.
+function pastWords(e, at) {
+  if (isDM() || !e?.pos || !at) return '';
+  const ways = waysIntoUnseen(onLevelShown(S, e, null)).map((w) => ({ id: w.id, name: w.name, spots: w.hexes.map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })) }));
+  const w = pastOpenWay(ways, { at });
+  return w ? pastWays(w) : '';
+}
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
 // A spot out of reach is shown but never cast (the hint says how far it is, and Cast is hidden). A second tap straight after the first is a double tap and waits.
 let pinnedAt = 0;
@@ -2856,7 +2863,7 @@ R.onTap = (raw0) => {
   else if (tapSkips()) return;
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
-  if (raw.none) return mode.kind === 'move' && UC.tap(raw0, raw, null) ? undefined : toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
+  if (raw.none) return mode.kind === 'move' && UC.tap(raw0, raw, null) ? undefined : toast((mode.kind === 'move' && pastWords(S.entities[selId], raw0.at)) || TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
   const hit = steady(ghosted), { hex } = hit;
@@ -3607,7 +3614,7 @@ const UC = initObjectCard({ state: () => S, selected: () => selId, mine, act, to
   options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
   drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
   question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });
-const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh() });      // the DM's object states (objectstate.js)
+const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
 const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
