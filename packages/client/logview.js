@@ -35,7 +35,7 @@ export function handsLine(ev, name, weapon = () => null) {
   const how = ev.by === 'utilize' ? ' (Utilize action)' : '';
   if (ev.drew !== undefined) return `${who} draws ${what}${how}.`;
   if (ev.stowed !== undefined) return `${who} stows ${what}${how}.`;
-  if (ev.dropped !== undefined || ev.by === 'fell') return `${who} drops what they were holding.`;
+  if (ev.dropped !== undefined || ev.cause === 'fell') return `${who} drops what they were holding.`;
   return null;
 }
 

@@ -663,9 +663,9 @@ function alsoHeld(s, t, id, ev, f, step) {
 
 // A creature that falls Unconscious drops the weapons it holds (SRD "Unconscious": "you drop whatever you're holding"; docs/specs/hands.md, Decision 5; the Shield stays donned, question 3). They lie
 // loose where it stands: `e.loose` gains `{ key, at }` for each (`at`: { q, r, z, level }, the level it stood on), and its hands are empty. A creature that keeps no hands (a monster, a hand-typed
-// character) or holds nothing drops nothing and says nothing. `by`: 'fell' (it went Unconscious), 'dm' (the DM's `wield` with `drop`). Called after the condition or the Hit Points are set, so a creature
+// character) or holds nothing drops nothing and says nothing. `cause`: 'fell' (it went Unconscious), 'dm' (the DM's `wield` with `drop`); not `by`, which no player event may carry (dice.test.js: who rolled is not sent). Called after the condition or the Hit Points are set, so a creature
 // that dropped is told once. Returns the keys dropped.
-export function dropHeld(s, e, ev, by = 'fell', keys = null) {
+export function dropHeld(s, e, ev, cause = 'fell', keys = null) {
   const held = inHand(e);
   if (!held) return [];
   const drop = keys ? keys.filter((k, i) => held.includes(k) && keys.indexOf(k) === i) : held;
@@ -675,7 +675,7 @@ export function dropHeld(s, e, ev, by = 'fell', keys = null) {
   for (const k of drop) rest.splice(rest.indexOf(k), 1);
   e.loose = [...(Array.isArray(e.loose) ? e.loose : []), ...drop.map((key) => ({ key, at: { ...at } }))];
   e.hands = rest;
-  ev.push({ type: 'hands', id: e.id, hands: [...rest], dropped: [...drop], by });
+  ev.push({ type: 'hands', id: e.id, hands: [...rest], dropped: [...drop], cause });
   return drop;
 }
 

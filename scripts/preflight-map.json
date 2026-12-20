@@ -1545,5 +1545,16 @@
       "hands"
     ],
     "why": "#1998: the Hands row, \"Draw and attack\" and the log line read the engine's own `wieldCost`, `heldRefusal`, `readyBy` and the `hands` event (weapons.js, engine/characters.js); handsrow.test.js and the smoke pass `hands` play them at a table whose rule `weaponsInHand` is on"
+  },
+  {
+    "when": [
+      "packages/rules/src/view-events.js",
+      "packages/rules/src/engine/rolls.js",
+      "packages/rules/src/engine/resolve.js"
+    ],
+    "tests": [
+      "packages/rules/test/dice.test.js"
+    ],
+    "why": "#2006: dice.test.js asserts no event a player is sent carries a `by` field (\"who rolled is not sent\"), and view-events.js builds every event a player is told: a new event field named `by` (the fall's `hands` event first said `by: 'fell'`; it is `cause`) fails there only once a seeded fight plays it. Picked for a change of view-events.js, or of the places an event is made (rolls.js, resolve.js)."
   }
 ]
