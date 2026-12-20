@@ -198,9 +198,13 @@ function viewEncounter(state) {
   };
 }
 
-export function view(state, viewer) {
-  if (isDM(viewer)) return state;
-  return withPartyView(state, () => ({ ...forViewer(playerView(state), state, viewer), ...viewOwn(state, viewer) }));
+// `modules` (optional): the table's copies of its modules, { [alias]: { manifest, data } }, for the guided game's cue (`viewGuide`): the
+// DM's view and a player's own part then carry `guide` while there is a cue for them, and `guideVideos` (`viewGuideVideos`) while a guide runs. Without it, a view is what it always was.
+export function view(state, viewer, modules) {
+  const cue = modules ? viewGuide(state, viewer, modules) : undefined, videos = modules ? viewGuideVideos(state, viewer, modules) : undefined;
+  const guide = { ...(cue ? { guide: cue } : {}), ...(videos ? { guideVideos: videos } : {}) };
+  if (isDM(viewer)) return cue || videos ? { ...state, ...guide } : state;
+  return withPartyView(state, () => ({ ...forViewer(playerView(state), state, viewer), ...viewOwn(state, viewer), ...guide }));
 }
 // The part of a player's view that is theirs alone, laid over the party's shared view: their handouts, the shops shown to them (none to a
 // player who is off watching, `watching: 'off'`), their own creatures' standing instructions, a reaction question, and what they wait on.
@@ -322,3 +326,129 @@ export function viewHandouts(state, viewer) {
 
 // clipWall, reachOf and SQUARE_CLIP live in walls.js (engine/world.js `aimWall` judges what a player is sent by the same clip).
 export { clipWall, SQUARE_CLIP };
+
+// ---------- the guided first game's cue (docs/specs/guided-scenario.md, Decision 3; G3) ----------
+// What the guide says to this viewer now, worked out from the table's copy of the module (`modules`: { [alias]: { manifest, data } }), the
+// round and whose turn it is; nothing of it is stored in the game. There is a cue only while the DM runs a module's guided version
+// (`campaign.guide`, engine/dm.js), in the fight it runs in, on a turn (not between turns), and only:
+//   - to the player who owns the hero whose turn it is, when the guide has that hero's turn for this round, unless that player turned the guide
+//     off (`campaign.guideOff`): { kind: 'turn', round, turn, do, sees?, why?, rule?, control?, expect?, video? }; and
+//   - to the DM, on every scripted turn, the player's own cue (with `off: true` when its player turned the guide off), or a DM cue on the turn of a
+//     creature of the encounter it names: { kind: 'dm', round, turn, encounter, cue, expect? }.
+// From round `scripted + 1` it is the hints whose `from` the round has reached, { kind: 'hints', round, hints: [text] }, to the same people.
+// Nobody else is sent anything, so the other players cannot tell whether a cue went out (packages/server/test/twin-worlds.test.js).
+// A guide's hero is a pregen id: it names the party's one character whose sheet bears that pregen's name (a hero renamed, or two of one
+// name, gets no cue). `expect` is filled in as the table would send it: `actor` is the creature whose turn it is (a DM cue's own `creature`,
+// its place in the encounter, becomes that creature's id), and `{ hero }` and `{ encounter, creature }` aims become ids. A player's `expect` is
+// left out whole when it aims at a creature the party does not know of, so a cue never names one. Pure.
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const said = (v) => (typeof v === 'string' && v.length ? v : undefined);
+// The guide that runs: { c, run, mod, g } (the campaign, `campaign.guide`, the table's copy of the module and its `guide`), or null.
+function guideRunning(state, modules) {
+  const c = state?.campaign, run = c?.guide;
+  if (!isObj(run) || typeof run.module !== 'string' || !isObj(c.modules) || !Object.hasOwn(c.modules, run.module)) return null;
+  if (c.modules[run.module]?.status === 'retired') return null;
+  const mod = isObj(modules) && Object.hasOwn(modules, run.module) ? modules[run.module] : null, g = mod?.data?.guide;
+  return isObj(g) && Number.isInteger(g.scripted) ? { c, run, mod, g } : null;
+}
+// A video of the guide as a viewer is sent it.
+const videoOf = (v) => ({ id: v.id, title: v.title, link: v.link ?? null, ...(Number.isInteger(v.seconds) ? { seconds: v.seconds } : {}), ...(typeof v.picture === 'string' ? { picture: v.picture } : {}) });
+export function viewGuide(state, viewer, modules) {
+  const found = guideRunning(state, modules);
+  if (!found) return undefined;
+  const { c, run, mod, g } = found;
+  const enc = state.encounter;
+  if (!enc || enc.id !== run.fight || enc.between || !Number.isInteger(enc.round)) return undefined;
+  const id = enc.order?.[enc.turn]?.id, e = typeof id === 'string' && Object.hasOwn(state.entities, id) ? state.entities[id] : null;
+  if (!e) return undefined;
+  const dm = isDM(viewer), uid = viewer?.userId, alias = run.module, round = enc.round;
+  const off = (u) => Array.isArray(c.guideOff) && c.guideOff.includes(u);
+  // A player is sent a cue only on the turn of a hero they own, and not once they have turned the guide off.
+  const theirs = !dm && typeof uid === 'string' && e.side === 'party' && ownerOf(state, e) === uid && !off(uid);
+  if (!dm && !theirs) return undefined;
+  if (round > g.scripted) {
+    const hints = (Array.isArray(g.hints) ? g.hints : []).filter((h) => isObj(h) && Number.isInteger(h.from) && h.from <= round && said(h.text)).map((h) => h.text);
+    return hints.length && (dm || e.side === 'party') ? { kind: 'hints', round, hints } : undefined;
+  }
+  const turns = (Array.isArray(g.turns) ? g.turns : []).filter((t) => isObj(t) && t.round === round);
+  const heroes = guideHeroes(state, mod.data.pregens);
+  const creatures = (name) => Object.values(state.entities).filter((x) => x.enc === `${alias}/${name}`)
+    .sort((a, b) => Number(String(a.id).replace(/^\D+/, '')) - Number(String(b.id).replace(/^\D+/, ''))).map((x) => x.id);
+  // An aim as the table sends it: an id, or null when it names nobody (or, for a player, a creature the party does not know of).
+  const aim = (v) => {
+    if (!isObj(v)) return null;
+    const to = v.hero !== undefined ? heroes.get(v.hero) : v.encounter !== undefined && Number.isInteger(v.creature) ? creatures(v.encounter)[v.creature - 1] : undefined;
+    if (typeof to !== 'string') return null;
+    return dm || classify(state, to) !== 'hidden' ? to : null;
+  };
+  const filled = (list, actorOf) => {
+    if (!Array.isArray(list) || !list.length) return undefined;
+    const out = [];
+    for (const a of list) {
+      if (!isObj(a)) return undefined;
+      const { creature, ...act } = structuredClone(a);
+      act.actor = actorOf(creature);
+      if (typeof act.actor !== 'string') return undefined;
+      if (act.target !== undefined) { act.target = aim(a.target); if (act.target === null) return undefined; }
+      if (Array.isArray(act.targets)) { act.targets = a.targets.map(aim); if (act.targets.includes(null)) return undefined; }
+      out.push(act);
+    }
+    return out;
+  };
+  const pid = [...heroes].find(([, x]) => x === e.id)?.[0];
+  const mine = pid === undefined ? null : turns.find((t) => !t.dm && t.actor === pid);
+  if (mine) {
+    const v = typeof mine.video === 'string' && Array.isArray(g.videos) ? g.videos.find((x) => isObj(x) && x.id === mine.video) : null;
+    const expect = filled(mine.expect, () => e.id);
+    return {
+      kind: 'turn', round, turn: mine.id,
+      ...(said(mine.sees) ? { sees: mine.sees } : {}), do: mine.do, ...(said(mine.why) ? { why: mine.why } : {}), ...(said(mine.rule) ? { rule: mine.rule } : {}),
+      ...(isObj(mine.control) ? { control: { action: mine.control.action, ...(mine.control.pick !== undefined ? { pick: mine.control.pick } : {}) } } : {}),
+      ...(expect ? { expect } : {}),
+      ...(v ? { video: videoOf(v) } : {}),
+      ...(dm && e.side === 'party' && off(ownerOf(state, e)) ? { off: true } : {}),
+    };
+  }
+  if (!dm) return undefined;
+  // A DM cue: its actions name their creature by its place in the encounter; the ones for the creature whose turn it is are filled in.
+  const cue = turns.find((t) => t.dm === true && typeof t.encounter === 'string' && e.enc === `${alias}/${t.encounter}`);
+  if (!cue) return undefined;
+  const list = creatures(cue.encounter), now = (Array.isArray(cue.expect) ? cue.expect : []).filter((a) => isObj(a) && (a.creature === undefined || list[a.creature - 1] === e.id));
+  const expect = filled(now, (n) => (n === undefined ? e.id : list[n - 1]));
+  return { kind: 'dm', round, turn: cue.id, encounter: cue.encounter, cue: cue.cue, ...(expect ? { expect } : {}) };
+}
+// The module's heroes at this table: pregen id -> the id of the party's one character whose sheet bears that pregen's name.
+function guideHeroes(state, pregens) {
+  const out = new Map(), pcs = Object.values(state.entities).filter((x) => x.side === 'party' && x.kind === 'pc');
+  for (const p of Array.isArray(pregens) ? pregens : []) {
+    const name = isObj(p) && typeof p.id === 'string' ? said(p.sheet?.name) : undefined;
+    if (!name) continue;
+    const match = pcs.filter((x) => (x.sheet?.name ?? x.name) === name);
+    if (match.length === 1) out.set(p.id, match[0].id);
+  }
+  return out;
+}
+
+// The guide's videos for the Videos row of a hero's sheet (docs/specs/guided-scenario.md, Decision 5): while the DM runs a module's guided
+// version, { [creature id]: [{ id, title, link, seconds?, picture? }] } for each hero of the module, the videos of the guide's turns that name
+// it and those whose `sheet` names it, in the order the guide lists them. A player is sent their own heroes' lists only (the heroes they
+// own), the DM every hero's; a hero with no video has no entry, and a viewer with none is sent nothing (undefined). Turning the guide off
+// stops the cues, not the sheet's videos. Pure.
+export function viewGuideVideos(state, viewer, modules) {
+  const found = guideRunning(state, modules);
+  if (!found) return undefined;
+  const { mod, g } = found, dm = isDM(viewer), uid = viewer?.userId;
+  if (!dm && typeof uid !== 'string') return undefined;
+  const videos = Array.isArray(g.videos) ? g.videos.filter((v) => isObj(v) && typeof v.id === 'string') : [];
+  if (!videos.length) return undefined;
+  const turns = Array.isArray(g.turns) ? g.turns.filter(isObj) : [];
+  const out = {};
+  for (const [pid, id] of guideHeroes(state, mod.data.pregens)) {
+    const e = state.entities[id];
+    if (!dm && ownerOf(state, e) !== uid) continue;
+    const named = new Set(turns.filter((t) => !t.dm && t.actor === pid && typeof t.video === 'string').map((t) => t.video));
+    const list = videos.filter((v) => named.has(v.id) || v.sheet === pid).map(videoOf);
+    if (list.length) out[id] = list;
+  }
+  return Object.keys(out).length ? out : undefined;
+}

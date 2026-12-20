@@ -182,6 +182,7 @@ const SENSE2 = [
   { pre: (s) => { ok(apply(s, { type: "campaign", add: MODULE }, SERVER)); }, a: { type: "stage", begin: "mill", map: "yard", doc: newMap({ id: "yard", name: "Yard", starts: [{ q: 0, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles: Object.fromEntries(H.range({ q: 0, r: 0 }, 4).map((h) => [H.col(h), { t: "grass" }])) }] }) } },
   { pre: (s) => { ok(apply(s, { type: "campaign", add: MODULE }, SERVER)); }, a: { type: "prep", module: "mill", item: "npcs/miller", set: { roleplay: "Lies." } } },
   { pre: (s) => { ok(apply(s, { type: "campaign", add: MODULE }, SERVER)); }, a: { type: "retire", module: "mill" } },
+  { pre: (s) => { ok(apply(s, { type: "campaign", add: MODULE }, SERVER)); }, a: { type: "guide", module: "mill" } },      // a guided game (G3, #1775): the DM runs a module's guide
 ];
 const lcg = (n) => () => (n = (Math.imul(n, 1103515245) + 12345) >>> 0) / 4294967296;
 const HEX = [{ q: 0, r: 0 }, { q: 2, r: 1 }, { q: -1, r: 0 }, { q: 2, r: 0 }, { q: 4, r: -1 }, { q: 1, r: 1, z: 0 }];

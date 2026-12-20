@@ -690,7 +690,7 @@ export function placeAt(P, map, level, h, body, taken) {
 // was left; `prep`, the DM's edits to its prepared items). Never a module's text, maps or pictures: the table keeps those beside the game.
 // Everything here is DM-only; a player is sent the credits alone (view.js). The engine never reads a module: what it places, opens or
 // loads comes in the action, filled by the table from its own copy (adventure.js, `fillStage`).
-export const CAMPAIGN_LIMITS = Object.freeze({ modules: 20, alias: 40, prep: 1000, mapDeltaBytes: 8 * 1024 * 1024, creatures: 40, encounters: 200, title: 80, name: 60, by: 200, attribution: 500, srd: 1000, text: 2000 });
+export const CAMPAIGN_LIMITS = Object.freeze({ modules: 20, alias: 40, prep: 1000, mapDeltaBytes: 8 * 1024 * 1024, creatures: 40, encounters: 200, guideOff: 200, title: 80, name: 60, by: 200, attribution: 500, srd: 1000, text: 2000 });
 export const emptyCampaign = () => ({ order: [], current: null, modules: {} });
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const kebab = (v, max = CAMPAIGN_LIMITS.alias) => typeof v === 'string' && v.length <= max && KEBAB.test(v);
@@ -986,7 +986,7 @@ const campaignHandlers = {
     }
     if (a.remove !== undefined) {
       const rec = moduleOf(s, a.remove) ?? fail('No such module in this campaign.'), alias = rec.alias, mine = (v) => typeof v === 'string' && v.startsWith(`${alias}/`);
-      const used = rec.status !== 'added' || Object.keys(rec.staged).length || rec.entered.length || rec.opened.length || Object.keys(rec.delta.maps).length || Object.keys(rec.delta.prep).length || c.current === alias
+      const used = rec.status !== 'added' || Object.keys(rec.staged).length || rec.entered.length || rec.opened.length || Object.keys(rec.delta.maps).length || Object.keys(rec.delta.prep).length || c.current === alias || c.guide?.module === alias
         || (s.handouts ?? []).some((h) => mine(h.from)) || mine(s.scene?.from) || mine(s.map?.from) || Object.values(s.entities).some((e) => mine(e.enc));
       !used || fail(`${rec.title} has been used at this table: retire it instead.`);
       delete c.modules[alias];
@@ -1053,6 +1053,41 @@ const campaignHandlers = {
       rec.retired = s.clock ?? 0;
     }
     ev.push({ type: 'retired', module: rec.alias, title: rec.title, back: a.back === true });
+  },
+  // A guided first game (docs/specs/guided-scenario.md, Decision 3; G3). The cues are never stored: the table works each one out from its copy
+  // of the module's `guide`, the round and whose turn it is (view.js, `viewGuide`). The state holds only two things, in the campaign record:
+  //   `guide { module: alias }` (the DM's): the guided version of that module runs, in the fight going on or else the next one to start
+  //     (`campaign.guide = { module, fight }`, `fight` that fight's number); `guide { module: null }` stops it. The engine never reads the module,
+  //     so a module with no guide is accepted and simply cues nobody.
+  //   `guide { off: true }` (any player, for themselves alone): that player is sent no cue from now on (`campaign.guideOff`, their ids).
+  // Neither is told to the other players: the events are the DM's (a type view-events.js does not list).
+  guide(s, a, ctx, ev) {
+    const c = campaignOf(s);
+    if (ctx.role !== 'dm') {
+      a.module === undefined || fail('Only the DM chooses to play a module\'s guided version.');
+      a.off === true || fail('A player turns the guide off for themselves: { type: "guide", off: true }.');
+      (typeof ctx.userId === 'string' && ctx.userId.length > 0 && ctx.userId.length <= 200) || fail('There is no player here to turn the guide off for.');
+      const off = Array.isArray(c.guideOff) ? c.guideOff.filter((x) => typeof x === 'string') : [];
+      !off.includes(ctx.userId) || fail('The guide is already off for you.');
+      off.length < CAMPAIGN_LIMITS.guideOff || fail(`The guide can be turned off for at most ${CAMPAIGN_LIMITS.guideOff} players.`);
+      c.guideOff = [...off, ctx.userId];
+      ev.push({ type: 'guide', off: true, by: ctx.userId });
+      return;
+    }
+    a.off === undefined || fail('A player turns the guide off for themselves; the DM chooses whether the guided version runs (module).');
+    if (a.module === null) {
+      isRec(c.guide) || fail('No module\'s guide is running.');
+      const alias = c.guide.module;
+      delete c.guide;
+      ev.push({ type: 'guide', module: null, text: `The guided version of ${moduleOf(s, alias)?.title ?? 'the module'} is stopped: no more cues.` });
+      return;
+    }
+    const rec = moduleOf(s, a.module) ?? fail('No such module in this campaign.');
+    usable(rec, true);
+    const fight = s.encounter && Number.isSafeInteger(s.encounter.id) ? s.encounter.id : (Number.isSafeInteger(s.fightSeq) && s.fightSeq >= 0 ? s.fightSeq : 0) + 1;
+    !(isRec(c.guide) && c.guide.module === rec.alias && c.guide.fight === fight) || fail(`The guided version of ${rec.title} is already running.`);
+    c.guide = { module: rec.alias, fight };
+    ev.push({ type: 'guide', module: rec.alias, fight, text: `The guided version of ${rec.title} runs ${s.encounter ? 'in this fight' : 'in the next fight'}: each player whose hero has a scripted turn is cued privately, and you are sent every cue.` });
   },
 };
 Object.assign(handlers, campaignHandlers);

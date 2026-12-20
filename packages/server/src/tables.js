@@ -17,7 +17,7 @@ import { capTimeline, TIMELINE_CAP } from "../../rules/src/timeline.js";
 import { migrate as rawMigrate, VERSION } from "../../rules/src/migrate.js";
 import { isKeyed, keyedRng } from "../../rules/src/rng.js";
 import { newGame } from "../../rules/src/scenario.js";
-import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
+import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewGuide as rawViewGuide, viewGuideVideos as rawViewGuideVideos, viewOwn as rawViewOwn } from "../../rules/src/view.js";
 import { addCarried, forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetCarried, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
 import { installed, overlayOf, PackError, using } from "../../rules/src/content/registry.js";
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
@@ -269,6 +269,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     viewEvents: (t, events, state, ctx) => scoped(t, () => rawViewEvents(events, state, ctx)),
     // A player's own part of their view (handouts, shops, reactions, prompt, waiting): the one rules view.js lays over the shared view in `view()`.
     viewOwn: (t, state, ctx) => scoped(t, () => rawViewOwn(state, ctx)),
+    // The guided game's cue for one member (docs/specs/guided-scenario.md, Decision 3; G3), from the table's own copies of its modules.
+    viewGuide: (t, state, ctx, modules) => scoped(t, () => rawViewGuide(state, ctx, modules)),
+    viewGuideVideos: (t, state, ctx, modules) => scoped(t, () => rawViewGuideVideos(state, ctx, modules)),
   };
   // ===== end of the scoped engine =====
   // Dice from a key the server made (docs/specs/hidden-information.md, section 7). `key` returning
@@ -485,8 +488,20 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // The shared view made one player's: a creature of the party that carries a homebrew monster's block is theirs alone to be sent whole
   // (rules view.js, forViewer; #457). The shared base itself when nothing changes, which is every table with no such creature.
   const baseFor = (t, m) => engine.forViewer(t, forPlayers(t).base, t.state, { role: m.role, userId: m.id });
-  const stateFor = (t, m) => (m.role === "dm" ? { ...engine.view(t, t.state, { role: m.role, userId: m.id }), timeline: undefined }
-    : { ...baseFor(t, m), ...engine.viewOwn(t, t.state, { role: m.role, userId: m.id }) });
+  // A guided game's cue (rules view.js, `viewGuide`) is laid over the view of the DM and of the one player it is for, as `guide`: worked out
+  // from the table's copy of the module each time, never stored. A table that runs no guide (`campaign.guide`) looks at no module.
+  // With it, `guideVideos`: the guide's videos of the heroes this member may see on a sheet (their own; the DM's, every hero's).
+  const guideFor = (t, m) => {
+    if (!t.state?.campaign?.guide) return {};
+    const ctx = { role: m.role, userId: m.id }, mods = moduleData(t);
+    const cue = engine.viewGuide(t, t.state, ctx, mods), videos = engine.viewGuideVideos(t, t.state, ctx, mods);
+    return { ...(cue ? { guide: cue } : {}), ...(videos ? { guideVideos: videos } : {}) };
+  };
+  const stateFor = (t, m) => {
+    const guide = guideFor(t, m);
+    return m.role === "dm" ? { ...engine.view(t, t.state, { role: m.role, userId: m.id }), timeline: undefined, ...guide }
+      : { ...baseFor(t, m), ...engine.viewOwn(t, t.state, { role: m.role, userId: m.id }), ...guide };
+  };
   // What was sent, for the next difference: a player's is the shared one with their handouts, the shops shown to them, their
   // own creatures' standing instructions for reactions, and a reaction they are asked about (or
   // only that the table is waiting). A player who was sent a creature as a seen record in place of the open one
@@ -508,9 +523,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const { snap, base } = forPlayers(t);
     if (state.entities !== base.entities || state.encounter !== base.encounter || state.effects !== base.effects) return snapshot(state);
     // `away` and `watching` (rules view.js, placesView) are this player's own, by where their characters are: only a table with a world has them.
-    // `waiting` (the DM's to-do tray) is theirs too, and only there when they wait on something.
+    // `waiting` (the DM's to-do tray) is theirs too, and only there when they wait on something; so are a guided game's cue (`guide`) and its videos (`guideVideos`).
     const places = {};
-    for (const k of ["away", "watching", "waiting"]) if (state[k] !== undefined) places[k] = JSON.stringify(state[k]);
+    for (const k of ["away", "watching", "waiting", "guide", "guideVideos"]) if (state[k] !== undefined) places[k] = JSON.stringify(state[k]);
     return { ...snap, top: { ...snap.top, handouts: JSON.stringify(state.handouts), shops: JSON.stringify(state.shops), reactions: JSON.stringify(state.reactions), prompt: JSON.stringify(state.prompt), ...places } };
   };
   const eventsFor = (t, m, events) => engine.viewEvents(t, events, t.state, { role: m.role, userId: m.id });
