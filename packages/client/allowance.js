@@ -60,8 +60,9 @@ export const moveLabel = (o) => `Move up to ${o.feet} ft (${o.feature})`;
 export const forgoLabel = "Don't move";
 // The offer to the one who spends it. `armed`: the Move button was pressed and the next tap on a place is the move.
 // `secs` (#1990): the seconds the desk's countdown has left, when the offer lapses by itself (the creature has no connected player): said in place of "wait".
-export function offerWords(o, { armed = false, waiting = false, secs = null } = {}) {
-  const tail = waiting ? (secs == null ? ' The foes wait for this.' : ` The foes go on in ${secs} s.`) : '';
+// `auto` false (#2004): the desk's auto-play is off, so the foes do not go on by themselves; what the countdown ends is the free move.
+export function offerWords(o, { armed = false, waiting = false, secs = null, auto = true } = {}) {
+  const tail = waiting ? (secs == null ? ' The foes wait for this.' : auto ? ` The foes go on in ${secs} s.` : ` The move is given up in ${secs} s.`) : '';
   return armed ? `${o.name}: tap a shaded place to move, up to ${o.feet} ft. Nothing it passes gets an Opportunity Attack.${tail}`
     : `${o.name} may move up to ${o.feet} ft, provoking no Opportunity Attacks.${tail}`;
 }
@@ -76,6 +77,15 @@ export const giveUpLabel = (os) => (os.length > 1 ? 'Give them up' : 'Give it up
 export const LAPSE_MS = 8000;
 // Of the offers waited for, those nobody connected plays: `claimed(id)` says a connected player (or a solo table's one person) plays the creature.
 export const unclaimed = (os, claimed) => os.filter((o) => !claimed(o.id));
+// What the desk waits for or lapses now (#2004), or []: the offers `waitingFor` names while the current turn is one this screen's auto-play would play (a foe's, a stand-in's).
+// With auto-play on, all of them. With it off the DM plays that turn by hand and nothing waits for a player's creature, but a free move nobody is there to take
+// (`claimed(id)`: a connected person plays the creature) still has Move and Don't move on the desk's bar and the same lapse; one a player holds is left to its player.
+export function deskWaits(S, { auto = true, offline, claimed = () => false } = {}) {
+  const cur = S?.encounter ? S.encounter.order?.[S.encounter.turn]?.id : null;
+  if (!cur || !autoPlays(S, cur, { offline })) return [];
+  const all = waitingFor(S, { offline });
+  return auto ? all : unclaimed(all, claimed);
+}
 // The countdown: `prev` is what this returned last time (or null), `os` the offers to lapse (none: no countdown, and it starts again from the full time), `turn` says which turn
 // they are held in, so the same creature's next offer is a new countdown. { key, since, left (ms), secs (whole seconds shown), due }.
 export function lapseStep(prev, os, now, { ms = LAPSE_MS, turn = '' } = {}) {
@@ -86,9 +96,17 @@ export function lapseStep(prev, os, now, { ms = LAPSE_MS, turn = '' } = {}) {
 }
 const free = (os) => list(os.map((o) => `${o.name}'s free move`));
 // The desk's bar while the foes wait for a free move nobody is there to take. `others`: offers a connected player still holds (no countdown for those).
-export function deskWaitWords(os, secs, others = []) {
+// `auto` false (#2004): with the desk's auto-play off the countdown ends the free move, not the foes' wait.
+export function deskWaitWords(os, secs, others = [], { auto = true } = {}) {
   const more = others.length ? ` Still waiting for ${free(others)}: its player.` : '';
-  return `Waiting for ${free(os)} (${list(os.map((o) => `${o.feet} ft`))}). The foes go on in ${secs} s.${more}`;
+  return `Waiting for ${free(os)} (${list(os.map((o) => `${o.feet} ft`))}). ${auto ? `The foes go on in ${secs} s.` : `The move is given up in ${secs} s.`}${more}`;
 }
 // The reason on the turn line of every screen, or '' when nothing is held. `yours(o)`: the viewer plays that creature.
 export const turnWaitWords = (os, yours = () => false) => (os.length ? `waiting for ${list(os.map((o) => (yours(o) ? 'your free move' : `${o.name}'s free move`)))}` : '');
+// The words added to the turn line (#2004) while a foe's turn is held for a free move: on every screen, the DM's and each phone's. '' when it is a party creature's turn, the viewer's own
+// down state or a wait for a question (`tl`, tracker.js `screenTurnLine`'s answer, says which), between turns, or when nothing is owed. `yours(o)`: the viewer plays that creature.
+export function turnLineWhy(S, tl, yours = () => false) {
+  const cur = S?.encounter?.order?.[S.encounter.turn]?.id, e = cur ? S.entities[cur] : null;
+  if (!tl || !e || e.side === 'party' || tl.mine || tl.down || tl.waiting || S.encounter.between) return '';
+  return turnWaitWords(offers(S), yours);
+}

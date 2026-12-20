@@ -13,7 +13,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { owedFeet, offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, LAPSE_MS, unclaimed, lapseStep, deskWaitWords, turnWaitWords } = await imp('allowance.js');
+const { owedFeet, offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, LAPSE_MS, unclaimed, lapseStep, deskWaitWords, turnWaitWords, deskWaits, turnLineWhy } = await imp('allowance.js');
 const { apply, current, makeEntity, moveOptions } = await imp('shared/engine.js');
 const { derive } = await imp('shared/derive.js');
 const { newGame } = await imp('shared/scenario.js');
@@ -203,5 +203,52 @@ test('the turn line has its reason on a player\'s screen: the offers are in the 
     assert.equal(turnWaitWords(offers(pv), (o) => o.id === 'hero'), 'waiting for your free move');
     ok(apply(s, { type: 'forgoMove', actor: 'hero' }, DM));
     assert.equal(turnWaitWords(offers(view(s, PAT))), '', 'given up: the line says nothing more');
+  });
+});
+
+// ---------- #2004: the desk with auto-play off ----------
+test('the desk has the free move to spend or lapse with auto-play off too, but only for a creature no connected player plays', () => {
+  using0(() => {
+    const s = held(), off = { offline: () => false };
+    assert.deepEqual(deskWaits(s, { auto: true, ...off }).map((o) => o.id), ['hero'], 'auto on: waited for, as before');
+    assert.deepEqual(deskWaits(s, { auto: false, ...off, claimed: () => true }).map((o) => o.id), [], 'auto off and its player here: left to the player');
+    const desk = deskWaits(s, { auto: false, ...off, claimed: () => false });
+    assert.deepEqual(desk.map((o) => o.id), ['hero'], 'auto off, nobody plays it: Move and Don\'t move on the bar');
+    // the countdown that gives it up arms from these, and falls due after the same eight seconds
+    const a = lapseStep(null, desk, 5000, { turn: '1.2' });
+    assert.equal(a.due, false); assert.equal(lapseStep(a, desk, 5000 + LAPSE_MS, { turn: '1.2' }).due, true);
+    // not on a turn this screen would not play (a hero's own turn), and not outside a fight
+    const own = structuredClone(s); own.encounter.turn = own.encounter.order.findIndex((o) => o.id === 'hero');
+    assert.deepEqual(deskWaits(own, { auto: false, ...off, claimed: () => false }), []);
+    assert.deepEqual(deskWaits({ ...s, encounter: null }, { auto: false, ...off, claimed: () => false }), []);
+    // spent or given up: nothing left to wait for
+    ok(apply(s, { type: 'forgoMove', actor: 'hero' }, DM));
+    assert.deepEqual(deskWaits(s, { auto: false, ...off, claimed: () => false }), []);
+  });
+});
+
+test('the words say what the countdown ends when auto-play is off: the free move, not the foes\' wait', () => {
+  const o = { id: 'k', name: "Ka'Grul", feet: 15 };
+  assert.equal(deskWaitWords([o], 6, [], { auto: false }), "Waiting for Ka'Grul's free move (15 ft). The move is given up in 6 s.");
+  assert.equal(deskWaitWords([o], 6), "Waiting for Ka'Grul's free move (15 ft). The foes go on in 6 s.", 'auto on: unchanged');
+  assert.equal(offerWords(o, { waiting: true, secs: 4, auto: false }), "Ka'Grul may move up to 15 ft, provoking no Opportunity Attacks. The move is given up in 4 s.");
+  assert.equal(offerWords(o, { waiting: true, secs: 4 }), "Ka'Grul may move up to 15 ft, provoking no Opportunity Attacks. The foes go on in 4 s.");
+});
+
+test('the turn line says whom the table waits for, on a foe\'s turn, on the DM\'s screen and on a player\'s', () => {
+  using0(() => {
+    const s = held(), line = { text: "Round 1 \u00b7 Gob's turn", mine: false };
+    assert.equal(turnLineWhy(s, line), "waiting for Sir Bell's free move", 'the DM\'s screen');
+    const pv = view(s, { role: 'player', userId: 'zed' });
+    assert.equal(turnLineWhy(pv, line), "waiting for Sir Bell's free move", 'a phone whose player plays another hero');
+    assert.equal(turnLineWhy(view(s, PAT), line, (o) => o.id === 'hero'), 'waiting for your free move');
+    assert.equal(turnLineWhy(s, { ...line, waiting: true }), '', 'a question is waited for: its own words');
+    assert.equal(turnLineWhy(s, { ...line, mine: true }), '');
+    const own = structuredClone(s); own.encounter.turn = own.encounter.order.findIndex((o) => o.id === 'hero');
+    assert.equal(turnLineWhy(own, line), '', 'a party creature\'s turn holds nothing');
+    const between = structuredClone(s); between.encounter.between = true;
+    assert.equal(turnLineWhy(between, line), '');
+    ok(apply(s, { type: 'forgoMove', actor: 'hero' }, DM));
+    assert.equal(turnLineWhy(s, line), '', 'given up or lapsed: nothing is added');
   });
 });
