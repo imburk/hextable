@@ -374,6 +374,8 @@ test("not with a Bonus Action attack: it carries no change before, and leaves no
   const s = field({ class: "monk", level: 2, subclass: undefined, choices: {}, skills: ["athletics", "acrobatics"], weapons: ["shortsword", "dagger"], shield: undefined });
   const hero = s.entities.hero;
   assert.ok(rec(hero, "unarmed-strike-bonus"), "the Monk's Bonus Action Unarmed Strike");
+  refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "unarmed-strike-bonus", first: { stow: "dagger" } }, PAT, /with an attack of the Attack action, not with a Bonus Action attack/);      // outside a fight too: it starts none and changes no hands
+  assert.equal(s.encounter, null);
   fight(s);
   refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "unarmed-strike-bonus", first: { stow: "dagger" } }, PAT, /with an attack of the Attack action, not with a Bonus Action attack/);
   ok(hit(s, "unarmed-strike-bonus"));
@@ -403,4 +405,13 @@ test("outside a fight: an attack's change costs nothing and is made, then the fi
   const m = s.entities.m1, id = (m.actions ?? []).find((x) => !x.multiattack)?.id ?? m.attacks[0].id;
   ok(apply(s, { type: "attack", actor: "m1", target: "hero", attack: id }, DM));
   assert.equal(s.encounter?.budget.swap, undefined);
+});
+
+test("a character that carries no weapon has no change to leave: its attack writes nothing into the turn's budget", () => {
+  const s = field({ weapons: [] });
+  s.entities.hero.hands = [];          // as a remake from its sheet or the migration leaves a character that holds nothing (makeEntity alone gives it none)
+  fight(s);
+  ok(hit(s, "unarmed-strike"));
+  assert.equal(s.encounter.budget.swap, undefined);
+  assert.equal("swap" in s.encounter.budget, false);
 });

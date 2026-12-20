@@ -10,7 +10,7 @@ import { grantOf, rollMode, withGrant } from './rolls.js';
 import { targetable, aimAction, heldRefusal, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
-import { afterThrow, attackRefusal, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, steadiest, weaponName } from '../weapons.js';
+import { afterThrow, attackRefusal, carriesWeapon, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, steadiest, weaponName } from '../weapons.js';
 import { canSee } from '../sight.js';
 import { makesRangedWeapon, rangedBarred } from '../terrain.js';
 import { conditionName, speedOf } from '../modifiers.js';
@@ -433,9 +433,10 @@ function throwAway(e, atk, ev) {
   ev.push({ type: 'hands', id: e.id, hands: [...hands], by: 'thrown' });
 }
 // An attack of the Attack action was made (the action itself, an attack Extra Attack left, Haste's): it took its change before (`first`), or leaves it for after (`budget.swap`), until
-// the creature's next attack of that action or the end of its turn (the turn's budget is made anew). Only a creature that keeps hands has one.
+// the creature's next attack of that action or the end of its turn (the turn's budget is made anew). The budget is sent to the players whose turn it is, so `swap` is written only where
+// it can mean something: for a creature that keeps hands and carries a weapon to draw or stow (a monster, a hand-typed creature and a character with no weapon never have it).
 function swapLeft(b, e, change) {
-  if (!Array.isArray(e.hands)) return;
+  if (!Array.isArray(e.hands) || !carriesWeapon(e)) return;
   if (change) delete b.swap; else b.swap = true;
 }
 // Punch and Grab in a fight (SRD Grappler: "When you hit a creature with an Unarmed Strike as part of the Attack action on your
@@ -488,6 +489,8 @@ const base = {
     up(e) || fail(`${e.name} is down.`);
     able(e);
     const change = a.first === undefined ? null : firstChange(s, e, a.first);      // the Attack action's equip or unequip, before the attack (hands.md, Decision 4)
+    const noChange = 'A weapon is drawn or stowed with an attack of the Attack action, not with a Bonus Action attack. Draw or stow it on its own (wield).';
+    !change || atk.time !== 'bonus' || fail(noChange);              // outside a fight too, before the attack could start one
     const held = change ? change.hands : inHand(e);                  // the hands every check below is asked of
     const early = attackRefusal(s, e, atk, false, held);             // hands, before a fight is started by it
     if (early) fail(early);
@@ -520,7 +523,7 @@ const base = {
     // (the Monk's Unarmed Strike); then those Extra Attack left; then the Attack action.
     const flurry = b.bonusAttacks?.with === atk.id && b.bonusAttacks.left > 0, bonusTime = !flurry && atk.time === 'bonus';
     let pooled = !flurry && !bonusTime && fromPool(b, atk.id);
-    !change || !(flurry || bonusTime) || fail('A weapon is drawn or stowed with an attack of the Attack action, not with a Bonus Action attack. Draw or stow it on its own (wield).');
+    !change || !(flurry || bonusTime) || fail(noChange);           // Flurry of Blows is known only here, from the turn's budget
     const refusal = attackRefusal(s, e, atk, pooled, held);
     if (refusal) fail(refusal);
     // A Loading weapon already fired this action, with the Attack action's other attacks left and another action to use (Action Surge):
@@ -552,11 +555,11 @@ const base = {
     if (using) { featureHandlers.feature(s, { type: 'feature', actor: e.id, feature: using }, ctx, ev, { withAttack: true, weapon: weaponKey(atk) }); }
     if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);
     if (brutal) s.encounter.flags[`brutal:${e.id}`] = true;
+    if (option === 'damage') throwAway(e, atk, ev);                 // the throw is begun and paid for: the weapon has left the hand even if a reaction below drops the thrower before the roll
     if (option === 'damage' && !reactToAttacker(s, e, ev)) return checkEnd(s, ev);              // addition I: a creature under an effect of a foe's attacks
     const from = ev.length;
     if (option !== 'damage') strikeOption(s, e, t, atk, option, a.shove, ev);
     else {
-      throwAway(e, atk, ev);
       resolveAttack(s, e, t, atk, ev, {}, { brutal, cunning, onHit: named });
       // Punch and Grab: the Grapple option too, only if the Damage hit, and only then is it used for the turn.
       const last = ev.slice(from).findLast((x) => x.type === 'attack' && x.actor === e.id && x.target === t.id);
@@ -620,9 +623,9 @@ const base = {
         if (!flurry && !bonusTime) swapLeft(b, e, null);              // an attack of the Attack action: its change of weapon is left for after (hands.md, Decision 4)
         if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);
       }
+      if (!def) throwAway(e, atk, ev);                               // thrown at the wall: it leaves the hand, whatever stops it, and before a reaction that could drop the thrower
       if (!reactToAttacker(s, e, ev)) return checkEnd(s, ev);
-    }
-    if (!def) throwAway(e, atk, ev);                                 // thrown at the wall: it leaves the hand, whatever stops it
+    } else if (!def) throwAway(e, atk, ev);
     // Total Cover the party is not sent (world.js `pickWall`, #1006): the attack was made and cost what it costs, and nothing is rolled at the wall. Everyone is told one fixed thing; the DM alone, what it was.
     if (picked.stopped) {
       ev.push({ type: 'note', id: e.id, text: `${e.name}'s attack is stopped by something in the way.` });

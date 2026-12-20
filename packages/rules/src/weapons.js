@@ -126,6 +126,7 @@ const carried = (e) => (e?.form?.kept?.attacks ?? e?.attacks ?? [])
   .map((a) => ({ key: a.id, name: a.name, magic: a.magic === true, w: weaponOf(a), light: weaponOf(a).properties?.includes('light') === true }));
 export const copiesOf = (e, key) => carried(e).filter((r) => r.key === key).length;
 export const weaponName = (e, key) => carried(e).find((r) => r.key === key)?.name ?? null;
+export const carriesWeapon = (e) => carried(e).length > 0;
 // The weapons in hand that the rules are asked of: `e.hands`, less a key that names no weapon the creature carries (a save edited by hand: migrate.js checks only the list's shape), a copy
 // more than it carries, and anything past two. null for a creature that keeps no hands. Every check below and `wield` read the hands through this, so such a key fills no hand and is
 // gone at the next change.
