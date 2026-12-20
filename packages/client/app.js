@@ -2821,7 +2821,7 @@ R.onTap = (raw0) => {
   else if (tapSkips()) return;
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
-  if (raw.none) return toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
+  if (raw.none) return mode.kind === 'move' && UC.tap(raw0, raw, null) ? undefined : toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
   const hit = steady(ghosted), { hex } = hit;
