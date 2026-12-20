@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { readAdventureJson, startAdventure } from "../src/adventure.js";
 import { PREGEN_SHEETS } from "../src/content/index.js";
 import { apply } from "../src/engine.js";
-import { view, viewGuide } from "../src/view.js";
+import { view, viewGuide, viewGuideVideos } from "../src/view.js";
 
 const FIXTURE = readFileSync(new URL("./fixtures/adventure-flooded-mill.json", import.meta.url), "utf8");
 const DM = { role: "dm", userId: "dana" }, PAT = { role: "player", userId: "pat" }, SAM = { role: "player", userId: "sam" };
@@ -30,7 +30,8 @@ function mill(change) {
       { id: "r2-bran", round: 2, actor: "bran", do: "Get ready.", expect: [{ type: "dodge" }] },
     ],
     hints: [{ from: 3, text: "Fight as you like now." }, { from: 9, text: "Not yet." }],
-    videos: [{ id: "vid-isolt", title: "A first cantrip", seconds: 30, link: "https://example.com/fire-bolt" }],
+    videos: [{ id: "vid-isolt", title: "A first cantrip", seconds: 30, link: "https://example.com/fire-bolt" }, { id: "vid-bran", title: "Meet Bran", sheet: "bran", link: null },
+      { id: "vid-spare", title: "Nobody's", link: null }],
   };
   change?.(u.data.guide, u);
   return u;
@@ -204,4 +205,22 @@ test("a hero is the party's one character with the pregen's name: a renamed hero
   s.entities.pc2.sheet.name = "Isolt";
   s.entities.pc1.sheet.name = "Isolt";
   assert.equal(cue(SAM), undefined, "two characters bear the name");
+});
+
+test("the sheet's videos: each player is sent their own hero's list only, the DM every hero's, while a guide runs", () => {
+  const { s, modules } = game();
+  const isolt = [{ id: "vid-isolt", title: "A first cantrip", link: "https://example.com/fire-bolt", seconds: 30 }], bran = [{ id: "vid-bran", title: "Meet Bran", link: null }];
+  assert.deepEqual(viewGuideVideos(s, SAM, modules), { pc2: isolt }, "a turn's video, outside any fight");
+  assert.deepEqual(viewGuideVideos(s, PAT, modules), { pc1: bran }, "a video whose `sheet` names the hero");
+  assert.deepEqual(viewGuideVideos(s, DM, modules), { pc1: bran, pc2: isolt });
+  assert.equal(viewGuideVideos(s, { role: "player", userId: "lee" }, modules), undefined, "a player with no hero is sent nothing");
+  assert.equal(viewGuideVideos(s, { role: "player" }, modules), undefined);
+  assert.deepEqual(view(s, PAT, modules).guideVideos, { pc1: bran });
+  assert.equal("guideVideos" in view(s, PAT), false);
+  ok(s, { type: "guide", off: true }, PAT);
+  assert.deepEqual(viewGuideVideos(s, PAT, modules), { pc1: bran }, "turning the guide off stops the cues, not the sheet's videos");
+  ok(s, { type: "guide", module: null }, DM);
+  assert.equal(viewGuideVideos(s, DM, modules), undefined, "no guide running, no videos");
+  const h = game(undefined, { run: false });
+  assert.equal(viewGuideVideos(h.s, SAM, h.modules), undefined);
 });

@@ -8014,7 +8014,9 @@ function guideModule() {
       { id: "r2-bran", round: 2, actor: "bran", do: "Get ready.", expect: [{ type: "dodge" }] },
     ],
     hints: [{ from: 3, text: "Fight as you like now." }],
+    videos: [{ id: "vid-bran", title: "Meet Bran", sheet: "bran", link: null }, { id: "vid-isolt", title: "Isolt's Fire Bolt", seconds: 30, link: "https://example.com/isolt" }],
   };
+  data.guide.turns[3].video = "vid-isolt";
   const unpacked = { manifest, data, found: ["a-gate", "a-oswin"] };
   const lint = lintAdventure(unpacked, { found: unpacked.found });
   assert.deepEqual(lint.problems, []);
@@ -8057,7 +8059,10 @@ const guideTwin = (off) => {
   for (const w of [out.plain, out.hidden]) {
     assert.ok(JSON.stringify(w.raw.dm).includes('"cue":"The rats hold back."'), "the DM was sent the DM cue");
     assert.ok(JSON.stringify(w.raw.dm).includes('"kind":"hints"'), "the DM was sent the hints after the scripted rounds");
-    assert.ok(!JSON.stringify(w.raw.Lee).includes('"guide"'), "Lee was sent nothing of the guide");
+    assert.ok(!JSON.stringify(w.raw.Lee).includes('"guide'), "Lee was sent nothing of the guide");
+    // The sheet's videos: each player their own hero's only, whether or not they turned the guide off.
+    assert.ok(JSON.stringify(w.raw.Pat).includes("Meet Bran") && !JSON.stringify(w.raw.Pat).includes("Isolt's Fire Bolt"), "Pat was sent Bran's video only");
+    assert.ok(JSON.stringify(w.raw.Sam).includes("Isolt's Fire Bolt") && !JSON.stringify(w.raw.Sam).includes("Meet Bran"), "Sam was sent Isolt's video only");
   }
   return out;
 };
