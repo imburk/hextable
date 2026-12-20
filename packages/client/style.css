@@ -606,6 +606,11 @@ body.in-scene #lastline { display: none; }
 #order .ord.now { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
 #order .ord.now .ord-you { color: var(--accent-ink); }
 #order .ord.dead { opacity: .5; text-decoration: line-through; }
+#order .ord-held { display: block; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, var(--ink)); opacity: .85; }
+#order .ord.held { border-style: dashed; display: inline-grid; grid-template-columns: auto auto; column-gap: 4px; justify-content: center; align-content: center; justify-items: center; }
+#order .ord.held .ord-n { grid-column: 1 / 3; }
+#order .ord.held:not(.you) .ord-held { grid-column: 1 / 3; }
+#order .ord.now .ord-held { color: var(--accent-ink); }
 #order .ord.unseen { background: var(--panel-2); border-style: dashed; }
 #order .ord.unseen.now { background: var(--accent); border-style: solid; }
 body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just under the strip: the question a tap on a name asks must not reach further down the map than it did */

@@ -124,7 +124,13 @@ export function orderChips(S, mine = () => false) {
   if (!S?.encounter) return [];
   return trackerRows(S).filter((r) => !r.carried).map((r, i) => (r.unseen
     ? { key: `unseen-${i}`, unseen: true, now: r.now, name: '', you: false, dead: false }
-    : { key: r.e.id, id: r.e.id, unseen: false, now: r.now, name: shownName(S, r.e), you: !r.e.dead && !!mine(r.e), dead: !!r.e.dead }));
+    : orderChip(S, r, mine)));
+}
+
+// #1979: a creature set aside (`e.away`, not one that only asked, sent to every viewer who is sent the creature) carries `held`, heldWords's sentence, and its key says so (the strip redraws when the key or name changes).
+function orderChip(S, r, mine) {
+  const held = r.e.dead || r.e.away?.asked ? null : heldWords(S, r.e);
+  return { key: held ? `${r.e.id}~held` : r.e.id, id: r.e.id, unseen: false, now: r.now, name: shownName(S, r.e), you: !r.e.dead && !!mine(r.e), dead: !!r.e.dead, held };
 }
 
 // Which chip the strip starts at, so that the current turn is in view and, when both fit in `room`, the viewer's own next turn too. `widths` is each chip's width with its gap, in the order of `chips`.
@@ -142,8 +148,8 @@ export function keepInView(chips, widths, room) {
 }
 
 // A chip's words for a screen reader.
-export const chipLabel = (c) => (c.unseen ? `Someone unseen${c.now ? ', turn now' : ''}` : `${c.name}${c.you ? ', you' : ''}${c.dead ? ', dead' : ''}${c.now ? ', turn now' : ''}`);
-export const orderHTML = (chips) => chips.map((c) => `<button type="button" class="ord${c.now ? ' now' : ''}${c.you ? ' you' : ''}${c.unseen ? ' unseen' : ''}${c.dead ? ' dead' : ''}" data-ord="${esc(c.key)}"${c.now ? ' aria-current="true"' : ''} aria-label="${esc(chipLabel(c))}">${c.unseen ? '' : `<span class="ord-n">${esc(c.name)}</span>${c.you ? '<span class="ord-you">You</span>' : ''}`}</button>`).join('');
+export const chipLabel = (c) => (c.unseen ? `Someone unseen${c.now ? ', turn now' : ''}` : `${c.name}${c.you ? ', you' : ''}${c.dead ? ', dead' : ''}${c.held ? `, ${c.held}` : ''}${c.now ? ', turn now' : ''}`);
+export const orderHTML = (chips) => chips.map((c) => `<button type="button" class="ord${c.now ? ' now' : ''}${c.you ? ' you' : ''}${c.unseen ? ' unseen' : ''}${c.dead ? ' dead' : ''}${c.held ? ' held' : ''}" data-ord="${esc(c.key)}"${c.now ? ' aria-current="true"' : ''} aria-label="${esc(chipLabel(c))}">${c.unseen ? '' : `<span class="ord-n">${esc(c.name)}</span>${c.you ? '<span class="ord-you">You</span>' : ''}${c.held ? '<span class="ord-held" title="Set aside">Held</span>' : ''}`}</button>`).join('');
 
 // #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
 // waits on for e (a player's own hero; for the DM a monster the engine does not play by itself). Never a turn between turns, an unseen creature, or one that cannot act.
@@ -155,7 +161,7 @@ export function yourTurnId(S, waits = () => false) {
 export const YOUR_TURN_TITLE = '\u25cf Your turn \u00b7 ';
 export const turnTitle = (base, marked) => (marked ? YOUR_TURN_TITLE : '') + base;
 
-// #1958: a held turn. The engine has no Ready action and no delay of a turn: what it keeps is a creature set aside (`e.away`, rules/engine/dm.js `stepAway`: a table convenience for a player who steps out), whose
+// #1958: a held turn. The engine has no Ready action and no delay of a turn: what it keeps is a creature set aside (`e.away`, not one that only asked, rules/engine/dm.js `stepAway`: a table convenience for a player who steps out), whose
 // turns go as `how` says, and (the DM's state only: the view never sends it) `enc.held[id]`, the round a held turn was passed over. The words say what the turn waits for; null when the creature is not set aside.
 export const AWAY_WORDS = {
   dodge: 'Set aside: takes Dodge on its turns',
