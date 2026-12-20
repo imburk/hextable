@@ -2252,7 +2252,7 @@ function renderSheet() {
     ${sec('story', 'Story', `${story}
     ${e.gear.length ? `<section><h3>Gear</h3><div class="facts">${e.gear.map((g) => `<span>${esc(g)}</span>`).join('')}</div></section>` : ''}
     ${sigilsHtml(e)}
-    ${(() => { const g = guideNow(), h = g ? guideHeroOf(g.heroes, e.id) : null; return h ? guideVideosSection(heroVideos(g.guide, h)) : ''; })()}
+    ${guideVideosSection(sheetVideos(S.guideVideos, e.id))}
     ${isDM() && e.side === 'party' ? `<section id="sheet-inspire-box"><h3>Heroic Inspiration</h3><div class="row"><button type="button" id="sheet-inspire" data-inspire="${e.inspired ? 'off' : 'on'}">${e.inspired ? 'Take Heroic Inspiration' : 'Give Heroic Inspiration'}</button></div></section>` : ''}
     ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}
     ${isDM() && e.kind === 'npc' ? `<section id="sheet-refresh-box"><h3>Stat block</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from stat block</button></div><p class="note" id="sheet-refresh-note">${esc(refreshBlockNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
@@ -2269,8 +2269,8 @@ function renderSheet() {
 // #974 (portalaim.js `sigilPanel`): the DM gives a creature the sigil of a permanent circle, or takes it away, by place and circle name. Only the DM's own state (it holds the world) lists any.
 let sigilRows = [];
 // ---- guide videos (G5, docs/specs/guided-scenario.md Decision 5) ----
-// A guided module's videos: Play on the turn card and a Videos row on the hero's sheet. Pure from here to the end marker (the test reads it out of this file). The guide is
-// the module's own `guide` section; the table never embeds or fetches a video: Play is a link out, opened in a new tab (on a phone, the system browser). A link that is not an
+// A guided module's videos: Play on the turn card and a Videos row on the hero's sheet, both from what the table sends (G3's `S.guide` and `S.guideVideos`). Pure from here
+// to the end marker (the test reads it out of this file). The table never embeds or fetches a video: Play is a link out, opened in a new tab (on a phone, the system browser). A link that is not an
 // `https:` address reads as "not made yet", like `link: null`, so a module can ship scripts before its videos exist. A video's `picture` (a picture of the module, already the
 // table's id) is a still to look at instead, which works offline.
 function guideLink(link) {
@@ -2280,27 +2280,10 @@ function guideLink(link) {
 }
 const guideVideoRow = (v) => ({ id: String(v.id), title: typeof v.title === 'string' && v.title.trim() ? v.title.trim() : 'A guide video', seconds: Number.isFinite(v.seconds) && v.seconds > 0 ? Math.round(v.seconds) : null, picture: typeof v.picture === 'string' && v.picture ? v.picture : null, link: guideLink(v.link) });
 const guideList = (x) => (Array.isArray(x) ? x.filter((y) => y && typeof y === 'object') : []);
-// Which character plays each of the module's heroes: the party's one character whose sheet bears the pregen's name, as the table's cue finds it (view.js `guideHeroes`,
-// G3). A hero renamed, or two characters of one name, is nobody's, so it gets no videos.
-function guideHeroes(pregens, s) {
-  const out = {}, pcs = Object.values(s?.entities ?? {}).filter((x) => x && x.side === 'party' && x.kind === 'pc');
-  for (const p of guideList(pregens)) {
-    const name = typeof p.id === 'string' && typeof p.sheet?.name === 'string' && p.sheet.name ? p.sheet.name : null;
-    const match = name ? pcs.filter((x) => (x.sheet?.name ?? x.name) === name) : [];
-    if (match.length === 1) out[p.id] = match[0].id;
-  }
-  return out;
-}
-// The hero (a pregen id) that an entity plays, or null.
-const guideHeroOf = (heroes, id) => Object.keys(heroes ?? {}).find((h) => heroes[h] === id) ?? null;
-// A hero's sheet rows: the videos of the scripted turns that name it, in round order, then any video whose `sheet` is it; each once.
-function heroVideos(guide, hero) {
-  if (!guide || typeof hero !== 'string') return [];
-  const vids = new Map(guideList(guide.videos).filter((v) => typeof v.id === 'string').map((v) => [v.id, v]));
-  const ids = guideList(guide.turns).filter((t) => !t.dm && t.actor === hero && typeof t.video === 'string').sort((a, b) => (a.round ?? 0) - (b.round ?? 0)).map((t) => t.video);
-  for (const v of vids.values()) if (v.sheet === hero) ids.push(v.id);
-  return [...new Set(ids)].filter((id) => vids.has(id)).map((id) => guideVideoRow(vids.get(id)));
-}
+// A creature's sheet rows, from the table's `S.guideVideos` (G3, view.js `viewGuideVideos`): creature id -> its hero's videos in the guide's order, the videos of the
+// guide turns that name the hero and any whose `sheet` names it. Sent while the DM runs a module's guided version, to the DM for every hero and to a player for the
+// heroes they own (with the guide off too); absent when nobody has a video.
+const sheetVideos = (all, id) => (all && typeof all === 'object' && typeof id === 'string' && Object.hasOwn(all, id) ? guideList(all[id]).filter((v) => typeof v.id === 'string').map(guideVideoRow) : []);
 // The video of the turn the table's cue is for (`S.guide`, G3: sent only to the DM and to the player whose hero's scripted turn it is, and to that player only while
 // they keep the guide on); null for a DM cue, the hints after the scripted rounds, or a turn with no video.
 const cueVideo = (cue) => (cue && typeof cue === 'object' && cue.kind === 'turn' && cue.video && typeof cue.video === 'object' && typeof cue.video.id === 'string' ? guideVideoRow(cue.video) : null);
@@ -2315,13 +2298,6 @@ function guideVideoHtml(r, cls = 'gv-row') {
 // The sheet's Videos part: nothing when the hero has none.
 const guideVideosSection = (rows) => (rows.length ? `<section id="sheet-videos"><h3>Videos</h3>${rows.map((r) => guideVideoHtml(r)).join('')}</section>` : '');
 // ---- end guide videos ----
-// The sheet's guide: the DM's own copy of the module being guided (`S.campaign.guide.module`, G3), or of the module the party is in. Players are sent no module, so their
-// sheets have no Videos part; their turn's video comes with the cue.
-function guideNow() {
-  if (!isDM()) return null;
-  const alias = S?.campaign?.guide?.module ?? S?.campaign?.current, data = typeof alias === 'string' ? ADV.copies.get(alias)?.data : null;
-  return data?.guide ? { guide: data.guide, heroes: guideHeroes(data.pregens, S) } : null;
-}
 // A still: the picture full screen with its title under it; any tap or Escape closes it.
 function showStill(asset, caption) {
   let box = $('gv-stillview');
@@ -3863,7 +3839,7 @@ function start(transport, map = null) {
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.models = (msg) => MODELS.frame(msg);       // this member's own sheet of models, outside the updates (modelpack, Decision 4)
-  T.on.modules = T.on.module = (msg) => { ADV.feed(msg); if (S && !$('sheet').hidden && S.entities[selId]?.abil) renderSheet(); if (S?.encounter) showTurnLine(); };       // the DM's copies of the modules, for the panel (adventurepanel.js)
+  T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
