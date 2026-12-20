@@ -117,7 +117,7 @@ function sameButHeader(was, now) {
   assert.equal(now.version, VERSION);
   isHexHeader(now.map);
   assert.deepEqual(lintMap(now.map), []);
-  const strip = (s) => { const c = structuredClone(s); delete c.version; delete c.packs; delete c.scoreRolls; for (const k of ["world", "place", "parked", "journey", "markets", "shops", "campaign"]) delete c[k]; if (c.settings) delete c.settings.strikeFirst; for (const k of ["format", "grid", "cellFeet", "hexFeet"]) delete c.map[k]; for (const l of c.map.levels) for (const t of Object.values(l.tiles)) delete t.depth; /* format 3 (#836) */ return c; };
+  const strip = (s) => { const c = structuredClone(s); delete c.version; delete c.packs; delete c.scoreRolls; for (const k of ["world", "place", "parked", "journey", "markets", "shops", "campaign"]) delete c[k]; if (c.settings) delete c.settings.strikeFirst; for (const k of ["format", "grid", "cellFeet", "hexFeet"]) delete c.map[k]; for (const l of c.map.levels) for (const t of Object.values(l.tiles)) delete t.depth; /* format 3 (#836) */ for (const e of Object.values(c.entities)) delete e.hands; /* hands (R10a, #1987): a built hero in an old save is read back as it was; the migration gives it the weapon it holds (hands.test.js pins that) */ return c; };
   assert.deepEqual(now.packs, []);                  // version 24 (#390)
   assert.deepEqual([now.world, now.place, now.parked, now.journey], [null, null, {}, null]);   // version 26 (#579)
   assert.equal(now.settings.strikeFirst, was.settings.autoEngage !== false ? "casts" : "off");   // version 27 (#585): the table rule strikeFirst, as its autoEngage was

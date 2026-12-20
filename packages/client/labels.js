@@ -36,6 +36,7 @@ export const meets = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w
 // Returns { names, pills, follows, z }: sets of the ids that keep the name, the pill, the mark, and z, the stacking of the labels that keep their name (id -> number,
 // the more important the higher): a kept name is drawn over the labels that lost theirs, so a bar behind it takes nothing away, and over the less important kept ones.
 // A label with no name rectangle always keeps its name. The turn's, the selected and the armed action's names (tier lit or better) win over every part.
+// #1978: the lead mark is among the `parts`, so a pill (below) and a name that is not a lit one give way to it.
 export function keepNames(items, { margin = MARGIN, stick = STICK } = {}) {
   const eff = (it) => it.dist * (it.named ? stick : 1);
   const order = [...items].sort((a, b) => a.tier - b.tier || eff(a) - eff(b) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
@@ -47,14 +48,19 @@ export function keepNames(items, { margin = MARGIN, stick = STICK } = {}) {
       names.add(it.id); kept.push(it); z.set(it.id, items.length - order.indexOf(it) + 1); if (it.name) drawn.push(it.name);
     }
   }
-  // What gives way to a kept name, in turn: the level pill, then "Following", which also gives way to the parts of another creature.
+  // What gives way, in turn: the level pill, then "Following". A pill gives way to a kept name and (#1978) to the words and buttons of another creature, which are never
+  // taken away: the lead mark ("★ Zaarth leads"), a "Dying" or "Prone" chip, a height tag. The selected creature's own plate lay over Zaarth's mark on a crowded phone, and a
+  // plate that gives way is clear for a moment (it comes back with room), a mark that is gone leaves nobody leading. "Following" gives way to a kept name, to the parts and
+  // bars of another creature, and (#1978) to a pill that is drawn: a follower's mark is the one that goes when it is crowded, and the leader's mark (a part, kept) is what
+  // says who leads; so the follower chips of a crowd are folded into that one. A creature's own pill and parts never count against its own mark.
   const all = (o) => [...(o.parts ?? []), ...(o.bars ?? [])];
   for (const it of items) {
-    if (!it.pill || !drawn.some((r) => r !== it.name && meets(it.pill, r, it.pilled ? 0 : margin))) pills.add(it.id);
+    if (!it.pill || !(drawn.some((r) => r !== it.name && meets(it.pill, r, it.pilled ? 0 : margin)) || items.some((o) => o !== it && hit(it.pill, o.parts ?? [], it.pilled ? 0 : margin)))) pills.add(it.id);
   }
+  const plates = items.filter((o) => o.pill && pills.has(o.id));
   for (const it of items) {
     const pad = it.followed ? 0 : margin;
-    if (!it.follow || (!drawn.some((r) => r !== it.name && meets(it.follow, r, pad)) && !items.some((o) => o !== it && hit(it.follow, all(o), pad)))) follows.add(it.id);
+    if (!it.follow || (!drawn.some((r) => r !== it.name && meets(it.follow, r, pad)) && !items.some((o) => o !== it && hit(it.follow, all(o), pad)) && !plates.some((o) => o !== it && meets(it.follow, o.pill, pad)))) follows.add(it.id);
   }
   return { names, pills, follows, z };
 }

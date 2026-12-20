@@ -65,8 +65,9 @@ export function makeEntity(tpl, over = {}) {
     cond: {}, death: { s: 0, f: 0 }, dead: false, reactionUsed: false, ...over,
     // A party character's Experience Points: the total its level starts at, unless it has its own.
     ...((over.kind ?? t.kind) === 'pc' ? { xp: Number.isInteger(over.xp ?? t.xp) ? (over.xp ?? t.xp) : xpFor(over.level ?? t.level ?? 1) } : {}),
-    // The weapons a character made from a sheet holds (docs/specs/hands.md, Decision 1; nothing is refused by them yet): what its record's weapons give (`defaultHands`). A record that names none has none to hold;
-    // a character with a sheet and none is given the empty list where its sheet is set (`carryPlay`, `setSheet`, `migrate`).
+    // The weapons a party character made from a sheet's record holds (docs/specs/hands.md, Decision 1; nothing is refused by them yet): what its record's weapons give (`defaultHands`). A creature of any other kind (a monster, a DM's
+    // character of the foe side) has none, and a record that names no weapon leaves the field out; `migrate` gives hands to exactly the same (a character with a sheet and a weapon to hold), so a save and a load give the same creature.
+    // A built character that holds nothing is given the empty list where its sheet is set (`carryPlay`, `setSheet`).
     ...((over.kind ?? t.kind) === 'pc' && defaultHands(t).length ? { hands: defaultHands(t) } : {}),
   };
 }
@@ -284,10 +285,13 @@ export function carryPlay(e, fresh, record, sheet, taken) {
   }
   keepAway(e, fresh, sheet);
   // What it holds (docs/specs/hands.md, Decision 1): kept as it was, less a weapon its new record no longer has (a copy the sheet no longer lists, a magic weapon taken off) and what the hands can no longer hold (a Shield now donned).
-  // A character with a sheet that holds nothing keeps nothing; one typed in by hand (no sheet) and a monster have no hands.
-  if (sheet === undefined) delete fresh.hands;
-  else if (Array.isArray(e.hands)) { const kept = []; for (const k of e.hands) if (kept.filter((x) => x === k).length < copiesOf(fresh, k) && kept.length + (fresh.shield ? 1 : 0) < 2) kept.push(k); fresh.hands = kept; }
-  else fresh.hands ??= [];
+  // A character with a sheet that holds nothing keeps nothing. A record typed in (`editCharacter`: no sheet) is remade as a sheet's is, so the two end the same: it keeps what was held, and holds nothing (no field) when that is nothing;
+  // a creature that had no hands (a monster, a hand-typed character) has the new record's own, as `makeEntity` gave them.
+  if (Array.isArray(e.hands)) {
+    const kept = [];
+    for (const k of e.hands) if (kept.filter((x) => x === k).length < copiesOf(fresh, k) && kept.length + (fresh.shield ? 1 : 0) < 2) kept.push(k);
+    if (kept.length || sheet !== undefined) fresh.hands = kept; else delete fresh.hands;
+  } else if (sheet !== undefined) fresh.hands ??= [];
   // A monster's actions that recharge or have uses a day (`spent`: a recharge not yet made; `charges`: uses left, absent when none were used): what was spent stays spent, by the action's id, the new
   // maximum less what was used. An action the new block no longer has takes its record with it. Its legendary counters (`legend`: actions used, Legendary Resistance used, the lair mark) stay as they are.
   for (const def of fresh.actions ?? []) {

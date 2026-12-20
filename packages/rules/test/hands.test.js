@@ -259,7 +259,7 @@ test("a party creature's hands are sent to players, as the state keeps them", ()
   assert.equal(view(s, PAT).entities.m1.hands, undefined);
 });
 
-test("a remake keeps what is held: a weapon the record no longer has goes, a Shield donned trims, a hand-typed edit drops them", () => {
+test("a remake keeps what is held: a weapon the record no longer has goes, a Shield donned trims, an edit with the DM's own record keeps them", () => {
   const s = field();
   const hero = s.entities.hero;
   ok(apply(s, { type: "wield", actor: "hero", stow: "longsword" }, PAT));
@@ -283,12 +283,27 @@ test("a remake keeps what is held: a weapon the record no longer has goes, a Shi
   ok(apply(t, { type: "setSheet", sheet: sheetOf({ name: "Bare", weapons: [] }) }, DM));
   const bare = Object.values(t.entities).find((e) => e.name === "Bare");
   assert.deepEqual(bare.hands, []);
-  // The DM types a record for a creature made from a sheet: no sheet, no hands.
+  // The DM types a record for a creature made from a sheet: it has no sheet then, but it is remade as a refresh remakes it (refresh.test.js holds the two to one list of fields), so what it held it still holds.
   const u = newGame(5);
+  const was = [...u.entities.rogue.hands];
   const rec = structuredClone(derive(u.entities.rogue.sheet).record);
   ok(apply(u, { type: "editCharacter", actor: "rogue", record: rec }, DM));
-  assert.equal(u.entities.rogue.hands, undefined);
+  assert.deepEqual(u.entities.rogue.hands, was);
   assert.equal(u.entities.rogue.sheet, undefined);
+  // A record that names no weapon holds nothing and leaves the field out, as a new creature's does.
+  const bareRec = { ...rec, attacks: [] };
+  ok(apply(u, { type: "editCharacter", actor: "rogue", record: bareRec }, DM));
+  assert.equal(u.entities.rogue.hands, undefined);
+});
+
+test("a save and a load give the same creature: one with a sheet set by hand, of either kind, holding a weapon or none", () => {
+  for (const kind of ["pc", "npc"]) for (const weapons of [["mace"], []]) {
+    const s = newGame(5), sheet = sheetOf({ name: "Mara", weapons });
+    s.entities.x = makeEntity(derive(sheet).record, { id: "x", kind, side: kind === "pc" ? "party" : "foe", pos: { ...s.entities.m1.pos, q: s.entities.m1.pos.q + 4 } });
+    s.entities.x.sheet = structuredClone(sheet);
+    assert.deepEqual(s.entities.x.hands, kind === "pc" && weapons.length ? ["mace"] : undefined, `${kind} with ${weapons.length} weapons`);
+    assert.equal(JSON.stringify(migrate(JSON.parse(JSON.stringify(s)))), JSON.stringify(s), `${kind} with ${weapons.length} weapons: loaded as it was saved`);
+  }
 });
 
 test("saved games: a creature with a sheet and no hands gets its default hands; nothing else changes; running it again changes nothing", () => {

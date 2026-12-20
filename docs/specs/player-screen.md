@@ -420,7 +420,10 @@ movement drawn with an edge, and one line that says what just happened.** Reason
   as one), or **"Your turn is next round."** when mine has passed.
 - **The order strip** keeps the current turn in view and, on a phone, also my own next
   turn if both fit; my chip says **"You"** under the name. Tapping a chip opens the drawer
-  on Turns, as now.
+  on Turns, as now. A creature set aside (`e.away`, built in #1979) carries a small
+  **"Held"** under its name, a dashed edge, and its sentence from `heldWords` in the
+  chip's label ("Wren, Set aside: its turn is held until it is back"); it shows for every
+  viewer who is sent the creature, and a slot the viewer is not sent stays one blank chip.
 - **The Reactions tab** becomes a summary: one line per reaction, **"Shield · asks you"**,
   **"Opportunity Attack · always"**, and a **Change** button that opens today's selects
   (`reactionsHtml`) in place. The status line on top stays: "Reaction this round:

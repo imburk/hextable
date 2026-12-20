@@ -186,7 +186,7 @@ async function healDying(browser, url, label, opts) {
         await chip(page, 'Odessa');
         await panelTab(page, 'heal');
         const rows = await page.$$eval('#ap-heal [data-row]', (r) => r.map((x) => `${x.textContent.replace(/\s+/g, ' ').trim()}${x.getAttribute('aria-disabled') === 'true' ? ' (greyed)' : ''}`));
-        if (!rows.some((r) => /^Stabilize Brenna/.test(r) && !/greyed/.test(r))) throw new Error(`no Stabilize row for the dying fighter: ${JSON.stringify(rows)}`);
+        if (!rows.some((r) => /^Stabilise Brenna/.test(r) && !/greyed/.test(r))) throw new Error(`no Stabilise row for the dying fighter: ${JSON.stringify(rows)}`);
         const cure = rows.find((r) => /^Cure Wounds/.test(r));
         if (!cure || /greyed/.test(cure)) throw new Error(`no Cure Wounds row that can be used: ${JSON.stringify(rows)}`);
         await page.locator(rowOf('heal', 'Cure Wounds')).click();
