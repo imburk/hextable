@@ -1515,5 +1515,18 @@
     ],
     "smoke": [],
     "why": "#1977: the tracker's Time control (`timeOffer`) asks durations.js `retimed` whether an effect may be retimed, so a change to either moves what the DM's row offers; tracker-effects.test.js drives the rows from the full state"
+  },
+  {
+    "when": [
+      "packages/client/three-build.js"
+    ],
+    "tests": [
+      "packages/client/test/render-three.test.js"
+    ],
+    "smoke": [
+      "three-parity",
+      "three"
+    ],
+    "why": "#1986: three-build.js `buildTerrain` paints the ground by vertex (the shade of the tiles in view blended, the warm cast of a sent light, grey for Darkvision, `litLook`); the three-parity golden must not change under the `rooms` rule, and `three` takes shots of a lit cave at 1280x800 and 390x844"
   }
 ]

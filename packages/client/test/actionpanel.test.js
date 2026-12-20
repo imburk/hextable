@@ -1500,3 +1500,69 @@ test('Reactions out of a fight: last among the free bars, shown for a creature w
   assert.equal(none.groups.find((x) => x.id === 'reactions').shown, false);
   assert.ok(!none.shown.some((x) => x.id === 'reactions'));
 });
+
+const AP = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+// ---------- #1994: the open group on a phone, a touch heal that cannot reach anyone hurt, a caster with no weapon ----------
+test('1994: on a phone a pinned page folds the bars after the open group into one row; a wide screen and a page with nothing open keep the plan of 6', async () => {
+  const { foldPlan } = await import(pathToFileURL(join(tmp, 'actionpanel.js'))), { gridPlan } = await import(pathToFileURL(join(tmp, 'accordion.js')));
+  const ids = ['attacks', 'spells', 'heal', 'move', 'defend', 'reactions', 'items', 'sheet'];
+  const wide = foldPlan(ids, 'heal', false);
+  assert.deepEqual(wide, { plan: gridPlan(ids, 'heal'), cols: 6, fold: false }, 'a wide screen is as it was');
+  assert.deepEqual(wide.plan.rows, ['bar', 'open', 'bar', 'bar'], 'three bars to a row there: three rows around the open one');
+  const phone = foldPlan(ids, 'heal', true);
+  assert.equal(phone.fold, true); assert.equal(phone.cols, 60);
+  assert.deepEqual(phone.plan.rows, ['bar', 'open', 'bar'], 'five after the open one: 3+2 became 5 in a row below');
+  const five = foldPlan(['attacks', 'spells', 'heal', 'move', 'defend', 'reactions', 'sheet'], 'heal', true).plan;
+  assert.deepEqual(five.rows, ['bar', 'open', 'bar'], 'four after: one row');
+  assert.deepEqual(['move', 'defend', 'reactions', 'sheet'].map((id) => five.span[id]), [15, 15, 15, 15], '60 columns shared by four');
+  assert.deepEqual(['attacks', 'spells'].map((id) => five.span[id]), [30, 30]);
+  assert.equal(five.span.heal, 60);
+  const none = foldPlan(ids, '', true);
+  assert.deepEqual(none, { plan: gridPlan(ids, ''), cols: 6, fold: false }, 'nothing open: nothing pinned, nothing folded');
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const list = ['a', ...Array.from({ length: n }, (_, i) => `b${i}`)], p = foldPlan(list, 'a', true).plan;
+    assert.equal(p.rows.length, 1 + Math.ceil(n / 5), `${n} bars after: rows of at most five`);
+    for (const id of list.slice(1)) assert.ok(Number.isInteger(p.span[id]) && p.span[id] >= 10, `${n}: whole columns, at least a sixth of the width`);
+  }
+});
+
+test('1994: in the Heal group a touch healing spell is greyed when the only one hurt is out of reach, as Stabilise is; Healing Word, a hurt caster, a friend beside the caster and a party with nobody hurt change nothing', () => {
+  const s = fight(), e = s.entities.cleric, pal = s.entities.rogue;
+  e.pos = { q: 0, r: 0, z: 0 }; for (const x of Object.values(s.entities)) if (x.id !== e.id && x.side === 'party') x.pos = { q: 20 + (x.id.length), r: 20, z: 0 };
+  const heal = () => Object.fromEntries(groupRows(s, e, 'heal').filter((r) => r.kind === 'spell').map((r) => [r.spell, r]));
+  assert.equal(heal()['cure-wounds'].why, '', 'nobody hurt: as it was');
+  pal.hp = 3; pal.pos = { q: 2, r: 0, z: 0 };
+  let h = heal();
+  assert.match(h['cure-wounds'].why, /Pip is 10 ft away: Cure Wounds reaches 5 ft/, h['cure-wounds'].why);
+  assert.ok(h['cure-wounds'].keep && h['cure-wounds'].apart, 'it stays in a fight, greyed, and is no tip');
+  assert.equal(h['healing-word'].why, '', '60 ft reaches him');
+  assert.equal(spellRows(s, e).find((r) => r.spell === 'cure-wounds').why, '', 'the Spells group keeps its row');
+  const lines = groupsFor(s, e, panelContext(s, e, { dm: true }), { dm: true }).groups.find((g) => g.id === 'heal');
+  assert.ok(lines.rows.find((r) => r.spell === 'cure-wounds').why, 'in the group');
+  pal.pos = { q: 1, r: 0, z: 0 };
+  assert.equal(heal()['cure-wounds'].why, '', 'a friend beside the caster: it reaches');
+  pal.pos = { q: 2, r: 0, z: 0 }; e.hp = e.maxHp - 1;
+  assert.equal(heal()['cure-wounds'].why, '', 'the caster is hurt too: it can be aimed at the caster');
+  e.hp = e.maxHp; pal.hp = 0;
+  assert.match(heal()['cure-wounds'].why, /10 ft away/, 'a friend who is down, out of reach, too');
+});
+
+test('1994: a caster with no weapon leads its quick bar with its attack cantrips; one with a weapon keeps the order it had', () => {
+  const sp = (id, level, o = {}) => ({ id: `spell:${id}`, kind: 'spell', spell: id, level, roll: 'attack', time: 'action', ...o });
+  const uns = { id: 'atk:unarmed-strike', kind: 'arm', time: 'action' }, grap = { id: 'strike:unarmed-strike:grapple', kind: 'arm', time: 'action' }, shove = { id: 'strike:unarmed-strike:push', kind: 'arm', time: 'action' };
+  const bolt = sp('fire-bolt', 0), orb = sp('chromatic-orb', 1), shield = sp('shield', 1, { roll: 'none', time: 'reaction' }), sof = sp('shield-of-faith', 1, { roll: 'none', time: 'bonus' });
+  const g = (atks, spells) => ({ fight: true, situation: 'turn', groups: [{ id: 'attacks', shown: true, offered: atks }, { id: 'spells', shown: true, offered: spells }] });
+  const q = (G, o) => AP.quickRows(G, o).map((r) => r.id);
+  assert.deepEqual(q(g([uns, grap, shove, bolt, orb], [bolt, orb, shield, sof])), ['spell:fire-bolt', 'spell:chromatic-orb', 'spell:shield-of-faith'], 'the cantrip, the spells, then the strikes only if room');
+  assert.deepEqual(q(g([uns, grap, shove, bolt], [bolt, sof]), { max: 6 }), ['spell:fire-bolt', 'spell:shield-of-faith', 'atk:unarmed-strike', 'strike:unarmed-strike:grapple', 'strike:unarmed-strike:push'], 'nothing is lost: the strikes come last');
+  assert.deepEqual(q(g([uns, grap, bolt], [bolt]), { afar: true }), ['spell:fire-bolt', 'atk:unarmed-strike', 'strike:unarmed-strike:grapple'], 'a foe out of reach changes nothing for a creature with no weapon');
+  const sword = { id: 'atk:longsword', kind: 'arm', time: 'action' };
+  assert.deepEqual(q(g([sword, uns, grap, bolt], [bolt, sof])), ['atk:longsword', 'spell:fire-bolt', 'atk:unarmed-strike'], 'a weapon in hand: the order of #1815');
+  assert.deepEqual(q(g([uns, grap], [sof])), ['atk:unarmed-strike', 'spell:shield-of-faith', 'strike:unarmed-strike:grapple'], 'no attack cantrip (a monk): as it was');
+  assert.deepEqual(q(g([uns, grap, orb], [orb, sof])), ['atk:unarmed-strike', 'spell:chromatic-orb', 'strike:unarmed-strike:grapple'], 'a levelled attack spell is no cantrip: as it was');
+  // a level 15 sorcerer as the page builds it
+  const s = hero({ name: 'Jed', class: 'sorcerer', level: 15, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 12, cha: 20 }, skills: ['arcana', 'insight'], spells: ['fire-bolt', 'light', 'magic-missile', 'shield'] }), e = inFightAs(s, 'hero');
+  const G = groupsFor(s, e, panelContext(s, e, { dm: true }), { dm: true }), bar = AP.quickPlan(G).rows.map((r) => r.label);
+  assert.equal(bar[0], 'Fire Bolt', `the bar: ${bar}`);
+  assert.ok(!/Unarmed/.test(bar[1] ?? ''), `then a spell, not the punch: ${bar}`);
+});

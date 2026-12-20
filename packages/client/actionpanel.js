@@ -916,7 +916,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   switch (id) {
     case 'attacks': return [...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')];
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
-    case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)];
+    case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter(healsRow)), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)];
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...farUseRows(S, e), ...items().uses.filter((r) => !healsRow(r))];       // #1918: and what is in sight but out of reach, greyed
@@ -930,6 +930,25 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   }
 }
 
+
+// #1994: in the Heal group a healing spell that works by touch is greyed, as Stabilise is, when someone in the party is hurt but nobody hurt is within the spell's reach (the caster
+// among them): a friend 10 ft away and a healer at full Hit Points. It says who and how far; the Spells group keeps the row as it was. With nobody hurt, or one hurt within reach, nothing changes.
+export function touchHealRows(S, e, rows) {
+  if (!e.pos || e.dead || e.hp <= 0) return rows;
+  const hurt = Object.values(S.entities).filter((t) => t.side === e.side && !t.dead && !t.hidden && t.pos && t.maxHp > 0 && t.hp < t.maxHp);
+  if (!hurt.length) return rows;
+  const G = gridOf(S.map), far = hurt.filter((t) => t.id !== e.id).sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos))[0];
+  return rows.map((r) => {
+    const sp = r.kind === 'spell' && !r.why && !r.armed ? SPELLS[r.spell] : null;
+    if (!sp?.heal || sp.aim !== 'creature') return r;
+    const reach = rangeAt(sp.def, e.level);
+    if (!(reach > 0 && reach <= 5)) return r;
+    let near = false;
+    try { const can = targetsFor(S, e, { spell: sp.id }); near = hurt.some((t) => can.includes(t.id)); } catch { return r; }
+    if (near || !far) return r;
+    return { ...r, why: `${far.name} is ${Math.round(G.dist(e.pos, far.pos) * FT)} ft away: ${sp.name} reaches ${reach} ft (a creature you touch).`, keep: true, apart: true };
+  });
+}
 
 // ---------- A friend is down (docs/specs/one-token-menu.md, Heal; #781) ----------
 // One row for each ally at 0 Hit Points and not Stable, first in the Heal group: a DC 10 Wisdom (Medicine) check within 5 feet, which anyone may try (engine/features.js
@@ -1056,9 +1075,25 @@ export function quickRows(G, { afar = false, max = 3 } = {}) {
   // the rest keep their order. The main melee weapon is the first melee weapon row that is not Unarmed Strike, Grapple or Shove, or Unarmed Strike when there is no other (a monk). Always, not only when a foe can be walked to: no guess at the walk.
   const unarmed = (r) => /^atk:unarmed-strike/.test(r.id), mainMelee = a.find((r) => r.kind === 'arm' && /^atk:/.test(r.id) && !r.ranged && !unarmed(r)) ?? a.find((r) => r.kind === 'arm' && unarmed(r));
   const far = a.filter((r) => r.ranged), atks = afar ? [...far.slice(0, 1), ...(mainMelee ? [mainMelee] : []), ...far.slice(1), ...a.filter((r) => !r.ranged && r !== mainMelee)] : a;
+  // #1994: a creature with no weapon (a sorcerer: its attacks are Unarmed Strike and the rows of it, Grapple and Shove) leads with its attack cantrips, then its spells; the strikes come last.
+  const cantrip = (r) => r.kind === 'spell' && r.roll === 'attack' && r.level === 0, bare = (r) => r.kind !== 'spell';
+  if (a.some(cantrip) && !a.some((r) => r.kind === 'arm' && /^atk:/.test(r.id) && !unarmed(r))) {
+    for (const r of a.filter(cantrip)) put(r);
+    for (const r of [...a.filter((x) => !bare(x) && !cantrip(x)), ...c]) put(r);
+    for (const r of a.filter(bare)) put(r);
+  } else
   for (let i = 0; i < Math.max(atks.length, c.length); i++) { put(atks[i]); put(c[i]); }
   for (const r of [...order.filter(mine), ...order.filter((r) => !mine(r))]) add(r);
   return out;
+}
+// #1994: on a phone, while a group is open, the bars of the other groups are folded: all those after the open one in a single row (two when there are more than five), not the two or
+// three rows of three that left the open list a strip two rows high (Healing Word below the fold under Cure Wounds). A pinned page is a grid of `cols` columns (60 splits into 1 to 6);
+// a page that is not pinned, or a wide screen, keeps accordion.js's own plan of 6. Pure. Returns { plan, cols, fold }.
+export const NARROW = '(max-width: 600px)';
+export function foldPlan(ids, open, narrow) {
+  const base = gridPlan(ids, open);
+  if (!narrow || !base.pinned) return { plan: base, cols: 6, fold: false };
+  return { plan: gridPlan(ids, open, 5, 60), cols: 60, fold: true };
 }
 // Whether no foe stands within melee reach of `e` (a living creature of the other side within 5 ft): the one thing that may put a ranged form ahead of a melee one, read at the start of a turn.
 export function noFoeInReach(S, e) {
@@ -1690,8 +1725,9 @@ export function initActionPanel(ctx) {
       body.hidden = false;
       // Where each bar goes (accordion.js): with a section open, the bars before it fill the rows above it and those after it the rows below, side by side.
       const openId = cost ? 'cost' : tab, ids = [...(cost ? ['cost'] : []), ...sorted.map((g) => g.id), 'sheet'];
-      const plan = gridPlan(ids, openId);
-      for (const id of Object.keys(secs)) { const sp = `span ${plan.span[id] ?? 6}`; if (secs[id].style.gridColumn !== sp) secs[id].style.gridColumn = sp; secs[id].classList.toggle('open', plan.pinned && id === openId); }
+      const { plan, cols, fold } = foldPlan(ids, openId, typeof matchMedia === 'function' && matchMedia(NARROW).matches);
+      for (const id of Object.keys(secs)) { const sp = `span ${plan.span[id] ?? cols}`; if (secs[id].style.gridColumn !== sp) secs[id].style.gridColumn = sp; secs[id].classList.toggle('open', plan.pinned && id === openId); }
+      { const tc = fold ? `repeat(${cols}, minmax(0, 1fr))` : ''; if (body.style.gridTemplateColumns !== tc) body.style.gridTemplateColumns = tc; body.toggleAttribute('data-fold', fold); }
       const lead = (noteEl.hidden ? 0 : 1) + (panes.down.hidden ? 0 : 1);
       const rowsCss = plan.pinned ? [...Array(lead).fill('auto'), ...plan.rows.map((r) => (r === 'open' ? 'minmax(164px, 1fr)' : 'auto'))].join(' ') : '';
       if (body.style.gridTemplateRows !== rowsCss) body.style.gridTemplateRows = rowsCss;

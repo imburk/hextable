@@ -81,7 +81,7 @@ test('the renderer reports a tap that met nothing as { none: true }, and the app
   assert.equal((r.match(/\{ none: true, hex: null, id: null, along: \[\], \.\.\.more, pointer/g) ?? []).length, 1);
   assert.equal((r.match(/this\.#tapped\(p, /g) ?? []).length, 2, 'both ways a tap arrives (a pointer lift and the dimmed map\'s)');
   assert.doesNotMatch(r, /if \(hit\) this\.onTap/);
-  assert.match(src('app.js'), /if \(raw\.none\) return toast\(TAP_WORDS\.void, true\);/);
+  assert.match(src('app.js'), /if \(raw\.none\) return mode\.kind === 'move' && UC\.tap\(raw0, raw, null\) \? undefined : toast\(TAP_WORDS\.void, true\);/);       // #1992: a drawn object under the finger opens its card first
   assert.match(src('renderer.js'), /\{ none: true, hex: null, id: null, along: \[\], pointer, at \}/);
 });
 test('each silent path of R.onTap now says why: nobody selected, not yours, a hidden floor, the menu just closed, no creature', () => {

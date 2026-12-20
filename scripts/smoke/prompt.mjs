@@ -107,6 +107,10 @@ async function prompt(browser, url) {
         if (await shown(watch, '#rp')) throw new Error('the other player was shown the question');
         const t = await watch.$eval('#rp-wait', (e) => e.textContent);
         if (/Wren|Shield|goblin/i.test(t)) throw new Error(`the waiting notice names something: ${t}`);
+        await waitShown(host, '#rp .rp-bar');      // #1996: a connected player is answering, so the desk gets a one-line bar, not the card
+        if (!/Wren is choosing: use Shield\?/.test(await host.$eval('#rp', (e) => e.innerText))) throw new Error('the DM is not shown who is asked');
+        if (await shown(host, '#rp .rp-card')) throw new Error('the DM was shown the whole card beside the bar');
+        await host.locator('#rp .rp-bar-open').click();      // Answer for them opens the card
         await waitShown(host, '#rp .rp-card');
         if (!/Wren can use a reaction/.test(await host.$eval('#rp', (e) => e.innerText))) throw new Error('the DM is not shown who is asked');
         if (await shown(host, '#rp-wait')) throw new Error('the DM was shown the waiting notice as well');
@@ -144,6 +148,9 @@ async function prompt(browser, url) {
         await provoke();
         await waitShown(phone, '#rp .rp-card');
         await sleep(700);
+        await waitShown(host, '#rp .rp-bar');
+        await host.locator('#rp .rp-bar-open').click();
+        await waitShown(host, '#rp .rp-card');
         await host.locator('#rp .rp-no').click();
         await waitShown(phone, '#rp', false);
         await wait(host, () => !window.hextable.state.pending);

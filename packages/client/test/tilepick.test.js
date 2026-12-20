@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../tilepick.js'), join(tmp, 'tilepick.js'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
+const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind, objectUnderFinger, objectWhy, OBJECT_NEAR_PX } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
 const { HEX } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
 
 const UNIT = Math.sqrt(3) / 5, topOf = (t) => (t.h ?? 0) * UNIT + 0.6, planeAt = 0.6 + 0.035;
@@ -147,4 +147,35 @@ test('#1938: its own name over its own body, a fly column and a plane are left a
   assert.equal(wins(own), own);
   assert.equal(wins(onS1({ block: 1 })).block, 1);
   assert.equal(bodyBehind(onS1({ plane: true }), 's3', { posOf }), null);
+});
+
+// #1992 (dress rehearsal, finding 3): a tap that met no tile, on the slab of an object drawn beside revealed ground, is for that object (its card says what it is) and no longer "Nothing there".
+test('#1992: a tap that met no tile is for the object drawn under the finger', () => {
+  const gate = { id: 'gate', mid: { x: 200, y: 300 } }, lever = { id: 'lever', mid: { x: 400, y: 300 } };
+  assert.equal(objectUnderFinger([gate, lever], { at: [215, 310] }), 'gate');
+  assert.equal(objectUnderFinger([gate, lever], { at: [390, 290] }), 'lever');
+  assert.equal(objectUnderFinger([gate, lever], { at: [200 + OBJECT_NEAR_PX, 300] }), 'gate', 'at the edge of the finger');
+  assert.equal(objectUnderFinger([gate, lever], { at: [200 + OBJECT_NEAR_PX + 1, 300] }), null, 'past it: the tap met nothing, as before');
+  assert.equal(objectUnderFinger([gate, lever], { at: [300, 300] }), null, 'between two, near neither');
+});
+test('#1992: the nearest object under the finger wins, and a tie goes by id', () => {
+  const a = { id: 'a', mid: { x: 100, y: 100 } }, b = { id: 'b', mid: { x: 120, y: 100 } };
+  assert.equal(objectUnderFinger([a, b], { at: [112, 100] }), 'b');
+  assert.equal(objectUnderFinger([b, a], { at: [110, 100] }), 'a');
+});
+test('#1992: a tap that met a hex is never taken for an object here (a tap beside a gate is a step towards it)', () => {
+  assert.equal(objectUnderFinger([{ id: 'gate', mid: { x: 200, y: 300 } }], { hex: { q: 0, r: 28, z: 0 }, at: [200, 300] }), null);
+});
+test('#1992: no finger point, no objects, or a candidate with no place on the screen: nothing', () => {
+  assert.equal(objectUnderFinger([{ id: 'gate', mid: { x: 1, y: 1 } }], {}), null);
+  assert.equal(objectUnderFinger([{ id: 'gate', mid: { x: 1, y: 1 } }], { at: [1, NaN] }), null);
+  assert.equal(objectUnderFinger([], { at: [1, 1] }), null);
+  assert.equal(objectUnderFinger(undefined, { at: [1, 1] }), null);
+  assert.equal(objectUnderFinger([{ id: 'gate', mid: null }, { id: 'x' }, null], { at: [1, 1] }), null);
+});
+test('#1992: the line under an object that offers nothing from here', () => {
+  assert.equal(objectWhy({ door: true, blocks: true }), 'It bars the way. It is worked from elsewhere.');
+  assert.equal(objectWhy({ door: true }), 'It is worked from elsewhere.');
+  assert.equal(objectWhy({}), 'There is nothing to do with it from here.');
+  assert.equal(objectWhy(), 'There is nothing to do with it from here.');
 });
