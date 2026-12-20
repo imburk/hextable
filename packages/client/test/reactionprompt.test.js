@@ -1,4 +1,4 @@
-// #1996: which form the DM's desk gets for a question: a bar for a player's, the card for its own.
+// #1996: which form the DM's desk gets for a question: a bar for a player who is connected and answering, the card otherwise.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, rmSync } from 'node:fs';
@@ -11,17 +11,24 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { deskForm, deskLine } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+const L = new Map([['u1', { state: 'good' }], ['u2', { state: 'lost' }]]);
+const q = { n: 3, trigger: 'hit', options: [{ reaction: 'shield', name: 'Shield' }] };
 
-test('the desk gets a bar for a question a player answers, until the DM opens it', () => {
-  const q = { n: 3, trigger: 'hit', options: [{ reaction: 'shield', name: 'Shield' }] };
-  assert.equal(deskForm(q, true), 'bar');
-  assert.equal(deskForm(q, true, true), 'card', 'Answer for them opens the card');
+test('the desk gets a bar for a question a connected player answers, until the DM opens it', () => {
+  assert.equal(deskForm(q, true, false, 'u1', L), 'bar');
+  assert.equal(deskForm(q, true, true, 'u1', L), 'card', 'Answer for them opens the card');
 });
-test('a question with no player keeps the card, and a player always has the card', () => {
-  assert.equal(deskForm({ n: -1, trigger: 'ownHit' }, true), 'card');
-  assert.equal(deskForm({ n: 3, trigger: 'hit' }, false), 'card');
-  assert.equal(deskForm({ waiting: true }, true), 'card');
-  assert.equal(deskForm(null, true), 'card');
+test('the card stays where nobody is heard answering: a player who is lost, one not heard from, a solo table, a creature of nobody', () => {
+  assert.equal(deskForm(q, true, false, 'u2', L), 'card');
+  assert.equal(deskForm(q, true, false, 'u3', L), 'card');
+  assert.equal(deskForm(q, true, false, 'local', undefined), 'card', 'solo has no links');
+  assert.equal(deskForm(q, true, false, null, L), 'card');
+  assert.equal(deskForm({ ...q, n: -1 }, true, false, 'u1', L), 'card', 'no player is asked (n < 0)');
+});
+test('a player always has the card, and a waiting notice is not a question', () => {
+  assert.equal(deskForm(q, false, false, 'u1', L), 'card');
+  assert.equal(deskForm({ waiting: true }, true, false, 'u1', L), 'card');
+  assert.equal(deskForm(null, true, false, 'u1', L), 'card');
 });
 test('the bar says who is choosing and what', () => {
   assert.equal(deskLine({ trigger: 'hit', options: [{ name: 'Shield' }] }, 'Ventus'), 'Ventus is choosing: use Shield?');

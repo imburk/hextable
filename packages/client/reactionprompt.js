@@ -9,6 +9,7 @@ import { SPELLS } from './shared/content/index.js';
 import { resistMax, RESISTANCE } from './legendary.js';
 import { hitRows, reactionRows } from './reactionsheet.js';
 import { reactionsOf } from './shared/reactions.js';
+import { ownerOf } from './shared/engine.js';
 import { esc } from './esc.js';
 import { gainsFromSlot } from './upcast.js';
 
@@ -20,7 +21,9 @@ export const dmNote = (q, who) => (q.n < 0 ? `You are asked for ${who}, whom no 
 
 // #1996: what the DM's desk gets for a question. One a connected player is answering (`n >= 0`) is a one-line bar with "Answer for them", the full card only once the DM asks for it; one with no player
 // (`n < 0`: a hero nobody has claimed, a monster's Legendary Resistance) is the DM's own and keeps the card. A player's own screen always has the card.
-export const deskForm = (q, dm, opened = false) => (dm && q && !q.waiting && q.n >= 0 && !opened ? 'bar' : 'card');
+// `owner`: the user who plays the creature asked (rules `ownerOf`); `links`: what a hosted table's DM is told of each player's connection (transport `links`, a Map userId -> { state }; none at a solo
+// table, where the one at the desk is the one asked, and no entry until a player has reported). The bar only where that player is heard from and not lost; otherwise the card.
+export const deskForm = (q, dm, opened = false, owner = null, links = null) => (dm && q && !q.waiting && q.n >= 0 && !!owner && !opened && !!links?.get?.(owner) && links.get(owner).state !== 'lost' ? 'bar' : 'card');
 // The bar's words: who is choosing and about what, short.
 export const deskLine = (q, who) => `${who} is choosing: ${q.trigger === 'ownHit' ? 'add a smite?' : q.trigger === 'save' ? 'use Legendary Resistance?' : q.trigger === 'reroll' ? 'reroll with Heroic Inspiration?' : q.trigger === 'light' ? 'which light?' : (q.options ?? []).length ? `use ${q.options.map((o) => o.name).join(' or ')}?` : 'use a reaction?'}`;
 
@@ -256,7 +259,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     bar.hidden = !waiting;
     if (waiting) bar.textContent = 'The table is waiting for a reaction to be answered…';       // the others are not told what is asked, so the words stay the same for a light question
     modal.hidden = !q || waiting;
-    const asBar = !!q && !waiting && deskForm(q, dm, opened === k) === 'bar';
+    const asBar = !!q && !waiting && deskForm(q, dm, opened === k, ownerOf(st, st.entities[q.reactor]), window.hextable?.links) === 'bar';
     modal.classList.toggle('rp-deskbar', asBar);
     if (asBar) {      // #1996: a player is answering; the desk gets a line, and the card only when the DM asks
       document.body.classList.remove('rp-open', 'rp-compact');
