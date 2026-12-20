@@ -1468,5 +1468,16 @@
     ],
     "smoke": [],
     "why": "#1966: flame-hint.test.js runs coverHint cut out of app.js with stubs for every name it uses; a new helper coverHint calls needs a stub there (branch CI caught it, preflight did not)"
+  },
+  {
+    "when": [
+      "packages/client/tracker.js",
+      "packages/rules/src/durations.js"
+    ],
+    "tests": [
+      "packages/client/test/tracker-effects.test.js"
+    ],
+    "smoke": [],
+    "why": "#1977: the tracker's Time control (`timeOffer`) asks durations.js `retimed` whether an effect may be retimed, so a change to either moves what the DM's row offers; tracker-effects.test.js drives the rows from the full state"
   }
 ]

@@ -321,6 +321,7 @@ li.tr-ghost .tr-main { min-height: 44px; align-content: center; }
 .tr-fx { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px 2px 34px; font-size: 12px; }
 .tr-fxn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 20px; padding: 0 0 0 8px; } .tr-fxn.conc { border-style: double; border-width: 3px; }
 .tr-fxn button { min-height: 44px; min-width: 44px; padding: 4px 10px; font-size: 13px; border-radius: 20px; } .tr-ask { display: inline-flex; gap: 2px; }
+.tr-fxn { flex-wrap: wrap; } .tr-time { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; } .tr-time-n { width: 72px; min-height: 44px; box-sizing: border-box; padding: 4px 6px; font-size: 16px; } .tr-unit { padding: 0 4px; }      /* #1977: the Time editor beside a tag: the field is 16px so a phone does not zoom, and it wraps under the tag when the row is narrow */
 #tr-list li.now .tr-fxn { border-color: currentColor; } #tr-list li.now .tr-fxn button { color: inherit; }
 .tr-split { margin: 0 0 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 14px; }
 .tr-empty { border: 0 !important; color: var(--muted); }

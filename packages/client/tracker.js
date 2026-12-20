@@ -5,6 +5,7 @@
 // view held back, and a turn taken by a creature the party cannot see is one row that says so and names no one.
 import { inFight, clockText, FT, up } from './shared/engine.js';
 import { under } from './shared/space.js';
+import { retimed } from './shared/durations.js';
 import { conditionName } from './shared/modifiers.js';
 import { barFor } from './three-build.js';
 import { MONSTERS } from './shared/content/index.js';
@@ -170,18 +171,28 @@ export function heldWords(S, e) {
   return a.how === 'hold' && S.encounter?.held?.[e.id] === S.encounter.round ? `${w} (passed this round)` : w;
 }
 
-// The lasting effects a row shows: the ones the creature casts or is under, as { id, name, conc, text } (`text`: the tag, with " 3r" or " until 06:00" left).
-export function effectsOn(S, e) {
+// #1977: the Time control of an effect's tag, the DM's alone: { unit: 'rounds' | 'minutes', left } for an effect the DM may retime, else null. `retimed` (durations.js), the engine's own test, is asked with a
+// harmless value, so a tag that has no time (until the DM ends it), whose parts all end on their own turns, or that is timed by a fight that is not on, offers none. `left` is what the number field is filled with.
+export function timeOffer(S, f) {
+  if (!f?.until || !Array.isArray(f.parts)) return null;
+  const rounded = f.until.enc !== undefined, unit = rounded ? 'rounds' : 'minutes';
+  if (retimed(S, f, { [unit]: 1 }).refuse) return null;
+  const left = rounded ? Math.max(1, f.until.round - S.encounter.round) : Math.max(0.1, Math.round((f.until.clock - S.clock) * 10) / 10);
+  return { unit, left };
+}
+
+// The lasting effects a row shows: the ones the creature casts or is under, as { id, name, conc, text, time } (`text`: the tag, with " 3r" or " until 06:00" left; `time`: `timeOffer`, for the DM's row).
+export function effectsOn(S, e, dm = false) {
   const enc = S.encounter;
   return (S.effects || []).filter((f) => f.source === e.id || (f.parts || []).some((p) => p.target === e.id && !p.ended)).map((f) => {
     const left = !f.until ? '' : f.until.clock !== undefined ? ` until ${clockText(f.until.clock)}` : enc ? ` ${Math.max(0, f.until.round - enc.round)}r` : '';
-    return { id: f.id, name: f.name, conc: !!f.conc, text: `${f.name}${f.conc ? ' (C)' : ''}${left}` };
+    return { id: f.id, name: f.name, conc: !!f.conc, text: `${f.name}${f.conc ? ' (C)' : ''}${left}`, time: dm ? timeOffer(S, f) : null };
   });
 }
 
 // One row. `opts`: { dm, mine(e), ticked: Set, ask } . The same function draws every viewer's row; what differs is what the state holds.
-// `ask`: the id of the Concentration effect whose End waits for its confirm (#1958). The End controls are the DM's alone.
-export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null } = {}) {
+// `ask`: the id of the Concentration effect whose End waits for its confirm (#1958). `edit`: { id, val } for the effect whose Time editor is open (#1977). The End and Time controls are the DM's alone.
+export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null, edit = null } = {}) {
   if (item.unseen) return `<li class="tr-ghost${item.now ? ' now' : ''}" data-side="unseen"${item.now ? ' aria-current="step"' : ''}><span class="tr-init"></span><span class="tr-main"><span class="tr-name">Something moves unseen</span></span></li>`;
   const { e, now, init } = item, enc = S.encounter, nm = shownName(S, e);
   const full = !!e.abil && typeof e.maxHp === 'number', numbers = full && (mine(e) || e.side === 'party');
@@ -211,10 +222,16 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   const heldW = heldWords(S, e);
   const conds = Object.keys(e.cond || {}).filter((c) => e.cond[c] && c !== 'stable').map((c) => conditionName(c) + (e.cond[c].level ? ` ${e.cond[c].level}` : ''));
   if (e.cond?.stable && !stable) conds.push('Stable');
-  const fxs = effectsOn(S, e), fx = dm ? [] : fxs.map((f) => f.text);      // the DM's effects are drawn below the row, each with its End
-  const fxRow = dm && fxs.length ? `<span class="tr-fx">${fxs.map((f) => `<span class="tr-fxn${f.conc ? ' conc' : ''}"><span>${esc(f.text)}</span>${ask === f.id
-    ? `<span class="tr-ask" role="group" aria-label="End ${esc(f.name)}?"><button type="button" data-do="endfx-yes" data-fx="${esc(f.id)}">End it</button><button type="button" data-do="endfx-no" data-fx="${esc(f.id)}">Keep</button></span>`
-    : `<button type="button" data-do="endfx" data-fx="${esc(f.id)}" aria-label="End ${esc(f.name)}${f.conc ? ' (Concentration)' : ''}">End</button>`}</span>`).join('')}</span>` : '';
+  const fxs = effectsOn(S, e, dm), fx = dm ? [] : fxs.map((f) => f.text);      // the DM's effects are drawn below the row, each with its End
+  const fxRow = dm && fxs.length ? `<span class="tr-fx">${fxs.map((f) => {
+    const id = esc(f.id), editing = edit?.id === f.id && f.time;
+    const body = editing
+      ? `<span class="tr-time" role="group" aria-label="Time left of ${esc(f.name)}"><input class="tr-time-n" type="number" inputmode="${f.time.unit === 'rounds' ? 'numeric' : 'decimal'}" min="${f.time.unit === 'rounds' ? 1 : 0.1}" step="${f.time.unit === 'rounds' ? 1 : 'any'}" value="${esc(edit.val)}" aria-label="${f.time.unit === 'rounds' ? 'Rounds' : 'Minutes'} left of ${esc(f.name)}"><span class="tr-unit">${f.time.unit === 'rounds' ? 'rounds' : 'min'}</span><button type="button" data-do="fxtime-set" data-fx="${id}">Set</button><button type="button" data-do="fxtime-no" data-fx="${id}">Cancel</button></span>`
+      : ask === f.id
+        ? `<span class="tr-ask" role="group" aria-label="End ${esc(f.name)}?"><button type="button" data-do="endfx-yes" data-fx="${id}">End it</button><button type="button" data-do="endfx-no" data-fx="${id}">Keep</button></span>`
+        : `${f.time ? `<button type="button" data-do="fxtime" data-fx="${id}" aria-label="Change how long ${esc(f.name)} lasts">Time</button>` : ''}<button type="button" data-do="endfx" data-fx="${id}" aria-label="End ${esc(f.name)}${f.conc ? ' (Concentration)' : ''}">End</button>`;
+    return `<span class="tr-fxn${f.conc ? ' conc' : ''}"><span>${esc(f.text)}</span>${body}</span>`;
+  }).join('')}</span>` : '';
   // The table's rule for foes' health (Decision 7a): under `hidden` a player's row for a foe says nothing of its health: no bar, no word, and no greying for Down.
   const bar = barFor(e, { dm, foeHealth: S.settings?.foeHealth === 'hidden' ? 'hidden' : 'rough' });
   if (!bar.show) hp = '';
@@ -235,7 +252,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
 export function createTracker(ctx) {
   const { root } = ctx;
   const ticked = new Set();
-  let lastKey = '', held = false, stale = false, heldTimer = 0, ask = null;      // ask: the Concentration effect whose End waits for its confirm (#1958)
+  let lastKey = '', held = false, stale = false, heldTimer = 0, ask = null, edit = null;      // ask: the Concentration effect whose End waits for its confirm (#1958); edit: { id, val, until }, the effect whose Time editor is open, the number typed so far, and its `until` when it opened (#1977); edit: { id, val, until } the effect whose Time editor is open, the number typed so far, and the time it had when the editor opened (#1977)
   root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span><span id="tr-clock"></span></div><button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
     <p class="tr-split" id="tr-split" hidden></p>
     <div class="tr-dm" id="tr-dm" hidden><input id="tr-amt" type="number" inputmode="numeric" min="0" placeholder="Amount" aria-label="Hit Points amount">
@@ -267,9 +284,13 @@ export function createTracker(ctx) {
     q('tr-dm').hidden = !dm; q('tr-edit').hidden = !dm;      // the button shows on a phone only (style.css)
     for (const id of [...ticked]) if (!S.entities[id]) ticked.delete(id);
     if (ask && !(dm && (S.effects || []).some((f) => f.id === ask))) ask = null;      // it ended, or the viewer is no longer the DM: nothing waits
-    const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link, ask };
+    // The Time editor stays until Set was taken (the effect's time is no longer the one it opened with), Cancel, or the effect can no longer be retimed, so a Set the table dropped or the engine refused can be made again.
+    if (edit) { const f = dm ? (S.effects || []).find((x) => x.id === edit.id) : null; if (!f || !timeOffer(S, f) || JSON.stringify(f.until) !== edit.until) edit = null; }
+    const typing = edit && typeof document !== 'undefined' && document.activeElement?.classList?.contains('tr-time-n');      // a state update must not take the field from under the DM's thumb
+    const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link, ask, edit };
     list.innerHTML = rs.map((r) => rowHTML(S, r, opts)).join('') || '<li class="tr-empty">Nobody yet.</li>';
     list.scrollTop = keep;
+    if (typing) list.querySelector?.('.tr-time-n')?.focus?.();
     const key = `${enc ? 'f' : 'x'}${enc?.turn}${enc?.round}`;
     if (key !== lastKey) { lastKey = key; list.querySelector('.now')?.scrollIntoView({ block: 'nearest' }); }
   }
@@ -302,9 +323,28 @@ export function createTracker(ctx) {
     const b = ev.target.closest('button[data-fx]'); if (!b || !ctx.isDM()) return;
     const fx = (ctx.state().effects || []).find((f) => f.id === b.dataset.fx), w = b.dataset.do;
     if (!fx) return;
-    if (w === 'endfx' && fx.conc && ask !== fx.id) { ask = fx.id; render(); return; }
+    if (w === 'fxtime') {      // #1977: the Time editor opens beside the tag, filled with what is left; it and the End ask do not stand together
+      const t = timeOffer(ctx.state(), fx); if (!t) return;
+      ask = null; edit = { id: fx.id, val: String(t.left), until: JSON.stringify(fx.until) }; render();
+      list.querySelector?.('.tr-time-n')?.focus?.(); list.querySelector?.('.tr-time-n')?.select?.();
+      return;
+    }
+    if (w === 'fxtime-no') { edit = null; render(); return; }
+    if (w === 'fxtime-set') { setTime(fx); return; }
+    if (w === 'endfx' && fx.conc && ask !== fx.id) { ask = fx.id; edit = null; render(); return; }
     if (w === 'endfx-no') { ask = null; render(); return; }
     if (w === 'endfx' || w === 'endfx-yes') ctx.act({ type: 'endEffect', effect: fx.id });
+  });
+  // #1977: Set sends `effectTime` with the number typed, in the unit the effect is timed in (rounds of the fight, or minutes of the clock). Nothing is checked here: the engine's refusal comes back as the usual error toast.
+  function setTime(fx) {
+    const t = edit && edit.id === fx.id ? timeOffer(ctx.state(), fx) : null; if (!t) return;
+    ctx.act({ type: 'effectTime', effect: fx.id, [t.unit]: Number(edit.val) });
+  }
+  list.addEventListener('input', (ev) => { if (edit && ev.target.classList?.contains('tr-time-n')) edit.val = ev.target.value; });
+  list.addEventListener('keydown', (ev) => {
+    if (!edit || !ev.target.classList?.contains('tr-time-n')) return;
+    if (ev.key === 'Enter') { ev.preventDefault(); const fx = (ctx.state().effects || []).find((f) => f.id === edit.id); if (fx && ctx.isDM()) setTime(fx); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); edit = null; render(); }
   });
   q('tr-dm').addEventListener('click', (ev) => {
     const w = ev.target.closest('button[data-all]')?.dataset.all; if (!w) return;
