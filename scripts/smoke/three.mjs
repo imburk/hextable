@@ -360,6 +360,87 @@ async function levelTokens(browser, url, name, opts) {
   });
 }
 
+
+// ---------- real lights and flames (S8b, docs/specs/sight.md; KT45 finding 2) ----------
+// A dark cellar of our own with a hero carrying a torch, a lit brazier and a table on the rule `light`. The ground the party is sent is laid on the renderer (what the table server sends a player: `view()` of the state,
+// a map without `light` on its levels), and checked: (1) the floor at the torch is warm (red over blue against the same tile with the lights turned off, and against the dark floor far from it), (2) the shader holds a point
+// among seven sources (the torch and six braziers) and the program defines LIGHTS only then, (3) the cap is the device's (4, or 2 on a phone), (4) turning them off takes the points and keeps the warm ground,
+// (5) the flames are built, and none of it raises a page error. Screenshots go to SMOKE_SHOTS when it is set. Both at 1280x800 and at 390x844 with touch.
+export async function realLights(browser, url, name, opts) {
+  await scenario(`three: real lights and flames at ${name}`, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    await ctx.addInitScript(() => { try { if (localStorage.getItem('hextable.seen.ring') === null) localStorage.setItem('hextable.seen.ring', 'true'); } catch { /* storage unavailable */ } });
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-lights-${n}.png` }); };
+      const R = (f, a) => page.evaluate(([src, x]) => { const r = window.hextable.R.inner ?? window.hextable.R; return new Function('r', 'x', `return (${src})(r, x)`)(r, x); }, [f.toString(), a]);
+      await run.do('a dark cellar on the rule light, a hero with a torch and six lit braziers', async () => {
+        await open(page, url); await playSolo(page); await closePanels(page);
+        await page.evaluate(async () => {
+          const { newMap } = await import('./shared/map.js');
+          const o = {}; for (let q = -6; q <= 6; q++) for (let r = Math.max(-6, -q - 6); r <= Math.min(6, -q + 6); r++) o[`${q},${r}`] = { t: 'stone' };
+          const map = newMap({ id: 'cellar-lit', name: 'A dark cellar', starts: [{ q: 0, r: 0 }], levels: [{ id: 'ground', name: 'Cellar', z: 0, light: 'dark', tiles: o }],
+            objects: [[4, -1], [-3, 2], [-2, -2], [2, 3], [3, -3], [-4, 1]].map(([q, r], i) => ({ id: `br${i + 1}`, def: 'brazier', level: 'ground', at: { q, r }, state: 'lit' })) });
+          await window.hextable.act({ type: 'loadMap', map });
+          await window.hextable.act({ type: 'setting', key: 'sight', value: 'light' });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'cellar-lit' && window.hextable.state.settings.sight === 'light');
+        const hero = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.side === 'party').id);
+        await page.evaluate((i) => window.hextable.act({ type: 'setLight', actor: i, item: 'torch' }), hero);
+        await wait(page, (i) => window.hextable.state.entities[i].light, hero);
+        run.hero = hero;
+      });
+      await run.do('the player\'s view is laid on the renderer: the torch is a real light among no more than the cap of the device, the flames are built, and the program defines LIGHTS', async () => {
+        await page.evaluate(async () => {
+          const h = window.hextable, V = await import('./shared/view.js'), r = h.R.inner ?? h.R;
+          const w = (await import('./shared/grid.js')).gridOf(h.state.map).toWorld({ q: 2, r: 0 }); r.cam.x = w.x; r.cam.z = w.z; r.cam.goal = null; r.cam.dist = 16;
+          window.__pv = V.view(h.state, { role: 'player', id: 'p1' });
+          if (!window.__pv.sight?.light) throw new Error('the view carries no light');
+          if (window.__pv.map.levels[0].light !== undefined) throw new Error('the player\'s map says how bright the level is');
+          r.setState(window.__pv, [], { instant: true });
+        });
+        await sleep(1500);
+        const s = await R((r) => ({ lit: r.lit.on, chosen: [...r.lights.chosen], pts: r.lights.pts.length, flames: r.flames.n, defines: [...r.lit].every((m) => m.defines.LIGHTS === ''), half: r.gov.level?.half === true, phone: r.phone }));
+        if (s.half) return;                 // a slow machine reached the governor's last step, which has no real lights: the floor below is still checked
+        if (s.pts !== 7) throw new Error(`${s.pts} sources sent, not 7: ${JSON.stringify(s)}`);
+        const cap = s.phone ? 2 : 4;
+        if (s.chosen.length !== cap || !s.chosen.includes(`e:${run.hero}`) || !s.lit || !s.defines) throw new Error(`the cap is ${cap}: ${JSON.stringify(s)}`);
+        if (!(s.flames > 200)) throw new Error(`no flame mesh: ${s.flames}`);
+        await shot('1-torch');
+      });
+      await run.do('the floor beside the torch is warm, and the floor far from it is not', async () => {
+        // The canvas is read from a screenshot (the page keeps no drawing buffer): the mean colour of the 3 by 3 pixels at the middle of a floor hex, in the page.
+        const warm = async (q, r) => {
+          const p = await page.evaluate(([q, r]) => (window.hextable.R.inner ?? window.hextable.R).screenOf({ q, r, z: 0 }, 0), [q, r]);
+          const png = await page.screenshot();
+          return page.evaluate(async ([a, p]) => {
+            const bm = await createImageBitmap(new Blob([new Uint8Array(a)], { type: 'image/png' })), c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
+            const g = c.getContext('2d'); g.drawImage(bm, 0, 0); const k = bm.width / innerWidth, d = g.getImageData(Math.round(p.x * k) - 1, Math.round(p.y * k) - 1, 3, 3).data;
+            let R = 0, B = 0; for (let i = 0; i < d.length; i += 4) { R += d[i]; B += d[i + 2]; }
+            return { r: R / 9, b: B / 9, p };
+          }, [[...png], p]);
+        };
+        const rendered = async () => { await R((r) => { r.dirty = true; }); await sleep(500); };
+        await rendered();
+        const near = await warm(1, 0), far = await warm(-5, 3);
+        if (!(near.r > near.b * 1.25)) throw new Error(`the floor beside the torch is not warm: ${JSON.stringify(near)}`);
+        if (!(near.r / Math.max(near.b, 1) > (far.r / Math.max(far.b, 1)) * 1.15)) throw new Error(`as warm as the far floor: ${JSON.stringify([near, far])}`);
+      });
+      await run.do('turned off, there is no point of light and the program drops LIGHTS; turned on, they return', async () => {
+        await R((r) => r.setLights('off')); await sleep(800);
+        const off = await R((r) => ({ n: r.lights.chosen.size, lit: r.lit.on }));
+        if (off.n !== 0) throw new Error(`lights still chosen: ${JSON.stringify(off)}`);
+        await sleep(600);
+        if (await R((r) => r.lit.on)) throw new Error('the program still defines LIGHTS with no light lit');
+        await shot('2-off');
+        await R((r) => r.setLights('on')); await sleep(800);
+        if ((await R((r) => r.lights.chosen.size)) === 0 && !(await R((r) => r.gov.level?.half === true))) throw new Error('turning them on brought none back');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 async function leveltokens(browser, url) {
   for (const [name, opts] of LEVEL_SIZES) await levelTokens(browser, url, name, opts);
 }
@@ -371,5 +452,7 @@ export default async function (browser, url) {
   const D = { viewport: { width: 1280, height: 800 } }, P = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   await arenaEdge(browser, url, 'arena edge: hexes, 1280x800', { ...D, grid: 'hex' });
   await arenaEdge(browser, url, 'arena edge: hexes, 390x844 with touch', { ...P, grid: 'hex' });
+  await realLights(browser, url, '1280x800', D);       // S8b: real lights and flames in a dark cellar
+  await realLights(browser, url, '390x844 with touch', P);
   await leveltokens(browser, url);       // #1792: a party creature behind a block or under a floor is drawn through it, with its level
 }

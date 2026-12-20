@@ -60,7 +60,7 @@ varying vec3 vLp; uniform vec4 uPts[4]; uniform vec4 uPf; uniform vec3 uTorch;
 vec3 lit(vec3 col) {
   float a = 0.0;
   for (int i = 0; i < 4; i++) { float r = uPts[i].w; if (r > 0.0) { float t = clamp(1.0 - distance(vLp, uPts[i].xyz) / r, 0.0, 1.0); a += t * t * uPf[i]; } }
-  return col + col * uTorch * min(a, 1.0) * 0.6;
+  return col + col * uTorch * min(a, 1.0) * 0.3;
 }
 #endif`;
 const FS = `
