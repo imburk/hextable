@@ -3,7 +3,7 @@
 // monster AI (ai.js), so they cannot disagree. Only an attack that names its weapon (`atk.weapon`, a built character's) has
 // properties: a monster's stat-block attack is the creature's own and is held to none.
 import { CONTENT } from './content/index.js';
-import { armed } from './imbue.js';
+import { armed, weaponKey } from './imbue.js';
 
 const weaponOf = (atk) => (typeof atk?.weapon === 'string' ? CONTENT.weapons[atk.weapon] ?? null : null);
 export const isLoading = (atk) => !!weaponOf(atk)?.properties?.includes('loading');
@@ -106,3 +106,54 @@ export const steadiest = (e, list, s = null) => {
   const imb = list.find((a) => now(a).imbued && ok(a));
   return imb && best && avgDamage(now(imb).damage) >= avgDamage(best.damage) && now(imb).bonus >= best.bonus ? imb : plain;
 };
+
+// ---------- hands (docs/specs/hands.md, stage R10a) ----------
+// A creature made from a sheet keeps `e.hands`: a list of at most two weapon keys (`weaponKey` of one of its attack records), the weapons in its
+// hands. Nothing here changes a creature, and until stage R10d `handsFull` does not read it: these are the questions the `wield` action, the
+// Hands row and (later) the brain ask. A creature with no `hands` (a monster, a hand-typed character) is held to nothing new.
+// The weapon records a creature carries, one for each copy: [{ key, name, w (the weapon's entry), light }]. A creature in a form is read by the attacks it keeps.
+const carried = (e) => (e?.form?.kept?.attacks ?? e?.attacks ?? [])
+  .filter((a) => typeof a?.weapon === 'string' && !a.spell && a.id === weaponKey(a) && weaponOf(a))
+  .map((a) => ({ key: a.id, name: a.name, magic: a.magic === true, w: weaponOf(a), light: weaponOf(a).properties?.includes('light') === true }));
+export const copiesOf = (e, key) => carried(e).filter((r) => r.key === key).length;
+export const weaponName = (e, key) => carried(e).find((r) => r.key === key)?.name ?? null;
+
+// What a new creature holds: the first weapon of its record (a held magic weapon before the sheet's plain ones), and with no Shield, when that
+// weapon is Light, another Light Melee weapon it carries; with no weapon, nothing.
+export function defaultHands(e) {
+  const recs = carried(e), first = recs.find((r) => r.magic) ?? recs[0];
+  if (!first) return [];
+  const second = !e.shield && first.light ? recs.find((r) => r !== first && r.light && r.w.kind === 'melee') : null;
+  return second ? [first.key, second.key] : [first.key];
+}
+
+// Hands in use: the weapons held, a Shield, and each creature held by a hand; two at most.
+export const handsUsed = (s, e) => Math.min(2, (Array.isArray(e?.hands) ? e.hands.length : 0) + (e?.shield ? 1 : 0) + handHolds(s, e).length);
+
+// Why `hands` (the weapons in hand: `e.hands`, or a list laid down to ask what a change would do) do not let `e` make `atk`, or '' (Decision 2, rules 1 to 4).
+// An attack that names no weapon (an Unarmed Strike, a spell attack, a monster's) is held to none. Grapple and Shield (rule 5) are not asked here.
+export function heldRefusal(s, e, atk, hands = e?.hands) {
+  const w = weaponOf(atk);
+  if (!Array.isArray(hands) || !w || atk.spell) return '';
+  const key = weaponKey(atk), props = w.properties ?? [], other = (e.shield ? 1 : 0) + handHolds(s, e).length, label = weaponName(e, key) ?? w.name;
+  if (/-thrown$/.test(atk.id ?? '')) return hands.includes(key) || hands.length + other < 2 ? '' : `${e.name} has no hand free to throw ${label}.`;
+  if (!hands.includes(key)) return `${label} is not in hand. Draw it first.`;
+  const twoHands = (props.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e))) || /-two-handed$/.test(atk.id ?? '');
+  if (twoHands && hands.length + other > 1) return `${atk.name} needs both hands, and ${e.name} has another hand in use.`;
+  if (props.includes('ammunition') && !props.includes('two-handed') && hands.length + other > 1) return `${atk.name} needs a free hand to load it, and ${e.name}'s other hand is in use.`;
+  return '';
+}
+
+// The one change that would make a refused attack allowed, `{ draw: key }` or `{ stow: key }`, or null (allowed already, or no one change does it:
+// a Shield or a held creature in the way, a weapon not carried). Pure; for the Hands row and the brain.
+export function readyBy(s, e, atk) {
+  if (!Array.isArray(e?.hands) || !heldRefusal(s, e, atk)) return null;
+  const key = weaponKey(atk), held = e.hands, other = (e.shield ? 1 : 0) + handHolds(s, e).length, tries = [];
+  if (held.filter((k) => k === key).length < copiesOf(e, key)) tries.push({ draw: key });
+  for (const k of new Set(held)) tries.push({ stow: k });
+  for (const t of tries) {
+    const next = t.draw !== undefined ? [...held, t.draw] : held.filter((k, i) => i !== held.indexOf(t.stow));
+    if (next.length + other <= 2 && !heldRefusal(s, e, atk, next)) return t;
+  }
+  return null;
+}

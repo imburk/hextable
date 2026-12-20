@@ -392,7 +392,7 @@ const ACTS = { dash: 'took the Dash action', disengage: 'took the Disengage acti
   endTurn: 'ended their turn', use: 'used something', check: 'made a check', search: 'searched', setSpeed: 'had their speed changed',
   editCharacter: 'was edited', setSize: 'changed size', give: 'had their gear changed', setHp: 'had their hit points set', harm: 'took damage', mend: 'was healed', setAc: 'had their Armor Class set', inspire: 'had Heroic Inspiration given or taken',
   condition: 'had a condition changed', place: 'was placed', remove: 'was removed', setLight: 'had their light changed', hide: 'tried to hide',
-  feature: 'used a feature', stand: 'stood up', shortRest: 'took a Short Rest', setSheet: 'had their sheet set', rollHp: 'rolled Hit Points', rerollHp: 'rolled a Hit Point die again', rollAbilityScores: 'rolled ability scores', rerollAbilityScore: 'rolled an ability score again', levelUp: 'levelled up', equip: 'put on or took off an item', shield: 'put a Shield away or took it up', attune: 'chose an item to attune to',
+  feature: 'used a feature', stand: 'stood up', shortRest: 'took a Short Rest', setSheet: 'had their sheet set', rollHp: 'rolled Hit Points', rerollHp: 'rolled a Hit Point die again', rollAbilityScores: 'rolled ability scores', rerollAbilityScore: 'rolled an ability score again', levelUp: 'levelled up', equip: 'put on or took off an item', shield: 'put a Shield away or took it up', wield: 'drew or stowed a weapon', attune: 'chose an item to attune to',
   forgoMove: 'gave up their movement', drop: 'dropped something', pickUp: 'picked something up', escape: 'tried to escape a grapple', stabilize: 'tried to stabilize a creature' };
 
 // How a formation reads in a step's label (engine/world.js, SHAPES).
@@ -457,6 +457,7 @@ function describeStepOf(action, events, before, after) {
     case 'move': label = `${who} moved`; break;
     case 'leap': label = `${who} leaped`; break;
     case 'shield': label = ev('shield')?.on === false ? 'Shield away' : 'Shield up'; break;
+    case 'wield': { const h = ev('hands'); label = h?.stowed !== undefined ? `${who} stowed a weapon` : `${who} drew a weapon`; break; }
     // An Unarmed Strike's Grapple and Shove options are named for what they are (docs/specs/grapple-shove.md).
     case 'attack': label = `${who} ${a.option === 'grapple' ? 'grappled' : a.option === 'shove' ? 'shoved' : 'attacked'} ${name(a.target)}`; break;
     case 'use': label = a.shake !== undefined ? `${who} shook ${name(a.shake)} awake` : `${who} ${ACTS.use}`; break;      // `use` with `shake` (#1614); the creature shaken is named, so players are told only if they know of it

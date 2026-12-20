@@ -219,6 +219,14 @@ Each is one engine-M pull request unless it says client; in this order, because 
 
 Between R10a and R10d the engine keeps hands and does not yet hold attacks to them: R10a's DEBT line says so, and R10d strikes it.
 
+## Build notes
+
+**R10a (#1987).** Built: `e.hands` (`makeEntity`: a character whose record names a weapon; `carryPlay`, `setSheet` and the migration: any creature with a sheet, the empty list when it holds nothing; a hand-typed record loses them), `defaultHands`, `handsUsed`, `heldRefusal` (Decision 2, rules 1 to 4, asked of a list of hands) and `readyBy` in `weapons.js`; `wield { draw | stow, free? }` and `wieldCost` in `engine/characters.js` (`wieldCost` is `interactionOf` until R10b adds `time: 'attack'`); the `hands` event, told to the party in full and to anyone who sees the creature as "it drew" or "it stowed"; the undo label. Settled on the way:
+- `hands` is `withheld` in `view-fields.js` for now, not `sent` (Decision 10): `starters-built-golden.test.js` hashes every view, so making it `sent` belongs with R10c, which also reads the golden back as it was. The event is told as above already.
+- The state version is not raised: the migration step is idempotent (it runs on every load and leaves a whole list alone), so a saved game gets its hands either way. Raising it to 36 changes the 21 test files that pin 35 and the version read-back in `e23-replay.test.js`; it is a one-line change in `migrate.js` once those are allowed.
+- The DM's `{ drop: key }` and `loose` are R10e. A creature that is down is refused `wield` unless the DM sends `free: true`.
+- A hand-typed record that names weapons given to `addCharacter` is given `hands` as a built one is (the engine cannot tell it from a sheet's record until the sheet is set); `editCharacter` and a monster's refresh drop them. DEBT T413.
+
 ## Not in this spec
 
 Spell components and hands (Somatic, Material, a held focus: 23717-23741; DEBT C4): the engine knows no focus, so it goes on not

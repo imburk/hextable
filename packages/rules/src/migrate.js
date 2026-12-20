@@ -17,6 +17,7 @@ import { SIZES } from './content/sizes.js';
 import { copyPacks, packsProblem } from './content/packs.js';
 import { cleanPurse } from './market.js';
 import { derive } from './derive.js';
+import { defaultHands } from './weapons.js';
 import { blockCasts, freshLegend } from './engine/sheets.js';
 
 export const VERSION = 35;
@@ -325,6 +326,12 @@ export function migrate(state) {
   for (const e of Object.values(state.entities)) e.saveBonus ??= structuredClone(MONSTERS[e.tpl]?.saveBonus ?? {});
   // Also version 11: a monster's Initiative modifier, from the template (only where the SRD gives one).
   for (const e of Object.values(state.entities)) if (e.initBonus === undefined && MONSTERS[e.tpl]?.initBonus !== undefined) e.initBonus = MONSTERS[e.tpl].initBonus;
+  // Hands (docs/specs/hands.md, Decision 1; stage R10a; the spec calls it state version 36, but the version is not raised yet, DEBT T413): a creature made from a sheet holds the weapons `defaultHands` names, so a saved fight goes on with its first weapon in hand. A creature with no sheet (a monster,
+  // a character typed in by hand) has none. Nothing else changes. A list that is not whole (more than two, or not weapon keys) is made again as a new creature's is; one that is whole is left as it is, so running this again finds nothing to do.
+  // Parked places are covered by the walk above.
+  for (const e of Object.values(state.entities)) {
+    if (isRec(e) && isRec(e.sheet) && !(Array.isArray(e.hands) && e.hands.length <= 2 && e.hands.every((k) => typeof k === 'string'))) e.hands = defaultHands(e);
+  }
   // Version 32 (docs/specs/legendary.md, Decision 2): a creature made from an SRD monster that has a legendary block carries it, with its counters at nothing
   // spent. The data is the SRD's, so it is safe to give it from the template. A creature without a `tpl`, or made from a homebrew monster, keeps what it had:
   // the DM adds it again from the pack to get the block. A creature that has the block already keeps its own copy (it was made after the version).

@@ -1461,6 +1461,22 @@
   },
   {
     "when": [
+      "packages/rules/src/weapons.js",
+      "packages/rules/src/engine/sheets.js",
+      "packages/rules/src/engine/characters.js",
+      "packages/rules/src/migrate.js",
+      "packages/rules/src/view-events.js",
+      "packages/rules/src/view-fields.js",
+      "packages/rules/src/history.js"
+    ],
+    "tests": [
+      "packages/rules/test/hands.test.js"
+    ],
+    "smoke": [],
+    "why": "#1987: hands (docs/specs/hands.md) are kept by makeEntity, carryPlay and the migration, drawn and stowed by `wield`, told by the `hands` event and labelled in history; hands.test.js plays them together (the twin of a hidden creature's hands is in server/test/twin-worlds.test.js)"
+  },
+  {
+    "when": [
       "packages/client/app.js"
     ],
     "tests": [
