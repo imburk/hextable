@@ -106,6 +106,18 @@ export function featuresHtml(e, mineHere = false) {
   return `<section id="sheet-feats"><h3>Class features</h3>${rows}</section>`;
 }
 
+// Who is dying in the party (0 HP, not dead, not Stable): resting rolls their Death Saving Throws as the time passes (engine rests.js, deathSavesOver), so the rest card warns (#1991).
+export const dyingHeroes = (S) => Object.values(S.entities ?? {}).filter((e) => e.side === 'party' && !e.dead && !!e.death && e.hp <= 0 && !e.cond?.stable);
+export const dyingWarning = (e) => `${e.name} is dying: resting rolls Death Saving Throws`;
+// A button that needs a second tap while anyone is dying: arm() is the tap; it returns true when the action may go ahead.
+export function twoTap(btn, label, armedLabel) {
+  let armed = false;
+  return {
+    tap(dying) { if (!dying || armed) { armed = false; btn.textContent = label; return true; } armed = true; btn.textContent = armedLabel; return false; },
+    reset() { armed = false; btn.textContent = label; },
+  };
+}
+
 // The DM's Short Rest: a small panel to choose how many Hit Point Dice each member spends.
 export function initShortRest({ host, act, getState, after = () => {} }) {
   const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'dm-short-rest'; btn.textContent = 'Short rest…';
@@ -113,6 +125,11 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
   const box = document.createElement('div'); box.id = 'dm-short-box'; box.hidden = true; box.className = 'qb-gain rest-card';
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Rest'); box.tabIndex = -1;
   host.after(btn); document.body.append(box);
+  // "Long rest (everyone)" (app.js owns its action): while anyone is dying the first tap only warns, the second goes on to app.js's handler (#1991).
+  const hostLabel = host.textContent, hostWarn = document.createElement('p'); hostWarn.className = 'rest-dying'; hostWarn.id = 'dm-rest-all-dying'; hostWarn.hidden = true; hostWarn.setAttribute('role', 'alert');
+  btn.after(hostWarn);
+  const hostTap = twoTap(host, hostLabel, 'Roll their Death Saves: rest anyway');
+  host.addEventListener?.('click', (ev) => { if (!hostTap.tap(dyingHeroes(getState()).length > 0)) ev.stopImmediatePropagation(); }, true);
   const close = () => { box.hidden = true; };
   const head = (text) => {
     const bar = document.createElement('div'); bar.className = 'rest-head';
@@ -123,7 +140,7 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
   box.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } });
   // The open rest (#1238, #1255): who may still spend a Hit Point Die. `sig` changes when it opens, closes or a die is spent, and the card is drawn again then.
   const openNow = (S) => (Array.isArray(S.restOpen?.ids) ? S.restOpen.ids.map((id) => S.entities[id]).filter((x) => x && !x.dead) : null);
-  const sigOf = (S) => { const o = openNow(S); return o ? o.map((x) => `${x.id}:${x.hp}:${x.hd ?? 0}`).join('|') || '-' : ''; };
+  const sigOf = (S) => { const o = openNow(S); return `${dyingHeroes(S).map((x) => x.id).join(',')}#${o ? o.map((x) => `${x.id}:${x.hp}:${x.hd ?? 0}`).join('|') || '-' : ''}`; };
   let seen = '';
   const draw = btn.onclick = () => {
     const S = getState(); box.textContent = ''; seen = sigOf(S);
@@ -172,8 +189,13 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
     lets.append(open, document.createTextNode(' Let players spend their own Hit Point Dice'));
     const fields = () => { for (const [e, i] of inputs) { const own = open.checked && theirs(e); for (const [, f] of Array.isArray(i) ? i : [[0, i]]) { f.disabled = own || (e.hd ?? 0) === 0 || e.hp <= 0; if (own) f.value = 0; } } };
     open.onchange = fields; fields();
+    const dyingNow = dyingHeroes(S);
+    const warn = (to) => { for (const e of dyingNow) { const p = document.createElement('p'); p.className = 'rest-dying'; p.setAttribute('role', 'alert'); p.textContent = dyingWarning(e); to.push(p); } };
+    const warnings = []; warn(warnings);
     const go = document.createElement('button'); go.type = 'button'; go.id = 'dm-short-go'; go.className = 'qe-save'; go.textContent = 'Take the Short Rest';
+    const goTap = twoTap(go, 'Take the Short Rest', 'Roll their Death Saves: take the rest');
     go.onclick = () => {
+      if (!goTap.tap(dyingNow.length > 0)) return;
       const spend = {};
       for (const [e, i] of inputs) {
         if (Array.isArray(i)) { const by = {}; for (const [d, f] of i) { const c = Math.max(0, Math.min(e.hdBy[d] ?? 0, parseInt(f.value, 10) || 0)); if (c) by[d] = c; } if (Object.keys(by).length) spend[e.id] = by; continue; }
@@ -183,9 +205,10 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
       act({ type: 'shortRest', ids: who.map((x) => x.id), spend, ...(restore.length ? { restore } : {}), ...(open.checked ? { open: true } : {}) }); box.hidden = true;
     };
     const lg = document.createElement('button'); lg.type = 'button'; lg.id = 'dm-rest-card-long'; lg.textContent = 'Long Rest instead (the party)';
-    lg.onclick = () => { act({ type: 'rest' }); close(); };
+    const lgTap = twoTap(lg, lg.textContent, 'Roll their Death Saves: long rest');
+    lg.onclick = () => { if (!lgTap.tap(dyingNow.length > 0)) return; act({ type: 'rest' }); close(); };
     const acts = document.createElement('div'); acts.className = 'rest-actions'; acts.append(go, lg);
-    box.append(lets, acts); box.hidden = false; after(box); go.focus?.({ preventScroll: true });
+    box.append(...warnings, lets, acts); box.hidden = false; after(box); go.focus?.({ preventScroll: true });
   };
-  return { sync(S) { btn.disabled = !!S.encounter; box.hidden = box.hidden || !!S.encounter; if (!box.hidden && !S.encounter && sigOf(S) !== seen) draw(); } };
+  return { sync(S) { const d = dyingHeroes(S); hostWarn.textContent = d.map(dyingWarning).join('. '); hostWarn.hidden = !d.length; if (!d.length) hostTap.reset(); btn.disabled = !!S.encounter; box.hidden = box.hidden || !!S.encounter; if (!box.hidden && !S.encounter && sigOf(S) !== seen) draw(); } };
 }
