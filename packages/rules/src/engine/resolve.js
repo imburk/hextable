@@ -151,9 +151,8 @@ function fellEvent(s, t, feet, from, via, more = {}) {
   const out = { type: 'fell', id: t.id, feet, ...more };
   if (!via) return out;
   const to = t.pos ? under(s.map, t.pos)?.level : null, top = from ? under(s.map, from)?.level : null;
-  out.object = via.id; out.name = objectName(via);
-  if (to && (!top || top.id !== to.id)) { out.level = to.name; out.levelId = to.id; }      // the name is what is said; the id is what view-events.js reads to tell whether players are sent that level, and it is not sent
-  return out;
+  // `level` is the name that is said; `levelId` is what view-events.js reads to tell whether players are sent that level (it is not sent).
+  return { ...out, object: via.id, name: objectName(via), ...(to && (!top || top.id !== to.id) ? { level: to.name, levelId: to.id } : {}) };
 }
 export function fall(s, t, feet, ev, into = null, from = null, sent = false, via = null) {
   // A pit's own depth is read in the pit's own column (not under a big creature's anchor, which may be another hex, or one an earlier pit of a wide pit has dug).
