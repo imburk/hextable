@@ -256,11 +256,23 @@ export const warlock = {
         {
           "id": "agonizing-blast-true-strike",
           "name": "Agonizing Blast (True Strike)",
-          "tier": "manual",
-          "text": "Add your Charisma modifier to True Strike's damage. Needs Warlock level 2 and the cantrip. True Strike is the DM's (the engine does not resolve it), so this is too.",
+          "tier": "auto",
+          "text": "Add your Charisma modifier to the damage rolls of True Strike. Needs Warlock level 2 and the cantrip.",
           "requires": {
             "level": 2,
             "spell": "true-strike"
+          },
+          "grants": {
+            "modifiers": [
+              {
+                "on": "damage.dealt",
+                "op": "add",
+                "value": {
+                  "mod": "cha"
+                },
+                "spell": "true-strike"
+              }
+            ]
           }
         },
         {
@@ -653,11 +665,17 @@ export const warlock = {
         {
           "id": "repelling-blast-true-strike",
           "name": "Repelling Blast (True Strike)",
-          "tier": "manual",
-          "text": "When True Strike hits a Large or smaller creature, you can push it up to 10 feet straight away. Needs Warlock level 2 and the cantrip. True Strike is the DM's (the engine does not resolve it), so this is too.",
+          "tier": "auto",
+          "text": "When True Strike hits a Large or smaller creature, you can push it up to 10 feet straight away. Needs Warlock level 2 and the cantrip.",
           "requires": {
             "level": 2,
             "spell": "true-strike"
+          },
+          "grants": {
+            "repel": {
+              "spell": "true-strike",
+              "feet": 10
+            }
           }
         },
         {
