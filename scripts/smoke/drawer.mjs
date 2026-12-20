@@ -616,6 +616,23 @@ async function drawerPass(browser, url, label, opts) {
         await page.click('#turn-text'); await waitShown(page, '#drawer'); await waitShown(page, '#tracker');
         await closeMenu(page);
       });
+      // #1963: two thrown weapons on the bar were told apart only by a cut name ("Ja…, thrown"). The name is whole on top and the qualifier a small line under it.
+      await run.do('a quick-bar chip with a qualifier keeps its weapon name whole, with the qualifier on a line under it and no comma (#1963)', async () => {
+        const turn0 = await state(page, (S) => S.encounter.turn);
+        await page.evaluate(() => { const h = window.hextable, E = h.state.encounter; E.turn = E.order.findIndex((o) => o.id === 'fighter'); h.state.entities.fighter.attacks.splice(0, 1, { id: 'handaxe', name: 'Handaxe', type: 'melee', bonus: 5, damage: '1d6+3', dtype: 'slashing', reach: 5, thrown: true, range: [20, 60] }); h.select('fighter'); });      // the view's own copy of the state: Brenna has a Javelin and a Handaxe, her turn
+        await wait(page, () => document.querySelectorAll('#turn-quick .tq-q').length > 0, null, 10000);
+        const chips = await page.evaluate(() => [...document.querySelectorAll('#turn-quick .tq')].map((b) => { const n = b.querySelector('span:first-child'), q = b.querySelector('.tq-q'), r = (e) => e.getBoundingClientRect(); return { text: b.textContent, label: b.getAttribute('aria-label'), name: n.textContent, cut: n.scrollWidth > n.clientWidth + 1, q: q?.textContent ?? null, under: q ? r(q).top >= r(n).bottom - 2 : null, h: r(b).height }; }));
+        const withQ = chips.filter((c) => c.q);
+        if (!withQ.length) throw new Error(`no chip carries a qualifier: ${JSON.stringify(chips)}`);
+        for (const c of chips) {
+          if (c.cut) throw new Error(`a chip's name is cut: ${JSON.stringify(c)}`);
+          if (c.text.includes(',')) throw new Error(`a chip has a comma in it: ${JSON.stringify(c)}`);
+          if (c.h < 40) throw new Error(`a chip is under a thumb high: ${JSON.stringify(c)}`);
+        }
+        for (const c of withQ) if (!c.under || !/\(thrown\)|\(two-handed\)/.test(c.label)) throw new Error(`the qualifier is not under the name, or the label lost it: ${JSON.stringify(c)}`);
+        await page.evaluate((t) => { window.hextable.state.encounter.turn = t; }, turn0);
+        await page.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/drawer-quick-${phone ? 'phone' : 'wide'}.png` : '/dev/null' }).catch(() => {});
+      });
       await run.do('an order made in Arrange survives a reload', async () => {
         await page.evaluate(() => window.hextable.drawer.open('settings/arrange'));
         await page.click('#arrange .arr-row[data-key="settings"] [data-move="1"]'); await page.click('#arrange .arr-row[data-key="chars"] [data-move="1"]');

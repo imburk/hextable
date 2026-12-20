@@ -416,7 +416,8 @@ body[data-menu-motion="appear"] .fold-chev { transition: none; }
 #dm-places .rf-foes { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #dm-places .rf-room { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 #dm-places .rf-room button { min-height: 44px; }
-/* #1815: a weapon's second form keeps its suffix when the name is cut ("Javelin", "Javelin, thrown"). */
-#turn-quick .tq { display: flex; align-items: center; justify-content: center; }
-#turn-quick .tq span:first-child { flex: 0 1 auto; min-width: 0; }
-#turn-quick .tq .tq-sfx { flex: none; overflow: visible; }
+/* #1963: a weapon's second form: the name whole on top, the qualifier ("thrown", "two-handed") a small line under it; when the width is short the qualifier goes, not the name. */
+#turn-quick .tq { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#turn-quick .tq span:first-child { flex: 0 0 auto; max-width: 100%; }
+#turn-quick .tq .tq-q { flex: 0 1 auto; max-width: 100%; font-size: 11px; font-weight: 400; line-height: 1.1; color: var(--muted); }
+#turn-quick .tq-feat .tq-sfx { overflow: visible; }

@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 // Solo as the DM at 1280x800 and at 390x844 with touch, on hexes and on squares. Lead sends `partyFollow` and the popup opens with the
 // leader fixed in front and a token for exactly those the engine says follow; a preset and OK send `formation { shape }`; a token dragged
 // (mouse) or tapped and then a cell tapped (touch) sends `formation { slots }`; Cancel sends nothing; after the leader has walked, the
-// places show as faint cells on the map; Lead the party falls in at once in three taps (#1828), the sheet one tap further; in a fight there is no Lead and no Formation row. SMOKE_SHOTS=<dir> saves screenshots.
+// places show as faint cells on the map; Lead the party falls in at once in three taps (#1828), the sheet one tap further; in a fight there is no Lead and no Change. Lead's second line (#1957): "Leading · <shape>" with Change, which opens the popup at once; and "<name> leads" with Take the lead for another member. SMOKE_SHOTS=<dir> saves screenshots.
 
 const ids = (page) => state(page, (S) => Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead && !x.hidden && x.follow === 'fighter').map((x) => x.id).sort());
 const rowClick = async (page, id) => {
@@ -125,6 +125,31 @@ async function pass(browser, url, label, opts, grid) {
         await page.click('#fm [data-shape="wedge"]'); await page.click('#fm-cancel'); await waitShown(page, '#fm', false);
         await sleep(200);
         if (JSON.stringify(await state(page, (S) => S.entities.fighter.formation)) !== before) throw new Error('Cancel changed the formation');
+      });
+
+      // Decision 6 (#1957): Lead's second line, both ways. Change is the one tap to the popup; another member sees who leads and may take the lead.
+      await run.do('Lead\'s second line: "Leading · shape · Change" opens the popup at once; another member sees "Name leads · Take the lead"', async () => {
+        await panelTab(page, 'explore');
+        const line = () => page.$eval('#ap-explore .ap-lead2', (d) => ({ t: d.textContent.replace(/\s+/g, ' ').trim(), h: Math.round(d.querySelector('button').getBoundingClientRect().height) }));
+        const l = await line();
+        if (!/^Leading · .+ Change$/.test(l.t) || l.h < 44) throw new Error(`the line while leading: ${JSON.stringify(l)}`);
+        const verbs = await page.$$eval('#ap-explore .ap-verbs [data-row]', (b) => b.map((x) => x.dataset.row));
+        if (JSON.stringify(verbs) !== JSON.stringify(['search', 'hide', 'follow', 'lead'])) throw new Error(`verbs ${verbs}`);
+        if ((await page.$$('#ap-explore [data-row="formation"]')).length !== 1 || !(await page.$('#ap-explore .ap-lead2 [data-row="formation"]'))) throw new Error('Formation is not only the second line\'s Change');
+        await page.click('#ap-explore .ap-lead2 [data-row="formation"]'); await waitShown(page, '#fm'); await shot('change');
+        await page.click('#fm-cancel'); await waitShown(page, '#fm', false);
+        const who = await state(page, (S) => S.entities.fighter.name);
+        await page.evaluate(() => window.hextable.select('rogue')); await sleep(300);
+        await panelTab(page, 'explore');
+        const o = await page.$eval('#ap-explore .ap-lead2', (d) => d.textContent.replace(/\s+/g, ' ').trim());
+        if (o !== `${who} leads Take the lead`) throw new Error(`the line for another: ${o}`);
+        await page.click('#ap-explore .ap-lead2 [data-row="takeLead"]');
+        await wait(page, () => Object.values(window.hextable.state.entities).filter((x) => x.follow === 'rogue').length >= 2);
+        await panelTab(page, 'explore');
+        if (!/^Leading · /.test(await page.$eval('#ap-explore .ap-lead2', (d) => d.textContent))) throw new Error('the rogue leads and the line does not say so');
+        await page.evaluate(() => { const h = window.hextable; h.select('fighter'); h.act({ type: 'partyFollow', leader: 'fighter' }); });
+        await wait(page, () => Object.values(window.hextable.state.entities).filter((x) => x.follow === 'fighter').length >= 2);
+        await closeMenu(page);
       });
 
       await run.do('the DM\'s marching order has the control, and in a fight neither Lead nor Formation is offered', async () => {

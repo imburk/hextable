@@ -47,6 +47,13 @@ export function formationWhy(S, e, { dm = false, mine = false } = {}) {
 }
 // Whether the party is following `e` now (the Formation control needs someone to place; a player is refused otherwise).
 export const leads = (S, e) => !!e && followersOf(S, e.id).length > 0;
+// Who leads, as `e` sees it (Decision 6 of docs/specs/player-screen.md, "Pip leads · Take the lead"): the creature `e` follows, else another of the party the others follow; null when nobody leads.
+export function leaderOf(S, e) {
+  if (!e) return null;
+  const f = e.follow && S.entities[e.follow];
+  if (f && !f.dead && f.id !== e.id) return f;
+  return Object.values(S.entities).find((x) => x.id !== e.id && x.side === 'party' && !x.dead && leads(S, x)) ?? null;
+}
 export const whyNoFormation = (S, e, o) => formationWhy(S, e, o) || (leads(S, e) ? '' : `${e.name} isn't leading anyone.`);
 
 // The places to draw for `shape` behind `leader`: { slots, known }. Presets are dealt in marching order, the column is single file, held
