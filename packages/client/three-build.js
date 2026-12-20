@@ -5,6 +5,7 @@
 import { HEX, gridOf, col as cellCol, key as cellKey, parse as cellParse } from './shared/grid.js';
 import { allTiles, footprint, ground, shown, surfaces, under } from './shared/space.js';
 import { objectBlocks, objectDef, objectSegment } from './shared/walls.js';
+import { ambientAt, inView } from './shared/sight.js';
 import { buildFloors, caveLevels, caveOf, cellParts, cutaway } from './floors.js';
 
 export const UNIT = Math.sqrt(3) / 5;                       // drawing units per foot: a hex is 5 ft across
@@ -165,9 +166,10 @@ const sideAt = (shape, i) => { const a = shape[i], b = shape[(i + 1) % shape.len
 export class Builder {
   constructor(G = HEX) { this.d = []; this.shape = shapeOf(G); }
   get count() { return this.d.length / 10; }
+  // `col` is one colour, or a function of the vertex ([x, y, z]) that gives the colour there (S8a: the ground's shade differs from corner to corner).
   tri(a, b, c, col) {
     const n = norm(cross(sub(b, a), sub(c, a)));
-    for (const p of [a, b, c]) this.d.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], col[3] ?? 1);
+    for (const p of [a, b, c]) { const k = typeof col === 'function' ? col(p) : col; this.d.push(p[0], p[1], p[2], n[0], n[1], n[2], k[0], k[1], k[2], k[3] ?? 1); }
   }
   quad(a, b, c, d, col) { this.tri(a, b, c, col); this.tri(a, c, d, col); }
   ring(cx, cz, r, y, sides, rot) {
@@ -263,21 +265,96 @@ function tangle(b, x, z, y, q, r, c, locked) {
     b.tri([bx - Math.cos(tw) * hw, y, bz - Math.sin(tw) * hw], [bx + Math.cos(tw) * hw, y, bz + Math.sin(tw) * hw], [bx + Math.cos(a) * lean, y + hh, bz + Math.sin(a) * lean], col);
   }
 }
+// ---- Light baked into the ground (S8a, docs/specs/sight.md "Build notes: S8 light sources (design)") ----
+// Only what the view sends: a creature in `entities` carrying a `light` that stands in a tile in view now, and a map object in a lit state (the content table's `light`) in a tile in view now.
+// A remembered thing lights nothing, and nothing is placed from `sight.light` alone. Returns [{ level, pos, bright, dim }]; none unless the party is on the rule `light` (`sight.light`).
+export const WARM = [1, 0.62, 0.3];
+const RANK = { bright: 2, dim: 1, dark: 0 };
+export function sentSources(map, sight, entities) {
+  if (!sight?.light) return [];
+  const seen = (lv, h) => !!sight.now?.[lv]?.includes(cellCol(h)), out = [];
+  for (const o of map.objects ?? []) {
+    const l = objectDef(o)?.states[o.state]?.light, lv = l && map.levels.find((x) => x.id === o.level);
+    if (lv && seen(lv.id, o.at)) out.push({ level: lv.id, pos: { q: o.at.q, r: o.at.r, z: lv.z + (lv.tiles[cellCol(o.at)]?.h ?? 0) }, bright: l.bright, dim: l.dim });
+  }
+  for (const e of Object.values(entities ?? {})) {
+    if (!e?.pos || !e.light || !(e.light.bright > 0 || e.light.dim > 0)) continue;
+    const sf = under(map, e.pos);
+    if (sf && seen(sf.level.id, e.pos)) out.push({ level: sf.level.id, pos: e.pos, bright: e.light.bright, dim: e.light.dim });
+  }
+  return out;
+}
+export const sourceSig = (map, sight, entities) => sentSources(map, sight, entities).map((s) => `${s.level}@${s.pos.q},${s.pos.r},${s.pos.z}:${s.bright}/${s.dim}`).join(';');
+// How warm a tile `d` feet from a source is, 0 to 1: full at the source, 0.7 at the edge of its bright light, half just past it, falling to nothing at bright + dim.
+export const warmthAt = (d, bright, dim) => (d > bright + dim ? 0 : d <= bright ? 1 - 0.3 * (d / bright) : 0.5 * (1 - (d - bright) / (dim + 5)));
+// What the party's sight makes of each tile of the ground: { f: how bright (the server's three steps; 0.5 remembered), w: warmth, g: 1 for a tile seen only by Darkvision }.
+// `paint(colour, level, key, p)` is a tile's colour so lit; given a point p ([x, y, z] in drawing units) it is the colour there, the shade of the tiles in view round it blended
+// smoothly (a remembered tile is never blended in, so the edge of what is seen stays sharp). Warmth only where the sent light is above the map's own ambient there.
+export function litLook({ map, sight, entities, torch = WARM }) {
+  const G = gridOf(map), now = new Map(Object.entries(sight.now ?? {}).map(([l, cols]) => [l, new Set(cols)])), memo = new Map(), warm = new Map();
+  const reach = Math.max(...shapeOf(G).map(([x, z]) => Math.hypot(x, z))), cut = reach * (G.kind === 'hex' ? 1.5 : 1.35);
+  const tileOf = (levelId, k) => map.levels.find((l) => l.id === levelId)?.tiles[k];
+  const levelOf = (id) => map.levels.find((l) => l.id === id);
+  for (const s of sentSources(map, sight, entities)) {
+    const lv = levelOf(s.level), top = warm.get(s.level) ?? warm.set(s.level, new Map()).get(s.level);
+    for (const h of G.range(s.pos, Math.ceil((s.bright + s.dim) / 5))) {
+      const k = cellCol(h), t = lv.tiles[k];
+      if (!t || !now.get(s.level)?.has(k)) continue;
+      const w = warmthAt(G.dist(s.pos, h) * 5, s.bright, s.dim);
+      if (w <= (top.get(k) ?? 0)) continue;
+      if (!inView(map, s.pos, { q: h.q, r: h.r, z: lv.z + (t.h ?? 0) })) continue;
+      top.set(k, w);
+    }
+  }
+  const look = (levelId, k) => {
+    const mk = `${levelId}|${k}`;
+    if (memo.has(mk)) return memo.get(mk);
+    let v = null;
+    if (now.get(levelId)?.has(k)) {
+      const l = sight.light?.[levelId]?.[k], t = tileOf(levelId, k), lv = levelOf(levelId);
+      const sent = RANK[l] ?? 2, amb = t ? RANK[ambientAt(map, { ...cellParse(k), z: lv.z + (t.h ?? 0) })] ?? 2 : 2;
+      v = { f: l === 'dark' ? 0.38 : l === 'dim' ? 0.7 : 1, w: sent > amb ? warm.get(levelId)?.get(k) ?? 0 : 0, g: l === 'dark' ? 1 : 0 };
+    }
+    memo.set(mk, v);
+    return v;
+  };
+  const paint = (c, levelId, k, p) => {
+    const own = look(levelId, k);
+    if (!own) return c.map((v) => v * 0.5);
+    let { f, w, g } = own;
+    if (p) {
+      let sf = 0, sw = 0, sg = 0, sum = 0;
+      const t0 = G.fromWorld(p[0], p[2]);
+      for (const h of [t0, ...G.neighbors(t0)]) {
+        const L = look(levelId, cellCol(h));
+        if (!L) continue;
+        const o = G.toWorld(h), wt = cut - Math.hypot(o.x - p[0], o.z - p[2]);
+        if (wt <= 0) continue;
+        sf += L.f * wt; sw += L.w * wt; sg += L.g * wt; sum += wt;
+      }
+      if (sum > 0) { f = sf / sum; w = sw / sum; g = sg / sum; }
+    }
+    const gray = (c[0] + c[1] + c[2]) / 3;
+    return c.map((v, i) => Math.min(1, (v + (gray - v) * 0.6 * g) * f * (1 + 0.6 * w * (torch[i] * 1.15 - 1))));
+  };
+  return { look, paint };
+}
 // `hasPicture(levelId)` says whether a level's picture has arrived. Returns the builders, the floors (for walls and the cut-away) and
 // the pictures to draw ({ asset, x0, x1, z0, z1, y }).
-export function buildTerrain({ map, enc, sight, theme: th, ceiling, hasPicture = () => false }) {
+export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false }) {
   const G = gridOf(map), b = new Builder(G), sb = new Builder(), gb = new Builder(G), sh = th.shadow ?? { a: 0.4 };
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
   const caves = th.floors === 'rooms' && th.caves ? new Set(caveLevels(map)) : new Set();
   const rooms = th.floors === 'rooms' ? new Set([...map.levels.filter((l) => map.walls.some((w) => w.level === l.id) || map.regions.some((r) => r.level === l.id)).map((l) => l.id), ...caves]) : new Set();
   const now = new Map(Object.entries(sight?.now ?? {}).map(([l, cols]) => [l, new Set(cols)]));
-  const seenShade = (levelId, k) => (!sight ? 1 : !now.get(levelId)?.has(k) ? 0.5 : sight.light?.[levelId]?.[k] === 'dark' ? 0.38 : sight.light?.[levelId]?.[k] === 'dim' ? 0.7 : 1);
+  const lit = sight ? litLook({ map, sight, entities, torch: th.torch }) : null;       // S8a: what the sight rules make of each tile, smooth from corner to corner
+  // A tile's colour as seen (`p` omitted), or the colour at a vertex of it (`p`): the shade of the tiles in view about it blended, a warm cast near a sent light, grey where only Darkvision sees.
+  const paintOf = (levelId, k, c, p) => (lit ? lit.paint(c, levelId, k, p) : c);
   const tintOf = (lv, key, base) => {
     let c = base.slice();
     if (enc && !enc.arena[key]) { const g = (c[0] + c[1] + c[2]) / 3; c = c.map((v) => (v * 0.35 + g * 0.65) * 0.5); }
     if (!shown(map, lv.id, { ...cellParse(key), z: lv.z + (lv.tiles[key]?.h ?? 0) })) c = c.map((v, i) => v * 0.45 + (i === 2 ? 0.1 : 0.02));
-    const f = seenShade(lv.id, key);
-    return f === 1 ? c : c.map((v) => v * f);
+    return paintOf(lv.id, key, c);
   };
   const pictured = new Set(map.levels.filter((l) => hasPicture(l.id) && !hid(l.id)).map((l) => l.id)), pictures = [];
   for (const l of map.levels) {
@@ -300,14 +377,15 @@ export function buildTerrain({ map, enc, sight, theme: th, ceiling, hasPicture =
     let c = tileColour(t, th.tiles[t.t], th).map((v) => v * j);
     if (locked) { const g = (c[0] + c[1] + c[2]) / 3; c = c.map((v) => (v * 0.35 + g * 0.65) * 0.5); }
     if (!shown(map, h.level.id, h)) c = c.map((v, i) => v * 0.45 + (i === 2 ? 0.1 : 0.02));
-    const f = seenShade(h.level.id, cellCol(h));
-    if (f !== 1) c = c.map((v) => v * f);
+    const c0 = c, hk = cellCol(h);
+    c = paintOf(h.level.id, hk, c0);
+    const at = (m) => (lit ? (p) => shade(paintOf(h.level.id, hk, c0, p), m) : null);       // by vertex, the shade blending from tile to tile
     const rim = shade(c, th.rim);
     if (!room) {
-      b.flatHex(w.x, w.z, y, 0, 0.86, [...c, 1]);
-      b.flatHex(w.x, w.z, y, 0.86, 1, rim);
+      b.flatHex(w.x, w.z, y, 0, 0.86, at(1) ?? [...c, 1]);
+      b.flatHex(w.x, w.z, y, 0.86, 1, at(th.rim) ?? rim);
       const top = b.cellRing(w.x, w.z, 1, y), bot = b.cellRing(w.x, w.z, 1, lowest ? Math.min(-1.5, y - 1.5) : y - SLAB);
-      for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], shade(c, th.side)); }
+      for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], at(th.side) ?? shade(c, th.side)); }
     }
     if (t.overgrown === true) {
       overgrown++;
@@ -334,12 +412,12 @@ export function buildTerrain({ map, enc, sight, theme: th, ceiling, hasPicture =
         let c = tileColour(t, th.tiles[t.t], th).slice();
         if (locked) { const g = (c[0] + c[1] + c[2]) / 3; c = c.map((v) => (v * 0.35 + g * 0.65) * 0.5); }
         if (!shown(map, lv.id, { ...hex, z: hz })) c = c.map((v, i) => v * 0.45 + (i === 2 ? 0.1 : 0.02));
-        const f = seenShade(lv.id, key);
-        if (f !== 1) c = c.map((v) => v * f);
-        const grid = shade(c, th.grid ?? 0.92);
+        const c0 = c;
+        c = paintOf(lv.id, key, c0);
+        const grid = lit ? (p) => shade(paintOf(lv.id, key, c0, p), th.grid ?? 0.92) : shade(c, th.grid ?? 0.92);
         const { inner, rim } = cellParts(cell, 0.955, G);
         const fan = (poly, col) => { const m = wpt(centroidOf(poly), y); for (let i = 0; i < poly.length; i++) b.tri(wpt(poly[(i + 1) % poly.length], y), wpt(poly[i], y), m, col); };
-        if (inner) fan(inner, [...c, 1]);
+        if (inner) fan(inner, lit ? (p) => [...paintOf(lv.id, key, c0, p), 1] : [...c, 1]);
         for (const r of rim) fan(r, grid);
       }
       for (const e of pa.outline) {
@@ -349,14 +427,15 @@ export function buildTerrain({ map, enc, sight, theme: th, ceiling, hasPicture =
         let c = tileColour(t, th.tiles[t.t], th).slice();
         if (locked) { const g = (c[0] + c[1] + c[2]) / 3; c = c.map((v) => (v * 0.35 + g * 0.65) * 0.5); }
         if (!shown(map, lv.id, { ...cellParse(key), z: lv.z + (t.h ?? 0) })) c = c.map((v, i) => v * 0.45 + (i === 2 ? 0.1 : 0.02));
-        const f = seenShade(lv.id, key);
-        if (f !== 1) c = c.map((v) => v * f);
+        const c0 = c;
+        c = paintOf(lv.id, key, c0);
+        const side = lit ? (p) => shade(paintOf(lv.id, key, c0, p), th.side) : shade(c, th.side), edge = (m) => (lit ? (p) => shade(paintOf(lv.id, key, c0, p), m) : shade(c, m));
         const low = e.lowest ? Math.min(-1.5, y - 1.5) : y - SLAB, bot = e.kind === 'drop' ? Math.min(low, e.toTop * UNIT) : low;
         const A = wpt(e.a, y), B = wpt(e.b, y), a2 = wpt(e.a, bot), b2 = wpt(e.b, bot);
-        b.quad(A, B, b2, a2, shade(c, th.side));
+        b.quad(A, B, b2, a2, side);
         const la = wpt(e.a, y + 0.03), lb = wpt(e.b, y + 0.03), ia = wpt(e.ia, y + 0.03), ib = wpt(e.ib, y + 0.03), fa = wpt(e.ia, y), fb = wpt(e.ib, y);
-        b.quad(lb, la, ia, ib, shade(c, th.rim));
-        b.quad(ib, ia, fa, fb, shade(c, th.rim * 0.9));
+        b.quad(lb, la, ia, ib, edge(th.rim));
+        b.quad(ib, ia, fa, fb, edge(th.rim * 0.9));
       }
     }
     if (caves.has(fl.id)) drawCave(b, caveOf(map, fl), lv, tintOf, th);

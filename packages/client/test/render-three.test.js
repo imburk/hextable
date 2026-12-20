@@ -309,3 +309,91 @@ test('the renderer says where a body is drawn and frames a hero with foes, and t
   const lazy = Object.create(LazyThree.prototype); lazy.inner = null;
   assert.equal(lazy.frame(['a'], {}), false, 'before the renderer is loaded there is nothing to frame: the caller looks at the creature as before'); assert.equal(lazy.bodyOf('a'), null);
 });
+
+// ---------- light baked into the ground (S8a, #1986) ----------
+const SIGHT = await load('shared/sight.js'), { gridOf } = await load('shared/grid.js');
+// A dark cave: the valley's ground with its ambient light set to dark, a torch-bearer at the middle, and the sight the server would send under the rule `light` (the same `lightSources` and `lightAt`).
+const cave = (grid = 'hex', reach = 9) => {
+  const S = world(null), lv = S.map.levels[0];
+  if (grid === 'square') S.map.grid = 'square';
+  lv.light = 'dark';
+  const me = Object.values(S.entities)[0];
+  const at = { q: 0, r: 0, z: 0 };
+  for (const e of Object.values(S.entities)) { e.light = undefined; e.pos = { q: 40, r: 40, z: 0 }; }
+  me.pos = at; me.light = { bright: 20, dim: 20 };
+  const near = Object.keys(lv.tiles).filter((k) => { const [q, r] = k.split(',').map(Number); return Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= reach; });
+  const now = { [lv.id]: near.slice().sort() }, light = { [lv.id]: {} }, src = SIGHT.lightSources(S, { party: true });
+  for (const k of near) { const [q, r] = k.split(',').map(Number), l = SIGHT.lightAt(S, { q, r, z: 0 }, src); if (l !== 'bright') light[lv.id][k] = l; }
+  return { S, lv, me, near, sight: { rule: 'light', now, light } };
+};
+const build = (c, extra = {}) => B.buildTerrain({ map: c.S.map, enc: null, sight: c.sight, entities: c.S.entities, theme, ceiling: Infinity, ...extra });
+// The colour of the top of a tile's own centre: the first vertex of the first triangle with this tile's centre y that sits at its centre.
+const centreOf = (t, S, key) => {
+  const [q, r] = key.split(',').map(Number), w = gridOf(S.map).toWorld({ q, r }), y = B.surfY(0, S.map.levels[0].tiles[key]), d = t.terrain.d;
+  for (let i = 0; i < d.length; i += 10) if (Math.abs(d[i] - w.x) < 1e-6 && Math.abs(d[i + 2] - w.z) < 1e-6 && Math.abs(d[i + 1] - y) < 1e-6) return d.slice(i + 6, i + 9);
+  throw new Error(`no centre vertex for ${key}`);
+};
+const warmth = (c) => c[0] / Math.max(c[2], 1e-6);        // red over blue: a warm cast raises it
+test('a torch in a dark cave: the bright ring is warm, the dim ring half as warm, past it nothing', () => {
+  const c = cave(), tile = (n) => `${n},0`;
+  assert.deepEqual(B.sentSources(c.S.map, c.sight, c.S.entities).map((s) => [s.bright, s.dim]), [[20, 20]], 'the torch is a source the view sends');
+  const base = B.buildTerrain({ map: c.S.map, enc: null, sight: c.sight, entities: {}, theme, ceiling: Infinity });        // the same shade, no torch sent
+  const lit = build(c);
+  assert.ok(finite(lit.terrain));
+  assert.equal(c.sight.light.ground[tile(2)], undefined, 'two hexes out is bright');
+  assert.equal(c.sight.light.ground[tile(6)], 'dim', 'six hexes out is dim');
+  assert.equal(c.sight.light.ground[tile(9)], 'dark', 'nine hexes out is dark');
+  const w = (n) => warmth(centreOf(lit, c.S, tile(n))) / warmth(centreOf(base, c.S, tile(n)));
+  assert.ok(w(2) > 1.2, 'the bright ring is warmer than the same tile without the torch');
+  assert.ok(w(6) > 1.02 && w(6) < w(2), 'the dim ring is warm, but less');
+  assert.ok(Math.abs(w(9) - 1) < 1e-9, 'past the torch there is no tint');
+  const lum = (n) => centreOf(lit, c.S, tile(n)).reduce((a, v) => a + v, 0);
+  assert.ok(lum(2) > lum(6) && lum(6) > lum(9), 'and the brightness is still the three steps: bright, dim, dark');
+});
+test('a tile seen only by Darkvision is drawn grey', () => {
+  const c = cave(), k = '9,0', spread = (v) => Math.max(...v) - Math.min(...v) || 1e-9, tint = (sight) => centreOf(B.buildTerrain({ map: c.S.map, enc: null, sight, entities: c.S.entities, theme, ceiling: Infinity }), c.S, k);
+  assert.equal(c.sight.light.ground[k], 'dark');
+  const seen = tint(c.sight), asDim = structuredClone(c.sight); asDim.light.ground[k] = 'dim';
+  const dim = tint(asDim).map((v) => v * 0.38 / 0.7);        // the same tile as a dim one, scaled to the dark step's shade
+  assert.ok(spread(seen) < spread(dim) * 0.5, 'less colour than the same tile seen by ordinary light at that shade');
+});
+test('a source the view does not send adds no tint', () => {
+  const c = cave();
+  const lit = build(c), noEnts = B.buildTerrain({ map: c.S.map, enc: null, sight: c.sight, entities: {}, theme, ceiling: Infinity }), unsent = { ...c.sight, light: undefined };
+  assert.deepEqual(B.sentSources(c.S.map, c.sight, {}), [], 'no creature sent, no source');
+  assert.deepEqual(B.sentSources(c.S.map, unsent, c.S.entities), [], 'no sent light, no source');
+  assert.notDeepEqual(lit.terrain.d, noEnts.terrain.d);
+  // a bearer who is not in view now (a remembered one) lights nothing
+  const away = structuredClone(c); away.S.entities[c.me.id].pos = { q: 12, r: 0, z: 0 };
+  assert.deepEqual(B.sentSources(away.S.map, away.sight, away.S.entities), [], 'a torch in a tile not in view lights nothing');
+  // a lit hall is not warmed by a torch: where the map's ambient is bright nothing is tinted
+  const hall = cave(); hall.lv.light = 'bright'; hall.sight.light = {};
+  assert.deepEqual(hall.sight.light, {});
+  const a = build(hall), b = B.buildTerrain({ map: hall.S.map, enc: null, sight: hall.sight, entities: {}, theme, ceiling: Infinity });
+  assert.deepEqual(a.terrain.d, b.terrain.d, 'a torch in a bright hall tints nothing');
+});
+test('the ground shades smoothly from corner to corner, and a remembered neighbour does not blend into a tile in view', () => {
+  const c = cave(), d = build(c).terrain.d, colours = new Set();
+  for (let i = 0; i < d.length; i += 10) colours.add(d.slice(i + 6, i + 9).map((v) => v.toFixed(4)).join());
+  assert.ok(colours.size > 40, 'the colours differ from vertex to vertex');
+  // On the rule `los` every tile in view is as bright as any other, so a tile in view keeps its colour all over its top, with a remembered neighbour beside it or not.
+  const w = gridOf(c.S.map).toWorld({ q: 3, r: 0 }), R = Math.hypot(gridOf(c.S.map).toWorld({ q: 4, r: 0 }).x - w.x, 0) / Math.sqrt(3), full = { rule: 'los', now: c.sight.now }, cut = { rule: 'los', now: { ground: c.sight.now.ground.filter((x) => x !== '4,0') } };
+  const top = (sight) => { const t = B.buildTerrain({ map: c.S.map, enc: null, sight, entities: {}, theme, ceiling: Infinity }).terrain.d, out = []; for (let i = 0; i < t.length; i += 10) if (Math.hypot(t[i] - w.x, t[i + 2] - w.z) < 0.87 * R) out.push(t.slice(i + 6, i + 9).join()); return out; };
+  assert.ok(top(full).length > 0);
+  assert.deepEqual(top(cut), top(full), 'the middle and the 0.86 ring of a tile in view are its own colour whatever lies beside it');
+  const near = (sight) => { const t = B.buildTerrain({ map: c.S.map, enc: null, sight, entities: {}, theme, ceiling: Infinity }).terrain.d, e = gridOf(c.S.map).toWorld({ q: 4, r: 0 }), out = new Set(); for (let i = 0; i < t.length; i += 10) if (Math.hypot(t[i] - e.x, t[i + 2] - e.z) < 0.05) out.add(t.slice(i + 6, i + 9).join()); return out; };
+  assert.ok([...near(cut)].every((col) => col.split(',').every((v) => Number(v) < 1)), 'the remembered tile itself is shaded as remembered (half)');
+});
+test('on squares the same torch warms a square', () => {
+  const c = cave('square', 9), lit = build(c);
+  assert.ok(finite(lit.terrain) && lit.terrain.count > 0);
+  assert.ok(B.sentSources(c.S.map, c.sight, c.S.entities).length === 1);
+  const base = B.buildTerrain({ map: c.S.map, enc: null, sight: { ...c.sight, light: undefined }, entities: c.S.entities, theme, ceiling: Infinity });
+  assert.notDeepEqual(lit.terrain.d, base.terrain.d, 'squares are tinted too');
+});
+test('S8a draws the ground as before where there is no sight, and costs no extra triangles', () => {
+  const c = cave(), a = build(c), none = B.buildTerrain({ map: c.S.map, enc: null, sight: null, entities: c.S.entities, theme, ceiling: Infinity });
+  assert.equal(a.terrain.count, none.terrain.count, 'the same triangles: only the colours differ');
+  assert.equal(B.sourceSig(c.S.map, null, c.S.entities), '');
+  assert.ok(B.sourceSig(c.S.map, c.sight, c.S.entities).length > 0);
+});

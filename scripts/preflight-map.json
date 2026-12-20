@@ -1468,5 +1468,18 @@
     ],
     "smoke": [],
     "why": "#1966: flame-hint.test.js runs coverHint cut out of app.js with stubs for every name it uses; a new helper coverHint calls needs a stub there (branch CI caught it, preflight did not)"
+  },
+  {
+    "when": [
+      "packages/client/three-build.js"
+    ],
+    "tests": [
+      "packages/client/test/render-three.test.js"
+    ],
+    "smoke": [
+      "three-parity",
+      "three"
+    ],
+    "why": "#1986: three-build.js `buildTerrain` paints the ground by vertex (the shade of the tiles in view blended, the warm cast of a sent light, grey for Darkvision, `litLook`); the three-parity golden must not change under the `rooms` rule, and `three` takes shots of a lit cave at 1280x800 and 390x844"
   }
 ]
