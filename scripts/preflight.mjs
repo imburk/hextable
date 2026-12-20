@@ -276,6 +276,41 @@ export function sizeProblems(cwd, base, head = null) {
   return out;
 }
 
+// ---- shrinking docs (#1984): a rewrite from a truncated read cuts lines nobody meant to touch ----
+// For each changed `.md` under docs/ (and AGENTS.md), against the merge base: fail when it loses more than SHRINK_LINES lines net or
+// more than SHRINK_RATIO of its lines, unless the issue body carries a line `**Shrinks:** <path>` for that file.
+export const SHRINK_LINES = 40, SHRINK_RATIO = 0.15;
+export const SHRINK_RE = /^docs\/.*\.md$|^AGENTS\.md$/;
+export function shrinksOf(...texts) {
+  const out = [];
+  for (const text of texts) for (const line of String(text || '').replace(/\r/g, '').split('\n')) {
+    const m = line.match(/^\s*(?:[-*>]\s+)?\*\*Shrinks:\*\*\s*(.+)$/);
+    if (m) for (const t of m[1].split(/[\s,]+/)) { const x = t.replace(/[`*]/g, '').replace(/^\.?\//, ''); if (x) out.push(x); }
+  }
+  return [...new Set(out)];
+}
+export function shrinkProblems(cwd, base, head = null, allowed = []) {
+  const g = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
+  const mb = g(['merge-base', base, head || 'HEAD']);
+  if (mb.status !== 0) return [`no merge base with ${base}`];
+  const mbSha = mb.stdout.trim();
+  const lines = (t) => (t === '' ? 0 : t.split('\n').length - (t.endsWith('\n') ? 1 : 0));
+  const out = [];
+  const names = g(['diff', '--name-only', '--no-renames', '--diff-filter=MD', mbSha, ...(head ? [head] : [])]).stdout.split('\n').filter((f) => SHRINK_RE.test(f));
+  for (const f of names) {
+    const was = g(['show', `${mbSha}:${f}`]);
+    if (was.status !== 0) continue;
+    let now;
+    if (head) { const r = g(['show', `${head}:${f}`]); now = r.status === 0 ? r.stdout : ''; }
+    else { try { now = readFileSync(join(cwd, f), 'utf8'); } catch { now = ''; } }
+    const a = lines(was.stdout), b = lines(now), lost = a - b;
+    if (lost <= 0 || (lost <= SHRINK_LINES && lost <= a * SHRINK_RATIO)) continue;
+    if (allowed.includes(f)) continue;
+    out.push(`shrink: ${f} goes from ${a} to ${b} lines (loses ${lost}, ${Math.round((lost / a) * 100)}%); the limit is ${SHRINK_LINES} lines and ${Math.round(SHRINK_RATIO * 100)}%. If the cut is real, add a line \`**Shrinks:** ${f}\` to the issue body; if not, the file was rewritten from a truncated read: restore it from ${base} and redo the edit`);
+  }
+  return out;
+}
+
 // ---- running ----
 const clip = (s, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
@@ -447,7 +482,8 @@ function main() {
   if (hubs.size) console.log(`not expanded (imported by more than ${HUB} tests): ${[...hubs].map(([f, n]) => `${f} ${n}`).join(', ')}`);
   if (idHubs.size) console.log(`entries not expanded (named by more than ${ID_HUB} tests): ${[...idHubs].map(([id, n]) => `${id} ${n}`).join(', ')}`);
   const branch = head || git(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
-  const t2 = Date.now(), sc = scopeCheck(changed, { issues, branch, noScope: flag('--no-scope'), read: readIssue }), scSecs = Math.round((Date.now() - t2) / 1000);
+  const bodies = [];
+  const t2 = Date.now(), sc = scopeCheck(changed, { issues, branch, noScope: flag('--no-scope'), read: (n) => { const r = readIssue(n); bodies.push(r.body, ...(r.comments || [])); return r; } }), scSecs = Math.round((Date.now() - t2) / 1000);
   if (list) {
     if (sc.note) console.log(sc.note);
     else {
@@ -469,6 +505,8 @@ function main() {
   if (!stage('conflict markers', r.status === 1, r.secs, r.status === 1 ? [] : r.stdout.split('\n').filter(Boolean).slice(0, 5))) stop('conflict markers');
   const dupes = specDupeProblems(ROOT, SPEC_ALLOWED);
   if (!stage('spec duplicates', !dupes.length, null, dupes.slice(0, 8))) stop('spec duplicates');
+  const shr = shrinkProblems(ROOT, base, head, shrinksOf(...bodies));
+  if (!stage('doc shrink', !shr.length, null, shr.slice(0, 8))) stop('doc shrink');
   const smokeFiles = ['scripts/smoke.mjs', ...readdirSync(join(ROOT, 'scripts/smoke')).filter((n) => n.endsWith('.mjs')).map((n) => `scripts/smoke/${n}`)];
   const bad = smokeFiles.filter((f) => spawnSync('node', ['--check', f], { cwd: ROOT }).status !== 0);
   if (!stage('node --check smoke', !bad.length, null, bad.map((f) => `bad: ${f}`))) stop('node --check smoke');
