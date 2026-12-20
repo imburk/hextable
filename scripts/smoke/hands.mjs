@@ -77,7 +77,8 @@ async function hands(browser, url, label, opts) {
         await click('#ap-attacks [data-row="atk:greatsword"]');
         await wait(page, () => document.querySelector('#ap-attacks [data-hand="empty"]')?.getAttribute('aria-expanded') === 'true');
         const offer = await page.textContent('#ap-attacks .ap-handoffer');
-        if (!/Draw Greatsword/.test(offer) || !/Utilize|free/.test(offer)) throw new Error(`the offer: ${offer}`);
+        if (!/Draw Greatsword[\s\S]*Greatsword is a Two-Handed weapon and needs both hands free/.test(offer)) throw new Error(`the offer: ${offer}`);     // not drawn beside the Longsword: the engine's sentence, not a cost
+        if ((await page.getAttribute('#ap-attacks [data-wield="draw:greatsword"]', 'aria-disabled')) !== 'true') throw new Error('the Greatsword offer is not disabled');
         await shot('3-greatsword');
       });
       await run.do('the empty hand lists what is carried with each cost: the Dagger is the turn\'s free interaction; Stow on the Longsword says the same', async () => {
@@ -96,7 +97,6 @@ async function hands(browser, url, label, opts) {
         await wait(page, () => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === 'dagger' && window.hextable.mode.extra?.first?.draw === 'dagger');
         await tapGuarded(page, touch, foe);
         await wait(page, (i) => window.hextable.state.entities[i].hands?.includes('dagger'), id, 15000);
-        await wait(page, () => window.hextable.waiting === 0 || true, null, 5000);
         const e = await hal();
         if (e.hands.join() !== 'longsword,dagger') throw new Error(`hands after: ${e.hands}`);
       });
@@ -111,7 +111,7 @@ async function hands(browser, url, label, opts) {
         await click('#ap-attacks [data-hand="stow:dagger"]');
         await wait(page, () => document.querySelector('#ap-attacks .ap-handoffer')?.textContent.includes('Stow Dagger'));
         const stow = await page.textContent('#ap-attacks .ap-handoffer');
-        if (!/Stow Dagger/.test(stow) || !/free|Utilize|attack/.test(stow)) throw new Error(`stow: ${stow}`);
+        if (!/Stow Dagger[\s\S]*(free: your one interaction|Utilize action)/.test(stow)) throw new Error(`stow: ${stow}`);
         await shot('5-two-weapons');
         await click('#ap-attacks [data-wield="stow:dagger"]');
         await wait(page, (i) => !window.hextable.state.entities[i].hands.includes('dagger'), id, 10000);
@@ -125,6 +125,34 @@ async function hands(browser, url, label, opts) {
         const t = await page.textContent('#sheet-hands');
         if (!/In hand: Longsword\./.test(t)) throw new Error(`the sheet: ${t}`);
         await shot('6-sheet');
+      });
+      await run.do('a Greatsword fills both hands: one chip spanning the row, no empty hand to draw into, and a second weapon is not drawn beside it (the rule on)', async () => {
+        await closePanels(page); await chip(page, 'Hal');
+        await page.evaluate((x) => { const h = window.hextable; h.act({ type: 'wield', actor: x, stow: 'longsword', free: true }); h.act({ type: 'wield', actor: x, draw: 'greatsword', free: true }); }, id);
+        await wait(page, (i) => window.hextable.state.entities[i].hands?.join() === 'greatsword', id, 10000);
+        await panelTab(page, 'attacks');
+        await waitShown(page, '#ap-attacks .ap-hands');
+        const v = await page.evaluate(() => {
+          const r = document.querySelector('#ap-attacks .ap-hands'), b = [...r.querySelectorAll('.ap-hand')], rr = r.getBoundingClientRect(), w = b[0]?.getBoundingClientRect();
+          return { chips: b.map((x) => `${x.querySelector('b').textContent}|${x.querySelector('small').textContent}|${x.classList.contains('both')}`), empty: !!r.querySelector('[data-hand="empty"]'), h: Math.round(w?.height ?? 0), wide: w ? w.width / (rr.width - (r.querySelector('.ap-handl')?.getBoundingClientRect().width ?? 0)) : 0, over: r.scrollWidth > r.clientWidth + 1 };
+        });
+        if (v.chips.join() !== 'Greatsword|Stow · both hands|true' || v.empty || v.h < 44 || v.wide < 0.85 || v.over) throw new Error(`the Hands row with a Greatsword: ${JSON.stringify(v)}`);
+        await page.evaluate((x) => window.hextable.act({ type: 'wield', actor: x, draw: 'dagger' }), id);
+        await sleep(600);
+        if ((await hal()).hands.join() !== 'greatsword') throw new Error(`a Dagger was drawn beside the Greatsword: ${(await hal()).hands}`);
+        await shot('7-greatsword');
+      });
+      await run.do('the sheet says what is in hand: the Greatsword alone; the table rule off changes nothing about it', async () => {
+        await page.evaluate(() => window.hextable.act({ type: 'setting', key: 'weaponsInHand', value: 'off' }));
+        await wait(page, () => window.hextable.state.settings.weaponsInHand === 'off');
+        await page.evaluate((x) => window.hextable.act({ type: 'wield', actor: x, draw: 'dagger' }), id);
+        await sleep(600);
+        if ((await hal()).hands.join() !== 'greatsword') throw new Error(`the rule off: a Dagger was drawn beside the Greatsword: ${(await hal()).hands}`);
+        await panelTab(page, 'attacks');
+        await click('#ap-bar-sheet');
+        await waitShown(page, '#sheet-hands');
+        const t = await page.textContent('#sheet-hands');
+        if (!/In hand: Greatsword\./.test(t)) throw new Error(`the sheet: ${t}`);
       });
     } finally { await ctx.close(); }
   });
