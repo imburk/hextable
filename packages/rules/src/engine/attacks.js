@@ -10,7 +10,7 @@ import { grantOf, rollMode, withGrant } from './rolls.js';
 import { targetable, aimAction, heldRefusal, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
-import { attackRefusal, freshAction, handsFull, isLoading, isUnarmed, steadiest } from '../weapons.js';
+import { afterThrow, attackRefusal, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, steadiest, weaponName } from '../weapons.js';
 import { canSee } from '../sight.js';
 import { makesRangedWeapon, rangedBarred } from '../terrain.js';
 import { conditionName, speedOf } from '../modifiers.js';
@@ -374,7 +374,7 @@ function noStrikeFields(a) {
 // is checked here as far as it can be outside a fight; what needs the fight's budget (its own turn, the Attack action, once a turn)
 // is checked when the attack is spent (grabFor).
 const OPTIONS = ['damage', 'grapple', 'shove'];
-function optionOf(s, e, t, atk, a) {
+function optionOf(s, e, t, atk, a, held) {
   const o = a.option ?? 'damage';
   (typeof o === 'string' && OPTIONS.includes(o)) || fail('Choose an option for the Unarmed Strike: damage, grapple or shove.');
   (o === 'damage' || isUnarmed(atk)) || fail('Grapple and Shove are options of the Unarmed Strike.');
@@ -393,10 +393,50 @@ function optionOf(s, e, t, atk, a) {
   }
   if (o === 'grapple' || a.grab) {
     !(t.cond.grappled?.holds ?? []).some((h) => h.by === e.id) || fail(`${e.name} is already grappling ${t.name}.`);
-    const hands = handsFull(s, e, atk, true);
+    const hands = handsFull(s, e, atk, true, held);
     if (hands) fail(hands);
   }
   return o;
+}
+
+// The change of weapon an attack of the Attack action carries, made before it (docs/specs/hands.md, Decision 4; SRD "Attack": "You can either equip or unequip one weapon when you
+// make an attack as part of this action. You do so either before or after the attack"). `first` is `{ draw: key }` or `{ stow: key }`, checked as `wield` checks it; nothing is
+// changed here. Returns { how, key, hands }: `hands` is what the creature would hold, which the attack's own checks are then asked of, so a refusal leaves the hands as they were.
+// "After the attack" is `budget.swap`, which the attack leaves when it took no `first`; the next `wield` uses it (engine/characters.js, wieldCost).
+function firstChange(s, e, first) {
+  const hands = inHand(e);
+  hands || fail(`${e.name} has no hands the engine keeps: only a character built from a sheet has.`);
+  (!!first && typeof first === 'object' && !Array.isArray(first)) || fail('Name one weapon to draw or stow before the attack.');
+  const how = ['draw', 'stow'].filter((k) => first[k] !== undefined);
+  (how.length === 1 && Object.keys(first).length === 1) || fail('Name one weapon to draw or stow before the attack.');
+  const key = first[how[0]];
+  (typeof key === 'string' && key.length > 0 && key.length <= 80) || fail('Name the weapon by its key.');
+  const name = weaponName(e, key);
+  name !== null || fail(`${e.name} has no such weapon.`);
+  !e.form || fail(`${e.name} is in another form: its weapons are part of it until it turns back.`);
+  const had = hands.filter((k) => k === key).length;
+  if (how[0] === 'stow') { had > 0 || fail(`${e.name} is not holding ${name}.`); return { how: 'stow', key, hands: hands.filter((k, i) => i !== hands.indexOf(key)) }; }
+  had < copiesOf(e, key) || fail(`${e.name} already holds ${name}.`);
+  hands.length + (e.shield ? 1 : 0) + handHolds(s, e).length < 2 || fail(`${e.name} has no hand free for ${name}.`);
+  return { how: 'draw', key, hands: [...hands, key] };
+}
+// Make the change (after every check of the attack has passed). `by`: 'attack' in a fight; 'free' outside one, where a change costs nothing.
+function takeFirst(e, change, by, ev) {
+  e.hands = change.hands;
+  ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [change.how === 'draw' ? 'drew' : 'stowed']: change.key, by });
+}
+// A thrown weapon leaves the hand as the throw is made, hit or miss (Decision 2, rule 3). One drawn as part of its throw was never in hand: nothing changes and nothing is said.
+function throwAway(e, atk, ev) {
+  const hands = afterThrow(e, atk);
+  if (!hands) return;
+  e.hands = hands;
+  ev.push({ type: 'hands', id: e.id, hands: [...hands], by: 'thrown' });
+}
+// An attack of the Attack action was made (the action itself, an attack Extra Attack left, Haste's): it took its change before (`first`), or leaves it for after (`budget.swap`), until
+// the creature's next attack of that action or the end of its turn (the turn's budget is made anew). Only a creature that keeps hands has one.
+function swapLeft(b, e, change) {
+  if (!Array.isArray(e.hands)) return;
+  if (change) delete b.swap; else b.swap = true;
 }
 // Punch and Grab in a fight (SRD Grappler: "When you hit a creature with an Unarmed Strike as part of the Attack action on your
 // turn ... only once per turn"): on its own turn, from the Attack action or the attacks it left, not used yet this turn.
@@ -428,7 +468,7 @@ const base = {
   // monster) attacks with the action of that id; others with their flat attack records.
   // With `familiar` and `via`: the master's familiar attacks (familiarAttack, above).
   attack(s, a, ctx, ev) {
-    if (a.familiar !== undefined) return familiarAttack(s, a, ctx, ev);
+    if (a.familiar !== undefined) { a.first === undefined || fail('A weapon is drawn or stowed with a creature\'s own attack.'); return familiarAttack(s, a, ctx, ev); }
     const e = ent(s, a.actor), t = ent(s, a.target); control(s, e, ctx);
     !e.bond?.noAttack || fail(`${e.name} can't attack.`);          // a familiar (docs/specs/companions.md, Decision 1)
     const foe = confusedFoe(s, e);                                    // Confusion (resolve.js `confusedOn`): on this turn its one attack is at the creature the dice chose
@@ -436,6 +476,7 @@ const base = {
     const def = e.actions?.find((x) => x.id === a.attack && !x.multiattack);
     if (def) {
       noStrikeFields(a);
+      a.first === undefined || fail('A weapon is drawn or stowed with a weapon or an Unarmed Strike attack of the Attack action.');
       a.use === undefined || fail('A feature used with the Attack action goes with a weapon attack.');
       a.onHit === undefined || fail('A choice after a hit goes with a weapon or an Unarmed Strike attack.');
       (a.brutal === undefined && a.cunning === undefined && a.prey === undefined) || fail(`Brutal Strike, Cunning Strike and Superior Hunter's Prey go with a weapon or an Unarmed Strike.`);
@@ -446,7 +487,9 @@ const base = {
     const atk = e.attacks.find((x) => x.id === a.attack) || fail('Unknown attack.');
     up(e) || fail(`${e.name} is down.`);
     able(e);
-    const early = attackRefusal(s, e, atk);                          // hands, before a fight is started by it
+    const change = a.first === undefined ? null : firstChange(s, e, a.first);      // the Attack action's equip or unequip, before the attack (hands.md, Decision 4)
+    const held = change ? change.hands : inHand(e);                  // the hands every check below is asked of
+    const early = attackRefusal(s, e, atk, false, held);             // hands, before a fight is started by it
     if (early) fail(early);
     !t.dead || fail(`${t.name} is already dead.`);
     e.id !== t.id || fail("A creature can't attack itself.");
@@ -454,7 +497,7 @@ const base = {
     walled(s, e, t);
     { const why = rangedBarred(s, e, t, atk); if (why) fail(why); }          // Storm of Vengeance: no ranged weapon attack into, out of or within the cloud (before anything is spent)
     if (atk.type === 'melee') { const why = shellRefusal(s, e, t, atk.reach); if (why) fail(why); }          // Antilife Shell: no reaching through it
-    const option = optionOf(s, e, t, atk, a);
+    const option = optionOf(s, e, t, atk, a, held);
     a.use === undefined || s.encounter || fail('A feature used with the Attack action is used on a turn in a fight.');
     a.onHit === undefined || (s.encounter && option === 'damage') || fail('A choice named for a hit goes with a damaging attack on a turn in a fight.');
     // Outside a fight the attack starts the fight and is not made (the SRD's way): it is made on the attacker's turn. With
@@ -463,11 +506,12 @@ const base = {
     const first = !s.encounter && strikesFirst(s, e, [t], 'attack', ctx);
     if (first) (a.brutal === undefined && a.cunning === undefined && a.prey === undefined && !a.grab) || fail('Brutal Strike, Cunning Strike, Superior Hunter\'s Prey and Punch and Grab go with an attack on a turn in a fight. An attack made before the fight starts is a plain one.');
     showPlace(s, e, ev); showPlace(s, t, ev);
+    if (change && !s.encounter) takeFirst(e, change, 'free', ev);          // outside a fight a change costs nothing: it is made, then the fight starts
     if (!s.encounter && !first) return engage(s, e, t, ev);       // roll initiative first
     if (first) {
       const lands = strikeStart(s, ev);
       if (option !== 'damage') strikeOption(s, e, t, atk, option, a.shove, ev);
-      else resolveAttack(s, e, t, atk, ev);
+      else { throwAway(e, atk, ev); resolveAttack(s, e, t, atk, ev); }
       thenFight(s, e, ev, lands, { target: t });
       return checkEnd(s, ev);
     }
@@ -476,7 +520,8 @@ const base = {
     // (the Monk's Unarmed Strike); then those Extra Attack left; then the Attack action.
     const flurry = b.bonusAttacks?.with === atk.id && b.bonusAttacks.left > 0, bonusTime = !flurry && atk.time === 'bonus';
     let pooled = !flurry && !bonusTime && fromPool(b, atk.id);
-    const refusal = attackRefusal(s, e, atk, pooled);
+    !change || !(flurry || bonusTime) || fail('A weapon is drawn or stowed with an attack of the Attack action, not with a Bonus Action attack. Draw or stow it on its own (wield).');
+    const refusal = attackRefusal(s, e, atk, pooled, held);
     if (refusal) fail(refusal);
     // A Loading weapon already fired this action, with the Attack action's other attacks left and another action to use (Action Surge):
     // the shot is the new action's, and what is left of the old action's attacks goes on beside the new one's.
@@ -501,6 +546,8 @@ const base = {
       if (e.features.extraAttack && !extra) b.attacks = [[{ action: null, left: e.features.extraAttack + (surged ? b.attacks[0][0].left : 0) }]];
       attackActionTaken(s, e, ev);
     }
+    if (!flurry && !bonusTime) swapLeft(b, e, change);                // this attack's own change of weapon: taken before it, or left for after
+    if (change) takeFirst(e, change, 'attack', ev);
     // Sacred Weapon and the like: "When you take the Attack action", paid and imbued before the roll, so this first attack has it.
     if (using) { featureHandlers.feature(s, { type: 'feature', actor: e.id, feature: using }, ctx, ev, { withAttack: true, weapon: weaponKey(atk) }); }
     if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);
@@ -509,6 +556,7 @@ const base = {
     const from = ev.length;
     if (option !== 'damage') strikeOption(s, e, t, atk, option, a.shove, ev);
     else {
+      throwAway(e, atk, ev);
       resolveAttack(s, e, t, atk, ev, {}, { brutal, cunning, onHit: named });
       // Punch and Grab: the Grapple option too, only if the Damage hit, and only then is it used for the turn.
       const last = ev.slice(from).findLast((x) => x.type === 'attack' && x.actor === e.id && x.target === t.id);
@@ -533,7 +581,7 @@ const base = {
   // and is refused as `attack` is, and for a wall out of reach or none near the point; what the hit does to a panel or an ordinary wall is resolve.js `strikeWall`.
   hitWall(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
-    for (const k of ['target', 'familiar', 'option', 'shove', 'grab', 'use', 'onHit', 'brutal', 'cunning', 'prey']) a[k] === undefined || fail(`${k} goes with an attack at a creature, not at a wall.`);
+    for (const k of ['target', 'familiar', 'option', 'shove', 'grab', 'use', 'onHit', 'brutal', 'cunning', 'prey', 'first']) a[k] === undefined || fail(`${k} goes with an attack at a creature, not at a wall.`);
     !e.bond?.noAttack || fail(`${e.name} can't attack.`);
     confusedFoe(s, e) === null || fail(`${e.name} is Confused: its attack this turn is at the creature the dice chose.`);
     const { atk, def, more, left } = wallStrike(e, a.attack);
@@ -569,10 +617,12 @@ const base = {
           if (e.features.extraAttack && !extra) b.attacks = [[{ action: null, left: e.features.extraAttack + (surged ? b.attacks[0][0].left : 0) }]];
           attackActionTaken(s, e, ev);
         }
+        if (!flurry && !bonusTime) swapLeft(b, e, null);              // an attack of the Attack action: its change of weapon is left for after (hands.md, Decision 4)
         if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);
       }
       if (!reactToAttacker(s, e, ev)) return checkEnd(s, ev);
     }
+    if (!def) throwAway(e, atk, ev);                                 // thrown at the wall: it leaves the hand, whatever stops it
     // Total Cover the party is not sent (world.js `pickWall`, #1006): the attack was made and cost what it costs, and nothing is rolled at the wall. Everyone is told one fixed thing; the DM alone, what it was.
     if (picked.stopped) {
       ev.push({ type: 'note', id: e.id, text: `${e.name}'s attack is stopped by something in the way.` });

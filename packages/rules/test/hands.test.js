@@ -212,12 +212,15 @@ test("heldRefusal and readyBy: the rules of Decision 2, asked of the hands, noth
   assert.equal(readyBy(s, s.entities.m1, s.entities.m1.attacks[0]), null);
 });
 
-test("nothing is refused for hands yet: an attack with a weapon not in hand still goes", () => {
+// Until stage R10d (#1993) this test said the opposite ("nothing is refused for hands yet"): `handsFull` now reads the hands. The rest of it is in hands-attack.test.js.
+test("an attack with a weapon not in hand is refused; drawn again, it goes", () => {
   const s = field();
   const hero = s.entities.hero;
   ok(apply(s, { type: "wield", actor: "hero", stow: "longsword" }, PAT));
   assert.deepEqual(hero.hands, []);
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
+  refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, PAT, /^Longsword is not in hand\. Draw it first\.$/);
+  ok(apply(s, { type: "wield", actor: "hero", draw: "longsword" }, PAT));
   ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, PAT));
 });
 

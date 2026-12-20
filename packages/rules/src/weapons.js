@@ -18,25 +18,28 @@ const riding = (s, e) => {
 };
 
 // Two-Handed (SRD "Weapons", Properties): "A Two-Handed weapon requires two hands when you attack with it." The sheet records a
-// Shield (`shield`, or put away `shieldStowed`: then `e.shield` is not set) and not what each hand holds, so only a Shield is checked; another weapon in hand is the DM's. A Lance
-// (`twoHandedUnlessMounted`) is one-handed while its wielder rides. Returns the reason, or ''.
+// Shield (`shield`, or put away `shieldStowed`: then `e.shield` is not set); what each hand holds is `e.hands` (docs/specs/hands.md, Decision 2; stage R10d), read below
+// through `heldRefusal` for a creature that has them: a weapon must be in hand to attack with it. A Lance
+// (`twoHandedUnlessMounted`) is one-handed while its wielder rides. Returns the reason, or ''. `hands`: the weapons in hand, or a list laid down to ask what a change
+// would do (an attack's `first`); a creature with none kept (a monster, a hand-typed creature) is held to a Shield and its holds only, as before.
 // A hand that holds a creature (a grapple with an Unarmed Strike, `with: 'hand'`; docs/specs/grapple-shove.md, Decision 4) is not
 // free either: a Two-Handed weapon, or a Versatile weapon's two-handed attack (`<weapon>-two-handed`, derive.js), is refused while
 // `e` holds one, and `grapple` (a new grapple with a hand) is refused when a Shield and one hold, or two holds, take both hands.
-export function handsFull(s, e, atk, grapple = false) {
-  const held = handHolds(s, e);
+export function handsFull(s, e, atk, grapple = false, hands = inHand(e)) {
+  const held = handHolds(s, e), mine = hands ?? [];
   if (grapple) {
-    const used = held.length + (e.shield ? 1 : 0);
+    // A new grapple with a hand counts the weapons in hand too (Decision 2, rule 5): the sword is stowed first.
+    const used = held.length + (e.shield ? 1 : 0) + mine.length;
     if (used < 2) return '';
-    return `${e.name} has no hand free to grapple: ${[...(e.shield ? ['a Shield'] : []), ...held.map((t) => t.name)].join(' and ')} ${used === 1 ? 'takes' : 'take'} both hands. ${held.length ? `Let go of ${held[0].name} first (letGo).` : ''}`.trim();
+    const names = [...(e.shield ? ['a Shield'] : []), ...mine.map((k) => weaponName(e, k) ?? k), ...held.map((t) => t.name)];
+    return `${e.name} has no hand free to grapple: ${names.join(' and ')} ${used === 1 ? 'takes' : 'take'} both hands. ${mine.length ? `Stow ${weaponName(e, mine[0]) ?? mine[0]} first (wield).` : held.length ? `Let go of ${held[0].name} first (letGo).` : ''}`.trim();
   }
   const w = weaponOf(atk), twoHands = (!!w?.properties?.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e))) || /-two-handed$/.test(atk?.id ?? '');
   if (twoHands && held.length) return `${atk.name} needs both hands, and ${e.name} is holding ${held[0].name}. Let go first (letGo: no action needed).`;
-  if (!w?.properties?.includes('two-handed') || !e.shield) return '';
-  if (w.twoHandedUnlessMounted && riding(s, e)) return '';
-  return e.sheet
+  if (w?.properties?.includes('two-handed') && e.shield && !(w.twoHandedUnlessMounted && riding(s, e))) return e.sheet
     ? `${atk.name} is a Two-Handed weapon and needs both hands, and ${e.name} carries a Shield. ${e.name} can put the Shield away first (Put Shield away; in a fight it takes the Utilize action).`
     : `${atk.name} is a Two-Handed weapon and needs both hands, and ${e.name} carries a Shield, which only the DM can change.`;
+  return heldRefusal(s, e, atk, hands);          // the weapons in hand (rules 1 to 4), after the refusals that were there before them, whose words are unchanged
 }
 
 // The creatures `e` holds with a hand (engine/world.js, holdsOf, keeps the full list; this one is here so the checks above need
@@ -56,8 +59,9 @@ export const freshAction = (b) => b?.action > 0 && b.attacks?.length === 1 && b.
 const loadedAgain = (b, atk, pooled) => isLoading(atk) && !!b?.loaded?.includes(`${atk.time === 'bonus' ? 'bonus' : 'action'}:${atk.id}`) && (atk.time === 'bonus' || (pooled && !freshAction(b)));
 
 // Why `e` may not make `atk` now, or ''. `pooled`: it would be one of the attacks an Attack action or Multiattack left (fromPool).
-export function attackRefusal(s, e, atk, pooled = false) {
-  const hands = handsFull(s, e, atk);
+// `held`: the weapons in hand as the attack's own change would leave them (`attack.first`, docs/specs/hands.md, Decision 4); left out, what it holds now.
+export function attackRefusal(s, e, atk, pooled = false, held = inHand(e)) {
+  const hands = handsFull(s, e, atk, false, held);
   if (hands) return hands;
   if (loadedAgain(s.encounter?.budget, atk, pooled)) return `${atk.name} is a Loading weapon: it fires one piece of ammunition each time ${e.name} uses ${atk.time === 'bonus' ? 'a Bonus Action' : 'an action'}, however many attacks ${e.name} can make. Attack with something else, or end the turn.`;
   return '';
@@ -109,14 +113,36 @@ export const steadiest = (e, list, s = null) => {
 
 // ---------- hands (docs/specs/hands.md, stage R10a) ----------
 // A creature made from a sheet keeps `e.hands`: a list of at most two weapon keys (`weaponKey` of one of its attack records), the weapons in its
-// hands. Nothing here changes a creature, and until stage R10d `handsFull` does not read it: these are the questions the `wield` action, the
+// hands. Nothing here changes a creature. `handsFull` reads it (stage R10d): these are the questions it, the `wield` action, the
 // Hands row and (later) the brain ask. A creature with no `hands` (a monster, a hand-typed character) is held to nothing new.
-// The weapon records a creature carries, one for each copy: [{ key, name, w (the weapon's entry), light }]. A creature in a form is read by the attacks it keeps.
+// The weapon records a creature carries, one for each copy: [{ key, name, w (the weapon's entry), light }]. A creature in a form (Wild Shape, Polymorph) is read by the attacks it
+// keeps, on purpose: its own weapons are merged into the form, it has no weapon record to attack with and `wield` is refused it, and its hands are as they were when it turns back.
 const carried = (e) => (e?.form?.kept?.attacks ?? e?.attacks ?? [])
   .filter((a) => typeof a?.weapon === 'string' && !a.spell && a.id === weaponKey(a) && weaponOf(a))
   .map((a) => ({ key: a.id, name: a.name, magic: a.magic === true, w: weaponOf(a), light: weaponOf(a).properties?.includes('light') === true }));
 export const copiesOf = (e, key) => carried(e).filter((r) => r.key === key).length;
 export const weaponName = (e, key) => carried(e).find((r) => r.key === key)?.name ?? null;
+// The weapons in hand that the rules are asked of: `e.hands`, less a key that names no weapon the creature carries (a save edited by hand: migrate.js checks only the list's shape), a copy
+// more than it carries, and anything past two. null for a creature that keeps no hands. Every check below and `wield` read the hands through this, so such a key fills no hand and is
+// gone at the next change.
+export function inHand(e) {
+  if (!Array.isArray(e?.hands)) return null;
+  const recs = carried(e), out = [];
+  for (const k of e.hands) if (out.length < 2 && out.filter((x) => x === k).length < recs.filter((r) => r.key === k).length) out.push(k);
+  return out;
+}
+// Is this attack a throw of the weapon: a Melee weapon's `-thrown` record, or a Ranged weapon that has the Thrown property (a Dart, whose one record is the throw)?
+export const isThrow = (atk) => { const w = weaponOf(atk); return !!w && !atk.spell && (/-thrown$/.test(atk.id ?? '') || (w.kind === 'ranged' && w.properties?.includes('thrown') === true)); };
+// The hands after `atk` is made, when it is a throw of a weapon in hand ("either way the weapon is in no hand after the throw, hit or miss": Decision 2, rule 3); null when they do
+// not change (not a throw; a weapon drawn as part of its throw was never in the list; a creature that keeps no hands).
+export function afterThrow(e, atk, hands = inHand(e)) {
+  if (!hands || !isThrow(atk)) return null;
+  const i = hands.indexOf(weaponKey(atk));
+  return i < 0 ? null : hands.filter((k, j) => j !== i);
+}
+// The open question 2 of docs/specs/hands.md, as one rule: may a one-handed Ammunition weapon (Sling, Hand Crossbow, Blowgun, Pistol) be loaded while the other arm carries a Shield?
+// The SRD's words say no ("you need a free hand to load a one-handed weapon"), so false. A ruling the other way is this line set to true; a second weapon or a held creature is in the way either way.
+export const LOADS_BESIDE_SHIELD = false;
 
 // What a new creature holds: the first weapon of its record (a held magic weapon before the sheet's plain ones), and with no Shield, when that
 // weapon is Light, another Light Melee weapon it carries; with no weapon, nothing.
@@ -128,27 +154,28 @@ export function defaultHands(e) {
 }
 
 // Hands in use: the weapons held, a Shield, and each creature held by a hand; two at most.
-export const handsUsed = (s, e) => Math.min(2, (Array.isArray(e?.hands) ? e.hands.length : 0) + (e?.shield ? 1 : 0) + handHolds(s, e).length);
+export const handsUsed = (s, e) => Math.min(2, (inHand(e)?.length ?? 0) + (e?.shield ? 1 : 0) + handHolds(s, e).length);
 
 // Why `hands` (the weapons in hand: `e.hands`, or a list laid down to ask what a change would do) do not let `e` make `atk`, or '' (Decision 2, rules 1 to 4).
 // An attack that names no weapon (an Unarmed Strike, a spell attack, a monster's) is held to none. Grapple and Shield (rule 5) are not asked here.
-export function heldRefusal(s, e, atk, hands = e?.hands) {
+export function heldRefusal(s, e, atk, hands = inHand(e)) {
   const w = weaponOf(atk);
   if (!Array.isArray(hands) || !w || atk.spell) return '';
   const key = weaponKey(atk), props = w.properties ?? [], other = (e.shield ? 1 : 0) + handHolds(s, e).length, label = weaponName(e, key) ?? w.name;
-  if (/-thrown$/.test(atk.id ?? '')) return hands.includes(key) || hands.length + other < 2 ? '' : `${e.name} has no hand free to throw ${label}.`;
+  if (isThrow(atk)) return hands.includes(key) || hands.length + other < 2 ? '' : `${e.name} has no hand free to throw ${label}.`;
   if (!hands.includes(key)) return `${label} is not in hand. Draw it first.`;
   const twoHands = (props.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e))) || /-two-handed$/.test(atk.id ?? '');
   if (twoHands && hands.length + other > 1) return `${atk.name} needs both hands, and ${e.name} has another hand in use.`;
-  if (props.includes('ammunition') && !props.includes('two-handed') && hands.length + other > 1) return `${atk.name} needs a free hand to load it, and ${e.name}'s other hand is in use.`;
+  if (props.includes('ammunition') && !props.includes('two-handed') && hands.length + other - (e.shield && LOADS_BESIDE_SHIELD ? 1 : 0) > 1) return `${atk.name} needs a free hand to load it, and ${e.name}'s other hand is in use.`;
   return '';
 }
 
 // The one change that would make a refused attack allowed, `{ draw: key }` or `{ stow: key }`, or null (allowed already, or no one change does it:
 // a Shield or a held creature in the way, a weapon not carried). Pure; for the Hands row and the brain.
 export function readyBy(s, e, atk) {
-  if (!Array.isArray(e?.hands) || !heldRefusal(s, e, atk)) return null;
-  const key = weaponKey(atk), held = e.hands, other = (e.shield ? 1 : 0) + handHolds(s, e).length, tries = [];
+  const held = inHand(e);
+  if (!held || !heldRefusal(s, e, atk, held)) return null;
+  const key = weaponKey(atk), other = (e.shield ? 1 : 0) + handHolds(s, e).length, tries = [];
   if (held.filter((k) => k === key).length < copiesOf(e, key)) tries.push({ draw: key });
   for (const k of new Set(held)) tries.push({ stow: k });
   for (const t of tries) {
