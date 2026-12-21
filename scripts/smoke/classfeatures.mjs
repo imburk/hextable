@@ -53,7 +53,7 @@ async function pass(browser, url, label, opts, size) {
           const rows = [...document.querySelectorAll('#ap-features [data-row]')].map((e) => ({ id: e.dataset.row, text: e.textContent.replace(/\s+/g, ' ').trim(), ...r(e) }));
           return { left, rows, die: r(document.getElementById('btn-menu')), w: innerWidth };
         }, hero);
-        if (!/^Wild Shape/.test(g.rows[0]?.text) || !/2\/2|2 left/.test(g.rows[0].text) || g.left !== 2) throw new Error(`the rows of Features: ${JSON.stringify(g.rows.map((f) => f.text))}, uses ${g.left}`);
+        if (!/^Wild Shape/.test(g.rows[0]?.text) || !/2 ?\/ ?2/.test(g.rows[0].text) || g.left !== 2) throw new Error(`the rows of Features: ${JSON.stringify(g.rows.map((f) => f.text))}, uses ${g.left}`);
         if (g.rows[0].h < 43.5 || g.rows[0].l < 0 || g.rows[0].r > g.w) throw new Error(`the row is small or off the screen: ${JSON.stringify(g.rows[0])}`);
         await shot(`${tag}-features`);
       });
