@@ -25,6 +25,7 @@ import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } f
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
 import { makeEntity } from './sheets.js';
+import { standingOut } from './encounter.js';
 import { handlers as characterHandlers, levelRange } from './characters.js';
 import { handlers as restHandlers } from './rests.js';
 import { noteRuns, settle } from '../todo.js';
@@ -232,6 +233,22 @@ export const handlers = {
     ctx.role === 'dm' || fail('Only the DM can bring the others into the fight.');
     s.encounter || fail('There is no fight to join.');
     a.who === undefined || (Array.isArray(a.who) && a.who.every((id) => typeof id === 'string' && Object.hasOwn(s.entities, id) && s.entities[id].side === 'party')) || fail('Name party members to bring in.');
+    // `foes` (#2024): foes of the arena kept out of the order (checkEnd's `standingOut`): what the desk's Show it does, in one action. Each one the DM hid is shown, its room is shown (the creatures waiting there come in with it), and
+    // any still outside rolls Initiative. Named by id; one that is not such a foe is refused before anything changes.
+    if (a.foes !== undefined) {
+      Array.isArray(a.foes) && a.foes.length && a.foes.length <= 60 && a.foes.every((id) => typeof id === 'string') || fail('Name the foes to bring in.');
+      const list = [...new Set(a.foes)].map((id) => ent(s, id));
+      const out = new Set(standingOut(s).map((e) => e.id));
+      for (const e of list) out.has(e.id) || fail(`${e.name} is not a foe left out of this fight.`);
+      for (const e of list) reveal(s, e, ev);
+      for (const e of list) {
+        if (inFight(s, e.id)) continue;
+        const sf = under(s.map, e.pos), r = sf && regionAt(s.map, sf.level.id, e.pos);
+        if (r && !r.revealed) revealRegion(s, r, ev);
+      }
+      for (const e of list) if (!inFight(s, e.id)) joinEncounter(s, e, ev);
+      if (a.who === undefined) return;
+    }
     const { joined, refused } = bringIn(s, a.who, ev);
     joined.length || refused.length || fail('Everyone in the party is in the fight already.');
   },
