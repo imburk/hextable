@@ -524,6 +524,11 @@ aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), a
 .start-panel > * { min-width: 0; } .start-h { margin: 6px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); } .start-h:first-child { margin-top: 0; }
 #start-name { display: grid; gap: 4px; } #start-name input, #lobby-code, #lobby-party-count { min-height: 44px; }
 .start-panel .row > button { min-height: 44px; }
+/* Host: what are you running? (#2019) A module, a saved table or the starter valley, each its own box; the one a device used last is the filled button. */
+#host-what { display: grid; gap: 10px; } .host-opt { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; min-width: 0; }
+.host-opt h4 { margin: 0; font-size: 15px; } .host-opt .note { margin: 0; } .host-opt .row { margin: 0; }
+#host-opt-valley { order: 1; } #host-opt-module { order: 2; } #host-opt-saved { order: 3; }       /* the starter valley leads until a module has been hosted from this device, then the module does */
+#host-what.module-first #host-opt-module { order: 0; border-color: var(--accent); }
 #lobby-card:not(.start-open) #lobby-draft { display: none; }
 .waiting-card { display: grid; gap: 6px; border: 2px solid var(--accent); border-radius: var(--radius); padding: 16px; text-align: center; background: var(--panel-2); } .waiting-card[hidden], #start-choices[hidden] { display: none; }
 .waiting-card h2 { margin: 0; font-size: 20px; color: var(--accent); text-wrap: balance; }      /* #1907: "Waiting for the DM to let you / in" left a lone word */ .waiting-card p { margin: 0; } #lobby-waiting-code { font-size: 22px; font-weight: 700; color: var(--ink); letter-spacing: .1em; }
