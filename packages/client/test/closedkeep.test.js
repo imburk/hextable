@@ -72,6 +72,10 @@ test('nobody inside: every level is drawn, closed; a hero under the roof opens i
   assert.equal(B.keepOf({ state: game(m, { hero: party(-2, 1, 0), foe }), bl }).open.size, 0, 'a foe inside does not open it');
   assert.equal(B.keepOf({ state: game(m, { hero: party(-2, 1, 0), foe }), bl, selected: 'foe' }).open.size, 1, 'the one the DM looks at does');
   assert.equal(B.keepOf({ state: game(m, { hero: { ...party(1, 1, 0), dead: true } }), bl }).open.size, 0, 'the dead open nothing');
+  const two = keep(); for (const l of two.levels) for (const k of Object.keys(l.tiles)) if (!k.startsWith('-')) l.tiles[`${+k.split(',')[0] + 20},${k.split(',')[1]}`] = { ...l.tiles[k] };
+  const bl2 = F.buildings(two), here = B.keepOf({ state: game(two, { hero: party(1, 1, 0) }), bl: bl2 });
+  assert.equal(bl2.count, 2);
+  assert.deepEqual([...here.open].sort(), [0, 1], 'one ceiling serves the map: a creature in one building opens both');
   const valley = newMap(); valley.levels[0].tiles['0,0'] = { t: 'grass' };
   assert.equal(B.keepOf({ state: game(valley, {}), bl: F.buildings(valley), appCeiling: 9 }).ceiling, 9, 'a map with no building is drawn as before');
 });
@@ -86,6 +90,13 @@ test('a closed building is not cut; an open one is cut as before', () => {
   assert.deepEqual([...open].sort(), [...asBefore].sort());
   const walls = (cut) => B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut, doors: new Map() }).b;
   const top = (b) => { let y = 0; for (let i = 0; i < b.d.length; i += 10) y = Math.max(y, b.d[i + 1]); return y; };
+  const w0 = m.walls.find((w) => w.level === 'g'), mid0 = [(w0.a[0] + w0.b[0]) / 2, (w0.a[1] + w0.b[1]) / 2];
+  assert.equal(F.riseOf(m, bl, new Set(), 'g', mid0), 20, 'a closed building\'s ground wall stands to the floor above (20 ft), not a bare 10');
+  assert.equal(F.riseOf(m, bl, new Set(), 'u', [w0.a[0], w0.a[1]]), 20);
+  assert.equal(F.riseOf(m, bl, new Set([0]), 'g', mid0), null, 'an open one keeps its own height');
+  assert.equal(F.riseOf(m, bl, new Set(), 'r', mid0), null, 'nothing over the roof');
+  const high = (rise) => { const b = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut: closed, doors: new Map(), rise }).b; let y = 0; for (let i = 0; i < b.d.length; i += 10) y = Math.max(y, b.d[i + 1]); return y; };
+  assert.ok(high((lv, pt) => F.riseOf(m, bl, new Set(), lv, pt)) > high(null) + 9 * B.UNIT, 'the walls reach the next floor');
   assert.ok(walls(closed).count > 0);
   assert.ok(top(walls(closed)) > 20 * B.UNIT + 0.5 + 9 * B.UNIT, 'closed: the walls of the upper storey stand at full height too');
 });

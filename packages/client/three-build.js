@@ -564,6 +564,7 @@ export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes
     const b = insideOf(m, bl, e.pos);
     if (b !== null) { open.add(b); top = Math.max(top, e.pos.z); }
   }
+  if (open.size) for (let i = 0; i < bl.count; i++) open.add(i);       // one ceiling is kept for the whole map (what the app asks), so once a creature is inside one building every one is opened, not left standing without its roof
   const ceiling = !bl.count ? appCeiling : !open.size ? Infinity : appCeiling !== Infinity ? appCeiling : top + 9;
   const grey = eyes && open.size ? (levelId, key) => { const b = bl.at(key); return b !== null && open.has(b) && !exploredAt(state, levelId, key); } : null;
   return { open, ceiling, grey, sig: `${[...open].sort().join()}:${grey ? 'g' : ''}` };
@@ -588,7 +589,7 @@ export function wallInMist(map, G, mist, levelId, pt) {
 
 // Walls, doors and the things standing in hexes. `cut` is the set from cutSetFor (or null), `doors` maps an object id to its drawn state
 // ({ v: 0 shut .. 1 open, tw }). Returns the builder and the info a swinging door is drawn from.
-export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null }) {
+export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map();
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
@@ -596,18 +597,21 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   const LOW = { wall: 1.15, window: 0.55, rail: 0.5, curtain: 1.15 };
   const baseOf = (id) => (map.levels.find((l) => l.id === id)?.z ?? 0) * UNIT + 0.55;
   const half = 0.09, capped = (c) => shade(c, 0.5);
+  // The height of an uncut wall (#2032): its own, or up to the floor above while its building is closed (`rise(levelId, point)`, feet, from floors.js `riseOf`).
+  const wallH = (level, p, q) => { const f = rise?.(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); return f ? f * FT : FULL; };
   const run = (kind, level, key, p, q, base = baseOf(level)) => {
     if (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // inside a part nobody has explored: the grey block stands for it
     if (!high(level) || kind === 'rail' || cut.has(key)) return b.slab(p, q, base, LOW[kind] ?? LOW.wall, half, col[kind] ?? col.wall, high(level) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);
-    if (kind === 'window') { b.slab(p, q, base, SILL, half, col.wall); b.slab(p, q, base + SILL, WINDOW_TOP - SILL, half, col.window); return; }
-    b.slab(p, q, base, FULL, half, col[kind] ?? col.wall);
+    const H = wallH(level, p, q);
+    if (kind === 'window') { b.slab(p, q, base, SILL, half, col.wall); b.slab(p, q, base + SILL, WINDOW_TOP - SILL, half, col.window); if (H > WINDOW_TOP) b.slab(p, q, base + WINDOW_TOP, H - WINDOW_TOP, half, col.wall); return; }
+    b.slab(p, q, base, H, half, col[kind] ?? col.wall);
   };
   for (const fl of floorData) {
     if (hid(fl.id)) continue;
     for (const post of fl.posts) {
       if (mist && wallInMist(map, G, mist, fl.id, post.at)) continue;
       const s = 0.26, up = post.keys.some((k) => !cut.has(k)), kind = post.kind === 'rail' ? 'rail' : post.kind === 'window' ? 'wall' : post.kind;
-      if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? WINDOW_TOP : FULL + 0.04, half, col[kind] ?? col.wall);
+      if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? Math.max(WINDOW_TOP, wallH(fl.id, post.at, post.at) - 0.01) : wallH(fl.id, post.at, post.at) + 0.04, half, col[kind] ?? col.wall);
       else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[post.kind] ?? LOW.wall) + 0.04, half, col[post.kind] ?? col.wall, high(fl.id) && post.kind !== 'rail' ? capped(col[post.kind] ?? col.wall) : null);
     }
   }
@@ -641,7 +645,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
       continue;
     }
     const shut = objectBlocks(o, 'move'), c = th.door ?? [0.5, 0.33, 0.17], tall = high(o.level) && !cut.has(`o:${o.id}`), leaf = tall ? DOOR_TALL : unseen ? 1.25 : 1.0;
-    if (tall) b.slab(seg[0], seg[1], baseOf(o.level) + DOOR_TALL, FULL - DOOR_TALL, 0.09, th.wall ?? [0.44, 0.42, 0.4]);
+    if (tall) b.slab(seg[0], seg[1], baseOf(o.level) + DOOR_TALL, Math.max(FULL, wallH(o.level, seg[0], seg[1])) - DOOR_TALL, 0.09, th.wall ?? [0.44, 0.42, 0.4]);
     const d = doors.get(o.id), closing = Object.values(objectDef(o)?.states ?? {}).find((st) => st.blocks?.includes('move'));
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
     if (d?.tw) { doorInfo.set(o.id, { seg, y0: baseOf(o.level), h: leaf, open: c, shut: shutCol }); continue; }

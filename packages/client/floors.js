@@ -409,6 +409,16 @@ export function buildings(map) {
   const near = (pt) => { const h = hexAt(pt[0], pt[1], G); for (const n of [h, ...G.neighbors(h)]) { const b = at(cellCol(n)); if (b !== null) return b; } return null; };
   return { count, at, near };
 }
+// How high, in feet, a wall of a closed building stands at a point of its line on `levelId` (#2032): up to the floor above it, so a storey is walled to its ceiling and the keep has no
+// gap between its floors. null where it is not a closed building's (an open one, no building, nothing above), and the wall keeps its own height.
+export function riseOf(map, bl, open, levelId, pt, minFeet = 10) {
+  const b = bl.near(pt), lv = map.levels.find((l) => l.id === levelId);
+  if (b === null || open.has(b) || !lv) return null;
+  const G = gridOf(map), h = hexAt(pt[0], pt[1], G);
+  let best = Infinity;
+  for (const n of [h, ...G.neighbors(h)]) { const t = lv.tiles[cellCol(n)]; if (!t) continue; for (const sf of surfaces(map, n)) { const gap = sf.z - (lv.z + (t.h ?? 0)); if (gap > ROOF_CLEAR) best = Math.min(best, gap); } }
+  return best === Infinity ? null : Math.max(best, minFeet);
+}
 // The building a creature at `pos` is inside, or null: its floor is under a roof, and the column is one of a building's.
 export function insideOf(map, bl, pos) {
   return covered(map, pos) ? bl.at(cellCol(pos)) : null;
