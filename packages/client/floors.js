@@ -381,6 +381,43 @@ export function cutaway(faces, toCam, edgeOn = 0.2) {
   return out;
 }
 
+// ---------- buildings: what is closed and what is open (#2032) ----------
+// A building is the run of columns that have a roof over some floor of them: a surface more than ROOF_CLEAR above another surface of the same
+// column (an upper storey, a roof, the ground over a cellar), joined to the next such column across a hex side. A creature is inside one when
+// the floor it stands on has a surface over it. Presentation only: it reads the map as the viewer was sent it and changes nothing.
+export const ROOF_CLEAR = 5;                       // feet: a surface this much above another is a roof over it, not a step
+// Is the surface under `pos` roofed over: is there a surface in its column more than ROOF_CLEAR above it?
+export function covered(map, pos) {
+  const sf = pos && under(map, pos);
+  return !!sf && surfaces(map, pos).some((s) => s.z - sf.z > ROOF_CLEAR);
+}
+// The buildings of a map: { count, at(col) -> number | null, near(point in map feet) -> number | null }. A column on no roof is on no building;
+// a point is near one if its hex or a hex beside it is (a wall stands on the line between a room and the open air).
+export function buildings(map) {
+  const G = gridOf(map), cols = new Map(), roofed = new Set();
+  for (const l of map.levels) for (const k in l.tiles) cols.set(k, [...(cols.get(k) ?? []), l.z + (l.tiles[k].h ?? 0)]);
+  for (const [k, zs] of cols) if (zs.length > 1 && Math.max(...zs) - Math.min(...zs) > ROOF_CLEAR) roofed.add(k);
+  const of = new Map();
+  let count = 0;
+  for (const k of [...roofed].sort()) {
+    if (of.has(k)) continue;
+    const id = count++, todo = [k];
+    of.set(k, id);
+    while (todo.length) for (const n of G.neighbors(cellParse(todo.pop()))) { const nk = cellCol(n); if (roofed.has(nk) && !of.has(nk)) { of.set(nk, id); todo.push(nk); } }
+  }
+  const at = (k) => of.get(k) ?? null;
+  const near = (pt) => { const h = hexAt(pt[0], pt[1], G); for (const n of [h, ...G.neighbors(h)]) { const b = at(cellCol(n)); if (b !== null) return b; } return null; };
+  return { count, at, near };
+}
+// The building a creature at `pos` is inside, or null: its floor is under a roof, and the column is one of a building's.
+export function insideOf(map, bl, pos) {
+  return covered(map, pos) ? bl.at(cellCol(pos)) : null;
+}
+// Marks every wall face of the floors with the building it belongs to (`building`, a number or null), so the cut-away can leave a closed one alone.
+export function markBuildings(floorData, bl) {
+  for (const fl of floorData) for (const f of fl.walls) f.building = bl.near(f.mid);
+}
+
 // ---------- caves ----------
 // A level that is mostly rock with open hexes carved out, and has no walls of its own (the rock is the wall), is drawn
 // as a cave when the theme asks for it. The open tiles are floor, patches like any other. Where open floor meets rock
