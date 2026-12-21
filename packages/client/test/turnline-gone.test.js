@@ -39,7 +39,7 @@ test('key N ends the turn through the sheet\'s own function, for the creature up
 test('the boxes over the map and the join question no longer stand on the turn line\'s height; the last line stands on the note, else the die', () => {
   const app = up('app.js'), css = up('style.css');
   assert.doesNotMatch(app, /box\('#turnline'/);
-  assert.match(app, /const wn = \$\('wait-note'\), anchor = wn && !wn\.hidden && wn\.getClientRects\(\)\.length \? wn : \$\('btn-menu'\);/);
+  assert.match(app, /\['wait-why', 'wait-note'\]\.map\(\(i\) => \$\(i\)\)\.filter\(\(x\) => x && !x\.hidden && x\.getClientRects\(\)\.length\), anchor = lit\.sort\([^\n]*\?\? \$\('btn-menu'\);/);
   assert.match(css, /#join \{ top: auto; bottom: calc\(var\(--dock-h, 0px\) \+ 56px\);/);
 });
 

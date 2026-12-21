@@ -2217,10 +2217,10 @@ const LV = initLogView({
 // is the player's own, and the DM's desk (the log has it all) gets no line. The words come from `describe` through the log; the state is read only for whose a creature is.
 const llOwns = (id) => { const e = S?.entities[id]; return !!e && (T?.solo ? e.side === 'party' : !isDM() && mine(e)); };
 const llBlocked = () => ['cc', 'df', 'rp'].some((id) => { const el = document.getElementById(id); return !!el && !el.hidden; });
-// Just above the note over the die when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
+// Just above the note over the die (and the line above it that says what the timer is) when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
 function lastLinePlace() {
   const box = $('lastline'); if (box.hidden) return;
-  const wn = $('wait-note'), anchor = wn && !wn.hidden && wn.getClientRects().length ? wn : $('btn-menu');
+  const lit = ['wait-why', 'wait-note'].map((i) => $(i)).filter((x) => x && !x.hidden && x.getClientRects().length), anchor = lit.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0] ?? $('btn-menu');       // the highest of the note over the die and the line that says what its timer is
   const top = anchor.getBoundingClientRect().top;
   if (top > 0) box.style.setProperty('--ll-bottom', `${Math.round(innerHeight - top + 6)}px`);
 }
@@ -2239,7 +2239,7 @@ function lastLineSync() {
   if (left !== null) llTimer = setTimeout(lastLineSync, left + 50);
 }
 addEventListener('resize', lastLinePlace);
-if (typeof ResizeObserver === 'function') new ResizeObserver(lastLinePlace).observe($('wait-note'));
+if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(lastLinePlace); ro.observe($('wait-note')); ro.observe($('wait-why')); }
 $('lastline-go').addEventListener('click', () => { const e = llEntry; D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
 function renderLog() { const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
 
