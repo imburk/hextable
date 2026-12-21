@@ -327,7 +327,7 @@ async function levelTokens(browser, url, name, opts) {
         const box = await look(ids[2]); await shot('2-cellar');
         const n = await differs(ids[2], box);
         if (n < 40) throw new Error(`the silhouette changes ${n} pixels (needs 40)`);
-        const words = await page.evaluate((i) => { const nm = window.hextable.state.entities[i].name; const el = [...document.querySelectorAll('#labels .label')].find((l) => l.firstChild?.textContent === nm); const t = el?.querySelector('.lvl'); return t && !t.hidden ? t.textContent : null; }, ids[2]);
+        const words = await page.evaluate((i) => { const nm = window.hextable.state.entities[i].name; const el = [...document.querySelectorAll('#labels .label')].find((l) => l.firstChild?.textContent === nm); const t = el?.querySelector('.lvl'); return t && !t.hidden ? t.textContent : (el?.firstChild?.dataset.lv || null); }, ids[2]);       // #2018: on a phone the level follows the name (the name span's data-lv), not a pill
         if (words !== 'Cellar (-30 ft)') throw new Error(`the label's level: ${words}`);
         const ground = await page.evaluate((i) => { const nm = window.hextable.state.entities[i].name; const el = [...document.querySelectorAll('#labels .label')].find((l) => l.firstChild?.textContent === nm); return el?.querySelector('.lvl')?.hidden; }, ids[0]);
         if (ground !== true) throw new Error('a hero on the level in view carries a level tag');
