@@ -863,10 +863,9 @@ export class ThreeRenderer {
   #tapped(p, pointer) { this.onTap(this.#hitOf(p, pointer)); }
   #hitOf(p, pointer) {
     const hit = this.#pick(...p), named = this.#namesAt(...p), a = hit?.id ? this.actors.get(hit.id) : null, far = a && this.C ? this.#farOf(a, this.C) : null;
-    const more = named.length ? { named, ...(far !== null ? { far } : {}) } : {};
-    if (hit) return { ...hit, ...more, pointer, at: p };
-    const shellHex = this.#shellHex(...p);       // #2049: a tap that met no floor but met the closed keep's drawn shell
-    return { none: true, hex: null, id: null, along: [], ...(shellHex ? { shellHex } : {}), ...more, pointer, at: p };
+    const shellHex = hit ? null : this.#shellHex(...p);       // #2049: a tap that met no floor but met the closed keep's drawn shell
+    const more = { ...(named.length ? { named, ...(far !== null ? { far } : {}) } : {}), ...(shellHex ? { shellHex } : {}) };
+    return hit ? { ...hit, ...more, pointer, at: p } : { none: true, hex: null, id: null, along: [], ...more, pointer, at: p };
   }
   // #2049 (dress rehearsal KT50, finding 5): the hex under the closed keep's roof or wall that a tap met, as { q, r, z } (z: the ground the shell sends for that column), or null. Only a column of `map.shell.tiles` (what the player was
   // sent) is ever named, and only while the shell is drawn closed: no tile of the inside is read, nor any hex the ray passes beyond. The app takes it as the tap's hex for an armed area, never for a walk.
