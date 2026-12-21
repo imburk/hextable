@@ -14,7 +14,7 @@ import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked } from './shared/imbue.js';
 import { attackRefusal } from './shared/weapons.js';
-import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
+import { handsRow, handsHtml, handsPlace, weaponOrder, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
@@ -454,7 +454,7 @@ export function attackRows(S, e, { mode = null } = {}) {
     }
     return rows;
   }
-  for (const a of e.bond?.noAttack ? [] : heldFirst(e, e.attacks ?? [])) {       // #2017: the weapon in hand first, then the sheet's order (handsrow.js `heldFirst`)
+  for (const a of e.bond?.noAttack ? [] : weaponOrder(S, e, e.attacks ?? [])) {       // #2017: the order a tap ranks them in (handsrow.js `weaponOrder`)
     const armed = armedBy(mode, 'attack', a.id), flurry = !!b?.bonusAttacks && b.bonusAttacks.with === a.id && b.bonusAttacks.left > 0;
     const bonusTime = !flurry && a.time === 'bonus', pooled = mineTurn && !flurry && !bonusTime && !!b.attacks && fromPool(b, a.id);
     const time = flurry || pooled ? null : bonusTime ? 'bonus' : 'action';

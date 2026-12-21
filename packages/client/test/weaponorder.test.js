@@ -46,21 +46,19 @@ function zaarth({ weapons = ['greataxe', 'spear', 'greatsword'], hands = ['spear
 const keyOf = (id) => id.replace(/^atk:/, '').replace(/-(two-handed|thrown)$/, '');       // a weapon's own form (versatile, thrown) is still the weapon
 const weaponIds = (rows) => rows.filter((r) => /^atk:/.test(r.id)).map((r) => r.id.slice(4));
 
-test('heldFirst: the weapon in hand leads, the rest keep the sheet\'s order; a creature with no hands is left alone', () => {
-  const { hero } = zaarth({ rule: false, fought: false });
-  const list = hero.attacks.filter((a) => a.weapon);
-  assert.deepEqual(list.slice(0, 1).map((a) => a.id), ['greataxe'], 'the sheet leads with the Greataxe');
-  const keys = (l) => l.map((a) => a.id);
-  const ordered = keys(H.heldFirst(hero, hero.attacks)), spear = (k) => keyOf(k) === 'spear';
-  assert.equal(ordered[0], 'spear', 'the Spear leads');
-  assert.deepEqual(ordered.slice(0, ordered.filter(spear).length).filter((k) => !spear(k)), [], 'with its own forms right behind it');
-  assert.deepEqual(ordered.filter((k) => !spear(k)), keys(hero.attacks).filter((k) => !spear(k)), 'the others as the sheet has them');
-  const bare = { ...hero, hands: undefined };
-  assert.equal(H.heldFirst(bare, bare.attacks), bare.attacks, 'no hands kept: the list as it is');
-  assert.equal(H.heldFirst({ ...hero, hands: [] }, hero.attacks), hero.attacks, 'empty hands: as it is');
+const ids = (l) => l.map((a) => a.id);
+
+test('weaponOrder with the rule ON: the weapon in hand first, then the tap\'s ranking; with no hands kept, the ranking alone', () => {
+  const { s, hero } = zaarth({ fought: false });
+  const order = ids(H.weaponOrder(s, hero, hero.attacks)), spear = (k) => keyOf(k) === 'spear';
+  assert.equal(keyOf(order[0]), 'spear', 'the Spear leads');
+  const n = order.filter(spear).length;
+  assert.ok(order.slice(0, n).every(spear), 'with its own forms right behind it');
+  const bare = zaarth({ hands: null, fought: false });
+  assert.deepEqual(ids(H.weaponOrder(bare.s, bare.hero, bare.hero.attacks)), ids(H.weaponOrder({ ...bare.s, settings: { ...bare.s.settings, weaponsInHand: 'off' } }, bare.hero, bare.hero.attacks)), 'no hands: the rule makes no difference');
 });
 
-test('the attack rows, the group header, the quick bar and the tap on a foe all start with the Spear (the rule on)', () => {
+test('the attack rows, the group header, the quick bar and the tap on a foe all start with the Spear (the rule ON, the Spear in hand)', () => {
   const { s, hero, foe } = zaarth();
   assert.equal(keyOf(weaponIds(attackRows(s, hero))[0]), 'spear');
   const G = groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true });
@@ -70,37 +68,36 @@ test('the attack rows, the group header, the quick bar and the tap on a foe all 
   assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'spear', 'the tap');
   assert.match(tapPlan(s, hero, 5, foe).weapon.name, /^Spear/);
   assert.equal(H.handsRow(s, hero).chips[0].label, 'Spear', 'and it is what the hand holds');
-});
-
-test('the same order with the table\'s rule off: hands are bookkeeping and the three still agree', () => {
-  const { s, hero, foe } = zaarth({ rule: false });
-  const G = groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true });
-  assert.match(G.groups.find((g) => g.id === 'attacks').tip, /^Spear/);
-  assert.equal(keyOf(quickRows(G)[0].id), 'spear');
-  assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'spear');
-});
-
-test('the tap picks what is in hand over a heavier weapon that is not, and a weapon the rules refuse is passed over', () => {
-  const { s, hero, foe } = zaarth();
-  assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'spear', 'the Greataxe hits harder and is not in hand');
   hero.hands = ['greatsword'];
-  assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'greatsword', 'what is in hand changes the answer');
   assert.equal(keyOf(weaponIds(attackRows(s, hero))[0]), 'greatsword');
-  const none = zaarth({ rule: false, hands: [] });
-  assert.notEqual(keyOf(tapAttack(none.s, none.hero, 5, null, none.foe)), 'spear', 'nothing in hand: today\'s pick by damage, which is a two-hander');
-  // a held weapon the engine refuses (a Shield with a Two-Handed weapon in hand) is not tapped
-  hero.hands = ['greatsword']; hero.shield = true;
-  const pick = tapAttack(s, hero, 5, null, foe);
-  assert.notEqual(pick, null);
-  assert.ok(!/greatsword/.test(pick) || !H.drawFirst(s, hero, hero.attacks.find((a) => a.id === pick)), 'what it picks the rules allow');
+  assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'greatsword', 'what is in hand changes all of them');
 });
 
-test('a creature that keeps no hands is ordered as it was (a monster\'s actions, a hand-typed record)', () => {
-  const { s, hero, foe } = zaarth({ hands: null });
+test('the rule OFF: hands play no part; the rows, the header, the quick bar and the tap agree on the tap\'s own ranking', () => {
+  const { s, hero, foe } = zaarth({ rule: false });
+  assert.equal(hero.hands.join(), 'spear', 'the Spear is in hand and is not first');
+  const rows = weaponIds(attackRows(s, hero)), want = ids(H.weaponOrder(s, hero, hero.attacks)).filter((k) => !/-thrown$/.test(k));
+  assert.notEqual(keyOf(rows[0]), 'spear', 'what is in hand does not lead');
+  assert.deepEqual(rows.filter((k) => want.includes(k)), want.filter((k) => rows.includes(k)), 'the rows follow the ranking');
+  const G = groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true });
+  const tap = tapAttack(s, hero, 5, null, foe);
+  assert.equal(quickRows(G)[0].id, `atk:${tap}`, 'the quick bar leads with what the tap makes');
+  assert.equal(G.groups.find((g) => g.id === 'attacks').tip.split(',')[0], attackRows(s, hero).find((r) => r.id === `atk:${tap}`).label, 'and the header names it first');
+});
+
+test('a Javelin the sheet puts in a hand is not what a tap throws at a foe beside you (the rule off); with it on, what is in hand leads', () => {
+  const off = zaarth({ weapons: ['javelin', 'dagger', 'longsword'], hands: ['javelin'], rule: false });
+  assert.equal(keyOf(tapAttack(off.s, off.hero, 5, null, off.foe)), 'longsword');
+  assert.equal(keyOf(weaponIds(attackRows(off.s, off.hero))[0]), 'longsword');
+  const on = zaarth({ weapons: ['javelin', 'dagger', 'longsword'], hands: ['longsword'] });
+  assert.equal(keyOf(tapAttack(on.s, on.hero, 5, null, on.foe)), 'longsword');
+  assert.equal(tapAttack(on.s, on.hero, 30, null, on.foe), 'javelin-thrown', 'beyond reach only a throw reaches');
+});
+
+test('a creature that keeps no hands is ordered by the same ranking', () => {
+  const { s, hero, foe } = zaarth({ hands: null, rule: false });
   assert.equal(hero.hands, undefined);
-  const first = hero.attacks.find((a) => a.weapon)?.id;
-  assert.equal(weaponIds(attackRows(s, hero))[0], first);
-  assert.ok(tapAttack(s, hero, 5, null, foe));
+  assert.equal(`atk:${tapAttack(s, hero, 5, null, foe)}`, attackRows(s, hero).find((r) => r.kind === 'arm').id);
 });
 
 test('the Hands row with the rule off: not drawn for one weapon, one folded line under the attacks for more; with it on, whole and first', () => {
@@ -121,13 +118,4 @@ test('the Hands row with the rule off: not drawn for one weapon, one folded line
   const on = zaarth();
   assert.equal(H.handsPlace(H.handsRow(on.s, on.hero)), 'top');
   assert.match(H.handsHtml(H.handsRow(on.s, on.hero), { fold: { unfold: false } }), /class="ap-hands"/, 'the rule on: never folded');
-});
-
-test('a hero that keeps hands taps what its hand holds, a Javelin included, as its rows and header say (the order is one, whatever it ranks by damage)', () => {
-  const { s, hero, foe } = zaarth({ weapons: ['javelin', 'dagger', 'longsword'], hands: ['javelin'], rule: false });
-  assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'javelin');
-  assert.equal(keyOf(weaponIds(attackRows(s, hero))[0]), 'javelin');
-  hero.hands = ['longsword'];
-  assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'longsword');
-  assert.equal(tapAttack(s, hero, 30, null, foe), 'javelin-thrown', 'beyond reach only a throw reaches: held-ness moves nothing that cannot be made');
 });
