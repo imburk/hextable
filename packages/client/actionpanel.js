@@ -1124,7 +1124,7 @@ export function blockedDoor(S, e, hex, screen) {
   if (!cells.length || !pts.length) return null;
   return { id: o.id, hex: { q: cells[0].q, r: cells[0].r, z: e.pos.z }, at: [pts.reduce((a, p) => a + p.x, 0) / pts.length, pts.reduce((a, p) => a + p.y, 0) / pts.length], words: `The ${b.name.toLowerCase()} is ${b.stateName}.` };
 }
-export const doorRows = (G) => ((G?.groups ?? []).find((g) => g.id === 'use' && g.shown)?.offered ?? []).filter((r) => r.send?.type === 'use' && r.send.verb === 'open' && !r.why).map((r) => ({ ...r, kind: 'send', time: r.time ?? 'free' }));
+export const doorRows = (G) => ((G?.groups ?? []).find((g) => g.id === 'use' && g.shown)?.offered ?? []).filter((r) => r.send?.type === 'use' && r.send.verb === 'open' && !r.why).map((r) => ({ ...r, kind: 'send', time: r.time ?? 'free', label: /\b(door|gate)\b/i.test(r.sub ?? '') ? 'Open door' : r.label }));
 // #1994: on a phone, while a group is open, the bars of the other groups are folded: all those after the open one in a single row (two when there are more than five), not the two or
 // three rows of three that left the open list a strip two rows high (Healing Word below the fold under Cure Wounds). A pinned page is a grid of `cols` columns (60 splits into 1 to 6);
 // a page that is not pinned, or a wide screen, keeps accordion.js's own plan of 6. Pure. Returns { plan, cols, fold }.

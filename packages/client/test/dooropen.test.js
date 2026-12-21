@@ -71,7 +71,7 @@ test('a closed door beside the hero on its turn is a tile of the turn line, "Ope
   const G = turnGroups(s, e), rows = quickRows(G);
   const open = rows.find((r) => r.send?.verb === 'open');
   assert.ok(open, `the door is among the quick tiles: ${rows.map((r) => r.id)}`);
-  assert.equal(open.label, 'Open'); assert.match(open.sub, /door/i);
+  assert.equal(open.label, 'Open door'); assert.match(open.sub, /door/i);
   assert.deepEqual(open.send, { type: 'use', actor: e.id, object: 'door', verb: 'open' });
   assert.ok(rows.length <= 3, 'the turn line holds no more tiles than before');
   assert.equal(rows.indexOf(open), rows.length - 1, 'it takes the last place; the attacks keep the first');
