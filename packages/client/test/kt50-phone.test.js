@@ -1,5 +1,4 @@
-// #2049 (dress rehearsal KT50, the phone stops): an aimed spell folds the sheet when its choices have an answer; a tap on the closed keep's shell aims at the floor under it; the one-time tip says what a phone does;
-// the view follows a hero a "walk and open" row or "Bring them in" moves.
+// #2049 (dress rehearsal KT50, the phone stops): an aimed spell folds the sheet when its choices have an answer; a tap on the closed keep's shell aims at the floor under it; the one-time tip says what a phone does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,18 +8,21 @@ const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const app = src('app.js'), three = src('render-three.js');
 const on = (label) => ({ value: label, label, sub: '', on: true, why: '' }), off = (label) => ({ value: label, label, sub: '', on: false, why: '' });
 
-test('the sheet folds for an aimed spell on a phone whose every choice has an answer', () => {
+test('the sheet folds for an aimed spell on a phone that asks only for the slot, at the lowest one that casts it', () => {
   const slot = { id: 'slot', label: 'Cast Fireball at which level?', options: [on('3'), off('4')] };
   assert.equal(foldAnswered({ groups: [slot], aimed: true, columns: false }), true);
-  assert.equal(foldAnswered({ groups: [slot, { id: 'pick', label: 'Which?', options: [on('a')] }], aimed: true, columns: false }), true);
+  const low = { id: 'slot', options: [{ ...off('2'), why: 'No level 2 slot left.' }, on('3'), off('4')] };
+  assert.equal(foldAnswered({ groups: [low], aimed: true, columns: false }), true, 'a level that cannot be cast is no lower one');
 });
-test('it stays up where a choice has no answer yet, where the menu is beside the map, and where nothing is aimed on the map', () => {
-  const slot = { id: 'slot', options: [on('3')] }, pick = { id: 'pick', options: [off('a'), off('b')] };
-  assert.equal(foldAnswered({ groups: [slot, pick], aimed: true, columns: false }), false, 'a pick still to make');
+test('it stays up where a player may still change something: a slot moved up, any other choice, a column beside the map, nothing aimed', () => {
+  const slot = { id: 'slot', options: [on('3')] }, up = { id: 'slot', options: [off('3'), on('4')] }, pick = { id: 'pick', options: [on('a'), off('b')] };
+  assert.equal(foldAnswered({ groups: [up], aimed: true, columns: false }), false, 'a slot moved off the lowest');
+  assert.equal(foldAnswered({ groups: [slot, pick], aimed: true, columns: false }), false, 'a pick beside the slot');
+  assert.equal(foldAnswered({ groups: [pick], aimed: true, columns: false }), false, 'a pick alone (Eyebite, a weapon to change)');
   assert.equal(foldAnswered({ groups: [slot], aimed: true, columns: true }), false, 'a wide screen or a phone on its side has the column beside the map');
   assert.equal(foldAnswered({ groups: [slot], aimed: false, columns: false }), false, 'armed only to choose the slot: Cast or Cancel in the hint bar');
   assert.equal(foldAnswered({ groups: [], aimed: true, columns: false }), false);
-  assert.equal(foldAnswered({ groups: [{ id: 'x' }], aimed: true, columns: false }), false);
+  assert.equal(foldAnswered({ groups: [{ id: 'slot' }], aimed: true, columns: false }), false);
   assert.equal(foldAnswered({}), false);
 });
 test('the app folds through the drawer (the die returns to it), in setMode and when the sheet would open for the choices', () => {
@@ -51,10 +53,4 @@ test('a tap on the closed keep shell is the hex under it, a hex of `map.shell.ti
   // it comes after the tap that skips what plays, and before the "Nothing there" of a tap that met nothing
   assert.ok(app.indexOf('tapSkips()) return;') < app.indexOf('raw0.shellHex && spotAimed()'));
   assert.ok(app.indexOf('raw0.shellHex && spotAimed()') < app.indexOf('toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn'));
-});
-
-test('the view goes to where a hero walks to once the picture has the steps, whoever asked for the walk', () => {
-  assert.match(app, /else if \(selId && events\?\.some\(\(ev\) => ev\.type === 'moved' && ev\.id === selId && ev\.path\?\.length\)\) R\.focus\(selId\);/);
-  const onShow = app.slice(app.indexOf('onShow: (state, events) => {'), app.indexOf('onDone: (u)'));
-  assert.ok(onShow.indexOf('R.setState(') < onShow.indexOf("ev.type === 'moved'"), 'after the steps are in');
 });

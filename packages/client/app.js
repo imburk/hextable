@@ -290,8 +290,6 @@ const TL = createTimeline({
     R.setState(shown, events, { instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
-    // #2049 (dress rehearsal KT50): the beat of a walk is played before the picture has the walk's steps, so the look it takes goes to where the hero stood; here, with the steps in, the view goes to where he walks to, as it does after a tap on the map ("walk and open", "Bring them in").
-    else if (selId && events?.some((ev) => ev.type === 'moved' && ev.id === selId && ev.path?.length)) R.focus(selId);
   },
   // The first look at a table is at the player's hero; a player with none yet (they have still to pick) is shown the party, never the bare map's middle (#1737).
   onDone: (u) => { if (S && u.meta.first) lookWhenDrawn(selId || partyFocus(S)); },
