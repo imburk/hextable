@@ -1019,7 +1019,7 @@ export class ThreeRenderer {
   // the roof over all), where the map sent no tile of its own; once someone is inside, the roof and the walls lift away and a column of it that nothing was sent of is a block of grey mist, as the cut-away does for a room not explored.
   #buildShell() {
     const s = this.state, sh = s.map.shell, th = this.theme;
-    const sig = sh && th ? `${s.map.id}|${sh.tiles.length}:${sh.walls.length}|${this.shellOpen ? 1 : 0}|${s.map.levels.map((l) => Object.keys(l.tiles).length).join()}` : '';
+    const sig = sh && th ? `${s.map.id}|${sh.tiles.length}:${sh.walls.length}|${[...new Set(sh.tiles.map((t) => `${t.b}:${t.base}:${t.top}`))].join()}|${sh.walls.reduce((n, w) => n + w.z0 + w.z1, 0)}|${this.shellOpen ? 1 : 0}|${s.map.levels.map((l) => Object.keys(l.tiles).length).join()}` : '';
     if (sig === this.shellKey) return;
     this.shellKey = sig;
     const b = new Builder(gridOf(s.map));

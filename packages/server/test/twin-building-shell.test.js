@@ -18,15 +18,19 @@ const tilesOf = (hs, t, h = 0) => Object.fromEntries(hs.map((x) => [H.col(x), h 
 const WEST = HEX.DIRS.findIndex(([dq, dr]) => dq === -1 && dr === 0);
 const outline = (level) => KEEP.flatMap((h) => HEX.DIRS.map((_, i) => [h, i]).filter(([, i]) => !keepKeys.has(H.col({ q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] })))
   .map(([h2, i]) => ({ id: `${level}-${H.col(h2)}-${i}`, level, kind: "wall", a: HEX.edgeSegment(h2, i)[0], b: HEX.edgeSegment(h2, i)[1] })));
-const keepMap = ({ rooms = ["The barracks", "The armoury"], levels = ["Ground", "Upper"], raise = 0, revealed = false, roofOnly = false } = {}) => {
+const keepMap = ({ rooms = ["The barracks", "The armoury"], levels = ["Ground", "Upper"], raise = 0, revealed = false, roofOnly = false, explored = false } = {}) => {
   const walls = [...outline("ground"), ...outline("upper")];
   const cross = HEX.edgeSegment({ q: 2, r: 1 }, 0);
   walls.splice(walls.findIndex((w) => w.id === `ground-${H.col({ q: 0, r: 1 })}-${WEST}`), 1);
   walls.push({ id: "inner", level: "ground", kind: "wall", a: cross[0], b: cross[1] });
+  // `explored`: a cellar the party has been shown beside the keep (under the lawn, 10 ft down), and a yard south of the keep that nobody has.
+  const known = block(-1, -1, 0, 3), yard = block(0, 5, 4, 5);
+  const extra = explored ? { levels: [{ id: "known", name: "Known cellar", z: -10, tiles: tilesOf(known, "stone") }], tiles: tilesOf(yard, "grass"),
+    regions: [{ id: "known", name: "Known cellar", level: "known", hexes: known.map(H.col), revealed: true }, { id: "yard", name: "The yard", level: "ground", hexes: yard.map(H.col), revealed: false }] } : { levels: [], tiles: {}, regions: [] };
   return newMap({ id: "keep", name: "Keep", starts: [{ q: -3, r: 1 }],
-    levels: [{ id: "ground", name: levels[0], z: 0, tiles: { ...tilesOf(LAWN, "grass"), ...tilesOf(KEEP.filter((h) => !roofOnly || h.q < 5), "stone", raise) } }, { id: "upper", name: levels[1], z: 10, tiles: tilesOf(KEEP.filter((h) => !roofOnly || h.q < 5), "stone") }, { id: "roof", name: "Roof", z: 20, tiles: tilesOf(KEEP, "stone") }],
+    levels: [{ id: "ground", name: levels[0], z: 0, tiles: { ...tilesOf(LAWN, "grass"), ...extra.tiles, ...tilesOf(KEEP.filter((h) => !roofOnly || h.q < 5), "stone", raise) } }, ...extra.levels, { id: "upper", name: levels[1], z: 10, tiles: tilesOf(KEEP.filter((h) => !roofOnly || h.q < 5), "stone") }, { id: "roof", name: "Roof", z: 20, tiles: tilesOf(KEEP, "stone") }],
     walls, objects: [{ id: "gate", def: "door-wooden", level: "ground", at: { q: 0, r: 1 }, edge: WEST, state: "closed" }],
-    regions: [{ id: "lawn", name: "The lawn", level: "ground", hexes: LAWN.map(H.col), revealed: true },
+    regions: [{ id: "lawn", name: "The lawn", level: "ground", hexes: LAWN.map(H.col), revealed: true }, ...extra.regions,
       { id: "west", name: rooms[0], level: "ground", hexes: KEEP.filter((h) => h.q < 3).map(H.col), revealed }, { id: "east", name: rooms[1], level: "ground", hexes: KEEP.filter((h) => h.q >= 3 && (!roofOnly || h.q < 5)).map(H.col), revealed },
       { id: "up", name: "Upstairs", level: "upper", hexes: KEEP.filter((h) => !roofOnly || h.q < 5).map(H.col), revealed: false }, { id: "top", name: "Roof", level: "roof", hexes: KEEP.map(H.col), revealed: false }] });
 };
@@ -168,5 +172,20 @@ test("a keep seen from outside (twin): a keep all of whose ground is sent, its h
     assert.ok(sh, `${n} was sent the shell of the tower`);
     assert.deepEqual(sh.tiles.map((t) => t.k), ["6,1"], "only the column nothing was sent of");
     assert.ok(sh.tiles.every((t) => t.top === 30));
+  }
+});
+
+// #2034 review 3: the party has been sent a cellar beside the keep (10 ft down). A hidden level at -6 or -3 under a keep column, or under a yard column nobody has been shown, is not ground and not a floor: no byte moves.
+test("a keep seen from outside (twin): with a cellar the party has explored beside it, a hidden level at -6 or -3 under the keep or the yard is not told", () => {
+  const seen = scenarioOf({ explored: true });
+  for (const z of [-6, -3]) for (const [name, hs] of [["a column of the keep", [{ q: 2, r: 1 }]], ["the keep", KEEP], ["a column of the yard", [{ q: 2, r: 4 }]], ["the yard", block(0, 5, 4, 5)]]) {
+    const r = twin(seen, { hide: (w) => level(w, "vault", z, hs, "Vault", true), at: 0, plain: () => {} });
+    hiddenCase(r, "vault");
+    assert.ok(r.hidden.raw.Pat.some((m) => m.state?.map?.levels?.some((l) => l.id === "known")), `the explored cellar is sent (${name} at ${z})`);
+    check(r, BAD2);
+    for (const n of ["Pat", "Sam"]) {
+      const sh = r.hidden.raw[n].filter((m) => m.state?.map?.shell).at(-1).state.map.shell;
+      assert.ok(sh.tiles.every((t) => t.base === 0) && sh.walls.some((w) => w.z0 === 0), `${name} at ${z}: the keep stands on the lawn with its ground-floor walls`);
+    }
   }
 });

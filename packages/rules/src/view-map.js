@@ -26,7 +26,7 @@ const mapCache = new WeakMap();
 //          { a, b: ends in feet, z0, z1: from the ground to `top`, kind: wall | window | curtain, bld }; over a door that is sent as an object the wall stands from the height of a door to `top`.
 // How it is held to that, by what is dropped and not by what is bent:
 //   - A column the party has a tile of (any level) is no part of the footprint, gives no roof and no height, and a building of which every column is such has no shell (floors not sent over ground all seen are a balcony). A column of the footprint is one nothing was sent of.
-//   - The ground of a column is the lowest surface sent of the nearest columns that have one (`groundNear`, looking outward ring by ring), so it depends on what was sent and on the grid alone. Every surface of the map lower than it is dropped, not
+//   - The ground of a column is the lowest ground of the nearest sent columns (one pass outward from the sent ones, `near`; a sent column's ground is the surface of the level most of the sent tiles are of, not its lowest tile: an explored cellar is no ground), so it depends on what was sent and on the grid alone. Every surface of the map lower than it is dropped, not
 //     moved up to it: a cellar, a vault or a pit is not a floor of the building, and a column with one is the column without it. A column is roofed when what is left spans more than ROOF_CLEAR.
 //   - The top of a building is that of its outer columns (a column with a neighbour that is not of it): what is seen from outside. A level over an inner column, between the floors or under the ground, is not told.
 //   - Walls come only from the ground floor: the lowest level (by its own height) that has a surface of the building at or above the ground. A wall of an attic or an upper storey is never one of the shell; every wall is drawn from the ground to the top.
@@ -35,33 +35,42 @@ const mapCache = new WeakMap();
 // of wall (its state is not told) until it is sent as an object, as a door is once a tile beside it is sent. A wall that does not run along the footprint's edge (through the middle of a hex) is not an outer wall by this test and is left out.
 // view-fields.js `SHELL_FIELDS` says it field by field.
 export const ROOF_CLEAR = 5;
-const WALL_FEET = 10, STEP = 2.5, SIDE = 1.5, EPS = 0.01;
+const WALL_FEET = 10, STEP = 2.5, SIDE = 1.5, EPS = 0.01, MAX_RINGS = 40;
 const r2 = (v) => Math.round(v * 100) / 100;
 function shellOf(map, G, sentLevels, objectIds) {
-  const sent = new Set(), sentLo = new Map();
-  for (const l of sentLevels) for (const k in l.tiles) { const z = l.z + (l.tiles[k].h ?? 0); sent.add(k); sentLo.set(k, Math.min(sentLo.get(k) ?? z, z)); }
+  // The ground the party knows of a sent column is the surface of the level most of the sent tiles are of among those it has a tile in (the lawn over an explored cellar, the ground floor under an explored upper room; on a tie the lower),
+  // never the lowest tile it was sent: a cellar the party has seen is no ground, and what is hidden is never read here.
+  const sent = new Map(), count = new Map();
+  for (const l of sentLevels) count.set(l, Object.keys(l.tiles).length);
+  for (const l of sentLevels) for (const k in l.tiles) {
+    const z = l.z + (l.tiles[k].h ?? 0), n = count.get(l), at = sent.get(k);
+    if (!at || n > at.n || (n === at.n && z < at.z)) sent.set(k, { z, n });
+  }
   if (!sent.size) return null;
-  const globalLo = Math.min(...sentLo.values()), near = new Map();
-  const groundNear = (k) => {
-    if (near.has(k)) return near.get(k);
-    let seen = new Set([k]), ring = [k], z = globalLo;
-    for (let i = 0; i < 40 && ring.length; i++) {
-      const next = [];
-      for (const c of ring) for (const n of G.neighbors(parse(c))) { const nk = col(n); if (!seen.has(nk)) { seen.add(nk); next.push(nk); } }
-      const hit = next.filter((c) => sentLo.has(c));
-      if (hit.length) { z = Math.min(...hit.map((c) => sentLo.get(c))); break; }
-      ring = next;
-    }
-    near.set(k, z);
-    return z;
-  };
   // The surfaces of the columns nothing was sent of, as the map has them.
   const all = new Map();
   for (const l of map.levels) for (const k in l.tiles) { if (sent.has(k)) continue; let a = all.get(k); if (!a) all.set(k, a = []); a.push({ z: l.z + (l.tiles[k].h ?? 0), lz: l.z }); }
+  // Only a column that might be roofed needs its ground: one pass outward from the sent columns (all the rings at once) gives each such column the lowest ground of the nearest columns that have one, to MAX_RINGS away.
+  const need = new Set();
+  for (const [k, a] of all) { let lo = Infinity, hi = -Infinity; for (const x of a) { if (x.z < lo) lo = x.z; if (x.z > hi) hi = x.z; } if (hi - lo > ROOF_CLEAR) need.add(k); }
+  let globalLo = Infinity;
+  for (const v of sent.values()) if (v.z < globalLo) globalLo = v.z;
+  const near = new Map();
+  if (need.size) {
+    const seen = new Set(sent.keys());
+    let ring = new Map([...sent].map(([k, v]) => [k, v.z])), left = need.size;
+    for (let i = 0; i < MAX_RINGS && ring.size && left; i++) {
+      const next = new Map();
+      for (const [c, z] of ring) for (const n of G.neighbors(parse(c))) { const nk = col(n); if (seen.has(nk)) continue; const at = next.get(nk); if (at === undefined || z < at) next.set(nk, z); }
+      for (const [nk, z] of next) { seen.add(nk); if (need.has(nk)) { near.set(nk, z); left--; } }
+      ring = next;
+    }
+  }
+  const groundNear = (k) => near.get(k) ?? globalLo;
   // A column is roofed when its surfaces at or above its ground span more than ROOF_CLEAR.
   const cols = new Map();
   for (const [k, a] of all) {
-    if (Math.max(...a.map((x) => x.z)) - Math.min(...a.map((x) => x.z)) <= ROOF_CLEAR) continue;      // only a column that might be roofed needs its ground looked up
+    if (!need.has(k)) continue;
     const g = groundNear(k), kept = a.filter((x) => x.z >= g - EPS);
     if (!kept.length) continue;
     const lo = Math.min(...kept.map((x) => x.z)), hi = Math.max(...kept.map((x) => x.z));
