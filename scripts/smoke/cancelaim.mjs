@@ -1,11 +1,12 @@
 import { sleep, scenario, wait, open, playSolo, tapAt, closePanels, closeMenu, openMenu, waitShown, panelTab, chip, selectAndMove } from './lib.mjs';
 
 // ---------- cancelling a spell's aim gives the turn's bars back at once (issue #1846) ----------
-// At 390x844 with touch. A spell armed from the sheet folds it when it has nothing to choose (a level 9 wizard's Cone of Cold) and, since #2049, when every choice has an answer (a level 13 wizard's slot: the lowest that casts it; the die brings the sheet back over the aim); the sheet may also be folded to its handle by a drag. Where arming folded the sheet, Cancel (the hint bar's, or Escape,
+// At 390x844 with touch. A spell armed from the sheet folds it when it has nothing to choose (a level 9 wizard's Cone of Cold) and keeps it when it has
+// a slot to choose (a level 13 wizard's); the sheet may also be folded to its handle by a drag. Where arming folded the sheet, Cancel (the hint bar's, or Escape,
 // with the spot marked or not) gives it back open at Spells, and the next spell is one tap on its row. A person who shut the menu themselves (the first Escape at
 // level 13) finds it shut after the cancel: they put it away. A cast that is sent leaves it shut. Once solo, once at a hosted table.
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
-const CASTERS = [['Ria', 9], ['Una', 13]];       // no slot to choose; a slot to choose with its answer (both fold the sheet when armed)
+const CASTERS = [['Ria', 9], ['Una', 13]];       // no slot to choose (the sheet folds when armed); a slot to choose (the sheet stays up)
 const WIZ = (n, l) => [n, l];
 
 const look = (page) => page.evaluate(() => {
@@ -28,31 +29,24 @@ async function ways(run, page, name, level) {
   const esc = async (way) => { await page.keyboard.press('Escape'); await sleep(300); if ((await look(page)).mode === 'spell') await page.keyboard.press('Escape'); };
   await run.do('the hint bar\'s Cancel, nothing marked', async () => { await arm('cone-of-cold'); await page.tap('#hint-cancel'); await back('hint Cancel'); });
   await run.do('the hint bar\'s Cancel with the spot marked', async () => { await arm('cone-of-cold'); await mark(); if (!(await look(page)).cancel) throw new Error('no Cancel with the spot marked'); await page.tap('#hint-cancel'); await back('hint Cancel, marked'); });
-  await run.do('Escape, nothing marked, and with the spot marked', async () => {
-    await arm('cone-of-cold'); await esc(); await back('Escape');
-    await arm('cone-of-cold'); await mark(); await esc(); await back('Escape, marked');
-  });
-  if (level === 13) {
-    // #2049: a slot to choose has its answer (the lowest that casts it), so the sheet folds as it does for a spell with nothing to choose; the die brings it back over the aim, to change the slot.
-    const die = async () => { await page.tap('#btn-menu'); await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet', null, 4000); await sleep(400); };
-    await run.do('the sheet folds when armed though a slot is to choose, and the die brings it back with the aim still up', async () => {
-      await arm('cone-of-cold');
-      let v = await look(page); if (v.open || v.mode !== 'spell') throw new Error(`armed, the sheet did not fold ${JSON.stringify(v)}`);
-      await die(); v = await look(page); if (!v.open || v.mode !== 'spell' || v.tab !== 'sheet') throw new Error(`the die did not bring the sheet back over the aim ${JSON.stringify(v)}`);
-      await page.keyboard.press('Escape'); await sleep(300); await page.tap('#hint-cancel'); await shut('die, Escape, Cancel');
+  if (level === 9) {
+    await run.do('Escape, nothing marked, and with the spot marked', async () => {
+      await arm('cone-of-cold'); await esc(); await back('Escape');
+      await arm('cone-of-cold'); await mark(); await esc(); await back('Escape, marked');
     });
-    await run.do('Escape twice (the first puts the menu the die brought back away): it stays away', async () => { await arm('cone-of-cold'); await die(); await esc(); await shut('Escape, Escape'); });
+  } else {
+    await run.do('Escape twice (the first puts the menu away): it stays away', async () => { await arm('cone-of-cold'); await esc(); await shut('Escape, Escape'); });
     await run.do('the sheet folded to its handle: Cancel, and the handle tapped first', async () => {
-      await arm('cone-of-cold'); await die(); await page.evaluate(() => document.getElementById('drawer-scrim').dispatchEvent(new Event('wheel'))); await sleep(400);
+      await arm('cone-of-cold'); await page.evaluate(() => document.getElementById('drawer-scrim').dispatchEvent(new Event('wheel'))); await sleep(400);
       if (!(await look(page)).fold) throw new Error('the sheet did not fold to its handle');
       await page.tap('#hint-cancel'); await back('Cancel with the sheet folded');
-      await arm('cone-of-cold'); await die(); await page.evaluate(() => document.getElementById('drawer-scrim').dispatchEvent(new Event('wheel'))); await sleep(400);
+      await arm('cone-of-cold'); await page.evaluate(() => document.getElementById('drawer-scrim').dispatchEvent(new Event('wheel'))); await sleep(400);
       await page.tap('#drawer-handle'); await sleep(400);
       if ((await look(page)).fold || !(await look(page)).bars) throw new Error('a tap on the handle did not bring the sheet back');
       await page.tap('#hint-cancel'); await back('Cancel after the handle');
     });
   }
-  await run.do('a cast that is sent leaves the menu shut', async () => {
+  if (level === 9) await run.do('a cast that is sent leaves the menu shut', async () => {
     await arm('cone-of-cold'); await mark(); await mark(); await wait(page, () => window.hextable.mode.kind === 'move', null, 8000);
     await wait(page, () => !window.hextable.timeline.busy(), null, 20000);
     if ((await look(page)).open) throw new Error(`the sheet came back after a sent cast: ${JSON.stringify(await look(page))}`);
