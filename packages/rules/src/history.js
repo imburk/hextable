@@ -270,6 +270,10 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     undos.push(s); redos = [];
     trim();
   };
+  // A step that leaves the waiting question as it found it (it touches nothing under `pending`, and asked nothing): one made while a question waited, as a note of the DM's.
+  const idle = (s) => !s.q && !s.ops.some((o) => o.p[0] === 'pending');
+  // Where the nearest step that asked a question stands in the undo list, looking down from the newest past the idle ones only; -1 when another kind of step comes first, or none does.
+  const lastAsk = () => { let i = undos.length - 1; while (i >= 0 && idle(undos[i])) i--; return i >= 0 && undos[i].q ? i : -1; };
   return {
     // `before` is mark(state) taken before the action, or a whole copy of that state.
     // `label` is a string, or { label, shown } where `shown` is what players may be told (null: nothing).
@@ -289,12 +293,14 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // question, to be answered again, and the answers given are not replayed. The same holds from the far end: with no question waiting, the Undo of the answer that finished the action lands on a question
     // (the one it answered), and goes on from there past the questions to before the action (#2026, the dress rehearsal: a DM who pressed Undo after a fall was left on the question, with the table held shut).
     // A DM who wants to change only the answer goes Undo, then Redo (once for each question the action asked, redo being a step at a time as ever): that is the question waiting again, as it was.
-    // A step of another kind (a handout shown while the question waited) is one undo of its own.
+    // A step of another kind that changes the question (or anything but leaves it alone) is one undo of its own; a step that leaves it alone (a note of the DM's made while it waited) is gone back through, from the far end, when a step that asked lies below it.
     undo(state) {
       const waiting = !!state.pending, asked = !!undos.at(-1)?.q;
       let out = step(undos, redos, state);
-      if (out && (asked || !waiting) && state.pending && undos.at(-1)?.q) {
-        while (state.pending && undos.at(-1)?.q) out = step(undos, redos, state);
+      if (out && (asked || !waiting) && state.pending && lastAsk() >= 0) {
+        // Back to before the action, through the steps made while the question waited that left it alone (a note of the DM's; they come back one at a time with Redo, as every step does).
+        // They are passed only where a step that asked lies below them: with the front of the chain trimmed away, the Undo stops on the question as it always did, and leaves them.
+        while (state.pending && lastAsk() >= 0) { const to = lastAsk(); while (undos.length > to) out = step(undos, redos, state); }
         out = { ...out, label: out.label.replace(/ \(waiting for .*'s reaction\)$/, '') };      // the action is undone whole: it is not "waiting" any more
       }
       return out;

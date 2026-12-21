@@ -202,3 +202,64 @@ test("a table that asked only one question: Undo with it waiting goes to before 
   assert.equal(s.pending, undefined);
   assert.equal(h.list().length, 0);
 });
+
+// #2043: a step made while the question waited that leaves the question alone (a note of the DM's) is gone back through from the far end, when a step that asked lies below it.
+test("a DM's note made while the question waited: one Undo of the answer goes back past the note and the move, byte for byte (#2043)", () => {
+  const { s, h, send } = table();
+  const start = bytes(s);
+  walkIn(send);
+  send({ type: "note", to: "sam", text: "Remember the pit." }, DM);
+  assert.ok(s.pending, "the question waits through the note");
+  send({ type: "react", prompt: s.pending.n, take: "feather-fall", slot: 1 }, { role: "player", userId: s.entities[s.pending.ask.reactor].owner });
+  assert.equal(s.pending, undefined, "answered, the move is done");
+  assert.equal(h.list().length, 3, "the move, the note, the answer");
+  const got = h.undo(s);
+  assert.match(got.label, /moved/, "named for the move");
+  assert.equal(s.pending, undefined, "no question is left waiting");
+  assert.equal(bytes(s), start, "byte for byte as before the move (the note goes with it)");
+  assert.equal(h.list().length, 0);
+  assert.equal(h.listRedo().length, 3, "Redo puts the three steps back one at a time");
+  h.redo(s); h.redo(s); h.redo(s);
+  assert.equal(s.pending, undefined);
+  assert.equal(h.list().length, 3);
+});
+
+test("notes at both ends of a two-question action are gone back through with it (#2043)", () => {
+  const { s, h, send } = table();
+  const start = bytes(s);
+  walkIn(send);
+  send({ type: "note", to: "sam", text: "One." }, DM);
+  answer(s, send);
+  assert.ok(s.pending, "a second question");
+  send({ type: "note", to: "sam", text: "Two." }, DM);
+  answer(s, send);
+  assert.equal(s.pending, undefined);
+  h.undo(s);
+  assert.equal(bytes(s), start);
+  assert.equal(h.list().length, 0);
+});
+
+test("with the front of the chain trimmed away, Undo of the answer stops on the question and leaves the note (#2043)", () => {
+  const s = world(), h = createHistory({ limit: 2 });
+  const send = (action, ctx) => { const before = mark(s), res = apply(s, action, ctx); assert.ok(res.ok, `${action.type}: ${res.error}`); h.record(before, s, describeStep(action, res.events, before, s)); return res; };
+  walkIn(send);
+  send({ type: "note", to: "sam", text: "Remember the pit." }, DM);
+  send({ type: "react", prompt: s.pending.n, take: "feather-fall", slot: 1 }, { role: "player", userId: s.entities[s.pending.ask.reactor].owner });
+  assert.equal(h.list().length, 2, "the move that asked was trimmed off the front");
+  assert.equal(s.pending, undefined);
+  h.undo(s);
+  assert.ok(s.pending, "the question is up again: nothing below the note asked it");
+  assert.equal(h.list().length, 1, "the note is still there to undo");
+});
+
+test("a step that is not about the question and a step below the chain are not passed when nothing above them asked (#2043)", () => {
+  const { s, h, send } = table();
+  send({ type: "note", to: "sam", text: "Before." }, DM);
+  const before = bytes(s);
+  walkIn(send);
+  answer(s, send);
+  answer(s, send);
+  h.undo(s);
+  assert.equal(bytes(s), before, "back to just after the first note, which is its own step");
+  assert.equal(h.list().length, 1);
+});
