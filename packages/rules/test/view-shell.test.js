@@ -50,7 +50,7 @@ function table(opts = {}, then = () => {}) {
 }
 const shellOf = (s) => view(s, PAT).map.shell;
 
-test("the keep is sent as its shell: every column of the footprint at the height of its roof, the outer walls on both floors, and no more", () => {
+test("the keep is sent as its shell: every column of the footprint at the height of its roof, the outer walls to the roof, and no more", () => {
   const sh = shellOf(table());
   assert.ok(sh, "a shell is sent");
   assert.deepEqual(sh.tiles.map((t) => t.k).sort(), [...keepKeys].sort(), "the footprint is the keep's columns, the lawn is not in it");
@@ -59,10 +59,10 @@ test("the keep is sent as its shell: every column of the footprint at the height
   assert.deepEqual([...new Set(sh.walls.flatMap((w) => Object.keys(w)))].sort(), ["a", "b", "bld", "kind", "z0", "z1"]);
   for (const f of ["tiles", "walls"]) assert.equal(SHELL_FIELDS[f], "sent");
   const low = sh.walls.filter((w) => w.z0 === 0), up = sh.walls.filter((w) => w.z0 === 10);
-  assert.ok(low.length && up.length, "walls stand on both floors");
-  assert.ok(low.every((w) => w.z1 === 10) && up.every((w) => w.z1 === 20), "each to the floor above it");
+  assert.ok(low.length && up.length, "walls stand from the ground floor, and from the upper one where the ground floor has none (over the gate)");
+  assert.ok(sh.walls.every((w) => w.z1 === 20), "each to the roof: how many floors it has is not told");
   const perimeter = (ws) => ws.reduce((n, w) => n + Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), 0), edge = 5 / Math.sqrt(3);
-  assert.ok(Math.abs(perimeter(up) - perimeter(low) - edge) < 0.1, "the ground floor's pieces are the perimeter less the gate, which is sent as a door; the inner wall is not among them");
+  assert.ok(Math.abs(perimeter(up) - edge) < 0.1, "the upper floor's wall is told only where the ground floor's is not: over the gate, which is sent as a door; the inner wall is not among them");
   const raw = JSON.stringify(sh);
   for (const bad of ["Great hall", "Armoury", "Upstairs", "grass", "stone", "chest", "inner", "gate", "door", "region", "ground", "upper"]) assert.ok(!raw.includes(bad), `the shell says "${bad}"`);
 });
@@ -100,4 +100,54 @@ test("the shell is not sent to the DM's own map, a valley has none, and a buildi
   assert.equal(view(valley, PAT).map.shell, undefined, "a map with no building has no shell");
   const far = table({}, (st) => { for (const k of Object.keys(st.map.levels[0].tiles)) if (!keepKeys.has(k)) delete st.map.levels[0].tiles[k]; st.map.regions = st.map.regions.filter((r) => r.id !== "lawn"); });
   assert.equal(view(far, PAT).map.shell, undefined, "nothing outside the keep is sent: it is not told of");
+});
+
+// #2034 review: a level the party has no tile of must not move a byte of the shell, however it lies.
+const cellar = (hs, { z = -20, name = "Cellar", walls = false } = {}) => (s) => {
+  s.map.levels.push({ id: "cellar", name, z, tiles: tilesOf(hs, "stone") });
+  s.map.regions.push({ id: "cellar", name, level: "cellar", hexes: hs.map(H.col), revealed: false });      // a tile of no region is sent: this one is in a room nobody has been shown
+  if (walls) for (const h of hs) for (let i = 0; i < 6; i++) { const n = { q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] }; if (!hs.some((x) => H.col(x) === H.col(n))) { const e = HEX.edgeSegment(h, i); s.map.walls.push({ id: `c-${H.col(h)}-${i}`, level: "cellar", kind: "wall", a: e[0], b: e[1] }); } }
+};
+test("a hidden level below the ground is no part of the shell, and a cellar under open ground makes no building (the probe of the review)", () => {
+  const under = [{ q: -4, r: 1 }, { q: -3, r: 1 }, { q: -2, r: 1 }, { q: -4, r: 2 }, { q: -3, r: 2 }, { q: -2, r: 2 }];
+  const lawn = table(), withCellar = table({}, cellar(under));
+  assert.ok(withCellar.map.levels.some((l) => l.id === "cellar"), "the hidden case happened: the cellar is in the map");
+  assert.equal(JSON.stringify(view(withCellar, PAT).map), JSON.stringify(view(lawn, PAT).map), "a cellar under the lawn: nothing is different");
+  // Alone: a lawn and a hidden level 20 ft under it, six columns: no building, no shell.
+  const flat = newGame(7);
+  ok(apply(flat, { type: "loadMap", map: newMap({ id: "flat", name: "Flat", starts: [{ q: -3, r: 1 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles: tilesOf(LAWN, "grass") }], walls: [], objects: [], regions: [{ id: "lawn", name: "The lawn", level: "ground", hexes: LAWN.map(H.col), revealed: true }] }) }, DM));
+  for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 1], ["wizard", -4, 2]]) flat.entities[id].pos = { q, r, z: 0 };
+  assert.equal(view(flat, PAT).map.shell, undefined);
+  cellar(under)(flat);
+  assert.equal(view(flat, PAT).map.shell, undefined, "a cellar alone makes no shell");
+  // Under the keep: whatever its depth, walls or not, the shell is the same bytes.
+  const plain = JSON.stringify(view(table(), PAT).map);
+  for (const [z, walls] of [[-20, false], [-20, true], [-6, true], [-2.5, true]]) assert.equal(JSON.stringify(view(table({}, cellar(KEEP, { z, walls })), PAT).map), plain, `a cellar of the keep at ${z}${walls ? " with walls" : ""}`);
+  assert.equal(JSON.stringify(view(table({}, cellar([...KEEP, ...under], { z: -20, walls: true })), PAT).map), plain, "a cellar wider than the keep");
+});
+test("an attic between the floors and a tower over a part of the keep: the attic changes nothing, the tower is the outside of the building", () => {
+  const plain = JSON.stringify(shellOf(table()));
+  const attic = (z) => (s) => { for (const h of KEEP.filter((h) => h.q < 3)) for (let i = 0; i < 6; i++) { const n = { q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] }; if (!keepKeys.has(H.col(n))) { const e = HEX.edgeSegment(h, i); s.map.walls.push({ id: `a-${H.col(h)}-${i}`, level: "attic", kind: "wall", a: e[0], b: e[1] }); } } s.map.levels.push({ id: "attic", name: "Attic", z, tiles: tilesOf(KEEP.filter((h) => h.q < 3), "stone") }); s.map.regions.push({ id: "attic", name: "Attic", level: "attic", hexes: KEEP.filter((h) => h.q < 3).map(H.col), revealed: false }); };
+  for (const z of [10, 13, 16, 19]) assert.equal(JSON.stringify(shellOf(table({}, attic(z)))), plain, `a hidden level of half the keep at ${z}`);
+  assert.equal(shellOf(table({}, (s) => { s.map.levels.push({ id: "tower", name: "Tower", z: 30, tiles: tilesOf([{ q: 5, r: 3 }], "stone") }); s.map.regions.push({ id: "tower", name: "Tower", level: "tower", hexes: ["5,3"], revealed: false }); })).tiles.find((t) => t.k === "5,3").top, 30, "the tower's roof is the roof of its column");
+});
+test("only a door is a piece of the shell when it is not sent: a chest or lever on the edge, a wall inside, are not", () => {
+  const edge = (def, extra = {}) => (s) => { s.map.objects.push({ id: "x1", def, level: "ground", at: { q: 5, r: 2 }, edge: 0, state: def === "chest" ? "closed" : "off", ...extra }); };
+  const plain = JSON.stringify(shellOf(table()));
+  assert.equal(JSON.stringify(shellOf(table({}, edge("chest")))), plain, "a chest on an outer edge");
+  assert.equal(JSON.stringify(shellOf(table({}, edge("lever")))), plain, "a lever on an outer edge");
+  // A door on an edge of the footprint that has a wall: the same bytes as the wall alone.
+  assert.equal(JSON.stringify(shellOf(table({}, edge("door-wooden", { state: "closed" })))), plain, "a door over a wall");
+  // A secret door on an outer edge with no wall: it passes for a wall, as the map's own walls tell of it, so it is one in the shell.
+  const gap = (s) => { s.map.walls = s.map.walls.filter((w) => w.id !== `ground-${H.col({ q: 5, r: 2 })}-0`); };
+  const hole = JSON.stringify(shellOf(table({}, gap)));
+  assert.notEqual(hole, plain, "the hidden case happened: the wall is missing");
+  assert.equal(JSON.stringify(shellOf(table({}, (s) => { gap(s); edge("secret-door", { state: "secret" })(s); }))), plain, "a secret door where the wall is missing is a wall");
+  assert.equal(JSON.stringify(shellOf(table({}, (s) => { gap(s); edge("chest")(s); }))), hole, "a chest where the wall is missing is not");
+});
+test("a floor the party has not been sent over ground that is all sent is no building (a balcony), and a pit under a sent floor changes nothing", () => {
+  const over = table({}, (s) => { for (const k of Object.keys(s.map.levels[0].tiles)) if (keepKeys.has(k)) delete s.map.levels[0].tiles[k]; s.map.levels[0].tiles = { ...s.map.levels[0].tiles, ...tilesOf(KEEP, "grass") }; s.map.regions = s.map.regions.filter((r) => r.id === "lawn").map((r) => ({ ...r, hexes: [...r.hexes, ...KEEP.map(H.col)] })); });
+  assert.equal(view(over, PAT).map.shell, undefined, "the keep's ground is all sent: its upper floors, unsent, make no shell");
+  const a = table(), b = table({}, (s) => { s.map.levels[0].tiles["2,1"] = { t: "stone", h: -10 }; });
+  assert.equal(JSON.stringify(shellOf(b)), JSON.stringify(shellOf(a)), "a pit in the keep's hidden ground");
 });

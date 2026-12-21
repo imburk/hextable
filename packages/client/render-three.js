@@ -1015,7 +1015,7 @@ export class ThreeRenderer {
   // A creature that is not drawn, named or picked because of where it stands (#2032): inside a building no one is in (a creature of the party or the one selected would open it), or on a tile of an open
   // building the viewer has not explored.
   #shut(e) { return shutIn(this.state, this.bld, this.keep, e); }
-  // The outside of a building the party has not been shown the inside of (#2034, rules view-map.js `shellOf`): while no one is inside, its roof and its outer walls, drawn as the closed keep (a wall to the floor above it,
+  // The outside of a building the party has not been shown the inside of (#2034, rules view-map.js `shellOf`): while no one is inside, its roof and its outer walls, drawn as the closed keep (a wall to the roof,
   // the roof over all), where the map sent no tile of its own; once someone is inside, the roof and the walls lift away and a column of it that nothing was sent of is a block of grey mist, as the cut-away does for a room not explored.
   #buildShell() {
     const s = this.state, sh = s.map.shell, th = this.theme;

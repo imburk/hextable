@@ -3,6 +3,7 @@
 // names of its rooms and levels) and every player must be sent the same bytes in both: the full views, the patches that follow when a hero walks along the keep, the record. Each player is also sent
 // the shell (the twin would otherwise prove nothing), and none of the names.
 // Tried without its guard: a shell tile that carried the name of its room, and one that counted the creatures in its column, each fail the twin below at the first view (the room's name; the foe).
+// Review of #2034: a hidden level under the ground (below the lawn or the keep), an attic between the floors and the shape of the walls inside are each varied too; the cases fail on the first version (a level of the map no one was sent made a building).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as H from "../../rules/src/hex.js";
@@ -83,4 +84,45 @@ test("a keep seen from outside (twin): an object in an unexplored room, and the 
   const r2 = twin(scenario, { hide: names, at: 0, plain: () => {} });
   assert.equal(r2.hidden.w.state.map.regions[1].name, "Dungeon of Doom", "the hidden case happened: the rooms are named otherwise in one world");
   check(r2, ["Warden", "Dungeon", "Crypt", "Chapel", "barracks", "armoury", "Upstairs"]);
+});
+
+// #2034 review: what is under, over and between the floors, and what stands on an edge, of a keep nobody has been in. Each hides a thing the map holds and the players are not told, and none may move a byte.
+const level = (w, id, z, hs, name, walls = false) => {
+  const m = w.state.map;
+  m.levels.push({ id, name, z, tiles: tilesOf(hs, "stone") });
+  m.regions.push({ id, name, level: id, hexes: hs.map(H.col), revealed: false });
+  if (walls) for (const h of hs) HEX.DIRS.forEach((_, i) => { if (!hs.some((x) => H.col(x) === H.col({ q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] }))) m.walls.push({ id: `${id}-${H.col(h)}-${i}`, level: id, kind: "wall", a: HEX.edgeSegment(h, i)[0], b: HEX.edgeSegment(h, i)[1] }); });
+};
+const UNDER_LAWN = [{ q: -4, r: 1 }, { q: -3, r: 1 }, { q: -2, r: 1 }, { q: -4, r: 2 }, { q: -3, r: 2 }, { q: -2, r: 2 }];
+const BAD2 = [...BAD, "Vault", "Cellar", "Attic", "Lair", "edge-chest", "edge-door"];
+test("a keep seen from outside (twin): a hidden level under the ground, under open ground or under the keep, is not told", () => {
+  for (const [name, put] of [
+    ["under the lawn", (w) => level(w, "vault", -20, UNDER_LAWN, "Vault", true)],
+    ["under the keep", (w) => level(w, "vault", -20, KEEP, "Vault", true)],
+    ["a shallow cellar under both", (w) => level(w, "vault", -6, [...KEEP, ...UNDER_LAWN], "Cellar", true)],
+  ]) {
+    const r = twin(scenario, { hide: put, at: 0, plain: () => {} });
+    assert.ok(r.hidden.w.state.map.levels.some((l) => l.id === "vault") && !r.plain.w.state.map.levels.some((l) => l.id === "vault"), `the hidden case happened (${name}): the level is in one world only`);
+    check(r, BAD2);
+  }
+});
+test("a keep seen from outside (twin): an attic between the floors, with its own wall, is not told", () => {
+  const put = (w) => level(w, "attic", 16, KEEP.filter((h) => h.q < 3), "Attic", true);
+  const r = twin(scenario, { hide: put, at: 0, plain: () => {} });
+  assert.ok(r.hidden.w.state.map.levels.some((l) => l.id === "attic") && !r.plain.w.state.map.levels.some((l) => l.id === "attic"), "the hidden case happened: the attic is in one world only");
+  check(r, BAD2);
+});
+test("a keep seen from outside (twin): walls inside the footprint, and an object or a door on an outer edge, are not told", () => {
+  const inside = (w) => {
+    const m = w.state.map, e = HEX.edgeSegment({ q: 3, r: 2 }, 0), f = HEX.edgeSegment({ q: 1, r: 1 }, 1);
+    m.walls = m.walls.filter((x) => x.id !== "inner");
+    m.walls.push({ id: "in2", level: "ground", kind: "wall", a: e[0], b: e[1] }, { id: "in3", level: "upper", kind: "wall", a: f[0], b: f[1] });
+  };
+  const r = twin(scenario, { hide: inside, at: 0, plain: () => {} });
+  assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "in2") && !r.plain.w.state.map.walls.some((x) => x.id === "in2"), "the hidden case happened: the inner walls are otherwise in one world");
+  check(r, BAD2);
+  const edge = (w) => { const m = w.state.map; m.objects.push({ id: "edge-chest", def: "chest", level: "ground", at: { q: 5, r: 2 }, edge: 0, state: "closed" }, { id: "edge-door", def: "door-iron", level: "ground", at: { q: 5, r: 3 }, edge: 0, state: "closed" }); };
+  const r2 = twin(scenario, { hide: edge, at: 0, plain: () => {} });
+  assert.ok(r2.hidden.w.state.map.objects.some((o) => o.id === "edge-chest") && !r2.plain.w.state.map.objects.some((o) => o.id === "edge-chest"), "the hidden case happened: the objects are on the edge in one world only");
+  check(r2, BAD2);
 });
