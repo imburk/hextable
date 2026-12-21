@@ -101,7 +101,7 @@ import { refreshReport, refreshNote, refreshBlockNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
 import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
-import { initTableControls, importLine, gridWords, aimedWords } from './tablecontrols.js';
+import { initTableControls, importLine, gridWords, aimedWords, settingChangeWords } from './tablecontrols.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
 import { levelOf } from './shared/derive.js';
 import { levelOfPos, onLevelShown } from './floors.js';
@@ -1058,6 +1058,7 @@ function onUpdate(state, events, fresh) {
   const hadOffer = new Set(first ? [] : offers(S).map((o) => o.id));      // who held movement from an Opportunity Attack before this update
   for (const e of Object.values(S?.entities ?? {})) known.set(e.id, shownName(S, e));      // what a creature that vanishes in these events was called
   const hadAsk = !first && askUp(S, isDM());
+  const setSay = first ? '' : settingChangeWords(S?.settings, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it
   S = state; stamp++; dryCache.clear();
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
@@ -1068,8 +1069,10 @@ function onUpdate(state, events, fresh) {
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   { const lost = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && ev.was !== undefined && S.entities[ev.id] && (T.solo || !isDM()) && mine(S.entities[ev.id]) && !(S.entities[ev.was] && mine(S.entities[ev.was])));       // #2010: a follower's "stops following" is told to the player of the follower (the leader's player has the line above)
     if (lost.length) toast(lost.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' '), true, 4500); }
+  if (setSay) toast(setSay, true, 4500);
   TL.setPace(pace());
   if (first) {
+    TC.fresh();
     LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     splashDone();
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
@@ -3384,7 +3387,7 @@ $('dm-place').onclick = () => { if (!selId) return toast('Select a creature firs
 let hostFresh = false;
 const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
 const LC = initLevelCard({ state: () => S, isDM, userId: () => T?.you?.userId, levelUp: (id) => QE.levelUp(id) });
-const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S, after: (box) => CLS.restRows(box) });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
+const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S, chip: $('sr-chip'), isDM, after: (box) => CLS.restRows(box) });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-short-rest').addEventListener('click', () => foldMenu());       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-rest').onclick = () => act({ type: 'rest' });
 $('dm-refresh-party').onclick = () => { refreshAsk = { party: true, at: Date.now() }; act({ type: 'refresh' }); };
@@ -3680,7 +3683,7 @@ function chatSend() {
 }
 const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, focus: (id) => { if (S?.entities[id]) { select(id); R.focus(id); closeDM?.(); } } });      // the DM's module panel (adventurepanel.js, A6)
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
-const TC = initTableControls({ act, getState: () => S, isDM, toast });
+const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); } });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM,
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question
@@ -3871,7 +3874,7 @@ function start(transport, map = null) {
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
     if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
-    WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg); UC.refused();
+    TC.refused(); WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg); UC.refused();
     if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
       showLobby(msg); return;
