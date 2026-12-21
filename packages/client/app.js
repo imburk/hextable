@@ -4248,7 +4248,7 @@ const SS = initStartScreen();
 $('lobby-party-chars').onclick = () => { SS.open('prep'); $('lobby-mychars').click(); };
 $('lobby-back').onclick = () => lobbyBack?.();
 // Backing out of a host or join that has not got in: the connection is closed, the lobby is back as it was, what was typed is still there.
-function leaveWaiting() { pendingModule = null; asked = null; dropAsk(); T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
+function leaveWaiting() { asked = null; dropAsk(); pendingModule = null; T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
 // The draft: the name, code and map are saved as they are typed; the grid and the party already keep themselves (tablecontrols.js, mycharacters.js), so they are not copied here.
 const frontNow = () => ({ name: $('lobby-name').value, code: $('lobby-code').value, map: $('lobby-map').value });
 function saveFront() { saveDraft(keepFront(loadDraft(), frontNow())); syncStartOver(); }
