@@ -64,7 +64,7 @@ test('a turn shows its timer once it has gone long; the viewer\'s own turn says 
   const mine = (e) => e.id === cur.id;
   assert.deepEqual(W.slowTurnWords(s, 50000, mine), { text: `Your turn, ${cur.name} · 0:50`, nudge: false });
   const n = W.slowTurnWords(s, W.NUDGE_MS, mine);
-  assert.equal(n.nudge, true); assert.match(n.text, /tap End turn/);
+  assert.equal(n.nudge, true); assert.match(n.text, /your sheet has End turn$/); assert.doesNotMatch(n.text, /tap End turn/);
   s.prompt = { waiting: true };
   assert.equal(W.slowTurnWords(s, 99999, nobody), null, 'a question is waiting: that is what the line says');
   delete s.prompt; s.encounter = null;
@@ -151,7 +151,7 @@ test('#1907: app.js hands the hurry to the waiting note, and the note is no butt
   const app = readFileSync(join(here, '../app.js'), 'utf8'), wait = readFileSync(join(here, '../waiting.js'), 'utf8');
   assert.match(app, /WAIT\.playing\(offered, hurrying\(hurry\)\)/);
   assert.match(wait, /if \(hurried\) \{ const p = skippingWords/);
-  assert.match(wait, /el\.disabled = !go;/);
+  assert.match(wait, /el\.disabled = !\(go \|\| cls === 'nudge'\);/, 'only the playing note and the nudge are buttons');
   assert.doesNotMatch(wait, /if \(hurried\) \{[^}]*go = true/);
 });
 

@@ -1589,24 +1589,13 @@ test('1994: in the Heal group a touch healing spell is greyed when the only one 
   assert.match(heal()['cure-wounds'].why, /10 ft away/, 'a friend who is down, out of reach, too');
 });
 
-test('1994: a caster with no weapon leads its quick bar with its attack cantrips; one with a weapon keeps the order it had', () => {
-  const sp = (id, level, o = {}) => ({ id: `spell:${id}`, kind: 'spell', spell: id, level, roll: 'attack', time: 'action', ...o });
-  const uns = { id: 'atk:unarmed-strike', kind: 'arm', time: 'action' }, grap = { id: 'strike:unarmed-strike:grapple', kind: 'arm', time: 'action' }, shove = { id: 'strike:unarmed-strike:push', kind: 'arm', time: 'action' };
-  const bolt = sp('fire-bolt', 0), orb = sp('chromatic-orb', 1), shield = sp('shield', 1, { roll: 'none', time: 'reaction' }), sof = sp('shield-of-faith', 1, { roll: 'none', time: 'bonus' });
-  const g = (atks, spells) => ({ fight: true, situation: 'turn', groups: [{ id: 'attacks', shown: true, offered: atks }, { id: 'spells', shown: true, offered: spells }] });
-  const q = (G, o) => AP.quickRows(G, o).map((r) => r.id);
-  assert.deepEqual(q(g([uns, grap, shove, bolt, orb], [bolt, orb, shield, sof])), ['spell:fire-bolt', 'spell:chromatic-orb', 'spell:shield-of-faith'], 'the cantrip, the spells, then the strikes only if room');
-  assert.deepEqual(q(g([uns, grap, shove, bolt], [bolt, sof]), { max: 6 }), ['spell:fire-bolt', 'spell:shield-of-faith', 'atk:unarmed-strike', 'strike:unarmed-strike:grapple', 'strike:unarmed-strike:push'], 'nothing is lost: the strikes come last');
-  assert.deepEqual(q(g([uns, grap, bolt], [bolt]), { afar: true }), ['spell:fire-bolt', 'atk:unarmed-strike', 'strike:unarmed-strike:grapple'], 'a foe out of reach changes nothing for a creature with no weapon');
-  const sword = { id: 'atk:longsword', kind: 'arm', time: 'action' };
-  assert.deepEqual(q(g([sword, uns, grap, bolt], [bolt, sof])), ['atk:longsword', 'spell:fire-bolt', 'atk:unarmed-strike'], 'a weapon in hand: the order of #1815');
-  assert.deepEqual(q(g([uns, grap], [sof])), ['atk:unarmed-strike', 'spell:shield-of-faith', 'strike:unarmed-strike:grapple'], 'no attack cantrip (a monk): as it was');
-  assert.deepEqual(q(g([uns, grap, orb], [orb, sof])), ['atk:unarmed-strike', 'spell:chromatic-orb', 'strike:unarmed-strike:grapple'], 'a levelled attack spell is no cantrip: as it was');
+test('1994: a caster with no weapon has its attack cantrip on the Attack section of the sheet (the quick bar that led with it is gone, #2020)', () => {
+  assert.equal(AP.quickRows, undefined);
   // a level 15 sorcerer as the page builds it
   const s = hero({ name: 'Jed', class: 'sorcerer', level: 15, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 12, cha: 20 }, skills: ['arcana', 'insight'], spells: ['fire-bolt', 'light', 'magic-missile', 'shield'] }), e = inFightAs(s, 'hero');
-  const G = groupsFor(s, e, panelContext(s, e, { dm: true }), { dm: true }), bar = AP.quickPlan(G).rows.map((r) => r.label);
-  assert.equal(bar[0], 'Fire Bolt', `the bar: ${bar}`);
-  assert.ok(!/Unarmed/.test(bar[1] ?? ''), `then a spell, not the punch: ${bar}`);
+  const G = groupsFor(s, e, panelContext(s, e, { dm: true }), { dm: true }), rows = G.groups.find((g) => g.id === 'attacks').offered;
+  assert.ok(rows.some((r) => r.kind === 'spell' && r.spell === 'fire-bolt' && !r.why), `Fire Bolt is an Attack row: ${rows.map((r) => r.label)}`);
+  assert.ok(rows.some((r) => /unarmed/i.test(r.label)), `and the punch is there too: ${rows.map((r) => r.label)}`);
 });
 
 test('1999: the Heal group lists what can be used now first and the greyed rows after, in a fight and out of one', () => {

@@ -27,7 +27,7 @@ export const ACTIONS = {
   goActive: { words: 'Go to the creature whose turn it is (the DM)', kind: 'press' },
   chat: { words: 'Say something to the table', kind: 'press' },
   // #1839 (docs/specs/keyboard.md, "A turn by keys"): end the turn, and choose a target among the creatures an armed attack, action or spell lit.
-  endTurn: { words: 'End the turn (as the End turn button)', kind: 'press' },
+  endTurn: { words: 'End the turn (as End turn on the sheet does)', kind: 'press' },
   targetNext: { words: 'Armed: mark the next target (nearest first)', kind: 'press' },
   targetPrev: { words: 'Armed: mark the previous target', kind: 'press' },
   confirmTarget: { words: 'Armed: take the marked target (as a tap on it)', kind: 'press' },

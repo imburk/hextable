@@ -88,11 +88,12 @@ test('the DM: a hero set aside under a stand-in is the AI\'s, so the arc', () =>
   assert.equal(turnHome(s, dmSide(s)), 'arc');
 });
 
-test('the page draws the die from turnHome, and the sheet\'s End turn from the same words as the turn line', () => {
+test('the page draws the die from turnHome, and the sheet\'s End turn from the same words as the skip', () => {
   const app = readFileSync(join(tmp, 'app.js'), 'utf8'), drawer = readFileSync(join(tmp, 'drawer.js'), 'utf8');
   assert.match(app, /turn = turnHomeNow\(\) === 'sheet'/, 'the ring is lit by the same answer');
   assert.match(app, /home: \(\) => turnHomeNow\(\), lookHome: \(\) => openTurnSheet\(\)/, 'and the die takes it');
   assert.match(drawer, /if \(tokenOf\(\)\?\.wait && confirm\(\)\) return; if \(!isOpen && !folded && home\(\) === 'sheet' && lookHome\(\)\) return; toggle\(\)/, 'the confirm and the fold come before it');
   assert.match(app, /\$\('c-end'\)\.onclick = \(\) => endOrSkip\(selId\)/);
-  assert.match(app, /\$\('btn-end'\)\.onclick = \(\) => endOrSkip\(current\(S\)\)/);
+  assert.doesNotMatch(app, /btn-end|turnline/, 'the turn line and its End turn are gone (T1b)');
+  assert.match(app, /endTurn: \{ can: \(\) => !!S && !!endNow\(\), run: \(\) => endOrSkip\(endNow\(\)\.id\) \}/, 'key N ends or skips the turn through the sheet\'s own function');
 });

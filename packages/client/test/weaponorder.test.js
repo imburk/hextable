@@ -14,7 +14,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 const H = await imp('handsrow.js');
-const { attackRows, groupsFor, panelContext, quickRows } = await imp('actionpanel.js');
+const { attackRows, groupsFor, panelContext } = await imp('actionpanel.js');
 const { tapAttack, tapPlan } = await imp('flurry.js');
 const { apply, current, makeEntity } = await imp('shared/engine.js');
 const { derive } = await imp('shared/derive.js');
@@ -61,13 +61,13 @@ test('heldFirst: the rule ON puts the weapon in hand first, the rest as the shee
   assert.equal(H.heldFirst(bare.s, bare.hero, bare.hero.attacks), bare.hero.attacks, 'no hands kept: as it is');
 });
 
-test('the rule ON: the attack rows, the group header, the quick bar and the tap all name the Spear, which is in hand, first', () => {
+test('the rule ON: the attack rows, the group header, the first row of Attack and the tap all name the Spear, which is in hand, first', () => {
   const { s, hero, foe } = zaarth();
   assert.equal(keyOf(weaponIds(attackRows(s, hero))[0]), 'spear');
   const G = groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true });
   const atk = G.groups.find((g) => g.id === 'attacks');
   assert.match(atk.tip, /^Spear/, `the header: ${atk.tip}`);
-  assert.equal(keyOf(quickRows(G)[0].id), 'spear', 'the quick bar');
+  assert.equal(keyOf(atk.offered.find((r) => /^atk:/.test(r.id)).id), 'spear', 'the first weapon row of the Attack section');
   assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'spear', 'the tap (the engine refuses what is not in hand)');
   assert.equal(H.handsRow(s, hero).chips[0].label, 'Spear', 'and it is what the hand holds');
   hero.hands = ['greatsword'];
@@ -75,13 +75,13 @@ test('the rule ON: the attack rows, the group header, the quick bar and the tap 
   assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'greatsword', 'what is in hand changes all of them');
 });
 
-test('the rule OFF: the rows, the header and the quick bar are the sheet\'s order (the Greataxe first); the tap keeps its own ranking', () => {
+test('the rule OFF: the rows, the header and the first row are the sheet\'s order (the Greataxe first); the tap keeps its own ranking', () => {
   const { s, hero, foe } = zaarth({ rule: false });
   assert.equal(hero.hands.join(), 'spear');
   assert.equal(keyOf(weaponIds(attackRows(s, hero))[0]), 'greataxe', 'the rows');
   const G = groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true });
   assert.match(G.groups.find((g) => g.id === 'attacks').tip, /^Greataxe/, 'the header');
-  assert.equal(keyOf(quickRows(G)[0].id), 'greataxe', 'the quick bar');
+  assert.equal(keyOf(G.groups.find((g) => g.id === 'attacks').offered.find((r) => /^atk:/.test(r.id)).id), 'greataxe', 'the first weapon row of the Attack section');
   assert.ok(tapAttack(s, hero, 5, null, foe), 'a tap answers which attack against this foe (flurry.test.js holds its ranking)');
 });
 

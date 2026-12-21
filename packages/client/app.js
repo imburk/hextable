@@ -342,7 +342,7 @@ setInterval(runTip, 1000);      // a long beat between two updates is still coun
 const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs, said: () => noteSaid() });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet(), note: $('hp-note'), said: () => noteSaid(), prefs });
 
 let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
@@ -499,7 +499,7 @@ function mapCovers() {
   const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = pageRect(el); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
   // #1848: the margin the picture is cut by is a band the map does not show in, on each side that has one.
   const e = UI.edge, vw = innerWidth, vh = innerHeight, bands = [e.t && { top: 0, bottom: e.t, left: 0, right: vw, edge: 'top' }, e.b && { top: vh - e.b, bottom: vh, left: 0, right: vw, edge: 'bottom' }, e.l && { top: 0, bottom: vh, left: 0, right: e.l, edge: 'left' }, e.r && { top: 0, bottom: vh, left: vw - e.r, right: vw, edge: 'right' }];
-  return [...bands, box('#hint', undefined, true), box('#order', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+  return [...bands, box('#hint', undefined, true), box('#order', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
 }
 const clearMap = () => visibleRect({ vw: innerWidth, vh: innerHeight, covers: mapCovers() });
 const NT = initNextTarget({
@@ -1602,24 +1602,6 @@ function openTurnSheet() {
   if (mode.kind === 'move') D.open('sheet');
   return true;
 }
-function showTurnLine() {
-  const tl = WAIT.line(rawTurnLine()), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
-  box.hidden = !tl;
-  if (!tl) return;
-  { const why = turnLineWhy(S, tl, (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId)); if (why) tl.text = `${tl.text} \u00b7 ${why}`; }       // #1990, #2004: on every screen, why a foe's turn is not going on
-  if ($('turn-text').textContent !== tl.text) $('turn-text').textContent = tl.text;
-  box.classList.toggle('mine', tl.mine); box.classList.toggle('down', !!tl.down);
-  const now = S.entities[current(S)];
-  $('btn-end').hidden = !(now && mine(now) && !T.readOnly && !S.encounter.between);
-  const { text: endWords, skip: theirTurn } = now ? endWordsOf(now) : { text: 'End turn', skip: false };       // #1809: another player's turn, seen by the DM: Skip (asks once more) in place of End turn
-  if ($('btn-end').textContent !== endWords) $('btn-end').textContent = endWords;
-  $('btn-end').classList.toggle('skip', theirTurn);
-  // #1802: the DM's one-tap way to the creature whose turn it is (the camera never follows by itself). #1897: a player's too, when the hero up is theirs and the selection is elsewhere: "Back to Zaarth", and the aim that was lost with it, if any.
-  const back = !!now && now.id !== selId && mine(now) && plays(now) && up(now) && !T.readOnly && !S.encounter.between, lost = back ? lostAimNow(now) : null;
-  $('turn-go').hidden = !((isDM() && now) || back);
-  { const words = back ? `Back to ${shownName(S, now)}` : 'Go to active', sub = lost ? aimName(now, lost.mode) : '', g = $('turn-go'), sig = `${words}|${sub}`;
-    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.innerHTML = `<span>${esc(words)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`; g.setAttribute('aria-label', sub ? `${words}, ${sub} armed again` : words); } }
-}
 // The order strip (#1954; player-screen.md, Decision 2): a chip to a turn at the top of the map, in a fight, for a player and for a solo table (the DM's desk keeps its tracker). It starts where the current turn
 // and my own next one are both in view (tracker.js `keepInView`); it is set again when the order or the turn changes, not on each refresh, so a finger that scrolled it is left alone.
 let orderSig = '';
@@ -1659,8 +1641,6 @@ function goToActive() {
   refresh(); R.focus(e.id, reducedMotion());
   return true;
 }
-// The name of what an aim does, for the turn line's second line: the weapon, the spell, the feature.
-function aimName(e, m) { return m.name ?? m.label ?? (m.kind === 'spell' ? SPELLS[m.id]?.name : (strikeOf(e, m.id)?.name ?? e.feats?.find((f) => f.id === m.id)?.name)) ?? ''; }
 // ---------- M6: the states of Decision 7 (docs/specs/one-token-menu.md) ----------
 // Offline: the link to the table is lost (linkquality.js). A bar across the top, the token greyed and crossed, the rows greyed with the sentence, and nothing is sent.
 const OFFLINE_WHY = 'Nothing you do is sent until the table is back.';
@@ -1836,19 +1816,6 @@ function breathLine(e) {
   p.hidden = !v; p.classList.toggle('warn', !!v?.warn);
   if (p.textContent !== (v?.words ?? '')) p.textContent = v?.words ?? '';
 }
-// #717: the quick actions of the turn line. On a turn of mine, for the selected creature when the turn is its own: up to three rows that need the map next, so a fight
-// action is the quick action and then the target. They are the action panel's own rows (AP.quick), and a tap is a tap on the row.
-// #1815: a weapon's second form reads apart from the first even when the name is cut short: #1963: the name stays whole on top and the qualifier is a small line under it (no ", " in the markup; the aria-label has the full words).
-const quickName = (label) => { const m = /^(.*?)\s*\((thrown|two-handed)\)$/.exec(label); return m ? `<span>${esc(m[1])}</span><span class="tq-q">${esc(m[2])}</span>` : `<span>${esc(label)}</span>`; };
-function showQuick() {
-  const box = $('turn-quick'), now = S.encounter ? S.entities[current(S)] : null;
-  const on = now && now.id === selId && plays(now) && up(now) && !T.readOnly && prefs.get('hextable.quickRows') !== false && !$('turnline').hidden;
-  const rows = on ? AP.quick() : [], feats = on ? AP.feats() : [];      // #1863: the class features' chips are a second row under the attack and spell rows
-  box.hidden = !rows.length && !feats.length;
-  const featHtml = feats.length ? `<i class="tq-br" aria-hidden="true"></i>${feats.map((r) => `<button type="button" class="tq tq-feat${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.uses ? `, ${esc(r.uses)} left` : ''}"><span>${esc(r.label)}</span>${r.uses ? `<span class="tq-sfx"> ${esc(r.uses)}</span>` : ''}</button>`).join('')}` : '';
-  const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}">${quickName(r.label)}</button>`).join('') + featHtml;
-  if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
-}
 function sizeDock() { const t = pageRect($('btn-menu')); R.inset = Math.max((t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0), rpInset) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
 let joinNo = null;               // the fight whose "Bring the others in?" was put off
 // The party members a running fight has left outside, who could be brought in: alive, able, on their own feet (a rider goes with its mount).
@@ -1874,7 +1841,7 @@ function refresh() {
   const out = enc && isDM() && !T.readOnly && joinNo !== enc.id ? outsiders(S) : [];
   $('join').hidden = !out.length;
   if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); }
-  showTurnLine(); showOrder(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
+  showOrder(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
   { const n = leaveNote(); if ($('set-leave-note').textContent !== n) $('set-leave-note').textContent = n; }
@@ -1920,7 +1887,6 @@ function refresh() {
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
-  showQuick();
   if (e) {
     // full: we were sent this creature's whole record (a party member, or anything if we are the DM).
     const my = mine(e), full = !!e.abil;
@@ -2251,13 +2217,12 @@ const LV = initLogView({
 // is the player's own, and the DM's desk (the log has it all) gets no line. The words come from `describe` through the log; the state is read only for whose a creature is.
 const llOwns = (id) => { const e = S?.entities[id]; return !!e && (T?.solo ? e.side === 'party' : !isDM() && mine(e)); };
 const llBlocked = () => ['cc', 'df', 'rp'].some((id) => { const el = document.getElementById(id); return !!el && !el.hidden; });
-// Just above the turn line when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
+// Just above the note over the die when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
 function lastLinePlace() {
   const box = $('lastline'); if (box.hidden) return;
-  const tl = $('turnline'), anchor = !tl.hidden && tl.getClientRects().length ? tl : $('btn-menu');
+  const wn = $('wait-note'), anchor = wn && !wn.hidden && wn.getClientRects().length ? wn : $('btn-menu');
   const top = anchor.getBoundingClientRect().top;
   if (top > 0) box.style.setProperty('--ll-bottom', `${Math.round(innerHeight - top + 6)}px`);
-  if (anchor === tl) box.style.setProperty('--ll-w', `${Math.max(280, Math.round(tl.getBoundingClientRect().width))}px`); else box.style.removeProperty('--ll-w');       // the turn line's own width
 }
 function lastLineSync() {
   const box = $('lastline'), now = Date.now();
@@ -2274,7 +2239,7 @@ function lastLineSync() {
   if (left !== null) llTimer = setTimeout(lastLineSync, left + 50);
 }
 addEventListener('resize', lastLinePlace);
-if (typeof ResizeObserver === 'function') new ResizeObserver(lastLinePlace).observe($('turnline'));
+if (typeof ResizeObserver === 'function') new ResizeObserver(lastLinePlace).observe($('wait-note'));
 $('lastline-go').addEventListener('click', () => { const e = llEntry; D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
 function renderLog() { const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
 
@@ -3172,20 +3137,16 @@ R.onHover = (hex, hit, how) => {
 
 // ---------- controls ----------
 const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return; act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
-// End turn, or for the DM on another player's turn Skip (#1809), which asks once more. It is one function for the turn line's button and the sheet's (#2020, T1a: `#c-end` is where the job goes).
+// End turn, or for the DM on another player's turn Skip (#1809), which asks once more: the sheet's `#c-end` and key N (#2020: the turn line is gone).
 function endOrSkip(id) {
   const e = S.entities[id];
   if (!playedByOther(e)) return endTurn(id);
   if (skippedBy()) return;       // the beats are playing: the tap only skips them, and the question is kept as it was
   // #1809: another player's turn: the DM skips it, after one more tap (the same pattern as a move that asks first)
-  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; showTurnLine(); refresh(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) { showTurnLine(); refresh(); } } }, SKIP_ASK_MS + 50); return; }
+  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; refresh(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) refresh(); } }, SKIP_ASK_MS + 50); return; }
   skipAsk = null; act({ type: 'endTurn', actor: id, skip: true });
 }
-$('btn-end').onclick = () => endOrSkip(current(S));          // the turn line's End turn is for whoever's turn it is, when it is the viewer's
 $('c-end').onclick = () => endOrSkip(selId);       // the sheet's End turn (Self-Restoration with a choice asks first, in `endTurn`); Skip for the DM on another player's turn
-// The join question sits above the turn line, whatever its height (one row, or two with the quick actions on a phone): the line's measured height is `--turn-h`.
-let turnMax = 106;      // the join question stands above the tallest the line has been (#698), not above its height of the moment: the question does not move as the line wraps and unwraps
-new ResizeObserver(() => { const h = $('turnline').offsetHeight; document.documentElement.style.setProperty('--turn-h', `${h}px`); if (h > turnMax) { turnMax = h; document.documentElement.style.setProperty('--turn-max', `${h}px`); } }).observe($('turnline'));
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
@@ -3420,8 +3381,6 @@ $('waiting-list').addEventListener('click', (ev) => {
   else if (kind === 'ho') { foldMenu(); HO.open(id); }
   else if (kind === 'sheet') { select(id); D.open('sheet'); refresh(); }
 });
-$('turn-quick').addEventListener('click', (ev) => { const b = ev.target.closest('[data-quick]'); if (b) AP.runQuick(b.dataset.quick); });
-$('set-quick').checked = prefs.get('hextable.quickRows') !== false;
 $('set-follow').checked = followTurn();
 $('set-turnalert').checked = turnAlertOn();
 $('set-turnsound').checked = turnSoundOn();
@@ -3429,9 +3388,6 @@ $('set-turnalert').onchange = (ev) => { prefs.set('hextable.turnAlert', ev.targe
 $('set-turnsound').onchange = (ev) => { prefs.set('hextable.turnSound', ev.target.checked); if (ev.target.checked) tone(); };       // the tone plays once as a test, which also lets the browser start its audio
 $('dm-auto').addEventListener('change', () => turnAlert());
 $('set-follow').onchange = (ev) => prefs.set('hextable.followTurn', ev.target.checked);
-$('set-quick').onchange = (ev) => { prefs.set('hextable.quickRows', ev.target.checked); refresh(); };
-$('turn-go').onclick = () => { goToActive(); };
-$('turn-text').onclick = () => D.open('turns');       // the turn line opens Turns
 $('lobby-about').onclick = (ev) => D.open('about', ev.currentTarget);
 $('splash-about').onclick = (ev) => D.open('about', ev.currentTarget);
 const renderAbout = () => { const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine() }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
@@ -3556,7 +3512,7 @@ function reallyLeave() {
   TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
-  $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turnline').hidden = $('order').hidden = true; document.body.classList.remove('order-on'); orderSig = '';
+  $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('order').hidden = true; document.body.classList.remove('order-on'); orderSig = '';
   D.sync(null);
   lobbyBusy(false); showLobby('You left the table.');
 }
@@ -3678,9 +3634,10 @@ function takeMark() {       // exactly a tap on the marked creature: the same fu
 }
 // The marked creature waits for its Enter: the keys chose it and it has not been taken yet.
 const markWaits = () => !!keyMark && !keyMark.taken && KEYED.confirmTarget.can();
-const turnButton = () => { const b = $('btn-end'); return b && !b.hidden && !$('turnline').hidden ? b : null; };
+// Key N: End turn (or Skip, for the DM on another player's turn) for the creature up, when it is the viewer's to end: what the sheet's `#c-end` shows (#2020, T1b: the turn line's button is gone).
+const endNow = () => { const now = S?.encounter && !S.encounter.between ? S.entities[current(S)] : null; return now && mine(now) && !T.readOnly ? now : null; };
 const KEYED = {
-  endTurn: { can: () => !!S && !!turnButton(), run: () => turnButton()?.click() },       // the End turn button's own onclick: its questions (Self-Restoration, skipping another's turn) and refusals
+  endTurn: { can: () => !!S && !!endNow(), run: () => endOrSkip(endNow().id) },       // the sheet's End turn: its questions (Self-Restoration, skipping another's turn) and refusals
   targetNext: { can: litNow, run: () => pickMark(1) },
   targetPrev: { can: litNow, run: () => pickMark(-1) },
   confirmTarget: { can: () => litNow() && !!keyMark && walkPool().includes(keyMark.id) && !!S.entities[keyMark.id]?.pos, run: takeMark },

@@ -57,11 +57,10 @@ body[data-token="right"] #hp-note { right: calc(16px + var(--safe-r)); bottom: c
 /* offline: a bar across the top; it takes no tap (the connection dot may be under it) */
 #offline-bar { position: fixed; z-index: 8; top: max(0px, var(--safe-t)); left: 0; right: 0; pointer-events: none; padding: 8px 14px; background: var(--bad); color: #fff; font-size: 14px; text-align: center; }
 #offline-bar[hidden] { display: none; }
-body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.offline #c-end, body.offline #btn-end { opacity: .45; }
+body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.offline #c-end { opacity: .45; }
 #offline-why[hidden], #dead-line[hidden] { display: none; }
 #offline-why, #dead-line { margin: 8px 0 0; }
 #dead-line { padding: 8px 10px; border: 1px solid var(--bad); border-radius: var(--radius); }
-#turnline.down { border-color: var(--bad); }
 /* Waiting for you: the top of the first level, only when the badge shows */
 #menu-waiting { padding: 8px 10px; border: 1px solid var(--accent); border-radius: var(--radius); }
 #menu-waiting[hidden] { display: none; }
@@ -91,23 +90,6 @@ body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.of
 #pick-list li.taken button { cursor: default; }
 #menu-waiting #todo-mount { border: 0; padding: 0; margin: 6px 0 0; }
 
-/* the turn line: one line above the token in a fight */
-#turnline { position: fixed; z-index: 3; left: calc(50% + (var(--inset-l, 0px) - var(--inset-r, 0px)) / 2); transform: translateX(-50%); bottom: calc(var(--dock-h, 0px) + 6px); width: max-content; max-width: calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px));
-  display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 2px 2px 4px; font-size: 14px; }
-#turnline[hidden] { display: none; }
-/* #717: the quick actions, a row of their own above the words on my turn; each a thumb high and at most a third of the line */
-#turnline:has(#turn-quick:not([hidden])) { flex-wrap: wrap; justify-content: space-between; max-width: min(calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px)), 420px); }
-#turn-quick { flex: 1 0 100%; display: flex; gap: 4px; padding: 2px 2px 4px 0; min-width: 0; }
-#turn-quick[hidden] { display: none; }
-#turn-quick .tq { flex: 1 1 0; min-width: 0; max-width: 12em; min-height: 44px; padding: 4px 10px; background: var(--panel-2); font-weight: 700; font-size: 14px; }
-#turn-quick .tq span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#turn-quick .tq.armed { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
-body.offline #turn-quick .tq { opacity: .45; }
-#turnline.mine { border-color: var(--accent); }
-#turn-text { min-height: 44px; padding: 0 10px; background: none; border: 0; font: inherit; font-size: 13px; line-height: 1.2; font-weight: 600; text-align: left; min-width: 0; }
-#btn-end { min-height: 44px; padding: 4px 14px; white-space: nowrap; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
-#btn-end[hidden] { display: none; }
-#btn-end.skip { white-space: normal; max-width: 9.5em; line-height: 1.15; }       /* #1809: "Skip Ventus's turn" is longer than End turn: it wraps to two lines, a thumb high */
 /* beside the token: the DM's undo and redo (curved arrows) and the connection dot. Each at least 44 px. */
 #chips { position: fixed; z-index: 6; bottom: calc(max(16px, var(--safe-b)) + 10px); left: calc(50% + 42px); display: flex; align-items: center; gap: 6px; }
 body[data-token="left"] #chips { left: calc(16px + 64px + 8px + var(--safe-l)); }
@@ -358,7 +340,6 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 @media (max-height: 500px) {
   body[data-token] #btn-menu { width: 56px; height: 56px; top: auto; right: auto; left: calc(4px + var(--safe-l)); bottom: max(8px, var(--safe-b)); transform: none; }
   body[data-token] #chips { left: auto; right: calc(8px + var(--safe-r)); bottom: auto; top: max(8px, var(--safe-t)); flex-direction: row-reverse; }
-  body[data-token] #turnline { left: calc(50% + 30px); }
   :root { --dock-h: max(8px, var(--safe-b)); }
   body.editing[data-token] #editor { left: calc(var(--inset-l) + 68px + var(--safe-l)); }       /* the token keeps the bottom-left corner: the bar starts beside it */
 }
@@ -416,8 +397,3 @@ body[data-menu-motion="appear"] .fold-chev { transition: none; }
 #dm-places .rf-foes { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #dm-places .rf-room { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 #dm-places .rf-room button { min-height: 44px; }
-/* #1963: a weapon's second form: the name whole on top, the qualifier ("thrown", "two-handed") a small line under it; when the width is short the qualifier goes, not the name. */
-#turn-quick .tq { display: flex; flex-direction: column; align-items: center; justify-content: center; }
-#turn-quick .tq span:first-child { flex: 0 0 auto; max-width: 100%; }
-#turn-quick .tq .tq-q { flex: 0 1 auto; max-width: 100%; font-size: 11px; font-weight: 400; line-height: 1.1; color: var(--muted); }
-#turn-quick .tq-feat .tq-sfx { overflow: visible; }

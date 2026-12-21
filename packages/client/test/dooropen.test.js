@@ -16,7 +16,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const B = await load('three-build.js');
 const { THEMES } = await load('themes.js');
-const { quickRows, quickPlan, doorRows, farDoorRows, blockedDoor, groupsFor, panelContext, rankExplore } = await load('actionpanel.js');
+const { farDoorRows, blockedDoor, groupsFor, panelContext, rankExplore } = await load('actionpanel.js');
 const { apply, current, usesFor } = await load('shared/engine.js');
 const { newGame } = await load('shared/scenario.js');
 
@@ -66,35 +66,26 @@ function atDoor(state = 'closed') {
 }
 const turnGroups = (s, e) => groupsFor(s, e, panelContext(s, e, { mine: true }), {});
 
-test('a closed door beside the hero on its turn is a tile of the turn line, "Open", and sends the engine\'s own use', () => {
+// #2020 (T1b): the turn line's "Open door" tile is gone; the door is a row of the sheet's In reach (the `use` group), and its free object interaction is the engine's own use.
+const openRows = (G) => (G.groups.find((g) => g.id === 'use' && g.shown)?.offered ?? []).filter((r) => r.send?.type === 'use' && r.send.verb === 'open' && !r.why);
+test('a closed door beside the hero on its turn is a row of In reach, "Open", and sends the engine\'s own use', () => {
   const { s, e } = atDoor();
-  const G = turnGroups(s, e), rows = quickRows(G);
-  const open = rows.find((r) => r.send?.verb === 'open');
-  assert.ok(open, `the door is among the quick tiles: ${rows.map((r) => r.id)}`);
-  assert.equal(open.label, 'Open door'); assert.match(open.sub, /door/i);
+  const rows = openRows(turnGroups(s, e));
+  assert.equal(rows.length, 1, `the door is an offered row: ${rows.map((r) => r.id)}`);
+  const open = rows[0];
+  assert.match(open.sub ?? open.label, /door/i);
   assert.deepEqual(open.send, { type: 'use', actor: e.id, object: 'door', verb: 'open' });
-  assert.ok(rows.length <= 3, 'the turn line holds no more tiles than before');
-  assert.equal(rows.indexOf(open), rows.length - 1, 'it takes the last place; the attacks keep the first');
   ok(apply(s, open.send, DM));
   assert.equal(s.map.objects.find((o) => o.id === 'door').state, 'open');
 });
 
-test('the attack a door tile displaces is counted under "+N more", which opens the Attack group', () => {
-  const { s, e } = atDoor();
-  const G = turnGroups(s, e), without = quickPlan({ ...G, groups: G.groups.filter((g) => g.id !== 'use') }), withDoor = quickPlan(G);
-  assert.equal(without.rows.length, 3);
-  assert.equal(withDoor.rows.length, 3);
-  assert.equal(withDoor.more, without.more + 1, 'one attack moved under more');
-  assert.equal(withDoor.group, 'attacks');
-});
-
-test('no door tile when the door is open, when it is another creature\'s turn, or when the door is out of reach', () => {
-  const a = atDoor('open'); assert.equal(doorRows(turnGroups(a.s, a.e)).length, 0, 'an open door offers Close, which is no tile');
+test('no Open row when the door is open (it offers Close), when it is another creature\'s turn, or when the door is out of reach', () => {
+  const a = atDoor('open'); assert.equal(openRows(turnGroups(a.s, a.e)).length, 0, 'an open door offers Close, which is no Open row');
   const b = atDoor(); b.s.encounter.turn = (b.s.encounter.turn + 1) % b.s.encounter.order.length;
   assert.notEqual(current(b.s), b.e.id);
-  assert.deepEqual(quickRows(turnGroups(b.s, b.e)), [], 'no quick tiles on someone else\'s turn');
+  assert.equal(openRows(turnGroups(b.s, b.e)).length, 0, 'nothing to open on someone else\'s turn');
   const c = atDoor(); c.s.entities[c.e.id].pos = { ...c.e.pos, q: c.e.pos.q - 6 };
-  assert.equal(doorRows(turnGroups(c.s, c.s.entities[c.e.id])).length, 0);
+  assert.equal(openRows(turnGroups(c.s, c.s.entities[c.e.id])).length, 0);
 });
 
 test('out of a fight, a door in sight but out of reach is a tile of Explore that walks and opens; in reach it is the row that was there', () => {
