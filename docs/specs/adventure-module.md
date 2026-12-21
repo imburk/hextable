@@ -1716,6 +1716,16 @@ This is the engine half; the client half (the dialog's reading of the packs, the
 - **Not built in A18**: solo's call (`transport.js`), the dialog, a pack's update with a new edition of the module (an edition update does not
   touch the table's packs), and the `libraryProblems` line for an embedded pack (A16).
 
+### Build notes: foes left out of a called fight (#2024, the Cliff Keep rehearsal of 20 December)
+
+A module's staged foes are hidden until their room is shown, and the DM's call for initiative leaves a creature out of the order that stands where the party has not been shown. Isaac called for initiative in the yard; the one foe in plain sight
+joined, five skeletons in the barracks did not, nothing said so, and the fight closed with rewards when the one in the order fell.
+
+- **The call names them.** `startEncounter` with the DM's call (`opts.dm`) names, to the DM alone (a partial `manual` titled "Initiative", so a to-do card), the foes it left out, including a foe a module staged (`enc`) that is hidden, with the place they stand in. A creature the DM hid himself, with no module behind it, is still his own and is not named.
+- **The fight is not closed while they stand.** `checkEnd` (`engine/encounter.js`) no longer ends a fight as won while `standingOut` finds a foe of its arena that is up and outside the order (a foe the DM hid himself, one merged with stone, an object, or one asleep or unconscious do not count; a foe staged by a module does, hidden or not). The fight stays on, the heroes' turns go on, and the DM alone is asked once for each set of foes, by a partial `manual` titled "Foes still stand" (`s.encounter.outAsked` keeps the set last asked; it is never sent to a player). It ends when the DM ends it (`endEncounter`, result "ended"), when none is left outside, or on a defeat, which is not held.
+- **One tap brings them in.** `joinFight` takes `foes: [ids]` (DM only; each must be a foe `standingOut` names, else the whole action is refused and changes nothing): the creatures the DM hid are shown, the place is shown (anyone else waiting in it joins), and each still outside rolls Initiative. It is what the desk's Show it did in several steps, now one action, one undo. The desk (`adventurepanel.js`, `foesOut`) groups the same foes by place and offers "Show it" or "Bring them in", "End the fight" and "Not now"; the to-do card "Foes still stand" is text only (client/test/todocards.test.js pins the actions `todo.js` may send to harm, mend, condition, setAc and todoDone), so the tap is the desk's. The #1814 card for a module's own foes is replaced by this one, which reads the same state the engine does and works with no module.
+- **Hidden information.** Players are sent a fight that goes on with the heroes in its order: not who is out, how many, or where, and no question. That the fight is not over is all they can tell; a table where nobody is left out closes the fight at once, and no twin can hide that difference. `packages/server/test/twin-left-out.test.js` plays the held fight in two worlds (an Ogre or a goblin, in another cell of the barracks) and fails if the note or the question reaches a player.
+
 ## Hostile file tests
 
 Each is a test in `modulezip.test.js`, `adventure.test.js` or the server's tests.
