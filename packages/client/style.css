@@ -664,3 +664,7 @@ body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just und
 /* no inner scroll bar: the monster list, the roll's list of who, a finder's list above the keyboard, the scene's lists flow in the page (the page scrolls to keep a finder in view, spawnfind.js) */
 #dm[data-flat] :is(.spawn-list, .ar-whos, .kb-room, .sc-dm, .sc-skills, .qe-problems, .pk .acc-body), #dm[data-flat] .kb-room.kb-room { max-height: none; overflow: visible; }
 #dm[data-flat] .acc-bar[aria-expanded="true"] .acc-tip { color: inherit; opacity: .8; }
+/* #2039: nothing in DM tools is wider than its page. A select with a long option (a room's name) took the width of its longest line and pushed the whole page sideways. */
+#dm[data-flat] :is(select, input:not([type="checkbox"], [type="radio"]), textarea) { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+#dm[data-flat] .row > select { flex: 1 1 8em; }
+#dm[data-flat] .row { flex-wrap: wrap; }
