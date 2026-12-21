@@ -101,12 +101,13 @@ async function reactions(browser, url, label, opts) {
         await wait(page, () => document.querySelector('[data-rx-status]')?.dataset.rxStatus === 'spent');
       });
       // #1954 (player-screen.md, Decision 2): the order strip is 30 px at the top in a fight, my chip says You, a tap opens Turns; the Reactions tab is a summary with a Change button.
-      await run.do('the order strip shows the fight at the top with her chip saying You, and a tap on a chip opens Turns', async () => {
+      await run.do('the order strip shows the fight at the top with her chip saying You, and a tap on a chip that is not lit opens Turns', async () => {
         await closePanels(page);
         const strip = await page.evaluate(() => { const o = document.getElementById('order'), r = o.getBoundingClientRect(); return { shown: !o.hidden && r.height > 0, h: Math.round(r.height), top: Math.round(r.top), you: [...o.querySelectorAll('.ord.you')].map((c) => c.textContent), now: o.querySelectorAll('.ord.now').length, n: o.children.length }; });
         if (!strip.shown || strip.h !== 30 || strip.top !== 0) throw new Error(`the strip is not 30 px at the top: ${JSON.stringify(strip)}`);
         if (strip.you.join() !== 'WrenYou' || strip.now !== 1) throw new Error(`the strip's chips: ${JSON.stringify(strip)}`);
-        if (touch) await page.locator('#order .ord').first().tap(); else await page.locator('#order .ord').first().click();
+        const other = page.locator('#order .ord:not(.now)').first();       // #2020: the lit chip is her turn, which is her sheet; any other opens Turns
+        if (touch) await other.tap(); else await other.click();
         await wait(page, () => window.hextable.drawer.isOpen && document.getElementById('drawer').dataset.path.split('/')[0] === 'turns');
         await closePanels(page);
       });
