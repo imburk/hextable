@@ -60,7 +60,7 @@ test('the steps are actions the engine takes: the room is shown and the three ar
 test('the button is the DM\'s and sends the steps in order; a player has none', async () => {
   for (const dm of [true, false]) {
     const s = closed(), sent = [], mount = { hidden: true, innerHTML: '', addEventListener(t, f) { (this.on ??= {})[t] = f; }, contains: () => true, querySelector: () => null };
-    const TD = initTodo({ mount, state: () => s, isDM: () => dm, act: (a) => sent.push(a), toast() {}, place() {} });
+    const TD = initTodo({ mount, state: () => s, isDM: () => dm, act: (a) => { sent.push(a); must(s, a); }, toast() {}, place() {} });
     TD.sync();
     assert.equal(/Show it and bring them in/.test(mount.innerHTML), dm);
     if (!dm) continue;
@@ -68,7 +68,6 @@ test('the button is the DM\'s and sends the steps in order; a player has none', 
     mount.on.click({ target: { closest: () => btn } });
     await new Promise((r) => setTimeout(r, 600));
     assert.deepEqual(sent.map((x) => x.type), ['reveal', 'reveal', 'reveal', 'revealRegion', 'startEncounter']);
-    for (const a of sent) must(s, a);
     assert.equal(s.encounter.order.filter((o) => /Skeleton/.test(s.entities[o.id]?.name)).length, 3);
   }
 });

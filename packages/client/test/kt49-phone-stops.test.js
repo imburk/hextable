@@ -41,7 +41,7 @@ test('Show it and bring them in: a toast says what is happening at the click, th
   const s = closed(), sent = [], toasts = [], card = s.todo.cards.find((c) => c.name === 'Fight won');
   let playing = false;       // the beats of a step play after it is sent: the next step waits for them
   const mount = { hidden: true, innerHTML: '', addEventListener(t, f) { (this.on ??= {})[t] = f; }, contains: () => true, querySelector: () => null };
-  const TD = initTodo({ mount, state: () => s, isDM: () => true, act: (a) => { sent.push(a); playing = true; }, toast: (...a) => toasts.push(a), place() {}, busy: () => playing });
+  const TD = initTodo({ mount, state: () => s, isDM: () => true, act: (a) => { sent.push(a); must(s, a); playing = true; }, toast: (...a) => toasts.push(a), place() {}, busy: () => playing });
   TD.sync();
   assert.match(mount.innerHTML, /Show it and bring them in/);
   assert.doesNotMatch(mount.innerHTML, /disabled/);
@@ -62,26 +62,43 @@ test('Show it and bring them in: a toast says what is happening at the click, th
   while (sent.length < 5 && Date.now() < end) { await new Promise((r) => setTimeout(r, 40)); playing = false; }
   await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(sent.map((x) => x.type), ['reveal', 'reveal', 'reveal', 'revealRegion', 'startEncounter']);
-  for (const a of sent) must(s, a);
   TD.sync();
   assert.doesNotMatch(mount.innerHTML, /Bringing them in/, 'the button is not left busy');
 });
 
-test('the button is back on if the steps were all sent and the card is still there', async () => {
-  const s = closed(), sent = [], card = s.todo.cards.find((c) => c.name === 'Fight won');
+test('the button is back on if the steps were sent but none applied: the first is waited on, the rest are not sent', async () => {
+  const s = closed(), sent = [], toasts = [], card = s.todo.cards.find((c) => c.name === 'Fight won');
   const mount = { hidden: true, innerHTML: '', addEventListener(t, f) { (this.on ??= {})[t] = f; }, contains: () => true, querySelector: () => null };
-  const TD = initTodo({ mount, state: () => s, isDM: () => true, act: (a) => sent.push(a), toast() {}, place() {} });
+  const TD = initTodo({ mount, state: () => s, isDM: () => true, act: (a) => sent.push(a), toast: (...a) => toasts.push(a), place() {} });
   TD.sync();
   mount.on.click({ target: { closest: () => ({ dataset: { bring: '1' }, closest: (q) => (q === '.todo-card' ? { dataset: { n: String(card.n) } } : null) }) } });
-  await new Promise((r) => setTimeout(r, 600));
-  assert.equal(sent.length, 5);
+  await new Promise((r) => setTimeout(r, 4600));
+  assert.equal(sent.length, 1, 'the first step did not apply, so no second step went (no fight in a room never shown)');
+  assert.equal(s.encounter, null);
+  assert.match(toasts.at(-1)[0], /not taken/);
   assert.match(mount.innerHTML, />Show it and bring them in</, 'nothing was applied (the state is as it was), so the button is offered again');
+});
+
+test('a step act dropped (beats playing, offline) stops the run at once and frees the button', async () => {
+  const s = closed(), sent = [], toasts = [], card = s.todo.cards.find((c) => c.name === 'Fight won');
+  const mount = { hidden: true, innerHTML: '', addEventListener(t, f) { (this.on ??= {})[t] = f; }, contains: () => true, querySelector: () => null };
+  const TD = initTodo({ mount, state: () => s, isDM: () => true, act: (a) => { sent.push(a); return false; }, toast: (...a) => toasts.push(a), place() {} });
+  TD.sync();
+  mount.on.click({ target: { closest: () => ({ dataset: { bring: '1' }, closest: (q) => (q === '.todo-card' ? { dataset: { n: String(card.n) } } : null) }) } });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(sent.length, 1);
+  assert.match(toasts.at(-1)[0], /not sent/);
+  assert.match(mount.innerHTML, />Show it and bring them in</);
 });
 
 test('the sheet folds when its own End turn is sent on a phone, and not for a Skip, an ask, or a wide screen', () => {
   const m = /const endTurn = \(id\) => \{([^\n]*)\};[^\n]*\n[\s\S]*?function endOrSkip\(id\) \{([\s\S]*?)\n\}\n/.exec(app);
   assert.ok(m, 'endTurn and endOrSkip are found');
-  assert.match(m[1], /if \(CLS\.askCure\(S\.entities\[id\]\)\) return false;.*act\(\{ type: 'endTurn', actor: id \}\); return true;/, 'endTurn says whether it sent');
+  assert.match(m[1], /if \(CLS\.askCure\(S\.entities\[id\]\)\) return false;.*return act\(\{ type: 'endTurn', actor: id \}\) !== false;/, 'endTurn says whether it sent');
+  const a = /function act\(action, byAI = false\) \{([\s\S]*?)\n\}\n/.exec(app)[1];
+  assert.match(a, /skippedBy\(\)\) return false;/, 'act says a dropped action did not go (beats playing)');
+  assert.match(a, /toast\(OFFLINE_WHY\); return false;/, 'act says an offline action did not go');
+  assert.match(a, /T\.send\(action\); return true;/, 'act says a sent action did');
   assert.match(m[2], /if \(!playedByOther\(e\)\) \{ if \(endTurn\(id\) && D\.isOpen && !D\.columns && D\.tab === 'sheet'\) foldMenu\(\); return; \}/, 'own End turn: fold a phone\'s sheet');
   assert.doesNotMatch(m[2].split('skippedBy()')[1], /foldMenu/, 'a Skip keeps the sheet');
 });
