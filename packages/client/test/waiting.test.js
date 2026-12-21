@@ -165,3 +165,27 @@ test('#1907: an effect that is spent or out of time reads as a plain sentence in
   for (const why of W.RUN_OUT) assert.ok(dur.includes(`'${why}'`), why);
   assert.match(readFileSync(join(here, '../app.js'), 'utf8'), /case 'effectEnd': return \[effectEndWords\(ev\)\]/);
 });
+
+// #2020 (T1a): the one line over the die says what the order strip does not.
+test('the note says the words of a wait and none the strip already says (turn-from-sheet.md, Decision 2)', () => {
+  const s = fight();
+  assert.equal(W.noteWords(s, screenTurnLine(s, nobody)), '', 'a plain turn: the strip says whose turn it is and the round');
+  assert.equal(W.noteWords(s, screenTurnLine(s, () => true)), '', 'and "Your turn" is the lit chip and the ring');
+  assert.equal(W.noteWords(s, null), '');
+  assert.equal(W.noteWords(s, screenTurnLine(s, nobody), 'Waiting for Zaarth to move'), 'Waiting for Zaarth to move', 'why a foe\'s turn is held is said');
+  s.prompt = { waiting: true };
+  const tl = screenTurnLine(s, nobody);
+  assert.equal(W.noteWords(s, tl, 'ignored'), 'Waiting for a reaction…', 'the wait is said, without the round or whose turn (the strip has them)');
+  assert.ok(!/Round|turn/.test(W.noteWords(s, tl)));
+  delete s.prompt;
+  s.encounter.between = true;
+  assert.equal(W.noteWords(s, screenTurnLine(s, nobody)), 'Waiting for the DM', 'a player waits for the DM between two turns');
+  assert.equal(W.noteWords(s, screenTurnLine(s, nobody, { dm: true })), 'Legendary actions', 'and the DM is told what the pause is, with no round');
+  delete s.encounter.between;
+  const hero = Object.values(s.entities).find((e) => e.kind === 'pc');
+  hero.hp = 0; hero.death = { s: 1, f: 0 };
+  const down = screenTurnLine(s, (e) => e.id === hero.id);
+  assert.ok(down.down);
+  assert.equal(W.noteWords(s, down), down.text, 'a hero who is down is told how the saves stand (the line has no round)');
+  assert.match(W.noteWords(s, down), /^You are down · Death saves /);
+});

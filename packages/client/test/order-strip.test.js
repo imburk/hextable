@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { orderChips, orderHTML, keepInView, chipLabel } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { orderChips, orderHTML, chipsSig, keepInView, chipLabel } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
@@ -115,3 +115,20 @@ test('a chip of mine that is dead is not my next turn', () => {
   chips[1].you = false;       // orderChips never marks a dead creature
   assert.equal(keepInView(chips, w, 120), 0, 'D does not fit with A: the current turn');
 });
+
+// #2020 (T1a): the strip is on the DM's screen too.
+test('the DM\'s strip says the round and, under a hero another player plays, that player\'s name', () => {
+  const s = fight().s; s.encounter.turn = s.encounter.order.findIndex((o) => o.id === 'fighter');
+  const by = (e) => (e.owner === 'pat' ? 'Pat' : null);
+  const chips = orderChips(s, (e) => e.side === 'party' && !e.owner, { player: by });
+  const f = chips.find((c) => c.id === 'fighter'), c = chips.find((x) => x.id && x.id !== 'fighter' && !s.entities[x.id].owner);
+  assert.equal(f.by, 'Pat'); assert.equal(c.by, '');
+  assert.match(chipLabel(f), /Pat/);
+  const html = orderHTML(chips, { round: 2 });
+  assert.match(html, /^<span class="ord-round" data-round="2">Round 2<\/span><button/, 'the round stands at the start, and is no chip');
+  assert.equal((html.match(/class="ord-by"/g) ?? []).length, 1, 'one name, under Pat\'s hero');
+  assert.ok(!orderHTML(chips).includes('ord-round'), 'no round given, no label');
+  assert.notEqual(chipsSig(chips), chipsSig(orderChips(s, () => false, { player: () => null })), 'the strip is redrawn when a player\'s name arrives');
+  assert.deepEqual(orderChips(s, () => false).map((x) => x.by), chips.map(() => ''), 'a viewer who is told no names has none');
+});
+

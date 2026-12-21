@@ -627,6 +627,14 @@ body.in-scene #lastline { display: none; }
 #order .ord.now .ord-held { color: var(--accent-ink); }
 #order .ord.unseen { background: var(--panel-2); border-style: dashed; }
 #order .ord.unseen.now { background: var(--accent); border-style: solid; }
+/* #2020 (T1a): the round at the start of the strip, and a claimed hero's player under the name (the DM's strip). */
+#order .ord-round { flex: 0 0 auto; align-self: center; padding: 0 4px 0 2px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, var(--ink)); white-space: nowrap; }
+#order .ord-by { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--muted, var(--ink)); }
+#order .ord.now .ord-by { color: var(--accent-ink); }
+/* The sheet's End turn is the filled button while it is that creature's turn (it is shown only then); Skip for the DM on another player's turn wraps, as the turn line's does. */
+#c-end { min-height: 44px; padding: 4px 14px; white-space: nowrap; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+#c-end[hidden] { display: none; }
+#c-end.skip { white-space: normal; max-width: 9.5em; line-height: 1.15; }
 body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just under the strip: the question a tap on a name asks must not reach further down the map than it did */
 @media (prefers-contrast: more) { #order .ord { border-width: 2px; } }
 /* The Reactions summary (#1954): one line to a reaction and a Change button. */

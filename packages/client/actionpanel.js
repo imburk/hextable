@@ -1691,6 +1691,7 @@ export function initActionPanel(ctx) {
       $('c-ac').textContent = showNumbers ? `AC ${acShown(S, e, ctx.isDM()).ac}` : '';
       setHtml($('c-level'), showNumbers && e.kind === 'pc' ? levelUpChip(S, e, { dm: ctx.isDM(), me: ctx.userId?.() ?? null }) : '');      // XP reached the next level: Level up (the DM), or why not (#672)
       $('c-end').hidden = !(my && enc && cur === e.id);      // the turn line's own End turn (`#btn-end`, app.js) follows the same rule
+      { const w = ctx.endWords?.(e) ?? { text: 'End turn', skip: false }; if ($('c-end').textContent !== w.text) $('c-end').textContent = w.text; $('c-end').classList.toggle('skip', w.skip); }       // #2020: the DM on another player's turn sees Skip, which asks once more
       // A companion's player may hand its turns to the engine's companion brain (companions.md, Decision 9): { type: 'companion', actor, auto }.
       let letIt = $('btn-let');
       if (!letIt) {

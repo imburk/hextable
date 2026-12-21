@@ -53,8 +53,8 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, orderChips, chipsSig, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
-import { initWaiting, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
+import { createTracker, shownName, screenTurnLine, orderChips, chipsSig, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, turnHome, leaderIds, leadChange, takesLeadWords } from './tracker.js';
+import { initWaiting, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
@@ -342,7 +342,7 @@ setInterval(runTip, 1000);      // a long beat between two updates is still coun
 const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs, said: () => noteSaid() });
 
 let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
@@ -1580,18 +1580,38 @@ function hintWords(offer, waits) {
 // The turn line (tracker.js `screenTurnLine`): one line above the token in a fight, with End turn on the viewer's own turn.
 let skipAsk = null;       // #1809: the DM's first tap on "Skip <hero>'s turn" (another player's): { id, at }; the second tap within SKIP_ASK_MS sends it
 const SKIP_ASK_MS = 6000;
+// The words of End turn / Skip for a creature whose turn it is: `{ text, skip }` (the turn line's button and the sheet's `#c-end` say the same).
+function endWordsOf(e) {
+  const their = playedByOther(e), asked = !!skipAsk && skipAsk.id === e.id && Date.now() - skipAsk.at < SKIP_ASK_MS;
+  return { skip: their, text: their ? (asked ? `Skip ${shownName(S, e)}'s turn? Tap again` : `Skip ${shownName(S, e)}'s turn`) : 'End turn' };
+}
+// #2020 (T1a): the turn line's words as the screen has them, before the wait adds whose turn it is; the note over the die says what the order strip does not (waiting.js `noteWords`).
+const rawTurnLine = () => screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) });
+const yoursNow = (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId);
+function noteSaid() {
+  if (!S?.encounter || !T) return '';
+  const tl = rawTurnLine(), why = tl ? turnLineWhy(S, tl, yoursNow) : '';
+  return noteWords(S, tl, why);
+}
+// Where the die goes now (turn-from-sheet.md, Decision 3): the sheet of the creature up when this person runs it, else the arc. `byAI`: the engine's own answer for what the auto-play plays.
+const turnHomeNow = () => (S && T ? turnHome(S, { plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) }) : 'arc');
+// The die on a turn I run: the creature up is selected and looked at, and its Character screen opens. An aim that selecting another creature lost is armed again as it was (`goToActive`), and the
+// sheet stays shut for it (an armed action folds the menu: the aim is on the map). Returns whether it was taken.
+function openTurnSheet() {
+  const e = S?.encounter && S.entities[current(S)]; if (!e || !goToActive()) return false;
+  if (mode.kind === 'move') D.open('sheet');
+  return true;
+}
 function showTurnLine() {
-  const tl = WAIT.line(screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) })), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
+  const tl = WAIT.line(rawTurnLine()), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
   box.hidden = !tl;
   if (!tl) return;
   { const why = turnLineWhy(S, tl, (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId)); if (why) tl.text = `${tl.text} \u00b7 ${why}`; }       // #1990, #2004: on every screen, why a foe's turn is not going on
   if ($('turn-text').textContent !== tl.text) $('turn-text').textContent = tl.text;
   box.classList.toggle('mine', tl.mine); box.classList.toggle('down', !!tl.down);
   const now = S.entities[current(S)];
-  const theirTurn = !!now && playedByOther(now);       // #1809: another player's turn, seen by the DM: Skip (asks once more) in place of End turn
   $('btn-end').hidden = !(now && mine(now) && !T.readOnly && !S.encounter.between);
-  const askedSkip = skipAsk && skipAsk.id === now?.id && Date.now() - skipAsk.at < SKIP_ASK_MS;
-  const endWords = theirTurn ? (askedSkip ? `Skip ${shownName(S, now)}'s turn? Tap again` : `Skip ${shownName(S, now)}'s turn`) : 'End turn';
+  const { text: endWords, skip: theirTurn } = now ? endWordsOf(now) : { text: 'End turn', skip: false };       // #1809: another player's turn, seen by the DM: Skip (asks once more) in place of End turn
   if ($('btn-end').textContent !== endWords) $('btn-end').textContent = endWords;
   $('btn-end').classList.toggle('skip', theirTurn);
   // #1802: the DM's one-tap way to the creature whose turn it is (the camera never follows by itself). #1897: a player's too, when the hero up is theirs and the selection is elsewhere: "Back to Zaarth", and the aim that was lost with it, if any.
@@ -1604,21 +1624,30 @@ function showTurnLine() {
 // and my own next one are both in view (tracker.js `keepInView`); it is set again when the order or the turn changes, not on each refresh, so a finger that scrolled it is left alone.
 let orderSig = '';
 function snapOrder(chips) {
-  const box = $('order'), kids = [...box.children]; if (!kids.length) return;
+  const box = $('order'), kids = [...box.children].filter((k) => k.classList.contains('ord')); if (!kids.length) return;
   const cs = getComputedStyle(box), pad = parseFloat(cs.paddingLeft) || 0, gap = parseFloat(cs.columnGap) || 0;
-  const start = keepInView(chips, kids.map((k) => k.offsetWidth + gap), box.clientWidth - 2 * pad + gap);
-  box.scrollLeft = kids[start].offsetLeft - pad;
+  const lead = box.querySelector('.ord-round'), room = box.clientWidth - 2 * pad + gap;
+  const start = keepInView(chips, kids.map((k) => k.offsetWidth + gap), room - (lead ? lead.offsetWidth + gap : 0));       // the round stands before the first chip
+  box.scrollLeft = start === 0 ? 0 : kids[start].offsetLeft - pad;
 }
 function showOrder() {
-  const box = $('order'), on = !!S?.encounter && (!isDM() || !!T?.solo);
+  const box = $('order'), on = !!S?.encounter;       // #2020: on the DM's screen too (the tracker keeps its place in the menu)
   box.hidden = !on; document.body.classList.toggle('order-on', on);
   if (!on) { orderSig = ''; return; }
-  const chips = orderChips(S, plays), sig = chipsSig(chips);
+  const chips = orderChips(S, plays, { player: orderPlayer }), round = S.encounter.round, sig = `${round}~${chipsSig(chips)}`;
   if (sig === orderSig) return;
-  orderSig = sig; box.innerHTML = orderHTML(chips); snapOrder(chips);
+  orderSig = sig; box.innerHTML = orderHTML(chips, { round }); snapOrder(chips);
 }
-$('order').onclick = (ev) => { if (ev.target.closest('.ord')) D.open('turns', ev.target.closest('.ord')); };       // a chip opens Turns, as the turn line does
-if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (S?.encounter && !$('order').hidden) snapOrder(orderChips(S, plays)); }).observe($('order'));
+// The name under a hero's chip on the DM's strip: the person who plays it (a hero another player plays; nothing for a creature the DM plays).
+const orderPlayer = (e) => (isDM() && playedByOther(e) ? playerName(e) : null);
+// A chip opens Turns, as the turn line did; the lit one is the creature up: for a person who may end or skip its turn it is that creature's sheet (Go to active and Back to <hero> are this tap).
+$('order').onclick = (ev) => {
+  const c = ev.target.closest('.ord'); if (!c) return;
+  const now = S?.encounter && !S.encounter.between ? S.entities[current(S)] : null;
+  if (c.classList.contains('now') && now && mine(now) && !T?.readOnly && openTurnSheet()) return;
+  D.open('turns', c);
+};
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (S?.encounter && !$('order').hidden) snapOrder(orderChips(S, plays, { player: orderPlayer })); }).observe($('order'));
 // Go to active (#1802): select the creature up and frame it as a tap on it in Turns does (its level is the one shown, as the selected creature's always is). Nothing if it is gone.
 function goToActive() {
   if (!S?.encounter) return false;
@@ -1666,7 +1695,7 @@ let hpSeen = null, hpTimer = null;
 function tokenState() {
   if (!S) return null;
   const e = S.entities[selId], known = !!e?.abil && typeof e.maxHp === 'number' && (mine(e) || e.side === 'party');
-  const now = S.encounter ? S.entities[current(S)] : null, turn = !!now && plays(now) && up(now);
+  const turn = turnHomeNow() === 'sheet';       // #2020: the ring is lit exactly when the die is this turn's sheet
   const frac = known ? Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp))) : null;
   const n = Number($('menu-waiting').dataset.count) || 0;
   const words = [turn ? 'Your turn' : '', known ? (e.dead ? `${shownName(S, e)} has died` : `${shownName(S, e)}, ${e.hp} of ${e.maxHp} Hit Points`) : '', n ? `${n} waiting for you` : '', waitFor ? (waitFor.most && !waitFor.n ? 'No target yet: tap one, then the die' : 'Tap to confirm') : '', isOffline() ? 'The link to the table is lost' : ''].filter(Boolean);
@@ -3143,15 +3172,17 @@ R.onHover = (hex, hit, how) => {
 
 // ---------- controls ----------
 const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return; act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
-$('btn-end').onclick = () => {          // the turn line's End turn is for whoever's turn it is, when it is the viewer's
-  const id = current(S), e = S.entities[id];
+// End turn, or for the DM on another player's turn Skip (#1809), which asks once more. It is one function for the turn line's button and the sheet's (#2020, T1a: `#c-end` is where the job goes).
+function endOrSkip(id) {
+  const e = S.entities[id];
   if (!playedByOther(e)) return endTurn(id);
   if (skippedBy()) return;       // the beats are playing: the tap only skips them, and the question is kept as it was
   // #1809: another player's turn: the DM skips it, after one more tap (the same pattern as a move that asks first)
-  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; showTurnLine(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) showTurnLine(); } }, SKIP_ASK_MS + 50); return; }
+  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; showTurnLine(); refresh(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) { showTurnLine(); refresh(); } } }, SKIP_ASK_MS + 50); return; }
   skipAsk = null; act({ type: 'endTurn', actor: id, skip: true });
-};
-$('c-end').onclick = () => endTurn(selId);       // Self-Restoration with a choice asks first
+}
+$('btn-end').onclick = () => endOrSkip(current(S));          // the turn line's End turn is for whoever's turn it is, when it is the viewer's
+$('c-end').onclick = () => endOrSkip(selId);       // the sheet's End turn (Self-Restoration with a choice asks first, in `endTurn`); Skip for the DM on another player's turn
 // The join question sits above the turn line, whatever its height (one row, or two with the quick actions on a phone): the line's measured height is `--turn-h`.
 let turnMax = 106;      // the join question stands above the tallest the line has been (#698), not above its height of the moment: the question does not move as the line wraps and unwraps
 new ResizeObserver(() => { const h = $('turnline').offsetHeight; document.documentElement.style.setProperty('--turn-h', `${h}px`); if (h > turnMax) { turnMax = h; document.documentElement.style.setProperty('--turn-max', `${h}px`); } }).observe($('turnline'));
@@ -3307,7 +3338,7 @@ function pickChar(id) {
   R.focus(x.id);
   D.open('sheet'); refresh();
 }
-const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar,
+const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, home: () => turnHomeNow(), lookHome: () => openTurnSheet(),
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
 const openPanel = (id) => D.open(id);
@@ -3764,7 +3795,7 @@ $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[d
 const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); };
 const AP = initActionPanel({ userId: () => T?.you?.userId ?? null, comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
   castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); showSkills($('ap-bar-sheet'), $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
-  budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }),
+  budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }), endWords: (e) => endWordsOf(e),
   openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem,
   fly: (e, delta) => { const row = flyRow(e), next = row ? stepRow(flyH(e), row, Math.sign(delta)) : null; if (next) flyPick = makePick(S, e, next.z); refresh(); },
@@ -3853,7 +3884,7 @@ let MP = null;
   new MutationObserver(open).observe(host, { attributes: true, attributeFilter: ['hidden'] }); open(); }
 
 // For the browser console, tests and future automation.
-window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, ui: UI /* the size of text and panels and the edge margin (uiscale.js), for the smoke pass */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
+window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, ui: UI /* the size of text and panels and the edge margin (uiscale.js), for the smoke pass */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get home() { return turnHomeNow(); } /* where the die goes now: 'sheet' or 'arc' (#2020), for the smoke pass */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
 
 // ---------- the splash ----------
 // The page shows its name and a line at once (index.html, drawer.css); it goes when there is a table to look at or a lobby to

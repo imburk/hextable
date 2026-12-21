@@ -38,6 +38,15 @@ export function turnLineWords(S, tl) {
   return { ...tl, text: `${tl.text.replace(/…$/, '')} · ${who.name}'s turn` };
 }
 
+// #2020 (T1a; docs/specs/turn-from-sheet.md, Decision 2): the one line over the die that says what the order strip does not. The strip says whose turn it is, which round and who is "You", so none of that is
+// repeated; what is left is the words of a wait or a state: "Waiting for a reaction…", "Waiting for the DM" (the pause between two turns, for a player; the DM is told "Legendary actions"), "You are down · Death saves ✓ ○ ○", and
+// `why` (allowance.js `turnLineWhy`: why a foe's turn is held). `tl` is `screenTurnLine`'s own answer, not `turnLineWords`' (the reaction's wait does not name the turn). '' when there is nothing to say.
+export function noteWords(S, tl, why = '') {
+  if (!tl) return '';
+  if (tl.waiting || tl.down || S?.encounter?.between) return String(tl.text ?? '').replace(/^Round \d+ \u00b7 /, '');
+  return String(why ?? '');
+}
+
 // A question waits for an answer (#1784): the words a tap or a button is met with when it cannot go through, or "" when none waits. A tap that only skipped the beats
 // said nothing, and the engine's own refusal ("The table is waiting for a reaction to be answered.") does not say that the question is the player's to answer.
 // `S.prompt` is what a player is sent (`{ waiting: true }` when it is another's to answer), `S.pending` what the DM is sent; `dm` says which this viewer is.
@@ -135,7 +144,7 @@ export function bandChanges(S, seen, { dm = false } = {}) {
 
 // ---------- the page ----------
 
-// ctx: { state(), isDM(), mine(e), plays(e), skip(), note (the element of the health note, #hp-note), now() }
+// ctx: { state(), isDM(), mine(e), plays(e), skip(), note (the element of the health note, #hp-note), now(), said() (the words `noteWords` gives, drawn when nothing else is) }
 export function initWaiting(ctx) {
   const now = ctx.now ?? (() => Date.now());
   const clock = createTurnClock(now);
@@ -167,7 +176,7 @@ export function initWaiting(ctx) {
         // The first time it shows on this device it says what it is, for as long as it stays up; it is not said again.
         if (!explained) { explaining = true; explained = true; try { ctx.prefs?.set(TIMER_TOLD, true); } catch { /* no storage: said once this visit */ } }
         if (explaining) { why = TIMER_WHY; label = `${slow.text}. ${TIMER_WHY}`; }
-      } else explaining = false;
+      } else { explaining = false; text = ctx.said?.() ?? ''; label = text; }      // #2020: with no timer to show, the words of a wait
     }
     if (chip) chip.setAttribute('aria-label', on ? label : 'Playing: tap to skip');
     el.hidden = !text;

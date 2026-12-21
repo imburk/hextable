@@ -120,17 +120,19 @@ export function screenTurnLine(S, mine = () => false, { dm = false, player = () 
 
 // The order strip (docs/specs/player-screen.md, Decision 2; #1954): one chip to a turn of the fight, in the order the tracker has it. `mine(e)` says whether the viewer plays e: its chip says "You" under the name.
 // A slot the viewer is not sent is one blank chip with no name, no id and no number (as the tracker counts it). A mount carried by its rider has no turn and no chip.
-export function orderChips(S, mine = () => false) {
+// #2020 (T1a): `player(e)` is the name of the person who plays e, for the DM's strip (a claimed hero's chip says it under the name); null or blank for a creature nobody else plays.
+export function orderChips(S, mine = () => false, { player = () => null } = {}) {
   if (!S?.encounter) return [];
   return trackerRows(S).filter((r) => !r.carried).map((r, i) => (r.unseen
     ? { key: `unseen-${i}`, unseen: true, now: r.now, name: '', you: false, dead: false }
-    : orderChip(S, r, mine)));
+    : orderChip(S, r, mine, player)));
 }
 
 // #1979: a creature set aside (`e.away`, not one that only asked, sent to every viewer who is sent the creature) carries `held`, heldWords's sentence, and its key says so (the strip redraws when the key or name changes).
-function orderChip(S, r, mine) {
+function orderChip(S, r, mine, player) {
   const held = r.e.dead || r.e.away?.asked ? null : heldWords(S, r.e);
-  return { key: held ? `${r.e.id}~held` : r.e.id, id: r.e.id, unseen: false, now: r.now, name: shownName(S, r.e), you: !r.e.dead && !!mine(r.e), dead: !!r.e.dead, held };
+  const by = r.e.dead ? '' : String(player(r.e) ?? '').trim();
+  return { key: held ? `${r.e.id}~held` : r.e.id, id: r.e.id, unseen: false, now: r.now, name: shownName(S, r.e), you: !r.e.dead && !!mine(r.e), dead: !!r.e.dead, held, by };
 }
 
 // Which chip the strip starts at, so that the current turn is in view and, when both fit in `room`, the viewer's own next turn too. `widths` is each chip's width with its gap, in the order of `chips`.
@@ -148,11 +150,26 @@ export function keepInView(chips, widths, room) {
 }
 
 // #2001: what the strip is redrawn on: a chip's key, name, turn, "You", dead, and the held words (a set-aside creature's hold ending changes the words, not the key).
-export const chipsSig = (chips) => chips.map((c) => `${c.key}|${c.name}|${+c.now}|${+c.you}|${+c.dead}|${c.held ?? ''}`).join(';');
+export const chipsSig = (chips) => chips.map((c) => `${c.key}|${c.name}|${+c.now}|${+c.you}|${+c.dead}|${c.held ?? ''}|${c.by ?? ''}`).join(';');
 
 // A chip's words for a screen reader.
-export const chipLabel = (c) => (c.unseen ? `Someone unseen${c.now ? ', turn now' : ''}` : `${c.name}${c.you ? ', you' : ''}${c.dead ? ', dead' : ''}${c.held ? `, ${c.held}` : ''}${c.now ? ', turn now' : ''}`);
-export const orderHTML = (chips) => chips.map((c) => `<button type="button" class="ord${c.now ? ' now' : ''}${c.you ? ' you' : ''}${c.unseen ? ' unseen' : ''}${c.dead ? ' dead' : ''}${c.held ? ' held' : ''}" data-ord="${esc(c.key)}"${c.now ? ' aria-current="true"' : ''} aria-label="${esc(chipLabel(c))}">${c.unseen ? '' : `<span class="ord-n">${esc(c.name)}</span>${c.you ? '<span class="ord-you">You</span>' : ''}${c.held ? '<span class="ord-held" title="Set aside">Held</span>' : ''}`}</button>`).join('');
+export const chipLabel = (c) => (c.unseen ? `Someone unseen${c.now ? ', turn now' : ''}` : `${c.name}${c.you ? ', you' : ''}${c.by ? `, ${c.by}` : ''}${c.dead ? ', dead' : ''}${c.held ? `, ${c.held}` : ''}${c.now ? ', turn now' : ''}`);
+// #2020 (T1a): the round stands at the start of the strip, small, in place of the turn line's "Round 2" (`round`, the number; none, no label). It is no chip: `.ord` buttons are the chips.
+export const roundHTML = (round) => (round ? `<span class="ord-round" data-round="${+round}">Round ${+round}</span>` : '');
+export const orderHTML = (chips, { round = 0 } = {}) => roundHTML(round) + chips.map((c) => `<button type="button" class="ord${c.now ? ' now' : ''}${c.you ? ' you' : ''}${c.unseen ? ' unseen' : ''}${c.dead ? ' dead' : ''}${c.held ? ' held' : ''}" data-ord="${esc(c.key)}"${c.now ? ' aria-current="true"' : ''} aria-label="${esc(chipLabel(c))}">${c.unseen ? '' : `<span class="ord-n">${esc(c.name)}</span>${c.you ? '<span class="ord-you">You</span>' : ''}${c.by ? `<span class="ord-by">${esc(c.by)}</span>` : ''}${c.held ? '<span class="ord-held" title="Set aside">Held</span>' : ''}`}</button>`).join('');
+
+// #2020 (T1a; docs/specs/turn-from-sheet.md, Decision 3): where the die goes on the turn that is up: `sheet` when this person runs the creature up (the die is its Character screen, and its ring is lit),
+// else `arc`. A player runs the hero they play (`plays(e)`). The DM runs a hero nobody else plays and the AI is not playing (`byAI(e)`: `autoPlays`; a stand-in is the AI's), and a foe
+// unless the auto-play (`auto`, the checkbox) is on and plays it. Another player's hero is theirs: `arc`, and the lit chip of the strip is the DM's way to its sheet. No fight, the pause between
+// two turns (legendary actions), a turn nobody is sent, a creature that is down or dead: `arc`.
+export function turnHome(S, { plays = () => false, dm = false, auto = true, byAI = () => false } = {}) {
+  const enc = S?.encounter;
+  if (!enc || enc.between) return 'arc';
+  const o = enc.order?.[enc.turn], e = o && !o.someone ? S.entities?.[o.id] : null;
+  if (!e || e.dead || !up(e)) return 'arc';
+  if (!dm) return plays(e) ? 'sheet' : 'arc';
+  return (e.side === 'party' ? plays(e) && !byAI(e) : !(auto && byAI(e))) ? 'sheet' : 'arc';
+}
 
 // #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
 // waits on for e (a player's own hero; for the DM a monster the engine does not play by itself). Never a turn between turns, an unseen creature, or one that cannot act.
