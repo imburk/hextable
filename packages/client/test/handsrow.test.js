@@ -204,3 +204,54 @@ test('the Attack group lists what is in hand first, then what one change draws, 
   const rule = field({ weapons: ['longsword', 'longbow'] }, false); fight(rule);
   assert.deepEqual(ids(groupRows(rule, rule.entities.hero, 'attacks')), ids(attackRows(rule, rule.entities.hero)), 'the rule off: no row is unready, the order is the sheet\'s');
 });
+
+// #2015 (hands.md, Decision 12): a lit held light is a chip and a thing held; a Sling beside a Shield is refused for the Shield, with the same short reason on the dim row and the Hands row.
+test('a lit torch: a chip "Torch (lit)" and the hand it takes, with the rule on; none with it off, or for a custom light, or when put out', () => {
+  const s = field({ shield: true });
+  const hero = s.entities.hero, h = () => H.handsRow(s, hero);
+  hero.light = { bright: 20, dim: 20, item: 'torch' };
+  assert.deepEqual(h().chips.map((c) => [c.kind, c.label]), [['weapon', 'Longsword'], ['shield', 'Shield'], ['light', 'Torch (lit)']]);
+  assert.equal(H.handsSummary(s, hero), 'Longsword and Shield and Torch (lit)');
+  assert.match(H.handsHtml(h()), /ap-hand light[^>]*><b>Torch \(lit\)<\/b><small>In hand<\/small>/);
+  hero.shield = false;
+  assert.deepEqual(h().chips.map((c) => c.kind), ['weapon', 'light'], 'weapon and torch fill the hands');
+  assert.equal(h().draws[0].why, 'Brenna has no hand free for Longbow.');
+  hero.light = { bright: 15, dim: 30, item: 'lamp' };
+  assert.equal(h().chips.at(-1).label, 'Lamp (lit)');
+  hero.light = { bright: 30, dim: 30, item: 'hooded-lantern-lowered' };
+  assert.equal(h().chips.at(-1).label, 'Hooded Lantern (lit)');
+  hero.light = { bright: 20, dim: 20 };
+  assert.deepEqual(h().chips.map((c) => c.kind), ['weapon', 'empty'], 'a light of the DM\'s radii takes no hand');
+  assert.equal(h().draws[0].why, '');
+  hero.light = { bright: 5, dim: 5, item: 'candle' };
+  assert.deepEqual(h().chips.map((c) => c.kind), ['weapon', 'empty'], 'a candle is not a held light here');
+  delete hero.light;
+  assert.deepEqual(h().chips.map((c) => c.kind), ['weapon', 'empty'], 'put out: the hand is free');
+  const off = field({}, false);
+  off.entities.hero.light = { bright: 20, dim: 20, item: 'torch' };
+  assert.deepEqual(H.handsRow(off, off.entities.hero).chips.map((c) => c.kind), ['weapon', 'empty'], 'rule off: nothing changes');
+  assert.equal(H.handsSummary(off, off.entities.hero), 'Longsword');
+});
+
+test('a Sling beside a Shield: the same short reason on the dim attack row, the drawFirst and the Draw offer; loadBesideShield on, as before', () => {
+  const s = field({ shield: true, weapons: ['longsword', 'sling'] });
+  fight(s);
+  const hero = s.entities.hero, sling = hero.attacks.find((a) => a.id === 'sling');
+  const hf = H.drawFirst(s, hero, sling);
+  assert.equal(hf.why, 'A Sling needs a hand free of your Shield to load (table rule).');
+  assert.equal(hf.first, null);
+  assert.equal(hf.short, H.SHIELD_NOTE);
+  const row = attackRows(s, hero).find((r) => r.id === 'atk:sling');
+  assert.equal(row.kind, 'hands');
+  assert.equal(row.handsWhy, hf.why);
+  assert.match(row.sub, /^Shield in the way \(table rule\)/);
+  hero.hands = [];                        // a hand is free to draw it, and the Hands row says why it would not load
+  const d = H.handsRow(s, hero).draws.find((x) => x.key === 'sling');
+  assert.equal(d.why, '');
+  assert.equal(d.note, H.SHIELD_NOTE);
+  assert.match(H.handsHtml(H.handsRow(s, hero), { open: 'empty' }), /Draw Sling<\/span><small>[^<]*Shield in the way \(table rule\)/);
+  ok(apply(s, { type: 'setting', key: 'loadBesideShield', value: 'on' }, DM));
+  assert.equal(H.drawFirst(s, hero, sling).why, 'Sling is not in hand. Draw it first.');
+  assert.equal(H.drawFirst(s, hero, sling).short, 'Sheathed');
+  assert.equal(H.handsRow(s, hero).draws.find((x) => x.key === 'sling').note, undefined);
+});

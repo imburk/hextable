@@ -189,6 +189,17 @@ and stands still in the other; every player is sent the same bytes.
 - A log line and an undo label for `wield` and the `hands` event ("Brenna draws her Longbow"). A new control checks `skipping()` first
   and keeps its state, as the brief asks. Checked at 1280x800 and 390x844 with touch; a smoke pass `hands`.
 
+### Decision 12: a lit light takes a hand (default; the lead's ruling, #2015)
+
+Only where the table rule `weaponsInHand` is on; with it off nothing changes. Reversible: it is one set (`HELD_LIGHTS` in `weapons.js`) and one count (`othersOf`).
+
+- A creature that keeps hands and carries a lit light whose `item` is a held one (`torch`, `lamp`, `hooded-lantern`, `hooded-lantern-lowered`; `content/lights.js`) holds one more thing. It counts in `handsUsed`, in rule 4's "other hand in use", in rule 3's "a hand free to throw", in rule 2's "another hand in use" for a Two-Handed attack, and in a new grapple's count (Decision 2, rule 5). With a weapon and a Shield the hands are full, so a second weapon cannot be drawn (`wield` is refused "has no hand free"). Decision 2 stands: a two-hander still holds one hand.
+- A light the DM gave as radii (no `item`), and a Candle, take no hand. Putting the light out (`setLight` with `item: null`) frees the hand.
+- The Hands row shows it as a chip, "Torch (lit)" (the light's name, a Lantern's hood left off), after the Shield; its summary line on the sheet names it too.
+- It refuses no attack by itself: a weapon already in hand beside a Shield and a lit Torch still strikes (nothing refuses a full hand for being over full; lighting a torch is not held to the hands).
+
+Also (#2015, KT47 finding 7): with `loadBesideShield` off, a one-handed Ammunition weapon not in hand on a creature that carries a Shield is refused for the Shield, not for "not in hand", since drawing it would not help: "A Sling needs a hand free of your Shield to load (table rule)." The dim attack row says "Shield in the way (table rule)", and the Hands row's Draw offer for it carries the same words. With the house rule on, or with the weapon already in hand (the words of rule 4 as before), nothing changes.
+
 ## What is handed to the DM
 
 A `manual` event (a to-do card) for: a creature leaving the map with loose weapons (Decision 5). No card for the rest; these stay the
@@ -263,6 +274,8 @@ Between R10a and R10d the engine keeps hands and does not yet hold attacks to th
 - **Also built (the lead widened the files).** `carryPlay` (`engine/sheets.js`) keeps `loose` across a remake, less an entry whose weapon the new record no longer lists (a copy each); it is set before the hands are trimmed, which then see only what is on the person. `attack.first` (`firstChange`, `engine/attacks.js`) picks up a loose weapon in reach as part of the attack (`by: 'attack'`, `picked: true`; no interaction and no change left for after, as Decision 4 prices a change), and is refused when too far ("Longsword lies where it was dropped, 10 ft from Brenna.") with nothing changed. It uses `looseReach` and `looseFar` of `engine/characters.js`.
 - **Not built here.** Another creature picking up a loose weapon, and a creature leaving the map by other doors than `remove`, as the spec already says.
 - **Existing tests.** `hands.test.js` and `hands-attack.test.js` pass unchanged (`wield`'s refusal for a missing or doubled name keeps its words when no `drop` is named). `starters-built-golden.test.js` reads back as it was: its `old()` also drops `loose` and the `hands` events of a fall (a hero falls at step 33 of its fight); with a comment, the golden is not re-recorded.
+
+**A lit light and the Shield's words (#2015).** Built as Decision 12 says, in `weapons.js` (`HELD_LIGHTS`, `heldLight`, `lightName`, `shieldLoadsRefusal`; `handsUsed`, `heldRefusal`, `readyBy` and the grapple count read the light) and `packages/client` (`handsrow.js`: the light chip, `SHIELD_NOTE`, the Draw offer's note; `actionpanel.js`: the dim row's words). Not built: `attack.first`'s own count of a free hand (`engine/attacks.js`) does not read the light, so an attack that draws a weapon beside a Shield and a lit Torch is not refused for the hand (left: that file is outside #2015; a follow-up). Existing tests: none changed.
 
 ## Not in this spec
 

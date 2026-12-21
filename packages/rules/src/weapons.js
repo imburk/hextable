@@ -4,6 +4,7 @@
 // properties: a monster's stat-block attack is the creature's own and is held to none.
 import { CONTENT } from './content/index.js';
 import { armed, weaponKey } from './imbue.js';
+import { LIGHTS } from './content/lights.js';
 
 const weaponOf = (atk) => (typeof atk?.weapon === 'string' ? CONTENT.weapons[atk.weapon] ?? null : null);
 export const isLoading = (atk) => !!weaponOf(atk)?.properties?.includes('loading');
@@ -30,9 +31,9 @@ export function handsFull(s, e, atk, grapple = false, hands = inHand(e)) {
   const held = handHolds(s, e), mine = handsHeld(s) ? hands ?? [] : [];
   if (grapple) {
     // A new grapple with a hand counts the weapons in hand too (Decision 2, rule 5): the sword is stowed first.
-    const used = held.length + (e.shield ? 1 : 0) + mine.length;
+    const lit = handsHeld(s) ? heldLight(e) : null, used = held.length + (e.shield ? 1 : 0) + (lit ? 1 : 0) + mine.length;
     if (used < 2) return '';
-    const names = [...(e.shield ? ['a Shield'] : []), ...mine.map((k) => weaponName(e, k) ?? k), ...held.map((t) => t.name)];
+    const names = [...(e.shield ? ['a Shield'] : []), ...(lit ? [`a lit ${lightName(lit)}`] : []), ...mine.map((k) => weaponName(e, k) ?? k), ...held.map((t) => t.name)];
     return `${e.name} has no hand free to grapple: ${names.join(' and ')} ${used === 1 ? 'takes' : 'take'} both hands. ${mine.length ? `Stow ${weaponName(e, mine[0]) ?? mine[0]} first (wield).` : held.length ? `Let go of ${held[0].name} first (letGo).` : ''}`.trim();
   }
   const w = weaponOf(atk), twoHands = (!!w?.properties?.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e))) || /-two-handed$/.test(atk?.id ?? '');
@@ -171,17 +172,34 @@ export function defaultHands(e) {
 
 // Does the weapon `key` need both hands to attack with: Two-Handed (a Lance only while not riding)? Holding it costs one hand (Decision 2); for a screen's label.
 export const needsBothHands = (s, e, key) => { const w = carried(e).find((r) => r.key === key)?.w; return !!w?.properties?.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e)); };
-// Hands in use: the weapons held, a Shield, and each creature held by a hand; two at most.
-export const handsUsed = (s, e) => Math.min(2, (inHand(e)?.length ?? 0) + (e?.shield ? 1 : 0) + handHolds(s, e).length);
+// A lit light that is held (hands.md, Decision 12, #2015): a Torch, a Lamp or a Lantern in the creature's hand. Candles and a light the DM gave as radii (no `item`) are not. Only a creature that keeps hands has one.
+export const HELD_LIGHTS = new Set(['torch', 'lamp', 'hooded-lantern', 'hooded-lantern-lowered']);
+export const heldLight = (e) => (Array.isArray(e?.hands) && HELD_LIGHTS.has(e.light?.item) ? e.light : null);
+// What the Hands row calls it: "Torch" (a Lantern's hood is not part of its name here); the row adds " (lit)".
+export const lightName = (light) => (LIGHTS[light?.item]?.name ?? 'Light').replace(/ \(.*\)$/, '');
+// What else takes a hand besides the weapons: a Shield, each creature held, and (the rule on) a lit held light. `weaponsInHand` off: the light takes none.
+const othersOf = (s, e, rule = true) => (e.shield ? 1 : 0) + handHolds(s, e).length + (rule && heldLight(e) ? 1 : 0);
+// Hands in use: the weapons held, a Shield, a lit held light (at a table whose rule `weaponsInHand` is on) and each creature held by a hand; two at most.
+export const handsUsed = (s, e) => Math.min(2, (inHand(e)?.length ?? 0) + (e ? othersOf(s, e, handsHeld(s)) : 0));
+
+// The words of the refusal above (and the Hands row's note on a draw): "A Sling needs a hand free of your Shield to load (table rule)."
+export const shieldLoads = (label) => `${/^[aeiou]/i.test(label) ? 'An' : 'A'} ${label} needs a hand free of your Shield to load (table rule).`;
+// Is this attack the one that sentence is about: a one-handed Ammunition weapon, a Shield on the other arm, the house rule not allowing it? The words, or ''.
+export function shieldLoadsRefusal(s, e, atk) {
+  const w = weaponOf(atk);
+  if (!w || atk.spell || !e?.shield || loadsBesideShield(s) || !w.properties?.includes('ammunition') || w.properties.includes('two-handed')) return '';
+  return shieldLoads(weaponName(e, weaponKey(atk)) ?? w.name);
+}
 
 // Why `hands` (the weapons in hand: `e.hands`, or a list laid down to ask what a change would do) do not let `e` make `atk`, or '' (Decision 2, rules 1 to 4).
 // An attack that names no weapon (an Unarmed Strike, a spell attack, a monster's) is held to none. Grapple and Shield (rule 5) are not asked here.
 export function heldRefusal(s, e, atk, hands = inHand(e)) {
   const w = weaponOf(atk);
   if (!Array.isArray(hands) || !w || atk.spell) return '';
-  const key = weaponKey(atk), props = w.properties ?? [], other = (e.shield ? 1 : 0) + handHolds(s, e).length, label = weaponName(e, key) ?? w.name;
+  const key = weaponKey(atk), props = w.properties ?? [], other = othersOf(s, e), label = weaponName(e, key) ?? w.name;
   if (isThrow(atk)) return hands.includes(key) || hands.length + other < 2 ? '' : `${e.name} has no hand free to throw ${label}.`;
-  if (!hands.includes(key)) return `${label} is not in hand. Draw it first.`;
+  // A one-handed Ammunition weapon beside a Shield (house rule `loadBesideShield` off): drawing does not help, so this comes before "not in hand" (#2015).
+  if (!hands.includes(key)) return shieldLoadsRefusal(s, e, atk) || `${label} is not in hand. Draw it first.`;
   const twoHands = (props.includes('two-handed') && !(w.twoHandedUnlessMounted && riding(s, e))) || /-two-handed$/.test(atk.id ?? '');
   if (twoHands && hands.length + other > 1) return `${atk.name} needs both hands, and ${e.name} has another hand in use.`;
   if (props.includes('ammunition') && !props.includes('two-handed') && hands.length + other - (e.shield && loadsBesideShield(s) ? 1 : 0) > 1) return `${atk.name} needs a free hand to load it, and ${e.name}'s other hand is in use.`;
@@ -193,7 +211,7 @@ export function heldRefusal(s, e, atk, hands = inHand(e)) {
 export function readyBy(s, e, atk) {
   const held = inHand(e);
   if (!held || !heldRefusal(s, e, atk, held)) return null;
-  const key = weaponKey(atk), other = (e.shield ? 1 : 0) + handHolds(s, e).length, tries = [];
+  const key = weaponKey(atk), other = othersOf(s, e), tries = [];
   if (held.filter((k) => k === key).length < copiesOf(e, key)) tries.push({ draw: key });
   for (const k of new Set(held)) tries.push({ stow: k });
   for (const t of tries) {
