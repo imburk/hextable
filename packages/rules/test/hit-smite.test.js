@@ -431,11 +431,22 @@ test("a smite replays exactly, and undo and redo carry it and the question it wa
   assert.equal(JSON.stringify(a.s), JSON.stringify(b.s), "same seed, same answers, same game");
   assert.ok(a.labels.some((l) => /after a hit/.test(l)), a.labels.join("|"));
   assert.ok(a.labels.some((l) => /attack/i.test(l) && /reaction/.test(l)), a.labels.join("|"));
-  const end = JSON.stringify(a.s), n = a.h.list().length;
-  for (let i = 0; i < n; i++) assert.ok(a.h.undo(a.s));
+  const end = JSON.stringify(a.s);
+  // Undo of the answer goes on back past the question it answered, to before the attack (#2026): the slot is back and nothing waits.
+  assert.ok(a.h.undo(a.s));
   assert.equal(a.s.entities.hero.slots[2], 2);
   assert.equal(a.s.pending, undefined);
-  for (let i = 0; i < n; i++) assert.ok(a.h.redo(a.s));
+  // Undo then Redo stands on the question, waiting, to be answered otherwise.
+  assert.ok(a.h.redo(a.s));
+  assert.ok(a.s.pending, "the question the smite waited on is back");
+  assert.equal(a.s.entities.hero.slots[2], 2);
+  assert.ok(a.h.redo(a.s));
+  assert.equal(JSON.stringify(a.s), end);
+  // And all the way back, and forward again.
+  while (a.h.undo(a.s));
+  assert.equal(a.s.entities.hero.slots[2], 2);
+  assert.equal(a.s.pending, undefined);
+  while (a.h.redo(a.s));          // a step at a time: the choice, the attack (the question waits), the answer
   assert.equal(JSON.stringify(a.s), end);
   assert.equal(a.s.entities.hero.slots[2], 1);
 });

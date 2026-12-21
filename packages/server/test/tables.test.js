@@ -1159,10 +1159,25 @@ test("a reaction question goes to the player asked and to the DM; other players 
     assert.deepEqual(c.receiver.state, JSON.parse(JSON.stringify(view(dm.last("update").state, { role: "player", userId }))));
   }
   // The undo list names the waiting step; the label a player gets for the answer names nobody asked.
+  // An Undo of the answer goes on back past the question it answered (#2026), to before the action; Undo then Redo stands on the question again.
+  const sameView = (c) => assert.deepEqual(c.receiver.state, JSON.parse(JSON.stringify(view(dm.last("update").state, { role: "player", userId: c.last("welcome").userId }))));
+  const kimAt = kim.raw.length;
   dm.say({ t: "undo" });
-  assert.ok(dm.receiver.state.pending, "undoing the answer puts the question back");
-  const told = kim.last("update").events[0];
-  assert.ok(told && told.type === "undone" && !/Rogue|rogue/.test(told.label) && !told.label.includes(st().entities.rogue.name), told?.label);
+  assert.equal(dm.receiver.state.pending, undefined, "undoing the answer goes back past the question, to before the action");
+  // The step that asked is one players are told nothing of: their views follow, and nothing they are sent names the reactor.
+  for (const c of [pat, kim]) { assert.equal(c.receiver.state.prompt, null); sameView(c); }
+  const toKim2 = JSON.stringify(kim.raw.slice(kimAt).flatMap((m) => m.events ?? []));      // the view is a whole state (her own rogue is in it); what is told as an event must name no one
+  assert.ok(!toKim2.includes("rogue") && !toKim2.includes(st().entities.rogue.name) && !toKim2.includes("reactionAsked"), toKim2);
+  assert.equal(kim.receiver.state.pending, undefined);
+  const kimAt2 = kim.raw.length;
+  dm.say({ t: "redo" });
+  assert.ok(dm.receiver.state.pending, "Undo then Redo puts the question back");
+  assert.deepEqual(pat.receiver.state.prompt?.reactor, "rogue", "the player asked has the question again");
+  assert.deepEqual(kim.receiver.state.prompt, { waiting: true });
+  sameView(kim);
+  const toKim3 = JSON.stringify(kim.raw.slice(kimAt2).flatMap((m) => m.events ?? []));
+  assert.ok(!toKim3.includes("rogue") && !toKim3.includes(st().entities.rogue.name) && !toKim3.includes("reactionAsked") && !toKim3.includes("leave"), toKim3);
+  assert.equal(kim.receiver.state.pending, undefined);
 });
 
 // Security review #132, H1 (issue #136): the review's repro, driven as the server drives it.
