@@ -3273,6 +3273,7 @@ const NV = mountNewVersion({ fetchBuild: () => fetch('./build.json', { cache: 'n
 NV.check(); NV.solo(() => !T || T.solo);
 // #2031: the quiet chip is for a calm moment only (no fight on, nobody's turn running); a table whose state this page cannot play says so at once.
 const calmNow = () => !S?.encounter;
+setInterval(() => NV.calm(calmNow()), 1000);      // a solo table's state is one object changed in place, and its update waits for the beats: the state itself is looked at too
 const FB = initFeedback({ onBuild: () => renderAbout(), look: () => ({ S, T, selId, themeId, mine, renderer: rendererKind(location.search, prefs.get('hextable.renderer')) }) });
 
 // A character's symbol, on the arc or on the strip, opens that creature's Character screen and selects it (the one already selected keeps what it has armed).
