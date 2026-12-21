@@ -192,7 +192,7 @@ test('the Attack group lists what is in hand first, then what one change draws, 
   fight(s);
   const ids = (list) => list.filter((r) => r.id.startsWith('atk:')).map((r) => r.id);
   const raw = ids(attackRows(s, s.entities.hero));
-  assert.equal(raw[raw.length - 1], 'atk:longsword', 'the raw order puts the weapon in hand last');
+  assert.match(raw[0], /^atk:longsword/, 'the rule is on: the raw order puts the weapon in hand first (#2017), as it is no longer last in the sheet');
   const g = groupsFor(s, s.entities.hero, panelContext(s, s.entities.hero, { dm: true }), { dm: true }).groups.find((x) => x.id === 'attacks');
   const mine = (list) => ids(list).filter((x) => ['atk:longsword', 'atk:dagger', 'atk:longbow'].includes(x));
   assert.deepEqual(mine(g.rows), ['atk:longsword', 'atk:dagger', 'atk:longbow'], 'in hand, then Draw and attack, then the dimmed row');
