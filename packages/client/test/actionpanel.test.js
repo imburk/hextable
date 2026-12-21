@@ -1594,8 +1594,15 @@ test('1994: a caster with no weapon has its attack cantrip on the Attack section
   // a level 15 sorcerer as the page builds it
   const s = hero({ name: 'Jed', class: 'sorcerer', level: 15, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 12, cha: 20 }, skills: ['arcana', 'insight'], spells: ['fire-bolt', 'light', 'magic-missile', 'shield'] }), e = inFightAs(s, 'hero');
   const G = groupsFor(s, e, panelContext(s, e, { dm: true }), { dm: true }), rows = G.groups.find((g) => g.id === 'attacks').offered;
+  const first = rows.filter((r) => !r.why);
   assert.ok(rows.some((r) => r.kind === 'spell' && r.spell === 'fire-bolt' && !r.why), `Fire Bolt is an Attack row: ${rows.map((r) => r.label)}`);
   assert.ok(rows.some((r) => /unarmed/i.test(r.label)), `and the punch is there too: ${rows.map((r) => r.label)}`);
+  assert.equal(first[0].label, 'Fire Bolt', `the cantrip leads the section: ${first.map((r) => r.label)}`);
+  assert.ok(/Unarmed/.test(first[1]?.label ?? ''), `the punch and its Grapple and Shove follow it (this sorcerer has no other attack spell): ${first.map((r) => r.label)}`);
+  // a caster with a weapon keeps the order of the sheet: the weapon, then the cantrip
+  const s2 = hero({ name: 'Wyn', class: 'wizard', level: 3, abilities: { str: 10, dex: 14, con: 14, int: 16, wis: 12, cha: 8 }, skills: ['arcana', 'history'], weapons: ['dagger'], spells: ['fire-bolt', 'magic-missile'] }), e2 = inFightAs(s2, 'hero');
+  const armed = groupsFor(s2, e2, panelContext(s2, e2, { dm: true }), { dm: true }).groups.find((g) => g.id === 'attacks').offered.filter((r) => !r.why).map((r) => r.label);
+  assert.ok(/Dagger/.test(armed[0] ?? '') && armed.indexOf('Fire Bolt') > 0, `the dagger leads, the cantrip is after it: ${armed}`);
 });
 
 test('1999: the Heal group lists what can be used now first and the greyed rows after, in a fight and out of one', () => {

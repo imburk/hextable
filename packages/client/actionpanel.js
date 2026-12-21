@@ -935,7 +935,12 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   const bonusStd = (...ids) => bonusRows(S, e, { mode, fly }).rows.filter((r) => ids.includes(r.id));
   const items = () => inv ?? itemRows(S, e, { dm, mode });
   switch (id) {
-    case 'attacks': return readyFirst([...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')]);
+    case 'attacks': {
+      const a = attackRows(S, e, { mode }), sp = spellRows(S, e, { mode }).filter((r) => r.roll === 'attack');
+      // #1994 (kept for the sheet, #2020 T1b: the quick bar that did it is gone): a creature with no weapon (a sorcerer: its attacks are Unarmed Strike and the rows of it, Grapple and Shove) leads its Attack section with its attack cantrips; the strikes come after them.
+      const weapon = a.some((r) => r.kind !== 'send' && /^atk:/.test(r.id) && !/^atk:unarmed-strike/.test(r.id)), cantrip = (r) => r.kind === 'spell' && r.level === 0;
+      return readyFirst(!weapon && sp.some(cantrip) ? [...sp.filter(cantrip), ...a, ...cr.attacks, ...sp.filter((r) => !cantrip(r))] : [...a, ...cr.attacks, ...sp]);
+    }
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter(healsRow)), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }

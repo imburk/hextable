@@ -55,11 +55,9 @@ async function pass(browser, url, label, opts, size) {
         }, hero);
         if (!/^Wild Shape/.test(g.rows[0]?.text) || !/2 ?\/ ?2/.test(g.rows[0].text) || g.left !== 2) throw new Error(`the rows of Features: ${JSON.stringify(g.rows.map((f) => f.text))}, uses ${g.left}`);
         await shot(`${tag}-features`);
-        // whole on the screen at Normal size. At Large text a phone's Features rows run wider than the sheet (the row is 442 px in a 390 px sheet): that is the sheet's own layout at that size, not the turn line's, and
-        // T3 of #2020 (the page, with a check at Large text that every filter and row is whole) is where it is taken up; here it is said, and the height is still held.
+        // whole on the screen, at every size: at Large text a row wraps its words inside the sheet and does not run wider than it
         const wide = g.rows[0].l < -1 || g.rows[0].r > g.w + 1;
-        if (g.rows[0].h < 43.5 || (wide && size !== 'large')) throw new Error(`the row is small or off the screen: ${JSON.stringify([g.rows[0], g.drawer, g.w])}`);
-        if (wide) console.log(`  note: at ${tag} the Wild Shape row is ${Math.round(g.rows[0].r - g.rows[0].l)} px wide in a ${g.w} px screen`);
+        if (g.rows[0].h < 43.5 || wide) throw new Error(`the row is small or off the screen: ${JSON.stringify([g.rows[0], g.drawer, g.w])}`);
       });
 
       await run.do('the Character screen has the strip, nothing under it is pushed off the screen, "+N more" opens Features', async () => {

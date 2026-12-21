@@ -73,7 +73,7 @@ test('a closed door beside the hero on its turn is a row of In reach, "Open", an
   const rows = openRows(turnGroups(s, e));
   assert.equal(rows.length, 1, `the door is an offered row: ${rows.map((r) => r.id)}`);
   const open = rows[0];
-  assert.match(open.sub ?? open.label, /door/i);
+  assert.equal(open.label, 'Open', 'the row is the verb (the tile\'s "Open door" is gone with the turn line)'); assert.match(open.sub, /door/i, 'and its sub names the door');
   assert.deepEqual(open.send, { type: 'use', actor: e.id, object: 'door', verb: 'open' });
   ok(apply(s, open.send, DM));
   assert.equal(s.map.objects.find((o) => o.id === 'door').state, 'open');

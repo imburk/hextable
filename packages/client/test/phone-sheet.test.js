@@ -3,7 +3,7 @@
 // have a short form; a row that scrolls sideways says which edge has more. The client imports the rules as ./shared, so the test lays the two side by side in a temporary folder, as groups.test.js does.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -110,4 +110,11 @@ test('edgeClasses: a sideways row says which edge has more', () => {
   const b = el(800, 360, 0); edgeClasses(b); assert.deepEqual([...b.classList.on], ['more-r']);
   const c = el(800, 360, 200); edgeClasses(c); assert.deepEqual([...c.classList.on].sort(), ['more-l', 'more-r']);
   const d = el(800, 360, 440); edgeClasses(d); assert.deepEqual([...d.classList.on], ['more-l']);
+});
+
+// #2020 review of T1b: the folded page is 60 columns of no width of their own; 59 gaps of 6 px are 354 px, wider than a phone's sheet at Large text (282 px), so the open group (a Features row: 442 px in a 390 px screen) ran off it.
+test('the folded page has no gap between its 60 columns, and the bars that share a row keep their space as margin', () => {
+  const css = readFileSync(join(here, '../actionpanel.css'), 'utf8');
+  assert.match(css, /#sheet\.pin #ap-body\[data-fold\] \{ column-gap: 0; \}/);
+  assert.match(css, /#sheet\.pin #ap-body\[data-fold\] > \.ap-sec:not\(\.open\) \{ margin-inline: 3px; \}/);
 });

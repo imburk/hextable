@@ -227,7 +227,9 @@ async function solo(browser, url, label, opts) {
         await walkTo(page, 'fighter');
         const me = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
         await page.evaluate((i) => window.hextable.select(i), me);
-        await waitTab(page, 'attacks'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#c-end');       // #2020: End turn is the sheet's await waitShown(page, '#ap-spells', false);
+        await waitTab(page, 'attacks'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#c-end');
+        // #2020: End turn is the sheet's
+        await waitShown(page, '#ap-spells', false);
         const bars = await page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (b) => b.map((x) => x.dataset.sec));
         for (const want of ['attacks', 'move']) if (!bars.includes(want)) throw new Error(`no ${want} group in ${bars}`);
         if (!(await page.$('#c-res [data-cost="bonus"]'))) throw new Error('the turn bar has no Bonus Action button');

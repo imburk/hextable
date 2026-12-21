@@ -47,7 +47,7 @@ test('the long-turn note says where End turn is, and a tap on it opens the sheet
   const w = up('waiting.js'), app = up('app.js'), css = up('waiting.css');
   assert.match(w, /your sheet has End turn`/); assert.doesNotMatch(w, /tap End turn/);
   assert.match(w, /else if \(el\.classList\.contains\('nudge'\)\) ctx\.sheet\?\.\(\)/);
-  assert.match(app, /sheet: \(\) => openTurnSheet\(\)/);
+  assert.match(app, /sheet: \(\) => openTurnSheet\(\{ cancel: true \}\)/, "the nudge puts an armed aim down and opens the sheet");
   assert.match(css, /body\.turn-nudge #c-end \{ outline:/, 'End turn on the sheet is the thing outlined');
   assert.doesNotMatch(css, /turn-h/);
 });

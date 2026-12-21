@@ -75,7 +75,7 @@ Named in the UI by their layout. Each resembles a well-known kind of game; the n
 First stage of the controller work (#1835): a turn in a fight played with the keyboard alone. The keys are `endTurn` (N), `targetNext` (V), `targetPrev` (C) and `confirmTarget` (Enter),
 in every preset (none of them is a movement key), in `keys.js`'s one table. The pure parts (the order, the mark, the words) are `packages/client/targetkeys.js`.
 
-- **N** presses (not X, which lies under the hand that walks on W A S D: a slip would end a turn that a player cannot take back) the turn line's End turn button (`#btn-end`), so its own questions and refusals are the key's: Self-Restoration's choice, the DM's "Skip this player's turn? Tap again", the engine's
+- **N** presses (not X, which lies under the hand that walks on W A S D: a slip would end a turn that a player cannot take back) the sheet's End turn button (`#c-end`, #2020), so its own questions and refusals are the key's: Self-Restoration's choice, the DM's "Skip this player's turn? Tap again", the engine's
   refusal. It does nothing (and the browser keeps the key) where the button is not shown, that is for anyone who may not end that turn. A key's repeat does nothing, so a held N ends one turn.
 - **V and C** act only while an attack, an action, a feature or a spell is armed and has lit creatures (`tapLitIds`, the ones a tap would take; Next target counts the same). They go through them
   nearest first (the grid's own distance from the selected creature), those as near as each other round clockwise from north, then by id: the order depends on nothing but where they stand.

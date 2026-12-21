@@ -342,7 +342,7 @@ setInterval(runTip, 1000);      // a long beat between two updates is still coun
 const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet(), note: $('hp-note'), said: () => noteSaid(), prefs });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet({ cancel: true }), note: $('hp-note'), said: () => noteSaid(), prefs });
 
 let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
@@ -1597,15 +1597,20 @@ function noteSaid() {
 const turnHomeNow = () => (S && T ? turnHome(S, { plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) }) : 'arc');
 // The die on a turn I run: the creature up is selected and looked at, and its Character screen opens. An aim that selecting another creature lost is armed again as it was (`goToActive`), and the
 // sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die and the lit chip fall through (the arc, Turns) rather than doing nothing. Returns whether the sheet opened.
-function openTurnSheet() {
+// `cancel`: the long-turn nudge's tap (a live button that must do something): the armed aim is put down and the sheet opens, with End turn outlined (waiting.css `body.turn-nudge #c-end`).
+function openTurnSheet({ cancel = false } = {}) {
   const e = S?.encounter && S.entities[current(S)]; if (!e || !goToActive()) return false;
-  if (mode.kind !== 'move') return false;       // an aim is armed (no target chosen yet): the sheet stays shut and the die falls through to the arc, as it did before #2020
+  if (mode.kind !== 'move') {
+    if (!cancel) return false;       // an aim is armed (no target chosen yet): the sheet stays shut and the die falls through to the arc, as it did before #2020
+    setMode(MOVE);
+  }
   D.open('sheet');
   return true;
 }
 // The order strip (#1954; player-screen.md, Decision 2): a chip to a turn at the top of the map, in a fight, for a player and for a solo table (the DM's desk keeps its tracker). It starts where the current turn
 // and my own next one are both in view (tracker.js `keepInView`); it is set again when the order or the turn changes, not on each refresh, so a finger that scrolled it is left alone.
 let orderSig = '';
+function orderSaid(text) { const live = $('order-live'); if (live && live.textContent !== text) live.textContent = text; }       // #order-live: role=status, aria-live=polite
 function snapOrder(chips) {
   const box = $('order'), kids = [...box.children].filter((k) => k.classList.contains('ord')); if (!kids.length) return;
   const cs = getComputedStyle(box), pad = parseFloat(cs.paddingLeft) || 0, gap = parseFloat(cs.columnGap) || 0;
@@ -1616,7 +1621,8 @@ function snapOrder(chips) {
 function showOrder() {
   const box = $('order'), on = !!S?.encounter;       // #2020: on the DM's screen too (the tracker keeps its place in the menu)
   box.hidden = !on; document.body.classList.toggle('order-on', on);
-  if (!on) { orderSig = ''; return; }
+  if (!on) { orderSig = ''; orderSaid(''); return; }
+  orderSaid(rawTurnLine()?.text ?? '');       // the strip is drawn for the eye: whose turn it is is also said (the turn line it replaced was a live region)
   const chips = orderChips(S, plays, { player: orderPlayer }), round = S.encounter.round, sig = `${round}~${chipsSig(chips)}`;
   if (sig === orderSig) return;
   orderSig = sig; box.innerHTML = orderHTML(chips, { round }); snapOrder(chips);

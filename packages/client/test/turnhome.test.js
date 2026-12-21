@@ -100,9 +100,29 @@ test('the page draws the die from turnHome, and the sheet\'s End turn from the s
 
 // #2020 review of T1a: with an aim armed (no target chosen) the sheet stays shut, and `openTurnSheet` says so (false), so the die falls through to the arc and a lit chip to Turns instead of doing nothing.
 test('openTurnSheet returns false when an aim is armed and the sheet did not open', () => {
-  const src = readFileSync(join(here, '../app.js'), 'utf8'), at = src.indexOf('function openTurnSheet()'), body = src.slice(at, src.indexOf('\n}\n', at));
+  const src = readFileSync(join(here, '../app.js'), 'utf8'), at = src.indexOf('function openTurnSheet('), body = src.slice(at, src.indexOf('\n}\n', at));
   assert.ok(at > 0);
-  assert.match(body, /if \(mode\.kind !== 'move'\) return false;/);
+  assert.match(body, /if \(mode\.kind !== 'move'\) \{\s*if \(!cancel\) return false;/, 'an armed aim refuses unless the caller says cancel');
   assert.ok(body.indexOf("return false;") < body.indexOf("D.open('sheet')"), 'the refusal comes before the sheet opens');
   assert.match(body, /D\.open\('sheet'\);\s*return true;/);
+});
+
+// #2020 review of T1b: the long-turn nudge is a live button. With an aim armed its tap puts the aim down and opens the sheet (End turn is outlined there by `body.turn-nudge`); the die and the lit chip still fall through.
+test('the nudge\'s tap cancels an armed aim and opens the sheet; the die and the lit chip do not cancel', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8'), at = app.indexOf('function openTurnSheet('), body = app.slice(at, app.indexOf('\n}\n', at));
+  assert.match(body, /setMode\(MOVE\);\s*\}\s*D\.open\('sheet'\);\s*return true;/, 'the aim is put down before the sheet opens');
+  assert.ok(body.indexOf('setMode(MOVE)') > body.indexOf('if (!cancel) return false'), 'only with cancel');
+  assert.match(app, /initWaiting\(\{[^\n]*sheet: \(\) => openTurnSheet\(\{ cancel: true \}\)/, 'the nudge asks to cancel');
+  assert.match(app, /lookHome: \(\) => openTurnSheet\(\)/, 'the die does not');
+  assert.match(app, /openTurnSheet\(\)\) return;\s*\n\s*D\.open\('turns', c\)/, 'nor does the lit chip');
+  const css = readFileSync(join(here, '../waiting.css'), 'utf8');
+  assert.match(css, /body\.turn-nudge #c-end \{ outline:/, 'End turn is outlined on the nudge');
+});
+
+// #2020 review of T1b: the turn line was a live region; its replacement says whose turn it is to a screen reader too.
+test('the order strip has a polite live region that says whose turn it is, and clears it when the fight is over', () => {
+  const html = readFileSync(join(here, '../index.html'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(html, /<div id="order-live" class="sr-only" role="status" aria-live="polite"><\/div>/);
+  assert.match(app, /orderSaid\(rawTurnLine\(\)\?\.text \?\? ''\)/, 'the words are the turn line\'s own');
+  assert.match(app, /if \(!on\) \{ orderSig = ''; orderSaid\(''\); return; \}/, 'cleared when the fight is over');
 });
