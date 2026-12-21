@@ -521,8 +521,8 @@ let owedDesk = [], lapse = null, lapseDrawn = null;      // #1990: of owedWho, t
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
-function act(action, byAI = false) {       // true when the action went out (or is armed to), false when it was dropped
-  if (byAI ? skipping() : skippedBy()) return false;
+function act(action, byAI = false) {       // truthy when the action went out (or is armed to), falsy when it was dropped
+  if (byAI ? skipping() : skippedBy()) return;
   if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return false; }      // M6: said, not sent; the table has the last word when the link is back
   acted++;
   if (action.type === 'spendHitDie') dieAsked.set(String(action.id), Date.now());
@@ -3151,7 +3151,7 @@ R.onHover = (hex, hit, how) => {
   if (((mode.kind === 'spell' && aimOf().area) || ((mode.kind === 'action' || mode.kind === 'feature') && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
 // ---------- controls ----------
-const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; return act({ type: 'endTurn', actor: id }) !== false; };       // Self-Restoration with a choice asks first
+const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
 // End turn, or for the DM on another player's turn Skip (#1809), which asks once more: the sheet's `#c-end` and key N (#2020: the turn line is gone).
 // #2040: a phone's sheet covers the map, so once its own End turn is sent it folds away (the die brings it back); a wide screen's column stays.
 function endOrSkip(id) {

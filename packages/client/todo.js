@@ -262,7 +262,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       if (!queue.length) return;
       if (busy()) { pump = setTimeout(next, 60); return; }
       const step = queue.shift();
-      if (act(step) === false) return stop('That step was not sent (the table is busy or offline), so the rest were not either.');
+      if (!act(step)) return stop('That step was not sent (the table is busy or offline), so the rest were not either.');
       waited(step, Date.now() + 4000);
     };
     next();
