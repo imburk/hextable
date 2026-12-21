@@ -187,12 +187,13 @@ test('the house rule control: loadBesideShield, off by default, a line for each 
 });
 
 test('the Attack group lists what is in hand first, then what one change draws, then the dimmed rows; the header names what can be used (#2008)', () => {
-  const s = field({ weapons: ['longsword', 'dagger', 'longbow'] });
+  const s = field({ weapons: ['longsword', 'longbow', 'dagger'] });
   s.entities.hero.attacks.sort((a, b) => (a.id === 'longsword') - (b.id === 'longsword'));        // the sheet lists the held weapon last, as a sheet may
   fight(s);
   const ids = (list) => list.filter((r) => r.id.startsWith('atk:')).map((r) => r.id);
   const raw = ids(attackRows(s, s.entities.hero));
-  assert.equal(raw[raw.length - 1], 'atk:longsword', 'the raw order puts the weapon in hand last');
+  assert.match(raw[0], /^atk:longsword/, 'the raw order puts the weapon in hand first (#2017), then the sheet\'s: the Longbow before the Dagger');
+  assert.ok(raw.indexOf('atk:longbow') < raw.indexOf('atk:dagger'));
   const g = groupsFor(s, s.entities.hero, panelContext(s, s.entities.hero, { dm: true }), { dm: true }).groups.find((x) => x.id === 'attacks');
   const mine = (list) => ids(list).filter((x) => ['atk:longsword', 'atk:dagger', 'atk:longbow'].includes(x));
   assert.deepEqual(mine(g.rows), ['atk:longsword', 'atk:dagger', 'atk:longbow'], 'in hand, then Draw and attack, then the dimmed row');

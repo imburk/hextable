@@ -6,6 +6,7 @@ import { scaleSteps } from './shared/effects.js';
 import { spellWhy, imbuedAttack } from './actionpanel.js';
 import { armed } from './shared/imbue.js';
 import { attackRefusal, heavyWeak, spareStrike } from './shared/weapons.js';
+import { heldFirst, isHeld } from './handsrow.js';
 
 // The feature that grants attacks, by its name in a `std` event.
 const grantOf = (e, name) => (e?.feats ?? []).find((f) => f.name === name && f.action?.gain?.attacks);
@@ -21,7 +22,8 @@ const reachesLoose = (x, d) => x.type === 'ranged' && !!x.range && d <= x.range[
 // allows; then the best that reaches (a melee attack in reach, a ranged one beyond 5 ft, a ranged one at all). null: nothing reaches.
 // "Best" (issue #1224): a weapon in hand before a thrown one beside the foe, before the spare Unarmed Strike (the one every built
 // character has, and a Bonus Action attack, which is not this action's); then the higher expected damage, weighed by the chance to hit
-// `foe` (its AC when it is known). The rules' own helpers say what the attack is now (`armed`: a Shillelagh staff) and whether it may
+// `foe` (its AC when it is known). #2017: a weapon in hand comes before one that is not, as the attack rows, the Attack group's header and the quick bar order them (handsrow.js `heldFirst`), whatever
+// the damage; the sheet's order breaks the rest. The rules' own helpers say what the attack is now (`armed`: a Shillelagh staff) and whether it may
 // be made (`attackRefusal`: hands, Loading; `heavyWeak`: Disadvantage); nothing is worked out twice. The list order breaks a tie.
 const avg = (d) => { const m = /^(?:(\d+)d(\d+))?([+-]\d+)?$/.exec(String(d ?? '').replace(/\s/g, '')); return m ? (m[1] ? +m[1] * (+m[2] + 1) / 2 : 0) + (m[3] ? +m[3] : 0) : 0; };
 export function attackScore(S, e, a, d, foe = null) {
@@ -32,10 +34,10 @@ export function attackScore(S, e, a, d, foe = null) {
 }
 const bestOf = (S, e, list, d, foe) => {
   let best = null, top = null;
-  for (const a of list) {
+  for (const a of heldFirst(e, list)) {
     if (attackRefusal(S, e, a, true)) continue;
-    const k = attackScore(S, e, a, d, foe);
-    if (!top || k.rank < top.rank || (k.rank === top.rank && k.value > top.value + 1e-9)) { best = a; top = k; }
+    const k = { ...attackScore(S, e, a, d, foe), held: isHeld(e, a) ? 0 : 1 };
+    if (!top || k.rank < top.rank || (k.rank === top.rank && (k.held < top.held || (k.held === top.held && k.value > top.value + 1e-9)))) { best = a; top = k; }
   }
   return best ?? list[0];
 };
