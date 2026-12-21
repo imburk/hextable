@@ -408,13 +408,25 @@ async function drawerPass(browser, url, label, opts) {
           for (const sec of (await dmState()).open) { await page.click(`#acc-bar-dm-${sec}`); }
           const shut = await page.evaluate(() => [...document.querySelectorAll('#dm > .acc-sec:not([hidden]) .acc-bar')].map((b) => ({ sec: b.dataset.sec, h: b.getBoundingClientRect().height, tip: b.querySelector('.acc-tip').textContent.trim(), tipShown: getComputedStyle(b.querySelector('.acc-tip')).display !== 'none', open: b.getAttribute('aria-expanded') })));
           if (shut.length < 2 || shut.some((b) => b.open !== 'false' || b.h < 52 || !b.tip || !b.tipShown)) throw new Error(`dm, none open: ${JSON.stringify(shut)}`);
-          const first = shut.map((b) => b.sec);
-          for (const sec of first.slice(0, 3)) { await page.click(`#acc-bar-dm-${sec}`); await wait(page, (w) => document.getElementById('drawer').dataset.path === w, `dm/${sec}`); }
+          const all = shut.map((b) => b.sec);
+          // #2039: Creatures and Map are the two long sections and are never open together, so the three taps are Creatures and two small ones; Map is tried after.
+          if (!['creatures', 'map'].every((s) => all.includes(s))) throw new Error(`dm: no Creatures or Map section among ${all}`);
+          const first = [all[0] === 'creatures' || all[0] === 'map' ? all.find((s) => s !== 'creatures' && s !== 'map') : all[0], 'creatures'];
+          first.push(all.find((s) => s !== 'creatures' && s !== 'map' && !first.includes(s)));
+          for (const sec of first) { await page.click(`#acc-bar-dm-${sec}`); await wait(page, (w) => document.getElementById('drawer').dataset.path === w, `dm/${sec}`); }
           let at = await dmState();
-          if (at.open.join() !== first.slice(0, 3).join()) throw new Error(`dm: after three taps ${at.open} are open, not ${first.slice(0, 3)}`);
+          if (at.open.join() !== first.join()) throw new Error(`dm: after three taps ${at.open} are open, not ${first}`);
           if (at.pin || at.inner.length || !at.bodyScrolls || at.small) throw new Error(`dm: the page is pinned, has an inner scroll, or a bar is under 44 px: ${JSON.stringify(at)}`);
           const gap = await page.evaluate(() => { const body = document.getElementById('drawer-body').getBoundingClientRect(); return [...document.querySelectorAll('#dm > .acc-sec.open > .acc-body')].every((b) => { const r = b.getBoundingClientRect(); return r.height > 0 && r.left >= body.left - 1 && r.right <= body.right + 1; }); });
           if (!gap) throw new Error('dm: an open section does not sit inside the page');
+          // a tap on Map shuts Creatures and no other; a tap on Creatures shuts Map again
+          const order = (set) => all.filter((s) => set.includes(s)).join();
+          await page.click('#acc-bar-dm-map'); await wait(page, () => document.getElementById('drawer').dataset.path === 'dm/map');
+          at = await dmState();
+          if (at.open.join() !== order([first[0], 'map', first[2]])) throw new Error(`dm: Map opened over Creatures and left ${at.open} open`);
+          await page.click(`#acc-bar-dm-${first[1]}`); await wait(page, (w) => document.getElementById('drawer').dataset.path === w, `dm/${first[1]}`);
+          at = await dmState();
+          if (at.open.join() !== order(first)) throw new Error(`dm: Creatures opened over Map and left ${at.open} open`);
           await page.click(`#acc-bar-dm-${first[1]}`); await page.waitForTimeout(150);
           at = await dmState();
           if (at.open.join() !== [first[0], first[2]].join()) throw new Error(`dm: a second tap on ${first[1]} left ${at.open} open`);
