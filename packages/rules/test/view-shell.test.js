@@ -238,3 +238,25 @@ test("a hidden block of 60 by 60 columns of three levels builds a view in well u
   assert.ok(sh.tiles.length > N * N, "the block is in the shell");
   assert.ok(ms < 1500, `took ${ms.toFixed(0)} ms`);
 });
+
+// #2043: the ground of a sent column is not the level with the most sent tiles: a cellar the party explored that is larger than the lawn over it would be the ground, and a hidden level at -6 under the yard
+// beside it would then keep both its surfaces, span more than ROOF_CLEAR and roof the column in one world only. Here the cellar (z -10) is 36 columns under and beyond the lawn (20), and a hidden level at -6 lies under the yard.
+const BIG = block(-10, -1, 0, 3);
+const bigCellar = (s) => {
+  s.map.levels.push({ id: "known", name: "Known cellar", z: -10, tiles: tilesOf(BIG, "stone") });
+  s.map.regions.push({ id: "known", name: "Known cellar", level: "known", hexes: BIG.map(H.col), revealed: true });
+  s.map.levels[0].tiles = { ...s.map.levels[0].tiles, ...tilesOf(YARD, "grass") };
+  s.map.regions.push({ id: "yard", name: "Yard", level: "ground", hexes: YARD.map(H.col), revealed: false });
+};
+test("an explored cellar larger than the ground over it is no ground: a hidden level at -6 or -3 under the yard or the keep changes nothing (#2043)", () => {
+  assert.ok(BIG.length > LAWN.length, "the cellar has more tiles than the lawn");
+  const plain = table({}, bigCellar), pj = json(plain), sh = shellOf(plain);
+  assert.ok(view(plain, PAT).map.levels.some((l) => l.id === "known"), "the cellar is sent");
+  assert.equal(sh.tiles.length, 24, "the footprint is the keep");
+  assert.ok(sh.tiles.every((t) => t.base === 0 && t.top === 20), "on the lawn, not on the cellar");
+  for (const z of [-6, -3]) for (const [name, hs] of [["a column of the yard", [{ q: 2, r: 4 }]], ["the yard", YARD], ["a column of the keep", [{ q: 2, r: 1 }]], ["both", [...KEEP, ...YARD]]]) {
+    const s = table({}, (st) => { bigCellar(st); level("hid", z, hs, { walls: "wall" })(st); });
+    assert.ok(s.map.levels.some((l) => l.id === "hid"), "the hidden case happened");
+    assert.equal(json(s), pj, `a hidden level at ${z} under ${name}`);
+  }
+});

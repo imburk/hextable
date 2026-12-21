@@ -26,7 +26,7 @@ const mapCache = new WeakMap();
 //          { a, b: ends in feet, z0, z1: from the ground to `top`, kind: wall | window | curtain, bld }; over a door that is sent as an object the wall stands from the height of a door to `top`.
 // How it is held to that, by what is dropped and not by what is bent:
 //   - A column the party has a tile of (any level) is no part of the footprint, gives no roof and no height, and a building of which every column is such has no shell (floors not sent over ground all seen are a balcony). A column of the footprint is one nothing was sent of.
-//   - The ground of a column is the lowest ground of the nearest sent columns (one pass outward from the sent ones, `near`; a sent column's ground is the surface of the level most of the sent tiles are of, not its lowest tile: an explored cellar is no ground), so it depends on what was sent and on the grid alone. Every surface of the map lower than it is dropped, not
+//   - The ground of a column is the lowest ground of the nearest sent columns (one pass outward from the sent ones, `near`; a sent column's ground is the highest surface sent of it, not its lowest tile and not the level with most tiles: an explored cellar is no ground), so it depends on what was sent and on the grid alone. Every surface of the map lower than it is dropped, not
 //     moved up to it: a cellar, a vault or a pit is not a floor of the building, and a column with one is the column without it. A column is roofed when what is left spans more than ROOF_CLEAR.
 //   - The top of a building is that of its outer columns (a column with a neighbour that is not of it): what is seen from outside. A level over an inner column, between the floors or under the ground, is not told.
 //   - Walls come only from the ground floor: the lowest level (by its own height) that has a surface of the building at or above the ground. A wall of an attic or an upper storey is never one of the shell; every wall is drawn from the ground to the top.
@@ -38,13 +38,12 @@ export const ROOF_CLEAR = 5;
 const WALL_FEET = 10, STEP = 2.5, SIDE = 1.5, EPS = 0.01, MAX_RINGS = 40;
 const r2 = (v) => Math.round(v * 100) / 100;
 function shellOf(map, G, sentLevels, objectIds) {
-  // The ground the party knows of a sent column is the surface of the level most of the sent tiles are of among those it has a tile in (the lawn over an explored cellar, the ground floor under an explored upper room; on a tie the lower),
-  // never the lowest tile it was sent: a cellar the party has seen is no ground, and what is hidden is never read here.
-  const sent = new Map(), count = new Map();
-  for (const l of sentLevels) count.set(l, Object.keys(l.tiles).length);
+  // The ground the party knows of a sent column is the highest surface it was sent a tile of there (the lawn over an explored cellar, an explored upper room over the floor under it), never the lowest tile and never the level with most tiles
+  // (a cellar the party has seen that is larger than the lawn over it is no ground): it depends on what was sent of that column alone, and what is hidden is never read here.
+  const sent = new Map();
   for (const l of sentLevels) for (const k in l.tiles) {
-    const z = l.z + (l.tiles[k].h ?? 0), n = count.get(l), at = sent.get(k);
-    if (!at || n > at.n || (n === at.n && z < at.z)) sent.set(k, { z, n });
+    const z = l.z + (l.tiles[k].h ?? 0), at = sent.get(k);
+    if (!at || z > at.z) sent.set(k, { z });
   }
   if (!sent.size) return null;
   // The surfaces of the columns nothing was sent of, as the map has them.
