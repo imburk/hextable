@@ -121,12 +121,22 @@ export const steadiest = (e, list, s = null) => {
 // Hands row and (later) the brain ask. A creature with no `hands` (a monster, a hand-typed character) is held to nothing new.
 // The weapon records a creature carries, one for each copy: [{ key, name, w (the weapon's entry), light }]. A creature in a form (Wild Shape, Polymorph) is read by the attacks it
 // keeps, on purpose: its own weapons are merged into the form, it has no weapon record to attack with and `wield` is refused it, and its hands are as they were when it turns back.
-const carried = (e) => (e?.form?.kept?.attacks ?? e?.attacks ?? [])
+const allRecords = (e) => (e?.form?.kept?.attacks ?? e?.attacks ?? [])
   .filter((a) => typeof a?.weapon === 'string' && !a.spell && a.id === weaponKey(a) && weaponOf(a))
   .map((a) => ({ key: a.id, name: a.name, magic: a.magic === true, w: weaponOf(a), light: weaponOf(a).properties?.includes('light') === true }));
+// The weapons that lie on the ground where a creature dropped them (Decision 5): `e.loose`, `[{ key, at }]`, `at` being where each fell ({ q, r, z, level }). Each is one copy of its weapon, so it is
+// not on the person: `carried` leaves one copy of its key out for each, and that is how "copies are counted" (a key can be drawn from the person only while the sheet lists more copies than are loose).
+export const looseOf = (e, key) => (Array.isArray(e?.loose) ? e.loose.filter((l) => typeof l?.key === 'string' && (key === undefined || l.key === key)) : []);
+const carried = (e) => {
+  const list = allRecords(e);
+  for (const l of looseOf(e)) { const i = list.findLastIndex((r) => r.key === l.key); if (i >= 0) list.splice(i, 1); }
+  return list;
+};
 export const copiesOf = (e, key) => carried(e).filter((r) => r.key === key).length;
 export const weaponName = (e, key) => carried(e).find((r) => r.key === key)?.name ?? null;
-export const carriesWeapon = (e) => carried(e).length > 0;
+// The name of a weapon that lies loose (or is carried): for a sentence about a copy on the ground. null when the creature has no such weapon at all.
+export const looseName = (e, key) => (looseOf(e, key).length ? allRecords(e).find((r) => r.key === key)?.name ?? null : null);
+export const carriesWeapon = (e) => allRecords(e).length > 0;      // a weapon lying loose counts: it can be picked up (budget.swap)
 // The weapons in hand that the rules are asked of: `e.hands`, less a key that names no weapon the creature carries (a save edited by hand: migrate.js checks only the list's shape), a copy
 // more than it carries, and anything past two. null for a creature that keeps no hands. Every check below and `wield` read the hands through this, so such a key fills no hand and is
 // gone at the next change.

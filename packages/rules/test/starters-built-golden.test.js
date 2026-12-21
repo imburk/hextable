@@ -21,8 +21,10 @@ const RITUAL_NOW = "Cast a Ritual spell from your spellbook as a Ritual without 
 // `hands` (R10a, #1987) is a sent view field the old golden never had, so every view hash would change: read it back as it was (the golden is not re-recorded).
 // `swap: true` (R10b, #1993) is in the turn's budget after an attack of the Attack action by a character that carries a weapon (the change of weapon that attack left for after), and the budget is
 // sent on the party's turn: read back as it was, without it. Nothing else here is named `swap`.
-const old = (x) => { const o = JSON.stringify(x, (k, v) => (k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 35 ? 31 : k === "legendary" || k === "legend" || k === "hands" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v)); return o; };
-const sha = (x) => createHash("sha256").update(old(x)).digest("hex").slice(0, 16);
+// `loose` and the `hands` event of a fall (R10e, #2006): a hero who falls in this fight drops what it holds (`e.loose`, sent for a party creature; an event `{ type: 'hands', cause: 'fell' }`), which the old golden never had:
+// read back as it was, without them (the golden is not re-recorded).
+const old = (x) => { const o = JSON.stringify(x, (k, v) => (k === "depth" && v === 10 ? undefined : k === "format" && v === 3 ? 2 : k === "version" && v === 35 ? 31 : k === "legendary" || k === "legend" || k === "hands" || k === "loose" || (k === "swap" && v === true) ? undefined : k === "text" && v === RITUAL_NOW ? RITUAL_MAIN : v)); return o; };
+const sha = (x) => createHash("sha256").update(old(Array.isArray(x) ? x.filter((e) => !(e?.type === "hands" && e.cause === "fell")) : x)).digest("hex").slice(0, 16);
 
 function run() {
   const s = newGame(5);

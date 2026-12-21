@@ -12,10 +12,10 @@ import { barriers } from '../walls.js';
 import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemBase, itemName, levelOf, shieldEntry, validate } from '../derive.js';
 import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
 import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
-import { cure } from './rolls.js';
+import { cure, dropHeld } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putSpeed, refreshOne, remake, resheet, tellMissing } from './sheets.js';
 import { timePasses } from './travel.js';
-import { copiesOf, handHolds, handsHeld, handsUsed, inHand, weaponName } from '../weapons.js';
+import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
 import { cleanPurse, COINS } from '../market.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
@@ -495,21 +495,39 @@ export const handlers = {
   // sheet, or `item-<id>` for a magic weapon item. Outside a fight it costs nothing; in one, on its turn, the change its last attack of the Attack action left unused (`budget.swap`, Decision 4),
   // then the turn's free object interaction, then the Utilize action (`wieldCost`). The DM may add `free: true`: no cost, whoever's turn it is. One weapon each action; refused, nothing changes.
   // A creature in a form (Wild Shape, Polymorph) is refused: its weapons are merged into the form (the DM's `free` still may, to apply what the engine does not).
+  // A weapon that lies loose (a creature that fell Unconscious dropped it, Decision 5) is drawn as any other, "picking it up": it costs the same, and it must be within reach (`looseReach`), else it is
+  // refused, "lies where it was dropped"; the DM's `free` takes it from where it lies. `{ type: 'wield', actor, drop: key }` is the DM's alone: it puts a weapon the creature holds on the ground
+  // where it stands (Fear, Command, Heat Metal: what the engine does not apply), no cost, whoever's turn it is; the creature is not acting.
   wield(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
     Array.isArray(e.hands) || fail(`${e.name} has no hands the engine keeps: only a character built from a sheet has.`);
-    const how = ['draw', 'stow'].filter((k) => a[k] !== undefined);
-    how.length === 1 || fail('Name one weapon to draw or stow.');
+    const how = ['draw', 'stow', 'drop'].filter((k) => a[k] !== undefined);
+    how.length === 1 || fail(a.drop !== undefined ? 'Name one weapon to draw, stow or drop.' : 'Name one weapon to draw or stow.');
     const key = a[how[0]];
     (typeof key === 'string' && key.length > 0 && key.length <= 80) || fail('Name the weapon by its key.');
     (a.free === undefined || typeof a.free === 'boolean') || fail('Free is true or false.');
     !a.free || ctx.role === 'dm' || fail('Only the DM can change what a creature holds for nothing.');
-    const name = weaponName(e, key);
+    if (how[0] === 'drop') {
+      ctx.role === 'dm' || fail('Only the DM can make a creature drop what it holds.');
+      a.free === undefined || fail('A dropped weapon costs nothing already: leave Free out.');
+      const named = weaponName(e, key) ?? looseName(e, key);
+      named !== null || fail(`${e.name} has no such weapon.`);
+      inHand(e).includes(key) || fail(`${e.name} is not holding ${named}.`);
+      e.pos || fail(`${e.name} is not on the map.`);
+      dropHeld(s, e, ev, 'dm', [key]);
+      return;
+    }
+    const own = weaponName(e, key), name = own ?? looseName(e, key);
     name !== null || fail(`${e.name} has no such weapon.`);
     !e.form || a.free === true || fail(`${e.name} is in another form: its weapons are part of it until it turns back.`);
     const hands = inHand(e), had = hands.filter((k) => k === key).length;         // a key that names no weapon it carries holds nothing (weapons.js `inHand`), and is gone with this change
+    let lift = null;                                                                  // the loose copy this draw picks up, when it is not on the person
     if (how[0] === 'draw') {
-      had < copiesOf(e, key) || fail(`${e.name} already holds ${name}.`);
+      if (had >= copiesOf(e, key)) {
+        looseOf(e, key).length || fail(`${e.name} already holds ${name}.`);
+        lift = looseOf(e, key).find((l) => a.free === true || looseReach(s, e, l.at) === true) ?? null;
+        lift || fail(`${name} lies where it was dropped${looseFar(s, e, key)}.`);
+      }
       handsUsed(s, e) < 2 || fail(`${e.name} has no hand free for ${name}.`);
     } else had > 0 || fail(`${e.name} is not holding ${name}.`);
     let time = null;
@@ -519,10 +537,11 @@ export const handlers = {
       time = cost.time;
       if (time === 'action') need(s, e, 'action', 'utilize');
     }
+    if (lift) { const i = e.loose.indexOf(lift); if (i >= 0) e.loose.splice(i, 1); if (!e.loose.length) delete e.loose; }
     if (how[0] === 'draw') e.hands = [...hands, key];
     else e.hands = hands.filter((k, i) => i !== hands.indexOf(key));
     if (a.free !== true) pay(s, e, time);
-    ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [how[0] === 'draw' ? 'drew' : 'stowed']: key, by: a.free === true ? 'dm' : time === 'action' ? 'utilize' : time === 'attack' ? 'attack' : 'free' });
+    ev.push({ type: 'hands', id: e.id, hands: [...e.hands], [how[0] === 'draw' ? 'drew' : 'stowed']: key, ...(lift ? { picked: true } : {}), by: a.free === true ? 'dm' : time === 'action' ? 'utilize' : time === 'attack' ? 'attack' : 'free' });
   },
   // Attune to a magic item, or end an Attunement, during the next Short Rest (SRD "Attunement": a Short Rest
   // focused on only that item). { type: 'attune', actor, item: key | null, end?: true } By its controller or the DM,
@@ -665,6 +684,18 @@ const LIGHT_NAME = (id) => LIGHTS[id]?.name.replace(/ \(.*\)$/, '').toLowerCase(
 const carriesLit = (e, h) => h.index !== undefined && !!e.light?.item && LIGHT_NAME(e.light.item) === h.name.toLowerCase() &&
   e.gear.filter((g) => String(g).toLowerCase() === h.name.toLowerCase()).length === 1;
 
+// Is a weapon that lies at `at` (`e.loose`: { q, r, z, level }) within the reach `pickUp` uses (5 ft, not through a wall; world.js `nearObject`), measured as a thing on the map at that place? A weapon that
+// fell where no level is known is read by distance alone. Returns true or false; null for a place the map no longer has.
+export function looseReach(s, e, at) {
+  if (!at || !Number.isFinite(at.q) || !Number.isFinite(at.r)) return null;
+  if (at.level !== undefined && s.map.levels.some((l) => l.id === at.level)) return nearObject(s, e, { level: at.level, at: { q: at.q, r: at.r } });
+  return gridOf(s.map).dist(e.pos, at) <= 1;
+}
+// " (N ft away)" for the nearest copy of `key` that lies loose, or '' when it cannot be told.
+export function looseFar(s, e, key) {
+  const G = gridOf(s.map), ds = looseOf(e, key).map((l) => G.dist(e.pos, l.at)).filter(Number.isFinite);
+  return ds.length ? `, ${Math.round(Math.min(...ds) * FT)} ft from ${e.name}` : '';
+}
 // Why this creature can't handle an object right now ('' if it can), and what it would cost: null outside a fight
 // (or for a creature not in it), 'free' for the first object interaction of its turn, 'action' (Utilize) after.
 export function interactionOf(s, e) {

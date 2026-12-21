@@ -287,6 +287,12 @@ export function carryPlay(e, fresh, record, sheet, taken) {
   // What it holds (docs/specs/hands.md, Decision 1): kept as it was, less a weapon its new record no longer has (a copy the sheet no longer lists, a magic weapon taken off) and what the hands can no longer hold (a Shield now donned).
   // A character with a sheet that holds nothing keeps nothing. A record typed in (`editCharacter`: no sheet) is remade as a sheet's is, so the two end the same: it keeps what was held, and holds nothing (no field) when that is nothing;
   // a creature that had no hands (a monster, a hand-typed character) has the new record's own, as `makeEntity` gave them.
+  // Weapons it dropped lie where they fell (docs/specs/hands.md, Decision 5; R10e): kept, less a weapon its new record no longer has (a copy for each entry). Before the hands, which are asked what the person still carries.
+  if (Array.isArray(e.loose)) {
+    const have = (k) => (fresh.attacks ?? []).filter((a) => a.id === k && typeof a.weapon === 'string').length, left = {}, loose = [];
+    for (const l of e.loose) if (typeof l?.key === 'string' && (left[l.key] = (left[l.key] ?? 0) + 1) <= have(l.key)) loose.push(l);
+    if (loose.length) fresh.loose = loose; else delete fresh.loose;
+  }
   if (Array.isArray(e.hands)) {
     const kept = [];
     for (const k of e.hands) if (kept.filter((x) => x === k).length < copiesOf(fresh, k) && kept.length + (fresh.shield ? 1 : 0) < 2) kept.push(k);

@@ -518,7 +518,7 @@ function viewEventsOf(events, state, viewer) {
         out.push(pick(ev, ev.id !== undefined && cls(ev.id) === 'open' ? ['type', 'id', 'on', 'key', 'item'] : ['type', 'id', 'on']));    // is dropped above); which item only for one of theirs
         break;
       case 'hands':                                    // a weapon drawn or stowed (docs/specs/hands.md, Decision 10): whoever sees the creature is told it did; what it holds, which weapon and what it cost only for one of theirs
-        out.push(cls(ev.id) === 'open' ? pick(ev, ['type', 'id', 'hands', 'drew', 'stowed', 'dropped', 'by']) : { type: 'hands', id: ev.id, ...(ev.drew !== undefined ? { drew: true } : ev.stowed !== undefined ? { stowed: true } : {}) });
+        out.push(cls(ev.id) === 'open' ? pick(ev, ['type', 'id', 'hands', 'drew', 'stowed', 'dropped', 'picked', 'by', 'cause']) : { type: 'hands', id: ev.id, ...(ev.drew !== undefined ? { drew: true } : ev.stowed !== undefined ? { stowed: true } : ev.dropped !== undefined ? { dropped: true } : {}) });      // a fall drops what it held, and whoever sees it is told so, not which
         break;
       // Stepping away (E20): a party creature's only, as the table is told of its own. Of another creature
       // set aside by the DM nothing is said: players see its place in the order and what it does, as for any creature.
