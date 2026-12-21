@@ -130,7 +130,6 @@ function fightOf(klass, weapons, extra = {}) {
 
 test('#1224: a paladin with a javelin listed before a longsword taps the longsword (two hands), never the thrown javelin', () => {
   const { s, hero, foe } = fightOf('paladin', ['javelin', 'dagger', 'longsword']);
-  delete hero.hands;       // #2017: a hero that keeps hands taps what is in hand first (the Javelin, which is what defaultHands gives it); this test is about the ranking by damage, so the creature keeps none
   assert.equal(tapAttack(s, hero, 5, null, foe), 'longsword-two-handed');
   ok(apply(s, { type: 'attack', actor: hero.id, target: foe.id, attack: tapAttack(s, hero, 5, null, foe) }, DM));
 });
