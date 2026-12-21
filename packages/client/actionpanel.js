@@ -9,7 +9,8 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { farUseRows } from './objectuse.js';
+import { farUseRows, objectUses } from './objectuse.js';
+import { blockerFor } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked } from './shared/imbue.js';
@@ -24,7 +25,7 @@ import { shakeParts } from './shared/durations.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
 import { under, apart, waterAt, landing, STEP_MAX } from './shared/space.js';
-import { objectDef } from './shared/walls.js';
+import { objectDef, objectHexes } from './shared/walls.js';
 import { key as cellKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions, reactionRows, hitRows } from './reactionsheet.js';
 import { noObjectWhy } from './objectaim.js';
@@ -938,7 +939,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
-    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...exploreRows(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
+    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...exploreRows(S, e, { dm, mode, found, dry }), ...farDoorRows(S, e), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
     case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
     case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
     default: return [];
@@ -1099,9 +1100,31 @@ export function quickRows(G, { afar = false, max = 3 } = {}) {
     for (const r of a.filter(bare)) put(r);
   } else
   for (let i = 0; i < Math.max(atks.length, c.length); i++) { put(atks[i]); put(c[i]); }
-  for (const r of [...order.filter(mine), ...order.filter((r) => !mine(r))]) add(r);
+  // #2033: a closed door (or lid) the creature stands beside is a free object interaction: its "Open" is a tile of the turn line, in the last place, where a player looks first. The attack it displaces is counted under "+N more".
+  const list = [...order.filter(mine), ...order.filter((r) => !mine(r))], doors = doorRows(G);
+  if (!doors.length) { for (const r of list) add(r); return out; }
+  for (const r of list.slice(0, Math.max(0, max - 1))) add(r);
+  for (const r of doors) add(r);
+  for (const r of list) add(r);
   return out;
 }
+// #2033: the rows of the Use group that open something in reach (a door, a lid): the engine's `open` verb, not greyed.
+// #2033: the nearest door or lid in sight that is out of reach, as the Use list lists it ("walk and open"), a tile of Explore: a player who looks for the door first looks there. None while one is in reach (its own row is first already).
+export function farDoorRows(S, e) {
+  if (usesFor(S, e).some((u) => u.verb === 'open')) return [];
+  const far = farUseRows(S, e).find((r) => r.walk?.verb === 'open');
+  return far ? [{ ...far, grid: true }] : [];
+}
+// #2033: a walk the engine refused with "Can't get there" because a door stands in the way: the door the hero could use (it may be out of reach: its card walks there first), where to put that card (`at`, page pixels through
+// `screen(hex)`) and the plain words. Null where the way is blocked by nothing usable (the plain refusal stands). Reads only the party's own view.
+export function blockedDoor(S, e, hex, screen) {
+  const b = blockerFor(S, e, hex), o = b && S.map.objects.find((x) => x.id === b.id);
+  if (!o || !e.pos || !objectUses(S, e, o.id).length) return null;
+  const cells = objectHexes(o, gridOf(S.map)), pts = cells.map((h) => screen({ q: h.q, r: h.r, z: e.pos.z })).filter(Boolean);
+  if (!cells.length || !pts.length) return null;
+  return { id: o.id, hex: { q: cells[0].q, r: cells[0].r, z: e.pos.z }, at: [pts.reduce((a, p) => a + p.x, 0) / pts.length, pts.reduce((a, p) => a + p.y, 0) / pts.length], words: `The ${b.name.toLowerCase()} is ${b.stateName}.` };
+}
+export const doorRows = (G) => ((G?.groups ?? []).find((g) => g.id === 'use' && g.shown)?.offered ?? []).filter((r) => r.send?.type === 'use' && r.send.verb === 'open' && !r.why).map((r) => ({ ...r, kind: 'send', time: r.time ?? 'free', label: /\b(door|gate)\b/i.test(r.sub ?? '') ? 'Open door' : r.label }));
 // #1994: on a phone, while a group is open, the bars of the other groups are folded: all those after the open one in a single row (two when there are more than five), not the two or
 // three rows of three that left the open list a strip two rows high (Healing Word below the fold under Cure Wounds). A pinned page is a grid of `cols` columns (60 splits into 1 to 6);
 // a page that is not pinned, or a wide screen, keeps accordion.js's own plan of 6. Pure. Returns { plan, cols, fold }.
@@ -1119,7 +1142,8 @@ export function noFoeInReach(S, e) {
 // #1807: the quick rows and how many more the Cast or Actions list holds: { rows, more, group } (`group` is the section that holds the first of them).
 export function quickPlan(G, { afar = false, max = 3 } = {}) {
   const rows = quickRows(G, { afar, max }), all = quickRows(G, { afar, max: Infinity }), rest = all.filter((r) => !rows.some((x) => x.id === r.id));
-  return { rows, more: rest.length, group: rest.length ? (G.groups.some((g) => g.id === 'spells' && g.offered.includes(rest[0])) ? 'spells' : 'attacks') : null };
+  const opens = doorRows(G), in_ = (id, r) => G.groups.some((g) => g.id === id && g.offered.some((x) => x.id === r.id));
+  return { rows, more: rest.length, group: rest.length ? (in_('spells', rest[0]) ? 'spells' : opens.some((x) => x.id === rest[0].id) ? 'use' : 'attacks') : null };
 }
 
 // #1863: a class's main limited features, two taps from the turn line or the first screen of the Character screen. Chosen from the data, not from a list for each class:

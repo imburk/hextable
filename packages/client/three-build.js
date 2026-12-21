@@ -10,7 +10,7 @@ import { buildFloors, caveLevels, caveOf, cellParts, cutaway, hexAt, insideOf } 
 
 export const UNIT = Math.sqrt(3) / 5;                       // drawing units per foot: a hex is 5 ft across
 export const surfY = (z, tile) => z * UNIT + (tile?.lift ?? 0.6);
-const FT = UNIT, FULL = 10 * FT, SILL = 3 * FT, WINDOW_TOP = 7 * FT, DOOR_TALL = 7 * FT, SLAB = 0.35;
+const FT = UNIT, FULL = 10 * FT, WINDOW_TOP = 7 * FT, DOOR_TALL = 7 * FT, SLAB = 0.35;
 export const GIRTH = { tiny: 0.55, small: 0.8, medium: 1, large: 1.7, huge: 2.5, gargantuan: 3.2 };
 // On squares a Large creature fills 2 by 2 squares, Huge 3 by 3, Gargantuan 4 by 4 (SRD),, so its base is drawn wider to fill them.
 const GIRTH_SQUARE = { ...GIRTH, large: 2, huge: 3, gargantuan: 4 };
@@ -630,6 +630,22 @@ export function wallInMist(map, G, mist, levelId, pt) {
   return near.length > 0 && near.every((k) => mist(levelId, k));
 }
 
+// #2033: a window is a frame set in the wall, not a coloured half wall: wall below (with a ledge that stands out), wall above, a pier of wall at each end, and between them a recessed pane in the glass colour with a
+// frame that stands proud and a cross of bars. A theme that says `windowStyle: 'shutters'` closes the pane's two sides with leaves in the door's colour. `H` is the wall's drawn height; `cap` is the top's colour (a tall wall's).
+export function buildWindow(b, p, q, base, H, { wall, glass, frame, leaf = null, half = 0.09, cap = null }) {
+  const at = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], sill = H * 0.3, top = H * 0.72, open = top - sill, bar = Math.min(0.06, H * 0.05), edge = 0.07;
+  b.slab(p, q, base, sill, half, wall); b.slab(p, q, base + sill - bar, bar * 0.9, half + 0.05, shade(wall, 1.12));
+  b.slab(p, q, base + top, H - top, half, wall, cap);
+  b.slab(p, at(edge), base + sill, open, half, wall); b.slab(at(1 - edge), q, base + sill, open, half, wall);
+  const [a, z] = [edge, 1 - edge], side = leaf ? 0.24 : 0, [pa, pz] = [a + side * (z - a), z - side * (z - a)], mid = (pa + pz) / 2;
+  b.slab(at(pa), at(pz), base + sill, open, 0.035, glass);
+  for (const [u, v, y, h] of [[pa, pz, sill, bar], [pa, pz, top - bar, bar]]) b.slab(at(u), at(v), base + y, h, half + 0.025, frame);
+  for (const u of [pa, pz]) b.slab(at(u - 0.012), at(u + 0.012), base + sill, open, half + 0.025, frame);
+  b.slab(at(mid - 0.012), at(mid + 0.012), base + sill, open, half + 0.03, frame);       // the upright bar of the cross
+  b.slab(at(pa), at(pz), base + sill + open / 2 - bar / 4, bar / 2, half + 0.03, frame);       // and its cross bar
+  if (leaf) { b.slab(at(a), at(pa), base + sill, open, half + 0.04, leaf); b.slab(at(pz), at(z), base + sill, open, half + 0.04, leaf); }
+}
+
 // Walls, doors and the things standing in hexes. `cut` is the set from cutSetFor (or null), `doors` maps an object id to its drawn state
 // ({ v: 0 shut .. 1 open, tw }). Returns the builder and the info a swinging door is drawn from.
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
@@ -637,16 +653,17 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
   const col = { wall: th.wall ?? [0.44, 0.42, 0.4], window: th.wallWindow ?? [0.55, 0.62, 0.68], curtain: th.curtain ?? [0.38, 0.3, 0.45] };
-  const LOW = { wall: 1.15, window: 0.55, rail: 0.5, curtain: 1.15 };
+  const LOW = { wall: 1.15, window: 1.15, rail: 0.5, curtain: 1.15 };
+  const win = { wall: col.wall, glass: col.window, frame: th.windowFrame ?? shade(col.wall, 0.5), leaf: th.windowStyle === 'shutters' ? (th.door ?? [0.5, 0.33, 0.17]) : null };
   const baseOf = (id) => (map.levels.find((l) => l.id === id)?.z ?? 0) * UNIT + 0.55;
   const half = 0.09, capped = (c) => shade(c, 0.5);
   // The height of an uncut wall (#2032): its own, or up to the floor above while its building is closed (`rise(levelId, point)`, feet, from floors.js `riseOf`).
   const wallH = (level, p, q) => { const f = rise?.(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); return f ? f * FT : FULL; };
   const run = (kind, level, key, p, q, base = baseOf(level)) => {
     if (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // inside a part nobody has explored: the grey block stands for it
-    if (!high(level) || kind === 'rail' || cut.has(key)) return b.slab(p, q, base, LOW[kind] ?? LOW.wall, half, col[kind] ?? col.wall, high(level) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);
-    const H = wallH(level, p, q);
-    if (kind === 'window') { b.slab(p, q, base, SILL, half, col.wall); b.slab(p, q, base + SILL, WINDOW_TOP - SILL, half, col.window); if (H > WINDOW_TOP) b.slab(p, q, base + WINDOW_TOP, H - WINDOW_TOP, half, col.wall); return; }
+    const H = wallH(level, p, q), lowered = !high(level) || cut.has(key);
+    if (kind === 'window') return buildWindow(b, p, q, base, lowered ? LOW.window : H, { ...win, half, cap: high(level) ? capped(col.wall) : null });       // #2033 (the height of an uncut one is #2032's)
+    if (lowered || kind === 'rail') return b.slab(p, q, base, LOW[kind] ?? LOW.wall, half, col[kind] ?? col.wall, high(level) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);
     b.slab(p, q, base, H, half, col[kind] ?? col.wall);
   };
   for (const fl of floorData) {
@@ -655,7 +672,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
       if (mist && wallInMist(map, G, mist, fl.id, post.at)) continue;
       const s = 0.26, up = post.keys.some((k) => !cut.has(k)), kind = post.kind === 'rail' ? 'rail' : post.kind === 'window' ? 'wall' : post.kind;
       if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? Math.max(WINDOW_TOP, wallH(fl.id, post.at, post.at) - 0.01) : wallH(fl.id, post.at, post.at) + 0.04, half, col[kind] ?? col.wall);
-      else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[post.kind] ?? LOW.wall) + 0.04, half, col[post.kind] ?? col.wall, high(fl.id) && post.kind !== 'rail' ? capped(col[post.kind] ?? col.wall) : null);
+      else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[kind] ?? LOW.wall) + 0.04, half, col[kind] ?? col.wall, high(fl.id) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);       // #2033: a corner post of a window is wall
     }
   }
   for (const w of map.walls) if (!hid(w.level)) run(w.kind, w.level, `w:${w.id}`, w.a, w.b);
