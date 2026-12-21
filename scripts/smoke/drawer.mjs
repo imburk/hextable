@@ -658,6 +658,8 @@ async function drawerPass(browser, url, label, opts) {
         await page.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/drawer-quick-${phone ? 'phone' : 'wide'}.png` : '/dev/null' }).catch(() => {});
       });
       await run.do('an order made in Arrange survives a reload', async () => {
+        // The fight is over before the reload: on a hero's turn the die is that hero's sheet (#2020), and this step is about the arc the die opens at any other time.
+        if (await page.evaluate(() => !!window.hextable.state.encounter)) { await page.evaluate(() => window.hextable.act({ type: 'endEncounter' })); await wait(page, () => !window.hextable.state.encounter, null, 8000); }
         await page.evaluate(() => window.hextable.drawer.open('settings/arrange'));
         await page.click('#arrange .arr-row[data-key="settings"] [data-move="1"]'); await page.click('#arrange .arr-row[data-key="chars"] [data-move="1"]');
         await page.reload(); await waitShown(page, '#lobby'); await playSolo(page); await sleep(400);
