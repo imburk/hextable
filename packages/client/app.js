@@ -3157,10 +3157,12 @@ const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; return 
 function endOrSkip(id) {
   const e = S.entities[id];
   if (!playedByOther(e)) { if (endTurn(id) && D.isOpen && !D.columns && D.tab === 'sheet') foldMenu(); return; }
-  if (skippedBy()) return;       // the beats are playing: the tap only skips them, and the question is kept as it was
+  if (skippedBy()) { if (!askedWords()) toast('What was playing is skipped. Tap again to skip the turn.', true, 3200); return; }       // the beats are playing: the tap only skips them, and the question is kept as it was (#2050: and says so)
   // #1809: another player's turn: the DM skips it, after one more tap (the same pattern as a move that asks first)
   if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; refresh(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) refresh(); } }, SKIP_ASK_MS + 50); return; }
-  skipAsk = null; act({ type: 'endTurn', actor: id, skip: true });
+  // #2050: the ask is cleared only when the skip went out. `act` drops an action while beats play or the link is down (and says why only for a waiting question or the link): a dropped skip keeps its ask and says why.
+  if (act({ type: 'endTurn', actor: id, skip: true })) { skipAsk = null; return; }
+  if (!isOffline() && !askedWords()) toast(`Not skipped: the table was still playing. Tap again to skip ${shownName(S, e)}'s turn.`, true, 3200);       // the ask stays as it was (it ends by itself at SKIP_ASK_MS)
 }
 $('c-end').onclick = () => endOrSkip(selId);       // the sheet's End turn (Self-Restoration with a choice asks first, in `endTurn`); Skip for the DM on another player's turn
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
