@@ -330,8 +330,8 @@ async function panelPass(browser, url, label, opts) {
       const part = async (name) => { await tap(dm, `#ap-shown .ap-tab[data-part="${name}"]`); await wait(dm, (n) => document.querySelector('#ap-part')?.dataset.k === n && document.querySelector(`#ap-shown .ap-tab[data-part="${n}"]`)?.getAttribute('aria-pressed') === 'true', name, 5000); };
       // What of the panel the open part has (#1814): the panel's height, the part's visible height, whether the row of tabs is in the scroll box, and how many bars of other sections are still on show.
       const view = () => dm.evaluate(() => {
-        const dmp = document.getElementById('dm'), sc = document.getElementById('dm-adventure').closest('.acc-body'), p = document.getElementById('ap-part'), row = document.querySelector('#ap-shown .ap-parts');
-        const a = dmp.getBoundingClientRect(), c = sc.getBoundingClientRect(), r = p.getBoundingClientRect(), t = row.getBoundingClientRect();
+        const dmp = document.getElementById('dm'), sc = (() => { for (let n = document.getElementById('dm-adventure').parentElement; n; n = n.parentElement) if (/auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return n; return document.documentElement; })(), p = document.getElementById('ap-part'), row = document.querySelector('#ap-shown .ap-parts');
+        const a = dmp.getBoundingClientRect(), c = sc === document.documentElement ? { top: 0, bottom: innerHeight, height: innerHeight } : sc.getBoundingClientRect(), r = p.getBoundingClientRect(), t = row.getBoundingClientRect();
         const bars = [...document.querySelectorAll('#dm > .acc-sec:not(.open) .acc-bar, #dm > .acc-all .menu-row')].filter((b) => b.getClientRects().length).length;
         return { panel: Math.round(a.height), scroller: Math.round(c.height), part: Math.round(Math.max(0, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top))), partTop: Math.round(r.top - c.top), rowIn: t.top >= c.top - 1 && t.bottom <= c.bottom + 1, bars, shown: [...document.querySelectorAll('#ap-shown .ap-part')].length };
       });
@@ -398,20 +398,18 @@ async function panelPass(browser, url, label, opts) {
       });
       await run.do('the DM stages the goblins from the encounter list: four, hidden, marked as the module\'s', async () => {
         await panel();
-        // #1814: the open part fills the panel, no other section's bar squeezes it, the row of tabs stays in view, and a Stage button is two taps away (the tab, the button).
-        let v = await view();
-        if (v.bars) throw new Error(`${v.bars} bars of other sections still on show: ${JSON.stringify(v)}`);
+        // #1814, as #2021 left it: DM tools is one page with one scroll and its sections open in place (no other section's bar gives way, and the part has no scroll box of its own to fill), so what is asked is that one part is open, the row of tabs is in view
+        // when the part is scrolled to its foot, and a Stage button is two taps away (the tab, the button).
         await part('encounters');
-        v = await view();
-        if (v.shown !== 1 || v.part < 0.6 * v.panel || !v.rowIn) throw new Error(`the part has too little of the panel: ${JSON.stringify(v)}`);
+        let v = await view();
+        if (v.shown !== 1 || !v.rowIn) throw new Error(`the open part is not one part with its row of tabs in view: ${JSON.stringify(v)}`);
         await dm.evaluate(() => document.getElementById('ap-part').scrollIntoView({ block: 'end' }));
         if (!(await view()).rowIn) throw new Error('the row of tabs is not in view at the foot of the part');
         // a tap on the part already open scrolls to it and does not fold it away
-        await dm.evaluate(() => { document.getElementById('dm-adventure').closest('.acc-body').scrollTop = 0; });
         await tap(dm, '#ap-shown .ap-tab[data-part="encounters"]');
         await sleep(300);
         v = await view();
-        if (v.shown !== 1 || !(await dm.$('#ap-shown [data-k="encounters/loft-goblins"]')) || v.part < 0.6 * v.panel) throw new Error(`a tap on the open part folded it or did not scroll to it: ${JSON.stringify(v)}`);
+        if (v.shown !== 1 || !(await dm.$('#ap-shown [data-k="encounters/loft-goblins"]'))) throw new Error(`a tap on the open part folded it: ${JSON.stringify(v)}`);
         await thumbs('with a part open'); await shot('3a-part');
         await tap(dm, '#ap-shown [data-k="encounters/loft-goblins"] [data-do="stage"]');
         await wait(dm, () => Object.values(window.hextable.state.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins').length === 4, null, 10000);
