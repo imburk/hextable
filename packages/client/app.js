@@ -1847,7 +1847,10 @@ function refresh() {
   // A fight with party members outside it: the DM (in solo, the player) is asked once per fight whether to bring them in (`joinFight`, #671).
   const out = enc && isDM() && !T.readOnly && joinNo !== enc.id ? outsiders(S) : [];
   $('join').hidden = !out.length;
-  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); }
+  // #2040: the foes' card (adventurepanel.css `.ap-ask`) stands above this bar, not over it: where the bar's top is, measured once it is up.
+  document.body.classList.toggle('join-up', !!out.length);
+  if (!out.length) document.body.style.removeProperty('--join-top');
+  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); document.body.style.setProperty('--join-top', `${Math.max(0, Math.round(innerHeight - $('join').getBoundingClientRect().top))}px`); }
   showOrder(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
@@ -3143,11 +3146,12 @@ R.onHover = (hex, hit, how) => {
   if (((mode.kind === 'spell' && aimOf().area) || ((mode.kind === 'action' || mode.kind === 'feature') && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
 // ---------- controls ----------
-const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return; act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
+const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; act({ type: 'endTurn', actor: id }); return true; };       // Self-Restoration with a choice asks first
 // End turn, or for the DM on another player's turn Skip (#1809), which asks once more: the sheet's `#c-end` and key N (#2020: the turn line is gone).
+// #2040: a phone's sheet covers the map, so once its own End turn is sent it folds away (the die brings it back); a wide screen's column stays.
 function endOrSkip(id) {
   const e = S.entities[id];
-  if (!playedByOther(e)) return endTurn(id);
+  if (!playedByOther(e)) { if (endTurn(id) && D.isOpen && !D.columns && D.tab === 'sheet') foldMenu(); return; }
   if (skippedBy()) return;       // the beats are playing: the tap only skips them, and the question is kept as it was
   // #1809: another player's turn: the DM skips it, after one more tap (the same pattern as a move that asks first)
   if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; refresh(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) refresh(); } }, SKIP_ASK_MS + 50); return; }
