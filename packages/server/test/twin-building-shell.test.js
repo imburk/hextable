@@ -3,6 +3,7 @@
 // names of its rooms and levels) and every player must be sent the same bytes in both: the full views, the patches that follow when a hero walks along the keep, the record. Each player is also sent
 // the shell (the twin would otherwise prove nothing), and none of the names.
 // Tried without its guard: a shell tile that carried the name of its room, and one that counted the creatures in its column, each fail the twin below at the first view (the room's name; the foe).
+// Second review of #2034: a keep whose own floor is raised over the lawn, with a cellar or a pit hidden under it; a column of a roof only; an attic with windows on other ends; a keep the party has all the ground of, with a tower beside it. The cases fail on the second version.
 // Review of #2034: a hidden level under the ground (below the lawn or the keep), an attic between the floors and the shape of the walls inside are each varied too; the cases fail on the first version (a level of the map no one was sent made a building).
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,30 +14,30 @@ import { twin } from "./twin.js";
 
 const block = (q0, q1, r0, r1) => { const o = []; for (let r = r0; r <= r1; r++) for (let q = q0; q <= q1; q++) o.push({ q, r }); return o; };
 const KEEP = block(0, 5, 0, 3), keepKeys = new Set(KEEP.map(H.col)), LAWN = block(-5, -1, 0, 3);
-const tilesOf = (hs, t) => Object.fromEntries(hs.map((h) => [H.col(h), { t }]));
+const tilesOf = (hs, t, h = 0) => Object.fromEntries(hs.map((x) => [H.col(x), h ? { t, h } : { t }]));
 const WEST = HEX.DIRS.findIndex(([dq, dr]) => dq === -1 && dr === 0);
 const outline = (level) => KEEP.flatMap((h) => HEX.DIRS.map((_, i) => [h, i]).filter(([, i]) => !keepKeys.has(H.col({ q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] })))
   .map(([h2, i]) => ({ id: `${level}-${H.col(h2)}-${i}`, level, kind: "wall", a: HEX.edgeSegment(h2, i)[0], b: HEX.edgeSegment(h2, i)[1] })));
-const keepMap = ({ rooms = ["The barracks", "The armoury"], levels = ["Ground", "Upper"] } = {}) => {
+const keepMap = ({ rooms = ["The barracks", "The armoury"], levels = ["Ground", "Upper"], raise = 0, revealed = false, roofOnly = false } = {}) => {
   const walls = [...outline("ground"), ...outline("upper")];
   const cross = HEX.edgeSegment({ q: 2, r: 1 }, 0);
   walls.splice(walls.findIndex((w) => w.id === `ground-${H.col({ q: 0, r: 1 })}-${WEST}`), 1);
   walls.push({ id: "inner", level: "ground", kind: "wall", a: cross[0], b: cross[1] });
   return newMap({ id: "keep", name: "Keep", starts: [{ q: -3, r: 1 }],
-    levels: [{ id: "ground", name: levels[0], z: 0, tiles: { ...tilesOf(LAWN, "grass"), ...tilesOf(KEEP, "stone") } }, { id: "upper", name: levels[1], z: 10, tiles: tilesOf(KEEP, "stone") }, { id: "roof", name: "Roof", z: 20, tiles: tilesOf(KEEP, "stone") }],
+    levels: [{ id: "ground", name: levels[0], z: 0, tiles: { ...tilesOf(LAWN, "grass"), ...tilesOf(KEEP.filter((h) => !roofOnly || h.q < 5), "stone", raise) } }, { id: "upper", name: levels[1], z: 10, tiles: tilesOf(KEEP.filter((h) => !roofOnly || h.q < 5), "stone") }, { id: "roof", name: "Roof", z: 20, tiles: tilesOf(KEEP, "stone") }],
     walls, objects: [{ id: "gate", def: "door-wooden", level: "ground", at: { q: 0, r: 1 }, edge: WEST, state: "closed" }],
     regions: [{ id: "lawn", name: "The lawn", level: "ground", hexes: LAWN.map(H.col), revealed: true },
-      { id: "west", name: rooms[0], level: "ground", hexes: KEEP.filter((h) => h.q < 3).map(H.col), revealed: false }, { id: "east", name: rooms[1], level: "ground", hexes: KEEP.filter((h) => h.q >= 3).map(H.col), revealed: false },
-      { id: "up", name: "Upstairs", level: "upper", hexes: KEEP.map(H.col), revealed: false }, { id: "top", name: "Roof", level: "roof", hexes: KEEP.map(H.col), revealed: false }] });
+      { id: "west", name: rooms[0], level: "ground", hexes: KEEP.filter((h) => h.q < 3).map(H.col), revealed }, { id: "east", name: rooms[1], level: "ground", hexes: KEEP.filter((h) => h.q >= 3 && (!roofOnly || h.q < 5)).map(H.col), revealed },
+      { id: "up", name: "Upstairs", level: "upper", hexes: KEEP.filter((h) => !roofOnly || h.q < 5).map(H.col), revealed: false }, { id: "top", name: "Roof", level: "roof", hexes: KEEP.map(H.col), revealed: false }] });
 };
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
 
-const scenario = {
+const scenarioOf = (mapOpts = {}) => ({
   setup(w) {
     const s = w.state;
     for (const [n, id] of [["Pat", "fighter"], ["Sam", "cleric"]]) s.entities[id].owner = w.ids[n];
     for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
-    w.must({ type: "loadMap", map: keepMap() });
+    w.must({ type: "loadMap", map: keepMap(mapOpts) });
     w.must({ type: "setting", key: "autoEngage", value: false });
     for (const [id, q, r] of [["fighter", -3, 1], ["cleric", -4, 1], ["rogue", -3, 2], ["wizard", -4, 2]]) s.entities[id].pos = { q, r, z: 0 };
   },
@@ -46,7 +47,8 @@ const scenario = {
     { by: "Sam", act: { type: "say", as: "cleric", text: "A keep." } },
     { by: "Pat", send: { t: "history", limit: 200 } },
   ],
-};
+});
+const scenario = scenarioOf();
 const BAD = ["Warden", "Ogre", "ogre", "barracks", "armoury", "Dungeon", "Chapel", "Crypt", "Upstairs", "chest", "Chest", "inner"];
 // What each player was sent: the keep's shell, in the last full view; and none of the names.
 function check(r, bad = BAD) {
@@ -87,11 +89,11 @@ test("a keep seen from outside (twin): an object in an unexplored room, and the 
 });
 
 // #2034 review: what is under, over and between the floors, and what stands on an edge, of a keep nobody has been in. Each hides a thing the map holds and the players are not told, and none may move a byte.
-const level = (w, id, z, hs, name, walls = false) => {
+const level = (w, id, z, hs, name, walls = false, h = 0) => {
   const m = w.state.map;
-  m.levels.push({ id, name, z, tiles: tilesOf(hs, "stone") });
+  m.levels.push({ id, name, z, tiles: tilesOf(hs, "stone", h) });
   m.regions.push({ id, name, level: id, hexes: hs.map(H.col), revealed: false });
-  if (walls) for (const h of hs) HEX.DIRS.forEach((_, i) => { if (!hs.some((x) => H.col(x) === H.col({ q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] }))) m.walls.push({ id: `${id}-${H.col(h)}-${i}`, level: id, kind: "wall", a: HEX.edgeSegment(h, i)[0], b: HEX.edgeSegment(h, i)[1] }); });
+  if (walls) for (const h of hs) HEX.DIRS.forEach((_, i) => { if (!hs.some((x) => H.col(x) === H.col({ q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] }))) m.walls.push({ id: `${id}-${H.col(h)}-${i}`, level: id, kind: walls === true ? "wall" : walls, a: HEX.edgeSegment(h, i)[0], b: HEX.edgeSegment(h, i)[1] }); });
 };
 const UNDER_LAWN = [{ q: -4, r: 1 }, { q: -3, r: 1 }, { q: -2, r: 1 }, { q: -4, r: 2 }, { q: -3, r: 2 }, { q: -2, r: 2 }];
 const BAD2 = [...BAD, "Vault", "Cellar", "Attic", "Lair", "edge-chest", "edge-door"];
@@ -125,4 +127,46 @@ test("a keep seen from outside (twin): walls inside the footprint, and an object
   const r2 = twin(scenario, { hide: edge, at: 0, plain: () => {} });
   assert.ok(r2.hidden.w.state.map.objects.some((o) => o.id === "edge-chest") && !r2.plain.w.state.map.objects.some((o) => o.id === "edge-chest"), "the hidden case happened: the objects are on the edge in one world only");
   check(r2, BAD2);
+});
+
+// #2034 second review. Each is a probe that moved a byte of what players were sent.
+const hiddenCase = (r, id) => assert.ok(r.hidden.w.state.map.levels.some((l) => l.id === id) && !r.plain.w.state.map.levels.some((l) => l.id === id), `the hidden case happened: level ${id} is in one world only`);
+test("a keep seen from outside (twin): a keep with its floor 3 ft over the lawn, with a cellar under it or a pit in a column, is told the same", () => {
+  const raised = scenarioOf({ raise: 3 });
+  for (const [name, id, put] of [
+    ["a cellar at -6", "vault", (w) => level(w, "vault", -6, KEEP, "Cellar", true)],
+    ["a cellar at -20", "vault", (w) => level(w, "vault", -20, KEEP, "Cellar", true)],
+    ["a pit tile at -10", "pit", (w) => level(w, "pit", 0, [{ q: 2, r: 1 }], "Pit", false, -10)],
+  ]) {
+    const r = twin(raised, { hide: put, at: 0, plain: () => {} });
+    hiddenCase(r, id);
+    check(r, BAD2);
+    assert.ok(r.hidden.raw.Pat.some((m) => m.state?.map?.shell?.tiles.every((t) => t.base === 0)), `${name}: the building stands on the known ground`);
+  }
+});
+test("a keep seen from outside (twin): a column that has only a roof is not roofed by a floor hidden under the ground", () => {
+  const r = twin(scenarioOf({ roofOnly: true }), { hide: (w) => level(w, "under", -3, KEEP.filter((h) => h.q === 5), "Under"), at: 0, plain: () => {} });
+  hiddenCase(r, "under");
+  for (const n of ["Pat", "Sam"]) assert.equal(r.hidden.raw[n].filter((m) => m.state?.map?.shell).at(-1).state.map.shell.tiles.length, 20, "the column with only a roof is not in the footprint");
+});
+test("a keep seen from outside (twin): an attic with windows on other ends, at any height, is not told", () => {
+  for (const [z, ends] of [[14, KEEP.filter((h) => h.q < 3)], [14, [{ q: 1, r: 1 }, { q: 2, r: 1 }, { q: 1, r: 2 }]], [18, KEEP.filter((h) => h.q > 2)]]) {
+    const r = twin(scenario, { hide: (w) => level(w, "attic", z, ends, "Attic", "window"), at: 0, plain: () => {} });
+    hiddenCase(r, "attic");
+    check(r, BAD2);
+    for (const n of ["Pat", "Sam"]) assert.ok(r.hidden.raw[n].filter((m) => m.state?.map?.shell).every((m) => m.state.map.shell.walls.every((x) => x.kind === "wall")), "no window piece");
+  }
+});
+test("a keep seen from outside (twin): a keep all of whose ground is sent, its hidden floors, and a hidden tower beside it", () => {
+  const seen = scenarioOf({ revealed: true });
+  const tower = (w) => { level(w, "towerfoot", 0, [{ q: 6, r: 1 }], "Foot"); level(w, "tower", 30, [{ q: 6, r: 1 }], "Tower"); };
+  const heights = (roof) => (w) => { tower(w); w.state.map.levels.find((l) => l.id === "roof").z = roof; w.state.map.levels.find((l) => l.id === "upper").z = roof / 2; };
+  const r = twin(seen, { hide: heights(26), at: 0, plain: heights(20) });
+  assert.notEqual(r.hidden.w.state.map.levels.find((l) => l.id === "roof").z, r.plain.w.state.map.levels.find((l) => l.id === "roof").z, "the hidden case happened: the keep's roof is at another height in one world");
+  for (const n of ["Pat", "Sam"]) {
+    const sh = r.hidden.raw[n].filter((m) => m.state?.map?.shell).at(-1)?.state.map.shell;
+    assert.ok(sh, `${n} was sent the shell of the tower`);
+    assert.deepEqual(sh.tiles.map((t) => t.k), ["6,1"], "only the column nothing was sent of");
+    assert.ok(sh.tiles.every((t) => t.top === 30));
+  }
 });

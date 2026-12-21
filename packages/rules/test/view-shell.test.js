@@ -20,7 +20,7 @@ const tilesOf = (hs, t = "stone") => Object.fromEntries(hs.map((h) => [H.col(h),
 // The wall on every side of the footprint that has no keep beside it, on the ground floor and the upper storey; one wall across the middle of the ground floor, and a door in the west wall.
 const outline = (level) => KEEP.flatMap((h) => HEX.DIRS.map((_, i) => [h, i]).filter(([, i]) => { const n = { q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] }; return !keepKeys.has(H.col(n)); })
   .map(([h2, i]) => ({ id: `${level}-${H.col(h2)}-${i}`, level, kind: "wall", a: HEX.edgeSegment(h2, i)[0], b: HEX.edgeSegment(h2, i)[1] })));
-function keepMap({ rooms = ["Great hall", "Armoury"], door = true, objectAt = null, hexesRevealed = false } = {}) {
+function keepMap({ rooms = ["Great hall", "Armoury"], door = true, objectAt = null, hexesRevealed = false, raise = 0 } = {}) {
   const east = KEEP.filter((h) => h.q >= 3).map(H.col), west = KEEP.filter((h) => h.q < 3).map(H.col);
   const walls = [...outline("ground"), ...outline("upper")];
   const crossing = HEX.edgeSegment({ q: 2, r: 1 }, 0);
@@ -34,7 +34,7 @@ function keepMap({ rooms = ["Great hall", "Armoury"], door = true, objectAt = nu
   }
   if (objectAt) objects.push({ id: "chest1", def: "chest", level: "ground", at: objectAt, state: "closed" });
   return newMap({ id: "keep", name: "Keep", starts: [{ q: -3, r: 1 }],
-    levels: [{ id: "ground", name: "Ground", z: 0, tiles: { ...tilesOf(LAWN, "grass"), ...tilesOf(KEEP) } }, { id: "upper", name: "Upper", z: 10, tiles: tilesOf(KEEP) }, { id: "roof", name: "Roof", z: 20, tiles: tilesOf(KEEP, "stone") }],
+    levels: [{ id: "ground", name: "Ground", z: 0, tiles: { ...tilesOf(LAWN, "grass"), ...Object.fromEntries(KEEP.map((h) => [H.col(h), raise ? { t: "stone", h: raise } : { t: "stone" }])) } }, { id: "upper", name: "Upper", z: 10, tiles: tilesOf(KEEP) }, { id: "roof", name: "Roof", z: 20, tiles: tilesOf(KEEP, "stone") }],
     walls, objects,
     regions: [{ id: "lawn", name: "The lawn", level: "ground", hexes: LAWN.map(H.col), revealed: true },
       { id: "west", name: rooms[0], level: "ground", hexes: west, revealed: hexesRevealed }, { id: "east", name: rooms[1], level: "ground", hexes: east, revealed: hexesRevealed },
@@ -59,10 +59,10 @@ test("the keep is sent as its shell: every column of the footprint at the height
   assert.deepEqual([...new Set(sh.walls.flatMap((w) => Object.keys(w)))].sort(), ["a", "b", "bld", "kind", "z0", "z1"]);
   for (const f of ["tiles", "walls"]) assert.equal(SHELL_FIELDS[f], "sent");
   const low = sh.walls.filter((w) => w.z0 === 0), up = sh.walls.filter((w) => w.z0 === 10);
-  assert.ok(low.length && up.length, "walls stand from the ground floor, and from the upper one where the ground floor has none (over the gate)");
+  assert.ok(low.length && up.length, "walls stand from the ground, and from the height of a door over the gate (the upper floor's wall is not told)");
   assert.ok(sh.walls.every((w) => w.z1 === 20), "each to the roof: how many floors it has is not told");
   const perimeter = (ws) => ws.reduce((n, w) => n + Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), 0), edge = 5 / Math.sqrt(3);
-  assert.ok(Math.abs(perimeter(up) - edge) < 0.1, "the upper floor's wall is told only where the ground floor's is not: over the gate, which is sent as a door; the inner wall is not among them");
+  assert.ok(Math.abs(perimeter(up) - edge) < 0.1, "the wall over the gate, which is sent as a door, is the only one that stands from a door's height; the inner wall is not among them");
   const raw = JSON.stringify(sh);
   for (const bad of ["Great hall", "Armoury", "Upstairs", "grass", "stone", "chest", "inner", "gate", "door", "region", "ground", "upper"]) assert.ok(!raw.includes(bad), `the shell says "${bad}"`);
 });
@@ -150,4 +150,59 @@ test("a floor the party has not been sent over ground that is all sent is no bui
   assert.equal(view(over, PAT).map.shell, undefined, "the keep's ground is all sent: its upper floors, unsent, make no shell");
   const a = table(), b = table({}, (s) => { s.map.levels[0].tiles["2,1"] = { t: "stone", h: -10 }; });
   assert.equal(JSON.stringify(shellOf(b)), JSON.stringify(shellOf(a)), "a pit in the keep's hidden ground");
+});
+
+// #2034 second review: what is under the ground, between the floors, or beside a keep the party has all the ground of, moves no byte of the shell. Each case is the same map twice, and the pieces that
+// carry the hidden thing (a cellar, a pit, an attic with walls of its own, floors over a seen keep) are what differ.
+const json = (s) => JSON.stringify(shellOf(s));
+const level = (id, z, hs, { h = 0, walls = null } = {}) => (s) => {
+  s.map.levels.push({ id, name: id, z, tiles: Object.fromEntries(hs.map((x) => [H.col(x), { t: "stone", ...(h ? { h } : {}) }])) });
+  s.map.regions.push({ id, name: id, level: id, hexes: hs.map(H.col), revealed: false });
+  if (walls) for (const x of hs) for (let i = 0; i < 6; i++) { const n = { q: x.q + HEX.DIRS[i][0], r: x.r + HEX.DIRS[i][1] }; if (!hs.some((y) => H.col(y) === H.col(n))) { const e = HEX.edgeSegment(x, i); s.map.walls.push({ id: `${id}-${H.col(x)}-${i}`, level: id, kind: walls, a: e[0], b: e[1] }); } }
+};
+test("a keep whose own floor is above the known ground: a cellar or a pit under it, at any depth, changes nothing (review 2, 1)", () => {
+  const plain = json(table({ raise: 3 }));
+  assert.ok(plain.includes('"base":0'), "the building stands on the ground the party knows, not on its own raised floor");
+  for (const z of [-20, -6, -2.5]) for (const walls of [null, "wall"]) {
+    const s = table({ raise: 3 }, level("cellar", z, KEEP, { walls }));
+    assert.ok(s.map.levels.some((l) => l.id === "cellar"), "the hidden case happened");
+    assert.equal(json(s), plain, `a cellar at ${z}${walls ? " with walls" : ""}`);
+  }
+  for (const col of ["0,0", "2,1", "5,3"]) {
+    const [q, r] = col.split(",").map(Number), s = table({ raise: 3 }, level("pit", 0, [{ q, r }], { h: -10 }));
+    assert.equal(json(s), plain, `a pit at ${col} in a hidden level`);
+  }
+  assert.equal(json(table({ raise: 3 }, (s) => { s.map.levels[0].tiles["2,1"].h = -10; })), plain, "a pit in place of the floor of a column");
+});
+test("a column that has only a roof is not roofed by a floor under the ground (review 2, 1)", () => {
+  const roofOnly = (s) => { for (const h of KEEP.filter((x) => x.q === 5)) { delete s.map.levels[0].tiles[H.col(h)]; delete s.map.levels[1].tiles[H.col(h)]; } };
+  const plain = table({}, roofOnly), floored = table({}, (s) => { roofOnly(s); level("under", -3, KEEP.filter((x) => x.q === 5))(s); });
+  assert.ok(floored.map.levels.some((l) => l.id === "under"), "the hidden case happened");
+  assert.equal(json(floored), json(plain));
+  assert.equal(shellOf(plain).tiles.length, 20, "the column with only a roof is not part of the building");
+});
+test("an attic's walls, of another kind or on other ends, add no piece, and the attic's height is not told (review 2, 2)", () => {
+  const plain = json(table());
+  const west = KEEP.filter((h) => h.q < 3);
+  for (const [z, kind] of [[14, "window"], [14, "wall"], [10, "window"], [16, "curtain"]]) assert.equal(json(table({}, level("attic", z, west, { walls: kind }))), plain, `an attic at ${z} with ${kind} walls`);
+  assert.equal(json(table({}, level("attic", 14, [{ q: 1, r: 1 }, { q: 2, r: 1 }, { q: 1, r: 2 }], { walls: "window" }))), plain, "an attic of three hexes inside, its walls on other ends");
+  assert.equal(json(table({}, level("attic", 14, KEEP.filter((h) => h.q > 2), { walls: "window" }))), plain, "an attic over the east half");
+});
+test("a keep the party has all the ground of is no shell; a tower beside it is the outside of its own, and the hidden floors of the keep change nothing (review 2, 3)", () => {
+  const tower = (s) => { level("towerfoot", 0, [{ q: 6, r: 1 }])(s); level("tower", 30, [{ q: 6, r: 1 }])(s); };
+  const seen = (roof) => table({ hexesRevealed: true }, (s) => { tower(s); s.map.levels.find((l) => l.id === "roof").z = roof; s.map.levels.find((l) => l.id === "upper").z = roof / 2; });
+  const a = seen(20), b = seen(26), c = seen(14);
+  assert.equal(json(a), json(b), "the keep's roof is not told");
+  assert.equal(json(a), json(c));
+  const sh = shellOf(a);
+  assert.deepEqual(sh.tiles, [{ k: "6,1", base: 0, top: 30, b: 0 }], "only the tower, the one column nothing was sent of");
+  const lone = table({ hexesRevealed: true });
+  assert.equal(view(lone, PAT).map.shell, undefined, "a keep all of whose ground is sent has no shell");
+});
+test("a building has one ground height and one top: the height of its outer columns, nothing taller or lower inside", () => {
+  const sh = shellOf(table({}, (s) => { level("spire", 30, [{ q: 2, r: 1 }])(s); }));
+  assert.ok(sh.tiles.every((t) => t.base === 0 && t.top === 20), "a spire over an inner column (its neighbours are all the keep's) is not the outside");
+  const edge = shellOf(table({}, level("spire", 30, [{ q: 0, r: 0 }])));
+  assert.ok(edge.tiles.every((t) => t.base === 0 && t.top === 30), "a tower on an outer column is what is seen from outside");
+  assert.ok(edge.walls.every((w) => w.z0 === 0 || w.z0 === 10) && edge.walls.every((w) => w.z1 === 30), "and the walls stand to it");
 });
