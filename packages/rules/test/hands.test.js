@@ -10,7 +10,7 @@ import { createHistory, describeStep, mark } from "../src/history.js";
 import { migrate, VERSION } from "../src/migrate.js";
 import { newGame } from "../src/scenario.js";
 import { view, viewEvents } from "../src/view.js";
-import { copiesOf, defaultHands, handsUsed, heldRefusal, readyBy } from "../src/weapons.js";
+import { copiesOf, defaultHands, handsFull, handsUsed, heldLight, heldRefusal, readyBy } from "../src/weapons.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -337,4 +337,85 @@ test("saved games: a creature with a sheet and no hands gets its default hands; 
   for (const e of Object.values(f.entities)) delete e.hands;
   const g = migrate(JSON.parse(JSON.stringify(f)));
   assert.deepEqual(g.entities.fighter.hands, ["longsword"]);
+});
+
+// #2015 (hands.md, Decision 12): a lit Torch, Lamp or Lantern takes a hand at a table whose rule `weaponsInHand` is on; a light of the DM's radii takes none.
+test("a lit torch takes a hand with the rule on, and not with it off; putting it out frees the hand; a light of custom radii takes none", () => {
+  const s = field({ shield: true, weapons: ["longsword", "javelin"], gear: ["Torch (PHB)"] });
+  const hero = s.entities.hero;
+  const atk = (id) => hero.attacks.find((a) => a.id === id);
+  assert.equal(handsUsed(s, hero), 2, "weapon and Shield already fill them");
+  ok(apply(s, { type: "wield", actor: "hero", stow: "longsword" }, PAT));
+  assert.equal(handsUsed(s, hero), 1, "a Shield alone");
+  ok(apply(s, { type: "setLight", actor: "hero", item: "torch" }, PAT));
+  assert.equal(hero.light.item, "torch");
+  assert.equal(handsUsed(s, hero), 1, "rule off: the torch takes none");
+  ok(apply(s, { type: "wield", actor: "hero", draw: "longsword" }, PAT));
+  ok(apply(s, { type: "wield", actor: "hero", stow: "longsword" }, PAT));
+  ok(apply(s, { type: "setting", key: "weaponsInHand", value: "on" }, DM));
+  assert.ok(heldLight(hero));
+  assert.equal(handsUsed(s, hero), 2, "Shield and torch");
+  refusedClean(s, { type: "wield", actor: "hero", draw: "longsword" }, PAT, /no hand free for Longsword/);
+  assert.match(heldRefusal(s, hero, atk("javelin-thrown")), /no hand free to throw Javelin/);
+  // Shield off, the torch alone leaves one hand: a weapon may be drawn, a Two-Handed one is not.
+  hero.shield = false;
+  assert.equal(handsUsed(s, hero), 1);
+  ok(apply(s, { type: "wield", actor: "hero", draw: "longsword" }, PAT));
+  assert.equal(handsUsed(s, hero), 2);
+  // putting the torch out frees the hand
+  hero.shield = true;
+  ok(apply(s, { type: "wield", actor: "hero", stow: "longsword" }, PAT));
+  ok(apply(s, { type: "setLight", actor: "hero", item: null }, PAT));
+  assert.equal(handsUsed(s, hero), 1);
+  ok(apply(s, { type: "wield", actor: "hero", draw: "longsword" }, PAT));
+  // custom radii (no `item`): no hand
+  ok(apply(s, { type: "wield", actor: "hero", stow: "longsword" }, PAT));
+  ok(apply(s, { type: "setLight", actor: "hero", light: { bright: 20, dim: 20 } }, DM));
+  assert.equal(hero.light.item, undefined);
+  assert.equal(heldLight(hero), null);
+  assert.equal(handsUsed(s, hero), 1);
+});
+
+test("a lit torch with a Two-Handed weapon, a loaded Sling and a new grapple (rule on); a monster's light takes nothing", () => {
+  const s = field({ weapons: ["greatsword", "sling", "javelin"], gear: ["Torch (PHB)"] });
+  ok(apply(s, { type: "setting", key: "weaponsInHand", value: "on" }, DM));
+  const hero = s.entities.hero, atk = (id) => hero.attacks.find((a) => a.id === id);
+  hero.hands = ["greatsword"];
+  assert.equal(heldRefusal(s, hero, atk("greatsword")), "");
+  ok(apply(s, { type: "setLight", actor: "hero", item: "torch" }, PAT));
+  assert.match(heldRefusal(s, hero, atk("greatsword")), /needs both hands, and Brenna has another hand in use/);
+  assert.match(handsFull(s, hero, atk("greatsword")), /needs both hands/);
+  assert.deepEqual(readyBy(s, hero, atk("greatsword")), null, "no one change puts the torch away");
+  hero.hands = ["sling"];
+  assert.match(heldRefusal(s, hero, atk("sling")), /needs a free hand to load it/);
+  hero.hands = ["javelin"];
+  assert.match(handsFull(s, hero, null, true), /no hand free to grapple: a lit Torch and Javelin take both hands/, "a new grapple: the weapon's hand and the torch's");
+  hero.hands = [];
+  assert.equal(handsFull(s, hero, null, true), "", "torch alone: a hand is free");
+  // a creature that keeps no hands (a monster) holds nothing new
+  s.entities.m1.light = { bright: 20, dim: 20, item: "torch" };
+  assert.equal(heldLight(s.entities.m1), null);
+  assert.equal(handsUsed(s, s.entities.m1), 0);
+});
+
+test("a Sling beside a Shield (loadBesideShield off) is refused for the Shield, not for 'not in hand'; the order and the house rule", () => {
+  const s = field({ shield: true, weapons: ["longsword", "sling"] });
+  ok(apply(s, { type: "setting", key: "weaponsInHand", value: "on" }, DM));
+  const hero = s.entities.hero, atk = hero.attacks.find((a) => a.id === "sling");
+  assert.deepEqual(hero.hands, ["longsword"]);
+  assert.equal(heldRefusal(s, hero, atk), "A Sling needs a hand free of your Shield to load (table rule).");
+  assert.deepEqual(readyBy(s, hero, atk), null, "drawing would not help");
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
+  refusedClean(s, { type: "attack", actor: "hero", target: "m1", attack: "sling" }, PAT, /^A Sling needs a hand free of your Shield to load \(table rule\)\.$/);
+  // a weapon that is not that case keeps its words
+  hero.shield = false;
+  assert.equal(heldRefusal(s, hero, atk), "Sling is not in hand. Draw it first.");
+  hero.shield = true;
+  // a Hand Crossbow takes "A"; the house rule on gives the old answer
+  ok(apply(s, { type: "setting", key: "loadBesideShield", value: "on" }, DM));
+  assert.equal(heldRefusal(s, hero, atk), "Sling is not in hand. Draw it first.");
+  // the Shield's Two-Handed sibling is not this case
+  const t = field({ shield: true, weapons: ["longsword", "longbow"] });
+  ok(apply(t, { type: "setting", key: "weaponsInHand", value: "on" }, DM));
+  assert.match(heldRefusal(t, t.entities.hero, t.entities.hero.attacks.find((a) => a.id === "longbow")), /^Longbow is not in hand\. Draw it first\.$/);
 });
