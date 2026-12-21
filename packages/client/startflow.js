@@ -282,8 +282,8 @@ export function loadHostLast(storage = globalThis.localStorage) {
 export function keepHostLast(title, storage = globalThis.localStorage) {
   try { storage.setItem(HOST_LAST_KEY, JSON.stringify({ title: String(title ?? '').slice(0, 80) })); return true; } catch { return false; }
 }
-/** What the Host choices lead with: 'module' once a module was hosted from here before, else 'valley'. The starter valley stays offered either way. */
-export const hostPrefers = (last) => (last ? 'module' : 'valley');
+/** What the Host choices lead with: always the module (#2039: on a first visit it was the quiet button at the foot of the screen). The saved table and the starter valley stay offered, one tap each. */
+export const hostPrefers = (_last) => 'module';
 export const hostLastLine = (last) => (last ? `You last hosted ${last.title} here.` : '');
 /** The cover's line while the table opens on the module. */
 export const hostCoverLine = (title) => `Opening ${String(title ?? 'the module').slice(0, 80)}\u2026`;

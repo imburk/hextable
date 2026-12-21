@@ -726,6 +726,11 @@ export function buildWindow(b, p, q, base, H, { wall, glass, frame, leaf = null,
   if (leaf) { b.slab(at(a), at(pa), base + sill, open, half + 0.04, leaf); b.slab(at(pz), at(z), base + sill, open, half + 0.04, leaf); }
 }
 
+// #2039 (KT49 finding 6): a portcullis is a grille that slides up inside its own frame (a door leaf swung on a hinge made a board five hexes long out of a raised one).
+// `f` is how far up it is, 0 lowered to 1 raised; a raised one keeps a hand's height of grille hanging at the top of the arch.
+export const isPortcullis = (o) => /portcullis/i.test(`${o.def} ${o.name ?? ''}`);
+export const RAISED_GRILLE = 0.28, RAISED_IRON = [0.3, 0.3, 0.33];
+export const riseOf = (f, h) => { const g = Math.min(RAISED_GRILLE, h), y = f * (h - g); return { y, h: h - y }; };
 // Walls, doors and the things standing in hexes. `cut` is the set from cutSetFor (or null), `doors` maps an object id to its drawn state
 // ({ v: 0 shut .. 1 open, tw }). Returns the builder and the info a swinging door is drawn from.
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
@@ -790,14 +795,16 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     if (tall) b.slab(seg[0], seg[1], baseOf(o.level) + DOOR_TALL, Math.max(FULL, wallH(o.level, seg[0], seg[1])) - DOOR_TALL, 0.09, th.wall ?? [0.44, 0.42, 0.4]);
     const d = doors.get(o.id), closing = Object.values(objectDef(o)?.states ?? {}).find((st) => st.blocks?.includes('move'));
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
-    if (d?.tw) { doorInfo.set(o.id, { seg, y0: baseOf(o.level), h: leaf, open: c, shut: shutCol }); continue; }
+    const grille = isPortcullis(o);
+    if (d?.tw) { doorInfo.set(o.id, { seg, y0: baseOf(o.level), h: leaf, open: c, shut: shutCol, grille }); continue; }
     const isShut = d ? d.v === 0 : shut;
     if (o.outlined && !d?.tw) {       // a shut door is wrapped in the colour; an open leaf is thickened in it
       const oc = outlineRgb(o.outlined.colour);
-      if (isShut) b.slab(seg[0], seg[1], baseOf(o.level) - 0.01, leaf + 0.06, 0.17, oc);
+      if (isShut || grille) { const r = riseOf(isShut ? 0 : 1, leaf); b.slab(seg[0], seg[1], baseOf(o.level) + r.y - 0.01, r.h + 0.06, 0.17, oc); }
       else { const [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1]; b.slab(p, [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level) - 0.01, leaf + 0.06, 0.12, oc); }
     }
-    if (isShut) b.slab(seg[0], seg[1], baseOf(o.level), leaf, 0.07, shutCol);
+    if (grille) { const r = riseOf(isShut ? 0 : 1, leaf); b.slab(seg[0], seg[1], baseOf(o.level) + r.y, r.h, isShut ? 0.07 : 0.06, isShut ? shutCol : RAISED_IRON); }       // a portcullis goes up in its frame; it never swings out of it
+    else if (isShut) b.slab(seg[0], seg[1], baseOf(o.level), leaf, 0.07, shutCol);
     else { const [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1]; b.slab(p, [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level), leaf, 0.05, c); }
   }
   return { b, doorInfo };
@@ -805,6 +812,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
 
 // A door that is swinging: the leaf turns about its hinge (the first end of its line) from the shut line to the open one.
 export function swingDoor(b, info, f) {
+  if (info.grille) { const r = riseOf(f, info.h); b.slab(info.seg[0], info.seg[1], info.y0 + r.y, r.h, 0.07 - 0.01 * f, info.shut.map((v, i) => v + (RAISED_IRON[i] - v) * f)); return; }
   const [p, q] = info.seg, dx = q[0] - p[0], dy = q[1] - p[1], th = (f * Math.PI) / 2, len = 1 - 0.2 * f;
   const ex = p[0] + (dx * Math.cos(th) - dy * Math.sin(th)) * len, ey = p[1] + (dx * Math.sin(th) + dy * Math.cos(th)) * len;
   b.slab(p, [ex, ey], info.y0, info.h, 0.07 - 0.02 * f, info.shut.map((v, i) => v + (info.open[i] - v) * f));

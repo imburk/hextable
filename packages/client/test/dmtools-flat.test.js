@@ -54,3 +54,14 @@ test('no section of DM tools is given a height or a scroll of its own in the pag
   const dm = html.slice(html.indexOf('<section id="dm"'), html.indexOf('</section>\n', html.indexOf('id="dm-solo"')));
   assert.doesNotMatch(dm, /style="[^"]*(max-height|overflow)/);
 });
+
+test('#2039: nothing in DM tools is wider than its page, and Creatures and Map are not open together', () => {
+  // a select with a long option (the water tool's room list) took the width of its longest line and pushed the page sideways
+  assert.match(flatCss, /#dm\[data-flat\] :is\(select, input[^)]*\), textarea\) \{[^}]*min-width: 0; max-width: 100%/);
+  assert.match(flatCss, /#dm\[data-flat\] \.row > select \{ flex: 1 1 8em; \}/);
+  assert.match(flatCss, /#dm\[data-flat\] \.row \{ flex-wrap: wrap; \}/);
+  // the two sections that can run to thousands of pixels shut each other; the small ones stack
+  assert.match(drawer, /const HEAVY = new Set\(\['creatures', 'map'\]\)/);
+  assert.match(drawer, /else \{ oneHeavy\(set, sec\); noReveal = true;/, 'a tap on a bar shuts the other heavy section');
+  assert.match(drawer, /if \(flat && at && !scr\) \{ oneHeavy\(set, at\); set\.add\(at\); \}/, 'so does a section opened by a path');
+});
