@@ -3683,7 +3683,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
   if (mode.kind === 'spell' && !SPELLS[mode.id]) mode = MOVE;
   if (S) refresh();
 } });
-const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
+const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 // One tap to talk (#1816): a button beside the chips (or T on a keyboard) opens a one-line bar; Enter sends the line and closes it. It speaks as the speaker the Say box of
 // Log and chat has (that box builds the choices: here they are copied), and the choice either one makes is kept on this device (`hextable.sayAs`).

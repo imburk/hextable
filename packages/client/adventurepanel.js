@@ -261,6 +261,25 @@ export function outLine(groups) {
 }
 export const bringSteps = (g) => [{ type: 'joinFight', foes: [...g.ids] }];
 
+// ---------- a closed fight's note of unseen foes left out (#2024 follow-up) ----------
+// The DM's "Fight won" note (engine/encounter.js `checkEnd`) names the foes the party did not know of that were still standing when the fight closed, and nothing is held open. This reads the foes it names back out of
+// the state (still up, still unseen: hidden, or in a place not shown) and gives what the desk's own tools would send by hand: show each one the DM hid, show their rooms, then call for initiative round them and the party.
+// -> { ids, names, steps } or null (not that note, a fight is on, none of the named foes is still unseen, or the party is not near them: the fight cannot be called from here). Existing actions only.
+export function bringNote(s, card) {
+  if (!s?.map || s.encounter || card?.kind !== 'manual' || card.name !== 'Fight won') return null;
+  const m = /Outside the initiative order: (.+?)(?: \(not shown to the party:[^)]*\))?\.(?: |$)/.exec(String(card.text ?? ''));
+  if (!m) return null;
+  const named = new Set(m[1].split(', ')), map = s.map, flies = (c) => aloft(s, c);
+  const foes = Object.values(s.entities ?? {}).filter((e) => e?.side === 'foe' && named.has(e.name) && e.pos && !e.dead && e.hp > 0 && !e.cond?.unconscious && !e.melded && !e.object && (e.hidden || unseenCreature(map, e, flies)));
+  if (!foes.length) return null;
+  const plan = fightPlan(s, foes.map((e) => e.id));
+  if (!plan) return null;
+  const rooms = new Set();
+  for (const e of foes) { const sf = under(map, e.pos), r = sf ? regionAt(map, sf.level.id, e.pos) : null; if (r && !r.revealed) rooms.add(r.id); }
+  const steps = [...foes.filter((e) => e.hidden).map((e) => ({ type: 'reveal', actor: e.id, hidden: false })), ...[...rooms].map((region) => ({ type: 'revealRegion', region, revealed: true })), fightStep(plan)];
+  return { ids: foes.map((e) => e.id), names: foes.map((e) => e.name), steps };
+}
+
 // ---------- the parts of a module's page (#1814) ----------
 // The page shows one part at a time (Here, Encounters, Scenes ...), chosen from a row that stays in view. `avail`: the ids of the parts the module has, in order.
 export const PART_ORDER = ['here', 'encounters', 'scenes', 'handouts', 'npcs', 'maps', 'next'];
