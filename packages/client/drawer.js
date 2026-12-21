@@ -490,9 +490,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (returnFocus) (to.offsetParent !== null || getComputedStyle(to).position === 'fixed' ? to : token).focus({ preventScroll: true });
     change('close');
   }
-  // #2050: a die that shows a badge opens what waits ("Waiting for you", above the arc) and not the place a card folded the menu away from: a DM whose menu was folded at the bottom of DM tools
-  // found the list hundreds of pixels above the pane. The folded place is kept for a die with no badge, and `open` forgets it.
-  const badged = () => !$('menu-badge').hidden || (Number($('menu-waiting')?.dataset.count) || 0) > 0;
+  // #2050: a die with lines in "Waiting for you" (above the arc) opens that list and not the place a card folded the menu away from: a DM whose menu was folded at the bottom of DM tools found the list hundreds
+  // of pixels above the pane. Only the list's own lines count (#2050b): the badge also counts the to-do cards, which can be lit while a question folded the menu, and that die must still return to the folded place.
+  const badged = () => { const l = $('waiting-list'); return !!l && !l.hidden && l.children.length > 0 && !$('menu-waiting').hidden; };
   const toggle = () => {
     if (isOpen) return close();
     const waits = badged(), at = waits ? [] : folded;

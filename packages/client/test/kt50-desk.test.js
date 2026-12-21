@@ -29,7 +29,7 @@ const src = (f) => readFileSync(join(here, '..', f), 'utf8');
 // ---- 1 ----
 test('the die with a badge opens the first level, where Waiting for you is, and not the folded place', () => {
   const d = src('drawer.js');
-  assert.match(d, /const badged = \(\) => !\$\('menu-badge'\)\.hidden \|\| \(Number\(\$\('menu-waiting'\)\?\.dataset\.count\) \|\| 0\) > 0;/);
+  assert.match(d, /const badged = \(\) => \{ const l = \$\('waiting-list'\); return !!l && !l\.hidden && l\.children\.length > 0 && !\$\('menu-waiting'\)\.hidden; \};/, 'only the list\'s own lines, not the to-do cards the badge also counts');
   assert.match(d, /const waits = badged\(\), at = waits \? \[\] : folded;\s*open\(at, token\);/, 'a badge puts the first level in the folded place\'s stead');
   assert.match(d, /if \(waits && isOpen\) \{ const w = \$\('menu-waiting'\); if \(w\) w\.scrollTop = 0; \}/, 'and the list is scrolled to its top');
   assert.match(d, /token\.addEventListener\('click', \(\) => \{ if \(tokenOf\(\)\?\.wait && confirm\(\)\) return; if \(!isOpen && !folded && home\(\) === 'sheet' && lookHome\(\)\) return; toggle\(\); \}\);/, 'the confirm and the turn\'s sheet are as they were');
