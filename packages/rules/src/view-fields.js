@@ -199,3 +199,14 @@ export function partyFields(rec) {
   }
   return out;
 }
+
+// ---------- the shell of a building (#2034) ----------
+// What a player is sent of a building they can be outside of (view-map.js `shellOf`, `map.shell`): its outside and nothing of what is in it. view-map.js builds the record field by
+// field; `test/view-shell.test.js` fails when a shell record has a field other than those below and when a name or kind of what is withheld is in it.
+//   'sent'      what anyone standing outside sees: the columns of the footprint with the height of the roof and of the foot of the wall, and the outer walls with the floor each stands on.
+//   'withheld'  never: the tiles' types and lift, their region and its name, every level's name, the walls inside the footprint, doors that are sent, objects, creatures.
+export const SHELL_FIELDS = {
+  tiles: 'sent',      // { k, base, top, b } for each column of the footprint
+  walls: 'sent',      // { a, b, z0, z1, kind, bld } for each outer piece of wall, a door not sent as an object included as a wall
+  type: 'withheld', t: 'withheld', lift: 'withheld', level: 'withheld', region: 'withheld', name: 'withheld', objects: 'withheld', entities: 'withheld', interior: 'withheld',
+};
