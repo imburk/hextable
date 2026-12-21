@@ -13,6 +13,7 @@ import { CONTENT } from './shared/content/index.js';
 import { cardFacts, DAMAGE_TYPES } from './shared/todo.js';
 import { spellStats, current } from './shared/engine.js';
 import { groupCards } from './todogroups.js';
+import { bringNote } from './adventurepanel.js';
 import { levelReady, levelNext, levelUpWhy } from './levelup.js';
 import { escStrict as esc } from './esc.js';
 
@@ -107,7 +108,7 @@ export function levelRequests(s, heard = []) {
   return [...out.values()];
 }
 
-export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null }) {
+export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null, busy = () => false }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
   const opened = new Set();        // 'n:more' / 'n:tools': the folds the DM opened
@@ -115,6 +116,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
   const hidden = new Set();        // level-up requests the DM dismissed (until a reload)
   let heard = [];                  // the notes to the DM that came in as events since the page opened (the table's DM state carries no timeline)
   let seenReq = null;              // the requests the DM has been told of
+  let queue = [], pump = null;     // the steps of a "Show it and bring them in" still to send, one at a time while the beats play
 
   const S = () => state();
   const open = () => {
@@ -177,7 +179,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const body = `${line}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
-    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
+    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>' : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
     const tools = ids.length ? fold('tools', `Tools: ${ids.map((id) => esc(s.entities[id].name)).join(', ')}`, ids.map((id) => creature(c, s.entities[id])).join('')) : '';
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
@@ -224,7 +226,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       for (const k of keys) seenReq.add(k);
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].by || 'a player'} asks to level up ${fresh[0].name}` : `${fresh.length} players ask to level up`, true);
     }
-    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened]]);
+    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null)]);
     mount.hidden = !cards.length && !reqs.length;
     if (next === sig) return;
     sig = next;
@@ -234,6 +236,22 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     mount.innerHTML = cards.length || reqs.length ? `<h3>To do <span class="todo-n">${cards.length + reqs.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
     // A tool just opened is brought into view: on a phone the dock covers the foot of the menu.
     if (edit || face) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // "Show it and bring them in" (#2024 follow-up): the steps of `bringNote`, one at a time (a step the beats are still playing over would be dropped). DM only; the card stays until Dismiss.
+  function bring(n) {
+    const c = isDM() ? open().find((x) => x.n === n) : null, b = c ? bringNote(S(), c) : null;
+    if (!b) return void toast('Nothing to bring in now.', true);
+    if (queue.length || busy()) return void toast('One moment, the last step is still playing.', true);
+    queue = [...b.steps];
+    const next = () => {
+      clearTimeout(pump);
+      if (!queue.length) return;
+      if (busy()) { pump = setTimeout(next, 60); return; }
+      act(queue.shift());
+      if (queue.length) pump = setTimeout(next, 80);
+    };
+    next();
   }
 
   // The one-tap buttons of a card face. Each sends one DM action that already exists (harm, mend, condition), for one creature, so one Undo takes it back.
@@ -279,6 +297,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (b.dataset.lvx) { hidden.add(b.dataset.lvx); sig = null; return sync(); }          // a request is not an engine card: Dismiss hides it here (it comes back after a reload while the level is not taken)
     if (b.dataset.done) return act({ type: 'todoDone', ...(b.dataset.done === 'all' ? { all: true } : { n: Number(b.dataset.done) }) });
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
+    if (b.dataset.bring && cardEl && !crEl) return bring(Number(cardEl.dataset.n));
     if (cardEl && !crEl) return quick(b, cardEl);
     if (!cardEl || !crEl) return;
     const n = Number(cardEl.dataset.n), id = crEl.dataset.id;
