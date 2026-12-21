@@ -1,7 +1,7 @@
 import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, passTo, calm, sleep, playSolo, endTurnUi, chipPick } from './lib.mjs';
 
 // ---------- a turn is run from the sheet: stage T1a (docs/specs/turn-from-sheet.md; #2020) ----------
-// The bar above the die still stands in this stage; what is checked is where its jobs have gone.
+// T1b: the bar above the die is gone from the page on every seat (no #turnline, no quick actions, no Go to active, no End turn but the sheet's), and nothing but the note sits between the die and the map.
 // Solo, at 1280x800 with a mouse and at 390x844 with touch:
 //   1. On a hero's turn the die's ring is lit and a tap on it opens that hero's sheet, whose End turn (`#c-end`, 44 px) ends the turn.
 //   2. The strip along the top says the round at its start.
@@ -16,6 +16,15 @@ const press = (page, touch, sel) => (touch ? page.locator(sel).tap() : page.loca
 const sheetUp = (page) => page.evaluate(() => { const d = window.hextable.drawer, b = document.getElementById('c-end'); return d.isOpen && d.tab === 'sheet' && !b.hidden && b.getClientRects().length > 0; });
 const endBox = async (page) => { await menuStill(page); return endBoxNow(page); };
 const endBoxNow = (page) => page.evaluate(() => { const b = document.getElementById('c-end'), r = b.getBoundingClientRect(); return { text: b.textContent, h: r.height, w: r.width, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; });
+// T1b: the bar is out of the page, and what stands over the die, just above it, is the map, the note or the last line (never a bar).
+const noBar = (page, who) => page.evaluate((w) => {
+  const gone = ['turnline', 'turn-quick', 'turn-text', 'turn-go', 'btn-end', 'set-quick'].filter((i) => document.getElementById(i));
+  const root = getComputedStyle(document.documentElement);
+  const die = document.getElementById('btn-menu').getBoundingClientRect(), x = die.left + die.width / 2;
+  const seen = [24, 48, 72].map((d) => { const el = document.elementFromPoint(x, die.top - d); return el ? (el.id || el.tagName.toLowerCase()) : ''; });
+  const bad = seen.filter((n) => !['gl', 'canvas', 'wait-note', 'wait-why', 'lastline', 'lastline-text', 'lastline-go', 'join', 'join-text', 'body', 'html', 'order'].includes(n) && !/^(canvas|body|html)$/.test(n));
+  return { gone, h: root.getPropertyValue('--turn-h'), max: root.getPropertyValue('--turn-max'), bad, seen, w };
+}, who).then((r) => { if (r.gone.length || r.bad.length || r.h.trim() || r.max.trim()) throw new Error(`the bar is not gone (${r.w}): ${JSON.stringify(r)}`); });
 const turnOf = (page) => page.evaluate(() => { const E = window.hextable.state.encounter; return E ? `${E.round}/${E.turn}/${E.order[E.turn]?.id}` : ''; });
 const roundText = (page) => page.evaluate(() => { const r = document.querySelector('#order .ord-round'); return r ? { text: r.textContent, first: r === document.getElementById('order').firstElementChild, left: r.getBoundingClientRect().left } : null; });
 
@@ -35,6 +44,7 @@ async function solo(browser, url, label, opts) {
         foe = await state(page, (S, h) => S.encounter.order.map((o) => o.id).find((i) => S.entities[i].side === 'foe'), hero);
         await wait(page, () => document.getElementById('btn-menu').classList.contains('turn'));
         if ((await page.evaluate(() => window.hextable.home)) !== 'sheet') throw new Error('the ring is lit and the die is not the sheet');
+        await noBar(page, 'solo'); await shot(page, `turnsheet-${tag}-nobar`);
         const r = await roundText(page);
         if (!r || !/^Round \d+$/.test(r.text) || !r.first) throw new Error(`the strip does not start with the round: ${JSON.stringify(r)}`);
         await press(page, touch, '#btn-menu');
@@ -112,6 +122,7 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await passTo(dm, hero, { also: [pl] }); await calm(dm); await calm(pl); await closeMenu(pl);
         await wait(pl, () => document.getElementById('btn-menu').classList.contains('turn'));
         if ((await pl.evaluate(() => window.hextable.home)) !== 'sheet') throw new Error('the player\'s die is not the sheet');
+        await noBar(pl, 'player'); await shot(pl, `turnsheet-${ptouch ? 'phone' : 'wide'}-player-nobar`);
         await press(pl, ptouch, '#btn-menu');
         await wait(pl, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
         if (!(await sheetUp(pl))) throw new Error('no End turn on the player\'s sheet');
@@ -122,7 +133,7 @@ async function table(browser, url, label, dmOpts, plOpts) {
       });
 
       await run.do('the DM\'s strip says the round and the player\'s name under the hero; the DM\'s die is the arc on that turn', async () => {
-        await calm(dm);
+        await calm(dm); await noBar(dm, 'DM');
         const r = await roundText(dm);
         if (!r || !/^Round \d+$/.test(r.text)) throw new Error(`the DM's strip has no round: ${JSON.stringify(r)}`);
         const by = await dm.evaluate((h) => [...document.querySelectorAll('#order .ord')].map((c) => c.querySelector('.ord-by')?.textContent ?? ''), hero);
