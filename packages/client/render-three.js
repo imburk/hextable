@@ -245,6 +245,16 @@ class Piece {
 
 // A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,
 // where its piece starts so that it walks the path forward; null when no such walk comes with it (T262).
+// #2018: how a creature's level is said (floors.js `levelOfPos` gives the words). `here` is the level in view, `selected` whether this is the selected creature, `phone` a phone-sized screen.
+// Off a phone: a pill on the label, for a creature on another level and for the selected one. On a phone the pill covered the name and the bar: the level follows the name on the same
+// line (`inline`, a creature on another level only), and the selected creature's, when it is the level in view, is said once in a corner (`corner`), not on its label.
+export function levelTag({ lvl, here, selected = false, phone = false }) {
+  if (!lvl) return { label: '', inline: false, corner: '' };
+  const other = lvl.id !== here;
+  if (!phone) return { label: other || selected ? lvl.words : '', inline: false, corner: '' };
+  return { label: other ? lvl.words : '', inline: true, corner: selected && !other ? lvl.words : '' };
+}
+
 // The surfaces of a column a tap may land on: those at or below the ceiling, the test three-build.js uses to hide a level (a floor drawn away must not take the tap meant for the one beneath).
 export const pickable = (map, h, ceiling = Infinity) => surfaces(map, h).filter((sf) => sf.level.z <= ceiling);
 // The floor of a column that the ceiling lifts out of the drawing, when a ray at height y (world units) is inside it and the column has no floor that is drawn (#1711): its hex, else null.
@@ -1265,6 +1275,11 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.place(ident);
     this.#placeDesk();
   }
+  // #2018: on a phone the level of the selected creature, when it is the level in view, is said once in a corner (not on its label).
+  #cornerLevel(words) {
+    if (!this.cornerEl) { if (!words) return; const el = document.createElement('div'); el.className = 'level-corner'; el.setAttribute('role', 'note'); el.hidden = true; this.labels.append(el); this.cornerEl = el; }
+    if (this.cornerEl.textContent !== words) { this.cornerEl.textContent = words; this.cornerEl.hidden = !words; }
+  }
   #labels(C, dt) {
     // #1792: the level in view is the selected creature's (else where most of the party is). A creature on another level names it; the selected one always does (a map of several levels).
     let here = null;
@@ -1273,15 +1288,19 @@ export class ThreeRenderer {
       if (sel?.lvl) here = sel.lvl.id;
       else { const n = {}; let best = 0; for (const a of this.actors.values()) if (a.party && a.lvl) { n[a.lvl.id] = (n[a.lvl.id] ?? 0) + 1; if (n[a.lvl.id] > best) { best = n[a.lvl.id]; here = a.lvl.id; } } }
     }
+    let corner = '';
     for (const [id, a] of this.actors) {
-      { const tag = a.el.querySelector('.lvl'), words = a.lvl && (a.lvl.id !== here || id === this.hl.selected) ? a.lvl.words : '';
-        if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; a.box = null; } }
+      { const tag = a.el.querySelector('.lvl'), t = levelTag({ lvl: a.lvl, here, selected: id === this.hl.selected, phone: this.phone }), words = t.inline ? '' : t.label, inl = t.inline ? t.label : '';
+        if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; a.box = null; }
+        if ((a.el.dataset.lv ?? '') !== inl) { if (inl) a.el.dataset.lv = inl; else delete a.el.dataset.lv; a.el.firstChild.dataset.lv = inl; a.box = null; }       // #2018: on a phone the level follows the name on its own line (style.css)
+        if (t.corner) corner = t.corner; }
       // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
       const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
       a.at = p && !a.above ? p : null;
       a.el.style.display = p && !a.above ? '' : 'none';
       { const on = id === this.hl.marked; if (on !== a.keymark) { a.keymark = on; a.el.classList.toggle('keymark', on); a.box = null; } }       // #1839: the creature the keys marked: a ring and a word on its label (style.css), not a colour alone
     }
+    this.#cornerLevel(corner);
     // #1845: where two names would be drawn over each other, the more important keeps its name (labels.js). The sizes are measured only for a label whose words changed
     // (all reads together, one layout), and nothing else here reads the page.
     const items = [], eye = C.eye;
