@@ -166,3 +166,31 @@ test("a creature that takes no turn (a foe's Unseen Servant, bond.turn none) doe
   assert.ok(ev.some((e) => e.type === "encounterEnd" && e.result === "victory"));
   assert.equal(held(ev).length, 0);
 });
+
+// #2051 (the Cliff Keep rehearsal, finding 4): "Bring them in" left a hero out and every screen said only that he "can't get to the fight". The note says why, and what to do. The 60 ft rule is as it was.
+test("a hero too far to be brought in is told why, and to walk in; the 60 ft rule stays, and players are sent the one note as it stands", () => {
+  const s = table({ staged: 0 });
+  for (const [id, q, r] of [["fighter", -12, 1], ["wizard", -11, 0], ["cleric", -11, 1], ["rogue", 13, -5]]) must(s, { type: "place", actor: id, to: { q, r } });
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: -8, r: 1 } });
+  must(s, { type: "startEncounter", center: { q: -12, r: 1 }, radius: 6 });
+  assert.ok(!s.encounter.order.some((o) => o.id === "rogue"));
+  const r = must(s, { type: "joinFight", who: ["rogue"] });
+  const notes = r.events.filter((e) => e.type === "note" && e.why === "joinFight");
+  assert.equal(notes.length, 1);
+  assert.deepEqual(Object.keys(notes[0]).sort(), ["id", "text", "type", "why"], "no new field");
+  assert.equal(notes[0].id, "rogue");
+  assert.equal(notes[0].text, `${s.entities.rogue.name} is too far to be brought in: walk into the fight to join.`);
+  assert.ok(!s.encounter.order.some((o) => o.id === "rogue"), "still out: the rule is unchanged");
+  assert.deepEqual(viewEvents(r.events, s, PAT).filter((e) => e.type === "note"), notes, "a player is sent the same note");
+});
+
+test("a hero who cannot act is told that, not that the fight is too far", () => {
+  const s = table({ staged: 0 });
+  for (const [id, q, r] of [["fighter", -12, 1], ["wizard", -11, 0], ["cleric", -11, 1], ["rogue", 13, -5]]) must(s, { type: "place", actor: id, to: { q, r } });
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: -8, r: 1 } });
+  must(s, { type: "startEncounter", center: { q: -12, r: 1 }, radius: 6 });
+  s.entities.rogue.hp = 0; s.entities.rogue.cond = { ...s.entities.rogue.cond, stable: true };
+  const r = must(s, { type: "joinFight", who: ["rogue"] });
+  const note = r.events.find((e) => e.type === "note" && e.why === "joinFight");
+  assert.equal(note.text, `${s.entities.rogue.name} can't act, so can't be brought into the fight.`);
+});
