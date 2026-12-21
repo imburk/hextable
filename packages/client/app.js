@@ -4215,11 +4215,11 @@ async function runHostModule() {
   if (out.ok) { keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
   else toast(out.text, false, 15000);
 }
-// The Host choices lead with the module once this device has hosted one (the starter valley is still there, and still one tap).
+// The Host choices lead with the module, always, as the filled button (#2039); once this device has hosted one the starter valley's button goes quiet. The valley and a saved table are still there, one tap each.
 function syncHost() {
   const last = loadHostLast(), module = hostPrefers(last) === 'module';
   $('host-what').classList.toggle('module-first', module);
-  $('host-module').classList.toggle('quiet', !module); $('lobby-host').classList.toggle('quiet', module);
+  $('host-module').classList.toggle('quiet', !module); $('lobby-host').classList.toggle('quiet', module && !!last);
   $('host-module-last').textContent = hostLastLine(last); $('host-module-last').hidden = !last;
 }
 // Open a saved table (#1818): the file goes to the server, which makes a NEW table of it; this window is then seated as its DM. `savedWhere` says which line shows the progress.
