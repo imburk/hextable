@@ -35,8 +35,8 @@ function stopped(map, B, p, zp, q, zq, lists) {
 // ---------- floors on the way between two levels (#2047) ----------
 // A line of sight between two levels is stopped by a floor it passes through, in any column along it (`floorBetween` reads only the column of the lower end). A floor is a level's tile at its height,
 // `level.z + tile.h` (a water tile's is its bed: the surface is no floor to look through). The floor the eye stands on, or is over, is not between: in the eye's own column the surfaces at or below
-// its height are left out (a creature at the rim of a hole looks down it); one above it (a loft over it) is counted if the line reaches it. The far end's column is read whole: a line that comes up under
-// a floor to a place on it, or to a creature over it, has crossed it (`inView` asks both ways round, so the place is seen from the eye that can see it). A hole (no tile in a column), a pit, a stair, the
+// its height are left out (a creature at the rim of a hole looks down it); one above it (a loft over it) is counted if the line reaches it. The far end's column is read whole for a place (a line that comes up under
+// a floor to a tile has crossed it; `inView` asks both ways round, so the tile is seen from the eye that can see it), but not for a creature (`stands`): the floor under a creature is not between it and an eye. A hole (no tile in a column), a pit, a stair, the
 // edge of a level let the line through as the map says. Asked only of two positions that are on different levels (`under`), so one level's sight, hills and dips of its tiles included, is as it was.
 const SAMPLE = FT / 2;                                     // how far apart the line is looked at for the columns it crosses: a hex is 5 feet across
 const floorOf = (sf) => (sf.tile.t === 'water' && Number.isFinite(sf.tile.depth) ? sf.z - sf.tile.depth : sf.z);
@@ -44,7 +44,7 @@ const crossLevels = (map, a, b) => map.levels.length > 1 && under(map, a)?.level
 // Does a floor lie across the straight line from point p (at height za, the eye) to point q (at zb)? `a` is the eye's position. The eye's own floor is not crossed where the line leaves the eye's column,
 // but the line that went down through it there (the eye is at the middle of its hex, over its own floor) is under the ground of the columns it then runs through: a floor of such a column (at or below the
 // eye, no lower than where the line left the eye's column) is across it. So a line down to a cellar under the yard is stopped by the yard, and one down a hole beside the eye, whose column holds no such floor, is not.
-function floorOnLine(map, G, p, za, q, zb, a) {
+function floorOnLine(map, G, p, za, q, zb, a, b, stands) {
   const len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(len / SAMPLE)), ka = col(a);
   let under = -Infinity;                                   // the lowest height the line reaches in the eye's own column
   // The line is looked at every half hex and the samples that fall in one column are one run. The stretch of the line a run stands for is where the line enters and leaves its hex; where it only grazes a corner
@@ -59,6 +59,9 @@ function floorOnLine(map, G, p, za, q, zb, a) {
     for (const sf of surfaces(map, h)) {
       const f = floorOf(sf);
       if (k === ka && sf.z <= a.z) continue;
+      // The floor a creature stands on is not between it and an eye at its own hex or the next (`stands`: a creature on a roof is seen from the ground at the roof's foot); further out, a line that is under that floor, or
+      // reaches it, is under the ground it stands on, as the line to a creature in a room under the yard is under the yard.
+      if (stands && sf.z === b.z) { if (G.dist(h, b) > 1 && f >= lo) return true; continue; }
       if (f >= lo && f <= hi) return true;
       if (k !== ka && f > hi && sf.z <= a.z && f >= under) return true;
     }
@@ -80,7 +83,7 @@ const MEMO_MAX = 200000;                                   // lines kept per map
 // With `what` = 'sight' the lines are stopped by whatever blocks sight alone (a curtain too, a
 // window or a rail not): that is seeing, where 'both' is reaching.
 // `floors` false reads no floor between the two, only what stands on the way (a spell's light through a level players are not sent: `shine`); 'column' reads only the floor in the column of the lower end, as before #2047 (a light source's own line, `litPast`).
-export function sightline(map, a, b, what = 'both', floors = true) {
+export function sightline(map, a, b, what = 'both', floors = true, stands = false) {
   const B = barriers(map), G = gridOf(map);
   let had = memo.get(map);
   if (!had || had.sig !== B.sig || had.at.size > MEMO_MAX) memo.set(map, had = { sig: B.sig, at: new Map() });
@@ -95,9 +98,9 @@ export function sightline(map, a, b, what = 'both', floors = true) {
     const between = floors === true && what === 'sight' && crossLevels(map, a, b);       // two levels: a floor on the way stops the line (above)
     // A corner counts if it is reached and is on the target's own side of any wall that cuts through its hex.
     for (const k2 of G.corners(b, CORNER)) {
-      if (!stopped(map, B, p, a.z, k2, b.z, [what]) && !stopped(map, B, c, b.z, k2, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, k2, b.z, a))) corners++;
+      if (!stopped(map, B, p, a.z, k2, b.z, [what]) && !stopped(map, B, c, b.z, k2, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, k2, b.z, a, b, stands))) corners++;
     }
-    v = { centre: !stopped(map, B, p, a.z, c, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, c, b.z, a)), corners, low: what === 'both' && stopped(map, B, p, a.z, c, b.z, ['low']) };
+    v = { centre: !stopped(map, B, p, a.z, c, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, c, b.z, a, b, stands)), corners, low: what === 'both' && stopped(map, B, p, a.z, c, b.z, ['low']) };
   }
   had.at.set(k, v);
   return v;
@@ -111,16 +114,17 @@ export function inSight(map, a, b) {
 }
 
 // Can anything at one position see the other, past whatever blocks sight? Either way round will do.
-export function inView(map, a, b) {
-  const ab = sightline(map, a, b, 'sight');
+// `standA`, `standB`: that end is a creature (it stands on a floor of its own, or is over one), so the floor under it is not between it and an eye (`floorOnLine`): a creature on a roof is seen from the ground at the roof's foot.
+export function inView(map, a, b, standA = false, standB = false) {
+  const ab = sightline(map, a, b, 'sight', true, standB);
   if (ab.centre || ab.corners > 0) return true;
-  const ba = sightline(map, b, a, 'sight');
+  const ba = sightline(map, b, a, 'sight', true, standA);
   return ba.centre || ba.corners > 0;
 }
 // Between two creatures (or a creature and a position): does any part of one see any part of the other?
 export function inViewOf(map, a, b) {
   const G = gridOf(map), pa = a.pos ? footprint(a, a.pos, G) : [a], pb = b.pos ? footprint(b, b.pos, G) : [b];
-  return pa.some((x) => pb.some((y) => inView(map, x, y)));
+  return pa.some((x) => pb.some((y) => inView(map, x, y, !!a.pos, !!b.pos)));
 }
 
 export const COVER = { none: 0, half: 2, threeQuarters: 5 };
