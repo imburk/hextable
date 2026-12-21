@@ -490,19 +490,20 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (returnFocus) (to.offsetParent !== null || getComputedStyle(to).position === 'fixed' ? to : token).focus({ preventScroll: true });
     change('close');
   }
-  // #2050: a die with lines in "Waiting for you" (above the arc) opens that list and not the place a card folded the menu away from: a DM whose menu was folded at the bottom of DM tools found the list hundreds
-  // of pixels above the pane. Only the list's own lines count (#2050b): the badge also counts the to-do cards, which can be lit while a question folded the menu, and that die must still return to the folded place.
-  const badged = () => { const l = $('waiting-list'); return !!l && !l.hidden && l.children.length > 0 && !$('menu-waiting').hidden; };
+  // #2050: a die that has something NEW waiting since the menu was folded opens "Waiting for you" (above the arc), not the place the fold left: a DM whose menu was folded at the bottom of DM tools found the list
+  // hundreds of pixels above the pane. What already waited when the fold came (#2050b: a to-do card or a join request lit while a question folded the menu) does not count, and that die returns to the folded place.
+  const waitN = () => (!$('menu-waiting') || $('menu-waiting').hidden ? 0 : Number($('menu-waiting').dataset.count) || 0);
+  let foldedN = 0;                  // what waited when the menu was folded
   const toggle = () => {
     if (isOpen) return close();
-    const waits = badged(), at = waits ? [] : folded;
+    const waits = !!folded && waitN() > foldedN, at = waits ? [] : folded;
     open(at, token);
     if (waits && isOpen) { const w = $('menu-waiting'); if (w) w.scrollTop = 0; }
   };
   // A prompt or a card arrived (Decision 2): the menu folds away, and it stays away. It remembers its place (and each section its scroll) for the next tap on the token.
   function fold() {
     if (!isOpen) return false;
-    folded = [...path]; close(false);
+    folded = [...path]; foldedN = waitN(); close(false);
     return true;
   }
   // One level back: an open section shuts (the focus stays on its bar, so a keyboard keeps its place); "all on one page" goes back to the bars; More to the arc.
