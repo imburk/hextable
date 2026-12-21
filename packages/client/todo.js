@@ -11,7 +11,8 @@
 // It is its own module with one mount point, so the one-token menu (docs/specs/one-token-menu.md, M6) can move it to "Waiting for you".
 import { CONTENT } from './shared/content/index.js';
 import { cardFacts, DAMAGE_TYPES } from './shared/todo.js';
-import { spellStats, current } from './shared/engine.js';
+import { spellStats, current, aloft } from './shared/engine.js';
+import { unseenCreature, under, regionAt } from './shared/space.js';
 import { groupCards } from './todogroups.js';
 import { bringNote } from './adventurepanel.js';
 import { levelReady, levelNext, levelUpWhy } from './levelup.js';
@@ -108,7 +109,48 @@ export function levelRequests(s, heard = []) {
   return [...out.values()];
 }
 
-export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null, busy = () => false }) {
+// #2048 (dress rehearsal KT50, finding 3): an area that catches creatures the party does not know of. The engine rolls their saves and damage like any other's and tells players nothing of them (right),
+// so the DM's own card for the spell read "Nothing to do" while four skeletons died in a room nobody had been shown. The DM's alone: it reads the whole state, which a player is never sent, and sends nothing.
+// `reachedUnseen(s, events)`: for each `cast` event of an area (it names `hexes`) in one update's events, the creatures its saves, damage and deaths name that the party has no knowledge of (the DM hid them, or they stand in a room not
+// shown, or the same update says one "comes into view"), as they stand in `s`, the state after the update. -> [{ spell, by, rows: [{ id, name, place, how: 'died' | 'hurt' | 'unhurt', hp, dead }] }], one per cast with any.
+const REACH = new Set(['save', 'damage', 'died', 'cond']);
+const ABOUT = (ev) => (ev.type === 'damage' ? ev.target : ev.id);
+const unknownTo = (s, e) => !!e && e.side !== 'party' && !e.melded && !!e.pos && (!!e.hidden || unseenCreature(s.map, e, (c) => aloft(s, c)));
+export function reachedUnseen(s, events) {
+  if (!s?.map || !s.entities || !Array.isArray(events)) return [];
+  const out = [], revealed = new Set(events.filter((ev) => ev?.type === 'revealed' && typeof ev.id === 'string').map((ev) => ev.id));
+  for (let i = 0; i < events.length; i++) {
+    const cast = events[i];
+    if ((cast?.type !== 'cast' && cast?.type !== 'act') || !Array.isArray(cast.hexes)) continue;
+    const seen = new Map();
+    for (let j = i + 1; j < events.length && events[j]?.type !== 'cast' && events[j]?.type !== 'act'; j++) {
+      const ev = events[j];
+      if (!REACH.has(ev?.type)) continue;
+      const id = ABOUT(ev), e = typeof id === 'string' && Object.hasOwn(s.entities, id) ? s.entities[id] : null;
+      if (!e || (!revealed.has(id) && !unknownTo(s, e))) continue;
+      const row = seen.get(id) ?? { id, name: String(e.name ?? id), place: '', how: 'unhurt', hp: e.hp, dead: !!e.dead };
+      if (ev.type === 'damage' && ev.amount > 0) row.how = 'hurt';
+      if (ev.type === 'died' || e.dead) row.how = 'died';
+      seen.set(id, row);
+    }
+    if (!seen.size) continue;
+    for (const row of seen.values()) {
+      const e = s.entities[row.id], sf = e.pos ? under(s.map, e.pos) : null, r = sf ? regionAt(s.map, sf.level.id, e.pos) : null;
+      row.place = r && !r.revealed ? String(r.name || r.id) : '';      // only a room not shown is named: a creature the DM hid in a shown one is not in "a room the party has not seen"
+    }
+    out.push({ spell: String(cast.name ?? 'The area'), by: typeof cast.actor === 'string' ? cast.actor : null, rows: [...seen.values()] });
+  }
+  return out;
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// The words of the card: "Fireball also reached 4 creatures in 2. Barracks that the party has not seen: 4 died." The spell's own card says "Nothing to do"; this one asks the DM whether that is what they want.
+export function unseenWords(n) {
+  const rows = n.rows, places = [...new Set(rows.map((r) => r.place).filter(Boolean))];
+  const tally = ['died', 'hurt', 'unhurt'].map((h) => [h, rows.filter((r) => r.how === h).length]).filter(([, c]) => c).map(([h, c]) => (h === 'died' ? `${c} died` : `${c} ${h}`));
+  return `${n.spell} also reached ${plural(rows.length, 'creature', 'creatures')}${places.length ? ` in ${places.join(' and ')}` : ''} that the party has not seen: ${tally.join(', ')}.`;
+}
+
+export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null, busy = () => false, undo = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
   const opened = new Set();        // 'n:more' / 'n:tools': the folds the DM opened
@@ -117,6 +159,9 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
   let heard = [];                  // the notes to the DM that came in as events since the page opened (the table's DM state carries no timeline)
   let seenReq = null;              // the requests the DM has been told of
   let bringing = null;             // #2040: the card whose "Show it and bring them in" is still sending its steps: its button says so and is off, so a second press cannot start a second run
+  let areas = [], areaN = 0;        // #2048: the notes of areas that reached creatures the party does not know of, heard as events (kept in memory like `heard`: a reload forgets them)
+  const seenArea = new Set();            // the notes the DM has been told of
+  const gone = new Set();          // the keys of those the DM dismissed
   let queue = [], pump = null;     // the steps of a "Show it and bring them in" still to send, one at a time while the beats play
 
   const S = () => state();
@@ -125,6 +170,12 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     return (Array.isArray(s?.todo?.cards) ? s.todo.cards : []).filter((c) => (c.kind !== 'run' || (s.entities[c.actor] && !s.entities[c.actor].dead)) && !valleyLeftovers(c));
   };
   const requests = () => (isDM() && S() ? levelRequests(S(), heard).filter((r) => !hidden.has(r.key)) : []);
+  // The notes still true: one is dropped once any creature it names has moved on from what the area left it (an Undo put it back, the DM changed it) or none of them is unknown to the party any more (their room was shown).
+  const notes = () => {
+    const s = S();
+    if (!isDM() || !s?.entities) return [];
+    return areas.filter((a) => !gone.has(a.key) && a.rows.every((r) => Object.hasOwn(s.entities, r.id) && s.entities[r.id].hp === r.hp && !!s.entities[r.id].dead === r.dead) && a.rows.some((r) => unknownTo(s, s.entities[r.id])));
+  };
   const cond = (e) => Object.keys(e.cond ?? {});
   const stat = (e) => `HP ${e.hp}/${e.maxHp}${e.tempHp ? ` (+${e.tempHp})` : ''} · AC ${e.ac}${cond(e).length ? ` · ${cond(e).map((c) => CONTENT.conditions[c]?.name ?? c).join(', ')}` : ''}${e.dead ? ' · dead' : ''}`;
 
@@ -185,6 +236,15 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
 
+  // An area that caught creatures the party does not know of (#2048): the words that ask, who and where, Undo (the table's own, which takes back the last step: it is offered only while that step is this spell) and Dismiss.
+  function unseenCard(a) {
+    const who = a.rows.map((r) => `${r.name} (${r.how})`).join(', ');
+    return `<article class="todo-card todo-unseen" data-unseen="${esc(a.key)}" data-kind="unseen"><header><b>${esc(a.spell)} reached creatures the party has not seen</b><span class="todo-who">${esc(S().entities[a.by]?.name ?? 'an area')}</span></header>`
+      + `<p class="todo-text todo-left">${esc(unseenWords(a))}</p><p class="note todo-rest">${esc(who)}. The players were told nothing of them. Undo takes the spell back while it is the last step; Dismiss keeps what happened.</p>`
+      + `<div class="todo-foot"><button type="button" class="todo-act todo-unseen-undo" data-unseen-undo="${esc(a.key)}">Undo ${esc(a.spell)}</button>`
+      + `<button type="button" class="todo-lvx" data-unseen-x="${esc(a.key)}">Dismiss</button></div></article>`;
+  }
+
   // A player's request to level up (#1944): who asked, and the DM's own Level up button for that character (`levelUp`, the same as the DM tab's). Where the level cannot be taken now
   // (in a fight, no build sheet) the button is off and the reason is said in words on the card.
   function request(r) {
@@ -211,7 +271,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
 
   function sync() {
     if (!mount) return;
-    const s = S(), cards = isDM() && s ? open() : [], reqs = requests();
+    const s = S(), cards = isDM() && s ? open() : [], reqs = requests(), unseen = notes();
     // What was told of before: nothing on the first look at a table (a reload finds its cards waiting; it need not shout), then each new card once.
     const top = cards.reduce((m, c) => Math.max(m, c.up ?? c.n), 0);
     if (seen === null) seen = top;
@@ -227,14 +287,17 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       for (const k of keys) seenReq.add(k);
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].by || 'a player'} asks to level up ${fresh[0].name}` : `${fresh.length} players ask to level up`, true);
     }
-    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null), bringing]);
-    mount.hidden = !cards.length && !reqs.length;
+    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null), bringing, unseen.map((a) => a.key)]);
+    const freshAreas = unseen.filter((a) => !seenArea.has(a.key));
+    for (const a of unseen) seenArea.add(a.key);
+    if (freshAreas.length && document.body.classList.contains('drawer-open') === false) toast(freshAreas.length === 1 ? `To do: ${freshAreas[0].spell} reached creatures the party has not seen` : `${freshAreas.length} areas reached creatures the party has not seen`, true);
+    mount.hidden = !cards.length && !reqs.length && !unseen.length;
     if (next === sig) return;
     sig = next;
     if (edit && !cards.some((c) => c.n === edit.n)) edit = null;
     if (face && !cards.some((c) => c.n === face.n)) face = null;
     for (const k of [...opened]) if (!cards.some((c) => c.n === Number(k.split(':')[0]))) opened.delete(k);
-    mount.innerHTML = cards.length || reqs.length ? `<h3>To do <span class="todo-n">${cards.length + reqs.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
+    mount.innerHTML = cards.length || reqs.length || unseen.length ? `<h3>To do <span class="todo-n">${cards.length + reqs.length + unseen.length}</span></h3><p class="note">What the engine left for you: what to ask, and a tap to apply it. Dismiss takes a card away (Undo brings it back).</p>${unseen.map(unseenCard).join('')}${reqs.map(request).join('')}${stack(cards)}${cards.length > 1 ? '<div class="row"><button type="button" class="quiet" data-done="all">Dismiss all</button></div>' : ''}` : '';
     // A tool just opened is brought into view: on a phone the dock covers the foot of the menu.
     if (edit || face) mount.querySelector('.todo-form')?.scrollIntoView({ block: 'nearest' });
   }
@@ -304,11 +367,27 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     btn.click();
   }
 
+  // "Undo <spell>" on an unseen-area card (#2048): the table's own Undo, the one the DM's chips and DM tools send, which takes back the last step; so it is sent only while the last step is this spell (the Undo
+  // button names it: "<name> cast Fireball"), and a spell with later steps is told so and left alone. `undo` is the page's, or the button of DM tools. A press while the beats play is not sent and the card stays (#2048, `skipping`).
+  function undoArea(key) {
+    const a = notes().find((x) => x.key === key);
+    if (!a) return void toast('That is not in the table now.', true);
+    if (busy()) return void toast('One moment, the last step is still playing.', true);
+    const btn = !undo && typeof document.getElementById === 'function' ? document.getElementById('dm-undo') : null;
+    const last = String(btn?.querySelector?.('small')?.textContent ?? '');
+    if (!undo && (!btn || btn.disabled)) return void toast('There is nothing to undo.', true);
+    if (!undo && !last.toLowerCase().includes(a.spell.toLowerCase())) return void toast(`The last step was not ${a.spell} (it was: ${last || 'something else'}). Undo in DM tools takes steps back one at a time.`, true);
+    if (undo) { if (undo(a) === false) return void toast('The table is busy or offline: nothing was undone.', true); } else btn.click();
+    sig = null;
+  }
+
   mount?.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
     if (!b || !mount.contains(b)) return;
     if (b.dataset.lvgo) return openLevelUp(b.dataset.lvgo);
     if (b.dataset.lvx) { hidden.add(b.dataset.lvx); sig = null; return sync(); }          // a request is not an engine card: Dismiss hides it here (it comes back after a reload while the level is not taken)
+    if (b.dataset.unseenX) { gone.add(b.dataset.unseenX); sig = null; return sync(); }
+    if (b.dataset.unseenUndo) return undoArea(b.dataset.unseenUndo);
     if (b.dataset.done) return act({ type: 'todoDone', ...(b.dataset.done === 'all' ? { all: true } : { n: Number(b.dataset.done) }) });
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
     if (b.dataset.bring && cardEl && !crEl) return bring(Number(cardEl.dataset.n));
@@ -351,11 +430,15 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
 
   // `events(list)`: every update's events, from the page: a note from a player to the DM that asks for a level (levelup.js `askText`) becomes a card. Kept in memory: a reload forgets it (the log still has the note).
   function events(list) {
+    if (isDM() && S()) {         // #2048: an area that reached creatures the party does not know of (the state is the one after these events)
+      const found = reachedUnseen(S(), list);
+      if (found.length) { areas = [...areas, ...found.map((a) => ({ ...a, key: `u${++areaN}` }))].slice(-20); sig = null; }
+    }
     const add = (Array.isArray(list) ? list : []).filter((ev) => ev?.type === 'privateNote' && ev.to === 'dm' && ev.from !== 'dm' && typeof ev.text === 'string' && ASKED.test(ev.text.trim()));
     if (!add.length) return;
     heard = [...heard, ...add.map((ev) => ({ type: ev.type, from: ev.from, to: ev.to, text: ev.text }))].slice(-100);
     sig = null;
   }
 
-  return { events, sync, count: () => (isDM() ? open().length + requests().length : 0), cards: () => (isDM() ? [...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting };
+  return { events, sync, count: () => (isDM() ? open().length + requests().length + notes().length : 0), cards: () => (isDM() ? [...notes().map((a) => ({ n: `unseen:${a.key}`, kind: 'unseen', name: `${a.spell} reached creatures the party has not seen` })), ...requests().map((r) => ({ n: `lv:${r.key}`, kind: 'levelup', name: `${r.by || 'a player'} asks to level up ${r.name}` })), ...open()] : []), waiting };
 }
