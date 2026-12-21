@@ -638,7 +638,7 @@ function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.te
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
-// #1897: the aim of the hero whose turn it is, when the selection leaves that hero: `Back to <hero>` (the turn line) brings the selection back and arms it again, on the same turn only.
+// #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
 // #1900: the engine's refusal for a spell that needs a creature the caster can see, with what would do (sightwords.js)
 const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS });
@@ -1577,10 +1577,10 @@ function hintWords(offer, waits) {
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
 }
-// The turn line (tracker.js `screenTurnLine`): one line above the token in a fight, with End turn on the viewer's own turn.
+// The words of a turn (tracker.js `screenTurnLine`) and of its End turn and Skip. The turn line itself is gone (#2020, T1b): the strip says whose turn it is, the sheet has End turn, the note over the die has the rest.
 let skipAsk = null;       // #1809: the DM's first tap on "Skip <hero>'s turn" (another player's): { id, at }; the second tap within SKIP_ASK_MS sends it
 const SKIP_ASK_MS = 6000;
-// The words of End turn / Skip for a creature whose turn it is: `{ text, skip }` (the turn line's button and the sheet's `#c-end` say the same).
+// The words of End turn / Skip for a creature whose turn it is: `{ text, skip }` (the sheet's `#c-end` and key N say the same).
 function endWordsOf(e) {
   const their = playedByOther(e), asked = !!skipAsk && skipAsk.id === e.id && Date.now() - skipAsk.at < SKIP_ASK_MS;
   return { skip: their, text: their ? (asked ? `Skip ${shownName(S, e)}'s turn? Tap again` : `Skip ${shownName(S, e)}'s turn`) : 'End turn' };
