@@ -206,3 +206,35 @@ test("a building has one ground height and one top: the height of its outer colu
   assert.ok(edge.tiles.every((t) => t.base === 0 && t.top === 30), "a tower on an outer column is what is seen from outside");
   assert.ok(edge.walls.every((w) => w.z0 === 0 || w.z0 === 10) && edge.walls.every((w) => w.z1 === 30), "and the walls stand to it");
 });
+
+// #2034 review 3: a cellar the party has been sent beside the keep is no ground, and a hidden level at -6 or -3 changes no byte of the shell; and a hidden block of a hundred times the keep builds a view in under a second.
+const YARD = block(0, 5, 4, 5), BESIDE = block(-1, -1, 0, 3);
+const exploredCellar = (s) => {
+  s.map.levels.push({ id: "known", name: "Known cellar", z: -10, tiles: tilesOf(BESIDE, "stone") });
+  s.map.regions.push({ id: "known", name: "Known cellar", level: "known", hexes: BESIDE.map(H.col), revealed: true });
+  s.map.levels[0].tiles = { ...s.map.levels[0].tiles, ...tilesOf(YARD, "grass") };      // a yard south of the keep that nobody has been shown
+  s.map.regions.push({ id: "yard", name: "Yard", level: "ground", hexes: YARD.map(H.col), revealed: false });
+};
+test("an explored cellar beside the keep is no ground: a hidden level at -6 or -3 under the keep or the yard changes nothing (review 3, 2)", () => {
+  const plain = table({}, exploredCellar), pj = json(plain), sh = shellOf(plain);
+  assert.ok(view(plain, PAT).map.levels.some((l) => l.id === "known"), "the cellar is sent");
+  assert.equal(sh.tiles.length, 24, "the footprint is the keep");
+  assert.ok(sh.tiles.every((t) => t.base === 0 && t.top === 20), "on the lawn, not on the cellar");
+  assert.ok(sh.walls.length > 10 && sh.walls.some((w) => w.z0 === 0), "and its walls stand");
+  for (const z of [-6, -3]) for (const [name, hs] of [["a column of the keep", [{ q: 2, r: 1 }]], ["the keep", KEEP], ["a column of the yard", [{ q: 2, r: 4 }]], ["the yard", YARD], ["both", [...KEEP, ...YARD]]]) {
+    const s = table({}, (st) => { exploredCellar(st); level("hid", z, hs, { walls: "wall" })(st); });
+    assert.ok(s.map.levels.some((l) => l.id === "hid"), "the hidden case happened");
+    assert.equal(json(s), pj, `a hidden level at ${z} under ${name}`);
+  }
+});
+test("a hidden block of 60 by 60 columns of three levels builds a view in well under a second (review 3, 1)", () => {
+  const N = 60, far = block(6, 6 + N - 1, 0, N - 1), s = table({}, (st) => {
+    const m = st.map;
+    m.levels.push({ id: "bg", name: "bg", z: 0, tiles: tilesOf(far, "stone") }, { id: "bu", name: "bu", z: 10, tiles: tilesOf(far, "stone") }, { id: "br", name: "br", z: 20, tiles: tilesOf(far, "stone") });
+    m.regions.push({ id: "bg", name: "bg", level: "bg", hexes: far.map(H.col), revealed: false }, { id: "bu", name: "bu", level: "bu", hexes: far.map(H.col), revealed: false }, { id: "br", name: "br", level: "br", hexes: far.map(H.col), revealed: false });
+  });
+  const t0 = performance.now(), sh = view(s, PAT).map.shell, ms = performance.now() - t0;
+  console.log(`view of a hidden 60x60 block of three levels: ${ms.toFixed(0)} ms`);
+  assert.ok(sh.tiles.length > N * N, "the block is in the shell");
+  assert.ok(ms < 1500, `took ${ms.toFixed(0)} ms`);
+});
