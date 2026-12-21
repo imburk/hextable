@@ -2386,3 +2386,13 @@ Client only: the engine's `use` and its reach (`nearObject`) are as they were, a
 - **The Use list** on the sheet also holds the objects in sight (a clear line, within 60 ft) and out of reach, greyed (`.ap-row.far`, still tappable), "Lever 2, 15 ft: walk and pull"; a tap does what the card's button does.
 - **A hero over an object.** A tap on the selected hero's own body where an object he could use stands on his hex, or a door is drawn under the finger, asks "Which did you mean?": the hero (the tap goes on as it always did: select, then the sheet) or the object (its card).
 - Not done: the Opportunity Attack question of a move (`oaAsk`) and the drop question of `tapAsk` are not asked before the walk; the card names who may strike as the hero goes instead.
+
+## What the phones are told of (#2041; dress rehearsal KT49, minor 4)
+
+Client only, from events a viewer is already sent (`region`, `skipped` and `fell` are sent as they are; `view-events.js`): no new view field, no engine change. The choices are pure in `logview.js` (`noticeToast`, `lastLineOwns`, `askTheDm`), played by `beat()` and `pastWords()` in `app.js`, tested in `test/revealtoast.test.js`.
+
+- **A room the DM shows is toasted** to every player, "The party sees 2. Gatehouse yard.", the words of the log line, for 4.5 s. Only where the viewer's own map has the region revealed (a roof layer has no line; a region the viewer is not told of is not in its map), and not in an update that also moves someone: walking into a room shows it too, and the walker sees that. The DM at a table, who did it, is not toasted; a solo table is.
+- **A skipped turn is toasted** to every seat that was sent the event, "The DM skipped Zaarth's turn." (the skip is public at the table; `skipped` is not sent for a creature the viewer is not told of).
+- **A fall is the last line of every phone** (`lastLineOwns`: for a `fell` event the last-thing line counts every creature as the viewer's), as it already was for the faller's; any other event still names only the viewer's own creatures.
+- **A tap past the edge of the shown map says who to ask:** "The DM has not shown that yet; ask the DM." (`askTheDm` adds it to `tilepick.js`'s `PAST_EDGE_WORDS`, which keeps its own words and its test).
+- Not done: the DM's desk has no last-line box (player-screen.md, Decision 5), so a fall is not kept there; `lastline.js` does not list `skipped` in its `TYPES`, so a skipped turn still does not become its controller's last line (both outside this issue's files).

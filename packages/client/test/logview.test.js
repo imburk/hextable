@@ -194,3 +194,10 @@ test('#2025: the reader is at the newest line unless the list ends well below wh
   assert.equal(L.atNewest(900, 500), false);
   assert.equal(L.atNewest(400, 500), true);
 });
+
+test('#2041: a room the DM showed and a skipped turn are notices (revealtoast.test.js has the rest)', () => {
+  const map = { regions: [{ id: 'gate', revealed: true }] };
+  assert.deepEqual(L.noticeToast({ type: 'region', region: 'gate' }, ['The party sees Gatehouse yard.'], { map, items: [] }), { text: 'The party sees Gatehouse yard.', ms: 4500 });
+  assert.deepEqual(L.noticeToast({ type: 'skipped', id: 'a' }, ["The DM skipped Zaarth's turn."], {}), { text: "The DM skipped Zaarth's turn.", ms: 4500 });
+  assert.equal(L.noticeToast({ type: 'attack' }, ['x'], { map }), null);
+});
