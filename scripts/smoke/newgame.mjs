@@ -1,3 +1,8 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { run as adventure } from '../adventure.mjs';
 import { sleep, lobbyPanel, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openTab, openMenu } from './lib.mjs';
 
 // ---------- new game and leave are easy to find (docs/DEBT.md T16, issue #223) ----------
@@ -222,6 +227,87 @@ async function valley(browser, url, label, opts) {
   });
 }
 
+// ---------- Host: what are you running? (#2019) ----------
+// Hosting asks what the table is for. A module chosen there goes through the same dialog and report as Add a module, and the table opens on the module's map and party: the starter valley is never
+// shown (the splash stays over the table while the module is sent, and every frame the page drew with the valley as the game's state has the splash over it). The starter valley is still offered
+// and still hosts as before; once a module has been hosted from this device it is the choice the screen leads with. The module is the worked example (examples/adventures/flooded-mill/).
+const MILL = fileURLToPath(new URL('../../examples/adventures/flooded-mill/', import.meta.url));
+async function hostModule(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const dir = mkdtempSync(join(tmpdir(), 'smoke-hostmodule-'));
+    const ctx = await browser.newContext(opts);
+    try {
+      const file = join(dir, 'mill.hextable-adventure.zip');
+      const built = await adventure(['build', MILL, '-o', file]);
+      if (built.code) throw new Error(`the script could not build the example: ${built.stderr.join(' ')}`);
+      const zip = { name: 'mill.hextable-adventure.zip', mimeType: 'application/zip', buffer: readFileSync(file) };
+      const page = await ctx.newPage();
+      run.watch(page);
+      const tap = (sel) => (opts.hasTouch ? page.locator(sel).tap() : page.click(sel));
+      await page.addInitScript(() => {
+        window.__frames = [];
+        const f = () => { const s = window.hextable?.state; if (s) window.__frames.push({ from: s.map?.from ?? null, cover: +getComputedStyle(document.getElementById('splash')).opacity }); requestAnimationFrame(f); };
+        requestAnimationFrame(f);
+      });
+      await run.do('Host asks what you are running: a module, a saved table, the starter valley, and leads with the valley on a first visit', async () => {
+        await open(page, url); await waitShown(page, '#lobby');
+        await page.click('#start-host');
+        for (const id of ['#host-module', '#lobby-open', '#lobby-host']) if (!(await shown(page, id))) throw new Error(`${id} is not on the Host panel`);
+        if (!/what are you running/i.test(await text(page, '#host-what-h'))) throw new Error('the step is not named');
+        if (await page.$eval('#lobby-host', (e) => e.classList.contains('quiet'))) throw new Error('the starter valley is not the lead choice on a first visit');
+        if (!(await page.$eval('#host-module', (e) => e.classList.contains('quiet')))) throw new Error('the module is the lead choice with none hosted before');
+      });
+      await run.do('a file that is not a module is refused with its reason, and nothing is hosted', async () => {
+        const [fc] = await Promise.all([page.waitForEvent('filechooser'), tap('#host-module')]);
+        await fc.setFiles({ name: 'not.zip', mimeType: 'application/zip', buffer: Buffer.from('this is not a zip file at all') });
+        await waitShown(page, '#mi-problems');
+        if (!(await shown(page, '#lobby'))) throw new Error('the lobby went');
+        await tap('#mi-ok'); await waitShown(page, '#modimport', false);
+      });
+      await run.do('a module is read and reported as Add a module does, before anything is hosted; Cancel hosts nothing', async () => {
+        const [fc] = await Promise.all([page.waitForEvent('filechooser'), tap('#host-module')]);
+        await fc.setFiles(zip);
+        await waitShown(page, '#mi-go');
+        if (!/Host this module/.test(await text(page, '#mi-go'))) throw new Error(`the button says ${await text(page, '#mi-go')}`);
+        if (!/Flooded Mill/.test(await text(page, '#mi-name'))) throw new Error('the module is not named');
+        if (!(await shown(page, '#mi-report'))) throw new Error('no report');
+        if ((await text(page, '#mi-report')).length < 40) throw new Error('the report is empty');
+        if (!(await inView(page, '#mi-go'))) { await page.locator('#mi-go').scrollIntoViewIfNeeded(); if (!(await inView(page, '#mi-go'))) throw new Error('Host this module cannot be reached'); }
+        await tap('#mi-cancel'); await waitShown(page, '#modimport', false);
+        if (await page.evaluate(() => !!window.hextable?.state)) throw new Error('Cancel opened a table');
+        if (await page.evaluate(() => sessionStorage.getItem('hextable.session'))) throw new Error('Cancel hosted a table');
+      });
+      await run.do('Host this module opens the table on the module\'s map and party; the valley is never shown', async () => {
+        const [fc] = await Promise.all([page.waitForEvent('filechooser'), tap('#host-module')]);
+        await fc.setFiles(zip);
+        await waitShown(page, '#mi-go'); await tap('#mi-go');
+        await wait(page, () => window.hextable?.state?.map?.from?.startsWith('flooded-mill/') && document.querySelector('#dm-table code')?.textContent.length === 6, null, 20000);
+        const info = await page.evaluate(() => { const s = window.hextable.state, m = Object.values(s.campaign.modules)[0]; return { mods: Object.keys(s.campaign.modules), begun: m.begun != null, party: Object.values(s.entities).filter((e) => e.side === 'party').length }; });
+        if (info.mods.join() !== 'flooded-mill' || !info.begun || info.party < 1) throw new Error(`the table is ${JSON.stringify(info)}`);
+        await wait(page, () => getComputedStyle(document.getElementById('splash')).opacity === '0', null, 10000);
+        const frames = await page.evaluate(() => window.__frames);
+        const bare = frames.filter((f) => !String(f.from).startsWith('flooded-mill/') && f.cover < 0.95);
+        if (bare.length) throw new Error(`${bare.length} frames showed the starter valley or an empty map without the cover (${JSON.stringify(bare[0])})`);
+        if (await shown(page, '#lobby')) throw new Error('the lobby is still up');
+      });
+      await run.do('the module hosted is remembered: the next visit leads with it, and the starter valley is still there', async () => {
+        await page.evaluate(() => sessionStorage.clear());
+        await page.reload(); await waitShown(page, '#lobby');
+        await page.click('#start-host');
+        if (!/Flooded Mill/.test(await text(page, '#host-module-last'))) throw new Error('the last module is not named');
+        if (await page.$eval('#host-module', (e) => e.classList.contains('quiet'))) throw new Error('the module is not the lead choice');
+        if (!(await page.$eval('#lobby-host', (e) => e.classList.contains('quiet')))) throw new Error('the valley is still the lead choice');
+        if (!(await shown(page, '#lobby-host'))) throw new Error('the starter valley is gone');
+      });
+      await run.do('the starter valley still hosts as before', async () => {
+        await tap('#lobby-host');
+        await wait(page, () => window.hextable?.state?.entities && !window.hextable.state.campaign?.order?.length && document.querySelector('#dm-table code')?.textContent.length === 6, null, 15000);
+        if (await page.evaluate(() => String(window.hextable.state.map?.from ?? '').startsWith('flooded-mill'))) throw new Error('the valley table opened on a module');
+      });
+    } finally { await ctx.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=newgame.
 export default async function (browser, url) {
   await solo(browser, url, 'new game at 1280x800', { viewport: { width: 1280, height: 800 } });
@@ -229,4 +315,6 @@ export default async function (browser, url) {
   await table(browser, url);
   await valley(browser, url, 'valley on squares or hexes at 1280x800', { viewport: { width: 1280, height: 800 } });
   await valley(browser, url, 'valley on squares or hexes at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await hostModule(browser, url, 'host a module at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await hostModule(browser, url, 'host a module at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }

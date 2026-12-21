@@ -267,3 +267,46 @@ export function loadAsk(sess, storage) {
   if (!o || typeof o !== 'object' || !sess || typeof o.code !== 'string' || typeof o.token !== 'string' || o.code !== sess.code || o.token !== sess.token) return null;
   return { code: o.code, name: typeof o.name === 'string' ? o.name : '' };
 }
+
+// ---------- Host: what are you running? (#2019) ----------
+// Hosting asks first what the table is for: a module (its file is checked and reported by the same dialog Add a module uses, then held), a saved table, or the starter valley.
+// A module that was chosen is sent to the new table as the first thing it does: the table is hosted, the zip goes up by `POST /adventure/<code>` (what Add a module sends), the module's settings and
+// `stage { begin }` follow (what its Begin sends), and the lobby's cover stays over the table until the party is on the module's map, so the DM never sees the starter valley. The server decides all of
+// it; this is only the order, and the words when it did not go.
+export const HOST_LAST_KEY = 'hextable.hostlast';
+export const HOST_MS = { begin: 8000, cover: 30000 };       // how long to wait for the party to be on the module's map; the longest the cover may stay over a table
+/** The module this device last hosted, as { title } or null (storage may be missing or full: then there is none). */
+export function loadHostLast(storage = globalThis.localStorage) {
+  try { const o = JSON.parse(storage.getItem(HOST_LAST_KEY)); return o && typeof o.title === 'string' && o.title.trim() ? { title: o.title.trim().slice(0, 80) } : null; } catch { return null; }
+}
+export function keepHostLast(title, storage = globalThis.localStorage) {
+  try { storage.setItem(HOST_LAST_KEY, JSON.stringify({ title: String(title ?? '').slice(0, 80) })); return true; } catch { return false; }
+}
+/** What the Host choices lead with: 'module' once a module was hosted from here before, else 'valley'. The starter valley stays offered either way. */
+export const hostPrefers = (last) => (last ? 'module' : 'valley');
+export const hostLastLine = (last) => (last ? `You last hosted ${last.title} here.` : '');
+/** The cover's line while the table opens on the module. */
+export const hostCoverLine = (title) => `Opening ${String(title ?? 'the module').slice(0, 80)}\u2026`;
+/** Begin, as the DM's module panel sends it (adventurepanel.js `beginStep`); `heroes` plays the module's own heroes in place of the usual four. */
+export const hostBegin = (alias, heroes) => ({ type: 'stage', begin: alias, ...(heroes ? { party: 'pregens' } : {}) });
+
+/**
+ * Sends the chosen module to the table that has just opened. `pick`: { body, title, heroes, settings(served) -> actions }. `io`: { addModule(body), answer(status, body) (adventureimport's `answerOf`),
+ * send(action), begun(alias) -> Promise<{ ok, why? }> that resolves once the party is on the module's map (or says why not) }.
+ * -> { ok: true, alias, title, notes } when the table is on the module, else { ok: false, added, text }: what happened, in words for the DM, with the table left as it is (on the starter valley).
+ */
+export async function deliverHostModule(pick, io) {
+  let got;
+  try { got = await io.addModule(pick.body); } catch (err) { got = { status: 0, body: { error: String(err?.message ?? err) } }; }
+  const a = io.answer(got.status, got.body);
+  if (!a.done) {
+    const why = (a.refused ?? [a.text]).filter(Boolean).slice(0, 2).join(' ') || 'The table did not take it.';
+    return { ok: false, added: false, text: `${pick.title} was not added: ${why} The table is open on the starter valley; Add a module in the DM tools tries again.` };
+  }
+  for (const act of pick.settings?.(a.settings) ?? []) io.send(act);
+  const wait = io.begun(a.alias);
+  io.send(hostBegin(a.alias, pick.heroes));
+  const r = await wait;
+  if (!r.ok) return { ok: false, added: true, alias: a.alias, text: `${a.title ?? pick.title} was added but the party was not taken to it${r.why ? `: ${r.why}` : ''}. Begin it from Scenes and handouts.` };
+  return { ok: true, alias: a.alias, title: a.title ?? pick.title, notes: a.notes ?? [] };
+}

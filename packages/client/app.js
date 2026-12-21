@@ -109,6 +109,7 @@ import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays, savedFileProblem, savedProgress, savedRefusal, savedNotes } from './startflow.js';
+import { loadHostLast, keepHostLast, hostPrefers, hostLastLine, hostCoverLine, deliverHostModule, HOST_MS } from './startflow.js';       // #2019: Host asks what you are running first
 import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dropAsk, loadAsk } from './startflow.js';       // #1889: waiting to be let in, and a request the server withdrew
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
@@ -1059,6 +1060,7 @@ function onUpdate(state, events, fresh) {
   for (const e of Object.values(S?.entities ?? {})) known.set(e.id, shownName(S, e));      // what a creature that vanishes in these events was called
   const hadAsk = !first && askUp(S, isDM());
   S = state; stamp++; dryCache.clear();
+  if (moduleWait && S.campaign?.modules?.[moduleWait.alias]?.begun != null) moduleWait.done({ ok: true });
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
@@ -1071,7 +1073,7 @@ function onUpdate(state, events, fresh) {
   TL.setPace(pace());
   if (first) {
     LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
-    splashDone();
+    if (!(pendingModule && !T.solo && isDM())) splashDone();       // #2019: a table hosted with a module stays covered until the party is on the module's map
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
     if (hostFresh && !T.solo && isDM()) HC.open();
     hostFresh = false;
@@ -1081,6 +1083,7 @@ function onUpdate(state, events, fresh) {
     if (T.solo) { QE.events(soloRecall(SCORE_EVENTS, Infinity)); QE.scoresChecked(); }
     if (T.solo) { seeded = true; LV.seed(recall(S, { limit: Infinity }).map((e) => [e, describe(e)])); }      // the whole timeline is here: a reload rebuilds the groups
   }
+  if (first && pendingModule && !T.solo && isDM()) runHostModule();
   if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
   QE.events(events);
   TD.events(events);      // a player's note asking to level up becomes a card (the DM's state has no timeline); TD.sync runs in the render below
@@ -3837,9 +3840,9 @@ function lobbyWithdrawn() {
   $('lobby-msg').textContent = ''; $('lobby-code').value = w.code; if (!$('lobby-name').value.trim()) $('lobby-name').value = w.name; saveFront();
   $('lobby-withdrawn').hidden = false; SS.open('play'); $('lobby-ask-again').focus?.({ preventScroll: true });
 }
-let pendingMap = null;
+let pendingMap = null, pendingModule = null, moduleWait = null, coverTimer = 0;
 function start(transport, map = null) {
-  pendingMap = map; asked = null;       // #1889: a request is one this start was made for (askToJoin, rejoinAtLoad and lobby-rejoin say so after it)
+  pendingMap = map; pendingModule = null; asked = null;       // #1889: a request is one this start was made for (askToJoin, rejoinAtLoad and lobby-rejoin say so after it)
   bannerKey = undefined; hpSeen = null; $('turn-banner').hidden = true; $('hp-note').hidden = true;      // a new table: its first turn seen is not news
   TL.skip();                    // what is still playing belongs to the old table
   T?.close?.();                 // only ever one connection to a table
@@ -3868,6 +3871,8 @@ function start(transport, map = null) {
     if (msg === QUESTION_ENGINE && askedWords()) msg = askedWords();       // #1784: the engine's words say a reaction is awaited; they do not say it is the player's to answer
     // The engine refused a step the monster AI chose: end its turn rather than ask again.
     flick = null; refreshAsk = null;
+    if (moduleWait) moduleWait.done({ ok: false, why: String(msg).replace(/\.?$/, '') });       // #2019: the table refused the module's Begin
+    if (!T.you) pendingModule = null;
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
     if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
@@ -3934,7 +3939,7 @@ function showLobby(msg = '') {
   $('lobby-new').hidden = !solo;
   $('start-play').querySelector('.sc-note').textContent = solo ? 'Join a game, or continue your solo game' : 'Join a game, or play on your own';
   $('lobby-msg').textContent = msg;
-  syncWhere(); syncStartOver();
+  syncWhere(); syncStartOver(); syncHost();
   $('lobby').hidden = false;
   showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { SS.open('play'); $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
   if (sess) $('lobby-rejoin').focus?.({ preventScroll: true }); else SS.focus();
@@ -4090,7 +4095,7 @@ $('lobby-stop').onclick = () => { MODELS.away(); T?.close?.(); T = null; S = nul
 $('lobby-rejoin').onclick = () => { const own = savedSession(), sess = own ?? lastSession(); if (!sess) return showLobby(); rejoinedLast = !own; $('lobby-msg').textContent = `Rejoining table ${sess.code}\u2026`; start(serverTransport({ t: 'resume', code: sess.code, token: sess.token })); askedBefore(sess); };
 $('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forget', '', () => { if (savedSession()) forgetSession(); else forgetLastSession(); dropAsk(); showLobby('Table forgotten.'); });
 // A new solo game starts with the party chosen in the lobby (mycharacters.js); one that cannot be played is said, and nothing starts.
-const MC = initMyCharacters({ twoTap, toast });
+const MC = initMyCharacters({ twoTap, toast, hostModule: (pick) => hostWithModule(pick) });
 function newSolo(key = windowSoloKey()) {
   const { party, problems } = MC.party();
   if (!party) { SS.open('play'); $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
@@ -4124,6 +4129,47 @@ $('readonly-copy').onclick = () => soloBusy(windowSoloKey());
 $('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
 const lobbyName = () => $('lobby-name').value.trim() || 'Adventurer';
 $('lobby-host').onclick = () => { hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
+// Host: what are you running? (#2019; startflow.js). The module's file was checked and reported by the same dialog Add a module uses (adventureimport.js, how: 'host') and is held as `pick`.
+// The table is hosted as usual; when its first state arrives (and before the DM is shown it) the zip is sent by the route Add a module uses, the module's settings and Begin follow, and the
+// splash is kept over the table until the party is on the module's map. The server stays the authority: a refusal leaves the table on the starter valley, with the reason said.
+function hostWithModule(pick) {
+  hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting);
+  start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), null);
+  pendingModule = pick;
+  const was = T.on.welcome;
+  T.on.welcome = (you) => { was?.(you); if (you.approved && pendingModule) coverTable(hostCoverLine(pendingModule.title)); };
+}
+function coverTable(text) {       // the splash again, over the table, in place of the lobby that has just gone
+  const sp = $('splash'); sp.style.animation = 'none'; sp.hidden = false; sp.classList.remove('done'); $('splash-text').textContent = text;
+  clearTimeout(coverTimer); coverTimer = setTimeout(() => { if (moduleWait) moduleWait.done({ ok: false, why: 'the table did not answer in time' }); else uncoverTable(); }, HOST_MS.cover);
+}
+function uncoverTable() { clearTimeout(coverTimer); splashDone(); }
+async function runHostModule() {
+  const pick = pendingModule; pendingModule = null;
+  coverTable(hostCoverLine(pick.title));
+  let out;
+  try {
+    const { answerOf } = await import('./adventureimport.js');
+    out = await deliverHostModule(pick, {
+      addModule: (body) => T.addModule(body), answer: answerOf, send: (a) => T.send(a),
+      begun: (alias) => new Promise((resolve) => {
+        const done = (r) => { clearTimeout(moduleWait?.timer); moduleWait = null; resolve(r); };
+        moduleWait = { alias, done, timer: setTimeout(() => done({ ok: false, why: 'it took too long' }), HOST_MS.begin) };
+        if (S?.campaign?.modules?.[alias]?.begun != null) done({ ok: true });
+      }),
+    });
+  } catch (err) { out = { ok: false, text: `${pick.title} could not be hosted: ${String(err?.message ?? err).slice(0, 200)}` }; }
+  moduleWait = null; uncoverTable();
+  if (out.ok) { keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
+  else toast(out.text, false, 15000);
+}
+// The Host choices lead with the module once this device has hosted one (the starter valley is still there, and still one tap).
+function syncHost() {
+  const last = loadHostLast(), module = hostPrefers(last) === 'module';
+  $('host-what').classList.toggle('module-first', module);
+  $('host-module').classList.toggle('quiet', !module); $('lobby-host').classList.toggle('quiet', module);
+  $('host-module-last').textContent = hostLastLine(last); $('host-module-last').hidden = !last;
+}
 // Open a saved table (#1818): the file goes to the server, which makes a NEW table of it; this window is then seated as its DM. `savedWhere` says which line shows the progress.
 let savedWhere = 'lobby', savedBusy = false;
 const savedSay = (text) => { if (savedWhere === 'dm') $('dm-open-msg').textContent = text; else $('lobby-msg').textContent = text; };
@@ -4164,7 +4210,7 @@ const SS = initStartScreen();
 $('lobby-party-chars').onclick = () => { SS.open('prep'); $('lobby-mychars').click(); };
 $('lobby-back').onclick = () => lobbyBack?.();
 // Backing out of a host or join that has not got in: the connection is closed, the lobby is back as it was, what was typed is still there.
-function leaveWaiting() { asked = null; dropAsk(); T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
+function leaveWaiting() { pendingModule = null; asked = null; dropAsk(); T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
 // The draft: the name, code and map are saved as they are typed; the grid and the party already keep themselves (tablecontrols.js, mycharacters.js), so they are not copied here.
 const frontNow = () => ({ name: $('lobby-name').value, code: $('lobby-code').value, map: $('lobby-map').value });
 function saveFront() { saveDraft(keepFront(loadDraft(), frontNow())); syncStartOver(); }

@@ -217,7 +217,7 @@ function el(tag, props = {}, ...kids) {
 const readJson = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 
 // `twoTap(button, armedText, note, go)` is the app's own (a second tap within three seconds). Returns { party(), refresh() }.
-export function initMyCharacters({ twoTap, toast }) {
+export function initMyCharacters({ twoTap, toast, hostModule = null }) {
   let { list, error } = loadList();
   let slots = [], picks = [], msg = '', chooser = null;      // `chooser`: set while the player brings a character to a table (#757); each row then offers itself
   let count = STARTER_IDS.length;
@@ -376,6 +376,8 @@ export function initMyCharacters({ twoTap, toast }) {
   const lobbyBack = () => ($('lobby-module') ?? $('lobby-solo'))?.focus?.({ preventScroll: true });
   const openDialog = (ctx) => chooseZip(async (f) => { const m = await import('./adventureimport.js'); m.importer().open(ctx, f); });
   $('lobby-module')?.addEventListener('click', () => openDialog({ how: 'start', back: lobbyBack, twoTap, mine: () => buildParty(shown(), list), heroes: modulePregens, count: () => shown().length, started: () => $('lobby-solo').click() }));
+  // Host's "A module" (#2019): the same dialog and report, then the zip is held and handed to `hostModule` (app.js), which hosts the table and sends it as the first thing the table does.
+  $('host-module')?.addEventListener('click', () => openDialog({ how: 'host', back: () => $('host-module')?.focus?.({ preventScroll: true }), heroes: modulePregens, chosen: (pick) => hostModule?.(pick) }));
   $('dm-add-module')?.addEventListener('click', () => openDialog({ how: 'add', back: () => $('dm-add-module')?.focus?.({ preventScroll: true }) }));
 
   drawParty();

@@ -1,7 +1,8 @@
 // The import dialog and the report of an adventure module (docs/specs/adventure-module.md, Decision 6; build row A5).
 //
-// One dialog for the three places a module comes in: the lobby's Start from a module (a new solo game), the solo DM's Add a module, and the DM's Add a module at a table
-// (the zip is sent to `POST /adventure/<code>`, the table server's A3). The zip is read on this device (modulezip.js), the linter runs, and the dialog shows what the module
+// One dialog for the four places a module comes in: the lobby's Start from a module (a new solo game), the solo DM's Add a module, the DM's Add a module at a table
+// (the zip is sent to `POST /adventure/<code>`, the table server's A3), and Host's "A module" (#2019: the same check and report, then the zip is held and goes to the new table the
+// moment it opens, by the same route, before the DM sees the valley; the dialog sends nothing itself). The zip is read on this device (modulezip.js), the linter runs, and the dialog shows what the module
 // is and what the game finds wanting, BEFORE anything is kept, written or sent. Cancel changes nothing. The one button that changes anything says what it does.
 //
 // The top half is pure (no page, no storage) so a test can run it: the summary, the report's findings, the table's pass 5 as the client can foresee it, the module's
@@ -28,6 +29,7 @@ const { SETTINGS } = heavy[1] ?? {};
 const { levelOf } = heavy[2] ?? {};
 const { startBar } = heavy[4] ?? {};
 
+const STARTERS = ['fighter', 'rogue', 'cleric', 'wizard'];       // a new table's usual four (scenario.js), whose levels the report weighs when the module's own heroes are not used
 const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MB = 1024 * 1024;
@@ -150,7 +152,7 @@ export function heroFindings(data, how) {
   const heroes = (Array.isArray(data?.pregens) ? data.pregens : []).filter(isRec);
   if (!heroes.length) return [];
   const name = (h) => String(h.sheet?.name ?? h.id);
-  const use = how === 'start' ? 'Choose them under Who plays.' : 'Begin can play with them when the party is only the ready-made heroes nobody has touched.';
+  const use = how === 'start' ? 'Choose them under Who plays.' : how === 'host' ? 'The table can open with them instead of the usual four.' : 'Begin can play with them when the party is only the ready-made heroes nobody has touched.';
   return [`Brings ${plural(heroes.length, 'ready-made hero', 'ready-made heroes')}: ${heroes.map(name).join(', ')}. ${use}`];
 }
 
@@ -162,7 +164,7 @@ export function packFindings(data, lint, how, packs) {
   const out = [], carried = Array.isArray(lint?.packs?.carried) ? lint.packs.carried : [], wanted = Array.isArray(lint?.packs?.wanted) ? lint.packs.wanted : [];
   const docs = Array.isArray(data?.homebrew) ? data.homebrew : [];
   const nameOf = (id) => String(docs.find((d) => d?.pack?.id === id)?.pack?.name ?? id).slice(0, 60);
-  const whose = how === 'start' ? "this game's own" : "this table's own", where = how === 'start' ? "this game's" : "this table's";
+  const whose = how === 'start' ? "this game's own" : "this table's own", where = how === 'start' ? "this game's" : "this table's";   // a table to be hosted is "this table" too
   if (carried.length) out.push({ tone: 'info', text: `Carries ${plural(carried.length, 'homebrew pack')}: ${carried.map((c) => `${nameOf(c.id)} (${c.id}, version ${c.version})`).join(', ')}. Adding the module makes ${carried.length === 1 ? 'it' : 'them'} ${whose} rules.` });
   const have = new Set((Array.isArray(packs) ? packs : []).map((p) => p?.id));
   const missing = wanted.filter((w) => !have.has(w.id));
@@ -187,7 +189,7 @@ export function settingsOf(data, now = {}) {
 
 /**
  * The report (Decision 6's table) as a list of findings { tone: 'ok' | 'warn' | 'info' | 'bad', text }.
- *   input: { manifest, data, lint, how: 'start' | 'add' | 'table', campaign, levels, settings (the game's now), clash: clashOf(..) }
+ *   input: { manifest, data, lint, how: 'start' | 'add' | 'table' | 'host', campaign, levels, settings (the game's now), clash: clashOf(..) }
  */
 export function reportOf({ manifest, data, lint, how, campaign, levels, clash, packs }) {
   const out = [];
@@ -202,7 +204,8 @@ export function reportOf({ manifest, data, lint, how, campaign, levels, clash, p
   for (const t of heroFindings(data, how)) say('info', t);
   for (const f of packFindings(data, lint, how, packs)) say(f.tone, f.text);
   const mods = Object.values(campaign?.modules ?? {}).filter(Boolean);
-  if (how !== 'start') {
+  if (how === 'host') say('info', 'A new table: it opens on the module\'s map and party, never on the starter valley, and the module\'s settings are used. The players are told only its title, author and licence.');
+  else if (how !== 'start') {
     if (clash?.same) say('bad', `${clash.here.title}, edition ${clash.here.version}, is already in this campaign.`);
     else if (clash) say('info', `${clash.here.title} is already here, as edition ${clash.here.version}.`);
     else say('info', mods.length ? `Added beside ${plural(mods.length, 'module')}; nothing of theirs changes.` : 'Added beside what is here.');
@@ -327,7 +330,9 @@ export function importer() {
   const pics = el('input', { type: 'file', id: 'mi-pics', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true });
   document.body.append(panel, pics);
   let ctx = null, M = null, run = 0, busy = false, stopRead = null;
-  const heading = () => (ctx.how === 'start' ? 'Start from a module' : 'Add a module');
+  const heading = () => (ctx.how === 'start' ? 'Start from a module' : ctx.how === 'host' ? 'Host a module' : 'Add a module');
+  const fresh = () => ctx.how === 'start' || ctx.how === 'host';       // a game or table that does not exist yet: no campaign to clash with, the module's settings are used
+  const tabled = () => ctx.how === 'table' || ctx.how === 'host';      // the zip goes to a table server (a host's, once the table is open)
   const close = () => { run++; stopRead?.(); stopRead = null; panel.hidden = true; M = null; busy = false; ctx?.back?.(); };
   const bar = (title) => { const b = startBar(el, { backId: 'mi-close', titleId: 'mi-title', onBack: () => { if (!busy) close(); } }); b.show([title]); return b.bar; };
   const transport = async () => { const t = await import('./transport.js'); return ctx.how === 'table' ? t.currentTable() : t.currentSolo(); };
@@ -362,18 +367,19 @@ export function importer() {
     let hash;
     try { hash = await hashOf(unpacked); } catch (err) { return refused(f.name, [String(err.message)]); }
     if (mine !== run) return;
-    const game = ctx.how === 'start' ? null : ctx.getState?.() ?? null;
+    const game = fresh() ? null : ctx.getState?.() ?? null;
     if (ctx.how === 'start') { try { const t = await import('./transport.js'); ctx.hasSoloGame = t.hasSoloGame(t.windowSoloKey()); } catch { ctx.hasSoloGame = false; } }
     if (mine !== run) return;
-    M = { f, read, lint, hash, game, extra: {}, extraMsg: '', who: 'mine', ticked: ctx.how === 'start', alias: null, mode: null, accept: false, msg: [], free: [], held: new Set() };
+    M = { f, read, lint, hash, game, extra: {}, extraMsg: '', who: 'mine', ticked: fresh(), heroes: true, alias: null, mode: null, accept: false, msg: [], free: [], held: new Set() };
     const clash = clashOf(game?.campaign, read.manifest.module, hash);
     if (clash) { M.mode = clash.same ? 'none' : clash.newer ? 'edition' : 'alias'; M.alias = clash.free; }
-    if (ctx.how !== 'table') { try { const { localAssets } = await import('./assets.js'); for (const a of (await localAssets().list({ room: 'module' })).assets) if (a.sha256) M.held.add(a.sha256); } catch { /* none kept yet */ } }
+    if (!tabled()) { try { const { localAssets } = await import('./assets.js'); for (const a of (await localAssets().list({ room: 'module' })).assets) if (a.sha256) M.held.add(a.sha256); } catch { /* none kept yet */ } }
     if (mine !== run) return;
     draw();
   }
 
   const levelsOf = () => {
+    if (ctx.how === 'host') return partyLevels(M.heroes && heroesOf().party ? heroesOf().party : STARTERS.map((pregen) => ({ pregen })));
     if (ctx.how === 'start') {
       const p = M.who === 'module' ? ctx.heroes?.(M.read.data)?.party : ctx.mine?.()?.party;
       return partyLevels(p);
@@ -387,7 +393,7 @@ export function importer() {
     const { read, game } = M, lint = lintNow(), sum = summaryOf(read.manifest, read.data), mod = read.manifest.module;
     const clash = clashOf(game?.campaign, mod, M.hash);
     const items = reportOf({ manifest: read.manifest, data: read.data, lint, how: ctx.how, campaign: game?.campaign, levels: levelsOf(), clash, packs: game?.packs });
-    const settings = settingsOf(read.data, ctx.how === 'start' ? {} : game?.settings);
+    const settings = settingsOf(read.data, fresh() ? {} : game?.settings);
     const edition = M.mode === 'edition', needAlias = clash && !clash.same && !edition;
     const aliasBad = needAlias ? aliasProblem(M.alias, game?.campaign?.modules) : '';
     const blocked = !lint.ok || clash?.same || (ctx.how === 'start' && !who().party) || !!aliasBad;
@@ -399,9 +405,10 @@ export function importer() {
       sum.facts.length ? el('p', { class: 'note', id: 'mi-facts', text: sum.facts.join(' · ') }) : null,
       sum.licence ? el('p', { class: 'note', id: 'mi-licence', text: sum.licence }) : null,
       el('p', { class: 'mi-counts', id: 'mi-counts', text: sum.counts }),
-      el('h4', { text: ctx.how === 'start' ? 'This module and a new game' : 'This module and this campaign' }),
+      el('h4', { text: ctx.how === 'start' ? 'This module and a new game' : ctx.how === 'host' ? 'This module and a new table' : 'This module and this campaign' }),
       list];
     if (ctx.how === 'start') parts.push(whoBox());
+    if (ctx.how === 'host') { const h = heroBox(); if (h) parts.push(h); }
     if (clash && !clash.same) parts.push(clashBox(clash, aliasBad));
     if (settings.lines.length || settings.left.length) parts.push(settingsBox(settings));
     if (lint.missing?.length || Object.keys(M.extra).length) parts.push(picturesBox(lint));
@@ -416,9 +423,17 @@ export function importer() {
     panel.scrollTop = 0;
     (focus ? panel.querySelector(`#${focus}`) : go)?.focus?.({ preventScroll: true });
   }
-  const goText = (clash, edition) => (ctx.how === 'start' ? 'Start this module' : edition ? `Replace edition ${clash.here.version} with edition ${M.read.manifest.module.version}` : 'Add this module');
+  const goText = (clash, edition) => (ctx.how === 'start' ? 'Start this module' : ctx.how === 'host' ? 'Host this module' : edition ? `Replace edition ${clash.here.version} with edition ${M.read.manifest.module.version}` : 'Add this module');
   const who = () => (M.who === 'module' ? ctx.heroes?.(M.read.data) : ctx.mine?.()) ?? { party: null, problems: [] };
 
+  const heroesOf = () => ctx.heroes?.(M.read.data) ?? { names: [], party: null, problems: [] };
+  // Host: the module's own heroes in place of the usual four, when it brings some the game can use (the table is sent `party: 'pregens'` with Begin, as the panel's "Play with the module's heroes" does).
+  function heroBox() {
+    const h = heroesOf();
+    if (!h.names.length) return null;
+    if (!h.party) return el('p', { class: 'note mi-bad', id: 'mi-heroes-why', text: `The module's own heroes cannot be used (${h.problems[0] ?? 'they are not ready'}); the table opens with the usual four.` });
+    return el('label', { class: 'check', id: 'mi-heroes' }, el('input', { type: 'checkbox', id: 'mi-heroes-use', checked: M.heroes, onchange: (ev) => { M.heroes = ev.target.checked; draw('mi-heroes-use'); } }), ` Play with the module's own heroes: ${h.names.join(', ')}`);
+  }
   function whoBox() {
     const mine = ctx.mine?.() ?? { party: null, problems: [] }, heroes = ctx.heroes?.(M.read.data) ?? { names: [], party: null, problems: [] };
     const radio = (value, text, off) => el('label', { class: 'check' }, el('input', { type: 'radio', name: 'mi-who', value, checked: M.who === value, disabled: off, onchange: () => { M.who = value; draw('mi-who-' + value); } }), text);
@@ -442,8 +457,8 @@ export function importer() {
   }
   function settingsBox(s) {
     const line = (t) => el('li', { text: t });
-    const tick = ctx.how === 'start' ? null : el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'mi-settings', checked: M.ticked, onchange: (ev) => { M.ticked = ev.target.checked; } }), ' Use this module\'s settings');
-    return el('div', { id: 'mi-settings-box' }, el('h4', { text: ctx.how === 'start' ? 'Its settings, used in a new game' : 'Its settings' }),
+    const tick = fresh() ? null : el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'mi-settings', checked: M.ticked, onchange: (ev) => { M.ticked = ev.target.checked; } }), ' Use this module\'s settings');
+    return el('div', { id: 'mi-settings-box' }, el('h4', { text: ctx.how === 'start' ? 'Its settings, used in a new game' : ctx.how === 'host' ? 'Its settings, used at the new table' : 'Its settings' }),
       s.lines.length ? el('ul', { class: 'mi-settings' }, ...s.lines.map(line)) : null, tick,
       tick ? el('p', { class: 'note', text: 'Each one is an ordinary table setting, sent as you would set it, and can be undone.' }) : null,
       s.left.length ? el('p', { class: 'note', text: `Not table settings in this game, so left out: ${s.left.join(', ')}.` }) : null);
@@ -463,6 +478,7 @@ export function importer() {
   }
   const deviceNote = (lint) => {
     if (ctx.how === 'table') return `Sent to the table as a zip of ${mb(M.f.size)}; the table unpacks and checks it again.`;
+    if (ctx.how === 'host') return `Kept in this window and sent to the new table as a zip of ${mb(M.f.size)} the moment it opens; the table unpacks and checks it again.`;
     const lines = M.read.manifest.pictures ?? {}, fresh = Object.entries(shownRead().pictures).filter(([id]) => !M.held.has(lines[id]?.sha256));
     const bytes = fresh.reduce((n, [, b]) => n + b.length, 0);
     return fresh.length ? `This device keeps ${plural(fresh.length, 'new picture')}, ${mb(bytes)}, for it (it has room for ${mb(MODULE_ROOM.table)} of module pictures).` : null;
@@ -492,7 +508,16 @@ export function importer() {
     const say = (...m) => { M.msg = m.flat().filter(Boolean); busy = false; if (mine === run) draw('mi-msg'); };
     const progress = (n, of) => { const m = $('mi-msg'); if (m && of > 20 && mine === run) m.replaceChildren(el('p', { text: `Keeping the pictures on this device: ${n} of ${of}…` })); };
     try {
-      const read = shownRead(), tr = ctx.how === 'start' ? await import('./transport.js') : await transport();
+      const read = shownRead();
+      if (ctx.how === 'host') {
+        // Nothing is sent from here. The zip (with any picture the DM added) is handed to the lobby, which hosts the table and sends it as the first thing the table does.
+        const body = Object.keys(M.extra).length ? new Blob([await rebuildZip(M.read, M.extra)], { type: 'application/zip' }) : M.f;
+        const title = M.read.manifest.module.title, heroes = !!(M.heroes && heroesOf().party);
+        busy = false; run++; panel.hidden = true; M = null;
+        ctx.chosen?.({ body, title, heroes, settings: (served) => settingsOf({ settings: served ?? read.data?.settings }, {}).actions, alias: read.manifest.module.id });
+        return;
+      }
+      const tr = ctx.how === 'start' ? await import('./transport.js') : await transport();
       if (ctx.how === 'start') {
         const sized = await fitToDevice(read, M.held);
         if (sized.refuse) return say(sized.refuse);
