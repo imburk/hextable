@@ -409,7 +409,8 @@ let columnsNow = () => true;      // set once the menu exists: whether the menu 
 function foldedAim() {
   if (!S || mode.kind !== 'spell' || columnsNow() || !S.entities[selId] || !SPELLS[mode.id]) return false;
   const c = choicesFor();
-  return !!c && foldAnswered({ groups: c.groups, aimed: !unaimed(aimOf()), columns: false });
+  const sp = aimOf();
+  return !!c && foldAnswered({ groups: c.groups, aimed: !!sp.area && !unaimed(sp), columns: false });       // an area is aimed by a tap on the map, which the sheet covers; a creature is chosen as well from its list and the sheet's choices are in reach of the hint bar
 }
 let foldMenu = () => {};      // set once the menu exists: an armed action is aimed on the map, so the menu folds away (one overlay at a time)
 // #1244: a tap on a foe attacks on its tap-er's own turn (`tapsFoes`), a foe being one the tap may attack (`tapsAt`). The hint bar says which attack the tap makes (`tapNow`).
