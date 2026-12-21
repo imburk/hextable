@@ -187,3 +187,10 @@ test('#1830: the scene transcript draws the same three ways as the log', () => {
   assert.match(row({ from: 'pat', as: null, name: 'Pat', text: 'brb' }), /class="ooc"><b>Pat<\/b><small>out of character<\/small>/);
   assert.match(row({ from: 'pat', as: 'fighter', name: 'Brenna', text: '<i>' }), /&lt;i&gt;/);
 });
+
+test('#2025: the reader is at the newest line unless the list ends well below what shows', () => {
+  assert.equal(L.atNewest(500, 500), true);
+  assert.equal(L.atNewest(540, 500), true);
+  assert.equal(L.atNewest(900, 500), false);
+  assert.equal(L.atNewest(400, 500), true);
+});
