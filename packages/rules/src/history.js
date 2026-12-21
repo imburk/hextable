@@ -5,6 +5,7 @@
 //   const res = apply(state, action, ctx);
 //   if (res.ok && undoable(action)) h.record(before, state, describeStep(action, res.events, before, state));
 //   h.undo(state)  -> { state, label, shown } or null     (state is changed in place and returned)
+//                    with a reaction question waiting (`pending`) it goes back past every question the action asked, to before the action: one undo (#2026)
 //   h.redo(state)  -> the same, the other way
 //   h.list()       -> labels of what can be undone, newest first; h.listRedo() likewise
 //   h.track(action, events, before, state)    // after a recorded action: keeps or drops the pins
@@ -188,6 +189,7 @@ function flip(state, step) {
     back.unshift({ at: i, remove: insert.length, insert: removed });      // undone in the opposite order
   }
   const undo = { label: step.label, shown: step.shown, ops: changes(state, before.tree), tl: back.length === 1 ? back[0] : back };
+  if (step.q) undo.q = 1;      // the step still says it left a question waiting, whichever way it is taken
   undo.bytes = JSON.stringify(undo).length;
   return undo;
 }
@@ -202,7 +204,7 @@ const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === nu
     && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && offerShape(o) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
     && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
-const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; step.bytes = JSON.stringify(step).length; return step; };
+const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; if (s.q === 1) step.q = 1; step.bytes = JSON.stringify(step).length; return step; };
 
 // Pins (docs/specs/table-ui.md, Decision 1): a whole copy of the state, as mark() takes it, from just
 // before a fight began and from just after the last rest, so the DM can go back further than the undo
@@ -255,7 +257,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
   };
   // A pin's tray says who made each of its cards too: a card made outside since the history last read the tray is marked so.
   const pinTree = (m) => { stampTray(m.tree.todo); return m; };
-  const pushStep = (m, after, label, dropped = []) => {
+  const pushStep = (m, after, label, dropped = [], asks = false) => {
     const { label: text, shown } = typeof label === 'string' ? { label, shown: label } : label;
     const added = (after.timeline?.length ?? 0) + dropped.length - m.tl;     // as it was before anything was dropped
     const last = { at: m.tl, remove: Math.max(0, added), insert: [] };
@@ -263,6 +265,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     // place first), then the ones the action added come off the end.
     const tl = dropped.length ? [...dropped.map((d) => ({ at: d.i, remove: 0, insert: [d.e] })), last] : last;
     const s = { label: text, shown: shown ?? null, ops: changes(after, m.tree), tl };
+    if (asks) s.q = 1;
     s.bytes = JSON.stringify(s).length;
     undos.push(s); redos = [];
     trim();
@@ -277,10 +280,20 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
       // The cards the step left carry their shares into it (`to` of its tray op), and the reading moves on to the cards after it.
       stampTray(m.tree.todo);
       const next = readAfter(m.tree.todo, after);
-      pushStep(m, after, label, dropped);
+      // A step that left a question waiting that was not waiting before it, or another one in its place (an answer that was followed by a second question): `q`, so that Undo can go back past it (below).
+      pushStep(m, after, label, dropped, !!after.pending && m.tree.pending?.n !== after.pending.n);
       reg = next; tray = cardNs(after.todo); outside = [];
     },
-    undo: (state) => step(undos, redos, state),
+    // Undo, with one addition: where a question is waiting (an action stopped to ask a player for a reaction, `pending`) and the step it takes back is the one that asked it, Undo goes on back past every question
+    // that action asked in turn (an answer that was followed by a second question) and ends before the action, as one undo that says what that action was: the table is not left on the earlier question, to be
+    // answered again, and the answers given are not replayed. Redo goes forward a step at a time as ever. With no question waiting an undo is one step: the answer that finished an action is taken back to
+    // the question it answered, so that it can be answered otherwise. A step of another kind (a handout shown while the question waited) is one undo of its own.
+    undo(state) {
+      const waiting = !!state.pending, asked = !!undos.at(-1)?.q;
+      let out = step(undos, redos, state);
+      if (out && waiting && asked) while (state.pending && undos.at(-1)?.q) out = step(undos, redos, state);
+      return out;
+    },
     redo: (state) => step(redos, undos, state),
     list: () => undos.map((s) => s.label).reverse(),
     listRedo: () => redos.map((s) => s.label).reverse(),
