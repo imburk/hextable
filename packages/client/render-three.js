@@ -19,7 +19,7 @@ import { buildings, insideOf, levelOfPos, markBuildings, riseOf } from './floors
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel, keepOf, shutIn } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -259,6 +259,19 @@ export function levelTag({ lvl, here, selected = false, phone = false }) {
 // The DM's own look through the players' eyes (#2032): his desk is sent the whole map and draws all of it; with `?look=players` on the address (or `hextable.look` = players kept in the browser)
 // the parts of a building the cut-away opens that the party has not explored are drawn as grey mist, as a player would have them.
 const playersLook = () => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('look') === 'players' || globalThis.localStorage?.getItem('hextable.look') === 'players'; } catch { return false; } };
+// The top of the shell a creature of the party (or the one the app looks at) is inside, in feet, else null: its column is one of the shell's, and its floor is more than 5 ft under the roof (#2034).
+function shellTop(s, selected) {
+  const sh = s.map.shell;
+  if (!sh?.tiles.length) return null;
+  const roof = new Map(sh.tiles.map((t) => [t.k, t.top]));
+  let best = null;
+  for (const e of Object.values(s.entities)) {
+    if (!e.pos || e.dead || !(e.side === 'party' || e.id === selected)) continue;
+    const top = roof.get(cellCol(e.pos));
+    if (top !== undefined && top - (e.pos.z ?? 0) > 5 && (best === null || top > best)) best = top;
+  }
+  return best;
+}
 export const pickable = (map, h, ceiling = Infinity) => surfaces(map, h).filter((sf) => sf.level.z <= ceiling);
 // The floor of a column that the ceiling lifts out of the drawing, when a ray at height y (world units) is inside it and the column has no floor that is drawn (#1711): its hex, else null.
 export const liftedFloor = (map, h, y, ceiling = Infinity) => {
@@ -317,6 +330,7 @@ export class ThreeRenderer {
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
     this.flames = new Piece(this, { flat: true, lit: 0, order: 6 }); this.desk = new Map(); this.deskKey = '';       // the DM's desk under the rule light: rings and a flame on each bearer of a light (three-build.js, `buildDeskLight`)
+    this.shell = new Piece(this, { cast: true }); this.shellKey = ''; this.shellOpen = false;       // #2034: the outside of a building nobody has been shown the inside of (`map.shell`)
     this.flameKey = '';       // a flame on each lit map object (three-build.js, `buildFlames`)
     this.reduced = (() => { try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
     this.lightsMode = lightsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.lights')); } catch { return null; } })());
@@ -368,7 +382,7 @@ export class ThreeRenderer {
     const k = Math.hypot(n.x - w.x, n.z - w.z) / (Math.hypot(nf[0] - cf[0], nf[1] - cf[1]) || 1);       // drawing units in a foot
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
-  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
+  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
 
   setState(state, events = [], opt = {}) {
     this.dirty = true;
@@ -383,7 +397,7 @@ export class ThreeRenderer {
     this.#syncEdge(events, snap, now);
     this.#syncDoors(events, snap, now);
     this.#syncVeils(events, snap, now);
-    this.#keep();
+    this.#keep(); this.#buildShell();
     const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}`;
     this.#fetchPictures();
     if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
@@ -772,7 +786,15 @@ export class ThreeRenderer {
     if (!s) { this.ceiling = this.appCeiling; return; }
     const m = s.map, sig = `${m.id}:${m.levels.map((l) => `${l.id}:${Object.keys(l.tiles).length}`).join()}`;
     if (sig !== this.bldSig) { this.bldSig = sig; this.bld = buildings(m); }
-    const k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false });       // a player's seat (the app says whose), or the DM looking as the players do
+    let k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false });       // a player's seat (the app says whose), or the DM looking as the players do
+    // #2034: a player is sent the shell of a keep, not the rooms nor the roof over them, so a hero standing in a room of it stands under no roof the map sent. He is inside by the shell: the building is open, as if it were.
+    const top = shellTop(s, this.hl?.selected);
+    this.shellOpen = k.open.size > 0 || top !== null;
+    if (top !== null && !k.open.size) {
+      const open = new Set(); for (let i = 0; i < this.bld.count; i++) open.add(i);
+      const eyes = this.playersLook || s.barRule?.dm === false, bl = this.bld;
+      k = { open, ceiling: this.appCeiling !== Infinity ? this.appCeiling : top + 9, grey: eyes ? (levelId, key) => { const b = bl.at(key); return b !== null && !exploredAt(s, levelId, key); } : null, sig: `shell:${eyes ? 'g' : ''}` };
+    }
     this.keep = k; this.open = k.open; this.ceiling = k.ceiling; this.grey = k.grey; this.greySig = k.sig;
   }
   setHighlights(hl) { this.dirty = true; const was = this.hl?.selected; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], marked: null, selected: null, turn: null, column: null, plane: null, ...hl };
@@ -904,7 +926,7 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
     for (const el of this.traceEls) el.remove();
-    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
+    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.shell, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -993,6 +1015,42 @@ export class ThreeRenderer {
   // A creature that is not drawn, named or picked because of where it stands (#2032): inside a building no one is in (a creature of the party or the one selected would open it), or on a tile of an open
   // building the viewer has not explored.
   #shut(e) { return shutIn(this.state, this.bld, this.keep, e); }
+  // The outside of a building the party has not been shown the inside of (#2034, rules view-map.js `shellOf`): while no one is inside, its roof and its outer walls, drawn as the closed keep (a wall to the floor above it,
+  // the roof over all), where the map sent no tile of its own; once someone is inside, the roof and the walls lift away and a column of it that nothing was sent of is a block of grey mist, as the cut-away does for a room not explored.
+  #buildShell() {
+    const s = this.state, sh = s.map.shell, th = this.theme;
+    const sig = sh && th ? `${s.map.id}|${sh.tiles.length}:${sh.walls.length}|${this.shellOpen ? 1 : 0}|${s.map.levels.map((l) => Object.keys(l.tiles).length).join()}` : '';
+    if (sig === this.shellKey) return;
+    this.shellKey = sig;
+    const b = new Builder(gridOf(s.map));
+    if (sig) {
+      const G = gridOf(s.map), wall = th.wall ?? [0.44, 0.42, 0.4], roof = [...wall.map((v) => v * 0.68), 1], glass = th.wallWindow ?? [0.55, 0.62, 0.68], curtain = th.curtain ?? [0.38, 0.3, 0.45], mist = [...MIST, 1];
+      const sentAt = (k, z) => s.map.levels.some((l) => l.tiles[k] && l.z + (l.tiles[k].h ?? 0) >= z);       // a surface this high is in the map: it is drawn as sent
+      for (const t of sh.tiles) {
+        const [q, r] = t.k.split(',').map(Number), w = G.toWorld({ q, r });
+        if (this.shellOpen) {
+          if (s.map.levels.some((l) => l.tiles[t.k])) continue;       // a column of which something was sent is drawn from what was
+          const y = t.base * UNIT + 0.6, top = b.cellRing(w.x, w.z, 1.02, y + 10 * UNIT), bot = b.cellRing(w.x, w.z, 1.02, y - 0.35);
+          b.flatHex(w.x, w.z, y + 10 * UNIT, 0, 1.02, mist);
+          for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], mist); }
+          continue;
+        }
+        if (sentAt(t.k, t.top)) continue;
+        const y = t.top * UNIT + 0.6, top = b.cellRing(w.x, w.z, 1.01, y), bot = b.cellRing(w.x, w.z, 1.01, y - 0.35);
+        b.flatHex(w.x, w.z, y, 0, 1.01, roof);
+        for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], roof); }
+      }
+      if (!this.shellOpen) for (const w of sh.walls) {
+        const base = w.z0 * UNIT + 0.55, H = (w.z1 - w.z0) * UNIT, half = 0.09, c = w.kind === 'curtain' ? curtain : wall;
+        if (w.kind === 'window') {
+          const sill = 3 * UNIT, top = 7 * UNIT;
+          b.slab(w.a, w.b, base, sill, half, wall); b.slab(w.a, w.b, base + sill, top - sill, half, glass);
+          if (H > top) b.slab(w.a, w.b, base + top, H - top, half, wall);
+        } else b.slab(w.a, w.b, base, H, half, c);
+      }
+    }
+    this.shell.set(b);
+  }
   #buildMist() {
     const k = mistSig(this.state, this.theme);
     if (k === this.mistKey) return;
@@ -1292,7 +1350,7 @@ export class ThreeRenderer {
       sk.piece.place(edgeM(Math.max(0.001, sink), sk.base)); sk.piece.tint(1, 1, 1, (1 - p * p) * pulse);
     }
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
-    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace]) p.place(ident);
+    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace, this.shell]) p.place(ident);
     for (const v of this.veils.values()) v.piece.place(ident);
     this.#placeDesk();
   }
