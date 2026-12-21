@@ -71,7 +71,7 @@ test('every theme builds a light: the rings and a flame, the dim ring fainter, a
     assert.ok(b.count > 0 && b.d.every(Number.isFinite), th.name);
     const alphas = new Set();
     for (let i = 0; i < b.d.length; i += 10) if (b.d[i + 1] < 0.1) alphas.add(b.d[i + 9]);
-    assert.ok(alphas.has(0.5) && alphas.has(0.28), 'two floor rings of different strength');
+    assert.ok(alphas.has(0.6) && alphas.has(0.34), 'two floor rings of different strength');
     let top = 0; for (let i = 1; i < b.d.length; i += 10) top = Math.max(top, b.d[i]);
     assert.ok(top > B.pawnHeight(th, e, G), 'the flame is over the head');
   }

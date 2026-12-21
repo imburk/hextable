@@ -585,14 +585,14 @@ export class ThreeRenderer {
   // own that follows its drawn place (`#placeDesk`). Nothing under another rule or for a player: `deskLights` is empty.
   #syncDesk() {
     const S = this.state, th = this.theme, ls = S ? deskLights({ map: S.map, sight: S.sight, entities: S.entities, settings: S.settings, ceiling: this.ceiling }) : [];
-    const key = `${deskSig(ls)}|${(th.torch ?? WARM).join()}|${th.name ?? ''}|${S?.map.id}`;
+    const key = `${deskSig(ls)}|${(th.torch ?? WARM).join()}|${th.name ?? ''}|${this.terrainKey}`;       // the ground it lies on
     if (key === this.deskKey) { this.deskNow = ls; return; }
     this.deskKey = key; this.deskNow = ls;
     const ids = new Set(ls.map((l) => l.id));
     for (const [id, p] of this.desk) if (!ids.has(id)) { p.free(); this.desk.delete(id); }
     for (const l of ls) {
       const p = this.desk.get(l.id) ?? new Piece(this, { flat: true, lit: 0, blend: true, offset: true, order: 7 });
-      this.desk.set(l.id, p.set(buildDeskLight({ ...l, ...S.entities[l.id] }, { theme: th, G: this.G, torch: th.torch ?? WARM })));
+      this.desk.set(l.id, p.set(buildDeskLight({ ...l, ...S.entities[l.id] }, { theme: th, G: this.G, torch: th.torch ?? WARM, map: S.map })));
     }
     this.dirty = true;
   }

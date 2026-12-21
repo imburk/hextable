@@ -330,12 +330,20 @@ export function deskRings(l, G) {
   return out;
 }
 export const deskSig = (lights) => lights.map((l) => `${l.id}:${l.bright}/${l.dim}:${l.size ?? ''}`).join(';');
-// A bearer's rings and flame, built about the origin (the piece is placed on the bearer): two faint bands of the torch's colour on the floor, the dim one fainter, and a small flame over the head.
-export function buildDeskLight(l, { theme: th, G = HEX, torch = WARM }) {
-  const b = new Builder(G), y = 0.05, w = 0.07, A = { bright: 0.5, dim: 0.28 };
+// A bearer's rings and flame, built about the origin (the piece is placed on the bearer's feet): two faint bands of the torch's colour on the floor, the dim one fainter, and a small flame over the head.
+// Given the map, each point of a ring lies on the floor of the hex under it (the surface nearest the bearer's height, within a climb of 10 ft), so a ring runs over a hill and into a hollow; without it, or off the map, flat.
+export function buildDeskLight(l, { theme: th, G = HEX, torch = WARM, map = null }) {
+  const b = new Builder(G), w = 0.1, A = { bright: 0.6, dim: 0.34 }, N = 96, base = map && l.pos ? stand(map, l.pos) : null;
+  const rise = (x, z) => {
+    if (!base) return 0.05;
+    const h = G.fromWorld(base.x + x, base.z + z); let best = null;
+    for (const sf of surfaces(map, h)) if (Math.abs(sf.z - (l.pos.z ?? 0)) <= 10 && (!best || Math.abs(sf.z - (l.pos.z ?? 0)) < Math.abs(best.z - (l.pos.z ?? 0)))) best = sf;
+    return best ? surfY(best.z, best.tile) - base.y + 0.05 : 0.05;
+  };
+  const circle = (r) => { const out = []; for (let i = 0; i < N; i++) { const a = (i * 2 * Math.PI) / N, x = r * Math.cos(a), z = r * Math.sin(a); out.push([x, rise(x, z), z]); } return out; };
   for (const { kind, r } of deskRings(l, G)) {
-    const o = b.ring(0, 0, r + w / 2, y, 64, 0), i = b.ring(0, 0, Math.max(0.01, r - w / 2), y, 64, 0), col = [torch[0], torch[1], torch[2], A[kind]];
-    for (let k = 0; k < 64; k++) { const j = (k + 1) % 64; b.quad(o[j], o[k], i[k], i[j], col); }
+    const o = circle(r + w / 2), i = circle(Math.max(0.01, r - w / 2)), col = [torch[0], torch[1], torch[2], A[kind]];
+    for (let k = 0; k < N; k++) { const j = (k + 1) % N; b.quad(o[j], o[k], i[k], i[j], col); }
   }
   const h = pawnHeight(th, l, G) + 0.12, s = Math.min(1, girth(l, G)) * 0.7 + 0.3;
   b.lathe(0, 0, h, [[0.17 * s, 0], [0.1 * s, 0.22 * s], [0.03 * s, 0.4 * s], [0, 0.5 * s]], 7, 0.2, (i) => [[1, 0.55, 0.12, 1], [1, 0.7, 0.2, 1], [1, 0.8, 0.3, 1]][i]);
