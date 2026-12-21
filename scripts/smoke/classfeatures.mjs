@@ -5,7 +5,7 @@ import { scenario, wait, state, open, playSolo, settle, closeMenu, openChar, men
 // A druid (level 5) beside a goblin, her turn, at 1280x800, at 390x844 with touch, and at 390x844 with touch and Large text. Checked: the turn line is not in the page; Wild Shape and its uses left (2/2) are
 // the first row of Features on the Character screen, whole on the screen, 44 px tall; the Character screen still has the strip of chips over its groups (T3 takes it away), and with the strip the groups'
 // bars are all still on the screen, above the die, as many as without it, and the open group keeps room to read; "+N more" opens Features; from the map the die opens the sheet, a tap on the Wild Shape row
-// opens the form card and the card's Use button takes the first form it offers; in the form the first row of Features is "Wild Shape: <form>" and the card it opens has "Leave the form". With SMOKE_SHOTS=<dir> a picture of each is kept.
+// opens the form card and the card's Use button takes the first form it offers; in the form the first chip of the strip is "End form (Bonus)" and the card it opens has "Leave the form". With SMOKE_SHOTS=<dir> a picture of each is kept.
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, DESK = { viewport: { width: 1280, height: 800 } };
 
 async function pass(browser, url, label, opts, size) {
@@ -111,8 +111,8 @@ async function pass(browser, url, label, opts, size) {
         await shot(`${tag}-wildshape`);
       });
 
-      // #1878: in the form the way back is the first row of Features, ahead of the others, and the card it opens has "Leave the form": no use spent.
-      await run.do('in the form: Features leads with the Wild Shape row named for the form, whole and 44 px; the card it opens leaves the form and spends no use', async () => {
+      // #1878: in the form the way back is the first chip of the strip, ahead of the others, and the card it opens has "Leave the form": no use spent.
+      await run.do('in the form: the strip over the groups leads with "End form (Bonus)", whole and 44 px; the card it opens leaves the form and spends no use', async () => {
         for (let i = 0; i < 30; i++) {       // the Bonus Action went on taking the form: a round later it is back
           const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
           if (cur === hero && i > 0) break;
@@ -121,18 +121,19 @@ async function pass(browser, url, label, opts, size) {
         }
         await wait(page, (i) => { const S = window.hextable.state; return S.encounter?.order[S.encounter.turn]?.id === i && !!S.entities[i].form; }, hero, 20000);
         await closeMenu(page); await chip(page, 'Dru'); await calm(page); await settle(page, hero);
-        await panelTab(page, 'features'); await menuStill(page);
+        // T1b: the way out is the first chip of the strip over the groups (the strip goes with T3 of #2020, which makes it the first row of Features)
+        await openChar(page); await menuStill(page); await waitShown(page, '#ap-feats');
         const g = await page.evaluate(() => {
           const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, h: b.height }; };
-          return { rows: [...document.querySelectorAll('#ap-features [data-row]')].map((e) => ({ id: e.dataset.row, text: e.querySelector('.ap-t')?.textContent.replace(/\s+/g, ' ').trim() ?? e.textContent.trim(), ...r(e) })), w: innerWidth };
+          return { feats: [...document.querySelectorAll('#ap-feats .ap-fc')].map((e) => ({ text: e.textContent.replace(/\s+/g, ' ').trim(), ...r(e) })), drawer: r(document.getElementById('drawer')), w: innerWidth };
         });
-        // the way out is the Wild Shape row itself, named for the form ("Wild Shape: Baboon"), first in Features; its card has "Leave the form" (#1878)
-        if (!/^Wild Shape: \S/.test(g.rows[0]?.text)) throw new Error(`the first row of Features: ${JSON.stringify(g.rows.map((f) => f.text))}`);
-        if (g.rows.filter((f) => /^Wild Shape/.test(f.text)).length !== 1) throw new Error(`the feature is there twice: ${JSON.stringify(g.rows.map((f) => f.text))}`);
-        if (g.rows[0].h < 43.5 || g.rows[0].l < 0 || g.rows[0].r > g.w) throw new Error(`the row is small or off the screen: ${JSON.stringify(g.rows[0])}`);
+        if (g.feats[0]?.text !== 'End form (Bonus)') throw new Error(`the first chip: ${JSON.stringify(g.feats.map((f) => f.text))}`);
+        if (g.feats.filter((f) => /^Wild Shape/.test(f.text)).length) throw new Error(`the feature is there twice: ${JSON.stringify(g.feats.map((f) => f.text))}`);
+        const frame = size === 'large' ? { l: g.drawer.l, r: g.drawer.r } : { l: 0, r: g.w };
+        if (g.feats.length > 3 || g.feats.some((f) => f.h < 43.5 || f.l < frame.l - 1 || f.r > frame.r + 1)) throw new Error(`a chip is small or off the screen: ${JSON.stringify(g.feats)}`);
         await shot(`${tag}-form-features`);
         const before = await state(page, (S, i) => S.entities[i].uses['wild-shape'], hero);
-        await tap(page, `#ap-features [data-row="${await page.evaluate(() => document.querySelector('#ap-features [data-row]').dataset.row)}"]`);
+        await tap(page, '#ap-feats .ap-fc >> nth=0');
         await waitShown(page, '#cp .cp-card');
         await shot(`${tag}-form-card`);
         // #1900: reached from the End form chip, the main (gold) button is "Leave the form" and "Change form" is the plain one beside it
