@@ -3,8 +3,8 @@
 // #1749 (playtest E1) changed one case of it: where the arena holds no foe the party can know of, the foes on ground not shown are the fight the DM called, and are in the initiative order unseen (every
 // participant rolls Initiative). The tests below that had only such foes now give the yard a foe in plain sight ("Near") to keep the #1719 case, and the new case has its own tests at the end and a twin
 // in packages/server/test/twin-worlds.test.js ("initiative with every foe unshown").
-// #2024 changed the end: a fight is no longer closed as won while such a foe stands in its arena; it stays open and the DM is asked ("Foes still stand"). The three tests below that pinned the old close say so,
-// and packages/rules/test/fight-left-out.test.js holds the new rule.
+// #2024: a won fight is held open only for a foe the party knew of at the call that stands outside the order (the test of a foe in sight below); foes the party does not know of end it as before, with the DM's note.
+// packages/rules/test/fight-left-out.test.js holds the new rule.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
@@ -126,29 +126,19 @@ const won = (s) => {
 };
 const wonNote = (events) => events.filter((e) => e.type === "manual" && e.name === "Fight won");
 const heldNote = (events) => events.filter((e) => e.type === "manual" && e.name === "Foes still stand");
-// The fight the DM called is won with the foes outside it standing (#2024): it is not closed; the turns go on with the heroes and the DM is asked once.
-const heldOpen = (s) => {
-  must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
-  const events = [], near = named(s, "Near");
-  if (near && inFight(s, "Near")) events.push(...must(s, { type: "harm", actor: near.id, amount: 500 }).events);
-  for (let i = 0; i < 12; i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events);
-  assert.ok(s.encounter, "the fight is still on");
-  return events;
-};
 
-test("a won fight with foes standing on the unshown ledge stays open and asks the DM alone, naming them and the place (#2024: it used to close with a note)", () => {
+test("a won fight with foes standing on the unshown ledge tells the DM alone, naming them and the place", () => {
   const s = table({ foes: 2, near: { q: 4, r: 0 } });
-  const events = heldOpen(s);
-  assert.ok(!events.some((e) => e.type === "encounterEnd"), "no end, no rewards");
-  const notes = heldNote(events);
-  assert.equal(notes.length, 1, "asked once, not at every turn");
+  const events = won(s);
+  assert.equal(events.find((e) => e.type === "encounterEnd").result, "victory");
+  const notes = wonNote(events);
+  assert.equal(notes.length, 1);
   assert.equal(notes[0].partial, true);
-  assert.equal(notes[0].text, "Foes still stand: 2 are outside the initiative order, so the fight is not over. Ledge 1, Ledge 2 (not shown to the party: The ledge). Bring them in (the desk's Show it shows the room and rolls Initiative), or end the fight.");
+  assert.equal(notes[0].text, "The fight is won, but 2 foes still stand in its arena and were not fought. Outside the initiative order: Ledge 1, Ledge 2 (not shown to the party: The ledge). Show The ledge (Map, sight and light), then call for initiative again to fight them.");
   assert.ok(viewEvents(events, s, DM).includes(notes[0]), "the DM is sent it");
   const told = viewEvents(events, s, PAT);
   assert.ok(!told.some((e) => e.type === "manual"));
-  assert.ok(!JSON.stringify(told).includes("Foes still stand") && !JSON.stringify(told).includes("Ledge"), "a player is sent nothing of them");
-  assert.ok(!JSON.stringify(view(s, PAT)).includes("Ledge") && !JSON.stringify(view(s, PAT)).includes("outAsked"));
+  assert.ok(!JSON.stringify(told).includes("Fight won") && !JSON.stringify(told).includes("Ledge"), "a player is sent nothing of them");
 });
 
 test("a foe in sight but outside the order (a late spawn, or kept out) holds the fight open too, named without a place to show", () => {
@@ -177,9 +167,8 @@ test("a won fight says nothing of a foe that is hidden, dead, out of range, meld
   assert.ok(faraway, "the map has room beyond the arena");
   must(s, { type: "spawn", monster: "goblin-warrior", at: { q: faraway[0], r: faraway[1] }, name: "Far" });
   const events = won(s);
-  assert.equal(events.find((e) => e.type === "encounterEnd")?.result, "victory", "the fight closed as won: none of them holds it open (#2024)");
-  assert.deepEqual(heldNote(events), [], "and no \"Foes still stand\" card is made");
-  assert.deepEqual(wonNote(events), [], "nor the old \"Fight won\" note");
+  assert.deepEqual(wonNote(events), [], "nothing is said");
+  assert.ok(!events.some((e) => e.type === "manual" && e.name === "Fight won"));
 });
 
 test("a fight lost, or ended by the DM, says nothing of foes outside it", () => {
@@ -270,8 +259,8 @@ test("the DM's lines about foes outside a fight open with a sentence that stands
   assert.ok(out.text.length > 160);
   assert.equal(splitWords(out.text).happened, "4 creatures stay out of this fight, where the party has not been shown.");
   const events = [...must(s, { type: "harm", actor: named(s, "Near").id, amount: 500 }).events];
-  for (let i = 0; i < 12; i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events);
-  assert.equal(splitWords(heldNote(events)[0].text).happened, "Foes still stand: 4 are outside the initiative order, so the fight is not over.");
+  for (let i = 0; i < 12 && s.encounter; i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events);
+  assert.equal(splitWords(wonNote(events)[0].text).happened, "The fight is won, but 4 foes still stand in its arena and were not fought.");
   const t = table({ foes: 4 });
   for (const e of Object.values(t.entities)) if (/^Ledge/.test(e.name)) e.name = `${e.name}, the long-named sentinel of the drowned gate`;
   const all = must(t, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 }).events.find((e) => e.type === "manual");

@@ -475,7 +475,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (!a && !w.length) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; delete card.dataset.key; } return; }
     const key = a ? a.key : `wait|${w.map((g) => `${g.key}:${g.ids.join(',')}:${g.shown}`).join('|')}`;
     const html = a ? `<p>The party is in ${esc(a.place)}. ${esc(a.name)} is staged here.</p><div class="row">${btn('Start the fight', 'data-do="ask-fight"')}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`
-      : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">The fight stays open until they are in it or you end it.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
+      : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">Show it brings them into the fight now.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
     if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
     card.hidden = false;
   }
