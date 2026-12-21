@@ -51,7 +51,8 @@ test('a fight called with a staged room unshown: one group, the room named, the 
   assert.equal(g.shown, false);
   assert.equal(g.ids.length, 3);
   assert.deepEqual(g.hidden.sort(), g.ids.slice().sort(), 'all three are hidden by the module');
-  assert.equal(P.outLine([g]), '3 foes stand outside the fight: 3 in Barracks (not shown)');
+  assert.equal(P.outLine([g]), `3 wait unseen in Barracks. They join when you show that room`, 'the words of the module card, which the adventure smoke pass reads');
+  assert.equal(P.outLine([g, { ...g, place: 'Yard', shown: true, ids: ['a'] }]), '4 foes stand outside the fight: 3 in Barracks (not shown), 1 in Yard');
   assert.ok(P.outLine([g]).length < 120, 'one line');
 });
 
@@ -79,5 +80,5 @@ test('foes in a shown room outside the order are asked about too, without "not s
   must(t, { type: 'startEncounter', center: { q: 2, r: 0 }, radius: 8 });
   const [g] = P.foesOut(t);
   assert.equal(g.ids.length, 1, 'only the staged, living one');
-  assert.equal(P.outLine([g]), '1 foe stands outside the fight: 1 in Barracks (not shown)');
+  assert.equal(P.outLine([g]), '1 waits unseen in Barracks. It joins when you show that room');
 });

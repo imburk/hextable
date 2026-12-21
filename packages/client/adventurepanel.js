@@ -250,10 +250,12 @@ export function foesOut(s) {
   out.push(...by.values());
   return out;
 }
-// The one line for the DM: "5 foes stand outside the fight: 3 in Barracks (not shown), 2 in the Yard".
+// The one line for the DM. Where every group stands in a place not shown it is #1814's, which the adventure smoke pass reads: "6 wait unseen in 2. Barracks. They join when you show that room". Otherwise (a place already shown,
+// and the creatures just outside the order in it) it says where they stand: "2 foes stand outside the fight: 1 in the Yard, 1 in Barracks (not shown)".
 export function outLine(groups) {
   const n = groups.reduce((sum, g) => sum + g.ids.length, 0);
   if (!n) return '';
+  if (groups.every((g) => !g.shown)) return waitLine(groups);
   const where = groups.map((g) => `${g.ids.length} in ${g.place}${g.shown ? '' : ' (not shown)'}`).join(', ');
   return `${n} ${n === 1 ? 'foe stands' : 'foes stand'} outside the fight: ${where}`;
 }
@@ -473,7 +475,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (!a && !w.length) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; delete card.dataset.key; } return; }
     const key = a ? a.key : `wait|${w.map((g) => `${g.key}:${g.ids.join(',')}:${g.shown}`).join('|')}`;
     const html = a ? `<p>The party is in ${esc(a.place)}. ${esc(a.name)} is staged here.</p><div class="row">${btn('Start the fight', 'data-do="ask-fight"')}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`
-      : `<p class="ap-wait">${esc(outLine(w))}. The fight stays open until they are in it or you end it.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
+      : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">The fight stays open until they are in it or you end it.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
     if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
     card.hidden = false;
   }
