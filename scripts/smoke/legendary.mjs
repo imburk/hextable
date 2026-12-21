@@ -86,7 +86,7 @@ async function legendary(browser, url, dmOpts, playerOpts, label) {
         const vw = await dm.evaluate(() => [innerWidth, innerHeight]);
         if (boxes.some((b) => b[0] < 56)) throw new Error(`a button is under 56 px: ${JSON.stringify(boxes)}`);
         if (boxes.some((b) => b[1] < 0 || b[2] > vw[0] || b[3] > vw[1] + 1)) throw new Error(`a button is off screen: ${JSON.stringify(boxes)} in ${vw}`);
-        await wait(pl, () => /Waiting for the DM/.test(document.querySelector('#turn-text').textContent));
+        await wait(pl, () => { const n = document.getElementById('wait-note'); return !n.hidden && /Waiting for the DM/.test(n.textContent); });       // #2020: the turn line's words are the note over the die
         const got = await state(pl, (S) => S.encounter.between);
         if (got !== true) throw new Error(`the player was sent more than "waiting": ${JSON.stringify(got)}`);
         if (await shown(pl, '#lg')) throw new Error('the player was shown the window');
@@ -101,7 +101,7 @@ async function legendary(browser, url, dmOpts, playerOpts, label) {
         await wait(dm, () => !window.hextable.state.encounter.between);
         await waitShown(dm, '#lg', false);
         await wait(pl, () => !window.hextable.state.encounter.between);
-        await wait(pl, () => !/Waiting for the DM/.test(document.querySelector('#turn-text').textContent));
+        await wait(pl, () => { const n = document.getElementById('wait-note'); return n.hidden || !/Waiting for the DM/.test(n.textContent); });
       });
 
       // A tap on the map at a creature's place or a hex, on the canvas and not under the window.

@@ -57,13 +57,21 @@ async function solo(browser, url, label, opts) {
         if (why.hidden || !why.inside || why.text !== 'Counts up so the table can see who is thinking. Nothing happens when it gets long.') throw new Error(`the first showing does not say what the timer is: ${JSON.stringify(why)}`);
         await shot(page, `waitnote-${tag}-why`);
         await page.evaluate(() => { window.__skew = 100000; });
-        await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && /tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
+        await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && / · your sheet has End turn$/.test(document.getElementById('wait-note').textContent) && !/tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
         if (!(await inside(page, '#wait-note'))) throw new Error('the nudge is off the screen');
         if (!(await page.evaluate(() => document.body.classList.contains('turn-nudge')))) throw new Error('End turn is not pointed at');
         await shot(page, `waitnote-${tag}-nudge`);
         // Quiet: the long-turn note has no pulse and no glow.
         const loud = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('wait-note')); return { animation: c.animationName, glow: c.boxShadow }; });
         if (loud.animation !== 'none' || loud.glow !== 'none') throw new Error(`the timer pulses or glows: ${JSON.stringify(loud)}`);
+        // #2020 (T1b): the nudge says where End turn is, and a tap on it opens the sheet, where End turn is the thing outlined.
+        if (await page.evaluate(() => document.getElementById('wait-note').disabled)) throw new Error('the nudge is not a button');
+        await (opts.hasTouch ? page.locator('#wait-note').tap() : page.click('#wait-note'));
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-end').getClientRects().length > 0, null, 5000);
+        const mark = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('c-end')); return { style: c.outlineStyle, width: c.outlineWidth }; });
+        if (mark.style === 'none' || parseFloat(mark.width) < 1) throw new Error(`End turn is not outlined on the sheet: ${JSON.stringify(mark)}`);
+        await shot(page, `waitnote-${tag}-nudge-sheet`);
+        await closeMenu(page);
       });
       await run.do('the timer is switched off in Settings for this device, and on again', async () => {
         const set = (on) => page.evaluate((v) => { const c = document.getElementById('set-turntimer'); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, on);

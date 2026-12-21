@@ -1,4 +1,4 @@
-import { scenario, wait, state, shown, waitShown, open, calm } from './lib.mjs';
+import { scenario, wait, state, shown, waitShown, open, calm, closeMenu } from './lib.mjs';
 import { mkdirSync } from 'node:fs';
 
 // ---------- the party follows by default; a fight asks to bring the others in (issue #671, playability PB-2) ----------
@@ -87,11 +87,10 @@ async function pass(browser, url, label, opts) {
         const b = await box(page, '#join-yes'), vp = page.viewportSize();
         if (b.x < 0 || b.y < 0 || b.x + b.width > vp.width || b.y + b.height > vp.height) throw new Error(`the button is off screen: ${JSON.stringify(b)}`);
         if (opts.hasTouch && (b.height < 44 || b.width < 44)) throw new Error(`the touch target is ${b.width}x${b.height}`);
-        // M4: no dock; the token strip owns the bottom of the screen and the question sits above it (and above the turn line when that is shown)
-        // The turn line grows (quick actions, a second row) when the turn passes to a hero and the question follows in the same frame (`--turn-h`, a
-        // ResizeObserver), so both rects are read in one synchronous call, and only once they have held still for two frames.
+        // M4: no dock; the token strip owns the bottom of the screen and the question sits above it (and above the note over the die when that is shown; #2020: the turn line is gone)
+        // The note comes and goes as the turn passes, so the rects are read in one synchronous call, and only once they have held still for two frames.
         const over = await page.evaluate(async () => {
-          const rects = () => ['join', 'btn-menu', 'turnline'].map((i) => { const el = document.getElementById(i); return el && !el.hidden && getComputedStyle(el).display !== 'none' ? el.getBoundingClientRect().toJSON() : null; });
+          const rects = () => ['join', 'btn-menu', 'wait-note'].map((i) => { const el = document.getElementById(i); return el && !el.hidden && getComputedStyle(el).display !== 'none' ? el.getBoundingClientRect().toJSON() : null; });
           const frame = () => new Promise((r) => requestAnimationFrame(r));
           let last = '', still = 0, bad = '';
           for (let i = 0; i < 180 && still < 2; i++) {
@@ -99,12 +98,12 @@ async function pass(browser, url, label, opts) {
             const [j, ...others] = rects(), now = JSON.stringify([j, ...others]);
             still = now === last ? still + 1 : 0; last = now;
             if (!j) { still = 0; continue; }
-            bad = others.map((d, k) => (d && j.bottom > d.top + 1 && j.left < d.right && j.right > d.left ? ['#btn-menu', '#turnline'][k] : '')).filter(Boolean).join(' ');
+            bad = others.map((d, k) => (d && j.bottom > d.top + 1 && j.left < d.right && j.right > d.left ? ['#btn-menu', '#wait-note'][k] : '')).filter(Boolean).join(' ');
           }
           return still >= 2 ? bad && `${bad} ${last}` : `never settled ${last}`;
         });
         if (over) throw new Error(`the question sits over ${over}`);
-        // #698: the question stands still while the turn line wraps and unwraps and monsters act: its top is the same in every frame for a few seconds
+        // #698: the question stands still while the note over the die comes and goes and monsters act: its top is the same in every frame for a few seconds
         const tops = await page.evaluate(async () => { const seen = new Set(); for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); const j = document.getElementById('join'); if (j.hidden) break; seen.add(Math.round(j.getBoundingClientRect().top)); } return [...seen]; });
         if (tops.length > 1) throw new Error(`the question moved: ${tops}`);
         await shot(page, 'ask');
@@ -131,11 +130,12 @@ async function pass(browser, url, label, opts) {
         if (await inFight(page, 'rogue')) throw new Error('the rogue joined anyway');
       });
 
-      // #1802: the camera never follows a turn by itself on the DM's screen; "Go to active" in the turn line frames the creature whose turn it is.
+      // #1802: the camera never follows a turn by itself on the DM's screen; the lit chip of the order strip (#2020: it took Go to active's place) frames the creature whose turn it is and opens its sheet.
       await run.do('Go to active frames the creature whose turn it is after the view was panned away', async () => {
         await calm(page, PLAYED);
-        if (!(await shown(page, '#turn-go'))) throw new Error('Go to active is not shown in a fight');
-        const b = await box(page, '#turn-go'); if (opts.hasTouch && (b.height < 44 || b.width < 44)) throw new Error(`the touch target is ${b.width}x${b.height}`);
+        if (!(await shown(page, '#order .ord.now'))) throw new Error('the lit chip of the strip is not shown in a fight');
+        if (await page.evaluate(() => !!document.getElementById('turn-go'))) throw new Error('Go to active is still in the page');
+        { const d = await box(page, '#btn-menu'); if (opts.hasTouch && (d.height < 44 || d.width < 44)) throw new Error(`the die's touch target is ${d.width}x${d.height}`); }
         // How far the active creature's place is from the middle of the map's picture, as a share of the picture's short side (null: it has no place on screen).
         const away = () => page.evaluate(() => {
           const h = window.hextable, S = h.state, e = S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect();
@@ -145,7 +145,9 @@ async function pass(browser, url, label, opts) {
         await new Promise((r) => setTimeout(r, 500));
         const far = await away(); if (far === null || far < 0.3) throw new Error(`the view did not pan away: ${far}`);
         await shot(page, 'panned');
-        await page.locator('#turn-go')[opts.hasTouch ? 'tap' : 'click']({ timeout: 8000 });
+        await page.locator('#order .ord.now')[opts.hasTouch ? 'tap' : 'click']({ timeout: 8000 });
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet', null, 8000);       // it opens the sheet of the creature up as well
+        await closeMenu(page);
         // A monster's turn can end just after the tap, and on a phone the hero whose turn comes then is framed with its foes (#1823): in view, not always in the middle.
         await page.waitForFunction(() => { const h = window.hextable, S = h.state, e = S.encounter && S.entities[S.encounter.order[S.encounter.turn]?.id], p = e && h.R.screenOf(e.pos), v = document.getElementById('gl').getBoundingClientRect(); if (!p) return false;
           if (innerWidth <= 600 && e.side === 'party' && e.kind === 'pc') return p.x > 0 && p.x < v.width && p.y > 0 && p.y < v.height;

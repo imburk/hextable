@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, waitShown, open, playSolo, tapAt, onCanvas, closeMenu, closePanels, openTab, selectAndMove, diceDuel, chip, openMenu } from './lib.mjs';
+import { sleep, scenario, wait, state, waitShown, open, playSolo, tapAt, onCanvas, closeMenu, closePanels, openTab, selectAndMove, diceDuel, chip, openMenu, endTurnUi } from './lib.mjs';
 
 // ---------- solo ----------
 async function solo(browser, url, label, opts) {
@@ -88,8 +88,7 @@ async function solo(browser, url, label, opts) {
           if (s.kind === 'pc') {
             await closePanels(page);
             await chip(page, `${s.name}`);
-            await waitShown(page, '#btn-end');
-            await page.click('#btn-end');
+            await endTurnUi(page);       // #2020: the die opens the sheet of the hero up, and its End turn ends the turn
           }
           await sleep(250);
         }

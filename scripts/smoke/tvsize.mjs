@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { sleep, scenario, wait, calm, state, open, playSolo, settle, closeMenu, panelTab, placeBeside, chip, tapGuarded, viewStill } from './lib.mjs';
+import { sleep, scenario, wait, calm, state, open, playSolo, settle, closeMenu, panelTab, placeBeside, chip, tapGuarded, viewStill, endTurnUi, menuStill } from './lib.mjs';
 
 // ---------- the size of text and panels, and the edge margin (issue #1848) ----------
 // At 1920x1080 with the mouse at TV size and the large edge margin, and at 390x844 with touch at Large: a fight with the fighter beside a goblin, her turn. Checked: every box laid over the
@@ -7,7 +7,7 @@ import { sleep, scenario, wait, calm, state, open, playSolo, settle, closeMenu, 
 // big as the size says; the buttons a turn uses are at least 44 px; a label is as big as the size says and the camera's clear part of the map is inside the margin; then a turn is played
 // (arm an attack, tap the goblin, end the turn) and there is no page error. Second pass (#1852): a spell card and a scroll tip opened at the screen's right and bottom edges, the companions chooser, the legendary
 // bar and the handout viewer shown, stay whole on the screen, inside the margin and as big as the size says. With SMOKE_SHOTS=<dir> a picture of each is kept. Settings offers the sizes of the screen: three from 600 px wide, two below.
-const ROOTS = '#hint, #join, #cam, #cam-fly, #cam-party, #turnline, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b, #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser, #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, .spellcard, .scrolltip, #link-note';
+const ROOTS = '#hint, #join, #cam, #cam-fly, #cam-party, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b, #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser, #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, .spellcard, .scrolltip, #link-note';
 const BIG = { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
 // Which boxes are laid over the map now: their page rectangles, and which of them overlap.
@@ -65,7 +65,7 @@ async function tvPass(browser, url, label, opts, want) {
         const b = await boxes(page, ROOTS), px = { x: Math.round(edge * vw) - 1, y: Math.round(edge * vh) - 1 };
         for (const [id, r] of Object.entries(b)) {
           if (r.l < -1 || r.t < -1 || r.r > vw + 1 || r.b > vh + 1) throw new Error(`${id} is off the screen: ${JSON.stringify(r)}`);
-          if (['#btn-menu', '#hint', '#turnline', '#cam', '#chips'].includes(id) && (r.l < px.x || r.t < px.y || r.r > vw - px.x || r.b > vh - px.y)) throw new Error(`${id} is inside the ${want.margin} margin: ${JSON.stringify(r)} (${px.x}, ${px.y})`);
+          if (['#btn-menu', '#hint', '#wait-note', '#cam', '#chips'].includes(id) && (r.l < px.x || r.t < px.y || r.r > vw - px.x || r.b > vh - px.y)) throw new Error(`${id} is inside the ${want.margin} margin: ${JSON.stringify(r)} (${px.x}, ${px.y})`);
         }
         const nested = await page.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.parentElement?.closest(s)).map((e) => e.id || e.className), ROOTS);
         if (nested.length) throw new Error(`a root is inside another, so it would be zoomed twice: ${nested}`);
@@ -84,8 +84,8 @@ async function tvPass(browser, url, label, opts, want) {
         if (Math.abs(again['#btn-menu']?.w - 64 * k) > 1.5) throw new Error('the size did not come back');
       });
 
-      await run.do('the buttons a turn uses are at least 44 px, and so is the die', async () => {
-        const small = await page.evaluate(() => ['#btn-menu', '#btn-end', '#turn-text', '#hint button', '#cam button'].flatMap((s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { s, id: e.id, w: Math.round(r.width), h: Math.round(r.height) }; })).filter((r) => Math.min(r.w, r.h) < 44));
+      await run.do('the buttons a turn uses are at least 44 px, and so is the die (End turn is the sheet's, measured where it is used, below)', async () => {
+        const small = await page.evaluate(() => ['#btn-menu', '#hint button', '#cam button'].flatMap((s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { s, id: e.id, w: Math.round(r.width), h: Math.round(r.height) }; })).filter((r) => Math.min(r.w, r.h) < 44));
         if (small.length) throw new Error(`under 44 px: ${JSON.stringify(small)}`);
       });
 
@@ -149,9 +149,12 @@ async function tvPass(browser, url, label, opts, want) {
         await tapGuarded(page, touch, foe);
         await wait(page, (n) => window.hextable.state.timeline.length > n, tl, 8000);
         await calm(page);
-        const btn = page.locator('#btn-end');
-        await btn.waitFor({ state: 'visible', timeout: 8000 });
-        await (touch ? btn.tap() : btn.click());
+        // #2020 (T1b): End turn is the sheet's: the die opens it, and the button is at least 44 px at the size asked.
+        await (touch ? page.locator('#btn-menu').tap() : page.locator('#btn-menu').click());
+        await page.locator('#c-end:not([hidden])').waitFor({ state: 'visible', timeout: 8000 }); await menuStill(page);
+        const end = await page.evaluate(() => { const r = document.getElementById('c-end').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; });
+        if (Math.min(end.w, end.h) < 44 || !end.inView) throw new Error(`End turn on the sheet is under 44 px or off the screen: ${JSON.stringify(end)}`);
+        await endTurnUi(page, touch);
         await wait(page, (i) => { const S = window.hextable.state; return !S.encounter || S.encounter.order[S.encounter.turn]?.id !== i; }, hero, 20000);
       });
     } finally { await ctx.close(); }
