@@ -97,3 +97,12 @@ test('the page draws the die from turnHome, and the sheet\'s End turn from the s
   assert.doesNotMatch(app, /btn-end|turnline/, 'the turn line and its End turn are gone (T1b)');
   assert.match(app, /endTurn: \{ can: \(\) => !!S && !!endNow\(\), run: \(\) => endOrSkip\(endNow\(\)\.id\) \}/, 'key N ends or skips the turn through the sheet\'s own function');
 });
+
+// #2020 review of T1a: with an aim armed (no target chosen) the sheet stays shut, and `openTurnSheet` says so (false), so the die falls through to the arc and a lit chip to Turns instead of doing nothing.
+test('openTurnSheet returns false when an aim is armed and the sheet did not open', () => {
+  const src = readFileSync(join(here, '../app.js'), 'utf8'), at = src.indexOf('function openTurnSheet()'), body = src.slice(at, src.indexOf('\n}\n', at));
+  assert.ok(at > 0);
+  assert.match(body, /if \(mode\.kind !== 'move'\) return false;/);
+  assert.ok(body.indexOf("return false;") < body.indexOf("D.open('sheet')"), 'the refusal comes before the sheet opens');
+  assert.match(body, /D\.open\('sheet'\);\s*return true;/);
+});

@@ -1596,10 +1596,11 @@ function noteSaid() {
 // Where the die goes now (turn-from-sheet.md, Decision 3): the sheet of the creature up when this person runs it, else the arc. `byAI`: the engine's own answer for what the auto-play plays.
 const turnHomeNow = () => (S && T ? turnHome(S, { plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) }) : 'arc');
 // The die on a turn I run: the creature up is selected and looked at, and its Character screen opens. An aim that selecting another creature lost is armed again as it was (`goToActive`), and the
-// sheet stays shut for it (an armed action folds the menu: the aim is on the map). Returns whether it was taken.
+// sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die and the lit chip fall through (the arc, Turns) rather than doing nothing. Returns whether the sheet opened.
 function openTurnSheet() {
   const e = S?.encounter && S.entities[current(S)]; if (!e || !goToActive()) return false;
-  if (mode.kind === 'move') D.open('sheet');
+  if (mode.kind !== 'move') return false;       // an aim is armed (no target chosen yet): the sheet stays shut and the die falls through to the arc, as it did before #2020
+  D.open('sheet');
   return true;
 }
 // The order strip (#1954; player-screen.md, Decision 2): a chip to a turn at the top of the map, in a fight, for a player and for a solo table (the DM's desk keeps its tracker). It starts where the current turn
