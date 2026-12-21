@@ -16,7 +16,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const B = await load('three-build.js');
 const { THEMES } = await load('themes.js');
-const { thingName, thingInCell, nearestTag } = await load('hoverthing.js');
+const { thingName, thingInCell, nearestTag } = B;
 const { apply } = await load('shared/engine.js');
 const { newGame } = await load('shared/scenario.js');
 const { newMap } = await load('shared/map.js');
