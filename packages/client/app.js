@@ -1052,13 +1052,15 @@ function beat(ev, ctx) {
 }
 
 // ---------- state updates ----------
+let settingsSeen = null;
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
   if (first) known.clear();
   const hadOffer = new Set(first ? [] : offers(S).map((o) => o.id));      // who held movement from an Opportunity Attack before this update
   for (const e of Object.values(S?.entities ?? {})) known.set(e.id, shownName(S, e));      // what a creature that vanishes in these events was called
   const hadAsk = !first && askUp(S, isDM());
-  const setSay = first ? '' : settingChangeWords(S?.settings, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it
+  const setSay = first ? '' : settingChangeWords(settingsSeen, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it (a solo table hands over the one state it changes in place, so the last settings seen are kept as a copy)
+  settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
