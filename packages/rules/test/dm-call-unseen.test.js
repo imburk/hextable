@@ -177,8 +177,9 @@ test("a won fight says nothing of a foe that is hidden, dead, out of range, meld
   assert.ok(faraway, "the map has room beyond the arena");
   must(s, { type: "spawn", monster: "goblin-warrior", at: { q: faraway[0], r: faraway[1] }, name: "Far" });
   const events = won(s);
-  assert.deepEqual(wonNote(events), [], "nothing is said");
-  assert.ok(!events.some((e) => e.type === "manual" && e.name === "Fight won"));
+  assert.equal(events.find((e) => e.type === "encounterEnd")?.result, "victory", "the fight closed as won: none of them holds it open (#2024)");
+  assert.deepEqual(heldNote(events), [], "and no \"Foes still stand\" card is made");
+  assert.deepEqual(wonNote(events), [], "nor the old \"Fight won\" note");
 });
 
 test("a fight lost, or ended by the DM, says nothing of foes outside it", () => {

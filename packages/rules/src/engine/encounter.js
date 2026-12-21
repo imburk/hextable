@@ -79,7 +79,7 @@ export function placesOf(s, list) {
 }
 // Foes a won fight would leave standing in its arena outside the order (#1719): awake (up and not unconscious), not merged with stone, not an object or a thing with no turn, and not hidden: a foe the DM hid is his own,
 // unless a module staged it (`enc`, #2024: every staged foe is hidden until its room is shown, and it is the foe of the fight at hand).
-export const standingOut = (s) => Object.values(s.entities).filter((e) => e.side === 'foe' && up(e) && !e.cond?.unconscious && (!e.hidden || e.enc) && !e.melded && !e.object && !e.bond?.thing
+export const standingOut = (s) => Object.values(s.entities).filter((e) => e.side === 'foe' && up(e) && !e.cond?.unconscious && (!e.hidden || e.enc) && !e.melded && !e.object && !e.bond?.thing && e.bond?.turn !== 'none'
   && s.encounter.arena[col(e.pos)] && !s.encounter.order.some((o) => o.id === e.id));
 // The window for legendary actions (engine/legendary.js, docs/specs/legendary.md, Decision 3) is opened from here, but it is made in a module
 // above this one (it plays turns, so it imports advanceTurn): it hands its opener over when it loads (engine.js imports it), so no import cycle.

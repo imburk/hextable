@@ -125,3 +125,16 @@ test("a defeat is not held: the party down ends the fight whoever stands outside
   for (const id of ["wizard", "fighter", "rogue", "cleric"]) must(s, { type: "harm", actor: id, amount: 500 });
   assert.equal(s.encounter, null);
 });
+
+test("a creature that takes no turn (a foe's Unseen Servant, bond.turn none) does not hold a fight open", () => {
+  const s = table({ staged: 0 });
+  call(s);
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Servant" });
+  const servant = named(s, "Servant");
+  s.encounter.order = s.encounter.order.filter((o) => o.id !== servant.id);
+  servant.bond = { to: named(s, "Skeleton 4").id, turn: "none" };
+  const ev = [...killNear(s), ...turns(s, 2)];
+  assert.equal(s.encounter, null, "the fight closed as won");
+  assert.ok(ev.some((e) => e.type === "encounterEnd" && e.result === "victory"));
+  assert.equal(held(ev).length, 0);
+});
