@@ -1159,6 +1159,139 @@ export function costRows(S, e, cost, G, { mode = null, fly = null } = {}) {
 }
 
 
+// ---------- the sheet's plan (docs/specs/turn-from-sheet.md, Decisions 4 and 5; #2020 T2) ----------
+// The Character screen as data: the one order of its sections, the filters that choose among them, and for the chosen filter the rows to draw. Pure: it reads `groupsFor`'s answer (and asks
+// `costRows` and `bonusRows` what costs a time), and nothing here decides a rule. T3 draws it; nothing draws it yet.
+// The sections, in the one order every creature has, in a fight and out of one. A section with nothing in it is left out and the others keep their place. Heal is not a section: its rows are
+// the rows of Features, Cast and Items (and In reach, for a friend to stabilise or wake), so each row is on the page once.
+export const SECTION_ORDER = ['explore', 'attacks', 'features', 'spells', 'move', 'defend', 'use', 'items', 'companions', 'reactions', 'rest', 'sheet'];
+export const SECTION_LABEL = { explore: 'Explore', attacks: 'Attack', features: 'Features', spells: 'Cast', move: 'Move', defend: 'Defend and hide', use: 'In reach', items: 'Items', companions: 'Companions', reactions: 'Reactions', rest: 'Rest', sheet: 'Sheet' };
+export const PART_LABEL = { time: 'By time', kind: 'By kind' };
+// All first, then the times (the first row on a phone), then the kinds. `cost`: what `costRows` is asked; `groups`: the sections a kind shows (Heal is the healing rows of every section).
+export const FILTERS = [
+  { id: 'all', part: '', label: 'All', short: 'All' },
+  { id: 'action', part: 'time', label: 'Action', short: 'Action', cost: 'action' },
+  { id: 'bonus', part: 'time', label: 'Bonus Action', short: 'Bonus', cost: 'bonus' },
+  { id: 'reaction', part: 'time', label: 'Reaction', short: 'Reaction', cost: 'reaction' },
+  { id: 'free', part: 'time', label: 'Free', short: 'Free' },
+  { id: 'attack', part: 'kind', label: 'Attack', short: 'Attack', groups: ['attacks'] },
+  { id: 'cast', part: 'kind', label: 'Cast', short: 'Cast', groups: ['spells'] },
+  { id: 'heal', part: 'kind', label: 'Heal', short: 'Heal', groups: ['heal'] },
+  { id: 'move', part: 'kind', label: 'Move', short: 'Move', groups: ['move'] },
+  { id: 'defend', part: 'kind', label: 'Defend', short: 'Defend', groups: ['defend'] },
+  { id: 'item', part: 'kind', label: 'Item', short: 'Item', groups: ['use', 'items'] },
+  { id: 'feature', part: 'kind', label: 'Feature', short: 'Feature', groups: ['features'] },
+  { id: 'explore', part: 'kind', label: 'Explore', short: 'Explore', groups: ['explore'] },
+  { id: 'companion', part: 'kind', label: 'Companion', short: 'Companion', groups: ['companions'] },
+];
+const FRIEND_ROW = /^(stabilize|shake):/;
+// Where the plan's Heal rows live: the section of the thing that heals.
+const homeOfHeal = (r) => (r.kind === 'item' ? 'items' : /^feat:/.test(r.id) ? 'features' : r.kind === 'spell' || r.kind === 'ritual' ? 'spells' : 'use');
+// The section of a row `costRows` found that no section holds (a Roll row of a drifting wall, say): Move for a roll, else Features.
+const orphanHome = (r) => (/^roll:/.test(r.id) ? 'move' : 'features');
+
+// `G`: `groupsFor`'s answer. `filter`: the one chosen ('all' when it is not one this creature has). `budget`: `ctx.budget(e)`, the turn's budget, passed on the creature's own turn only (with none
+// the filters have no second line). `mode`, `fly`: as `costRows`.
+// Returns { filter, filters, sections, line, why, count, situation, empty }.
+//   filters:  [{ id, part, label, short, sub, state: 'ready' | 'spent' | 'none', dim, on, n }]; the set depends on the creature, never on the budget, so a button stays where a hand left it. `dim`: nothing to show now.
+//   sections: [{ id, label, rows, page }], in SECTION_ORDER; `page` is a section whose rest the page draws itself (the instructions of Reactions, the gear of Items, the Sheet).
+//   line:     "Showing: Bonus Action (2)", '' for All.      why: the engine's words when the chosen filter has nothing.
+export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null, fly = null } = {}) {
+  const fight = !!G?.fight, groups = G?.groups ?? [], gr = Object.fromEntries(groups.map((g) => [g.id, g])), mine = groups.length > 0;
+  const own = fight && !!S.encounter && current(S) === e.id, b = own ? budget : null;
+  const seen = (rows) => { const ids = new Set(); return rows.filter((r) => !ids.has(r.id) && ids.add(r.id)); };
+  // What each section holds, every row (greyed ones too).
+  const heal = gr.heal?.rows ?? [], healBy = new Map(heal.map((r) => [r.id, r])), full = {};
+  for (const g of groups) {
+    if (g.id === 'heal' || g.id === 'reactions') continue;
+    let rows = g.rows;
+    if (g.id === 'spells') rows = rows.map((r) => (r.kind === 'spell' && healBy.has(r.id) ? healBy.get(r.id) : r));       // the touch spell greyed for a friend out of reach is greyed in both
+    else if (g.id === 'features') { const feats = e.feats ?? [], at = (r) => { const i = feats.findIndex((f) => `feat:${f.id}` === r.id); return i < 0 ? feats.length : i; }; rows = seen([...rows, ...heal.filter((r) => /^feat:/.test(r.id))]).map((r, i) => ({ r, i })).sort((a, c) => at(a.r) - at(c.r) || a.i - c.i).map((x) => x.r); }
+    else if (g.id === 'use') rows = [...heal.filter((r) => FRIEND_ROW.test(r.id)), ...rows.filter((r) => r.kind !== 'item')];
+    else if (g.id === 'items') rows = [...rows.filter((r) => r.kind === 'item'), ...rows.filter((r) => r.kind !== 'item')];       // its uses first, then the light
+    full[g.id] = seen(rows);
+  }
+  // A friend to stabilise or wake is the Heal group's, and it is In reach when the group of In reach is not there (a fight with nothing to use): make the section from them.
+  if (!full.use) { const f = heal.filter((r) => FRIEND_ROW.test(r.id)); if (f.length) full.use = f; }
+  const vis = (rows) => (fight ? rows.filter(offered) : rows);
+  const pageOf = (id) => id === 'reactions' ? !!gr.reactions?.shown : id === 'items' ? !!gr.items?.shown : false;       // the instructions of Reactions and the gear of Items are drawn by the page, beside the rows
+  const section = (id, rows) => ({ id, label: SECTION_LABEL[id] ?? gr[id]?.label ?? id, rows, page: id === 'reactions' || id === 'items' || id === 'sheet' });
+  const present = (id, rows) => rows.length > 0 || pageOf(id);
+  const order = [...Object.keys(full).filter((id) => !SECTION_ORDER.includes(id)), ...SECTION_ORDER];       // the stone a Meld into Stone creature is in comes before them all
+  // The rows under each filter.
+  const allSections = () => {
+    const taken = new Set(), out = [];
+    for (const id of order) {
+      if (id === 'sheet') { out.push(section('sheet', [])); continue; }
+      const rows = vis(full[id] ?? []).filter((r) => !taken.has(r.id));
+      for (const r of rows) taken.add(r.id);
+      if (present(id, rows)) out.push(section(id, rows));
+    }
+    return out;
+  };
+  const byTime = (def) => {
+    const all = allSections().filter((s) => s.id !== 'sheet');
+    let rows;
+    if (def.cost) {
+      const have = new Map(all.flatMap((s) => s.rows.map((r) => [r.id, s.id])));
+      const costed = costRows(S, e, def.cost, G, { mode, fly });
+      rows = vis(costed).map((r) => ({ r, s: have.get(r.id) ?? Object.keys(full).find((id) => (full[id] ?? []).some((x) => x.id === r.id)) ?? orphanHome(r) }));
+    } else rows = all.flatMap((s) => s.rows.filter((r) => r.time === 'free').map((r) => ({ r, s: s.id })));
+    const out = [];
+    for (const id of order) { const own = rows.filter((x) => x.s === id).map((x) => x.r); if (own.length) out.push(section(id, own)); }
+    if (def.cost === 'reaction' && pageOf('reactions') && !out.some((s) => s.id === 'reactions')) { out.push(section('reactions', [])); out.sort((a, c) => order.indexOf(a.id) - order.indexOf(c.id)); }
+    return out;
+  };
+  const byKind = (def) => {
+    if (def.id === 'heal') {
+      const rows = vis(heal), out = [];
+      for (const id of order) { const own = rows.filter((r) => homeOfHeal(r) === id); if (own.length) out.push(section(id, own)); }
+      return out;
+    }
+    return def.groups.map((id) => [id, vis(full[id] ?? [])]).filter(([id, rows]) => present(id, rows)).map(([id, rows]) => section(id, rows));
+  };
+  const sectionsOf = (def) => (def.id === 'all' ? allSections() : def.part === 'time' ? byTime(def) : byKind(def));
+  const countOf = (secs) => secs.reduce((n, s) => n + s.rows.length, 0);
+  const hasPage = (secs) => secs.some((s) => s.id === 'reactions' || (s.id === 'items' && s.rows.length === 0));       // a section only the page can fill still has something to show
+  // Which filters this creature has: the times always, a kind when the creature has any row of it. It does not depend on the budget or on whose turn it is.
+  const party = e.side === 'party';
+  const kindHas = { attack: !!full.attacks?.length, cast: !!full.spells?.length, heal: party || heal.length > 0, move: !!full.move?.length, defend: !!full.defend?.length, item: party || !!full.use?.length || !!full.items?.length || !!gr.items?.shown,
+    feature: !!full.features?.length, explore: !!gr.explore, companion: !!full.companions?.length };
+  const defs = !mine ? [FILTERS[0]] : FILTERS.filter((d) => d.part !== 'kind' || kindHas[d.id]);
+  const chosen = defs.some((d) => d.id === filter) ? filter : 'all';
+  // The budget on the filters: a second line, on the creature's own turn (Reaction through the whole fight).
+  const nAct = b ? (b.action > 0 ? 1 : 0) + (hasExtra(S, e) && !b.extraUsed ? 1 : 0) : 0, atk = b ? (b.attacksLeft ?? attacksLeft(b)) : 0;
+  const react = (() => { if (!fight || !inFight(S, e.id)) return null; if (!reactionsOf(e).some((r) => r.kind !== 'free')) return null; return !e.reactionUsed && canReact(e) ? 'ready' : 'spent'; })();
+  const second = (id) => {
+    if (id === 'action' && b) return atk > 0 ? { state: 'ready', sub: `${atk} attack${atk === 1 ? '' : 's'} left` } : nAct > 1 ? { state: 'ready', sub: `${nAct} ready` } : nAct === 1 ? { state: 'ready', sub: 'ready' } : { state: 'spent', sub: 'spent' };
+    if (id === 'bonus' && b) return b.bonus > 0 ? { state: 'ready', sub: 'ready' } : { state: 'spent', sub: 'spent' };
+    if (id === 'reaction' && react) return { state: react, sub: react };
+    if (id === 'move' && b) return { state: b.move >= 5 ? 'ready' : 'spent', sub: `${feetShown(S, b.move)} ft left` };
+    return { state: 'none', sub: '' };
+  };
+  let sections = [], count = 0;
+  const filters = defs.map((d) => {
+    const secs = d.id === chosen || d.id !== 'all' ? sectionsOf(d) : [], n = countOf(secs);
+    if (d.id === chosen) { sections = secs; count = n; }
+    return { id: d.id, part: d.part, label: d.label, short: d.short, ...second(d.id), dim: d.id !== 'all' && n === 0 && !hasPage(secs), on: d.id === chosen, n };
+  });
+  const def = defs.find((d) => d.id === chosen);
+  // What the chosen filter says when it has nothing, in the engine's words.
+  let why = '';
+  if (chosen !== 'all' && count === 0 && !hasPage(sections)) {
+    const grey = (ids) => ids.flatMap((id) => full[id] ?? []).find((r) => r.why)?.why ?? '';
+    if (chosen === 'action') why = blocked(S, e, 'action') || `Nothing ${e.name} can do now costs an Action.`;
+    else if (chosen === 'bonus') why = bonusRows(S, e, { mode, fly }).why || `Nothing ${e.name} can do now costs a Bonus Action.`;
+    else if (chosen === 'reaction') why = reactionState(S, e).why || 'Nothing is waiting for a Reaction.';
+    else if (chosen === 'free') why = `Nothing ${e.name} can do now is free.`;
+    else if (chosen === 'heal') why = gr.heal?.why || heal.find((r) => r.why)?.why || `${e.name} has no healing spell or item.`;
+    else why = (fight && blocked(S, e, null)) || gr[def.groups[0]]?.why || grey(def.groups) || `${e.name} has nothing under ${def.label} now.`;
+  }
+  const line = chosen === 'all' ? '' : `Showing: ${def.label} (${count})`;
+  return { filter: chosen, filters, sections, line, why, count, situation: G?.situation ?? 'none', empty: G?.empty ?? '' };
+}
+
+
 // ---------- the status line ----------
 // What the pills say, and how each ends. Pure: it reads the creature and the state's lasting effects.
 const effectsOn = (S, e) => (S.effects ?? []).filter((fx) => fx.source === e.id || fx.parts.some((p) => p.target === e.id && !p.ended));
