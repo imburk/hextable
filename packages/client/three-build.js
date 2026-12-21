@@ -307,6 +307,49 @@ export function lightPoints({ map, sight, entities, settings, ceiling = Infinity
   const G = gridOf(map), a = G.toWorld({ q: 0, r: 0 }), n = G.toWorld({ q: 1, r: 0 }), ft = Math.hypot(n.x - a.x, n.z - a.z) / 5;       // drawing units in a foot
   return src.filter((s) => s.bright + s.dim > 0 && (map.levels.find((l) => l.id === s.level)?.z ?? 0) <= ceiling).map((s) => { const w = stand(map, s.pos); return { id: s.id, x: w.x, y: w.y + LAMP, z: w.z, r: (s.bright + s.dim) * ft }; });
 }
+// ---- The light a creature carries, as the DM's desk draws it (docs/specs/sight.md, Decision 7: DM client-side lighting) ----
+// Only the desk (the view carries no `sight`) of a table on the rule `light`: every creature that carries a light, with its bright and dim radii in feet. Under any other rule, and for a player, none.
+// The desk's floor stays fully lit (the DM sees everything); these are rings on it and a flame on the bearer, so he can see what the party sees by. Pure: it reads the state it is given.
+export const deskShows = ({ sight, settings }) => !sight && settings?.sight === 'light';
+export function deskLights({ map, sight, entities, settings, ceiling = Infinity }) {
+  if (!deskShows({ sight, settings })) return [];
+  const out = [];
+  for (const e of Object.values(entities ?? {})) {
+    if (!e?.pos || !e.light || !(e.light.bright > 0 || e.light.dim > 0) || e.dead || e.away || e.vanished) continue;
+    const sf = under(map, e.pos);
+    if (!sf || sf.level.z > ceiling) continue;
+    out.push({ id: e.id, bright: e.light.bright ?? 0, dim: e.light.dim ?? 0, item: e.light.item ?? null, size: e.size, pos: e.pos });
+  }
+  return out;
+}
+// The radii to draw for one of them, in drawing units: the bright ring at `bright`, the dim ring at `bright + dim` (how far a dim light reaches). A light with no bright part has only the dim ring.
+export function deskRings(l, G) {
+  const a = G.toWorld({ q: 0, r: 0 }), n = G.toWorld({ q: 1, r: 0 }), ft = Math.hypot(n.x - a.x, n.z - a.z) / 5, out = [];
+  if (l.bright > 0) out.push({ kind: 'bright', r: l.bright * ft });
+  if (l.dim > 0) out.push({ kind: 'dim', r: (l.bright + l.dim) * ft });
+  return out;
+}
+export const deskSig = (lights) => lights.map((l) => `${l.id}:${l.bright}/${l.dim}:${l.size ?? ''}`).join(';');
+// A bearer's rings and flame, built about the origin (the piece is placed on the bearer's feet): two faint bands of the torch's colour on the floor, the dim one fainter, and a small flame over the head.
+// Given the map, each point of a ring lies on the floor of the hex under it (the surface nearest the bearer's height, within a climb of 10 ft), so a ring runs over a hill and into a hollow; without it, or off the map, flat.
+export function buildDeskLight(l, { theme: th, G = HEX, torch = WARM, map = null }) {
+  const b = new Builder(G), w = 0.1, A = { bright: 0.6, dim: 0.34 }, N = 96, base = map && l.pos ? stand(map, l.pos) : null;
+  const rise = (x, z) => {
+    if (!base) return 0.05;
+    const h = G.fromWorld(base.x + x, base.z + z); let best = null;
+    for (const sf of surfaces(map, h)) if (Math.abs(sf.z - (l.pos.z ?? 0)) <= 10 && (!best || Math.abs(sf.z - (l.pos.z ?? 0)) < Math.abs(best.z - (l.pos.z ?? 0)))) best = sf;
+    return best ? surfY(best.z, best.tile) - base.y + 0.05 : 0.05;
+  };
+  const circle = (r) => { const out = []; for (let i = 0; i < N; i++) { const a = (i * 2 * Math.PI) / N, x = r * Math.cos(a), z = r * Math.sin(a); out.push([x, rise(x, z), z]); } return out; };
+  for (const { kind, r } of deskRings(l, G)) {
+    const o = circle(r + w / 2), i = circle(Math.max(0.01, r - w / 2)), col = [torch[0], torch[1], torch[2], A[kind]];
+    for (let k = 0; k < N; k++) { const j = (k + 1) % N; b.quad(o[j], o[k], i[k], i[j], col); }
+  }
+  const h = pawnHeight(th, l, G) + 0.12, s = Math.min(1, girth(l, G)) * 0.7 + 0.3;
+  b.lathe(0, 0, h, [[0.17 * s, 0], [0.1 * s, 0.22 * s], [0.03 * s, 0.4 * s], [0, 0.5 * s]], 7, 0.2, (i) => [[1, 0.55, 0.12, 1], [1, 0.7, 0.2, 1], [1, 0.8, 0.3, 1]][i]);
+  b.lathe(0, 0, h, [[0.08 * s, 0], [0.04 * s, 0.14 * s], [0, 0.26 * s]], 6, 0.5, (i) => [[1, 0.9, 0.55, 1], [1, 0.96, 0.75, 1]][i]);
+  return b;
+}
 // A fingerprint of the lit things on the map, for the flame meshes: they are rebuilt when it changes.
 export const flameSig = (map) => (map.objects ?? []).filter((o) => objectDef(o)?.states[o.state]?.light).map((o) => `${o.id}@${o.level}:${o.at.q},${o.at.r}`).join(';');
 // A flame on each lit map object (a brazier, a campfire): a dark bowl and two cones, one inside the other. Drawn as last seen, so a remembered brazier keeps its flame though it lights nothing now.

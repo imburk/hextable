@@ -19,7 +19,7 @@ import { levelOfPos } from './floors.js';
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -303,7 +303,8 @@ export class ThreeRenderer {
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
-    this.flames = new Piece(this, { flat: true, lit: 0, order: 6 }); this.flameKey = '';       // a flame on each lit map object (three-build.js, `buildFlames`)
+    this.flames = new Piece(this, { flat: true, lit: 0, order: 6 }); this.desk = new Map(); this.deskKey = '';       // the DM's desk under the rule light: rings and a flame on each bearer of a light (three-build.js, `buildDeskLight`)
+    this.flameKey = '';       // a flame on each lit map object (three-build.js, `buildFlames`)
     this.reduced = (() => { try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
     this.lightsMode = lightsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.lights')); } catch { return null; } })());
     this.lights = { pts: [], chosen: new Set(), fade: new Map(), flickAt: 0, held: new Set() };       // S8b: the sources the view sends now, the ones that are real lights, and how strong each is
@@ -374,7 +375,7 @@ export class ThreeRenderer {
     else if (this.wallsDirty) { this.wallsDirty = false; this.#buildWalls(true); }
     const fk = `${flameSig(state.map)}|${this.ceiling}`;
     if (fk !== this.flameKey) { this.flameKey = fk; this.flames.set(buildFlames({ map: state.map, ceiling: this.ceiling })); }
-    this.#recapLights();
+    this.#recapLights(); this.#syncDesk();
     const removed = new Set([...idsOf('removed'), ...idsOf('vanished')]), appeared = new Set([...idsOf('spawned'), ...idsOf('revealed'), ...idsOf('placed')]);
     this.fell = idsOf('fell');
     for (const [id, a] of this.actors) if (!state.entities[id]) {
@@ -579,6 +580,29 @@ export class ThreeRenderer {
     else if (flick && this.now - L.flickAt >= 0.12) { L.flickAt = this.now; this.dirty = true; }
     if (!flick) this.flames.tint(1, 1, 1, 1);
     else if (this.dirty) this.flames.tint(1, Math.round((1 + 0.05 * Math.sin(this.now * 7)) * 100) / 100, 1, 1);       // a flame stirs about eight times a second; a table of no lights is drawn only when something changes
+  }
+  // The DM's desk, on a table of the rule `light` (sight.md, Decision 7): the floor stays fully lit, and each creature that carries a light gets its bright and dim rings and a flame over its head, in a piece of its
+  // own that follows its drawn place (`#placeDesk`). Nothing under another rule or for a player: `deskLights` is empty.
+  #syncDesk() {
+    const S = this.state, th = this.theme, ls = S ? deskLights({ map: S.map, sight: S.sight, entities: S.entities, settings: S.settings, ceiling: this.ceiling }) : [];
+    const key = `${deskSig(ls)}|${(th.torch ?? WARM).join()}|${th.name ?? ''}|${this.terrainKey}`;       // the ground it lies on
+    if (key === this.deskKey) { this.deskNow = ls; return; }
+    this.deskKey = key; this.deskNow = ls;
+    const ids = new Set(ls.map((l) => l.id));
+    for (const [id, p] of this.desk) if (!ids.has(id)) { p.free(); this.desk.delete(id); }
+    for (const l of ls) {
+      const p = this.desk.get(l.id) ?? new Piece(this, { flat: true, lit: 0, blend: true, offset: true, order: 7 });
+      this.desk.set(l.id, p.set(buildDeskLight({ ...l, ...S.entities[l.id] }, { theme: th, G: this.G, torch: th.torch ?? WARM, map: S.map })));
+    }
+    this.dirty = true;
+  }
+  #placeDesk() {
+    for (const l of this.deskNow ?? []) {
+      const p = this.desk.get(l.id), a = this.actors.get(l.id);
+      if (!p) continue;
+      if (!a || a.above) { if (!a) { const w = stand(this.state.map, l.pos); p.place(model(w.x, w.y, w.z, 0, 0)); p.show(true); } else p.show(false); continue; }
+      p.place(model(a.x, a.y + (a.lift ?? 0), a.z, 0, 0)); p.tint(1, 1, 1, a.fade ?? 1); p.show(true);
+    }
   }
   // The lights setting changed (`hextable-lights`, or a script): 'on' or 'off'.
   setLights(mode) {
@@ -852,7 +876,7 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
     for (const el of this.traceEls) el.remove();
-    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
+    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -1239,6 +1263,7 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
     for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace]) p.place(ident);
     for (const v of this.veils.values()) v.piece.place(ident);
+    this.#placeDesk();
   }
   #labels(C, dt) {
     // #1792: the level in view is the selected creature's (else where most of the party is). A creature on another level names it; the selected one always does (a map of several levels).
