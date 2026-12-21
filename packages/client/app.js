@@ -3067,17 +3067,28 @@ function reachWordsAt(key) {
   const G = gridOf(S.map), h = parseKey(key), cost = m.costs.get(key);
   return reachWords(S, { cost: cost ?? null, most: m.most, ft: G.dist(e.pos, h) * FT });
 }
+// #2023: a wall, window, door or thing the pointer is over names itself in the same box ({ text, x, y, press }): a mouse's hover, or a phone's press of 400 ms (the renderer's `press`, as for the walk's cost). The reach label gives way to it.
+let thingNow = null, thingTimer = 0;
 function reachLabel() {
-  const text = reachAt && S ? reachWordsAt(reachAt.key) : null, e = S?.entities[selId], p = text && e ? R.screenOf({ ...parseKey(reachAt.key), z: e.pos.z }) : null;
+  const t = thingNow, text = t ? t.text : reachAt && S ? reachWordsAt(reachAt.key) : null, e = S?.entities[selId], p = t ? t : text && e ? R.screenOf({ ...parseKey(reachAt.key), z: e.pos.z }) : null;
   if (!p) { reachBox.hidden = true; return; }
-  reachBox.textContent = text; reachBox.hidden = false; reachBox.dataset.far = String(!reachMemo.costs.has(reachAt.key));
-  const w = reachBox.offsetWidth, h = reachBox.offsetHeight, up = reachAt.press ? 52 : 26, ll = $('lastline');
+  reachBox.textContent = text; reachBox.hidden = false; reachBox.dataset.far = String(t ? false : !reachMemo.costs.has(reachAt.key));
+  const w = reachBox.offsetWidth, h = reachBox.offsetHeight, up = (t ? t.press : reachAt.press) ? 52 : 26, ll = $('lastline');
   let x = Math.max(6, Math.min(innerWidth - w - 6, p.x - w / 2)), y = Math.max(6, p.y - up - h);
   if (!ll.hidden) { const r = ll.getBoundingClientRect(); if (y + h > r.top - 4 && y < r.bottom && x + w > r.left && x < r.right) y = Math.max(6, r.top - 4 - h); }       // never over the last-thing line
   reachBox.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
+function thingHover(hit, how) {
+  const t = how === 'clear' ? null : hit?.thing ? { ...hit.thing, press: how === 'press' } : null;
+  clearTimeout(thingTimer);
+  if (t?.press) thingTimer = setTimeout(() => { thingNow = null; reachLabel(); }, 5000);       // a finger has lifted: the name stays a while, then goes
+  const same = (thingNow?.text ?? null) === (t?.text ?? null) && thingNow?.x === t?.x && thingNow?.y === t?.y;
+  thingNow = t;
+  if (!same) reachLabel();
+  return !!t;
+}
 function reachHover(hex, hit, how) {
-  const keep = how !== 'clear' && hex && !hit?.id && !hit?.hidden && !ED.on && mode.kind === 'move' && reachMemo && reachMemo.id === selId && !!S?.entities[selId];
+  const keep = how !== 'clear' && hex && !hit?.id && !hit?.thing && !hit?.hidden && !ED.on && mode.kind === 'move' && reachMemo && reachMemo.id === selId && !!S?.entities[selId];
   const key = keep ? cellKey(hex) : null, here = keep && S.entities[selId].pos, at = keep && key !== cellKey(here) ? { key, press: how === 'press' } : null;
   clearTimeout(reachTimer);
   if (!at) { if (reachAt) { reachAt = null; if (hlNow) R.setHighlights({ ...hlNow, path: [] }); reachLabel(); } return false; }
@@ -3088,7 +3099,7 @@ function reachHover(hex, hit, how) {
   return true;
 }
 R.onHover = (hex, hit, how) => {
-  { const took = reachHover(hex, hit, how); if (how === 'press' || how === 'clear') return took; }
+  { const named = thingHover(hit, how), took = reachHover(hex, hit, how); if (how === 'press' || how === 'clear') return took || named; }
   if (mode === MOVE && S && !ED.on) {       // #1244: a mouse over a foe makes the tap hint speak of that foe (a touch screen has no hover: the hint names the nearest foe)
     const over = hit?.id && S.entities[hit.id] ? hit.id : null;
     if (over !== tapOver) { tapOver = over; if (tapUi || over) refresh(); }

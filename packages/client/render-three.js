@@ -13,6 +13,7 @@ import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords } from './labels.js';       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
+import { nearestTag, thingInCell, thingName } from './hoverthing.js';       // #2023
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { levelOfPos } from './floors.js';
@@ -935,7 +936,7 @@ export class ThreeRenderer {
     if (!force && sig === this.cutSig) return;
     this.cutSig = sig; this.wallsDirty = false;
     const { b, doorInfo } = buildWalls({ map: this.state.map, theme: this.theme, ceiling: this.ceiling, floorData: this.floorData, cut, doors: this.doors });
-    this.doorInfo = doorInfo;
+    this.doorInfo = doorInfo; this.wallMarks = b.marks;       // #2023: what each run of triangles is, for the pointer
     this.wallMesh.set(b);
   }
   #buildMist() {
@@ -1366,6 +1367,30 @@ export class ThreeRenderer {
     return namesUnder([px, py], list);
   }
   #farOf(a, C) { return Math.hypot(a.x - C.eye[0], a.y + (a.lift ?? 0) - C.eye[1], a.z - C.eye[2]); }
+  // #2023: the name of the wall, window, door or thing under a pixel, as the viewer's own map gives it ({ text, x, y }, the page's point), or null: a creature under the pointer is named by its label already.
+  // A ray meets what is drawn (the walls' triangles, tagged by three-build.js); a floor met first hides it. A thing in a cell of its own is also named by the cell the pick landed on, since a finger is wider than a post.
+  #thingAt(px, py, hit) {
+    const C = this.C, s = this.state; if (!C || !s || hit?.id) return null;
+    let tag = null;
+    const pc = this.wallMesh, d = this.#dir(C, px, py), near = pc.geom && nearestTag(C.eye, d, pc.geom.attributes.position.data.array, pc.n, this.wallMarks);
+    if (near) {
+      let hidden = false;
+      for (let t = 1; t < near.t - 0.1 && !hidden; t += 0.08) {
+        const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t, column = pickable(s.map, this.G.fromWorld(x, z), this.ceiling);
+        hidden = floorHit(column.map((sf) => surfY(sf.z, sf.tile)), y) >= 0;
+      }
+      if (!hidden) tag = near.tag;
+    }
+    tag ??= thingInCell(s.map, hit?.hex, this.G);
+    const text = tag && thingName(s.map, tag); if (!text) return null;
+    const r = this.canvas.getBoundingClientRect();
+    return { text, x: r.left + px, y: r.top + py };
+  }
+  // What a pointer at a pixel reports to the app's hover: the cell and the pick, with `thing` on the pick where something names itself (a pick of nothing is then { thing } alone).
+  #hovered(p) {
+    const hit = this.#pick(...p), h = hit?.hidden ? null : hit, thing = this.#thingAt(p[0], p[1], h);
+    return [h?.hex ?? null, thing ? { ...(h ?? {}), thing } : h];
+  }
   #pick(px, py) {
     const hit = this.#pickAt(px, py);
     if (hit?.id && !hit.hidden) { const under = this.#bodiesUnder(px, py); if (under.length) hit.under = under; }
@@ -1479,13 +1504,13 @@ export class ThreeRenderer {
       if (e.pointerType === 'touch' && labelled) { labelled = false; this.onHover(null, null, 'clear'); }
       if (e.pointerType === 'touch' && pts.size === 1 && !stroke && !this.onPoint) press = setTimeout(() => {
         const at = pts.get(e.pointerId); if (!at || pts.size !== 1 || moved >= 8 || stroke) return;
-        const hit = this.#pick(...at), took = this.onHover(hit?.hidden ? null : hit?.hex ?? null, hit?.hidden ? null : hit, 'press');
+        const took = this.onHover(...this.#hovered(at), 'press');
         if (took) { pressed = true; labelled = true; }
       }, 400);
     }, on);
     el.addEventListener('pointermove', (e) => {
       const p = xy(e), old = pts.get(e.pointerId);
-      if (!old) { if (e.pointerType === 'mouse') { const hit = this.#pick(...p); const h = hit?.hidden ? null : hit; this.canvas.title = [...new Set(this.zonesAt(h?.hex))].join(', '); this.onHover(h?.hex ?? null, h); } return; }
+      if (!old) { if (e.pointerType === 'mouse') { const [hex, h] = this.#hovered(p); this.canvas.title = [...new Set(this.zonesAt(hex))].join(', '); this.onHover(hex, h); } return; }
       pts.set(e.pointerId, p);
       if (stroke && pts.size === 1) { this.onDrag.move(...p); return; }
       const dx = p[0] - old[0], dy = p[1] - old[1];

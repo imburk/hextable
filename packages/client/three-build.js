@@ -164,8 +164,10 @@ const shapeOf = (G) => { let o = SHAPES.get(G); if (!o) SHAPES.set(G, (o = G.cor
 // The unit vector from a cell's centre through the middle of its side `i` (side i runs from corner i to corner i + 1).
 const sideAt = (shape, i) => { const a = shape[i], b = shape[(i + 1) % shape.length], x = a[0] + b[0], z = a[1] + b[1], n = Math.hypot(x, z); return [x / n, z / n]; };
 export class Builder {
-  constructor(G = HEX) { this.d = []; this.shape = shapeOf(G); }
+  constructor(G = HEX) { this.d = []; this.shape = shapeOf(G); this.marks = []; }
   get count() { return this.d.length / 10; }
+  // #2023: what the triangles drawn from here on are, for the pointer to name (hoverthing.js): `tag` is { k: 'wall' | 'object', id }, or null for a part that is nothing of its own. A mark stands until the next.
+  mark(tag) { const at = this.count, last = this.marks[this.marks.length - 1]; if (last?.at === at) last.tag = tag; else this.marks.push({ at, tag }); }
   // `col` is one colour, or a function of the vertex ([x, y, z]) that gives the colour there (S8a: the ground's shade differs from corner to corner).
   tri(a, b, c, col) {
     const n = norm(cross(sub(b, a), sub(c, a)));
@@ -566,6 +568,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     if (!high(level) || kind === 'rail' || cut.has(key)) return b.slab(p, q, base, LOW[kind] ?? LOW.wall, half, col[kind] ?? col.wall, high(level) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);
     b.slab(p, q, base, FULL, half, col[kind] ?? col.wall);
   };
+  b.mark(null);
   for (const fl of floorData) {
     if (hid(fl.id)) continue;
     for (const post of fl.posts) {
@@ -574,9 +577,10 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
       else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[kind] ?? LOW.wall) + 0.04, half, col[kind] ?? col.wall, high(fl.id) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);       // #2033: a corner post of a window is wall
     }
   }
-  for (const w of map.walls) if (!hid(w.level)) run(w.kind, w.level, `w:${w.id}`, w.a, w.b);
+  for (const w of map.walls) if (!hid(w.level)) { b.mark({ k: 'wall', id: w.id }); run(w.kind, w.level, `w:${w.id}`, w.a, w.b); }
   for (const o of map.objects) {
     if (hid(o.level)) continue;
+    b.mark({ k: 'object', id: o.id });
     const seg = objectSegment(o, G), unseen = !!objectDef(o)?.states[o.state]?.hidden;
     if (!seg) {
       const lv = map.levels.find((l) => l.id === o.level), w = G.toWorld(o.at), y = stand(map, { q: o.at.q, r: o.at.r, z: (lv?.z ?? 0) + (lv?.tiles[cellCol(o.at)]?.h ?? 0) }).y + 0.02;
