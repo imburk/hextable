@@ -116,6 +116,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
   const hidden = new Set();        // level-up requests the DM dismissed (until a reload)
   let heard = [];                  // the notes to the DM that came in as events since the page opened (the table's DM state carries no timeline)
   let seenReq = null;              // the requests the DM has been told of
+  let bringing = null;             // #2040: the card whose "Show it and bring them in" is still sending its steps: its button says so and is off, so a second press cannot start a second run
   let queue = [], pump = null;     // the steps of a "Show it and bring them in" still to send, one at a time while the beats play
 
   const S = () => state();
@@ -179,7 +180,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const body = `${line}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
-    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>' : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
+    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}${isDM() && bringNote(s, c) ? (bringing === c.n ? '<button type="button" class="todo-act todo-bring" data-bring="1" disabled aria-busy="true">Bringing them in…</button>' : '<button type="button" class="todo-act todo-bring" data-bring="1">Show it and bring them in</button>') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
     const tools = ids.length ? fold('tools', `Tools: ${ids.map((id) => esc(s.entities[id].name)).join(', ')}`, ids.map((id) => creature(c, s.entities[id])).join('')) : '';
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
@@ -226,7 +227,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       for (const k of keys) seenReq.add(k);
       if (fresh.length && document.body.classList.contains('drawer-open') === false) toast(fresh.length === 1 ? `To do: ${fresh[0].by || 'a player'} asks to level up ${fresh[0].name}` : `${fresh.length} players ask to level up`, true);
     }
-    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null)]);
+    const next = JSON.stringify([cards, reqs.map((r) => [r.key, r.name, r.by, levelUpWhy(s, s.entities[r.id], { dm: true })]), s?.encounter ? current(s) : null, cards.flatMap((c) => [c.actor, ...(c.ids ?? [])]).filter((id) => s?.entities[id]).map((id) => { const e = s.entities[id]; return [id, e.name, e.hp, e.maxHp, e.tempHp, e.ac, e.dead, cond(e)]; }), edit, face, [...opened], cards.map((c) => bringNote(s, c)?.ids ?? null), bringing]);
     mount.hidden = !cards.length && !reqs.length;
     if (next === sig) return;
     sig = next;
@@ -244,12 +245,15 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (!b) return void toast('Nothing to bring in now.', true);
     if (queue.length || busy()) return void toast('One moment, the last step is still playing.', true);
     queue = [...b.steps];
+    bringing = n; sig = null; sync();
+    toast(`${b.steps.some((x) => x.type === 'revealRegion') ? 'Showing their room and calling the fight' : 'Calling the fight'}… this can take a few seconds.`, true, 6000);       // #2040: the steps wait for the beats, so say at once what is happening
     const next = () => {
       clearTimeout(pump);
       if (!queue.length) return;
       if (busy()) { pump = setTimeout(next, 60); return; }
       act(queue.shift());
       if (queue.length) pump = setTimeout(next, 80);
+      else { bringing = null; sig = null; sync(); }
     };
     next();
   }
