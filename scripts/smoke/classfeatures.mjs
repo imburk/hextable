@@ -5,7 +5,7 @@ import { scenario, wait, state, open, playSolo, settle, closeMenu, openChar, men
 // A druid (level 5) beside a goblin, her turn, at 1280x800, at 390x844 with touch, and at 390x844 with touch and Large text. Checked: the turn line is not in the page; Wild Shape and its uses left (2/2) are
 // the first row of Features on the Character screen, whole on the screen, 44 px tall; the Character screen still has the strip of chips over its groups (T3 takes it away), and with the strip the groups'
 // bars are all still on the screen, above the die, as many as without it, and the open group keeps room to read; "+N more" opens Features; from the map the die opens the sheet, a tap on the Wild Shape row
-// opens the form card and the card's Use button takes the first form it offers; in the form the first row of Features is "End form (Bonus)" and the card it opens has "Leave the form". With SMOKE_SHOTS=<dir> a picture of each is kept.
+// opens the form card and the card's Use button takes the first form it offers; in the form the first row of Features is "Wild Shape: <form>" and the card it opens has "Leave the form". With SMOKE_SHOTS=<dir> a picture of each is kept.
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, DESK = { viewport: { width: 1280, height: 800 } };
 
 async function pass(browser, url, label, opts, size) {
@@ -51,11 +51,13 @@ async function pass(browser, url, label, opts, size) {
           const left = window.hextable.state.entities[h].uses['wild-shape'];
           const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, h: b.height }; };
           const rows = [...document.querySelectorAll('#ap-features [data-row]')].map((e) => ({ id: e.dataset.row, text: e.textContent.replace(/\s+/g, ' ').trim(), ...r(e) }));
-          return { left, rows, die: r(document.getElementById('btn-menu')), w: innerWidth };
+          return { left, rows, die: r(document.getElementById('btn-menu')), drawer: r(document.getElementById('drawer')), w: innerWidth };
         }, hero);
         if (!/^Wild Shape/.test(g.rows[0]?.text) || !/2 ?\/ ?2/.test(g.rows[0].text) || g.left !== 2) throw new Error(`the rows of Features: ${JSON.stringify(g.rows.map((f) => f.text))}, uses ${g.left}`);
-        if (g.rows[0].h < 43.5 || g.rows[0].l < 0 || g.rows[0].r > g.w) throw new Error(`the row is small or off the screen: ${JSON.stringify(g.rows[0])}`);
         await shot(`${tag}-features`);
+        // whole inside its sheet (at Large text a phone's sheet is zoomed as a whole: the row is judged in the sheet's own frame there, and against the screen at the other sizes)
+        const frame = size === 'large' ? { l: g.drawer.l, r: g.drawer.r } : { l: 0, r: g.w };
+        if (g.rows[0].h < 43.5 || g.rows[0].l < frame.l - 1 || g.rows[0].r > frame.r + 1) throw new Error(`the row is small or off the screen: ${JSON.stringify([g.rows[0], g.drawer, g.w])}`);
       });
 
       await run.do('the Character screen has the strip, nothing under it is pushed off the screen, "+N more" opens Features', async () => {
@@ -110,7 +112,7 @@ async function pass(browser, url, label, opts, size) {
       });
 
       // #1878: in the form the way back is the first row of Features, ahead of the others, and the card it opens has "Leave the form": no use spent.
-      await run.do('in the form: Features leads with "End form (Bonus)", whole and 44 px; the card it opens leaves the form and spends no use', async () => {
+      await run.do('in the form: Features leads with the Wild Shape row named for the form, whole and 44 px; the card it opens leaves the form and spends no use', async () => {
         for (let i = 0; i < 30; i++) {       // the Bonus Action went on taking the form: a round later it is back
           const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
           if (cur === hero && i > 0) break;
@@ -124,8 +126,9 @@ async function pass(browser, url, label, opts, size) {
           const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, h: b.height }; };
           return { rows: [...document.querySelectorAll('#ap-features [data-row]')].map((e) => ({ id: e.dataset.row, text: e.querySelector('.ap-t')?.textContent.replace(/\s+/g, ' ').trim() ?? e.textContent.trim(), ...r(e) })), w: innerWidth };
         });
-        if (!/^End form/.test(g.rows[0]?.text)) throw new Error(`the first row of Features: ${JSON.stringify(g.rows.map((f) => f.text))}`);
-        if (g.rows.filter((f) => /^Wild Shape/.test(f.text)).length) throw new Error(`the feature is there twice: ${JSON.stringify(g.rows.map((f) => f.text))}`);
+        // the way out is the Wild Shape row itself, named for the form ("Wild Shape: Baboon"), first in Features; its card has "Leave the form" (#1878)
+        if (!/^Wild Shape: \S/.test(g.rows[0]?.text)) throw new Error(`the first row of Features: ${JSON.stringify(g.rows.map((f) => f.text))}`);
+        if (g.rows.filter((f) => /^Wild Shape/.test(f.text)).length !== 1) throw new Error(`the feature is there twice: ${JSON.stringify(g.rows.map((f) => f.text))}`);
         if (g.rows[0].h < 43.5 || g.rows[0].l < 0 || g.rows[0].r > g.w) throw new Error(`the row is small or off the screen: ${JSON.stringify(g.rows[0])}`);
         await shot(`${tag}-form-features`);
         const before = await state(page, (S, i) => S.entities[i].uses['wild-shape'], hero);
