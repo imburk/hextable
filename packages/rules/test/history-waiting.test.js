@@ -72,27 +72,67 @@ test("with a question waiting, one Undo goes back past every question to before 
   assert.equal(h.undo(s), null);
 });
 
-test("an Undo taken after the action was answered still goes back one step, to the last question, so that it can be answered otherwise", () => {
+test("an Undo taken after the action was answered goes back past the whole action, from the far end (the dress rehearsal's loop): one press undoes the fall and the move", () => {
+  const { s, h, send } = table();
+  const start = bytes(s);
+  walkIn(send);
+  answer(s, send);
+  answer(s, send);
+  assert.equal(s.pending, undefined, "the action is done");
+  assert.equal(h.list().length, 3);
+  const got = h.undo(s);
+  assert.match(got.label, /moved/, "named for the move, the action it undoes");
+  assert.doesNotMatch(got.label, /reaction/, "not for the answer that finished it, and not left saying it waits");
+  assert.equal(s.pending, undefined, "no question is left waiting for a second press");
+  assert.equal(bytes(s), start, "byte for byte as before the move");
+  assert.equal(h.list().length, 0);
+  assert.equal(h.listRedo().length, 3, "redo still has the three steps");
+});
+
+test("a DM who wants to change only the answer goes Undo, then Redo once for each question: the question waiting again, as it was", () => {
   const { s, h, send } = table();
   walkIn(send);
   answer(s, send);
   const second = bytes(s);
   answer(s, send);
   const done = bytes(s);
-  assert.equal(h.undo(s).label.includes("waiting"), false, "the step undone is the one that finished the action");
-  assert.ok(s.pending, "the question is waiting again, as it was");
+  h.undo(s);
+  h.redo(s);
+  h.redo(s);
+  assert.ok(s.pending, "the second question is waiting again");
   assert.equal(bytes(s), second);
   // Answered the other way this time: the rogue casts it.
   const again = answer(s, send, "feather-fall", 1);
   assert.ok(again.events.some((e) => e.type === "fell" && e.slowed));
   assert.notEqual(bytes(s), done);
-  // And with that question waiting, a second Undo steps over both questions at once.
-  h.undo(s);
-  assert.ok(s.pending);
+  // And one Undo from here is the whole fall again.
   h.undo(s);
   assert.equal(s.pending, undefined);
   assert.equal(s.entities.fighter.pos.z, 0);
   assert.deepEqual({ q: s.entities.fighter.pos.q, r: s.entities.fighter.pos.r }, { q: -2, r: 0 }, "the fighter is back where it stood");
+});
+
+test("an action that asked one question and was answered: one Undo is the whole move too", () => {
+  const { s, h, send } = table();
+  const start = bytes(s);
+  walkIn(send);
+  const first = s.pending.ask.reactor, owner = s.entities[first].owner;
+  // The first caster casts Feather Fall: no second question, the action is done after one answer.
+  send({ type: "react", prompt: s.pending.n, take: "feather-fall", slot: 1 }, { role: "player", userId: owner });
+  assert.equal(s.pending, undefined);
+  assert.equal(h.list().length, 2);
+  h.undo(s);
+  assert.equal(s.pending, undefined);
+  assert.equal(bytes(s), start);
+  assert.equal(h.list().length, 0);
+});
+
+test("an Undo of a step that answered nothing (no question was ever asked) is still one step", () => {
+  const { s, h, send } = table();
+  send({ type: "note", to: "sam", text: "A word." }, DM);
+  send({ type: "note", to: "sam", text: "Another." }, DM);
+  h.undo(s);
+  assert.equal(h.list().length, 1);
 });
 
 test("an answer given again after going back past the questions rolls the same dice as before (the seed comes back)", () => {
@@ -103,7 +143,7 @@ test("an answer given again after going back past the questions rolls the same d
   const p2 = bytes(s);
   answer(s, send);
   const end = bytes(s);
-  h.undo(s); h.undo(s);          // the finishing answer, then (with the second question waiting) both questions
+  h.undo(s);          // from the far end: the finishing answer, then both questions
   assert.equal(s.pending, undefined);
   walkIn(send);
   assert.equal(bytes(s), askedAt, "the same move asks the same first question");

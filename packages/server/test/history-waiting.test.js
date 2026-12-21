@@ -89,17 +89,28 @@ test("the DM's Undo with the second question waiting goes back past both, and no
   assert.ok(s.pending, "asked again, as a new move");
 });
 
-test("an Undo with no question waiting takes back the answer only, as before: the question is waiting again, for everyone as it was; the next Undo goes past both questions", () => {
+test("an Undo with no question waiting, after the action was answered, goes back past the whole action in one press, and no player is left a question (the dress rehearsal's loop)", () => {
   const w = asked(), { s, dm, pat, sam, lee } = w;
   const owner = s.entities[s.pending.ask.reactor].owner;
   w.must(w.byUser[owner], { type: "react", prompt: s.pending.n, take: null });
   assert.equal(s.pending, undefined, "the action is done");
+  const n = dm.raw.length;
   dm.say({ t: "undo" });
-  assert.ok(s.pending, "the second question is waiting again");
-  const asker = w.byUser[s.entities[s.pending.ask.reactor].owner];
-  assert.ok(stateOf(asker).prompt && !stateOf(asker).prompt.waiting);
-  for (const c of [pat, sam, lee].filter((x) => x !== asker)) assert.deepEqual(stateOf(c).prompt, { waiting: true });
-  dm.say({ t: "undo" });
-  assert.equal(s.pending, undefined);
-  assert.equal(JSON.stringify({ ...s, timeline: null }), w.before);
+  assert.equal(dm.raw.slice(n).find((m) => m.t === "error"), undefined);
+  assert.equal(s.pending, undefined, "the DM is not left on the question");
+  assert.equal(JSON.stringify({ ...s, timeline: null }), w.before, "the table is as it was before the move");
+  for (const c of [dm, pat, sam, lee]) {
+    const st = stateOf(c);
+    assert.equal(st.pending, undefined);
+    assert.ok(st.prompt === null || st.prompt === undefined, "nobody is sent a question any more");
+  }
+  const told = dm.raw.slice(n).filter((m) => m.t === "update").flatMap((m) => m.events ?? []).filter((e) => e.type === "undone");
+  assert.equal(told.length, 1, "one undo: told once");
+  assert.match(told[0].label, /moved/);
+  // The DM who wants to change only the answer goes Redo (a step at a time): the first question, then the second, waiting again.
+  dm.say({ t: "redo" });
+  assert.ok(s.pending, "the first question is waiting again");
+  dm.say({ t: "redo" });
+  assert.ok(s.pending, "and the second");
+  assert.notEqual(s.pending.ask.reactor, w.first);
 });

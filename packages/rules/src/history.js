@@ -284,14 +284,19 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
       pushStep(m, after, label, dropped, !!after.pending && m.tree.pending?.n !== after.pending.n);
       reg = next; tray = cardNs(after.todo); outside = [];
     },
-    // Undo, with one addition: where a question is waiting (an action stopped to ask a player for a reaction, `pending`) and the step it takes back is the one that asked it, Undo goes on back past every question
-    // that action asked in turn (an answer that was followed by a second question) and ends before the action, as one undo that says what that action was: the table is not left on the earlier question, to be
-    // answered again, and the answers given are not replayed. Redo goes forward a step at a time as ever. With no question waiting an undo is one step: the answer that finished an action is taken back to
-    // the question it answered, so that it can be answered otherwise. A step of another kind (a handout shown while the question waited) is one undo of its own.
+    // Undo, with one addition: an action that stopped to ask a player for a reaction (`pending`) is undone as a whole. Where a question is waiting and the step undone is the one that asked it, Undo goes on back past
+    // every question that action asked in turn (an answer that was followed by a second question) and ends before the action, as one undo that says what that action was: the table is not left on the earlier
+    // question, to be answered again, and the answers given are not replayed. The same holds from the far end: with no question waiting, the Undo of the answer that finished the action lands on a question
+    // (the one it answered), and goes on from there past the questions to before the action (#2026, the dress rehearsal: a DM who pressed Undo after a fall was left on the question, with the table held shut).
+    // A DM who wants to change only the answer goes Undo, then Redo (once for each question the action asked, redo being a step at a time as ever): that is the question waiting again, as it was.
+    // A step of another kind (a handout shown while the question waited) is one undo of its own.
     undo(state) {
       const waiting = !!state.pending, asked = !!undos.at(-1)?.q;
       let out = step(undos, redos, state);
-      if (out && waiting && asked) while (state.pending && undos.at(-1)?.q) out = step(undos, redos, state);
+      if (out && (asked || !waiting) && state.pending && undos.at(-1)?.q) {
+        while (state.pending && undos.at(-1)?.q) out = step(undos, redos, state);
+        out = { ...out, label: out.label.replace(/ \(waiting for .*'s reaction\)$/, '') };      // the action is undone whole: it is not "waiting" any more
+      }
       return out;
     },
     redo: (state) => step(redos, undos, state),
