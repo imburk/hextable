@@ -15,15 +15,15 @@ async function solo(browser, url, label, opts) {
     const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', ctx = await browser.newContext(opts);
     try {
       const page = await ctx.newPage(); run.watch(page);
-      await run.do('the DM tab has a search box, five CR buttons and no recent row yet, over the whole list in a window of its own', async () => {
+      await run.do('the DM tab has a search box, five CR buttons and no recent row yet, over the whole list, which flows in the page (no window of its own, #2021)', async () => {
         await open(page, url); await playSolo(page); await openTab(page, 'dm');
         await page.locator('.spawn-find').scrollIntoViewIfNeeded();
         for (const s of ['.sf-q', '.sf-bands']) if (!(await shown(page, s))) throw new Error(`${s} is not showing`);
         if ((await page.$$('.sf-band')).length !== 5) throw new Error('not five CR buttons');
         if (await shown(page, '.sf-recent')) throw new Error('a recent row with nothing added');
         if ((await count(page)) < 300) throw new Error(`only ${await count(page)} buttons with nothing asked`);
-        const h = await page.$eval('#dm-spawn', (e) => e.getBoundingClientRect().height);
-        if (h > 400) throw new Error(`the list is ${h}px tall: the section is still a long page`);
+        const own = await page.$eval('#dm-spawn', (e) => ({ h: e.getBoundingClientRect().height, o: getComputedStyle(e).overflowY, more: e.scrollHeight - e.clientHeight }));
+        if (own.o === 'auto' || own.o === 'scroll' || own.more > 1 || own.h < 400) throw new Error(`the list is ${own.h}px tall with overflow ${own.o}: it must flow in the page, with no scroll bar of its own`);
         if (touch) for (const s of ['.sf-q', '.sf-band', '#dm-spawn button']) { const r = await page.$eval(s, (e) => { const b = e.getBoundingClientRect(); return [b.width, b.height]; }); if (r[1] < 44) throw new Error(`${s} is ${r[1]}px tall`); }
         await shot(page, `spawn-${tag}-1-list`);
       });
@@ -49,14 +49,15 @@ async function solo(browser, url, label, opts) {
       });
       // #1735: a phone's keyboard cannot be raised in headless Chromium, so `window.visualViewport` is replaced by one half the window's height (what a keyboard leaves),
       // which is all keepAboveKeyboard reads. At 1280x800 the same sums run, with the window as the one that is short.
-      await run.do('with the keyboard up (a visible window of half the height) the list is given the room above it and the first result shows; it lets go after the box does', async () => {
+      await run.do('with the keyboard up (a visible window of half the height) the page scrolls so the first result shows above it, the list has no scroll bar of its own; it lets go after the box does', async () => {
         await page.evaluate(() => { const vv = Object.assign(new EventTarget(), { height: Math.round(innerHeight / 2), width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 }); window.__vv = vv; Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv }); });
         await page.focus('.sf-q'); await sleep(150);
         await page.evaluate(() => window.__vv.dispatchEvent(new Event('resize')));
         await wait(page, () => document.getElementById('dm-spawn').classList.contains('kb-room'));
         await sleep(1000);                                     // the box's own scrolls to the top have run
         const k = await page.evaluate(() => { const l = document.getElementById('dm-spawn'), r = l.getBoundingClientRect(), b = l.querySelector('button').getBoundingClientRect(), q = document.getElementById('dm-monster-search').getBoundingClientRect(), vb = window.__vv.height; return { bottom: Math.round(r.bottom), top: Math.round(r.top), h: Math.round(r.height), first: Math.round(b.bottom), box: Math.round(q.top), vb }; });
-        if (k.bottom > k.vb + 1 || k.first > k.vb || k.h < 100 || k.box < 0) throw new Error(`the list is not above the keyboard: ${JSON.stringify(k)}`);
+        if (k.first > k.vb || k.h < 100 || k.box < 0) throw new Error(`the first result is not above the keyboard: ${JSON.stringify(k)}`);
+        if (await page.$eval('#dm-spawn', (e) => { const o = getComputedStyle(e).overflowY; return o === 'auto' || o === 'scroll' || e.scrollHeight > e.clientHeight + 1; })) throw new Error('the list has a scroll bar of its own while the keyboard is up');
         await page.evaluate(() => document.activeElement.blur()); await sleep(700);
         const after = await page.evaluate(() => ({ cls: document.getElementById('dm-spawn').classList.contains('kb-room'), var: document.getElementById('dm-spawn').style.getPropertyValue('--kb-room') }));
         if (after.cls || after.var) throw new Error(`the list kept its room after the box let go: ${JSON.stringify(after)}`);

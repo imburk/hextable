@@ -642,3 +642,23 @@ body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just und
 /* The rest card and "Long rest (everyone)" warn of a dying hero (#1991). */
 .rest-dying { color: var(--bad); font-weight: 600; font-size: 14px; margin: 0 0 8px; }
 .rest-dying[hidden] { display: none; }
+
+/* DM tools is one page with one scroll (#2021, the owner's request 4 after the 20 December rehearsal). Its sections open in place, any number at once (drawer.js `data-flat`,
+   app.js FOLDS), and what sits under a section is told by a band of colour and an indent: a section's body has a gold band, a fold of Creatures inside it a green band,
+   inside that a plain rule. Nothing inside scrolls by itself: a long list flows down the page. drawer.css pins every other page of sections; `#dm[data-flat]` outranks it. */
+#dm[data-flat] .acc-bar { min-height: 52px; padding: 6px 12px; }
+#dm[data-flat] .acc-bar .acc-tip { display: block; }
+#dm[data-flat] > .acc-sec.open > .acc-body, #dm[data-flat][data-sec="all"] > .acc-sec > .acc-body {
+  margin: 4px 0 8px 12px; padding: 10px 8px 8px 12px; border-left: 4px solid var(--accent); border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--band-1, color-mix(in srgb, var(--accent) 9%, transparent)); }
+#dm[data-flat] .sec-screen.folds > .fold-bar[aria-expanded="true"] { border-color: var(--good); box-shadow: inset 4px 0 0 var(--good); }
+#dm[data-flat] .fold-bar[aria-expanded="true"] .fold-chev { color: var(--good); }
+#dm[data-flat] .sec-screen.folds > .fold-sec.open, #dm[data-flat][data-sec="all"] .sec-screen.folds > .fold-sec:not([hidden]) {
+  margin: 4px 0 8px 12px; padding: 10px 8px 8px 12px; border: 0; border-left: 4px solid var(--good); border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--band-2, color-mix(in srgb, var(--good) 10%, transparent)); }
+#dm[data-flat] .sec-screen.folds > .fold-sec.open > section, #dm[data-flat] .sec-screen > section { border-top: 1px solid var(--line); }
+#dm[data-flat] .sec-screen > section:first-child, #dm[data-flat] .sec-screen.folds > .fold-sec.open > section:first-child { border-top: 0; }
+#dm[data-flat] .sec-screen > #dm-selected { margin-bottom: 8px; }
+/* no inner scroll bar: the monster list, the roll's list of who, a finder's list above the keyboard, the scene's lists flow in the page (the page scrolls to keep a finder in view, spawnfind.js) */
+#dm[data-flat] :is(.spawn-list, .ar-whos, .kb-room, .sc-dm, .sc-skills, .qe-problems, .pk .acc-body), #dm[data-flat] .kb-room.kb-room { max-height: none; overflow: visible; }
+#dm[data-flat] .acc-bar[aria-expanded="true"] .acc-tip { color: inherit; opacity: .8; }

@@ -180,7 +180,7 @@
         <label class="check"><input type="checkbox" id="dice-auto-mine"> Always throw my dice at once</label>
       </section>
     </section>
-    <section id="dm" class="tabpanel" role="region" aria-labelledby="drawer-title" data-sec="" data-acc hidden>
+    <section id="dm" class="tabpanel" role="region" aria-labelledby="drawer-title" data-sec="" data-acc data-flat hidden>
   <!-- DM tools (docs/specs/one-token-menu.md, M5): what waits is on top (the to-do tray is under "Waiting for you" on the first level since M6); then a list of seven screens, one tap each (the menu's third level, drawer.js). Every id is kept. -->
   <ul id="dm-waiting-ul" class="menu-list" aria-label="Waiting for you">
     <li id="dm-waiting-li" hidden><button type="button" class="menu-row" id="dm-waiting"><span class="mr-name">Waiting for you (<span id="dm-waiting-n"></span>)</span><span class="mr-sum" id="dm-waiting-says"></span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
@@ -225,6 +225,10 @@
   </section>
   </div>
   <div class="sec-screen" id="dm-sec-creatures" data-sec="creatures" data-title="Creatures" hidden>
+  <section id="dm-selected"><h3>Selected creature</h3>
+    <div class="row"><button type="button" id="dm-place">Place selected…</button><button type="button" id="dm-hide" disabled>Hide selected</button><button type="button" id="dm-remove" disabled>Remove selected</button></div>
+    <div class="row qe-sure" id="dm-remove-sure" role="alertdialog" aria-labelledby="dm-remove-ask" hidden><span id="dm-remove-ask"></span><button type="button" id="dm-remove-yes" class="leave">Yes, remove</button><button type="button" id="dm-remove-no">Keep</button></div>
+  </section>
   <section id="dm-give"></section>
   <section id="dm-askroll"></section>
   <section id="dm-creatures-box"><h3>Add monsters</h3>
@@ -232,8 +236,7 @@
     <label class="check"><input type="checkbox" id="dm-hidden"> Add them hidden from the players</label>
     <h4 class="cond-h">Condition on the selected creature</h4>
     <div class="row cond-row"><select id="dm-cond" aria-label="Condition"></select><button type="button" id="dm-cond-set">Apply to selected</button><button type="button" id="dm-cond-clear">Remove</button></div>
-    <div class="row"><button type="button" id="dm-place">Place selected…</button><button type="button" id="dm-hide" disabled>Hide selected</button><button type="button" id="dm-remove" disabled>Remove selected</button><button type="button" id="dm-fly" disabled>Give selected flight</button><select id="dm-size" disabled aria-label="Size of the selected creature"><option value="tiny">Tiny</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="huge">Huge</option><option value="gargantuan">Gargantuan</option></select><button type="button" id="dm-rest">Long rest</button><button type="button" id="dm-rest-all" title="Everyone on the map rests: monsters get back their uses per day">Long rest (everyone)</button></div>
-    <div class="row qe-sure" id="dm-remove-sure" role="alertdialog" aria-labelledby="dm-remove-ask" hidden><span id="dm-remove-ask"></span><button type="button" id="dm-remove-yes" class="leave">Yes, remove</button><button type="button" id="dm-remove-no">Keep</button></div>
+    <div class="row"><button type="button" id="dm-fly" disabled>Give selected flight</button><select id="dm-size" disabled aria-label="Size of the selected creature"><option value="tiny">Tiny</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="huge">Huge</option><option value="gargantuan">Gargantuan</option></select><button type="button" id="dm-rest">Long rest</button><button type="button" id="dm-rest-all" title="Everyone on the map rests: monsters get back their uses per day">Long rest (everyone)</button></div>
     <div class="row"><button type="button" id="dm-refresh-party" title="Make each party character again from its saved sheet, so it picks up what the content has gained since">Refresh the party</button></div>
     <p class="note">Refresh the party makes every character that has a saved sheet again from it. A character typed in by hand has none and is skipped.</p>
   </section>

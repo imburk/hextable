@@ -102,6 +102,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   for (const [id, t] of Object.entries(TABS)) if ($(t.panel).hasAttribute('data-acc')) ACC[id] = mountAccordion($(t.panel), id);
   const panelOf = (leaf) => $(TABS[leaf].panel);
   const secEl = (leaf, sec) => panelOf(leaf).querySelector(`:scope > .acc-sec[data-sec="${CSS.escape(sec)}"]`);
+  // A page marked `data-flat` (DM tools, #2021) is one page with one scroll: its sections expand in place, any number at once, and it is never pinned.
+  // `opened[leaf]` holds the ones that are open; the path's section is the one last opened.
+  const opened = {};
+  const isFlat = (leaf) => !!leaf && !!ACC[leaf] && panelOf(leaf).hasAttribute('data-flat');
+  const openSet = (leaf) => (opened[leaf] ??= new Set());
+  let noReveal = false;               // a section opened by its own bar is under the finger already: the page does not move to it
   const allRow = (leaf) => panelOf(leaf).querySelector(':scope > .acc-all [data-sec="all"]');
   // A screen under a page (a real next step, Decision 4a): a `.sub-screen[data-sec]` of its panel with its own heading (Arrange, under Setup), or "all on one page".
   const subEl = (leaf, sec) => (leaf && sec ? panelOf(leaf).querySelector(`:scope > .sub-screen[data-sec="${CSS.escape(sec)}"]`) : null);
@@ -110,7 +116,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   // A page reached by its name alone opens on the section it had open last.
   const land = (p) => { if (p.length !== 1 || !ACC[p[0]]) return p; const sec = mem[p[0]] ?? panelOf(p[0]).dataset.accFirst ?? ''; return sec && secOk(p[0], sec) ? [p[0], sec] : p; };
   // What scrolls: the open section of a pinned page, otherwise the screen.
-  const scroller = () => (shownLeaf && ACC[shownLeaf] ? panelOf(shownLeaf).querySelector(':scope > .acc-sec.open > .acc-body') : null) ?? body;
+  const scroller = () => (shownLeaf && ACC[shownLeaf] && !isFlat(shownLeaf) ? panelOf(shownLeaf).querySelector(':scope > .acc-sec.open > .acc-body') : null) ?? body;
   // What can be reached now. Before a table is joined there is only Setup and About (and no token, so no arc).
   function reach() {
     const S = state();
@@ -356,18 +362,19 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     for (const [id, t] of Object.entries(TABS)) {
       $(t.button).hidden = !ok.includes(id) || !shows(hiddenPl, id, 'strip');      // a place hidden in Arrange is off the strip (DM tools never is)
       if (id !== leaf || !ACC[id]) continue;
-      const panel = $(t.panel), at = sub ?? '', all = at === 'all', scr = under(id, at);
+      const panel = $(t.panel), at = sub ?? '', all = at === 'all', scr = under(id, at), flat = isFlat(id), set = flat ? openSet(id) : null;
       if (!scr) mem[id] = at;
-      panel.dataset.sec = at; panel.classList.toggle('pin', !!at && !scr);
+      if (flat && at && !scr) set.add(at);
+      panel.dataset.sec = at; panel.classList.toggle('pin', !!at && !scr && !flat);
       panel.toggleAttribute('data-sub', scr && !all);
       for (const x of panel.querySelectorAll(':scope > .sub-screen')) x.hidden = x.dataset.sec !== at;
       for (const x of panel.querySelectorAll(':scope > .acc-sec')) {
-        const on = at === x.dataset.sec, b = x.querySelector(':scope > .acc-h > .acc-bar'), box = x.querySelector(':scope > .acc-body');
+        const on = flat ? set.has(x.dataset.sec) : at === x.dataset.sec, b = x.querySelector(':scope > .acc-h > .acc-bar'), box = x.querySelector(':scope > .acc-body');
         x.classList.toggle('open', on);
         if (b.getAttribute('aria-expanded') !== String(on)) b.setAttribute('aria-expanded', String(on));
         if (box.hidden !== !(on || all)) box.hidden = !(on || all);
       }
-      const rest = panel.querySelector(':scope > .acc-all'); if (rest) rest.hidden = !!at;
+      const rest = panel.querySelector(':scope > .acc-all'); if (rest) rest.hidden = flat ? all : !!at;
     }
     if ($('party').childElementCount) $('tab-sheet').hidden = true;      // the characters are places of their own (Decision 4b); the one Character place is for a table with none
     if (S) $('tab-about').hidden = true;                                 // at a table About is a button of Setup's Help and about (round 4)
@@ -397,7 +404,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     // The screen: its panel is drawn while it is in view, and a moment longer while the sheet slides it out. A screen that was left keeps
     // its scroll, and gets it back.
     const want = open && path.length ? leaf : el.hidden ? null : shownLeaf;
-    const key = want ? `${want}/${want === leaf ? sub ?? '' : shownKey.split('/')[1] ?? ''}` : '';      // a screen inside a screen keeps a scroll of its own
+    const key = want ? `${want}/${want === leaf ? (isFlat(leaf) && !under(leaf, sub) ? '' : sub ?? '') : shownKey.split('/')[1] ?? ''}` : '';      // a flat page has one scroll, whichever sections are open
+         // a screen inside a screen keeps a scroll of its own
     if (key !== shownKey) {
       if (shownKey) scrolls.set(shownKey, was);
       shownLeaf = want; shownKey = key;
@@ -427,13 +435,21 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (still()) done(); else hideTimer = setTimeout(done, SLIDE_MS);
   }
 
+  // Brings a section's bar to the top of the page, once the page is drawn (a link from another place, not a tap on the bar).
+  let revealAfter = null;
+  const reveal = (leaf, sec) => requestAnimationFrame(() => {
+    const bar = secEl(leaf, sec)?.querySelector(':scope > .acc-h > .acc-bar'); if (!bar || !bar.getClientRects().length) return;
+    body.scrollTop += bar.getBoundingClientRect().top - body.getBoundingClientRect().top - 4;
+  });
   const rescroll = () => { if (wantScroll != null) { if (wantScroll && !scroller().scrollTop) scroller().scrollTop = wantScroll; wantScroll = null; } };
   // Where the focus goes when a place opens: a screen's heading; on the arc, its first symbol.
   const focusHere = () => (path.length ? title : arc.querySelector('.arc-b') ?? token).focus({ preventScroll: true });
   // Go to a place. `focus`: where the focus goes (the heading by default; null leaves it).
   function go(next, { focus = 'title' } = {}) {
+    const fresh = isFlat(next[0]) && next[1] && !under(next[0], next[1]) && !openSet(next[0]).has(next[1]);
     path = next;
     paint();
+    if (fresh && !noReveal) reveal(next[0], next[1]);
     if (focus === 'title') focusHere();
     change('tab'); rescroll();
   }
@@ -450,6 +466,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const want = which == null ? (wasOpen ? path : []) : land(pathOf(which));
     const changed = want.join('/') !== path.join('/');
     path = want;
+    if (which != null && isFlat(want[0]) && want[1] && !under(want[0], want[1])) { const s = secEl(want[0], want[1]); if (s) { openSet(want[0]).add(want[1]); revealAfter = [want[0], want[1]]; } }
     if (!wasOpen) {
       opener = from ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : token);
       isOpen = true; changedAt = performance.now();
@@ -457,6 +474,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     }
     paint();
     change('open'); rescroll();
+    if (revealAfter) { reveal(...revealAfter); revealAfter = null; }
     if (!quiet && (!wasOpen || changed)) focusHere();
   }
   function close(returnFocus = true) {
@@ -477,7 +495,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   }
   // One level back: an open section shuts (the focus stays on its bar, so a keyboard keeps its place); "all on one page" goes back to the bars; More to the arc.
   function back() {
-    const inner = subOf(path);
+    const inner = isFlat(leafOf(path)) && !under(leafOf(path), subOf(path)) ? null : subOf(path);      // a flat page's sections shut by their own bars: there is no level to go back from
     if (path[0] === MORE) { go([]); return true; }
     if (!inner) return false;
     const leaf = leafOf(path), scr = under(leaf, inner);
@@ -499,6 +517,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const row = ev.target.closest('.menu-row[data-go]');
     if (row && el.contains(row)) { go(land(valid([row.dataset.go], reach()))); return; }
     const bar = ev.target.closest('.acc-bar');                // a section's bar opens it; the open one shuts by a second tap
+    if (bar && body.contains(bar) && isFlat(leafOf(path))) {    // flat: each bar opens or shuts its own section in place and the page keeps its scroll
+      const at0 = leafOf(path), sec = bar.dataset.sec, set = openSet(at0);
+      if (set.has(sec) && subOf(path) !== 'all') { set.delete(sec); go(subOf(path) === sec ? [at0] : path, { focus: null }); }
+      else { noReveal = true; try { go([at0, sec], { focus: null }); } finally { noReveal = false; } }
+      bar.focus({ preventScroll: true }); return;
+    }
     if (bar && body.contains(bar) && leafOf(path) && ACC[leafOf(path)]) { const at0 = leafOf(path); if (subOf(path) !== bar.dataset.sec) scrolls.delete(`${at0}/${bar.dataset.sec}`); /* #1858: a section opened by its bar starts at its first row, not where it was left (a row half under the header) */ go(subOf(path) === bar.dataset.sec ? [at0] : [at0, bar.dataset.sec], { focus: null }); bar.focus({ preventScroll: true }); return; }
     const place = ev.target.closest('[data-place]');
     if (place && el.contains(place)) { choose(place.dataset.place); return; }
@@ -591,6 +615,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
         eat(); next?.focus({ preventScroll: true }); return;
       }
       if (row && ev.key === 'ArrowRight') { eat(); if (row.getAttribute('aria-expanded') !== 'true') row.click(); return; }
+      if ((ev.key === 'ArrowLeft' || ev.key === 'Backspace') && row?.classList.contains('acc-bar') && isFlat(leafOf(path)) && row.getAttribute('aria-expanded') === 'true') { eat(); row.click(); return; }      // flat: Left shuts the section whose bar has the focus
       if ((ev.key === 'ArrowLeft' || ev.key === 'Backspace') && back()) { eat(); return; }
       // With no level to go back to, the key must still not reach the game (ArrowLeft walks the party or turns the camera behind the menu).
       if ((ev.key === 'ArrowLeft' || ev.key === 'Backspace')) { eat(); return; }

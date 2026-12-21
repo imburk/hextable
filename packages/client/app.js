@@ -49,7 +49,7 @@ import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
-import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
+import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
@@ -3524,8 +3524,25 @@ $('dm-new').onclick = newWorld;
 const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id) => { closeDM(); setMode({ kind: 'spawn', monster: id }); } });
 function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
 buildSpawn();
-// DM tools > Creatures is seven bars, one section open at a time (#1735). The ways in that name a section open it: "Give a character" (Who plays whom) and Setup's row of the same name.
-const FOLDS = mountFolds($('dm-sec-creatures'));
+// DM tools > Creatures is seven bars (#1735). DM tools is one page with one scroll (#2021): a bar opens or shuts its own section in place, any number at once (the
+// colour band and indent of what sits under a section are in style.css). The ways in that name a section open it and bring it to the top: "Give a character" (Who plays whom) and Setup's row of the same name.
+const FOLDS = (() => {
+  const screen = $('dm-sec-creatures'), keys = mountFolds(screen).keys, def = (k) => FOLD_DEFS.find((d) => d.key === k);
+  const set = (k, on) => { const bar = $(`dm-fold-${k}`); if (!bar) return; bar.setAttribute('aria-expanded', String(on)); $(def(k).id).classList.toggle('open', on); };
+  for (const k of keys) { const bar = $(`dm-fold-${k}`); bar.onclick = () => set(k, bar.getAttribute('aria-expanded') !== 'true'); }
+  return {
+    keys,
+    // Opens a section (or the one that stands in for it when it is hidden) without shutting the others, and brings its bar into view.
+    open(key) {
+      let k = key;
+      while (k && $(def(k)?.id)?.hidden) k = FOLD_FALLBACK[k];
+      if (!k || !def(k)) return '';
+      set(k, true);
+      requestAnimationFrame(() => $(`dm-fold-${k}`)?.scrollIntoView({ block: 'start' }));
+      return k;
+    },
+  };
+})();
 document.addEventListener('click', (ev) => { if (ev.target.closest?.('#set-chars-dm [data-menu-open="dm/creatures"]')) FOLDS.open('chars'); });
 for (const b of document.querySelectorAll('[data-time]')) b.onclick = () => act({ type: 'advanceTime', minutes: +b.dataset.time });
 $('dm-chron').onsubmit = (ev) => { ev.preventDefault(); const t = $('chron-title').value.trim(); if (t) { act({ type: 'chronicle', title: t }); $('chron-title').value = ''; } };
