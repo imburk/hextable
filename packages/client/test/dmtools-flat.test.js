@@ -36,7 +36,7 @@ test('a section of Creatures opens in place and the others stay as they are (app
 });
 
 test('what sits under a section has a colour band and an indent, in two colours', () => {
-  assert.match(flatCss, /#dm\[data-flat\] > \.acc-sec\.open > \.acc-body[^{]*\\{[^}]*margin: [^;]*12px[^}]*border-left: 4px solid var\(--accent\)/);
+  assert.match(flatCss, /#dm\[data-flat\] > \.acc-sec\.open > \.acc-body[^{]*\{[^}]*margin: [^;]*12px[^}]*border-left: 4px solid var\(--accent\)/);
   assert.match(flatCss, /\.fold-sec\.open[^{]*\{[^}]*border-left: 4px solid var\(--good\)/);
 });
 
