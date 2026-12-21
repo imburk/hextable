@@ -173,7 +173,7 @@ export function spellWhy(S, e, sp) {
   // A creature in a form (Wild Shape, Polymorph) casts nothing: the engine's own words (engine/casting.js), said before any aiming. A whole form (Polymorph) also cannot speak.
   if (e.form) return e.form.whole ? `${e.name} can't speak or cast spells in the form of a ${e.form.name}${(sp.def.components ?? []).includes('v') ? `, and ${sp.name} has a Verbal component` : ''}.` : `${e.name} can't cast spells in the form of a ${e.form.name}.`;
   const ritual = sp.def.ritual === true && !S.encounter && !!e.spells?.includes(sp.id);      // #1726: out of a fight a prepared Ritual needs no slot
-  // A casting time longer than a turn (1 minute, 1 hour...) is refused in a fight (engine/casting.js): the row says so here, so it is not offered as a quick action nor left as noise (#1751).
+  // A casting time longer than a turn (1 minute, 1 hour...) is refused in a fight (engine/casting.js): the row says so here, so it is not offered nor left as noise (#1751).
   if (S.encounter && !TURN_TIMES.includes(sp.time)) return `${sp.name} takes longer than a turn to cast, so it can't be cast during a fight.`;
   return blocked(S, e, sp.time) || (sp.level > 0 && !ritual && !slotChoices(e, sp).length && `${e.name} has no level ${sp.level} spell slots left.`) ||
     (sp.level > 0 && S.encounter?.flags.slot && 'Only one spell slot can be spent per turn.') || strikeWhy(S, e, sp);
@@ -935,7 +935,12 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   const bonusStd = (...ids) => bonusRows(S, e, { mode, fly }).rows.filter((r) => ids.includes(r.id));
   const items = () => inv ?? itemRows(S, e, { dm, mode });
   switch (id) {
-    case 'attacks': return readyFirst([...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')]);
+    case 'attacks': {
+      const a = attackRows(S, e, { mode }), sp = spellRows(S, e, { mode }).filter((r) => r.roll === 'attack');
+      // #1994 (kept for the sheet, #2020 T1b: the quick bar that did it is gone): a creature with no weapon (a sorcerer: its attacks are Unarmed Strike and the rows of it, Grapple and Shove) leads its Attack section with its attack cantrips; the strikes come after them.
+      const weapon = a.some((r) => r.kind !== 'send' && /^atk:/.test(r.id) && !/^atk:unarmed-strike/.test(r.id)), cantrip = (r) => r.kind === 'spell' && r.level === 0;
+      return readyFirst(!weapon && sp.some(cantrip) ? [...sp.filter(cantrip), ...a, ...cr.attacks, ...sp.filter((r) => !cantrip(r))] : [...a, ...cr.attacks, ...sp]);
+    }
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter(healsRow)), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
@@ -1078,42 +1083,6 @@ export function groupsFor(S, e, ctx, o = {}) {
   return { situation: ctx.situation, fight, groups, shown, empty };
 }
 
-// The quick actions of the turn line (#717, docs/specs/one-token-menu.md "#717 build notes"): on the creature's own turn, up to `max` rows that need the map next (an attack to
-// aim, a spell), so a fight action is the quick action and then the target. #1815: the order is the creature's own for the whole fight and what was used last does not move it: the first
-// usable row of Attack, of Cast, the next of each; no row twice. A melee weapon comes before its thrown form; the first thrown or ranged form goes ahead, and the main melee weapon second among the attacks, only when `afar` (no foe in melee reach,
-// read once when the turn starts, so the order never changes within a turn). `G` is `groupsFor`'s answer, so only what the Character screen offers now is here. Pure.
-export const QUICK_MORE = 'quick-more';
-export const QUICK_KINDS = new Set(['arm', 'strike', 'spell']);
-export function quickRows(G, { afar = false, max = 3 } = {}) {
-  if (!G || !G.fight || G.situation !== 'turn') return [];
-  const of = (id) => (G.groups.find((g) => g.id === id && g.shown)?.offered ?? []).filter((r) => QUICK_KINDS.has(r.kind) && (!r.why || r.armed));
-  const a = of('attacks'), c = of('spells'), out = [];
-  const add = (r) => { if (r && out.length < max && !out.some((x) => x.id === r.id)) out.push(r); };
-  // #1807: a row that can be used as this turn's action or bonus action or free comes before one that is a reaction (Shield on your own turn is noise); within each kind the order above holds.
-  const mine = (r) => r.time !== 'reaction';
-  const order = [];
-  const put = (r) => { if (r && !order.some((x) => x.id === r.id)) order.push(r); };
-  // #1875: with no foe in reach, one ranged attack (the first) leads and the creature's main melee weapon is next among the attacks (the walk to a foe is offered, so the weapon it fights with is again the likeliest);
-  // the rest keep their order. The main melee weapon is the first melee weapon row that is not Unarmed Strike, Grapple or Shove, or Unarmed Strike when there is no other (a monk). Always, not only when a foe can be walked to: no guess at the walk.
-  const unarmed = (r) => /^atk:unarmed-strike/.test(r.id), mainMelee = a.find((r) => r.kind === 'arm' && /^atk:/.test(r.id) && !r.ranged && !unarmed(r)) ?? a.find((r) => r.kind === 'arm' && unarmed(r));
-  const far = a.filter((r) => r.ranged), atks = afar ? [...far.slice(0, 1), ...(mainMelee ? [mainMelee] : []), ...far.slice(1), ...a.filter((r) => !r.ranged && r !== mainMelee)] : a;
-  // #1994: a creature with no weapon (a sorcerer: its attacks are Unarmed Strike and the rows of it, Grapple and Shove) leads with its attack cantrips, then its spells; the strikes come last.
-  const cantrip = (r) => r.kind === 'spell' && r.roll === 'attack' && r.level === 0, bare = (r) => r.kind !== 'spell';
-  if (a.some(cantrip) && !a.some((r) => r.kind === 'arm' && /^atk:/.test(r.id) && !unarmed(r))) {
-    for (const r of a.filter(cantrip)) put(r);
-    for (const r of [...a.filter((x) => !bare(x) && !cantrip(x)), ...c]) put(r);
-    for (const r of a.filter(bare)) put(r);
-  } else
-  for (let i = 0; i < Math.max(atks.length, c.length); i++) { put(atks[i]); put(c[i]); }
-  // #2033: a closed door (or lid) the creature stands beside is a free object interaction: its "Open" is a tile of the turn line, in the last place, where a player looks first. The attack it displaces is counted under "+N more".
-  const list = [...order.filter(mine), ...order.filter((r) => !mine(r))], doors = doorRows(G);
-  if (!doors.length) { for (const r of list) add(r); return out; }
-  for (const r of list.slice(0, Math.max(0, max - 1))) add(r);
-  for (const r of doors) add(r);
-  for (const r of list) add(r);
-  return out;
-}
-// #2033: the rows of the Use group that open something in reach (a door, a lid): the engine's `open` verb, not greyed.
 // #2033: the nearest door or lid in sight that is out of reach, as the Use list lists it ("walk and open"), a tile of Explore: a player who looks for the door first looks there. None while one is in reach (its own row is first already).
 export function farDoorRows(S, e) {
   if (usesFor(S, e).some((u) => u.verb === 'open')) return [];
@@ -1129,7 +1098,6 @@ export function blockedDoor(S, e, hex, screen) {
   if (!cells.length || !pts.length) return null;
   return { id: o.id, hex: { q: cells[0].q, r: cells[0].r, z: e.pos.z }, at: [pts.reduce((a, p) => a + p.x, 0) / pts.length, pts.reduce((a, p) => a + p.y, 0) / pts.length], words: `The ${b.name.toLowerCase()} is ${b.stateName}.` };
 }
-export const doorRows = (G) => ((G?.groups ?? []).find((g) => g.id === 'use' && g.shown)?.offered ?? []).filter((r) => r.send?.type === 'use' && r.send.verb === 'open' && !r.why).map((r) => ({ ...r, kind: 'send', time: r.time ?? 'free', label: /\b(door|gate)\b/i.test(r.sub ?? '') ? 'Open door' : r.label }));
 // #1994: on a phone, while a group is open, the bars of the other groups are folded: all those after the open one in a single row (two when there are more than five), not the two or
 // three rows of three that left the open list a strip two rows high (Healing Word below the fold under Cure Wounds). A pinned page is a grid of `cols` columns (60 splits into 1 to 6);
 // a page that is not pinned, or a wide screen, keeps accordion.js's own plan of 6. Pure. Returns { plan, cols, fold }.
@@ -1139,19 +1107,7 @@ export function foldPlan(ids, open, narrow) {
   if (!narrow || !base.pinned) return { plan: base, cols: 6, fold: false };
   return { plan: gridPlan(ids, open, 5, 60), cols: 60, fold: true };
 }
-// Whether no foe stands within melee reach of `e` (a living creature of the other side within 5 ft): the one thing that may put a ranged form ahead of a melee one, read at the start of a turn.
-export function noFoeInReach(S, e) {
-  const G = gridOf(S.map);
-  return !Object.values(S.entities).some((x) => x.id !== e.id && x.side !== e.side && !x.dead && x.hp > 0 && x.pos && G.dist(x.pos, e.pos) <= 1 && Math.abs((x.pos.z ?? 0) - (e.pos.z ?? 0)) <= 1);
-}
-// #1807: the quick rows and how many more the Cast or Actions list holds: { rows, more, group } (`group` is the section that holds the first of them).
-export function quickPlan(G, { afar = false, max = 3 } = {}) {
-  const rows = quickRows(G, { afar, max }), all = quickRows(G, { afar, max: Infinity }), rest = all.filter((r) => !rows.some((x) => x.id === r.id));
-  const opens = doorRows(G), in_ = (id, r) => G.groups.some((g) => g.id === id && g.offered.some((x) => x.id === r.id));
-  return { rows, more: rest.length, group: rest.length ? (in_('spells', rest[0]) ? 'spells' : opens.some((x) => x.id === rest[0].id) ? 'use' : 'attacks') : null };
-}
-
-// #1863: a class's main limited features, two taps from the turn line or the first screen of the Character screen. Chosen from the data, not from a list for each class:
+// #1863: a class's main limited features, on the first screen of the Character screen (the turn line they stood in is gone, #2020 T1b). Chosen from the data, not from a list for each class:
 // the rows of the Features and Heal groups that have a count of uses (`pips`: its own uses or the pool it spends) and a button (send, arm or chooser, not "works by itself"), that can be
 // used now (a greyed one stays in its group and says why). A chip is a feature that costs a Bonus Action, an Action or nothing but its use (`time`): one with no cost of its own (Favored Enemy, Font of Magic,
 // Wild Resurgence) is done inside another action and is only counted under "+N more". One chip for each pool (Divine Spark and Preserve Life both spend Channel Divinity: the first of them stands for it; Flurry of
@@ -1286,7 +1242,7 @@ export function initActionPanel(ctx) {
   initSpellCards();                                      // hover, long press or the I key on any node with data-spellcard (#787)
   const { prefs } = ctx;
   const card = $('card'), body = $('ap-body'), how = $('ap-how');
-  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], quickNow = [], quickAfar = false, quickMore = null, featNow = [], featMore = null, featTurn = false;
+  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], featNow = [], featMore = null;
   const pref = () => (prefs.get('hextable.panelTab') === 'remember' ? 'remember' : 'auto');
   const last = () => prefs.get('hextable.panelLast') ?? {};
   // One section for each group, then the screen of a turn-bar segment (`cost`) and the note of a creature that is down. Each is a bar (a button) and the pane it opens.
@@ -1658,22 +1614,13 @@ export function initActionPanel(ctx) {
       for (const ev of events) if (ev.type === 'cast' && ev.actor && ev.actor === findFor && findText) { findText = ''; findIn.value = ''; }      // #1751: the name typed to find the spell was for that cast; the next list opens whole
       for (const ev of events) if (ev.type === 'cast' && ev.actor && ev.spell && !ev.via && !ev.item) recentCasts.set(ev.actor, noteCast(recentCasts.get(ev.actor) ?? [], ev.spell));      // #1223: a spell from an item or a feature is not one the creature has to find again
       found = [events.some((ev) => ev.type === 'noticed' || ev.type === 'triggered'), found[0]]; },
-    // The quick actions of the turn line (#717): the rows for the selected creature as last drawn, and a tap on one.
-    quick: () => [...quickNow.map((r) => ({ id: r.id, label: r.label, sub: r.sub ?? '', armed: !!r.armed })), ...(quickMore ? [{ id: QUICK_MORE, label: `+${quickMore.more} more`, sub: 'Open the full list', armed: false }] : [])],
-    // #1863: the class feature chips of the turn line (the creature's own turn in a fight): the same chips as the strip of the Character screen.
-    feats: () => (featTurn ? [...featNow.map((r) => ({ id: r.id, label: r.label, uses: usesChip(r), armed: !!r.armed })), ...(featMore ? [{ id: FEAT_MORE, label: `+${featMore.more} ${featMore.more === 1 ? 'feature' : 'features'}`, uses: '', armed: false }] : [])] : []),
-    runQuick(id) {
-      if (id === QUICK_MORE) { if (quickMore) { ctx.openSheet(); choose(quickMore.group); } return; }
-      if (id === FEAT_MORE) { if (featMore) { ctx.openSheet(); choose(featMore.group); } return; }
-      const r = quickNow.find((x) => x.id === id) ?? featNow.find((x) => x.id === id); if (r) run(r);
-    },
     // Opens a group of the Character screen (the Rest chip's tap, #1255).
     openGroup(id) { choose(id); },
-    fresh() { quickNow = []; quickMore = null; featNow = []; featMore = null; featTurn = false; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
+    fresh() { featNow = []; featMore = null; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
     // Draws the status block and the groups for `e` (or hides them). `mode` is app.js's current mode. Returns the open group.
     render(e, mode, { my, full }) {
       const S = ctx.state(), enc = S.encounter, cur = current(S);
-      card.hidden = !e; $('status-block').hidden = !e; quickNow = []; quickMore = null; featNow = []; featMore = null; featTurn = false;
+      card.hidden = !e; $('status-block').hidden = !e; featNow = []; featMore = null;
       // The sheet is the page's last section while a creature is selected; with none, its words ("Select one of the characters") stand alone on the page.
       const page = $('sheet'), sheetBody = $('sheet-body');
       if (!e) { if (sheetBody.parentElement !== page) page.append(sheetBody); page.classList.remove('pin'); return null; }
@@ -1690,7 +1637,8 @@ export function initActionPanel(ctx) {
       if (noHealth) $('c-hp-text').textContent = '';
       $('c-ac').textContent = showNumbers ? `AC ${acShown(S, e, ctx.isDM()).ac}` : '';
       setHtml($('c-level'), showNumbers && e.kind === 'pc' ? levelUpChip(S, e, { dm: ctx.isDM(), me: ctx.userId?.() ?? null }) : '');      // XP reached the next level: Level up (the DM), or why not (#672)
-      $('c-end').hidden = !(my && enc && cur === e.id);      // the turn line's own End turn (`#btn-end`, app.js) follows the same rule
+      $('c-end').hidden = !(my && enc && cur === e.id);      // the same rule as key N and the engine's `endTurn` (app.js `endNow`)
+      { const w = ctx.endWords?.(e) ?? { text: 'End turn', skip: false }; if ($('c-end').textContent !== w.text) $('c-end').textContent = w.text; $('c-end').classList.toggle('skip', w.skip); }       // #2020: the DM on another player's turn sees Skip, which asks once more
       // A companion's player may hand its turns to the engine's companion brain (companions.md, Decision 9): { type: 'companion', actor, auto }.
       let letIt = $('btn-let');
       if (!letIt) {
@@ -1712,10 +1660,7 @@ export function initActionPanel(ctx) {
       const G = groupsFor(S, e, ctxNow, { mode, fly, dm, found: found[0] || found[1], comp, inv, meta, react, dry: ctx.dry, wallDry: ctx.canDry?.() ? ctx.dry : null });
       groupsNow = G.shown;
       const key = `${e.id}|${ctxNow.situation}|${enc ? `${enc.round}:${enc.turn}` : ''}|${react.pending ? 'q' : ''}`;
-      // The quick actions (#717). Their order is the creature's own for the fight (#1815): only whether a foe is in reach is read, once when the turn starts, and it holds for the turn.
-      if (sel.key !== key) quickAfar = !!enc && noFoeInReach(S, e);
-      { const qp = my && enc && cur === e.id ? quickPlan(G, { afar: quickAfar }) : null; quickNow = qp ? qp.rows : []; quickMore = qp?.more ? qp : null; }
-      { const fp = my && ctxNow.situation !== 'wait' ? featurePlan(e, G, { S, dry: ctx.canDry?.() ? ctx.dry : null }) : null; featNow = fp ? fp.rows : []; featMore = fp?.more ? fp : null; featTurn = !!fp && !!enc && cur === e.id; }
+      { const fp = my && ctxNow.situation !== 'wait' ? featurePlan(e, G, { S, dry: ctx.canDry?.() ? ctx.dry : null }) : null; featNow = fp ? fp.rows : []; featMore = fp?.more ? fp : null; }
       { const html = featNow.map((r) => `<button type="button" class="ap-fc${r.armed ? ' armed' : ''}" data-fc="${esc(r.id)}" aria-pressed="${!!r.armed}" aria-label="${esc(r.label)}${usesChip(r) ? `, ${esc(usesChip(r))} left` : ''}"><span class="ap-fc-n">${esc(r.label)}</span>${usesChip(r) ? `<small>${esc(usesChip(r))}</small>` : ''}</button>`).join('') + (featMore ? `<button type="button" class="ap-fc ap-fc-more" data-fc="${FEAT_MORE}"><span class="ap-fc-n">+${featMore.more} more</span></button>` : '');
         featEl.hidden = !html; setHtml(featEl, html); }
       if (sel.key !== key) sel = { key, tab: null };

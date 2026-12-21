@@ -23,6 +23,7 @@ name: Smoke
 # nametap 6.5 (#1881, estimated: two runs of nine steps with a meadow, a fight and a few taps; measured in CI: it takes over 6, about 6.5 minutes, not 1.5; moved from g21 to the walkup job, which had the room)
 # nametap 10.5 (#1897: three runs, phone, desk and phone at Large text, with three new steps for the height tag of a flier; measured locally on a shared two-core machine: 8.9 minutes before the doubt step and 12.1 after it, with the build; a job of its own, so that walkup and lobbywait are not over 12)
 # g19 12.0 (fissures, adventure, pad, labelheap: the job took 12 minutes and its retry was cut off at the 20-minute timeout; timeout 26)
+# turnsheet 4.0 (#2020 T1a, estimated: two solo runs and two hosted tables, about 8 steps each; added to the walkup job, which had the room: 6.0 + 4.0 = 10.0)
 # lobbywait 1.5 (#1889, estimated: a phone and a desk, two waits of 2.5 s, one 4 s cut-off; measured locally on first run: 1 minute 20 s with the build; it never ran in g21, which ran over its 17 minutes; moved to the walkup job with nametap)
 # aimrange 9.7, keys 2.0 (run 49712900454, 16 Dec, job 153137552311: aimrange has grown from 1.2 with its Next target scenes, and g17 was cut off at 23 minutes in its retry): aimrange has a job of its own.
 # aimrange 5.8, nextaims 4.9 (#1896, run 50032366348, 17 Dec, job 154233301349: the one pass took 10.3 minutes, and in its retry on a slow runner it was cut off at its 22-minute limit twice; the pass is split in two jobs of about 5 minutes, so that a pass and its retry fit in the limit. Measured from that log: aimrange is the two aims, the phone turns and the edge counts, 10:32:42 to 10:38:18 and the edge step; nextaims is the Next target scenes after them, 10:38:18 to 10:43:02.)
@@ -172,7 +173,7 @@ jobs:
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
           - {group: g19, minutes: 12.0, timeout: 26, passes: 'fissures adventure pad labelheap'}
           - {group: g21, minutes: 11, timeout: 17, passes: 'modelhost cancelaim tvsize classfeatures'}
-          - {group: walkup, minutes: 6.0, timeout: 14, passes: 'walkup lobbywait'}
+          - {group: walkup, minutes: 10.0, timeout: 20, passes: 'walkup lobbywait turnsheet'}
           - {group: nametap, minutes: 10.5, timeout: 22, passes: 'nametap'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:

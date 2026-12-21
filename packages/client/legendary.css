@@ -1,5 +1,5 @@
 /* The DM's legendary window (legendary.js): a strip above the turn line on a wide screen, a bottom sheet on a phone. Under the reaction question (z 15). */
-#lg { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); width: min(760px, calc(100% - 24px)); bottom: calc(var(--dock-h, 80px) + var(--turn-h, 52px) + 12px); max-height: 50vh; overflow-y: auto; overscroll-behavior: contain;
+#lg { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); width: min(760px, calc(100% - 24px)); bottom: calc(var(--dock-h, 80px) + 12px); max-height: 50vh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--panel-2); border: 2px solid var(--accent); border-radius: var(--radius); padding: 10px 12px; box-shadow: 0 8px 40px #000a; }
 #lg[hidden] { display: none; }
 body.drawer-open #lg { display: none; }

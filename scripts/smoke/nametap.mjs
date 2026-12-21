@@ -296,13 +296,13 @@ async function run1(browser, url, label, opts) {
         if (!g) throw new Error('no bare ground to tap');
         await tapAt(page, touch, g.x, g.y); await sleep(600); now = await keptAim();
         if (now.kind !== 'spell') throw new Error(`a tap on the ground put Magic Missile away: ${JSON.stringify(now)}`);
-        // the selection leaves Ria (the Turns list, a symbol on the arc): the turn line offers one control back, with the aim that was lost
+        // the selection leaves Ria (the Turns list, a symbol on the arc): the die, whose ring is lit on her turn, is one tap back to her with the aim that was lost armed again (#2020, T1b: it took the place of "Back to Ria")
         await page.evaluate((f) => window.hextable.select(f), tag.id); await sleep(400);
-        const back = () => page.evaluate(() => { const g = document.getElementById('turn-go'); return g && !g.hidden && g.getClientRects().length ? { text: g.textContent.trim(), label: g.getAttribute('aria-label'), h: g.getBoundingClientRect().height, w: g.getBoundingClientRect().width, kind: window.hextable.mode.kind, sel: document.getElementById('c-name')?.textContent.trim() } : null; });
-        const off = await back(); if (!off || !/^Back to Ria/.test(off.text) || !/Magic Missile/.test(off.text)) throw new Error(`no way back to Ria with Magic Missile: ${JSON.stringify(off)}`);
+        const back = () => page.evaluate(() => { const d = document.getElementById('btn-menu'), r = d.getBoundingClientRect(); return { lit: d.classList.contains('turn'), home: window.hextable.home, h: r.height, w: r.width, kind: window.hextable.mode.kind, sel: document.getElementById('c-name')?.textContent.trim(), turnLine: !!document.getElementById('turn-go') }; });
+        const off = await back(); if (!off.lit || off.home !== 'sheet' || off.turnLine || off.sel === 'Ria') throw new Error(`no way back to Ria by the die: ${JSON.stringify(off)}`);
         if (touch && (off.h < 44 || off.w < 44)) throw new Error(`the way back is ${off.w}x${off.h}`);
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? (opts.large ? 'phone-large' : 'phone') : 'desktop'}-nametap-back.png` });
-        if (touch) await page.locator('#turn-go').tap({ timeout: 5000 }); else await page.click('#turn-go');
+        if (touch) await page.locator('#btn-menu').tap({ timeout: 5000 }); else await page.click('#btn-menu');
         await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.state.entities[window.hextable.state.encounter.order[window.hextable.state.encounter.turn].id].name === 'Ria', null, 5000).catch(async () => { throw new Error(`the way back did not arm Magic Missile for Ria: ${JSON.stringify(await back())} ${JSON.stringify(await keptAim())}`); });
         now = await keptAim(); if (now.sel !== now.hero || (now.picked?.length ?? 0)) throw new Error(`after the way back: ${JSON.stringify(now)}`);
         await disarm(page);

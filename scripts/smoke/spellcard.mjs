@@ -216,8 +216,9 @@ async function sheet(browser, url, label, opts) {
         const hold = rows.find((r) => r.id === 'spell:hold-person');
         if (!hold || !hold.off || !/can't see anyone within 60 ft .*Hold Person needs a creature the caster can see/.test(hold.text)) throw new Error(`Hold Person: ${JSON.stringify(hold)}; rows ${rows.map((r) => r.id)}`);
         if (rows.some((r) => /spell:(geas|hallow)$/.test(r.id))) throw new Error(`a spell of a minute or more is offered in a fight: ${rows.map((r) => r.id)}`);
-        const q = await page.evaluate(() => [...document.querySelectorAll('#turn-quick .tq')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()));
-        if (q.some((t) => /Geas|Hallow|Hold Person/.test(t))) throw new Error(`the quick bar: ${JSON.stringify(q)}`);
+        // #2020 (T1b): the quick bar is gone; what it left out is what the Cast list does not offer as usable: nothing enabled among these three.
+        const usable = rows.filter((r) => !r.off && /spell:(geas|hallow|hold-person)$/.test(r.id));
+        if (usable.length) throw new Error(`a spell that cannot be cast now is offered as usable: ${JSON.stringify(usable)}`);
         await shot('2-dark-fight');
       });
     } finally { await ctx.close(); }

@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, closePanels, panelTab, paneOf, openMenu, openChar, settle, tapAt, onCanvas, chip } from './lib.mjs';
+import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, closePanels, panelTab, paneOf, openMenu, openChar, settle, tapAt, onCanvas, chip, endTurnUi } from './lib.mjs';
 
 // ---------- the action groups: Attack, Heal, Move, Defend, Features and the turn bar's Bonus Action (docs/specs/table-ui.md, Decision 6, task T4a; M4 of docs/specs/one-token-menu.md) ----------
 // In a fight only what can be used now is shown (R29): a greyed row is not drawn, so where this pass used to read a greyed row's reason it now checks the row is gone (and, out of a fight,
@@ -91,31 +91,25 @@ async function tabs(browser, url, label, opts) {
         if (await page.$eval('#ap-attacks [data-row="atk:longsword"]', (b) => b.classList.contains('armed'))) throw new Error('the row still shows as armed');
       });
 
-      // #717 (docs/specs/one-token-menu.md, "#717 build notes"): a fight action in two taps. On my turn the turn line carries up to three quick actions, the panel's own rows.
-      await run.do('quick actions: on her turn the turn line offers the longsword first; one tap arms it with the menu left closed, a second puts it down; Setup turns them off', async () => {
+      // #717, #2020 (T1b): the turn line's quick actions are gone. A fight action is the die (the sheet of the creature up), the Attack row, and then the target; no bar, no setting for it in Setup.
+      await run.do('the die opens her sheet with the longsword among the Attack rows, a thumb high; one tap on it arms it and folds the menu, Cancel puts it down; no turn line and no quick actions in Setup', async () => {
         await closePanels(page);
-        await waitShown(page, '#turn-quick');
-        const look = () => page.evaluate(() => { const tk = document.getElementById('btn-menu').getBoundingClientRect(), tl = document.getElementById('turnline').getBoundingClientRect();
-          return { rows: [...document.querySelectorAll('#turn-quick .tq')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.quick, name: b.getAttribute('aria-label'), on: b.getAttribute('aria-pressed'), h: r.height, l: r.left, r: r.right }; }), vw: innerWidth, overToken: tl.bottom > tk.top + 1, end: !document.getElementById('btn-end').hidden }; });
-        const q = await look(); q.rows = q.rows.filter((r) => r.id !== 'quick-more');      // #1807: the "+N more" button is not one of the three
-        // #1815: the order is hers for the fight; only a foe out of melee reach (read when the turn started) puts her thrown javelin ahead of the longsword
-        const afar = await page.evaluate(async () => { const A = await import('./actionpanel.js'), S = window.hextable.state; return A.noFoeInReach(S, S.entities.fighter); });
-        const sword = q.rows.find((r) => r.id === 'atk:longsword');
-        if (q.rows.length < 1 || q.rows.length > 3 || !sword || !/^Longsword, /.test(sword.name) || q.rows[0].id !== (afar ? 'atk:javelin-thrown' : 'atk:longsword') || (afar && !/^Javelin \(thrown\), /.test(q.rows[0].name))) throw new Error(`the quick actions: ${JSON.stringify(q.rows)}`);
-        if (q.rows.some((r) => r.h < 44 || r.l < 0 || r.r > q.vw) || q.overToken || !q.end) throw new Error(`they do not fit, cover the token, or End turn is gone: ${JSON.stringify(q)}`);
-        await tap('#turn-quick [data-quick="atk:longsword"]');
+        if (await page.evaluate(() => ['turnline', 'turn-quick', 'btn-end', 'turn-go', 'turn-text'].some((i) => document.getElementById(i)))) throw new Error('the turn line is still in the page');
+        await tap('#btn-menu');
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
+        await panelTab(page, 'attacks');
+        const look = () => page.evaluate(() => ({ rows: [...document.querySelectorAll('#ap-attacks [data-row]')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.row, h: r.height, l: r.left, r: r.right }; }), vw: innerWidth, end: !document.getElementById('c-end').hidden }));
+        const q = await look(), sword = q.rows.find((r) => r.id === 'atk:longsword');
+        if (!sword || q.rows.some((r) => r.h < 44 || r.l < 0 || r.r > q.vw) || !q.end) throw new Error(`the Attack rows do not fit, have no longsword, or End turn is gone from the sheet: ${JSON.stringify(q)}`);
+        await tap('#ap-attacks [data-row="atk:longsword"]');
         await wait(page, () => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === 'longsword');
-        if (await shown(page, '#drawer')) throw new Error('the menu opened');
+        await waitShown(page, '#drawer', false);
         if (!/Longsword: /.test(await text(page, '#hint-text'))) throw new Error('no hint for the armed attack');
-        const armed = await look(); armed.rows = armed.rows.filter((r) => r.id !== 'quick-more');
-        if (armed.rows.find((r) => r.id === 'atk:longsword').on !== 'true' || armed.rows.map((r) => r.id).join() !== q.rows.map((r) => r.id).join()) throw new Error(`armed, the row moved or is not marked: ${JSON.stringify(armed.rows)}`);
-        await tap('#turn-quick [data-quick="atk:longsword"]');
+        await tap('#hint-cancel');
         await wait(page, () => window.hextable.mode.kind === 'move');
-        await openMenu(page, 'settings/menu'); await page.locator('#set-quick').scrollIntoViewIfNeeded(); await page.uncheck('#set-quick'); await closePanels(page);
-        if (await shown(page, '#turn-quick')) throw new Error('turned off in Setup, the quick actions still show');
-        if (!(await shown(page, '#btn-end'))) throw new Error('End turn went with them');
-        await openMenu(page, 'settings/menu'); await page.locator('#set-quick').scrollIntoViewIfNeeded(); await page.check('#set-quick'); await closePanels(page);
-        await waitShown(page, '#turn-quick');
+        await openMenu(page, 'settings/menu');
+        if (await page.evaluate(() => !!document.getElementById('set-quick') || /Quick actions on the turn line/.test(document.body.innerText))) throw new Error('Setup still has the setting for the quick actions');
+        await closePanels(page);
       });
 
       await run.do('Move and Defend: the speed left is on the turn bar, Dash spends the action, and then what needs the action is not shown at all', async () => {
@@ -238,32 +232,30 @@ async function tabs(browser, url, label, opts) {
         await page.screenshot({ path: `/tmp/t4b/spells-${touch ? 'phone' : 'desktop'}.png` });
       });
 
-      // #1807: the quick bar says when more exist ("+N more" opens the Cast list), and once the action is spent it leads with what is still usable (a bonus action), not with spells it cannot cast.
-      await run.do('quick bar: a caster with more than three rows gets "+N more" that opens Cast; with the action spent it leads with a bonus spell', async () => {
-        await closePanels(page); await waitShown(page, '#turn-quick');
-        const bar = () => page.$$eval('#turn-quick .tq', (l) => l.map((b) => ({ id: b.dataset.quick, name: b.getAttribute('aria-label'), h: b.getBoundingClientRect().height, r: b.getBoundingClientRect().right })).concat([{ vw: innerWidth }]));
-        const b0 = await bar(), vw = b0.pop().vw, more = b0.find((r) => r.id === 'quick-more');
-        round1 = b0.filter((r) => r.id !== 'quick-more').map((r) => r.id);      // #1815
-        if (!more || !/^\+\d+ more/.test(more.name) || b0.length !== 4) throw new Error(`no "+N more" after three rows: ${JSON.stringify(b0)}`);
-        if (b0.some((r) => r.h < 44 || r.r > vw)) throw new Error(`the bar does not fit: ${JSON.stringify(b0)}`);
-        await tap('#turn-quick [data-quick="quick-more"]');
-        await waitShown(page, '#ap-spells'); await sec(page, 'spells');
+      // #1807, #2020 (T1b): the sheet is where "+N more" and the bar's order went: Cast holds every spell the cleric may use on her turn (more than the bar's three), and once the Action is spent a fight shows only what is still usable (a bonus spell).
+      const castIds = async () => { await panelTab(page, 'attacks').catch(() => {}); const atk = await page.$$eval('#ap-attacks [data-row]', (l) => l.map((b) => b.dataset.row)).catch(() => []); await panelTab(page, 'spells'); const sp = await page.$$eval('#ap-spells [data-row^="spell:"]', (l) => l.map((b) => ({ id: b.dataset.row, on: b.getAttribute('aria-disabled') !== 'true' }))); return { atk, sp }; };
+      await run.do('Cast: a caster with more than three rows has them all on the sheet; with the action spent it shows a bonus spell and no attack or action spell', async () => {
+        await closePanels(page);
+        const b0 = await castIds();
+        if (b0.sp.length < 4) throw new Error(`Cast holds only ${b0.sp.length}: ${JSON.stringify(b0)}`);
+        round1 = [...b0.atk, ...b0.sp.map((r) => r.id)];      // #1815
         await closePanels(page);
         await page.evaluate(() => window.hextable.act({ type: 'dodge', actor: 'cleric' }));
         await wait(page, () => window.hextable.state.encounter.budget.action === 0); await idle(page);
-        await wait(page, () => document.querySelector('#turn-quick .tq')?.dataset.quick?.startsWith('spell:'));
-        const b1 = await bar(); b1.pop();
-        if (!/^spell:(healing-word|shield-of-faith)$/.test(b1[0].id) || b1.some((r) => /sacred-flame|cure-wounds|atk:/.test(r.id))) throw new Error(`with the action spent the bar is: ${JSON.stringify(b1)}`);
-        await page.screenshot({ path: `/tmp/t4b/quick-spent-${touch ? 'phone' : 'desktop'}.png` });
+        await panelTab(page, 'spells');
+        const on = await page.$$eval('#ap-spells [data-row^="spell:"]', (l) => l.filter((b) => b.getAttribute('aria-disabled') !== 'true').map((b) => b.dataset.row));
+        if (!on.some((i) => /^spell:(healing-word|shield-of-faith)$/.test(i)) || on.some((i) => /sacred-flame|cure-wounds/.test(i))) throw new Error(`with the action spent Cast offers: ${JSON.stringify(on)}`);
+        if (await page.$('#ap-attacks [data-row^="atk:"]:not([aria-disabled="true"])')) throw new Error('an attack is offered with the action spent');
+        await page.screenshot({ path: `/tmp/t4b/quick-spent-${touch ? 'phone' : 'desktop'}.png` }).catch(() => {});
       });
 
-      // #1815: the bar keeps the creature's own order for the whole fight: in the next round, with the Action back, the same three buttons stand in the same places (what was used last does not jump to the front).
-      await run.do('quick bar: in round 2 the cleric\'s buttons are the same, in the same order, as in round 1', async () => {
+      // #1815: the creature's own order for the whole fight: in the next round, with the Action back, the same rows stand in the same places (what was used last does not jump to the front).
+      await run.do('Attack and Cast: in round 2 the cleric\'s rows are the same, in the same order, as in round 1', async () => {
         await page.evaluate(() => window.hextable.act({ type: 'endTurn', actor: 'cleric' })); await idle(page);
         await turnOf(page, 'cleric');
         await wait(page, () => window.hextable.state.encounter.round >= 2 && window.hextable.state.encounter.budget.action > 0);
-        await select(page, 'cleric'); await closePanels(page); await waitShown(page, '#turn-quick'); await idle(page);
-        const ids = await page.$$eval('#turn-quick .tq', (l) => l.map((b) => b.dataset.quick).filter((i) => i !== 'quick-more'));
+        await select(page, 'cleric'); await closePanels(page); await idle(page);
+        const b = await castIds(), ids = [...b.atk, ...b.sp.map((r) => r.id)];
         if (!round1 || ids.join() !== round1.join()) throw new Error(`round 1 was ${round1}, round 2 is ${ids}`);
       });
 
@@ -564,7 +556,7 @@ export async function martial(browser, url, label, opts) {
         }
         const n = await sinceTl();
         await closePanels(page);
-        await tap('#btn-end'); await card('Self-Restoration');
+        await endTurnUi(page, touch); await card('Self-Restoration');       // #2020: End turn is the sheet's
         const conds = await page.$$eval('#cp [data-cure]', (b) => b.map((x) => x.dataset.cure));
         if (!conds.includes('charmed') || !conds.includes('frightened') || conds.some((c) => !['charmed', 'frightened', 'poisoned'].includes(c))) throw new Error(`conditions offered: ${conds}`);
         await shot('8-cure-card');

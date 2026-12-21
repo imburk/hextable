@@ -17,22 +17,23 @@ const waitTab = async (page, id) => {
   });
 };
 
-// The dock is gone (M4): with the menu closed nothing but the map, the turn line and the token is on the screen, the action rows are not drawn, a point in the free band
-// above the turn line is the canvas, and neither the turn line nor the token is under anything. With the menu open the sheet stops short of the token and the token is on top.
+// The dock is gone (M4): with the menu closed nothing but the map, the note over the die (the turn line is gone, #2020) and the token is on the screen, the action rows are not drawn, a point in the free band
+// above the note is the canvas, and neither the note nor the token is under anything. With the menu open the sheet stops short of the token and the token is on top.
 async function clear(page, touch, fight) {
   await closeMenu(page);
   const g = await page.evaluate(() => {
     const r = (s) => { const e = document.querySelector(s); return e && !e.hidden && e.getClientRects().length ? e.getBoundingClientRect() : null; };
-    const turn = r('#turnline');
-    return { top: turn ? turn.top : innerHeight, card: !!document.querySelector('#card')?.getClientRects().length, dock: !!document.getElementById('dock'), turn: !!turn, h: innerHeight, w: innerWidth };
+    const turn = r('#wait-note'), die = r('#btn-menu');
+    return { top: turn ? turn.top : die ? die.top : innerHeight, line: !!document.getElementById('turnline'), card: !!document.querySelector('#card')?.getClientRects().length, dock: !!document.getElementById('dock'), turn: !!turn, h: innerHeight, w: innerWidth };
   });
   if (g.dock) throw new Error('the dock is still in the page');
+  if (g.line) throw new Error('the turn line is still in the page');
   if (g.card) throw new Error('the action rows are drawn with the menu closed');
   const y = g.top / 2;
   if (g.top - 60 < 40) throw new Error(`no map left to tap: ${JSON.stringify(g)}`);
   if (!(await onCanvas(page, g.w / 2 - 120, y))) throw new Error(`the free band is not the map: ${JSON.stringify(g)}`);
-  // the turn line and the token are not under anything
-  const hit = await page.evaluate(() => { const bad = []; for (const s of ['#turnline button', '#btn-menu']) for (const el of document.querySelectorAll(s)) { if (el.hidden || !el.getClientRects().length) continue; const r = el.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth) continue; const x = r.left + 6, e = document.elementFromPoint(x, r.top + r.height / 2); if (e && !el.contains(e) && e !== el) bad.push(`${s} under ${e.id || e.className || e.tagName}`); } return bad; });
+  // the note and the token are not under anything
+  const hit = await page.evaluate(() => { const bad = []; for (const s of ['#wait-note', '#btn-menu']) for (const el of document.querySelectorAll(s)) { if (el.hidden || !el.getClientRects().length) continue; const r = el.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth) continue; const x = r.left + 6, e = document.elementFromPoint(x, r.top + r.height / 2); if (e && !el.contains(e) && e !== el) bad.push(`${s} under ${e.id || e.className || e.tagName}`); } return bad; });
   if (hit.length) throw new Error(hit.join('; '));
 }
 // With the menu open on the Character screen the token has not moved and nothing is under it: the sheet and its columns leave room for it (round 6, R25).
@@ -226,7 +227,9 @@ async function solo(browser, url, label, opts) {
         await walkTo(page, 'fighter');
         const me = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
         await page.evaluate((i) => window.hextable.select(i), me);
-        await waitTab(page, 'attacks'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#btn-end'); await waitShown(page, '#ap-spells', false);
+        await waitTab(page, 'attacks'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#c-end');
+        // #2020: End turn is the sheet's
+        await waitShown(page, '#ap-spells', false);
         const bars = await page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (b) => b.map((x) => x.dataset.sec));
         for (const want of ['attacks', 'move']) if (!bars.includes(want)) throw new Error(`no ${want} group in ${bars}`);
         if (!(await page.$('#c-res [data-cost="bonus"]'))) throw new Error('the turn bar has no Bonus Action button');
@@ -402,7 +405,7 @@ async function table(browser, url) {
           await wait(host, () => window.hextable.waiting === 0, null, 15000);
           await sleep(100);
         }
-        await waitShown(phone, '#btn-end'); await waitTab(phone, 'attacks'); await waitShown(phone, '#ap-attacks');
+        await waitTab(phone, 'attacks'); await waitShown(phone, '#c-end'); await waitShown(phone, '#ap-attacks');
         await clear(phone, true, true);
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }

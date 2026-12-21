@@ -52,7 +52,7 @@ const FLICK = 0.5, SWIPE = 60;                 // px per ms, px: how far or fast
 const HOLD_MS = 500;                           // a symbol of the arc held this long opens Arrange (Decision 4c)
 const SLIDE_MS = 720;                          // the longest slide (Decision 6, round 2); a panel stays drawn this long after it leaves
 
-export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
+export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, home = () => 'arc', lookHome = () => false, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
   const el = $('drawer'), scrim = $('drawer-scrim'), token = $('btn-menu'), title = $('drawer-title'), live = $('drawer-live');
   const rootList = $('menu-root'), moreLevel = $('menu-table'), moreList = $('more-list'), body = $('drawer-body'), arcEl = $('menu-arc'), arc = $('arc');
   const mqWide = matchMedia(WIDE), mqCols = matchMedia(COLUMNS);
@@ -560,7 +560,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   addEventListener('resize', () => { if (isOpen) paint(); });
 
   // ---- buttons ----
-  token.addEventListener('click', () => { if (tokenOf()?.wait && confirm()) return; toggle(); });      // #750: a tap on the die while an action waits confirms it and does not open the menu
+  // #750: a tap on the die while an action waits confirms it and does not open the menu. After a fold the die returns to where the menu was (M2); both come before #2020's rule: on a turn this person runs
+// (`home()` says `sheet`) the die is that creature's Character screen (`lookHome()` selects it, looks at it and opens it; false when it did not), and anywhere else the arc as before.
+token.addEventListener('click', () => { if (tokenOf()?.wait && confirm()) return; if (!isOpen && !folded && home() === 'sheet' && lookHome()) return; toggle(); });
   $('drawer-close').addEventListener('click', () => close());
   // #793: where the finger went down on the dimmed map, so its click can be told from a drag; when the app says this tap is also the map's (passTap), it is passed on after the menu closes
   let scrimDown = null;
