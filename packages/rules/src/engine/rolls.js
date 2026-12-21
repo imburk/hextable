@@ -10,7 +10,7 @@ import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps, whileKid } from '../effects.js';
 import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, sourceDied, startEffect, turnKey, useUp } from '../durations.js';
-import { apart, FT, submerged } from '../space.js';
+import { apart, FT, submerged, under } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
 import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
@@ -18,6 +18,7 @@ import { derive } from '../derive.js';
 import { ask, askDM, castAbilOf, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
 import { srcOf } from '../homebrew.js';
+import { inHand } from '../weapons.js';
 
 // A creature has died: the game clock when it did is kept on the body (`diedAt`, minutes; a round in a fight is 0.1 of one), for Revivify's "died within
 // the last minute" (`revive`). Not kept where the clock is not a number. Not for a creature that vanished (it was not killed).
@@ -660,6 +661,24 @@ function alsoHeld(s, t, id, ev, f, step) {
   held.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
 }
 
+// A creature that falls Unconscious drops the weapons it holds (SRD "Unconscious": "you drop whatever you're holding"; docs/specs/hands.md, Decision 5; the Shield stays donned, question 3). They lie
+// loose where it stands: `e.loose` gains `{ key, at }` for each (`at`: { q, r, z, level }, the level it stood on), and its hands are empty. A creature that keeps no hands (a monster, a hand-typed
+// character) or holds nothing drops nothing and says nothing. `cause`: 'fell' (it went Unconscious), 'dm' (the DM's `wield` with `drop`); not `by`, which no player event may carry (dice.test.js: who rolled is not sent). Called after the condition or the Hit Points are set, so a creature
+// that dropped is told once. Returns the keys dropped.
+export function dropHeld(s, e, ev, cause = 'fell', keys = null) {
+  const held = inHand(e);
+  if (!held) return [];
+  const drop = keys ? keys.filter((k, i) => held.includes(k) && keys.indexOf(k) === i) : held;
+  if (!drop.length || !e.pos) return [];
+  const sf = under(s.map, e.pos), at = { q: e.pos.q, r: e.pos.r, z: e.pos.z, ...(sf ? { level: sf.level.id } : {}) };
+  const rest = [...held];
+  for (const k of drop) rest.splice(rest.indexOf(k), 1);
+  e.loose = [...(Array.isArray(e.loose) ? e.loose : []), ...drop.map((key) => ({ key, at: { ...at } }))];
+  e.hands = rest;
+  ev.push({ type: 'hands', id: e.id, hands: [...rest], dropped: [...drop], cause });
+  return drop;
+}
+
 // Put a condition on a creature. What the condition does is data (content/srd52/conditions.js).
 // `f` is the effect frame that caused it, if any, and `step` the step. If the frame belongs to
 // a lasting effect the condition is tied to it and ends when it does; otherwise only the DM
@@ -688,6 +707,7 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   t.cond[id] = { ...(f ? { source: f.actor } : {}), ...(level ? { level } : {}), ...(fx ? { effect: fx.id } : {}) };
   if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
   ev.push({ type: 'cond', id: t.id, cond: id });
+  if (id === 'unconscious') dropHeld(s, t, ev);                          // "you drop whatever you're holding" (docs/specs/hands.md, Decision 5)
   const def = conditionDef(id), name = conditionName(id);
   const rest = def?.also && !ended ? ` The engine applies what it can; the DM applies the rest: ${def.also}` : '';
   const nothing = fx || id === 'prone' || end.told || ended ? '' : ' Nothing ends it yet: the DM removes it.';

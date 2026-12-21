@@ -299,6 +299,8 @@ export const handlers = {
     } finally { LEAVING.delete(e.id); }
     // Its companions stay, freed: on their side, the DM's.
     for (const x of Object.values(s.entities)) if (x.bond?.to === e.id) { delete x.bond; ev.push({ type: 'unbonded', id: x.id, from: e.id }); }
+    // Weapons it dropped and left on the ground (docs/specs/hands.md, Decision 5): they go with its record, so the DM is told (a card for the DM alone: `partial`).
+    if (e.loose?.length) ev.push({ type: 'manual', actor: e.id, name: 'Dropped weapons', partial: true, text: `${e.name} left the game with ${e.loose.length === 1 ? 'a weapon' : `${e.loose.length} weapons`} lying where ${e.loose.length === 1 ? 'it' : 'they'} fell or ${e.loose.length === 1 ? 'was' : 'were'} dropped. They are gone with ${e.name}'s record: the DM puts ${e.loose.length === 1 ? 'it' : 'them'} on the map (a pile) if ${e.loose.length === 1 ? 'it' : 'they'} should be found.` });
     // Whether the party knew of it, for view.js, which can no longer look it up (as `vanished`; review of #313).
     ev.push({ type: 'removed', id: e.id, name: e.name, ...(!unknown(s, e) ? { seen: true } : {}), ...(e.side === 'party' ? { party: true } : {}) });
     for (const x of Object.values(s.entities)) if (x.follow === e.id) unfollow(s, x, ev);

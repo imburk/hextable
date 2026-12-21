@@ -461,7 +461,7 @@ export function attackRows(S, e, { mode = null } = {}) {
     const reach = a.type === 'melee' ? `reach ${a.reach ?? 5} ft` : a.range ? `range ${a.range[0]}/${a.range[1]} ft` : '';
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
     const hf = drawFirst(S, e, a, { bonus: flurry || bonusTime });       // handsrow.js: the table holds attacks to the weapons in hand and this one is not ready
-    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, sub: [hf ? (hf.first ? hf.words : /is not in hand/.test(hf.why) ? 'Sheathed' : 'Hands full') : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
+    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : /is not in hand/.test(hf.why) ? 'Sheathed' : 'Hands full') : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
       chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && (!mode.extra || (!!hf?.first && onlyFirst(mode.extra))), arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id, ...(hf?.first ? { extra: { first: hf.first } } : {}) }, ranged: a.type === 'ranged' };
     if (hf && !hf.first) Object.assign(row, { kind: 'hands', handsWhy: hf.why, dim: true, arm: undefined, mode: undefined });       // nothing one change fixes: a tap opens the Hands row with the engine's sentence
     rows.push(row);
@@ -920,6 +920,8 @@ export const offered = (r) => !r.why || !!r.armed || !!r.keep;
 
 // #1999: in the Heal group the rows that can be used now come first and the greyed ones (out of reach, spent) follow, in a fight and out of one; each keeps its order among its own kind. An armed row counts as usable.
 export const usableFirst = (rows) => [...rows.filter((r) => !r.why || r.armed), ...rows.filter((r) => r.why && !r.armed)];
+// #2008: in the Attack group what is in hand comes first, then the weapons one change makes ready ("Draw and attack"), then the dimmed ones no change fixes (they open the Hands row); each keeps its order among its own kind.
+export const readyFirst = (rows) => [...rows.filter((r) => !r.unready), ...rows.filter((r) => r.unready && r.kind !== 'hands'), ...rows.filter((r) => r.kind === 'hands')];
 // The rows of one group for `e`, every one (greyed ones too: `groupsFor` takes them out of a fight). `o`: { mode, fly, dm, found, comp: { attacks, features, move } (companions.js), inv (an `itemRows`) }.
 export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found = false, comp = null, inv = null, dry = null, wallDry = null } = {}) {
   const cr = comp ?? { attacks: [], features: [], move: [] };
@@ -927,7 +929,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   const bonusStd = (...ids) => bonusRows(S, e, { mode, fly }).rows.filter((r) => ids.includes(r.id));
   const items = () => inv ?? itemRows(S, e, { dm, mode });
   switch (id) {
-    case 'attacks': return [...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')];
+    case 'attacks': return readyFirst([...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')]);
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter(healsRow)), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
@@ -1058,7 +1060,8 @@ export function groupsFor(S, e, ctx, o = {}) {
       if (id === 'spells' && g.rows.some((r) => r.spell) && untrainedLine(e)) { g.shown = true; g.why = untrainedLine(e); }      // #1249 kept in a fight too, with the reason
       if (id === 'heal' && !g.rows.length) g.why = `${e.name} has no healing spell or item.`;
       const usable = g.offered.filter((r) => !((r.sight || r.apart) && r.why));      // a spell kept greyed for its sight reason is not a thing to do now: the tip names what can be done, else says why
-      g.tip = usable.length ? names(usable) : g.why || g.offered.find((r) => r.why)?.why || g.rows.find((r) => r.why)?.why || '';
+      const inHand = id === 'attacks' ? usable.filter((r) => r.kind !== 'hands') : usable;      // #2008: the header names what can be used, not a weapon that is not in hand and that no one change draws
+      g.tip = inHand.length ? names(inHand) : usable.length ? names(usable) : g.why || g.offered.find((r) => r.why)?.why || g.rows.find((r) => r.why)?.why || '';
     }
     groups.push(g);
   }
@@ -1307,8 +1310,10 @@ export function initActionPanel(ctx) {
   let findText = '', findFor = null;
   const findEl = mk('div', { class: 'ap-find' }, mk('input', { type: 'search', 'data-find': '', placeholder: 'Find a spell', 'aria-label': 'Find a spell by name', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'search' }));
   const findIn = findEl.firstChild;
-  const spellHead = mk('div', { class: 'ap-spellhead' }), spellRes = mk('div', { class: 'ap-spellres' });
-  panes.spells.append(spellHead, findEl, spellRes);
+  // #2008 One head for the slots, the finder and the sort: the slots on a line of their own when the finder is there, the finder and "Sort and filter" side by side under them (a phone's Cast pane is about 170 px high).
+  const spellHead = mk('div', { class: 'ap-spellhead' }), slotsHost = mk('div', { class: 'ap-host' }), toolsHost = mk('div', { class: 'ap-host' }), spellRes = mk('div', { class: 'ap-spellres' });
+  spellHead.append(slotsHost, findEl, toolsHost);
+  panes.spells.append(spellHead, spellRes);
   // #1223 pins (kept on this device, for each creature: `hextable.spellPins`) and the spells each creature cast lately (kept while the page is open, from the cast events).
   const recentCasts = new Map();
   const pinStore = () => { try { const v = prefs.get('hextable.spellPins'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
@@ -1489,7 +1494,7 @@ export function initActionPanel(ctx) {
     const spellHtml = (r) => `<div class="ap-rw">${rowHtml(mark(r))}${pinHtml(r, pins.includes(r.spell))}</div>`;
     const readyHtml = ready.length ? `<h4 class="ap-head" id="ap-ready-h">Ready</h4><div class="ap-list ap-ready" role="group" aria-labelledby="ap-ready-h">${ready.map(spellHtml).join('')}</div>` : '';
     const unfit = untrainedLine(e), typed = finder && findText.trim();
-    setHtml(spellHead, `${slotsHtml(e)}${tb.bar}`);
+    setHtml(slotsHost, slotsHtml(e)); setHtml(toolsHost, tb.bar);
     findEl.hidden = !finder; if (findIn.value !== findText) findIn.value = findText;
     setHtml(spellRes, `${tb.panel}${unfit ? `<p class="ap-why-line ap-unfit" role="status">${esc(unfit)}</p>` : ''}${metaRow ? `<div class="ap-list">${rowHtml(metaRow)}</div>` : ''}${readyHtml}${
       groupsRest.map((g) => `${g.head ? `<h4 class="ap-head">${esc(g.head)}</h4>` : ''}<div class="ap-list">${g.rows.map(spellHtml).join('')}</div>`).join('')}${
