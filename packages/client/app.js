@@ -17,7 +17,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
@@ -290,6 +290,8 @@ const TL = createTimeline({
     R.setState(shown, events, { instant: TL.pace === 'instant' || snapping, lastSeen: lastSeen(shown, events, { dm: isDM() }) });      // #1961: markers where creatures that left the party's view were last seen: built only from the states shown (lastseen.js); the DM and a solo table have none
     // A new place or a module begun: the party is looked at once the picture has it (the beat comes before, when the new heroes have no figure yet), never a bare dark map (#1728).
     if (events?.some((ev) => ev.type === 'map' || ev.type === 'begun')) R.focus(partyFocus(shown), true);
+    // #2049 (dress rehearsal KT50): the beat of a walk is played before the picture has the walk's steps, so the look it takes goes to where the hero stood; here, with the steps in, the view goes to where he walks to, as it does after a tap on the map ("walk and open", "Bring them in").
+    else if (selId && events?.some((ev) => ev.type === 'moved' && ev.id === selId && ev.path?.length)) R.focus(selId);
   },
   // The first look at a table is at the player's hero; a player with none yet (they have still to pick) is shown the party, never the bare map's middle (#1737).
   onDone: (u) => { if (S && u.meta.first) lookWhenDrawn(selId || partyFocus(S)); },
@@ -403,6 +405,14 @@ function toastClear() {
   el.style.setProperty('--pick-gap', `${inRoot(room ? innerHeight - b.top + 8 : b.bottom + 8, k)}px`);
   el.classList.add(room ? 'clear-pick' : 'clear-pick-below');
 }
+let foldSheet = () => {};      // as `foldMenu`, but the menu remembers where it was: the die returns to it
+let columnsNow = () => true;      // set once the menu exists: whether the menu stands beside the map (a wide screen, a phone on its side) and not over it
+// #2049 (dress rehearsal KT50, finding 5): an aimed spell armed from the sheet on a phone, whose choices (the slot, the pick) already have an answer, has no need of the sheet over the map it asks to be tapped: it folds, and the die brings it back (drawer.js `fold`).
+function foldedAim() {
+  if (!S || mode.kind !== 'spell' || columnsNow() || !S.entities[selId] || !SPELLS[mode.id]) return false;
+  const c = choicesFor();
+  return !!c && foldAnswered({ groups: c.groups, aimed: !unaimed(aimOf()), columns: false });
+}
 let foldMenu = () => {};      // set once the menu exists: an armed action is aimed on the map, so the menu folds away (one overlay at a time)
 // #1244: a tap on a foe attacks on its tap-er's own turn (`tapsFoes`), a foe being one the tap may attack (`tapsAt`). The hint bar says which attack the tap makes (`tapNow`).
 const tapsFoes = (e) => {
@@ -445,7 +455,7 @@ function tapHint(e) {
 let sheetBeforeAim = false;
 function cancelAim() { const back = sheetBeforeAim; setMode(MOVE); if (back && S && !D.isOpen) D.open('sheet'); }
 let modeSeq = 0;       // #1856: counts the player's choices of aim (setMode), so a walk's re-arming knows the aim was changed meanwhile
-function setMode(m) { modeSeq++; friendAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE && !choicesFor()) { foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } refresh(); }
+function setMode(m) { modeSeq++; friendAsk = null; const was = mode === MOVE && D.isOpen && D.tab === 'sheet'; if (m === MOVE) sheetBeforeAim = false; mode = m; if (m !== MOVE) { const answered = foldedAim(); if (answered || !choicesFor()) { if (answered) foldSheet(); else foldMenu(); if (was && m.kind === 'spell') sheetBeforeAim = true; } } refresh(); }
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
 const DICE = createDice($('dice'), prefs, () => R.cameraAngles(), () => { hurry = skipHurries(S, dicing); });      // a tap on the dice ends the throw (dice.js), and on a foe's hurries the run
@@ -1418,7 +1428,7 @@ let choicesNow = null, choicesKey = '', menuCloses = 0, showSheet = () => {};   
 // New choices to make (an action just armed, or a weapon's owner just tapped) and the menu is not on the sheet: it opens there, at the choices. The menu already open on the sheet is left as it is.
 function openChoices() {
   const k = choicesNow?.key ?? '';
-  if (k && k !== choicesKey) { const c = menuCloses; setTimeout(() => { if (c === menuCloses) showSheet(); }, 350); }      // a person who shuts the menu in that moment is not met with it opening again; not at once: a tap on the map that brought the choices (a weapon's owner) is followed by the browser's own click, which would land on the new menu's dimmed map and close it
+  if (k && k !== choicesKey) { const c = menuCloses; setTimeout(() => { if (c === menuCloses && !foldedAim()) showSheet(); }, 350); }      // a person who shuts the menu in that moment is not met with it opening again; not at once: a tap on the map that brought the choices (a weapon's owner) is followed by the browser's own click, which would land on the new menu's dimmed map and close it
   choicesKey = k;
 }
 function chooseOption(group, value) {
@@ -2895,10 +2905,19 @@ function namesWanted(raw0) {
   }
   return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [], bodyWins: spellMost(e, SPELLS[mode.id]) <= 1 }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1938: a spell that marks one creature lets the body under the finger beat a nearer name (`bodyWins`); #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
 }
+// #2049: an armed aim that takes a spot of the map (an area spell, a feature's or an action's area), as the shell's roof may be tapped for: not a walk, not a creature's aim.
+function spotAimed() {
+  if (!S || !S.entities[selId]) return false;
+  if (mode.kind === 'feature' || mode.kind === 'action') return !!mode.area;
+  if (mode.kind !== 'spell' || !SPELLS[mode.id]) return false;
+  const sp = aimOf();
+  return !!sp.area && !unaimed(sp);
+}
 R.onTap = (raw0) => {
   if (!S || !T) return;
   if (placingSkips(S, isDM(), mode.kind) && !askedWords()) skipping();       // #1902: the DM's placing tap skips what plays and is then done (timeline.js); a question that waits is told as before (`tapSkips`)
   else if (tapSkips()) return;
+  if (raw0.none && raw0.shellHex && spotAimed()) { const { none, shellHex, ...rest } = raw0; raw0 = { ...rest, hex: shellHex, shell: true }; }       // #2049: a tap on the closed keep's shell aims an armed area at the floor under it (a hex the table sent; never a walk)
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
   if (raw.none && mode.kind === 'move') { if (UC.tap(raw0, raw, null)) return; const past = pastWords(S.entities[selId], raw0.at); if (past) return toast(past, true); }       // #2009: a tap past an open way into a room nobody was sent says why, after the object card had its turn
@@ -3333,6 +3352,8 @@ const openPanel = (id) => D.open(id);
 // A person using the keyboard (the focus is visible) has it put on the page; a mouse or a finger keeps what it has.
 function keyboardToMap() { const a = document.activeElement; if (mode.kind === 'move' || a?.id !== 'btn-menu') return; try { if (a.matches(':focus-visible')) a.blur(); } catch { /* no :focus-visible: the focus stays */ } }
 foldMenu = () => { if (D.isOpen) D.close(false); };
+columnsNow = () => D.columns;
+foldSheet = () => D.fold();
 showSheet = () => { if (choicesNow && !(D.isOpen && D.tab === 'sheet')) D.open('sheet'); };
 // #1731: the sheet stays up at its choices when an aim is armed (#750, #793), but a person who drags the dimmed map is asking for the map: the sheet (a phone's bottom sheet) folds down to its handle,
 // a small tab above the token, and the scrim goes. A tap on the tab brings the sheet back as it was; so does the end of the aim (Cancel, the cast) or the next aim. A column on a wide screen does not fold.
