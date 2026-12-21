@@ -116,3 +116,29 @@ test('a walk refused because a door is in the way gives the door to open, where 
   s.map.objects[0].state = 'open';
   assert.ok(hexes.every((h) => blockedDoor(s, e, h, screen) === null), 'an open door blocks nothing');
 });
+
+// ---------- a portcullis stands in its frame (#2039, KT49 finding 6) ----------
+const gateMap = (def, state) => ({ levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: { '0,0': { t: 'stone', h: 0 }, '1,0': { t: 'stone', h: 0 } } }], walls: [], objects: [{ id: 'g', def, level: 'ground', at: { q: 0, r: 0 }, edge: 0, state }], grid: 'hex' });
+const gate = (def, state, doors = new Map()) => B.buildWalls({ map: gateMap(def, state), theme: THEMES.classic, ceiling: Infinity, floorData: [], cut: null, doors }).b;
+const reach = (b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (let i = 0; i < b.d.length; i += 10) { x0 = Math.min(x0, b.d[i]); x1 = Math.max(x1, b.d[i]); y0 = Math.min(y0, b.d[i + 1]); y1 = Math.max(y1, b.d[i + 1]); z0 = Math.min(z0, b.d[i + 2]); z1 = Math.max(z1, b.d[i + 2]); } return { x0, x1, y0, y1, z0, z1 }; };
+
+test('a raised portcullis is a short grille at the top of its frame, in the line of the gate: it does not swing out like a door leaf', () => {
+  const low = reach(gate('portcullis', 'lowered')), up = reach(gate('portcullis', 'raised'));
+  const swung = reach(gate('door-wooden', 'open')), shut = reach(gate('door-wooden', 'closed'));
+  assert.ok(swung.z1 - swung.z0 > (shut.z1 - shut.z0) + 0.3 || swung.x1 - swung.x0 > (shut.x1 - shut.x0) + 0.3, 'a door open is swung out across the ground: the stray board of the finding');
+  for (const k of ['x0', 'x1', 'z0', 'z1']) assert.ok(Math.abs(up[k] - low[k]) < 0.08, `raised, the portcullis stays in the gate's line (${k}: ${up[k]} against ${low[k]})`);
+  assert.ok(Math.abs(up.y1 - low.y1) < 1e-6, 'its top is where the lowered grille\'s top was: the top of the frame');
+  assert.ok(up.y0 > low.y0 + 0.4, 'its foot is lifted clear of the ground');
+  assert.ok(up.y1 - up.y0 <= B.RAISED_GRILLE + 1e-6, 'and only a hand of grille hangs there');
+});
+
+test('a portcullis that is rising or falling slides up and down in its frame (swingDoor), and only a portcullis does', () => {
+  assert.deepEqual(B.riseOf(0, 1), { y: 0, h: 1 });
+  const up = B.riseOf(1, 1); assert.ok(Math.abs(up.y + up.h - 1) < 1e-9 && up.h <= B.RAISED_GRILLE + 1e-9);
+  const mid = B.riseOf(0.5, 1); assert.ok(Math.abs(mid.y + mid.h - 1) < 1e-9, 'the top never moves');
+  const info = { seg: [[0, 0], [1, 0]], y0: 0, h: 1, open: [1, 0, 0], shut: [0, 0, 1], grille: true };
+  const b = new B.Builder(); B.swingDoor(b, info, 1);
+  const r = reach(b);
+  assert.ok(r.z1 - r.z0 < 0.2 && r.y1 - r.y0 <= B.RAISED_GRILLE + 1e-6, 'drawn raised: in line with the gate, a hand high');
+  assert.equal(B.isPortcullis({ def: 'portcullis' }), true); assert.equal(B.isPortcullis({ def: 'door-wooden' }), false);
+});
