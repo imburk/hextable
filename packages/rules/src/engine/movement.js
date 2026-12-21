@@ -11,7 +11,7 @@ import { incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, warded } fr
 import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
-import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
+import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, RUN, spot, steering, turnBudget, unblocked, up } from './shared.js';
 import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
@@ -50,12 +50,23 @@ function oneNote(ev, from, e, z) {
     if (fell || seen.has(m.pit)) ev.splice(i, 1); else seen.add(m.pit);
   }
 }
+// A map object of a kind no pack in this game has (#1779): a homebrew kind whose pack the caller did not lend (`using`, content/registry.js).
+// Every way the floor is read here (a step, a turn's start, noticing, a drag) asks this first, so the action is refused with a sentence and
+// changes nothing (engine.js puts the game back on a refusal), never a TypeError halfway through. The DM is told which object and kind;
+// a player is not, since the object may be one the party does not know of.
+export function kindsKnown(s) {
+  const o = (s.map?.objects ?? []).find((x) => !objectDef(x));
+  if (!o) return;
+  if (RUN?.ctx?.role !== 'dm') fail("The map holds a thing of a kind no pack in this game has, so the DM must lend its pack first.");
+  fail(`The map's ${o.name ?? o.id} is a ${o.def}, which no pack in this game has.`);
+}
 // A creature has just stepped from `prev` to where it stands now: whatever that sets off, goes
 // off. Returns true if something did, which ends the creature's movement there.
 function trip(s, e, prev, ev, before) {
   let fired = false;
   const G = gridOf(s.map), far = measure(s, G);                       // how far a trigger reaches: as range is measured
   if (!standing(s, e) || e.bond?.thing) return false;            // nothing on the floor notices what is not on it, nor a thing that is no creature (the Mage Hand: C10)
+  kindsKnown(s);
   const from = ev.length, z0 = e.pos.z ?? 0;
   for (const o of [...s.map.objects]) {
     if (!s.map.objects.includes(o)) continue;                      // a glyph that went off took its other cells off the map
@@ -110,6 +121,7 @@ function runOff(s, o, t, e, ev, linked) {
 // start of the next turn"), then each trigger `on: 'turn'` of an object whose hex `e` stands in goes off for it ("or starts its turn there"). The turn of a creature that is down does not start here (no turn is begun for it).
 export function plates(s, e, ev) {
   if (!s.map || !e.pos || !standing(s, e) || e.bond?.thing) return;
+  kindsKnown(s);
   const G = gridOf(s.map);
   for (const o of [...s.map.objects]) {
     const def = objectDef(o), r = def.reset;
@@ -131,6 +143,7 @@ function bumped(s, o, by, ev) { reveal(s, o, ev); unhide(s, o, ev, 'found', by);
 function notice(s, e, ev, before) {
   const rule = s.settings.passiveFind;
   if (!rule || rule === 'off' || e.side !== 'party' || !up(e) || e.bond?.thing) return false;
+  kindsKnown(s);
   const score = passive(s, e, 'perception');
   const found = s.map.objects.filter((o) => { const b = findBy(o); return b.action === 'search' && (rule === 'all' || objectDef(o).triggers?.some((t) => springs(s, o, t, e))) && findable(s, e, o, Math.min(b.feet, NOTICE_FEET)) && findDC(o) <= score; });      // what only a Study finds is not noticed in passing (#1540)      // a trap: steps of its own, or a link that would fire something now (#1530, world.js `springs`)
   if (!found.length) return false;
@@ -188,6 +201,7 @@ function pullAlong(s, e, flush, ev) {
   }
   flush();                                               // the grappler's step is told before the creatures it pulled
   ev.push(...pev);
+  if (owed.length) kindsKnown(s);
   for (const { t } of owed) {
     const cells = pev.filter((x) => x.type === 'moved' && x.id === t.id).flatMap((x) => x.path);
     for (const o of s.map.objects) {
@@ -781,6 +795,7 @@ function noWayWords(s, e, to, tk, asked, dm) {
 }
 // `move`, below. `own` is told what it spends when it is the movement an Opportunity Attack's rider gave (`own.bud`), so the caller can keep what is left.
 function moveOn(s, a, ctx, ev, own) {
+  kindsKnown(s);                                         // the floor is read below: a kind no pack has is refused here (#1779)
     const actor = ent(s, a.actor); control(s, actor, ctx);
     spot(a.to, 'where to move');
     // A rider moves by moving its mount (stage C6a): a controlled one as it directs, from the mount's movement on the
@@ -945,6 +960,7 @@ const LEAP_RUN = 10;                     // feet walked immediately before a Lon
 const usedFeet = (s, e, bud) => speedOf(s, e) * (1 + (bud.dashes | 0)) - bud.move;
 
 function leapOn(s, a, ctx, ev) {
+  kindsKnown(s);                                         // the floor is read below: a kind no pack has is refused here (#1779)
   const e = ent(s, a.actor); control(s, e, ctx);
   spot(a.to, 'where to leap');
   if (a.spell !== undefined && typeof a.spell !== 'boolean') fail('`spell` is true or left out.');
