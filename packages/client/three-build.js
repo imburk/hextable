@@ -470,8 +470,8 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
   for (const h of allTiles(map)) {
     if (h.z > ceiling) continue;
     if (mist?.(h.level.id, cellCol(h))) {       // #2032: a part the viewer has not explored, in a building the cut-away opens: an even grey block, nothing of the floor
-      const w = G.toWorld(h), y = surfY(h.z, h.tile), top = b.cellRing(w.x, w.z, 1.02, y + FULL), bot = b.cellRing(w.x, w.z, 1.02, y - SLAB), c = [...MIST, 1];
-      b.flatHex(w.x, w.z, y + FULL, 0, 1.02, c);
+      const w = G.toWorld(h), y = surfY(h.z, h.tile), top = b.cellRing(w.x, w.z, 1.02, y + MIST_H), bot = b.cellRing(w.x, w.z, 1.02, y - SLAB), c = [...MIST, 1];       // #2034: low, the height the shown rooms' cut walls stand at, never to the roof
+      b.flatHex(w.x, w.z, y + MIST_H, 0, 1.02, c);
       for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], c); }
       continue;
     }
@@ -601,14 +601,18 @@ export function exploredAt(state, levelId, key) {
 // floor under a roof). A map with buildings draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as it did
 // before, and without one it is the highest inside + 9 ft. `bl` is floors.js `buildings(map)`. `eyes` says the viewer is a player (or the DM looking as one): then `grey(levelId, col)`
 // is true for a tile of an open building that has not been explored, which is drawn as mist and holds nothing. Returns { open, ceiling, grey, sig }.
-export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes = false }) {
+export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes = false, yard = null }) {
   const m = state.map, open = new Set();
-  let top = -Infinity;
+  let top = -Infinity, courtyard = false;
   if (bl.count) for (const e of Object.values(state.entities)) {
-    if (!e.pos || e.dead || !(e.side === 'party' || e.id === selected)) continue;
+    if (!e.pos || e.dead) continue;
+    const col = yard?.has(cellCol(e.pos));
+    if (col) top = Math.max(top, e.pos.z ?? 0);       // #2034: whoever stands in the yard sets the ceiling with the heroes, so a foe on the rampart is not lifted away
+    if (!(e.side === 'party' || e.id === selected)) continue;
     const b = insideOf(m, bl, e.pos);
-    if (b !== null) { open.add(b); top = Math.max(top, e.pos.z); }
+    if (b !== null) { open.add(b); top = Math.max(top, e.pos.z); } else if (col && e.side === 'party') courtyard = true;       // #2034: a hero in the yard of a keep is inside its outline: the building is open to him
   }
+  if (courtyard && !open.size) for (let i = 0; i < bl.count; i++) open.add(i);
   if (open.size) for (let i = 0; i < bl.count; i++) open.add(i);       // one ceiling is kept for the whole map (what the app asks), so once a creature is inside one building every one is opened, not left standing without its roof
   const ceiling = !bl.count ? appCeiling : !open.size ? Infinity : appCeiling !== Infinity ? appCeiling : top + 9;
   const grey = eyes && open.size ? (levelId, key) => { const b = bl.at(key); return b !== null && open.has(b) && !exploredAt(state, levelId, key); } : null;
@@ -623,13 +627,86 @@ export function shutIn(state, bl, keep, e) {
 }
 // The grey a part of a building the viewer has not explored is drawn in when the cut-away opens it (#2032): one flat colour, no floor, object or creature.
 export const MIST = [0.62, 0.64, 0.68];
+// #2034: the height an unexplored part is drawn at beside a hero: the cut-wall height the shown rooms use (buildWalls' LOW), never to the roof.
+export const MIST_H = 1.15;
+// The yard of a keep (#2034): the columns of no building that the buildings and the walls shut in, so that a hero standing there is inside the outline of the keep. `footprint` is the set of
+// columns of the buildings (a roof over a floor, and what the shell tells of); `shellWalls` are the walls a player is told of ({ a, b } in feet). Open ground that has any way out (round a wall's end, across a
+// map edge) is no yard, and neither is an enclosure bigger than `cap` columns: it is a field with a wall round it. Returns the set of columns.
+export function yardOf(map, footprint, shellWalls = [], cap = 160) {
+  const out = new Set();
+  if (!footprint?.size) return out;
+  const G = gridOf(map), tiles = new Set(footprint);
+  for (const l of map.levels) for (const k in l.tiles) tiles.add(k);
+  const segs = [...map.walls.filter((w) => w.kind !== 'rail').map((w) => [w.a, w.b]), ...shellWalls.map((w) => [w.a, w.b])];
+  for (const o of map.objects) { const sg = objectSegment(o, G); if (sg) segs.push(sg); }
+  const feet = (c) => { const w = G.toWorld(c); return [w.x / UNIT, w.z / UNIT]; };
+  const near = (m, [a, b]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((m[0] - a[0]) * dx + (m[1] - a[1]) * dy) / l2)) : 0;
+    return Math.hypot(m[0] - a[0] - dx * t, m[1] - a[1] - dy * t) < 0.6;
+  };
+  const shut = (a, b) => { const fa = feet(a), fb = feet(b), m = [(fa[0] + fb[0]) / 2, (fa[1] + fb[1]) / 2]; return segs.some((sg) => near(m, sg)); };
+  let q0 = Infinity, q1 = -Infinity, r0 = Infinity, r1 = -Infinity;
+  for (const k of tiles) { const c = cellParse(k); q0 = Math.min(q0, c.q); q1 = Math.max(q1, c.q); r0 = Math.min(r0, c.r); r1 = Math.max(r1, c.r); }
+  q0--; q1++; r0--; r1++;
+  const inBox = (c) => c.q >= q0 && c.q <= q1 && c.r >= r0 && c.r <= r1;
+  const reached = new Set(), todo = [];
+  for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) if (q === q0 || q === q1 || r === r0 || r === r1) { const c = { q, r }, k = cellKey(c); if (!footprint.has(k)) { reached.add(k); todo.push(c); } }
+  while (todo.length) {
+    const c = todo.pop();
+    for (const n of G.neighbors(c)) { const k = cellCol(n); if (!inBox(n) || reached.has(k) || footprint.has(k) || shut(c, n)) continue; reached.add(k); todo.push(n); }
+  }
+  const seen = new Set();
+  for (const k0 of tiles) {
+    if (footprint.has(k0) || reached.has(k0) || seen.has(k0)) continue;
+    const comp = [k0], stack = [cellParse(k0)]; let touches = false;
+    seen.add(k0);
+    while (stack.length) {
+      const c = stack.pop();
+      for (const n of G.neighbors(c)) {
+        const k = cellCol(n);
+        if (footprint.has(k)) { touches = true; continue; }
+        if (seen.has(k) || reached.has(k) || !tiles.has(k) || shut(c, n)) continue;
+        seen.add(k); comp.push(k); stack.push(n);
+      }
+    }
+    if (touches && comp.length <= cap) for (const k of comp) out.add(k);
+  }
+  return out;
+}
+// Which blocks and wall pieces stand between the eye and a creature that is drawn (#2034). All in drawing units. `eye` [x, y, z]; `targets` [{ x, y, z, h }] (the foot and the height of each); `blocks`
+// [{ k, x, z, base, top }], a column's block taken as a disc of radius `r`; `walls` [{ i, a: [x, z], b: [x, z], base, top }]. A creature is looked at in the middle of its body and at its head. The column it stands in is not one
+// that hides it. Returns { cols: Set of k, walls: Set of i }.
+export function occluders({ eye, targets, blocks = [], walls = [], r = 0.9 }) {
+  const cols = new Set(), wl = new Set();
+  for (const t of targets) for (const f of [0.5, 1]) {
+    const dx = t.x - eye[0], dy = t.y + t.h * f - eye[1], dz = t.z - eye[2], A = dx * dx + dz * dz;
+    if (A < 1e-9) continue;
+    const yAt = (u) => eye[1] + dy * u;
+    for (const c of blocks) {
+      if (Math.hypot(c.x - t.x, c.z - t.z) < r) continue;
+      const ex = eye[0] - c.x, ez = eye[2] - c.z, B = 2 * (ex * dx + ez * dz), C = ex * ex + ez * ez - r * r, D = B * B - 4 * A * C;
+      if (D <= 0) continue;
+      const sq = Math.sqrt(D), u0 = Math.max((-B - sq) / (2 * A), 0), u1 = Math.min((-B + sq) / (2 * A), 1);
+      if (u0 >= u1) continue;
+      const lo = Math.min(yAt(u0), yAt(u1)), hi = Math.max(yAt(u0), yAt(u1));
+      if (lo < c.top - 0.05 && hi > c.base) cols.add(c.k);
+    }
+    for (const w of walls) {
+      const sx = w.b[0] - w.a[0], sz = w.b[1] - w.a[1], den = dx * sz - dz * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const u = ((w.a[0] - eye[0]) * sz - (w.a[1] - eye[2]) * sx) / den, v = ((w.a[0] - eye[0]) * dz - (w.a[1] - eye[2]) * dx) / den;
+      if (u > 0 && u < 1 && v >= 0 && v <= 1 && yAt(u) < w.top && yAt(u) > w.base - 0.5) wl.add(w.i);
+    }
+  }
+  return { cols, walls: wl };
+}
 // Is a point of a wall inside such a part: has it floor beside it on the level, and every floor beside it is mist? A wall on the edge of an explored room is not.
 // `mist(levelId, col)` says whether a tile is mist.
-export function wallInMist(map, G, mist, levelId, pt) {
+export function wallInMist(map, G, mist, levelId, pt, any = false) {
   if (!mist) return false;
   const lv = map.levels.find((l) => l.id === levelId), h = hexAt(pt[0], pt[1], G);
   const near = lv ? [h, ...G.neighbors(h)].map(cellCol).filter((k) => lv.tiles[k]) : [];
-  return near.length > 0 && near.every((k) => mist(levelId, k));
+  return near.length > 0 && (any ? near.some((k) => mist(levelId, k)) : near.every((k) => mist(levelId, k)));       // `any` (#2034): the wall touches a part nobody has explored, as the edge of one does
 }
 
 // #2033: a window is a frame set in the wall, not a coloured half wall: wall below (with a ledge that stands out), wall above, a pier of wall at each end, and between them a recessed pane in the glass colour with a
@@ -663,7 +740,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   const wallH = (level, p, q) => { const f = rise?.(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); return f ? f * FT : FULL; };
   const run = (kind, level, key, p, q, base = baseOf(level)) => {
     if (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // inside a part nobody has explored: the grey block stands for it
-    const H = wallH(level, p, q), lowered = !high(level) || cut.has(key);
+    const H = wallH(level, p, q), lowered = !high(level) || cut.has(key) || (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], true));       // #2034: the edge of an unexplored part stands as low as the mist beside it, so no wall of it hides a creature behind
     if (kind === 'window') return buildWindow(b, p, q, base, lowered ? LOW.window : H, { ...win, half, cap: high(level) ? capped(col.wall) : null });       // #2033 (the height of an uncut one is #2032's)
     if (lowered || kind === 'rail') return b.slab(p, q, base, LOW[kind] ?? LOW.wall, half, col[kind] ?? col.wall, high(level) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);
     b.slab(p, q, base, H, half, col[kind] ?? col.wall);
