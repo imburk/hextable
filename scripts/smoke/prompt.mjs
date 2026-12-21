@@ -110,6 +110,23 @@ async function prompt(browser, url) {
         await waitShown(host, '#rp .rp-bar');      // #1996: a connected player is answering, so the desk gets a one-line bar, not the card
         if (!/Wren is choosing: use Shield\?/.test(await host.$eval('#rp', (e) => e.innerText))) throw new Error('the DM is not shown who is asked');
         if (await shown(host, '#rp .rp-card')) throw new Error('the DM was shown the whole card beside the bar');
+        // #2026: the bar stands clear of the die and the chips (desk and phone size), and carries Undo.
+        for (const [w, h] of [[1280, 800], [390, 844]]) {
+          await host.setViewportSize({ width: w, height: h });
+          await host.evaluate(() => { const up = () => { for (const id of ['btn-undo', 'btn-redo']) document.getElementById(id).hidden = false; }; up(); window.__chipsUp = setInterval(up, 40); });      // the chips are up for 8 s after an action: the worst case for the bar
+          await sleep(300);
+          if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/prompt-bar-${w}.png` });
+          const hit = await host.evaluate(() => {
+            const b = document.querySelector('#rp .rp-bar').getBoundingClientRect(), over = (r) => r.width > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+            const die = document.getElementById('btn-menu').getBoundingClientRect(), mid = document.elementFromPoint(die.left + die.width / 2, die.top + die.height / 2);
+            return { die: over(die), dieTop: !!mid?.closest('#btn-menu'), chips: [...document.querySelectorAll('#chips button')].filter((x) => !x.hidden && over(x.getBoundingClientRect())).map((x) => x.id), fits: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, undo: document.querySelector('#rp .rp-bar-undo')?.textContent, undoH: document.querySelector('#rp .rp-bar-undo')?.getBoundingClientRect().height };
+          });
+          if (hit.die || !hit.dieTop || hit.chips.length || !hit.fits) throw new Error(`the bar covers the die or the chips at ${w}x${h}: ${JSON.stringify(hit)}`);
+          if (hit.undo !== 'Undo this' && hit.undo !== 'Undo the move') throw new Error(`the bar has no Undo at ${w}x${h}: ${JSON.stringify(hit)}`);
+          if (hit.undoH < 44) throw new Error(`the bar's Undo is too small to touch at ${w}x${h}: ${hit.undoH}`);
+        }
+        await host.evaluate(() => clearInterval(window.__chipsUp));
+        await host.setViewportSize({ width: 1280, height: 800 }); await sleep(200);
         await host.locator('#rp .rp-bar-open').click();      // Answer for them opens the card
         await waitShown(host, '#rp .rp-card');
         if (!/Wren can use a reaction/.test(await host.$eval('#rp', (e) => e.innerText))) throw new Error('the DM is not shown who is asked');
@@ -145,6 +162,14 @@ async function prompt(browser, url) {
           if (cur === wren) break;
           await host.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await idle(host);
         }
+        await provoke();
+        await waitShown(phone, '#rp .rp-card');
+        await sleep(700);
+        await waitShown(host, '#rp .rp-bar');
+        // #2026: Undo on the bar takes the attack back, and nobody is left a question; the goblin attacks again and the DM answers for the phone.
+        await host.locator('#rp .rp-bar-undo').click();
+        await wait(host, () => !window.hextable.state.pending);
+        await waitShown(phone, '#rp', false);
         await provoke();
         await waitShown(phone, '#rp .rp-card');
         await sleep(700);

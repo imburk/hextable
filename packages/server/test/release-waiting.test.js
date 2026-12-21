@@ -125,7 +125,9 @@ test("Kim leaves and the DM undoes after answering: the release stays (it is nev
   must(dm, { type: "react", prompt: s.pending.n, take: null });
   assert.equal(s.entities.fighter.owner, null);
   dm.say({ t: "undo" });
-  assert.ok(s.pending, "the question waits again");
+  assert.equal(s.pending, undefined, "the Undo of the answer goes on back past the attack (#2026): the DM is not left on the question");
+  dm.say({ t: "redo" });
+  assert.ok(s.pending, "a Redo puts the question back, waiting, as it was");
   assert.equal(s.entities.fighter.owner, null, "a release is never undone (history.js): nobody owns the fighter");
   // A player cannot use the way the DM has: Pat is asked, and answering runs Kim's attack, which Pat does not control.
   const patAt = pat.raw.length, before = JSON.stringify(s);
@@ -148,7 +150,9 @@ test("the answer can be undone and given again, as often as the DM likes, and th
     must(dm, { type: "react", prompt: s.pending.n, take: null });
     assert.equal(s.pending, undefined);
     dm.say({ t: "undo" });
-    assert.ok(s.pending);
+    assert.equal(s.pending, undefined, "the Undo of the answer goes back past the attack (#2026)");
+    dm.say({ t: "redo" });
+    assert.ok(s.pending, "a Redo puts the question back");
   }
   dm.say({ t: "undo" });
   assert.equal(s.pending, undefined, "the attack is taken back");
