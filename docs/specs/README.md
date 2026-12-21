@@ -42,5 +42,6 @@ Last checked against the code: 2026-11-20 (tested by `packages/rules/test/guides
 | [Legendary actions and Legendary Resistance](legendary.md) | The window after each turn, the DM's one-tap choice, Legendary Resistance asked of the DM, the monster data (DEBT M5) | Draft; nothing built |
 | [DM desks](dm-desks.md) | A DM identity kept on the server (desk key in the browser, pairing codes, `owner` on each table) so a DM can come back to their tables from any device; reseat codes for players | Draft; step 1 (the desks store) built |
 | [Hands](hands.md) | What a built character holds in each hand; drawing and stowing weapons in a fight at the SRD's cost (the Attack action's change, the free interaction, Utilize); what an attack needs of the hands; dropped weapons; the Light extra attack (R10) | Draft; nothing built (R10a to R10h) |
+| [A turn from the sheet](turn-from-sheet.md) | The turn bar above the die removed on every seat; a turn run from the character sheet: one order of sections, filters by time and by kind at the side (a row each on a phone), the creatures the DM runs | Draft (#2020); nothing built (T1a, T1b, T2 to T4) |
 
 Still to write: the rest of prompts (reactions and decisions made after a roll), persistent world and the AI DM interface.
