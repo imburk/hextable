@@ -118,7 +118,7 @@ import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl,
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
 import { orderTargets, stepMark, keepMark, markWords, aimKey } from './targetkeys.js';       // #1839: a turn by keys
 import { initFeedback } from './feedback.js';
-import { mountNewVersion } from './newversion.js';
+import { mountNewVersion, afterReturn } from './newversion.js';
 import { wire as wireUndo, nameOf } from './undobar.js';
 import { createHold, HOLD_MS } from './hold.js';
 import { createPings, cellAtPoint, pingColor } from './ping.js';
@@ -1062,6 +1062,7 @@ function onUpdate(state, events, fresh) {
   const setSay = first ? '' : settingChangeWords(settingsSeen, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it (a solo table hands over the one state it changes in place, so the last settings seen are kept as a copy)
   settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
+  NV.calm(calmNow()); if (T && !T.solo) NV.stateVersion(S.version, VERSION);      // #2031
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
@@ -3258,11 +3259,15 @@ $('cam-l').onclick = () => R.rotate(-Math.PI / 6); $('cam-r').onclick = () => R.
 $('cam-in').onclick = () => R.zoom(0.8); $('cam-out').onclick = () => R.zoom(1.25);
 // The connection dot (linkdot.js, issue #246): the top bar's own at a table, and the DM's view of each player's in the tracker.
 const DOT = mountDot({ transport: () => T, parent: $('chips'), before: $('btn-undo') });
+const seatBackAt = new Map(), seatWas = new Map();      // #2031: when each seat's socket last came back (the lobby said it was offline, then online); and what the lobby last said of it
+let dmBackAt = 0;                                       // when the DM's own socket last came back
 const linkOf = (e) => {
   const who = ownerOf(S, e);      // a companion shows its master's player
   if (!who || T.solo) return null;
-  const m = (T.lobby?.members ?? []).find((x) => x.id === who);
-  return { ...seenState(T.links?.get(who), m?.online, Date.now(), T.linkCfg), who: m?.name };
+  const m = (T.lobby?.members ?? []).find((x) => x.id === who), now = Date.now();
+  // #2031: a seat whose socket is back (or the DM's own, after a restart) is not Lost while the reports held are about the old one (newversion.js, afterReturn).
+  const seen = afterReturn(seenState(T.links?.get(who), m?.online, now, T.linkCfg), { online: m?.online, since: Math.max(seatBackAt.get(who) ?? 0, dmBackAt), now, staleMs: T.linkCfg?.staleMs });
+  return { ...seen, who: m?.name };
 };
 const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf,
   pick: (id) => { select(id); R.focus(id); refresh(); if (!D.wide) D.close(); },      // on a phone the map is what was asked for
@@ -3272,6 +3277,9 @@ const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, 
 // A new build on the server (newversion.js, #646): checked on load, when a table's socket opens again, and (solo) when the tab is shown again.
 const NV = mountNewVersion({ fetchBuild: () => fetch('./build.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('no build.json')))) });
 NV.check(); NV.solo(() => !T || T.solo);
+// #2031: the quiet chip is for a calm moment only (no fight on, nobody's turn running); a table whose state this page cannot play says so at once.
+const calmNow = () => !S?.encounter;
+setInterval(() => NV.calm(calmNow()), 1000);      // a solo table's state is one object changed in place, and its update waits for the beats: the state itself is looked at too
 const FB = initFeedback({ onBuild: () => renderAbout(), look: () => ({ S, T, selId, themeId, mine, renderer: rendererKind(location.search, prefs.get('hextable.renderer')) }) });
 
 // A character's symbol, on the arc or on the strip, opens that creature's Character screen and selects it (the one already selected keeps what it has armed).
@@ -3854,12 +3862,13 @@ function start(transport, map = null) {
   ED.stop();
   MODELS.away();       // models of the table left (a pack stays on this device)
   T = transport; S = null; seatCodes.clear(); seatNote.clear();
+  seatBackAt.clear(); seatWas.clear(); dmBackAt = 0;       // #2031: a new table has no returns yet
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.models = (msg) => MODELS.frame(msg);       // this member's own sheet of models, outside the updates (modelpack, Decision 4)
   T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
-  T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
+  T.on.reconnected = () => { dmBackAt = Date.now(); NV.onReconnect(); tracker.render(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
     olderTl = entries.slice();
     LV.seed(olderTl.map((e) => [e, describe(e)]));
@@ -3893,7 +3902,10 @@ function start(transport, map = null) {
     else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
     else toast(sightSay(msg));       // #1900: a caster who cannot see the target is told what would do, from the player's own sheet and view
     walkRearm = null; lastMove = null; };       // #1856: a refused move puts the re-arming away at once
-  T.on.lobby = () => S && refresh();
+  T.on.lobby = (msg) => {
+    for (const m of msg?.members ?? []) { if (seatWas.get(m.id) === false && m.online) seatBackAt.set(m.id, Date.now()); seatWas.set(m.id, m.online); }      // #2031: a seat's socket is back
+    if (S) refresh();
+  };
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } };
   T.on.links = () => { if (S) { tracker.render(); DOT.render(); } };
   DOT.render();

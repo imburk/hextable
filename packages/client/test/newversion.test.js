@@ -1,7 +1,7 @@
 // The comparison behind "A new version is ready" (#646). No DOM here: the banner is checked in a browser; this is its decision.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildId, compareBuilds, shouldOffer, stampOfMeta, chooseLoaded, mountNewVersion } from '../newversion.js';
+import { buildId, compareBuilds, shouldOffer, stampOfMeta, chooseLoaded, mountNewVersion, stateMismatch, afterReturn, CHIP_WORDS } from '../newversion.js';
 
 const A = { commit: 'abc1234', when: '2026-11-19T10:00:00Z' }, B = { commit: 'def5678', when: '2026-11-20T10:00:00Z' };
 
@@ -53,12 +53,12 @@ test('the first answer is the loaded build; a later different one shows the bann
   await nv.onReconnect(); assert.equal(doc.body.children.length, 0, 'same build: nothing');
   now = B; await nv.onReconnect();
   const [banner] = doc.body.children; assert.ok(banner); assert.equal(banner.hidden, false);
-  const [text, go, later] = banner.children; assert.equal(text.textContent, 'A new version is ready');
+  const [text, go, later] = banner.children; assert.equal(text.textContent, CHIP_WORDS); assert.equal(CHIP_WORDS, 'New version: reload when ready');
   await nv.check(); assert.equal(doc.body.children.length, 1, 'one banner, not one per check');
   go.onclick(); assert.equal(reloads, 1);
   later.onclick(); assert.equal(banner.hidden, true);
-  await nv.check(); assert.equal(banner.hidden, true, 'dismissed for this build');
-  now = { commit: 'fff0000' }; await nv.check(); assert.equal(banner.hidden, false, 'yet another build shows again');
+  await nv.check(); assert.equal(banner.hidden, true, 'dismissed: away until the next calm moment');
+  now = { commit: 'fff0000' }; await nv.check(); assert.equal(banner.hidden, true, 'a yet newer build does not bring it back by itself');
 });
 test('a failing fetch says nothing, and solo checks when the tab is shown', async () => {
   const doc = fakeDoc(); let now = A, fails = false, calls = 0, solo = true;
@@ -89,4 +89,58 @@ test('a check asked for during another one runs once more afterwards, so a deplo
   assert.equal(doc.body.children[0]?.hidden, false, 'the banner shows for B');
   const before = calls; const a = nv.check(), b = nv.check(), c = nv.check(); await Promise.all([a, b, c]);
   assert.ok(calls - before <= 2, 'many triggers at once make at most one more fetch');
+});
+
+// #2031: the chip is for a calm moment; "Later" holds until the next one; a state this page cannot play is the one thing said at once.
+async function offered() {
+  const doc = fakeDoc(); let now = A, reloads = 0;
+  const nv = mountNewVersion({ fetchBuild: async () => now, doc, reload: () => reloads++ });
+  await nv.check(); now = B;
+  return { doc, nv, reloads: () => reloads, shown: () => !!doc.body.children[0] && doc.body.children[0].hidden === false, check: () => nv.check() };
+}
+test('never during a fight or a turn: the chip waits for a calm moment, then shows', async () => {
+  const t = await offered();
+  t.nv.calm(false); await t.check(); assert.equal(t.shown(), false, 'a fight is on: nothing, though a new build is known');
+  assert.equal(t.doc.body.children.length, 0, 'not even built');
+  await t.nv.onReconnect(); assert.equal(t.shown(), false, 'a reconnect in a fight says nothing either');
+  t.nv.calm(true); assert.equal(t.shown(), true, 'the fight ended: the quiet chip');
+  assert.equal(t.doc.body.children[0].children[0].textContent, 'New version: reload when ready');
+  t.nv.calm(false); assert.equal(t.shown(), false, 'a new fight puts it away again');
+  t.nv.calm(true); assert.equal(t.shown(), true);
+});
+test('"Later" keeps the chip away until the next calm moment, not for ever', async () => {
+  const t = await offered(); await t.check(); assert.equal(t.shown(), true);
+  t.doc.body.children[0].children[2].onclick(); assert.equal(t.shown(), false);
+  t.nv.calm(true); await t.check(); assert.equal(t.shown(), false, 'still calm, still dismissed');
+  t.nv.calm(false); assert.equal(t.shown(), false);
+  t.nv.calm(true); assert.equal(t.shown(), true, 'the next calm moment');
+});
+test('a state this page cannot play is said at once, in a fight too, with no Later, and clears when they agree', async () => {
+  const doc = fakeDoc(); const nv = mountNewVersion({ fetchBuild: async () => A, doc, reload() {} });
+  nv.calm(false); nv.stateVersion(40, 40); assert.equal(doc.body.children.length, 0, 'same versions: nothing');
+  nv.stateVersion(41, 40);
+  const [el] = doc.body.children; assert.equal(el.hidden, false);
+  const [text, go, later] = el.children;
+  assert.match(text.textContent, /newer version of the game than this page.*Reload now/); assert.equal(later.hidden, true); assert.equal(el.attrs.role, 'alert');
+  nv.calm(true); assert.equal(el.hidden, false, 'calm or not');
+  nv.stateVersion(40, 40); assert.equal(el.hidden, true, 'the table and the page agree again');
+  assert.match(stateMismatch(39, 40), /older version/);
+  for (const bad of [[undefined, 40], [40, undefined], [null, null], ['41', 40]]) assert.equal(stateMismatch(...bad), null);
+});
+test('a state mismatch outranks the chip, then the chip returns when it clears', async () => {
+  const t = await offered(); await t.check(); t.nv.stateVersion(41, 40);
+  assert.match(t.doc.body.children[0].children[0].textContent, /cannot play/);
+  t.nv.stateVersion(40, 40); assert.equal(t.doc.body.children[0].children[0].textContent, CHIP_WORDS); assert.equal(t.doc.body.children[0].children[2].hidden, false);
+});
+
+// #2031: a seat whose socket is back is not Lost on the DM's tracker.
+test('a seat that is back at the table is "Just reconnected" while the DM holds an old report, and judged as before after the grace', () => {
+  const lost = { state: 'lost', text: 'Not heard from for 50 s' }, good = { state: 'good', text: 'Good' }, now = 100000;
+  assert.deepEqual(afterReturn(lost, { online: true, since: now - 3000, now }), { state: 'shaky', text: 'Just reconnected' });
+  assert.deepEqual(afterReturn(lost, { online: true, since: now - 25000, now }), lost, 'after the grace: as judged');
+  assert.deepEqual(afterReturn(lost, { online: true, since: now - 3000, now, staleMs: 4000 }), { state: 'shaky', text: 'Just reconnected' }, 'a fast clock has a shorter grace');
+  assert.deepEqual(afterReturn(lost, { online: true, since: now - 5000, now, staleMs: 4000 }), lost);
+  assert.deepEqual(afterReturn(lost, { online: false, since: now - 3000, now }), lost, 'not at the table: lost');
+  assert.deepEqual(afterReturn(lost, { online: true, since: 0, now }), lost, 'never came back: as judged');
+  assert.deepEqual(afterReturn(good, { online: true, since: now - 3000, now }), good, 'only a Lost mark is cleared');
 });
