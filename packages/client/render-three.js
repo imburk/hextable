@@ -335,7 +335,7 @@ export class ThreeRenderer {
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
     this.flames = new Piece(this, { flat: true, lit: 0, order: 6 }); this.desk = new Map(); this.deskKey = '';       // the DM's desk under the rule light: rings and a flame on each bearer of a light (three-build.js, `buildDeskLight`)
-    this.shell = new Piece(this, { cast: true }); this.shellKey = ''; this.shellOpen = false;       // #2034: the outside of a building nobody has been shown the inside of (`map.shell`)
+    this.shell = new Piece(this, { cast: true }); this.shellKey = ''; this.shellMarks = []; this.shellOpen = false;       // #2034: the outside of a building nobody has been shown the inside of (`map.shell`)
     this.flameKey = '';       // a flame on each lit map object (three-build.js, `buildFlames`)
     this.reduced = (() => { try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
     this.lightsMode = lightsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.lights')); } catch { return null; } })());
@@ -1074,16 +1074,19 @@ export class ThreeRenderer {
       };
       for (const c of parts?.blocks ?? []) {
         const hid = cut.cols.has(c.k);
+        b.mark(null);       // #2042: mist is no roof; only a drawn roof is named
         if (this.shellOpen) block(c, c.y, hid ? 0.08 : MIST_H);
         else if (hid) block(c, c.low - MIST_H, MIST_H);       // a roof that is in the way: the column is low mist from the ground
         else {
+          b.mark({ k: 'shell', roof: true });
           const top = b.cellRing(c.w.x, c.w.z, 1.01, c.y), bot = b.cellRing(c.w.x, c.w.z, 1.01, c.y - 0.35);
           b.flatHex(c.w.x, c.w.z, c.y, 0, 1.01, roof);
           for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], roof); }
         }
       }
       for (const pw of parts?.walls ?? []) {
-        const w = pw.w, base = w.z0 * UNIT + 0.55, H = cut.walls.has(pw.i) ? Math.min(MIST_H, (w.z1 - w.z0) * UNIT) : (w.z1 - w.z0) * UNIT, half = 0.09, c = w.kind === 'curtain' ? curtain : wall;
+        const w = pw.w; b.mark({ k: 'shell', wall: pw.i });       // #2042: named from what the shell sends (its kind), nothing of the inside
+        const base = w.z0 * UNIT + 0.55, H = cut.walls.has(pw.i) ? Math.min(MIST_H, (w.z1 - w.z0) * UNIT) : (w.z1 - w.z0) * UNIT, half = 0.09, c = w.kind === 'curtain' ? curtain : wall;
         if (w.kind === 'window' && H > 3 * UNIT) {
           const sill = 3 * UNIT, top = 7 * UNIT;
           b.slab(w.a, w.b, base, sill, half, wall); b.slab(w.a, w.b, base + sill, Math.min(top, H) - sill, half, glass);
@@ -1091,7 +1094,7 @@ export class ThreeRenderer {
         } else b.slab(w.a, w.b, base, H, half, c);
       }
     }
-    this.shell.set(b);
+    this.shell.set(b); this.shellMarks = b.marks;
   }
   #buildMist() {
     const k = mistSig(this.state, this.theme);
@@ -1537,7 +1540,10 @@ export class ThreeRenderer {
   #thingAt(px, py, hit) {
     const C = this.C, s = this.state; if (!C || !s || hit?.id) return null;
     let tag = null;
-    const pc = this.wallMesh, d = this.#dir(C, px, py), near = pc.geom && nearestTag(C.eye, d, pc.geom.attributes.position.data.array, pc.n, this.wallMarks);
+    const pc = this.wallMesh, d = this.#dir(C, px, py), sc = this.shell;
+    let near = pc.geom && nearestTag(C.eye, d, pc.geom.attributes.position.data.array, pc.n, this.wallMarks);
+    const outer = sc.geom && nearestTag(C.eye, d, sc.geom.attributes.position.data.array, sc.n, this.shellMarks);       // #2042: the building's outer shell
+    if (outer && (!near || outer.t < near.t)) near = outer;
     if (near) {
       let hidden = false;
       for (let t = 1; t < near.t - 0.1 && !hidden; t += 0.08) {

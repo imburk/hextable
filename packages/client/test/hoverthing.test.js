@@ -99,3 +99,12 @@ test('a window drawn through the same builder is still one named thing, not its 
   for (const h of [0.7, 0.95, 1.3, 1.6]) { const r = nearestTag([2.5 * U, h, -6], [0, 0, 1], arr, b.count, b.marks); if (r) hits.add(r.tag.id); }
   assert.deepEqual([...hits], ['w9']);
 });
+
+test('#2042: the outer shell names its walls and its roof, and nothing of the inside', () => {
+  const map = { shell: { tiles: [{ k: '1,1', base: 0, top: 20, b: 0 }], walls: [{ a: [0, 0], b: [5, 0], z0: 0, z1: 20, kind: 'wall', bld: 0 }, { a: [5, 0], b: [10, 0], z0: 0, z1: 20, kind: 'window', bld: 0 }] }, walls: [], objects: [] };
+  assert.equal(thingName(map, { k: 'shell', wall: 0 }), 'Wall');
+  assert.equal(thingName(map, { k: 'shell', wall: 1 }), 'Window');
+  assert.equal(thingName(map, { k: 'shell', roof: true }), 'Roof');
+  assert.equal(thingName(map, { k: 'shell', wall: 9 }), null, 'no such piece');
+  assert.equal(thingName({ walls: [], objects: [] }, { k: 'shell', roof: true }), null, 'no shell sent, no name');
+});

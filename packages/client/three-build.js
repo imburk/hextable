@@ -1182,6 +1182,11 @@ export const WALL_NAMES = { wall: 'Wall', window: 'Window', rail: 'Low wall', cu
 // The words for a thing: "Wall", "Window", "Wooden door (closed)", "Chest (locked)". `tag` is { k: 'wall' | 'object', id } (three-build.js `Builder.mark`). Null where the map holds no such thing.
 export function thingName(map, tag) {
   if (!map || !tag) return null;
+  // #2042: the outer shell of a building (map.shell): its roof, its walls by the kind the shell sends. No name of the building and nothing of what is inside: the shell holds none.
+  if (tag.k === 'shell') {
+    if (tag.roof) return map.shell?.tiles?.length ? 'Roof' : null;
+    const w = map.shell?.walls?.[tag.wall]; return w ? WALL_NAMES[w.kind] ?? 'Wall' : null;
+  }
   if (tag.k === 'wall') { const w = (map.walls ?? []).find((x) => x.id === tag.id); return w ? WALL_NAMES[w.kind] ?? 'Wall' : null; }
   const o = (map.objects ?? []).find((x) => x.id === tag.id), def = o && objectDef(o);
   if (!o) return null;
