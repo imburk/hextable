@@ -79,12 +79,12 @@ const MEMO_MAX = 200000;                                   // lines kept per map
 // `low` says whether a rail or low wall lies on the way to the centre.
 // With `what` = 'sight' the lines are stopped by whatever blocks sight alone (a curtain too, a
 // window or a rail not): that is seeing, where 'both' is reaching.
-// `floors` false reads no floor between the two, only what stands on the way (a spell's light through a level players are not sent: `shine`).
+// `floors` false reads no floor between the two, only what stands on the way (a spell's light through a level players are not sent: `shine`); 'column' reads only the floor in the column of the lower end, as before #2047 (a light source's own line, `litPast`).
 export function sightline(map, a, b, what = 'both', floors = true) {
   const B = barriers(map), G = gridOf(map);
   let had = memo.get(map);
   if (!had || had.sig !== B.sig || had.at.size > MEMO_MAX) memo.set(map, had = { sig: B.sig, at: new Map() });
-  const k = `${floors ? what : `~${what}`}|${a.q},${a.r},${a.z}|${b.q},${b.r},${b.z}`;
+  const k = `${floors === true ? what : floors === 'column' ? `=${what}` : `~${what}`}|${a.q},${a.r},${a.z}|${b.q},${b.r},${b.z}`;
   let v = had.at.get(k);
   if (v) return v;
   if (floors && floorBetween(map, a, b)) v = { centre: false, corners: 0, low: false };
@@ -92,7 +92,7 @@ export function sightline(map, a, b, what = 'both', floors = true) {
   else {
     const p = G.center(a), c = G.center(b);
     let corners = 0;
-    const between = floors && what === 'sight' && crossLevels(map, a, b);       // two levels: a floor on the way stops the line (above)
+    const between = floors === true && what === 'sight' && crossLevels(map, a, b);       // two levels: a floor on the way stops the line (above)
     // A corner counts if it is reached and is on the target's own side of any wall that cuts through its hex.
     for (const k2 of G.corners(b, CORNER)) {
       if (!stopped(map, B, p, a.z, k2, b.z, [what]) && !stopped(map, B, c, b.z, k2, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, k2, b.z, a))) corners++;
@@ -361,7 +361,7 @@ function shine(s, src, pos) {
   let per = had.per.get(sk);
   if (!per) had.per.set(sk, per = new Map());
   let v = per.get(pk);
-  if (v === undefined) per.set(pk, v = !inView(s.map, src.pos, pos) ? 0 : src.bright > 0 && d <= src.bright ? 2 : 1);
+  if (v === undefined) per.set(pk, v = !litPast(s.map, src.pos, pos) ? 0 : src.bright > 0 && d <= src.bright ? 2 : 1);
   // A lit sphere of the party's (Daylight) is an area laid at a point its player chose: a level players are not sent is no floor to it, as it is none to the party's other areas (#1441, DEBT T202;
   // space.js `areaCut`, "Build note: a level not sent is no floor to what players are sent"). Where the real map has a floor between the point and the place that the ground players are sent lacks, the
   // place is lit as far as nothing else stands in the way: so a sphere on a loft in a room not revealed lights the ground under it, as a sphere in the air there would. Not kept with `v`: what players are
@@ -369,6 +369,9 @@ function shine(s, src, pos) {
   if (v === 0 && src.ours && !allSent(s) && cutOff(s.map, pos, src.pos) && !areaCut(s, pos, src.pos, true) && pastFloors(s.map, src.pos, pos)) return src.bright > 0 && d <= src.bright ? 2 : 1;
   return v;
 }
+// A source's line to a place: `inView` with the floor of the lower end's column only, as it was before sight read the floors between two levels (#2047): what a light reaches is not what the party is told of. Nothing is sent
+// of a place, or of a creature in it, that no one in the party has a line of sight to (`inView`, from the eye), however it is lit.
+const litPast = (map, a, b) => { const ab = sightline(map, a, b, 'sight', 'column'); if (ab.centre || ab.corners > 0) return true; const ba = sightline(map, b, a, 'sight', 'column'); return ba.centre || ba.corners > 0; };
 // Can anything at one position see the other past whatever blocks sight on the way, any floor between them aside? `inView` without the floor (`shine`).
 const pastFloors = (map, a, b) => { const ab = sightline(map, a, b, 'sight', false); if (ab.centre || ab.corners > 0) return true; const ba = sightline(map, b, a, 'sight', false); return ba.centre || ba.corners > 0; };
 // How light it is at a position: 'bright', 'dim' or 'dark'. `sources` may be passed in when many
