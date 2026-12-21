@@ -132,3 +132,9 @@ test('a creature is hidden if the middle of its body or its head is: the nearer 
   assert.equal(B.occluders({ eye, targets: [{ x: 0, y: 0, z: 0, h: 0.5 }], blocks: [near] }).cols.has('n'), true, 'a small creature is hidden behind it');
   assert.equal(B.occluders({ eye, targets: [{ x: 0, y: 0, z: 0, h: 6 }], blocks: [near] }).cols.size, 0, 'a tall one is seen over it');
 });
+
+test('a slab whose end stops just beside the line still hides the side of a creature it stands before', () => {
+  const edge = { i: 0, a: [-3, 3], b: [-0.3, 3], base: 0.55, top: 4 }, far = { i: 1, a: [-3, 3], b: [-1.5, 3], base: 0.55, top: 4 };
+  assert.deepEqual([...B.occluders({ eye, targets: [target], walls: [edge] }).walls], [0], 'the body is wider than the line to its middle');
+  assert.equal(B.occluders({ eye, targets: [target], walls: [far] }).walls.size, 0, 'a slab that ends well clear of the body is left standing');
+});

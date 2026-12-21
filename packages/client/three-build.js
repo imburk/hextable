@@ -674,12 +674,13 @@ export function yardOf(map, footprint, shellWalls = [], cap = 160) {
   return out;
 }
 // Which blocks and wall pieces stand between the eye and a creature that is drawn (#2034). All in drawing units. `eye` [x, y, z]; `targets` [{ x, y, z, h }] (the foot and the height of each); `blocks`
-// [{ k, x, z, base, top }], a column's block taken as a disc of radius `r`; `walls` [{ i, a: [x, z], b: [x, z], base, top }]. A creature is looked at in the middle of its body and at its head. The column it stands in is not one
-// that hides it. Returns { cols: Set of k, walls: Set of i }.
+// [{ k, x, z, base, top }], a column's block taken as a disc of radius `r`; `walls` [{ i, a: [x, z], b: [x, z], base, top }]. The column it stands in is not one
+// that hides it. A creature is looked at in the middle of its body and at its head, and 0.4 either side of the line, so a wall's edge does not leave half of it behind a slab. Returns { cols: Set of k, walls: Set of i }.
 export function occluders({ eye, targets, blocks = [], walls = [], r = 0.9 }) {
   const cols = new Set(), wl = new Set();
-  for (const t of targets) for (const f of [0.5, 1]) {
-    const dx = t.x - eye[0], dy = t.y + t.h * f - eye[1], dz = t.z - eye[2], A = dx * dx + dz * dz;
+  for (const t of targets) for (const f of [0.5, 1]) for (const side of [-0.4, 0, 0.4]) {       // the middle and the head, and the width of the body either side of the line
+    const lx = t.x - eye[0], lz = t.z - eye[2], ll = Math.hypot(lx, lz) || 1;
+    const dx = t.x - lz / ll * side - eye[0], dy = t.y + t.h * f - eye[1], dz = t.z + lx / ll * side - eye[2], A = dx * dx + dz * dz;
     if (A < 1e-9) continue;
     const yAt = (u) => eye[1] + dy * u;
     for (const c of blocks) {
