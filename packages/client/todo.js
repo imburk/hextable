@@ -12,6 +12,7 @@
 import { CONTENT } from './shared/content/index.js';
 import { cardFacts, DAMAGE_TYPES } from './shared/todo.js';
 import { spellStats, current } from './shared/engine.js';
+import { standingOut } from './shared/engine/encounter.js';
 import { groupCards } from './todogroups.js';
 import { levelReady, levelNext, levelUpWhy } from './levelup.js';
 import { escStrict as esc } from './esc.js';
@@ -177,7 +178,10 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     const body = `${line}${c.kind === 'run' ? '' : f.asks.length ? `<ul class="todo-ask">${f.asks.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${more}`;
     const mine = face && face.n === c.n ? face.tool : null;
     const btn = (tool, label) => `<button type="button" class="todo-act${mine === tool ? ' on' : ''}" data-face="${tool}" aria-pressed="${mine === tool}">${label}</button>`;
-    const acts = `<div class="todo-foot">${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
+    // "Foes still stand" (#2024): while the fight is held open for them, the two answers are on the card (what the desk's Show it and the fight's End do), sent as ever by the actions that exist (`joinFight` with `foes`, `endEncounter`).
+    const held = c.kind === 'manual' && c.name === 'Foes still stand' && s.encounter && standingOut(s).length;
+    const answer = held ? `<button type="button" class="todo-act" data-leftout="bring">Bring them in</button><button type="button" class="todo-act quiet" data-leftout="end">End the fight</button>` : '';
+    const acts = `<div class="todo-foot">${answer}${f.targets.length && f.numbers ? btn('hp', 'Apply HP') : ''}${f.targets.length && (f.conditions.length || f.save || f.check) ? btn('cond', 'Condition') : ''}<button type="button" class="todo-done" data-done="${c.n}">Dismiss</button></div>`;
     const tools = ids.length ? fold('tools', `Tools: ${ids.map((id) => esc(s.entities[id].name)).join(', ')}`, ids.map((id) => creature(c, s.entities[id])).join('')) : '';
     return `<article class="todo-card" data-n="${c.n}" data-kind="${c.kind}"><header>${head}</header>${body}${acts}${faceForm(c, f)}${tools}</article>`;
   }
@@ -277,6 +281,12 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     if (!b || !mount.contains(b)) return;
     if (b.dataset.lvgo) return openLevelUp(b.dataset.lvgo);
     if (b.dataset.lvx) { hidden.add(b.dataset.lvx); sig = null; return sync(); }          // a request is not an engine card: Dismiss hides it here (it comes back after a reload while the level is not taken)
+    if (b.dataset.leftout) {
+      const s = S();
+      if (b.dataset.leftout === 'end') return act({ type: 'endEncounter' });
+      const ids = s.encounter ? standingOut(s).map((e) => e.id) : [];
+      return ids.length ? act({ type: 'joinFight', foes: ids }) : toast('Nobody is left out of the fight.');
+    }
     if (b.dataset.done) return act({ type: 'todoDone', ...(b.dataset.done === 'all' ? { all: true } : { n: Number(b.dataset.done) }) });
     const cardEl = b.closest('.todo-card'), crEl = b.closest('.todo-cr');
     if (cardEl && !crEl) return quick(b, cardEl);
