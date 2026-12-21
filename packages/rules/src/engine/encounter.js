@@ -59,20 +59,35 @@ export function checkEnd(s, ev) {
   // A party lying at 0 Hit Points is down, not beaten: the fight goes on while anyone is still rolling.
   const foes = f.some((e) => e.side === 'foe' && up(e)), party = partyOf(f).some((e) => up(e) || dying(e));
   if (foes && party) return;
+  // A fight is not won while a foe the party KNOWS of stands in its arena outside the order (#2024, the Cliff Keep rehearsal: skeletons stood by the dead one and the fight closed with rewards). It stays open and the DM
+  // alone is asked, once for each set of foes: bring them in (`joinFight` with `foes`), or end the fight (`endEncounter`). A foe the party does not know of (hidden, or in a place not shown) never changes what players
+  // see: the fight ends as it always did and the DM alone is told, naming it and its room (below). A defeat ends it as before.
   const left = !foes && party ? standingOut(s) : [];      // read before the fight (and its arena) is gone
+  const seen = left.length ? standingOut(s, true) : [];
+  if (seen.length) return holdOpen(s, ev, seen);
   endEncounter(s, ev, !foes ? 'victory' : 'defeat');
   if (left.length) {
-    const rooms = placesOf(s, left.filter((e) => unseenCreature(s.map, e, (c) => aloft(s, c))));
+    const rooms = placesOf(s, left.filter((e) => e.hidden || unseenCreature(s.map, e, (c) => aloft(s, c))));
     ev.push({ type: 'manual', actor: null, name: 'Fight won', partial: true, text: `The fight is won, but ${left.length > 1 ? `${left.length} foes still stand` : 'one foe still stands'} in its arena and ${left.length > 1 ? 'were' : 'was'} not fought. Outside the initiative order: ${left.map((e) => e.name).join(', ')}${rooms.length ? ` (not shown to the party: ${rooms.join(', ')})` : ''}.${rooms.length ? ` Show ${rooms.length > 1 ? 'those places' : rooms[0]} (Map, sight and light), then call for initiative again to fight ${left.length > 1 ? 'them' : 'it'}.` : ' Call for initiative again to fight them, or deal with them as you see fit.'}` });   // for the DM alone (a partial manual, view-events.js), #1719
   }
+}
+// Told to the DM alone (a partial manual, view-events.js): the card's first sentence stands whole (todo.js `splitWords`). Players see a fight that goes on with the heroes in its order, nothing of who is out or where.
+function holdOpen(s, ev, left) {
+  const key = left.map((e) => e.id).sort().join(','), many = left.length > 1;
+  if (s.encounter.outAsked === key) return;
+  s.encounter.outAsked = key;
+  const rooms = placesOf(s, left.filter((e) => e.hidden || unseenCreature(s.map, e, (c) => aloft(s, c))));
+  ev.push({ type: 'manual', actor: null, name: 'Foes still stand', partial: true, text: `Foes still stand: ${many ? `${left.length} are` : 'one is'} outside the initiative order, so the fight is not over. ${left.map((e) => e.name).join(', ')}${rooms.length ? ` (not shown to the party: ${rooms.join(', ')})` : ''}. Bring ${many ? 'them' : 'it'} in (the desk's Show it shows ${rooms.length > 1 ? 'their rooms' : rooms.length ? 'the room' : 'them'} and rolls Initiative), or end the fight.` });
 }
 // The names of the places (regions) the creatures stand in, once each, for a note to the DM alone (#1719).
 export function placesOf(s, list) {
   return [...new Set(list.map((e) => { const sf = under(s.map, e.pos), r = sf && regionAt(s.map, sf.level.id, e.pos); return r?.name || r?.id; }).filter(Boolean))];
 }
-// Foes a won fight leaves standing in its arena outside the order (#1719): awake (up and not unconscious), not hidden (the DM's own), not merged with stone, not an object or a thing with no turn.
-const standingOut = (s) => Object.values(s.entities).filter((e) => e.side === 'foe' && up(e) && !e.cond?.unconscious && !e.hidden && !e.melded && !e.object && !e.bond?.thing
-  && s.encounter.arena[col(e.pos)] && !s.encounter.order.some((o) => o.id === e.id));
+// Foes a won fight would leave standing in its arena outside the order (#1719): awake (up and not unconscious), not merged with stone, not an object or a thing with no turn (the Unseen Servant), and not hidden: a foe the DM
+// hid is his own, unless a module staged it (`enc`, #2024) and the DM alone is asked (`known` false). With `known`, only those the party knew of when the fight was called (`encounter.knew`) and still knows of (not hidden, in a place shown): the only ones that hold a fight open. A foe found or shown later changes nothing players are sent, so a fight ends as it always did.
+export const standingOut = (s, known = false) => Object.values(s.entities).filter((e) => e.side === 'foe' && up(e) && !e.cond?.unconscious && (!e.hidden || (e.enc && !known)) && !e.melded && !e.object && !e.bond?.thing && e.bond?.turn !== 'none'
+  && s.encounter.arena[col(e.pos)] && !s.encounter.order.some((o) => o.id === e.id)
+  && (!known || (s.encounter.knew?.includes(e.id) && !e.hiding && !unseenCreature(s.map, e, (c) => aloft(s, c)) && !unknown(s, e))));
 // The window for legendary actions (engine/legendary.js, docs/specs/legendary.md, Decision 3) is opened from here, but it is made in a module
 // above this one (it plays turns, so it imports advanceTurn): it hands its opener over when it loads (engine.js imports it), so no import cycle.
 export const HOOKS = { window: null, drift: null, walk: null, plates: null, compel: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")

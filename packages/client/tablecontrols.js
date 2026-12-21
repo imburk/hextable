@@ -4,6 +4,7 @@
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { gridOf } from './shared/grid.js';
+import { under } from './shared/space.js';
 import { esc } from './esc.js';
 
 const $ = (id) => document.getElementById(id);
@@ -96,7 +97,92 @@ export const importLine = (entries, e) => {
   return found ? `<p class="note" id="sheet-import">Imported from Fantasy Grounds. Its report is in your chronicle (DM panel, Chronicle), under &ldquo;${esc(e.name)}&rdquo;. Only you can see it.</p>` : '';
 };
 
-export function initTableControls({ act, getState, isDM, toast }) {
+// #2012 (KT47 #6): a table rule chosen while the monsters' beats play must not be lost. `act()` drops a UI action while beats play (`skipping()`),
+// so a setting chosen then is held here, keeps its chosen value on the control, and is sent once the table is still. `busy()` says beats are
+// playing in a way that would drop the action; `onStill(cb)` calls `cb` when the timeline has gone quiet; `note(key, on)` shows or hides the
+// "Waits for the monsters to finish" line under the control. A key chosen again while held replaces the value; one send for each key.
+export const WAITS_WORDS = 'Waits for the monsters to finish';
+export function createSettingSender({ act, busy, onStill, note = () => {} }) {
+  const held = new Map();
+  let waiting = false;
+  const arm = () => { if (waiting) return; waiting = true; onStill(flush); };
+  function flush() {
+    waiting = false;
+    if (!held.size) return;
+    if (busy()) { arm(); return; }       // another run of beats began: wait for it too
+    const todo = [...held];
+    held.clear();
+    for (const [key] of todo) note(key, false);
+    for (const [key, value] of todo) act({ type: 'setting', key, value });
+  }
+  return {
+    send(key, value) {
+      if (!busy()) { if (held.delete(key)) note(key, false); act({ type: 'setting', key, value }); return; }
+      held.set(key, value); note(key, true); arm();
+    },
+    has: (key) => held.has(key),
+    entries: () => [...held],
+    // Nothing is held any more (a new table, or the DM's seat gone): the notes go.
+    drop() { for (const [key] of held) note(key, false); held.clear(); },
+  };
+}
+
+// #2012 (KT47 #4, #7): every screen is told in plain words when a table rule changes, in the words the desk shows for the value. Only settings that players are
+// sent (view-fields.js SETTING_FIELDS) are read from the state, and only those with words here are told; a rule with none is not mentioned.
+const lower = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+const afterColon = (t) => String(t).replace(/^[^:]+:\s*/, '');
+const sightWords = { rooms: 'everything in a revealed room', los: 'only what the party can see', light: 'light and senses' };
+export const SETTING_WORDS = {
+  weaponsInHand: { label: 'Weapons in hand', value: (v) => afterColon(HANDS_NAMES[v] ?? v) },
+  loadBesideShield: { label: 'a Sling or Hand Crossbow beside a Shield', value: (v) => lower(LOAD_NAMES[v] ?? v) },
+  sight: { label: 'what players see', value: (v) => sightWords[v] ?? v },
+  strikeFirst: { label: 'Strike first', value: (v) => lower(STRIKE_FIRST_NAMES[v] ?? v) },
+  pace: { label: 'the pace', value: (v) => PACE_NAME[v] ?? v },
+  ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
+};
+// One line for what changed between two `settings`, or '' when nothing told of has: "The DM set Weapons in hand: draw it first (the SRD)".
+export function settingChangeWords(before, after) {
+  if (!before || !after) return '';
+  const eff = (st, k) => st[k] ?? SETTINGS[k]?.[0];       // absent means the first value
+  const said = Object.entries(SETTING_WORDS).filter(([k]) => eff(after, k) !== eff(before, k));
+  if (!said.length) return '';
+  if (said.length > 2) return `The DM changed ${said.length} table rules`;
+  return said.map(([k, w]) => `The DM set ${w.label}: ${w.value(eff(after, k))}`).join('. ');
+}
+
+// #2016: the controls that app.js builds (the desk's fight, sight and light choices, the characters rule) are held by the same sender. Where each setting's control is, and for a
+// tick box how a held value reads as a tick (the value sent is the setting's own: 'on' and 'off', or a plain true and false).
+export const APP_CONTROL = { autoEngage: 'dm-engage', vertical: 'dm-vertical', cover: 'dm-cover', creatureCover: 'dm-creature-cover', legendaryWindows: 'dm-legendary-windows', legendaryResistance: 'dm-legendary-resistance',
+  climbing: 'dm-climb', engageRange: 'dm-engage-range', passiveFind: 'dm-passive', sight: 'dm-sight', unseenTurns: 'dm-unseen-turns', foeHealth: 'dm-foe-health', diceThrow: 'dm-dice-throw', characters: 'dm-characters' };
+export const TICKED = { autoEngage: (v) => !!v, creatureCover: (v) => v !== 'off', climbing: (v) => v !== 'off', legendaryWindows: (v) => v !== false, legendaryResistance: (v) => v !== false };
+// Show a held value on its control: a tick box ticked or not, a choice set to the value.
+export function showHeld(el, key, value) { if (key in TICKED) el.checked = TICKED[key](value); else el.value = String(value); }
+
+// #2016: is a region on a level above the party's (a roof, a ceiling layer)? A level's height is its `z` (space.js); the party's levels are those its living members stand on.
+// Above means higher than every one of them. With no party member placed, or a region or level the map does not have, nothing is above.
+export function regionAbove(map, entities, regionId) {
+  const r = map?.regions?.find((x) => x.id === regionId), lv = map?.levels?.find((l) => l.id === r?.level);
+  if (!lv) return false;
+  const zs = Object.values(entities ?? {}).filter((e) => e.side === 'party' && !e.dead && e.pos).map((e) => under(map, e.pos)?.level.z).filter((z) => Number.isFinite(z));
+  return zs.length > 0 && zs.every((z) => lv.z > z);
+}
+
+export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb() }) {
+  // Where each setting's control is, for the held value and the note under it (#2012).
+  const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load',
+    scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...APP_CONTROL };
+  const note = (key, on) => {
+    const el = $(CONTROL[key]); if (!el) return;
+    let p = $(`dm-wait-${key}`);
+    if (!p && on) { p = document.createElement('p'); p.id = `dm-wait-${key}`; p.className = 'note'; p.setAttribute('role', 'status'); p.textContent = WAITS_WORDS; (el.closest('label') ?? el).after(p); }
+    if (p) p.hidden = !on;
+  };
+  let sentAt = 0;
+  const sender = createSettingSender({ act: (a) => { sentAt = Date.now(); act(a); }, busy, onStill, note });
+         // when a setting was last sent: a refusal soon after puts the controls back to the table's values
+  const setting = (key, value) => sender.send(key, value);
+  // Put every held value back on its control (the page's own repaint has just written the table's value over it).
+  const showAll = () => { for (const [key, value] of sender.entries()) { const el = $(CONTROL[key]); if (el) showHeld(el, key, value); } };
   const opts = STOCK_MAPS.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
   $('dm-pace').innerHTML = PACES.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
   $('dm-stock').innerHTML = opts;
@@ -120,14 +206,14 @@ export function initTableControls({ act, getState, isDM, toast }) {
   const rules = $('dm-square-rules');
   rules.innerHTML = SQUARE_RULES.map((r) => `<label class="assign">${esc(r.ask)} <select id="dm-${r.key}">${SETTINGS[r.key].map((v) => `<option value="${esc(v)}">${esc(r.names[v] ?? v)}</option>`).join('')}</select></label><p class="note" id="dm-${r.key}-text"></p>`).join('');
   const rule = (r) => { const v = getState()?.settings?.[r.key] ?? SETTINGS[r.key][0]; $(`dm-${r.key}`).value = v; $(`dm-${r.key}-text`).textContent = SETTING_TEXT[r.key]?.[v] ?? ''; };
-  for (const r of SQUARE_RULES) $(`dm-${r.key}`).onchange = (ev) => { act({ type: 'setting', key: r.key, value: ev.target.value }); };
+  for (const r of SQUARE_RULES) $(`dm-${r.key}`).onchange = (ev) => { setting(r.key, ev.target.value); };
   const text = () => { $('dm-stock-text').textContent = stockMap($('dm-stock').value)?.text ?? ''; };
   $('dm-stock').onchange = () => { disarm(); text(); };
   text();
-  $('dm-pace').onchange = (ev) => act({ type: 'setting', key: 'pace', value: ev.target.value });
+  $('dm-pace').onchange = (ev) => setting('pace', ev.target.value);
   // What follows a won fight (rewards.js): who reviews the rewards, and how the XP is shared.
-  $('dm-conclusion').onchange = (ev) => act({ type: 'setting', key: 'conclusion', value: ev.target.value });
-  $('dm-xpshare').onchange = (ev) => act({ type: 'setting', key: 'xpShare', value: ev.target.value });
+  $('dm-conclusion').onchange = (ev) => setting('conclusion', ev.target.value);
+  $('dm-xpshare').onchange = (ev) => setting('xpShare', ev.target.value);
 
   // Add a module, at a table (docs/specs/adventure-module.md, Decision 6; adventureimport.js): the DM's zip is read here, shown with its report, and sent to the table only when the DM says so.
   $('dm-table-module')?.addEventListener('click', () => chooseZip(async (f) => { const m = await import('./adventureimport.js'); m.importer().open({ how: 'table', getState, back: () => $('dm-table-module')?.focus?.({ preventScroll: true }) }, f); }));
@@ -140,22 +226,22 @@ export function initTableControls({ act, getState, isDM, toast }) {
   const sfClose = () => { sfAsk.hidden = true; sfSelect.value = strikeFirstRule(getState()?.settings).value; };
   $('strike-first-msg').textContent = STRIKE_FIRST_WARNING;
   $('strike-first-cancel').onclick = () => { sfClose(); sfSelect.focus(); };
-  $('strike-first-on').onclick = () => { sfAsk.hidden = true; act({ type: 'setting', key: 'strikeFirst', value: 'all' }); sfSelect.focus(); };
+  $('strike-first-on').onclick = () => { sfAsk.hidden = true; setting('strikeFirst', 'all'); sfSelect.focus(); };
   sfAsk.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); $('strike-first-cancel').click(); } });
   sfSelect.onchange = (ev) => {
     const to = ev.target.value;
     if (!isDM()) { sfSelect.value = strikeFirstRule(getState()?.settings).value; return; }
     if (strikeFirstNeedsAsk(getState()?.settings?.strikeFirst, to)) { sfAsk.hidden = false; $('strike-first-cancel').focus(); return; }
-    act({ type: 'setting', key: 'strikeFirst', value: to });
+    setting('strikeFirst', to);
   };
 
   // Weapons in hand: under Strike first, the same full-width select at least 44 px high.
   $('dm-strike-first-text').insertAdjacentHTML('afterend', `<label class="assign">${esc(HANDS_ASK)} <select id="dm-hands" style="min-height:44px">${SETTINGS.weaponsInHand.map((v) => `<option value="${esc(v)}">${esc(HANDS_NAMES[v] ?? v)}</option>`).join('')}</select></label>
     <p class="note" id="dm-hands-text"></p>`);
-  $('dm-hands').onchange = (ev) => { if (!isDM()) { $('dm-hands').value = handsRule(getState()?.settings).value; return; } act({ type: 'setting', key: 'weaponsInHand', value: ev.target.value }); };
+  $('dm-hands').onchange = (ev) => { if (!isDM()) { $('dm-hands').value = handsRule(getState()?.settings).value; return; } setting('weaponsInHand', ev.target.value); };
   $('dm-hands-text').insertAdjacentHTML('afterend', `<label class="assign">${esc(LOAD_ASK)} <select id="dm-load" style="min-height:44px">${SETTINGS.loadBesideShield.map((v) => `<option value="${esc(v)}">${esc(LOAD_NAMES[v] ?? v)}</option>`).join('')}</select></label>
     <p class="note" id="dm-load-text"></p>`);
-  $('dm-load').onchange = (ev) => { if (!isDM()) { $('dm-load').value = loadRule(getState()?.settings).value; return; } act({ type: 'setting', key: 'loadBesideShield', value: ev.target.value }); };
+  $('dm-load').onchange = (ev) => { if (!isDM()) { $('dm-load').value = loadRule(getState()?.settings).value; return; } setting('loadBesideShield', ev.target.value); };
 
   // Rolled ability scores (docs/specs/ability-scores.md): may a score be rolled again, below what number, and which result stands. A section of its own after the one that
   // holds the XP choice (it is not a fight rule). Each choice is a label over a select the whole width and at least 44 px high (a thumb), as the square rules are (`#dm-scores` in style.css).
@@ -164,7 +250,7 @@ export function initTableControls({ act, getState, isDM, toast }) {
     <label class="assign" id="dm-score-below-label">Rolled again if it is below <select id="dm-score-below">${[...SETTINGS.scoreRerollBelow].sort((x, y) => x - y).map((v) => `<option value="${v}">${v}</option>`).join('')}</select></label>
     <label class="assign" id="dm-score-result-label">The result that stands <select id="dm-score-result">${SETTINGS.scoreRerollResult.map((v) => `<option value="${v}">${esc(SCORE_NAMES.result[v])}</option>`).join('')}</select></label>
     <p class="note" id="dm-score-text"></p></section>`);
-  for (const [id, key, num] of [['dm-score-reroll', 'scoreReroll', false], ['dm-score-below', 'scoreRerollBelow', true], ['dm-score-result', 'scoreRerollResult', false]]) $(id).onchange = (ev) => act({ type: 'setting', key, value: num ? +ev.target.value : ev.target.value });
+  for (const [id, key, num] of [['dm-score-reroll', 'scoreReroll', false], ['dm-score-below', 'scoreRerollBelow', true], ['dm-score-result', 'scoreRerollResult', false]]) $(id).onchange = (ev) => setting(key, num ? +ev.target.value : ev.target.value);
   const scoreRule = (S) => {
     const st = S?.settings ?? {}, mode = st.scoreReroll ?? 'none', res = st.scoreRerollResult ?? 'new';
     $('dm-score-reroll').value = mode; $('dm-score-below').value = String(st.scoreRerollBelow ?? 10); $('dm-score-result').value = res;
@@ -177,7 +263,7 @@ export function initTableControls({ act, getState, isDM, toast }) {
     <label class="assign">Hit Points after level 1 <select id="dm-hp-method">${SETTINGS.hpMethod.map((v) => `<option value="${v}">${esc(HP_NAMES.method[v])}</option>`).join('')}</select></label>
     <label class="assign" id="dm-hp-low-label">A low roll <select id="dm-hp-low">${SETTINGS.hpRollLow.map((v) => `<option value="${v}">${esc(HP_NAMES.low[v])}</option>`).join('')}</select></label>
     <p class="note" id="dm-hp-text"></p></section>`);
-  for (const [id, key] of [['dm-hp-method', 'hpMethod'], ['dm-hp-low', 'hpRollLow']]) $(id).onchange = (ev) => act({ type: 'setting', key, value: ev.target.value });
+  for (const [id, key] of [['dm-hp-method', 'hpMethod'], ['dm-hp-low', 'hpRollLow']]) $(id).onchange = (ev) => setting(key, ev.target.value);
   const hpRule = (S) => {
     const st = S?.settings ?? {}, m = st.hpMethod ?? 'fixed', low = st.hpRollLow ?? 'keep';
     $('dm-hp-method').value = m; $('dm-hp-low').value = low; $('dm-hp-low-label').hidden = m !== 'rolled';
@@ -204,6 +290,28 @@ export function initTableControls({ act, getState, isDM, toast }) {
   return {
     // Called with each new state: show the table's pace to everyone, and let the DM change it.
     sync(S) {
+      paint(S);
+      // A setting chosen while the monsters play is still held: its control keeps the chosen value, and says so (#2012).
+      showAll();
+    },
+    // #2016: a setting from a control app.js builds: held while the monsters' beats play, sent once the table is still. True when it was held.
+    setting(key, value) { setting(key, value); return sender.has(key); },
+    // Repaint the held values (app.js calls this after it has set its own controls from the table).
+    showHeld: showAll,
+    has: (key) => sender.has(key),
+    // The engine refused what was sent (T.on.error says why to the person): the controls go back to the table's values, and what was held is let go.
+    // True when it put them back (app.js then repaints the controls it builds).
+    refused() { if (Date.now() - sentAt > 6000) return false; sentAt = 0; sender.drop(); paint(getState()); return true; },
+    // A new table is opened: nothing is held for the old one.
+    fresh() { sender.drop(); },
+    lobbyChoice: () => loadStock($('lobby-map').value),
+    // The grid for a new game's valley: what the device remembers as the last choice (the lobby's buttons hold it),
+    // and for a new game from the lobby, hexes if a stock map was chosen (the valley is only where that map is loaded).
+    valleyGrid,
+    lobbyGrid: () => ($('lobby-map').value === '' ? valleyGrid() : 'hex'),
+  };
+  function paint(S) {
+    {
       const G = gridOf(S?.map);
       $('dm-map-grid').textContent = S?.map ? `Now playing on ${S.map.name ?? 'a map'}, which is on ${G.word.many}.` : '';
       $('dm-square').hidden = G.kind !== 'square';
@@ -221,12 +329,6 @@ export function initTableControls({ act, getState, isDM, toast }) {
       $('pace-table').textContent = `The DM has set the table to: ${PACE_NAME[pace] ?? pace}. ${dm ? '' : 'Only the DM can change this.'}`;
       btn.disabled = !!S?.encounter;
       $('dm-stock-fight').hidden = !S?.encounter;
-    },
-    // The lobby's chosen map: the action to send once the new table's first state has arrived, or null.
-    lobbyChoice: () => loadStock($('lobby-map').value),
-    // The grid for a new game's valley: what the device remembers as the last choice (the lobby's buttons hold it),
-    // and for a new game from the lobby, hexes if a stock map was chosen (the valley is only where that map is loaded).
-    valleyGrid,
-    lobbyGrid: () => ($('lobby-map').value === '' ? valleyGrid() : 'hex'),
-  };
+    }
+  }
 }

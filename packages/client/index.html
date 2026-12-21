@@ -68,7 +68,7 @@
 <form id="qchat" role="group" aria-label="Say something to the table" autocomplete="off" hidden><select id="qchat-as" aria-label="Say as"></select><input id="qchat-text" maxlength="500" placeholder="Say something" aria-label="What to say" enterkeyhint="send"><button type="submit">Send</button><button type="button" id="qchat-close" aria-label="Close">&times;</button></form>
 <div id="offline-bar" role="status" hidden><b>Connection lost. Trying again&hellip;</b> <span>Nothing you do is sent until the table is back.</span></div>
 <!-- Beside the token: the DM's undo and redo as symbols (shown for 8 s after an action), and the connection dot at a table. -->
-<div id="chips"><button type="button" id="rest-chip" hidden aria-label="Spend a Hit Die: the Short Rest is open"><span class="rc-long">Spend a Hit Die</span><span class="rc-short" aria-hidden="true">Hit Die</span></button><button type="button" id="pace-wait" hidden aria-label="Playing: tap to skip">…</button><button type="button" id="btn-undo" hidden disabled aria-label="Undo"></button><button type="button" id="btn-redo" hidden disabled aria-label="Redo"></button></div>
+<div id="chips" style="flex-wrap:wrap"><button type="button" id="rest-chip" hidden aria-label="Spend a Hit Die: the Short Rest is open"><span class="rc-long">Spend a Hit Die</span><span class="rc-short" aria-hidden="true">Hit Die</span></button><button type="button" id="sr-chip" hidden style="border-color:var(--accent);font-weight:600;padding:4px 12px;white-space:normal;max-width:10.5em;line-height:1.15;text-align:center;font-size:.85rem"></button><button type="button" id="pace-wait" hidden aria-label="Playing: tap to skip">…</button><button type="button" id="btn-undo" hidden disabled aria-label="Undo"></button><button type="button" id="btn-redo" hidden disabled aria-label="Redo"></button></div>
 
 <!-- The dock is gone (M4): the action rows are the groups of the Character screen. Two small status items stay on the map, hidden unless needed. -->
 <p id="todo-wait" role="status" hidden></p>
@@ -180,7 +180,7 @@
         <label class="check"><input type="checkbox" id="dice-auto-mine"> Always throw my dice at once</label>
       </section>
     </section>
-    <section id="dm" class="tabpanel" role="region" aria-labelledby="drawer-title" data-sec="" data-acc hidden>
+    <section id="dm" class="tabpanel" role="region" aria-labelledby="drawer-title" data-sec="" data-acc data-flat hidden>
   <!-- DM tools (docs/specs/one-token-menu.md, M5): what waits is on top (the to-do tray is under "Waiting for you" on the first level since M6); then a list of seven screens, one tap each (the menu's third level, drawer.js). Every id is kept. -->
   <ul id="dm-waiting-ul" class="menu-list" aria-label="Waiting for you">
     <li id="dm-waiting-li" hidden><button type="button" class="menu-row" id="dm-waiting"><span class="mr-name">Waiting for you (<span id="dm-waiting-n"></span>)</span><span class="mr-sum" id="dm-waiting-says"></span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
@@ -225,6 +225,10 @@
   </section>
   </div>
   <div class="sec-screen" id="dm-sec-creatures" data-sec="creatures" data-title="Creatures" hidden>
+  <section id="dm-selected"><h3>Selected creature</h3>
+    <div class="row"><button type="button" id="dm-place">Place selected…</button><button type="button" id="dm-hide" disabled>Hide selected</button><button type="button" id="dm-remove" disabled>Remove selected</button></div>
+    <div class="row qe-sure" id="dm-remove-sure" role="alertdialog" aria-labelledby="dm-remove-ask" hidden><span id="dm-remove-ask"></span><button type="button" id="dm-remove-yes" class="leave">Yes, remove</button><button type="button" id="dm-remove-no">Keep</button></div>
+  </section>
   <section id="dm-give"></section>
   <section id="dm-askroll"></section>
   <section id="dm-creatures-box"><h3>Add monsters</h3>
@@ -232,8 +236,7 @@
     <label class="check"><input type="checkbox" id="dm-hidden"> Add them hidden from the players</label>
     <h4 class="cond-h">Condition on the selected creature</h4>
     <div class="row cond-row"><select id="dm-cond" aria-label="Condition"></select><button type="button" id="dm-cond-set">Apply to selected</button><button type="button" id="dm-cond-clear">Remove</button></div>
-    <div class="row"><button type="button" id="dm-place">Place selected…</button><button type="button" id="dm-hide" disabled>Hide selected</button><button type="button" id="dm-remove" disabled>Remove selected</button><button type="button" id="dm-fly" disabled>Give selected flight</button><select id="dm-size" disabled aria-label="Size of the selected creature"><option value="tiny">Tiny</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="huge">Huge</option><option value="gargantuan">Gargantuan</option></select><button type="button" id="dm-rest">Long rest</button><button type="button" id="dm-rest-all" title="Everyone on the map rests: monsters get back their uses per day">Long rest (everyone)</button></div>
-    <div class="row qe-sure" id="dm-remove-sure" role="alertdialog" aria-labelledby="dm-remove-ask" hidden><span id="dm-remove-ask"></span><button type="button" id="dm-remove-yes" class="leave">Yes, remove</button><button type="button" id="dm-remove-no">Keep</button></div>
+    <div class="row"><button type="button" id="dm-fly" disabled>Give selected flight</button><select id="dm-size" disabled aria-label="Size of the selected creature"><option value="tiny">Tiny</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="huge">Huge</option><option value="gargantuan">Gargantuan</option></select><button type="button" id="dm-rest">Long rest</button><button type="button" id="dm-rest-all" title="Everyone on the map rests: monsters get back their uses per day">Long rest (everyone)</button></div>
     <div class="row"><button type="button" id="dm-refresh-party" title="Make each party character again from its saved sheet, so it picks up what the content has gained since">Refresh the party</button></div>
     <p class="note">Refresh the party makes every character that has a saved sheet again from it. A character typed in by hand has none and is skipped.</p>
   </section>
@@ -459,17 +462,30 @@
       <section class="start-sec">
         <h2><button type="button" id="start-host" class="start-choice" data-choice="host" aria-expanded="false" aria-controls="start-host-panel"><span class="sc-name">Host</span><span class="sc-note">Run a table as the DM</span></button></h2>
         <div id="start-host-panel" class="start-panel" hidden>
-          <h3 class="start-h">Host a table</h3>
-          <label for="lobby-map">Starting map</label><select id="lobby-map"></select>
-          <p class="note" id="lobby-map-grid" hidden></p>
-          <div id="lobby-grid" role="radiogroup" aria-label="Which grid to play the valley on">
-            <label><input type="radio" name="lobby-grid" value="square" checked><span>Valley on squares</span></label>
-            <label><input type="radio" name="lobby-grid" value="hex"><span>Valley on hexes</span></label>
+          <h3 class="start-h" id="host-what-h">What are you running?</h3>
+          <div id="host-what" role="group" aria-labelledby="host-what-h">
+            <section class="host-opt" id="host-opt-module" aria-labelledby="host-module-h">
+              <h4 id="host-module-h">A module</h4>
+              <p class="note" id="host-module-note">Choose the module&rsquo;s file. It is checked and reported here, and the table opens on its map and party.</p>
+              <p class="note" id="host-module-last" hidden></p>
+              <div class="row"><button type="button" id="host-module" class="quiet">Choose a module file&hellip;</button></div>
+            </section>
+            <section class="host-opt" id="host-opt-saved" aria-labelledby="host-saved-h">
+              <h4 id="host-saved-h">A saved table</h4>
+              <div class="row"><button type="button" id="lobby-open" class="quiet">Open a saved table…</button></div>
+              <p class="note" id="lobby-open-note">Made a file with Export table? Open it here to host that table again, as a new table with a new code.</p>
+            </section>
+            <section class="host-opt" id="host-opt-valley" aria-labelledby="host-valley-h">
+              <h4 id="host-valley-h">The starter valley</h4>
+              <label for="lobby-map">Starting map</label><select id="lobby-map"></select>
+              <p class="note" id="lobby-map-grid" hidden></p>
+              <div id="lobby-grid" role="radiogroup" aria-label="Which grid to play the valley on">
+                <label><input type="radio" name="lobby-grid" value="square" checked><span>Valley on squares</span></label>
+                <label><input type="radio" name="lobby-grid" value="hex"><span>Valley on hexes</span></label>
+              </div>
+              <div class="row"><button type="button" id="lobby-host">Host a table</button></div>
+            </section>
           </div>
-          <div class="row"><button type="button" id="lobby-host">Host a table</button></div>
-          <div class="row"><button type="button" id="lobby-open" class="quiet">Open a saved table…</button></div>
-          <p class="note" id="lobby-open-note">Made a file with Export table? Open it here to host that table again, as a new table with a new code.</p>
-          <p class="note" id="start-host-module">Hosting an adventure? Host the table, then open the DM tab and choose Add a module.</p>
           <section id="lobby-desk" hidden aria-labelledby="lobby-desk-h">
             <h2 id="lobby-desk-h">My tables</h2>
             <p class="note" id="lobby-desk-note" role="status"></p>

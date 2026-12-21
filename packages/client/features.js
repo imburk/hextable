@@ -118,8 +118,15 @@ export function twoTap(btn, label, armedLabel) {
   };
 }
 
+// #2012 (KT47 #8): while a Short Rest is open the desk says so: how many may still spend a Hit Point Die, and a way to close it. '' when none is open.
+export const restChipWords = (S) => {
+  if (!Array.isArray(S?.restOpen?.ids) || S.encounter) return '';
+  const n = S.restOpen.ids.map((id) => S.entities[id]).filter((x) => x && !x.dead && x.hp > 0 && (x.hd ?? 0) > 0).length;
+  return `Short Rest open: ${n} may still spend \u00b7 Close`;
+};
+
 // The DM's Short Rest: a small panel to choose how many Hit Point Dice each member spends.
-export function initShortRest({ host, act, getState, after = () => {} }) {
+export function initShortRest({ host, act, getState, after = () => {}, chip = null, isDM = () => true }) {
   const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'dm-short-rest'; btn.textContent = 'Short rest…';
   // A card of its own over the map, not a section of a DM screen: the d20 menu's Rest row and the DM tools' button both open it at the form.
   const box = document.createElement('div'); box.id = 'dm-short-box'; box.hidden = true; box.className = 'qb-gain rest-card';
@@ -131,6 +138,8 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
   const hostTap = twoTap(host, hostLabel, 'Roll their Death Saves: rest anyway');
   host.addEventListener?.('click', (ev) => { if (!hostTap.tap(dyingHeroes(getState()).length > 0)) ev.stopImmediatePropagation(); }, true);
   const close = () => { box.hidden = true; };
+  const closeRest = () => act({ type: 'closeRest' });       // the card's "Close the rest" and the desk chip send the same action
+  if (chip) chip.onclick = () => closeRest();
   const head = (text) => {
     const bar = document.createElement('div'); bar.className = 'rest-head';
     const h = document.createElement('h4'); h.textContent = text;
@@ -152,7 +161,7 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
       const wait = stay.filter((x) => x.hp > 0 && (x.hd ?? 0) > 0), p = document.createElement('p'); p.id = 'sr-open-now'; p.className = 'note';
       p.textContent = `The rest is open. ${wait.length ? `Still able to spend a die: ${wait.map((x) => `${x.name} (${x.hd} left)`).join(', ')}.` : 'Nobody has a die left to spend.'}`;
       const cl = document.createElement('button'); cl.type = 'button'; cl.id = 'dm-close-rest'; cl.textContent = 'Close the rest';
-      cl.onclick = () => { act({ type: 'closeRest' }); box.hidden = true; };
+      cl.onclick = () => { closeRest(); box.hidden = true; };
       box.append(p, cl);
     }
     const theirs = (e) => !!ownerOf(S, e) && e.kind === 'pc';
@@ -210,5 +219,5 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
     const acts = document.createElement('div'); acts.className = 'rest-actions'; acts.append(go, lg);
     box.append(...warnings, lets, acts); box.hidden = false; after(box); go.focus?.({ preventScroll: true });
   };
-  return { sync(S) { const d = dyingHeroes(S); hostWarn.textContent = d.map(dyingWarning).join('. '); hostWarn.hidden = !d.length; if (!d.length) hostTap.reset(); btn.disabled = !!S.encounter; box.hidden = box.hidden || !!S.encounter; if (!box.hidden && !S.encounter && sigOf(S) !== seen) draw(); } };
+  return { sync(S) { if (chip) { const w = isDM() ? restChipWords(S) : ''; chip.hidden = !w; if (chip.textContent !== w) chip.textContent = w; } const d = dyingHeroes(S); hostWarn.textContent = d.map(dyingWarning).join('. '); hostWarn.hidden = !d.length; if (!d.length) hostTap.reset(); btn.disabled = !!S.encounter; box.hidden = box.hidden || !!S.encounter; if (!box.hidden && !S.encounter && sigOf(S) !== seen) draw(); } };
 }

@@ -14,7 +14,7 @@ import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked } from './shared/imbue.js';
 import { attackRefusal } from './shared/weapons.js';
-import { handsRow, handsHtml, drawFirst, onlyFirst } from './handsrow.js';
+import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
@@ -454,14 +454,14 @@ export function attackRows(S, e, { mode = null } = {}) {
     }
     return rows;
   }
-  for (const a of e.bond?.noAttack ? [] : e.attacks ?? []) {
+  for (const a of e.bond?.noAttack ? [] : heldFirst(S, e, e.attacks ?? [])) {       // #2017: with the table's rule on, the weapon in hand first; else the sheet's order (handsrow.js `heldFirst`)
     const armed = armedBy(mode, 'attack', a.id), flurry = !!b?.bonusAttacks && b.bonusAttacks.with === a.id && b.bonusAttacks.left > 0;
     const bonusTime = !flurry && a.time === 'bonus', pooled = mineTurn && !flurry && !bonusTime && !!b.attacks && fromPool(b, a.id);
     const time = flurry || pooled ? null : bonusTime ? 'bonus' : 'action';
     const reach = a.type === 'melee' ? `reach ${a.reach ?? 5} ft` : a.range ? `range ${a.range[0]}/${a.range[1]} ft` : '';
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
     const hf = drawFirst(S, e, a, { bonus: flurry || bonusTime });       // handsrow.js: the table holds attacks to the weapons in hand and this one is not ready
-    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : /is not in hand/.test(hf.why) ? 'Sheathed' : 'Hands full') : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
+    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : hf.short) : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
       chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && (!mode.extra || (!!hf?.first && onlyFirst(mode.extra))), arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id, ...(hf?.first ? { extra: { first: hf.first } } : {}) }, ranged: a.type === 'ranged' };
     if (hf && !hf.first) Object.assign(row, { kind: 'hands', handsWhy: hf.why, dim: true, arm: undefined, mode: undefined });       // nothing one change fixes: a tap opens the Hands row with the engine's sentence
     rows.push(row);
@@ -1573,17 +1573,19 @@ export function initActionPanel(ctx) {
   if (pick) { pick.value = pref(); pick.onchange = () => { prefs.set('hextable.panelTab', pick.value); sel = { key: '', tab: null }; ctx.render(); }; }
 
   // The Hands row (handsrow.js): what is in each hand and what a tap on a chip offers. `handsOpen`: 'stow:<key>', 'empty' or 'shield', for the creature `handsFor`.
-  let handsOpen = '', handsFor = null;
-  const handsHead = (S, e) => {
+  let handsOpen = '', handsFor = null, handsUnfold = false;      // #2017: `handsUnfold`: the folded line of a table whose rule is off, opened
+  // `where`: 'top' (above the attacks: the rule is on), 'under' (one line under them: the rule is off, handsrow.js `handsPlace`) or null (the Items tab: the whole row, whatever the rule).
+  const handsHead = (S, e, where = null) => {
     if (handsFor !== e.id) { handsFor = e.id; handsOpen = ''; }
     const h = ctx.mine(e) ? handsRow(S, e, { dry: ctx.canDry?.() ? ctx.dry : null }) : null;
-    if (!h) return '';
+    if (!h || (where && handsPlace(h) !== where)) return '';
     const sh = shieldRow(S, e);
-    return handsHtml(h, { open: handsOpen, shield: sh && e.shield ? { ...sh, why: sh.why || '' } : null });
+    return handsHtml(h, { open: handsOpen, shield: sh && e.shield ? { ...sh, why: sh.why || '' } : null, ...(where === 'under' ? { fold: { unfold: handsUnfold } } : {}) });
   };
   const handsClick = (ev) => {
     const S = ctx.state(), e = S.entities[ctx.selected()];
-    const chip = ev.target.closest('[data-hand]'), go = ev.target.closest('[data-wield]');
+    const chip = ev.target.closest('[data-hand]'), go = ev.target.closest('[data-wield]'), fold = ev.target.closest('[data-hands-fold]');
+    if (fold) { handsUnfold = !handsUnfold; handsOpen = ''; return ctx.render(); }
     if (!e || (!chip && !go)) return;
     if (chip) { handsOpen = handsOpen === chip.dataset.hand ? '' : chip.dataset.hand; return ctx.render(); }
     if (ctx.skipping()) return;
@@ -1600,10 +1602,10 @@ export function initActionPanel(ctx) {
     let head = '';
     if (id === 'move') head = moveHead(S, e);
     if (id === 'move' || id === 'attacks' || id === 'companions') head += ctx.comp?.picker(e) ?? '';
-    if (id === 'attacks') head = handsHead(S, e) + head;
+    if (id === 'attacks') head = handsHead(S, e, 'top') + head;
     if (id === 'heal' && !list.length) head += `<p class="ap-why-line">${esc(`${e.name} has no healing spell or item.`)}</p>`;
     rowsBy[id] = list;
-    setHtml(panes[id], listHtml(head, list));
+    setHtml(panes[id], listHtml(head, list) + (id === 'attacks' ? handsHead(S, e, 'under') : ''));       // #2017: with the table's rule off the Hands row is one line under the attacks
     ctx.comp?.after(panes[id]);
   }
 

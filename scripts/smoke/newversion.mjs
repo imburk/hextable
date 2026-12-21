@@ -1,6 +1,6 @@
-import { scenario, wait, open, playSolo, closePanels, sleep, waitShown } from './lib.mjs';
+import { scenario, wait, open, playSolo, closePanels, sleep, waitShown, calm } from './lib.mjs';
 
-// ---------- "A new version is ready" (#646): the build id is checked on load, when the tab is shown again (solo) and when a table reconnects ----------
+// ---------- "New version: reload when ready" (#646, #2031): the build id is checked on load, when the tab is shown again (solo) and when a table reconnects ----------
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }) : null);
 
 // build.json answers come from here: the server's real stamp (the build the page carries in its meta) until `now.commit` is set, which is the "deploy".
@@ -38,20 +38,31 @@ async function solo(browser, url, label, opts, phone) {
         now.commit = 'bbb2222';
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
         await bannerShown(page);
-        if ((await page.textContent('#new-version span')) !== 'A new version is ready') throw new Error('wrong words');
+        if ((await page.textContent('#new-version span')) !== 'New version: reload when ready') throw new Error('wrong words');
         await geometry(page, vw, vh);
         await shot(page, `newversion-solo-${phone ? 'phone' : 'wide'}`);
       });
-      await run.do('the game is still usable: Later hides it, and it stays hidden for this build', async () => {
+      await run.do('the game is still usable: Later hides it, and it stays hidden through more checks and a newer build', async () => {
         await (phone ? page.tap('#new-version-later') : page.click('#new-version-later'));
         await bannerShown(page, false);
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await sleep(400);
-        if (await rect(page, '#new-version')) throw new Error('came back for the same build');
-      });
-      await run.do('another new build shows it again; Reload reloads the page', async () => {
+        if (await rect(page, '#new-version')) throw new Error('came back at the next check');
         now.commit = 'ccc3333';
-        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-        await bannerShown(page);
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await sleep(600);
+        if (await rect(page, '#new-version')) throw new Error('came back for a newer build, with no calm moment between');
+      });
+      await run.do('a fight puts it away; when the fight ends, the next calm moment brings it back (#2031)', async () => {
+        await page.evaluate(() => { const h = window.hextable; document.getElementById('dm-auto').checked = false; h.act({ type: 'setting', key: 'autoEngage', value: false }); h.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }); });
+        await wait(page, () => !!window.hextable.state.encounter, null, 8000);
+        await calm(page); await sleep(1500);      // the beats of the start are played, and the page has looked at the state
+        if (await rect(page, '#new-version')) throw new Error('the chip shows in a fight');
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await sleep(400);
+        if (await rect(page, '#new-version')) throw new Error('a check in a fight shows the chip');
+        await page.evaluate(() => { window.hextable.act({ type: 'endEncounter' }); });
+        await wait(page, () => !window.hextable.state.encounter, null, 8000);
+        await bannerShown(page);      // the page looks at the state every second
+      });
+      await run.do('Reload reloads the page', async () => {
         now.commit = null;                  // the reload brings the server's own page, which is the build it now answers
         const nav = page.waitForNavigation({ timeout: 10000 });
         await (phone ? page.tap('#new-version-reload') : page.click('#new-version-reload'));

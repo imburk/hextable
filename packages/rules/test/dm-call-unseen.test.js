@@ -3,6 +3,8 @@
 // #1749 (playtest E1) changed one case of it: where the arena holds no foe the party can know of, the foes on ground not shown are the fight the DM called, and are in the initiative order unseen (every
 // participant rolls Initiative). The tests below that had only such foes now give the yard a foe in plain sight ("Near") to keep the #1719 case, and the new case has its own tests at the end and a twin
 // in packages/server/test/twin-worlds.test.js ("initiative with every foe unshown").
+// #2024: a won fight is held open only for a foe the party knew of at the call that stands outside the order (the test of a foe in sight below); foes the party does not know of end it as before, with the DM's note.
+// packages/rules/test/fight-left-out.test.js holds the new rule.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
@@ -123,6 +125,7 @@ const won = (s) => {
   return events;
 };
 const wonNote = (events) => events.filter((e) => e.type === "manual" && e.name === "Fight won");
+const heldNote = (events) => events.filter((e) => e.type === "manual" && e.name === "Foes still stand");
 
 test("a won fight with foes standing on the unshown ledge tells the DM alone, naming them and the place", () => {
   const s = table({ foes: 2, near: { q: 4, r: 0 } });
@@ -138,17 +141,18 @@ test("a won fight with foes standing on the unshown ledge tells the DM alone, na
   assert.ok(!JSON.stringify(told).includes("Fight won") && !JSON.stringify(told).includes("Ledge"), "a player is sent nothing of them");
 });
 
-test("a won fight with a foe in sight but outside the order (a late spawn, or kept out) is named too, without a place to show", () => {
+test("a foe in sight but outside the order (a late spawn, or kept out) holds the fight open too, named without a place to show", () => {
   const s = table({ foes: 0, near: { q: 4, r: 0 } });
   must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
   const near = named(s, "Near");
   s.encounter.order = s.encounter.order.filter((o) => o.id !== near.id);   // outside the order, in a shown yard and in the arena
   s.encounter.turn = Math.min(s.encounter.turn, s.encounter.order.length - 1);
   const events = [];
-  for (let i = 0; i < 12 && s.encounter; i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events);
-  const notes = wonNote(events);
+  for (let i = 0; i < 12; i++) events.push(...must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }).events);
+  assert.ok(s.encounter, "still on");
+  const notes = heldNote(events);
   assert.equal(notes.length, 1);
-  assert.equal(notes[0].text, "The fight is won, but one foe still stands in its arena and was not fought. Outside the initiative order: Near. Call for initiative again to fight them, or deal with them as you see fit.");
+  assert.equal(notes[0].text, "Foes still stand: one is outside the initiative order, so the fight is not over. Near. Bring it in (the desk's Show it shows them and rolls Initiative), or end the fight.");
   assert.ok(!viewEvents(events, s, PAT).some((e) => e.type === "manual"));
 });
 

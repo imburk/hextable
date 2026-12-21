@@ -3,3 +3,10 @@
 #new-version[hidden] { display: none; }
 #new-version button { min-width: 44px; min-height: 44px; }
 #new-version-reload { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+/* #2031: the chip is quiet (a calm moment only): a thin line, no shadow, the Reload button not filled. */
+#new-version.chip { border-color: var(--line); box-shadow: none; font-weight: 400; font-size: 14px; opacity: .92; }
+#new-version.chip #new-version-reload { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 600; }
+/* The one case that must be reloaded at once (the table's state is not one this page can play): urgent, the words wrap, Reload is the loud button. */
+#new-version.must { z-index: 9; flex-wrap: wrap; border: 2px solid var(--bad); box-shadow: 0 0 0 3px #e0685a40, 0 4px 20px #000a; font-size: 16px; padding: 10px 10px 10px 14px; max-width: min(calc(100% - 24px), 440px); }
+#new-version.must span { flex: 1 1 220px; }
+#new-version.must #new-version-reload { background: var(--bad); border-color: var(--bad); color: #1d1210; font-weight: 800; }

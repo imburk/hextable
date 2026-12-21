@@ -218,12 +218,13 @@ async function drawerPass(browser, url, label, opts) {
         }
         // M10: a page with sections keeps its own name while a section is open; the section's bar says it is open, and Left shuts it with the focus on its bar.
         await openMenu(page, 'dm/creatures');
-        // #1735: the Creatures screen is short bars with none open (it was one list of about 390 controls); one tap opens one section and shuts the one before.
-        { const f = await page.evaluate(() => { const s = document.getElementById('dm-sec-creatures'), v = (e) => e.getClientRects().length > 0; return { bars: [...s.querySelectorAll(':scope > .fold-bar')].filter(v).length, open: [...s.querySelectorAll(':scope > .fold-bar[aria-expanded="true"]')].length, controls: [...s.querySelectorAll('button, input, select, textarea')].filter(v).length, h: Math.round(s.getBoundingClientRect().height) }; });
-          if (f.bars < 5 || f.open !== 0 || f.controls !== f.bars || f.h > 400) throw new Error(`the Creatures screen on opening: ${JSON.stringify(f)}`);
+        // #1735: the Creatures screen is short bars with none open (it was one list of about 390 controls). #2021: Place selected, Hide and Remove lead it (the Selected creature block), and a tap on a bar opens its section in place without shutting another.
+        { const f = await page.evaluate(() => { const s = document.getElementById('dm-sec-creatures'), v = (e) => e.getClientRects().length > 0; return { bars: [...s.querySelectorAll(':scope > .fold-bar')].filter(v).length, open: [...s.querySelectorAll(':scope > .fold-bar[aria-expanded="true"]')].length, controls: [...s.querySelectorAll('button, input, select, textarea')].filter(v).length, selected: [...s.querySelectorAll('#dm-selected button')].filter(v).map((b) => b.id).join(), h: Math.round(s.getBoundingClientRect().height) }; });
+          if (f.bars < 5 || f.open !== 0 || f.selected !== 'dm-place,dm-hide,dm-remove' || f.controls !== f.bars + 3 || f.h > 480) throw new Error(`the Creatures screen on opening: ${JSON.stringify(f)}`);
           await openFold(page, 'give'); await openFold(page, 'creatures');
           const g = await page.evaluate(() => ({ give: document.getElementById('dm-fold-give').getAttribute('aria-expanded'), sec: document.getElementById('dm-give').getClientRects().length > 0, spawn: document.getElementById('dm-spawn').getClientRects().length > 0 }));
-          if (g.give !== 'false' || g.sec || !g.spawn) throw new Error(`one open at a time: ${JSON.stringify(g)}`); }
+          if (g.give !== 'true' || !g.sec || !g.spawn) throw new Error(`a section opens in place and the others stay: ${JSON.stringify(g)}`);
+          await page.click('#dm-fold-give'); await wait(page, () => document.getElementById('dm-fold-give').getAttribute('aria-expanded') === 'false' && document.getElementById('dm-fold-creatures').getAttribute('aria-expanded') === 'true'); }
         if ((await page.textContent('#drawer-title')) !== 'DM tools') throw new Error(`the heading with a section open: ${await page.textContent('#drawer-title')}`);
         if (await shown(page, '#drawer-back')) throw new Error('a section of a page is not a screen under it: there is no way back to show');
         if ((await page.getAttribute('#acc-bar-dm-creatures', 'aria-expanded')) !== 'true' || !(await shown(page, '#dm-spawn'))) throw new Error('Creatures is not open');
@@ -369,8 +370,8 @@ async function drawerPass(browser, url, label, opts) {
         await openMenu(page, 'dice');
         for (const id of ['dice-show', 'pace-pick', 'dice-auto-mine']) if (!(await shown(page, '#' + id))) throw new Error(`#${id} is not on the Dice screen`);
       });
-      await run.do('M10, one accordion: with none open every bar shows its tip; one section is open at a time, the bars before it stay at the top and those after it at the bottom, and it scrolls by itself', async () => {
-        for (const leaf of ['settings', 'dm', 'log']) {
+      await run.do('M10, one accordion: with none open every bar shows its tip; one section is open at a time, the bars before it stay at the top and those after it at the bottom, and it scrolls by itself (DM tools, #2021: sections open in place, more than one may be open, and the page is the only scroller)', async () => {
+        for (const leaf of ['settings', 'log']) {
           const panel = { settings: 'settings', dm: 'dm', log: 'log' }[leaf];
           const first = await page.evaluate((p) => [...document.querySelectorAll(`#${p} > .acc-sec:not([hidden])`)].map((x) => x.dataset.sec), panel);
           await openMenu(page, `${leaf}/${first[0]}`); await page.click(`#acc-bar-${leaf}-${first[0]}`); await wait(page, (l) => document.getElementById('drawer').dataset.path === l, leaf);
@@ -396,12 +397,36 @@ async function drawerPass(browser, url, label, opts) {
           if ((await page.evaluate(() => document.activeElement?.id)) !== `acc-bar-${leaf}-${last}`) throw new Error(`${leaf}: the focus left the bar`);
           await page.click(`#acc-bar-${leaf}-${last}`); await wait(page, (l) => document.getElementById('drawer').dataset.path === l, leaf);
         }
-        // A section keeps its own scroll while another place is looked at, and a page remembers which section was open.
-        await openMenu(page, 'dm/rules');
-        await page.evaluate(() => { document.querySelector('#dm > .acc-sec.open > .acc-body').scrollTop = 90; });
-        await openMenu(page, 'turns'); await page.click('#tab-dm'); await wait(page, () => document.getElementById('drawer').dataset.path === 'dm/rules');
-        const kept = await page.evaluate(() => document.querySelector('#dm > .acc-sec.open > .acc-body').scrollTop);
-        if (Math.abs(kept - 90) > 2) throw new Error(`the open section's scroll was ${kept}, not 90, after coming back`);
+        // DM tools (#2021): with none open every bar shows its tip; a tap opens a section in place and shuts no other; a second tap shuts only that one; the page is never pinned and is the only thing that scrolls.
+        {
+          const dmState = () => page.evaluate(() => {
+            const p = document.getElementById('dm'), bars = [...p.querySelectorAll(':scope > .acc-sec:not([hidden]) > .acc-h > .acc-bar')];
+            const body = document.getElementById('drawer-body'), inner = [...p.querySelectorAll('*')].filter((e) => e.getClientRects().length && /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map((e) => e.id || e.className);
+            return { pin: p.classList.contains('pin'), open: bars.filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.dataset.sec), all: bars.map((b) => b.dataset.sec), small: bars.filter((b) => b.getBoundingClientRect().height < 44).length, bodyScrolls: /(auto|scroll)/.test(getComputedStyle(body).overflowY), inner };
+          });
+          await openMenu(page, 'dm/rules'); await page.click('#acc-bar-dm-rules'); await wait(page, () => document.getElementById('drawer').dataset.path === 'dm');
+          for (const sec of (await dmState()).open) { await page.click(`#acc-bar-dm-${sec}`); }
+          const shut = await page.evaluate(() => [...document.querySelectorAll('#dm > .acc-sec:not([hidden]) .acc-bar')].map((b) => ({ sec: b.dataset.sec, h: b.getBoundingClientRect().height, tip: b.querySelector('.acc-tip').textContent.trim(), tipShown: getComputedStyle(b.querySelector('.acc-tip')).display !== 'none', open: b.getAttribute('aria-expanded') })));
+          if (shut.length < 2 || shut.some((b) => b.open !== 'false' || b.h < 52 || !b.tip || !b.tipShown)) throw new Error(`dm, none open: ${JSON.stringify(shut)}`);
+          const first = shut.map((b) => b.sec);
+          for (const sec of first.slice(0, 3)) { await page.click(`#acc-bar-dm-${sec}`); await wait(page, (w) => document.getElementById('drawer').dataset.path === w, `dm/${sec}`); }
+          let at = await dmState();
+          if (at.open.join() !== first.slice(0, 3).join()) throw new Error(`dm: after three taps ${at.open} are open, not ${first.slice(0, 3)}`);
+          if (at.pin || at.inner.length || !at.bodyScrolls || at.small) throw new Error(`dm: the page is pinned, has an inner scroll, or a bar is under 44 px: ${JSON.stringify(at)}`);
+          const gap = await page.evaluate(() => { const body = document.getElementById('drawer-body').getBoundingClientRect(); return [...document.querySelectorAll('#dm > .acc-sec.open > .acc-body')].every((b) => { const r = b.getBoundingClientRect(); return r.height > 0 && r.left >= body.left - 1 && r.right <= body.right + 1; }); });
+          if (!gap) throw new Error('dm: an open section does not sit inside the page');
+          await page.click(`#acc-bar-dm-${first[1]}`); await page.waitForTimeout(150);
+          at = await dmState();
+          if (at.open.join() !== [first[0], first[2]].join()) throw new Error(`dm: a second tap on ${first[1]} left ${at.open} open`);
+          if (!(await page.evaluate((s0) => document.getElementById('acc-bar-dm-' + s0).getAttribute('aria-expanded') === 'true', first[0]))) throw new Error('dm: shutting one section shut another');
+          // the page keeps its one scroll while a section opens or shuts, and a page remembers the scroll when another place is looked at
+          await page.evaluate(() => { document.getElementById('drawer-body').scrollTop = 90; });
+          await openMenu(page, 'turns'); await page.click('#tab-dm'); await wait(page, () => document.getElementById('drawer').dataset.path.split('/')[0] === 'dm');
+          const kept = await page.evaluate(() => document.getElementById('drawer-body').scrollTop);
+          if (Math.abs(kept - 90) > 2) throw new Error(`the page's scroll was ${kept}, not 90, after coming back`);
+          at = await dmState();
+          if (at.open.join() !== [first[0], first[2]].join()) throw new Error(`dm: coming back found ${at.open} open`);
+        }
         // The character's page: the sheet is its last section; with a section open the status block is compact and every other bar is still on the screen.
         await openMenu(page, 'sheet');
         const ch = await page.evaluate(() => {

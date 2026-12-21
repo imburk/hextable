@@ -54,3 +54,132 @@ test('turning on Spells and attacks asks first (#649); turning it off or choosin
   for (const to of ['off', 'casts']) for (const from of [undefined, 'off', 'casts', 'all']) assert.equal(strikeFirstNeedsAsk(from, to), false, `${from} to ${to}`);
   assert.ok(STRIKE_FIRST_WARNING.split(/(?<=\.)\s/).length <= 2, 'one or two sentences');
 });
+
+// ---- #2012 (KT47 #6): a table rule chosen while the monsters' beats play is held, kept on the control, and sent once the table is still ----
+const { createSettingSender, WAITS_WORDS, initTableControls } = await import(pathToFileURL(join(tmp, 'tablecontrols.js')));
+
+test('#2012: a setting chosen while beats play is not sent then; it is sent once, when the timeline is still', () => {
+  let busy = true, still = null; const sent = [], notes = [];
+  const s = createSettingSender({ act: (a) => sent.push(a), busy: () => busy, onStill: (cb) => { still = cb; }, note: (k, on) => notes.push([k, on]) });
+  s.send('weaponsInHand', 'on');
+  assert.deepEqual(sent, [], 'nothing is sent while the beats play');
+  assert.ok(s.has('weaponsInHand'));
+  assert.deepEqual(notes, [['weaponsInHand', true]], 'the control says it waits');
+  s.send('weaponsInHand', 'off'); s.send('weaponsInHand', 'on');
+  busy = false; still();
+  assert.deepEqual(sent, [{ type: 'setting', key: 'weaponsInHand', value: 'on' }], 'one send, the last value chosen');
+  assert.deepEqual(notes.at(-1), ['weaponsInHand', false]);
+  assert.ok(!s.has('weaponsInHand'));
+  still?.(); assert.equal(sent.length, 1, 'and only once');
+});
+
+test('#2012: two settings held together are both sent; beats that start again put the send off again', () => {
+  let busy = true, calls = 0, still = null; const sent = [];
+  const s = createSettingSender({ act: (a) => sent.push(a), busy: () => busy, onStill: (cb) => { calls++; still = cb; } });
+  s.send('weaponsInHand', 'on'); s.send('loadBesideShield', 'on');
+  assert.equal(calls, 1, 'one wait for both');
+  still(); assert.deepEqual(sent, [], 'the next run of beats had begun: still held');
+  assert.equal(calls, 2, 'it waits again');
+  busy = false; still();
+  assert.deepEqual(sent.map((a) => `${a.key}=${a.value}`), ['weaponsInHand=on', 'loadBesideShield=on']);
+});
+
+test('#2012: with nothing playing a setting goes at once, and a held one for the same key is let go', () => {
+  let busy = true, still = null; const sent = [];
+  const s = createSettingSender({ act: (a) => sent.push(a), busy: () => busy, onStill: (cb) => { still = cb; } });
+  s.send('loadBesideShield', 'on'); busy = false; s.send('loadBesideShield', 'off');
+  assert.deepEqual(sent, [{ type: 'setting', key: 'loadBesideShield', value: 'off' }]);
+  still(); assert.equal(sent.length, 1, 'the held value did not come back');
+});
+
+// A page of stand-ins that make themselves on the first ask, enough to build the controls and press them.
+function fakePage() {
+  const els = new Map();
+  const make = (id) => {
+    const e = { id, value: '', hidden: false, textContent: '', innerHTML: '', checked: false, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, children: [],
+      addEventListener() {}, setAttribute() {}, focus() {}, insertAdjacentHTML() {}, after(p) { els.set(p.id, p); }, closest: () => make(`${id}:closest`), querySelector: () => null };
+    return e;
+  };
+  globalThis.document = {
+    getElementById: (id) => { if (!els.has(id)) { if (id.startsWith('dm-wait-')) return null; els.set(id, make(id)); } return els.get(id); },
+    getElementsByName: () => [],
+    createElement: (tag) => make(`new-${tag}`),
+    body: { append() {} },
+  };
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
+  return (id) => document.getElementById(id);
+}
+
+test('#2012: a control keeps the chosen value while it is held, shows the note, and the value goes when the table is still', () => {
+  const $ = fakePage();
+  let busy = true, still = null; const sent = []; let state = { settings: {} };
+  const tc = initTableControls({ act: (a) => sent.push(a), getState: () => state, isDM: () => true, toast() {}, busy: () => busy, onStill: (cb) => { still = cb; } });
+  tc.sync(state);
+  $('dm-hands').value = 'on'; $('dm-hands').onchange({ target: $('dm-hands') });
+  assert.deepEqual(sent, []);
+  assert.equal($('dm-wait-weaponsInHand').textContent, WAITS_WORDS);
+  assert.equal($('dm-wait-weaponsInHand').hidden, false);
+  tc.sync(state);       // an update arrives, still without the setting
+  assert.equal($('dm-hands').value, 'on', 'the chosen value is kept');
+  busy = false; still();
+  assert.deepEqual(sent, [{ type: 'setting', key: 'weaponsInHand', value: 'on' }]);
+  assert.equal($('dm-wait-weaponsInHand').hidden, true);
+});
+
+test('#2012: when the table refuses the setting, the control goes back to the value in state', () => {
+  const $ = fakePage();
+  const sent = []; const state = { settings: { weaponsInHand: 'off' } };
+  const tc = initTableControls({ act: (a) => sent.push(a), getState: () => state, isDM: () => true, toast() {} });
+  tc.sync(state);
+  $('dm-hands').value = 'on'; $('dm-hands').onchange({ target: $('dm-hands') });
+  assert.equal(sent.length, 1, 'sent at once while nothing plays');
+  tc.refused();
+  assert.equal($('dm-hands').value, 'off');
+  assert.equal($('dm-hands-text').textContent, handsLine('off'));
+  function handsLine(v) { return v === 'off' ? 'Characters attack with any weapon they carry. What each hand holds is still kept, and refuses nothing.' : ''; }
+});
+
+// ---- #2016: the desk's other setting controls (built in app.js) go through the same held sender ----
+const { showHeld, APP_CONTROL, TICKED } = await import(pathToFileURL(join(tmp, 'tablecontrols.js')));
+
+test('#2016: a setting chosen from an app.js control while beats play is sent once, when the table is still, with its note and its chosen value kept', () => {
+  const $ = fakePage();
+  let busy = true, still = null; const sent = []; const state = { settings: {} };
+  const tc = initTableControls({ act: (a) => sent.push(a), getState: () => state, isDM: () => true, toast() {}, busy: () => busy, onStill: (cb) => { still = cb; } });
+  assert.equal(tc.setting('sight', 'los'), true, 'held');
+  assert.deepEqual(sent, [], 'not sent while the beats play');
+  assert.equal($('dm-wait-sight').textContent, WAITS_WORDS);
+  assert.equal($('dm-wait-sight').hidden, false);
+  $('dm-sight').value = 'rooms';        // the page's own repaint of the desk writes the table's value over the control
+  tc.showHeld();
+  assert.equal($('dm-sight').value, 'los', 'the chosen value is put back');
+  tc.setting('sight', 'light');
+  busy = false; still();
+  assert.deepEqual(sent, [{ type: 'setting', key: 'sight', value: 'light' }], 'one send, the last value chosen');
+  assert.equal($('dm-wait-sight').hidden, true);
+  assert.equal(tc.has('sight'), false);
+  assert.equal(tc.setting('cover', 'off'), false, 'with the table still it goes at once');
+  assert.deepEqual(sent.at(-1), { type: 'setting', key: 'cover', value: 'off' });
+});
+
+test('#2016: a tick box held shows as ticked or not from the value it will send; every desk control has an id', () => {
+  const $ = fakePage();
+  const box = $('dm-climb');
+  showHeld(box, 'climbing', 'off'); assert.equal(box.checked, false);
+  showHeld(box, 'climbing', 'on'); assert.equal(box.checked, true);
+  showHeld(box, 'legendaryWindows', false); assert.equal(box.checked, false);
+  showHeld(box, 'autoEngage', true); assert.equal(box.checked, true);
+  const sel = $('dm-engage-range'); showHeld(sel, 'engageRange', 30); assert.equal(sel.value, '30');
+  for (const k of Object.keys(TICKED)) assert.ok(APP_CONTROL[k], `${k} has a control`);
+  for (const k of ['sight', 'cover', 'vertical', 'creatureCover', 'climbing', 'autoEngage', 'engageRange', 'passiveFind', 'unseenTurns', 'foeHealth', 'diceThrow', 'legendaryWindows', 'legendaryResistance', 'characters']) assert.match(APP_CONTROL[k], /^dm-/);
+});
+
+test('#2016: a refused setting from an app.js control lets go of what was held and says it put the controls back', () => {
+  const $ = fakePage();
+  let busy = true; const sent = []; const state = { settings: {} };
+  const tc = initTableControls({ act: (a) => sent.push(a), getState: () => state, isDM: () => true, toast() {}, busy: () => busy, onStill: () => {} });
+  assert.equal(tc.refused(), false, 'nothing was sent lately: nothing to put back');
+  busy = false; tc.setting('diceThrow', 'manual');
+  assert.equal(sent.length, 1);
+  assert.equal(tc.refused(), true);
+});

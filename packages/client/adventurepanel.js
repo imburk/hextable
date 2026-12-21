@@ -12,6 +12,7 @@
 // The helpers above `initAdventurePanel` are pure (adventurepanel.test.js).
 import { itemOf } from './shared/adventure.js';
 import { untouchedStarters } from './shared/engine/dm.js';
+import { standingOut } from './shared/engine/encounter.js';
 import { ARENA_RADIUS } from './shared/engine/shared.js';
 import { aloft } from './shared/engine/world.js';
 import { gridOf } from './shared/grid.js';
@@ -231,6 +232,34 @@ export function waitLine(groups) {
 }
 // What Show it sends for one group: the creatures the DM hid are shown first (a hidden one stays out of the fight when its room is shown), then the room, and the engine brings them in.
 export const showSteps = (g) => [...g.hidden.map((id) => ({ type: 'reveal', actor: id, hidden: false })), { type: 'revealRegion', region: g.region, revealed: true }];
+// ---------- every foe a fight is held open for (#2024) ----------
+// What the engine would hold a won fight open for (`standingOut`, engine/encounter.js: the foes of the arena that are up and outside the order, those the DM hid himself excepted), whether or not a module staged them, grouped by the
+// place they stand in. -> [{ key, region, place, shown, ids, hidden }], `shown` whether that place has been shown to the party, `ids` all who stand there, `hidden` those the DM hid. Show it for one group is a single
+// `joinFight` with `foes` (engine/dm.js): the hidden are shown, the place is shown, and they roll Initiative. The card is drawn for the DM alone.
+export function foesOut(s) {
+  const out = [], map = s?.map;
+  if (!s?.encounter || !map || !Array.isArray(map.regions)) return out;
+  const by = new Map();
+  for (const c of standingOut(s)) {
+    const sf = c.pos ? under(map, c.pos) : null, r = sf ? regionAt(map, sf.level.id, c.pos) : null, region = r?.id ?? '';
+    if (!by.has(region)) by.set(region, { key: `out/${region}`, region, place: String(r?.name || r?.id || 'the arena'), shown: r ? !!r.revealed : true, ids: [], hidden: [] });
+    const g = by.get(region);
+    g.ids.push(c.id);
+    if (c.hidden) g.hidden.push(c.id);
+  }
+  out.push(...by.values());
+  return out;
+}
+// The one line for the DM. Where every group stands in a place not shown it is #1814's, which the adventure smoke pass reads: "6 wait unseen in 2. Barracks. They join when you show that room". Otherwise (a place already shown,
+// and the creatures just outside the order in it) it says where they stand: "2 foes stand outside the fight: 1 in the Yard, 1 in Barracks (not shown)".
+export function outLine(groups) {
+  const n = groups.reduce((sum, g) => sum + g.ids.length, 0);
+  if (!n) return '';
+  if (groups.every((g) => !g.shown)) return waitLine(groups);
+  const where = groups.map((g) => `${g.ids.length} in ${g.place}${g.shown ? '' : ' (not shown)'}`).join(', ');
+  return `${n} ${n === 1 ? 'foe stands' : 'foes stand'} outside the fight: ${where}`;
+}
+export const bringSteps = (g) => [{ type: 'joinFight', foes: [...g.ids] }];
 
 // ---------- the parts of a module's page (#1814) ----------
 // The page shows one part at a time (Here, Encounters, Scenes ...), chosen from a row that stays in view. `avail`: the ids of the parts the module has, in order.
@@ -444,18 +473,19 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   function drawAsk() {
     const a = isDM() ? watch.asks[0] : null, w = isDM() && !a ? watch.waits : [];
     if (!a && !w.length) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; delete card.dataset.key; } return; }
-    const key = a ? a.key : `wait|${w.map((g) => `${g.key}@${g.region}:${g.ids.join(',')}:${g.hidden.length}`).join('|')}`;
+    const key = a ? a.key : `wait|${w.map((g) => `${g.key}:${g.ids.join(',')}:${g.shown}`).join('|')}`;
     const html = a ? `<p>The party is in ${esc(a.place)}. ${esc(a.name)} is staged here.</p><div class="row">${btn('Start the fight', 'data-do="ask-fight"')}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`
-      : `<p class="ap-wait">${esc(waitLine(w))}.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('Leave them', 'data-do="wait-no"', 'quiet')}</div>`;
+      : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">Show it brings them into the fight now.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
     if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
     card.hidden = false;
   }
   card.addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-do]'), a = watch.asks[0];
     if (b && isDM() && S && !a && watch.waits.length) {              // the foes a fight began without (#1814)
-      if (b.dataset.do === 'wait-no') { for (const g of watch.waits) watch.waived.add(`${g.key}@${g.region}`); watch.waits = []; return drawAsk(); }
+      if (b.dataset.do === 'wait-no') { for (const g of watch.waits) watch.waived.add(g.key); watch.waits = []; return drawAsk(); }
+      if (b.dataset.do === 'wait-end') return go([{ type: 'endEncounter' }]);
       const g = watch.waits[Number(b.dataset.i)];
-      if (b.dataset.do === 'wait-show' && g) go(showSteps(g));            // the card goes when they have joined (`look`), so a step that was refused leaves it standing
+      if (b.dataset.do === 'wait-show' && g) go(bringSteps(g));            // the card goes when they have joined (`look`), so a step that was refused leaves it standing
       return;
     }
     if (!b || !a || !isDM() || !S) return;
@@ -467,17 +497,17 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   // The modules as `entering` reads them. Until the copies of every module of a table that was already running are in, nothing is asked: the party standing in a room when the page opens is not walking in.
   function look() {
     if (!S || !isDM()) return drawAsk();
+    // The foes of the fight's arena outside its order (#2024; #1814 asked of a module's own only, and not for a fight found already on): the groups, less those the DM said "Not now" to for this fight. A reload or a restart finds the question as it was.
+    const fight = S.encounter?.id ?? null;
+    if (fight !== watch.fight) watch.waived.clear();
+    watch.fight = fight;
+    watch.waits = foesOut(S).filter((g) => !watch.waived.has(g.key));
     const mods = [], rows = Object.entries(S.campaign?.modules ?? {}).filter(([, r]) => isRec(r) && !r.missing);
     for (const [alias, rec] of rows) { const m = copies.get(alias); if (m) mods.push({ alias, mod: m, rec }); }
     if (watch.based === null) watch.based = rows.length ? false : true;
     const loaded = mods.length === rows.length;
     if (!watch.based && !loaded) return drawAsk();
     const here = entering(S, mods), step = askStep(watch.asked, here, { silent: !watch.based, fight: !!S.encounter });
-    // A fight that began since the last look: who of the module's encounters was left out of it (not for a fight the page found already on). While it lasts, the groups still waiting.
-    const fight = S.encounter?.id ?? null;
-    if (fight !== watch.fight) { watch.waits = []; watch.waived.clear(); if (fight !== null && watch.based) watch.waits = waitingOut(S, mods); }
-    else if (watch.waits.length) watch.waits = waitingOut(S, mods).filter((g) => watch.waits.some((w) => w.key === g.key && w.region === g.region) && !watch.waived.has(`${g.key}@${g.region}`));
-    watch.fight = fight;
     watch.asked = step.asked; watch.based = true;
     const keep = watch.asks.filter((a) => !S.encounter && here.some((x) => x.key === a.key));
     watch.asks = [...keep, ...step.show.filter((x) => !keep.some((a) => a.key === x.key))];

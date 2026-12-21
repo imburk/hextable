@@ -330,6 +330,8 @@ export function html(groups, { line, isOpen, filtered = false }) {
 }
 
 // ---- the page ----
+// #2025: is the reader at the newest line? `bottom` is the list's lower edge and `view` the lower edge of what shows, both in the same space; a little slack counts as at it.
+export const atNewest = (bottom, view, slack = 60) => !(bottom - view > slack);
 // ctx: { root (#log), list (#log-list), prefs, isDM(), nameOf(id), clockText(min), line(entry, inFight), ask(fightId) }
 export function initLogView(ctx) {
   initSpellCards();
@@ -341,6 +343,30 @@ export function initLogView(ctx) {
   let filter = stored();
 
   const scroller = () => { for (let e = ctx.list.parentElement; e; e = e.parentElement) { const o = getComputedStyle(e).overflowY; if ((o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight) return e; } return null; };
+  // #2025: the log shows its newest line when it opens and as lines arrive, unless the reader scrolled up (`follow` false): then "Newest ↓" brings them back.
+  let follow = true;
+  const newest = document.createElement('button');
+  newest.type = 'button'; newest.id = 'log-newest'; newest.textContent = 'Newest \u2193'; newest.hidden = true;
+  newest.style.cssText = 'position:sticky;bottom:8px;margin:6px auto 0;display:block;min-height:44px;padding:6px 16px;border-radius:22px;z-index:2;';
+  ctx.list.after(newest);
+  const edges = () => { const sc = scroller(); if (!sc) return null; const r = sc.getBoundingClientRect(); return { sc, bottom: ctx.list.getBoundingClientRect().bottom, view: r.bottom }; };
+  const seeEnd = () => { const e = edges(); if (!e) return; const by = e.bottom - e.view; if (by > 0) e.sc.scrollTop += by + 8; };
+  const syncNewest = () => { const e = edges(); newest.hidden = !e || follow || atNewest(e.bottom, e.view); };
+  document.addEventListener('scroll', (ev) => {
+    const t = ev.target; if (!(t instanceof Element) || !t.contains(ctx.list)) return;
+    const e = edges(); if (!e) return;
+    follow = atNewest(e.bottom, e.view); syncNewest();
+  }, true);
+  newest.addEventListener('click', () => { follow = true; seeEnd(); syncNewest(); });
+  // Shown again after being hidden (the drawer puts back the scroll it kept, which is not the end): back to the newest line.
+  if (typeof ResizeObserver === 'function') {
+    let was = 0;
+    new ResizeObserver(() => {
+      const h = ctx.list.getBoundingClientRect().height;
+      if (was === 0 && h > 0) { follow = true; seeEnd(); requestAnimationFrame(() => { if (follow) seeEnd(); syncNewest(); }); }
+      was = h;
+    }).observe(ctx.list);
+  }
   function drawChips() {
     const dm = ctx.isDM(), f = activeFilter(filter, dm);
     chips.innerHTML = CHIPS.filter(([k]) => dm || k !== 'dm').map(([k, label]) => `<button type="button" class="lg-chip" data-kind="${k}" aria-pressed="${f.has(k)}">${label}</button>`).join('');
@@ -348,12 +374,13 @@ export function initLogView(ctx) {
   let here = null, hereTimer = 0;      // the entry the last-thing line's chevron opened the log at: marked for a few seconds, through the redraws a live fight makes
   function render(stick = false) {
     if (ctx.root.hidden) return;
-    const sc = scroller(), atEnd = !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60;
+    const stay = follow;
     drawChips();
     const dm = ctx.isDM(), groups = view(m, { filter, dm, nameOf: ctx.nameOf, clockText: ctx.clockText });
     ctx.list.innerHTML = html(groups, { line: ctx.line, filtered: activeFilter(filter, dm).size > 0, isOpen: (g) => open.get(g.id) ?? (g.type === 'fight' ? g.open : g.last) });
     if (here) ctx.list.querySelector(`[data-ln="${lineId(here)}"]`)?.classList.add('lg-here');
-    if (stick || atEnd) (scroller() ?? document.scrollingElement)?.scrollTo?.(0, 1e9);
+    if (stick || stay) { follow = true; seeEnd(); }
+    syncNewest();
   }
   chips.addEventListener('click', (ev) => {
     const k = ev.target.closest?.('.lg-chip')?.dataset.kind; if (!k) return;
@@ -381,11 +408,11 @@ export function initLogView(ctx) {
     render();
     const li = ctx.list.querySelector(`[data-ln="${lineId(entry)}"]`);
     if (!li) return false;
-    li.scrollIntoView({ block: 'center' });
+    follow = false; li.scrollIntoView({ block: 'center' }); syncNewest();
     return true;
   }
   return {
-    reset() { m = createLog(); open.clear(); here = null; },
+    reset() { m = createLog(); open.clear(); here = null; follow = true; },
     add: (ev, line, clock) => { const e = add(m, ev, line, m.cursor, { clock }); render(); return e; },
     reveal,
     seed: (pairs, loaded) => { seed(m, pairs, loaded); render(true); },

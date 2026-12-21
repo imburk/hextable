@@ -49,7 +49,7 @@ import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
-import { initSpawnFind, mountFolds, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
+import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
@@ -101,7 +101,7 @@ import { refreshReport, refreshNote, refreshBlockNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
 import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
-import { initTableControls, importLine, gridWords, aimedWords } from './tablecontrols.js';
+import { initTableControls, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
 import { levelOf } from './shared/derive.js';
 import { levelOfPos, onLevelShown } from './floors.js';
@@ -109,6 +109,7 @@ import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { initStartScreen } from './startscreen.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays, savedFileProblem, savedProgress, savedRefusal, savedNotes } from './startflow.js';
+import { loadHostLast, keepHostLast, hostPrefers, hostLastLine, hostCoverLine, deliverHostModule, HOST_MS } from './startflow.js';       // #2019: Host asks what you are running first
 import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dropAsk, loadAsk } from './startflow.js';       // #1889: waiting to be let in, and a request the server withdrew
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
@@ -118,7 +119,7 @@ import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl,
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
 import { orderTargets, stepMark, keepMark, markWords, aimKey } from './targetkeys.js';       // #1839: a turn by keys
 import { initFeedback } from './feedback.js';
-import { mountNewVersion } from './newversion.js';
+import { mountNewVersion, afterReturn } from './newversion.js';
 import { wire as wireUndo, nameOf } from './undobar.js';
 import { createHold, HOLD_MS } from './hold.js';
 import { createPings, cellAtPoint, pingColor } from './ping.js';
@@ -908,7 +909,7 @@ function words(ev) {
       return [`${ev.name && !known.has(ev.id) ? ev.name : n(ev.id)} ${w}.`, ev.why === 'hp0' ? 'bad' : ''];
     }
     case 'map': return [`The scene changes: ${ev.name}.`];
-    case 'region': return [`The party sees ${ev.name}.`];
+    case 'region': return regionAbove(S?.map, S?.entities, ev.region) ? null : [`The party sees ${ev.name}.`];       // #2016: a roof or ceiling layer's name is not a place the party is in
     // A group came to a place of the world (travel.md; the view sends it only for a place and a group the viewer may know of).
     case 'arrived': {
       const who = (Array.isArray(ev.ids) ? ev.ids : []).map(n);
@@ -1052,13 +1053,18 @@ function beat(ev, ctx) {
 }
 
 // ---------- state updates ----------
+let settingsSeen = null;
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
   if (first) known.clear();
   const hadOffer = new Set(first ? [] : offers(S).map((o) => o.id));      // who held movement from an Opportunity Attack before this update
   for (const e of Object.values(S?.entities ?? {})) known.set(e.id, shownName(S, e));      // what a creature that vanishes in these events was called
   const hadAsk = !first && askUp(S, isDM());
+  const setSay = first ? '' : settingChangeWords(settingsSeen, state.settings);       // #2012: a table rule that changed is told to every screen, in the words the desk shows for it (a solo table hands over the one state it changes in place, so the last settings seen are kept as a copy)
+  settingsSeen = { ...state.settings };
   S = state; stamp++; dryCache.clear();
+  NV.calm(calmNow()); if (T && !T.solo) NV.stateVersion(S.version, VERSION);      // #2031
+  if (moduleWait && S.campaign?.modules?.[moduleWait.alias]?.begun != null) moduleWait.done({ ok: true });
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
@@ -1068,10 +1074,12 @@ function onUpdate(state, events, fresh) {
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
   { const lost = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && ev.was !== undefined && S.entities[ev.id] && (T.solo || !isDM()) && mine(S.entities[ev.id]) && !(S.entities[ev.was] && mine(S.entities[ev.was])));       // #2010: a follower's "stops following" is told to the player of the follower (the leader's player has the line above)
     if (lost.length) toast(lost.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' '), true, 4500); }
+  if (setSay) toast(setSay, true, 4500);
   TL.setPace(pace());
   if (first) {
+    TC.fresh();
     LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
-    splashDone();
+    if (!(pendingModule && !T.solo && isDM())) splashDone();       // #2019: a table hosted with a module stays covered until the party is on the module's map
     if (T.solo) { MODELS.resume(); MP?.reload(); } else MODELS.hosted();
     if (hostFresh && !T.solo && isDM()) HC.open();
     hostFresh = false;
@@ -1081,6 +1089,7 @@ function onUpdate(state, events, fresh) {
     if (T.solo) { QE.events(soloRecall(SCORE_EVENTS, Infinity)); QE.scoresChecked(); }
     if (T.solo) { seeded = true; LV.seed(recall(S, { limit: Infinity }).map((e) => [e, describe(e)])); }      // the whole timeline is here: a reload rebuilds the groups
   }
+  if (first && pendingModule && !T.solo && isDM()) runHostModule();
   if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
   QE.events(events);
   TD.events(events);      // a player's note asking to level up becomes a card (the DM's state has no timeline); TD.sync runs in the render below
@@ -2453,6 +2462,7 @@ function renderDM() {
     };
     row.append(document.createTextNode(x.name), sel); chars.append(row);
   }
+  TC.showHeld();       // #2016: a setting still held keeps the value chosen, not the table's old one
   $('chron-list').innerHTML = (T.solo ? soloRecall(['chronicle']) : chron).slice().reverse().map((c) => `<li><time>${clockText(c.t)}</time>${esc(c.title)}</li>`).join('');
 }
 
@@ -2471,7 +2481,7 @@ function levelControl(id) {
   const [a, b] = wrap.querySelectorAll('select'); a.value = String(mn); b.value = String(mx);
   const keep = () => offerUi.set(id, { ...(offerUi.get(id) ?? {}), min: +a.value, max: +b.value });
   a.onchange = b.onchange = keep;
-  wrap.querySelector('button').onclick = () => { keep(); act({ type: 'setting', key: 'level', value: { min: +a.value, max: +b.value } }); };
+  wrap.querySelector('button').onclick = () => { keep(); if (TC.setting('level', { min: +a.value, max: +b.value })) toast(`${WAITS_WORDS}.`); };       // #2016: held while the monsters play (there is no control to carry the note)
   return wrap;
 }
 function offerRows(table, lb) {
@@ -2502,7 +2512,7 @@ function offerRows(table, lb) {
 // Setup: whether players may bring characters, and the adventure's levels.
 const ruleSel = $('dm-characters');
 ruleSel.innerHTML = SETTINGS.characters.map((v) => `<option value="${esc(v)}">${esc(NAMES_RULE[v] ?? v)}</option>`).join('');
-ruleSel.onchange = (ev) => act({ type: 'setting', key: 'characters', value: ev.target.value });
+ruleSel.onchange = (ev) => held('characters', ev.target.value);
 function bringSetup() {
   $('dm-bring-box').hidden = T.solo;
   if (T.solo) return;
@@ -3252,11 +3262,15 @@ $('cam-l').onclick = () => R.rotate(-Math.PI / 6); $('cam-r').onclick = () => R.
 $('cam-in').onclick = () => R.zoom(0.8); $('cam-out').onclick = () => R.zoom(1.25);
 // The connection dot (linkdot.js, issue #246): the top bar's own at a table, and the DM's view of each player's in the tracker.
 const DOT = mountDot({ transport: () => T, parent: $('chips'), before: $('btn-undo') });
+const seatBackAt = new Map(), seatWas = new Map();      // #2031: when each seat's socket last came back (the lobby said it was offline, then online); and what the lobby last said of it
+let dmBackAt = 0;                                       // when the DM's own socket last came back
 const linkOf = (e) => {
   const who = ownerOf(S, e);      // a companion shows its master's player
   if (!who || T.solo) return null;
-  const m = (T.lobby?.members ?? []).find((x) => x.id === who);
-  return { ...seenState(T.links?.get(who), m?.online, Date.now(), T.linkCfg), who: m?.name };
+  const m = (T.lobby?.members ?? []).find((x) => x.id === who), now = Date.now();
+  // #2031: a seat whose socket is back (or the DM's own, after a restart) is not Lost while the reports held are about the old one (newversion.js, afterReturn).
+  const seen = afterReturn(seenState(T.links?.get(who), m?.online, now, T.linkCfg), { online: m?.online, since: Math.max(seatBackAt.get(who) ?? 0, dmBackAt), now, staleMs: T.linkCfg?.staleMs });
+  return { ...seen, who: m?.name };
 };
 const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf,
   pick: (id) => { select(id); R.focus(id); refresh(); if (!D.wide) D.close(); },      // on a phone the map is what was asked for
@@ -3266,6 +3280,9 @@ const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, 
 // A new build on the server (newversion.js, #646): checked on load, when a table's socket opens again, and (solo) when the tab is shown again.
 const NV = mountNewVersion({ fetchBuild: () => fetch('./build.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('no build.json')))) });
 NV.check(); NV.solo(() => !T || T.solo);
+// #2031: the quiet chip is for a calm moment only (no fight on, nobody's turn running); a table whose state this page cannot play says so at once.
+const calmNow = () => !S?.encounter;
+setInterval(() => NV.calm(calmNow()), 1000);      // a solo table's state is one object changed in place, and its update waits for the beats: the state itself is looked at too
 const FB = initFeedback({ onBuild: () => renderAbout(), look: () => ({ S, T, selId, themeId, mine, renderer: rendererKind(location.search, prefs.get('hextable.renderer')) }) });
 
 // A character's symbol, on the arc or on the strip, opens that creature's Character screen and selects it (the one already selected keeps what it has armed).
@@ -3384,7 +3401,7 @@ $('dm-place').onclick = () => { if (!selId) return toast('Select a creature firs
 let hostFresh = false;
 const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
 const LC = initLevelCard({ state: () => S, isDM, userId: () => T?.you?.userId, levelUp: (id) => QE.levelUp(id) });
-const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S, after: (box) => CLS.restRows(box) });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
+const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S, chip: $('sr-chip'), isDM, after: (box) => CLS.restRows(box) });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-short-rest').addEventListener('click', () => foldMenu());       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-rest').onclick = () => act({ type: 'rest' });
 $('dm-refresh-party').onclick = () => { refreshAsk = { party: true, at: Date.now() }; act({ type: 'refresh' }); };
@@ -3410,14 +3427,16 @@ $('dm-remove').onclick = () => { const e = S.entities[selId]; if (!e) return toa
 $('dm-remove-yes').onclick = () => { removeSure.hidden = true; if (S.entities[removeSure.dataset.id]) act({ type: 'remove', actor: removeSure.dataset.id }); };
 $('dm-remove-no').onclick = () => { removeSure.hidden = true; };
 $('dm-hide').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'reveal', actor: e.id, hidden: !e.hidden }); };
-$('dm-engage').onchange = (ev) => act({ type: 'setting', key: 'autoEngage', value: ev.target.checked });
-$('dm-vertical').onchange = (ev) => act({ type: 'setting', key: 'vertical', value: ev.target.value });
-$('dm-cover').onchange = (ev) => act({ type: 'setting', key: 'cover', value: ev.target.value });
-$('dm-creature-cover').onchange = (ev) => act({ type: 'setting', key: 'creatureCover', value: ev.target.checked ? 'on' : 'off' });
+// #2016: the desk's other table rules go through the same held sender as the Table rules (tablecontrols.js): a choice made while the monsters' beats play is kept on its control and sent when the table is still.
+const held = (key, value) => { TC.setting(key, value); };
+$('dm-engage').onchange = (ev) => held('autoEngage', ev.target.checked);
+$('dm-vertical').onchange = (ev) => held('vertical', ev.target.value);
+$('dm-cover').onchange = (ev) => held('cover', ev.target.value);
+$('dm-creature-cover').onchange = (ev) => held('creatureCover', ev.target.checked ? 'on' : 'off');
 bindSwitches($('dm-legendary'), (a) => act(a));
-$('dm-legendary-windows').onchange = (ev) => act({ type: 'setting', key: 'legendaryWindows', value: ev.target.checked });
-$('dm-legendary-resistance').onchange = (ev) => act({ type: 'setting', key: 'legendaryResistance', value: ev.target.checked });
-$('dm-climb').onchange = (ev) => act({ type: 'setting', key: 'climbing', value: ev.target.checked ? 'on' : 'off' });
+$('dm-legendary-windows').onchange = (ev) => held('legendaryWindows', ev.target.checked);
+$('dm-legendary-resistance').onchange = (ev) => held('legendaryResistance', ev.target.checked);
+$('dm-climb').onchange = (ev) => held('climbing', ev.target.checked ? 'on' : 'off');
 $('dm-size').onchange = (ev) => { if (S.entities[selId]) act({ type: 'setSize', actor: selId, size: ev.target.value }); };
 // The DM's Ask for a roll (askroll.js): a save or a check with a DC for the picked creatures.
 const ASK = initAskRoll({ host: $('dm-askroll'), state: () => S, act: (a) => act(a), selected: () => selId, toast: (m) => toast(m) });
@@ -3450,14 +3469,14 @@ $('dm-bond').onclick = () => {
 };
 $('dm-bond-free').onclick = () => { const e = S.entities[selId]; if (e?.bond) act({ type: 'bond', actor: e.id, to: null }); };
 $('dm-fly').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'setSpeed', actor: e.id, mode: 'fly', feet: e.speeds?.fly ? 0 : 60 }); };
-$('dm-engage-range').onchange = (ev) => act({ type: 'setting', key: 'engageRange', value: +ev.target.value });
-$('dm-passive').onchange = (ev) => act({ type: 'setting', key: 'passiveFind', value: ev.target.value });
+$('dm-engage-range').onchange = (ev) => held('engageRange', +ev.target.value);
+$('dm-passive').onchange = (ev) => held('passiveFind', ev.target.value);
 // Sight and light (docs/specs/sight.md). Ambient light is set on the level the selected creature stands on, or the first level.
 function dmLevel() { const e = S?.entities[selId]; return (e && under(S.map, e.pos)?.level) || S?.map.levels[0] || null; }
-$('dm-sight').onchange = (ev) => act({ type: 'setting', key: 'sight', value: ev.target.value });
-$('dm-unseen-turns').onchange = (ev) => act({ type: 'setting', key: 'unseenTurns', value: ev.target.value });
-$('dm-foe-health').onchange = (ev) => act({ type: 'setting', key: 'foeHealth', value: ev.target.value });
-$('dm-dice-throw').onchange = (ev) => act({ type: 'setting', key: 'diceThrow', value: ev.target.value });
+$('dm-sight').onchange = (ev) => held('sight', ev.target.value);
+$('dm-unseen-turns').onchange = (ev) => held('unseenTurns', ev.target.value);
+$('dm-foe-health').onchange = (ev) => held('foeHealth', ev.target.value);
+$('dm-dice-throw').onchange = (ev) => held('diceThrow', ev.target.value);
 $('dm-ambient').onchange = (ev) => { const l = dmLevel(); if (l) act({ type: 'mapEdit', ops: [{ op: 'level', level: { id: l.id, light: ev.target.value === 'bright' ? null : ev.target.value } }] }); };
 $('dm-torch').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'setLight', actor: e.id, item: e.light ? null : 'torch' }); };
 $('dm-auto').onchange = () => S && onUpdate(S, []);
@@ -3505,8 +3524,25 @@ $('dm-new').onclick = newWorld;
 const FIND = initSpawnFind({ list: $('dm-spawn'), store: prefs, key: () => `hextable.recent.monsters.${T?.you?.code ?? 'solo'}`, pick: (id) => { closeDM(); setMode({ kind: 'spawn', monster: id }); } });
 function buildSpawn() { FIND.set(Object.entries(MONSTERS), CONTENT.monsters); }
 buildSpawn();
-// DM tools > Creatures is seven bars, one section open at a time (#1735). The ways in that name a section open it: "Give a character" (Who plays whom) and Setup's row of the same name.
-const FOLDS = mountFolds($('dm-sec-creatures'));
+// DM tools > Creatures is seven bars (#1735). DM tools is one page with one scroll (#2021): a bar opens or shuts its own section in place, any number at once (the
+// colour band and indent of what sits under a section are in style.css). The ways in that name a section open it and bring it to the top: "Give a character" (Who plays whom) and Setup's row of the same name.
+const FOLDS = (() => {
+  const screen = $('dm-sec-creatures'), keys = mountFolds(screen).keys, def = (k) => FOLD_DEFS.find((d) => d.key === k);
+  const set = (k, on) => { const bar = $(`dm-fold-${k}`); if (!bar) return; bar.setAttribute('aria-expanded', String(on)); $(def(k).id).classList.toggle('open', on); };
+  for (const k of keys) { const bar = $(`dm-fold-${k}`); bar.onclick = () => set(k, bar.getAttribute('aria-expanded') !== 'true'); }
+  return {
+    keys,
+    // Opens a section (or the one that stands in for it when it is hidden) without shutting the others, and brings its bar into view.
+    open(key) {
+      let k = key;
+      while (k && $(def(k)?.id)?.hidden) k = FOLD_FALLBACK[k];
+      if (!k || !def(k)) return '';
+      set(k, true);
+      requestAnimationFrame(() => $(`dm-fold-${k}`)?.scrollIntoView({ block: 'start' }));
+      return k;
+    },
+  };
+})();
 document.addEventListener('click', (ev) => { if (ev.target.closest?.('#set-chars-dm [data-menu-open="dm/creatures"]')) FOLDS.open('chars'); });
 for (const b of document.querySelectorAll('[data-time]')) b.onclick = () => act({ type: 'advanceTime', minutes: +b.dataset.time });
 $('dm-chron').onsubmit = (ev) => { ev.preventDefault(); const t = $('chron-title').value.trim(); if (t) { act({ type: 'chronicle', title: t }); $('chron-title').value = ''; } };
@@ -3680,7 +3716,7 @@ function chatSend() {
 }
 const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, focus: (id) => { if (S?.entities[id]) { select(id); R.focus(id); closeDM?.(); } } });      // the DM's module panel (adventurepanel.js, A6)
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
-const TC = initTableControls({ act, getState: () => S, isDM, toast });
+const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); } });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM,
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question
@@ -3837,21 +3873,22 @@ function lobbyWithdrawn() {
   $('lobby-msg').textContent = ''; $('lobby-code').value = w.code; if (!$('lobby-name').value.trim()) $('lobby-name').value = w.name; saveFront();
   $('lobby-withdrawn').hidden = false; SS.open('play'); $('lobby-ask-again').focus?.({ preventScroll: true });
 }
-let pendingMap = null;
+let pendingMap = null, pendingModule = null, moduleWait = null, coverTimer = 0;
 function start(transport, map = null) {
-  pendingMap = map; asked = null;       // #1889: a request is one this start was made for (askToJoin, rejoinAtLoad and lobby-rejoin say so after it)
+  pendingModule = null; pendingMap = map; asked = null;       // #1889: a request is one this start was made for (askToJoin, rejoinAtLoad and lobby-rejoin say so after it)
   bannerKey = undefined; hpSeen = null; $('turn-banner').hidden = true; $('hp-note').hidden = true;      // a new table: its first turn seen is not news
   TL.skip();                    // what is still playing belongs to the old table
   T?.close?.();                 // only ever one connection to a table
   ED.stop();
   MODELS.away();       // models of the table left (a pack stays on this device)
   T = transport; S = null; seatCodes.clear(); seatNote.clear();
+  seatBackAt.clear(); seatWas.clear(); dmBackAt = 0;       // #2031: a new table has no returns yet
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.models = (msg) => MODELS.frame(msg);       // this member's own sheet of models, outside the updates (modelpack, Decision 4)
   T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
-  T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
+  T.on.reconnected = () => { dmBackAt = Date.now(); NV.onReconnect(); tracker.render(); };       // a table that comes back may have been redeployed meanwhile; the seats' reports held here are about the old connections (#2031)
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
     olderTl = entries.slice();
     LV.seed(olderTl.map((e) => [e, describe(e)]));
@@ -3868,9 +3905,12 @@ function start(transport, map = null) {
     if (msg === QUESTION_ENGINE && askedWords()) msg = askedWords();       // #1784: the engine's words say a reaction is awaited; they do not say it is the player's to answer
     // The engine refused a step the monster AI chose: end its turn rather than ask again.
     flick = null; refreshAsk = null;
+    if (moduleWait) moduleWait.done({ ok: false, why: String(msg).replace(/\.?$/, '') });       // #2019: the table refused the module's Begin
+    if (!T.you) pendingModule = null;
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
     if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
+    if (TC.refused() && S && isDM()) renderDM();       // #2016: the desk's own controls go back to the table's values too
     WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg); UC.refused();
     if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
@@ -3884,7 +3924,10 @@ function start(transport, map = null) {
     else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
     else toast(sightSay(msg));       // #1900: a caster who cannot see the target is told what would do, from the player's own sheet and view
     walkRearm = null; lastMove = null; };       // #1856: a refused move puts the re-arming away at once
-  T.on.lobby = () => S && refresh();
+  T.on.lobby = (msg) => {
+    for (const m of msg?.members ?? []) { if (seatWas.get(m.id) === false && m.online) seatBackAt.set(m.id, Date.now()); seatWas.set(m.id, m.online); }      // #2031: a seat's socket is back
+    if (S) refresh();
+  };
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } };
   T.on.links = () => { if (S) { tracker.render(); DOT.render(); } };
   DOT.render();
@@ -3934,7 +3977,7 @@ function showLobby(msg = '') {
   $('lobby-new').hidden = !solo;
   $('start-play').querySelector('.sc-note').textContent = solo ? 'Join a game, or continue your solo game' : 'Join a game, or play on your own';
   $('lobby-msg').textContent = msg;
-  syncWhere(); syncStartOver();
+  syncWhere(); syncStartOver(); syncHost();
   $('lobby').hidden = false;
   showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { SS.open('play'); $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
   if (sess) $('lobby-rejoin').focus?.({ preventScroll: true }); else SS.focus();
@@ -4090,7 +4133,7 @@ $('lobby-stop').onclick = () => { MODELS.away(); T?.close?.(); T = null; S = nul
 $('lobby-rejoin').onclick = () => { const own = savedSession(), sess = own ?? lastSession(); if (!sess) return showLobby(); rejoinedLast = !own; $('lobby-msg').textContent = `Rejoining table ${sess.code}\u2026`; start(serverTransport({ t: 'resume', code: sess.code, token: sess.token })); askedBefore(sess); };
 $('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forget', '', () => { if (savedSession()) forgetSession(); else forgetLastSession(); dropAsk(); showLobby('Table forgotten.'); });
 // A new solo game starts with the party chosen in the lobby (mycharacters.js); one that cannot be played is said, and nothing starts.
-const MC = initMyCharacters({ twoTap, toast });
+const MC = initMyCharacters({ twoTap, toast, hostModule: (pick) => hostWithModule(pick) });
 function newSolo(key = windowSoloKey()) {
   const { party, problems } = MC.party();
   if (!party) { SS.open('play'); $('lobby-party').open = true; $('lobby-msg').textContent = `The party is not ready. ${problems[0]}`; return false; }
@@ -4124,6 +4167,47 @@ $('readonly-copy').onclick = () => soloBusy(windowSoloKey());
 $('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
 const lobbyName = () => $('lobby-name').value.trim() || 'Adventurer';
 $('lobby-host').onclick = () => { hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
+// Host: what are you running? (#2019; startflow.js). The module's file was checked and reported by the same dialog Add a module uses (adventureimport.js, how: 'host') and is held as `pick`.
+// The table is hosted as usual; when its first state arrives (and before the DM is shown it) the zip is sent by the route Add a module uses, the module's settings and Begin follow, and the
+// splash is kept over the table until the party is on the module's map. The server stays the authority: a refusal leaves the table on the starter valley, with the reason said.
+function hostWithModule(pick) {
+  hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting);
+  start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), null);
+  pendingModule = pick;
+  const was = T.on.welcome;
+  T.on.welcome = (you) => { was?.(you); if (you.approved && pendingModule) coverTable(hostCoverLine(pendingModule.title)); };
+}
+function coverTable(text) {       // the splash again, over the table, in place of the lobby that has just gone
+  const sp = $('splash'); sp.style.animation = 'none'; sp.hidden = false; sp.classList.remove('done'); $('splash-text').textContent = text;
+  clearTimeout(coverTimer); coverTimer = setTimeout(() => { if (moduleWait) moduleWait.done({ ok: false, why: 'the table did not answer in time' }); else uncoverTable(); }, HOST_MS.cover);
+}
+function uncoverTable() { clearTimeout(coverTimer); splashDone(); }
+async function runHostModule() {
+  const pick = pendingModule; pendingModule = null;
+  coverTable(hostCoverLine(pick.title));
+  let out;
+  try {
+    const { answerOf } = await import('./adventureimport.js');
+    out = await deliverHostModule(pick, {
+      addModule: (body) => T.addModule(body), answer: answerOf, send: (a) => T.send(a),
+      begun: (alias) => new Promise((resolve) => {
+        const done = (r) => { clearTimeout(moduleWait?.timer); moduleWait = null; resolve(r); };
+        moduleWait = { alias, done, timer: setTimeout(() => done({ ok: false, why: 'it took too long' }), HOST_MS.begin) };
+        if (S?.campaign?.modules?.[alias]?.begun != null) done({ ok: true });
+      }),
+    });
+  } catch (err) { out = { ok: false, text: `${pick.title} could not be hosted: ${String(err?.message ?? err).slice(0, 200)}` }; }
+  moduleWait = null; uncoverTable();
+  if (out.ok) { keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
+  else toast(out.text, false, 15000);
+}
+// The Host choices lead with the module once this device has hosted one (the starter valley is still there, and still one tap).
+function syncHost() {
+  const last = loadHostLast(), module = hostPrefers(last) === 'module';
+  $('host-what').classList.toggle('module-first', module);
+  $('host-module').classList.toggle('quiet', !module); $('lobby-host').classList.toggle('quiet', module);
+  $('host-module-last').textContent = hostLastLine(last); $('host-module-last').hidden = !last;
+}
 // Open a saved table (#1818): the file goes to the server, which makes a NEW table of it; this window is then seated as its DM. `savedWhere` says which line shows the progress.
 let savedWhere = 'lobby', savedBusy = false;
 const savedSay = (text) => { if (savedWhere === 'dm') $('dm-open-msg').textContent = text; else $('lobby-msg').textContent = text; };
@@ -4164,7 +4248,7 @@ const SS = initStartScreen();
 $('lobby-party-chars').onclick = () => { SS.open('prep'); $('lobby-mychars').click(); };
 $('lobby-back').onclick = () => lobbyBack?.();
 // Backing out of a host or join that has not got in: the connection is closed, the lobby is back as it was, what was typed is still there.
-function leaveWaiting() { asked = null; dropAsk(); T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
+function leaveWaiting() { asked = null; dropAsk(); pendingModule = null; T?.close?.(); S = null; lobbyBusy(false); showLobby('You went back. Nothing was started.'); }
 // The draft: the name, code and map are saved as they are typed; the grid and the party already keep themselves (tablecontrols.js, mycharacters.js), so they are not copied here.
 const frontNow = () => ({ name: $('lobby-name').value, code: $('lobby-code').value, map: $('lobby-map').value });
 function saveFront() { saveDraft(keepFront(loadDraft(), frontNow())); syncStartOver(); }

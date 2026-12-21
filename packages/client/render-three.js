@@ -7,7 +7,7 @@
 // Creature models (R12, models.js): a creature with a model in its theme's pack is drawn with it, a pawn while it loads and when it has none. Real shadows (docs/specs/renderer.md, R15): a depth pass from the sun into a shadow map, read by the floors; the blobs
 // are drawn when it is off. The governor gives them up before it gives up any pixel ratio.
 import * as THREE from './vendor/three/three.module.js';
-import { HEX, gridOf } from './shared/grid.js';
+import { HEX, gridOf, col as cellCol } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords } from './labels.js';       // #1945: labelMarks, leaderIds: the lead mark
@@ -15,11 +15,11 @@ import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
-import { levelOfPos } from './floors.js';
+import { buildings, insideOf, levelOfPos, markBuildings, riseOf } from './floors.js';
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, tileSig, zoneHexes, zoneLabel, keepOf, shutIn } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -245,7 +245,20 @@ class Piece {
 
 // A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,
 // where its piece starts so that it walks the path forward; null when no such walk comes with it (T262).
+// #2018: how a creature's level is said (floors.js `levelOfPos` gives the words). `here` is the level in view, `selected` whether this is the selected creature, `phone` a phone-sized screen.
+// Off a phone: a pill on the label, for a creature on another level and for the selected one. On a phone the pill covered the name and the bar: the level follows the name on the same
+// line (`inline`, a creature on another level only), and the selected creature's, when it is the level in view, is said once in a corner (`corner`), not on its label.
+export function levelTag({ lvl, here, selected = false, phone = false }) {
+  if (!lvl) return { label: '', inline: false, corner: '' };
+  const other = lvl.id !== here;
+  if (!phone) return { label: other || selected ? lvl.words : '', inline: false, corner: '' };
+  return { label: other ? lvl.words : '', inline: true, corner: selected && !other ? lvl.words : '' };
+}
+
 // The surfaces of a column a tap may land on: those at or below the ceiling, the test three-build.js uses to hide a level (a floor drawn away must not take the tap meant for the one beneath).
+// The DM's own look through the players' eyes (#2032): his desk is sent the whole map and draws all of it; with `?look=players` on the address (or `hextable.look` = players kept in the browser)
+// the parts of a building the cut-away opens that the party has not explored are drawn as grey mist, as a player would have them.
+const playersLook = () => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('look') === 'players' || globalThis.localStorage?.getItem('hextable.look') === 'players'; } catch { return false; } };
 export const pickable = (map, h, ceiling = Infinity) => surfaces(map, h).filter((sf) => sf.level.z <= ceiling);
 // The floor of a column that the ceiling lifts out of the drawing, when a ray at height y (world units) is inside it and the column has no floor that is drawn (#1711): its hex, else null.
 export const liftedFloor = (map, h, y, ceiling = Infinity) => {
@@ -303,12 +316,14 @@ export class ThreeRenderer {
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
-    this.flames = new Piece(this, { flat: true, lit: 0, order: 6 }); this.flameKey = '';       // a flame on each lit map object (three-build.js, `buildFlames`)
+    this.flames = new Piece(this, { flat: true, lit: 0, order: 6 }); this.desk = new Map(); this.deskKey = '';       // the DM's desk under the rule light: rings and a flame on each bearer of a light (three-build.js, `buildDeskLight`)
+    this.flameKey = '';       // a flame on each lit map object (three-build.js, `buildFlames`)
     this.reduced = (() => { try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
     this.lightsMode = lightsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.lights')); } catch { return null; } })());
     this.lights = { pts: [], chosen: new Set(), fade: new Map(), flickAt: 0, held: new Set() };       // S8b: the sources the view sends now, the ones that are real lights, and how strong each is
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
-    this.ceiling = Infinity;
+    this.ceiling = Infinity; this.appCeiling = Infinity;       // `ceiling` is what is drawn (#2032: the app's, unless a building nobody is in is closed); `appCeiling` is what the app asked for
+    this.bld = null; this.keep = null; this.bldSig = ''; this.open = new Set(); this.grey = null; this.greySig = ''; this.playersLook = playersLook();
     this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
     this.hl = { move: [], path: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
     this.G = HEX;                             // the grid the map is drawn on (gridOf(map) once there is one)
@@ -368,13 +383,14 @@ export class ThreeRenderer {
     this.#syncEdge(events, snap, now);
     this.#syncDoors(events, snap, now);
     this.#syncVeils(events, snap, now);
-    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}`;
+    this.#keep();
+    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}`;
     this.#fetchPictures();
     if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
     else if (this.wallsDirty) { this.wallsDirty = false; this.#buildWalls(true); }
-    const fk = `${flameSig(state.map)}|${this.ceiling}`;
-    if (fk !== this.flameKey) { this.flameKey = fk; this.flames.set(buildFlames({ map: state.map, ceiling: this.ceiling })); }
-    this.#recapLights();
+    const fk = `${flameSig(state.map)}|${this.ceiling}|${this.greySig}`;
+    if (fk !== this.flameKey) { this.flameKey = fk; this.flames.set(buildFlames({ map: state.map, ceiling: this.ceiling, mist: this.grey })); }
+    this.#recapLights(); this.#syncDesk();
     const removed = new Set([...idsOf('removed'), ...idsOf('vanished')]), appeared = new Set([...idsOf('spawned'), ...idsOf('revealed'), ...idsOf('placed')]);
     this.fell = idsOf('fell');
     for (const [id, a] of this.actors) if (!state.entities[id]) {
@@ -399,7 +415,7 @@ export class ThreeRenderer {
         else if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
         this.actors.set(e.id, a);
       }
-      a.above = aboveCeiling(state.map, e, this.ceiling);       // on a floor the ceiling lifts away: not drawn, not named, not picked
+      a.above = aboveCeiling(state.map, e, this.ceiling) || this.#shut(e);       // on a floor the ceiling lifts away, or in a closed building or a part nobody has explored: not drawn, not named, not picked
       a.unseen = !!e.hidden; a.melded = !!e.melded; a.party = e.side === 'party' && !e.dead && !e.hidden && !e.melded; a.lvl = state.map.levels.length > 1 && !e.dead && !a.above ? levelOfPos(state.map, e.pos) : null;       // #1792: a party creature is shown through what hides it; a creature on a level of a many-levelled map knows which
       if (snap) a.lift = undefined;
       if (a.hold && (calm || appeared.has(e.id))) { a.hold = false; if (calm) a.fade = 1; else a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }
@@ -580,6 +596,29 @@ export class ThreeRenderer {
     if (!flick) this.flames.tint(1, 1, 1, 1);
     else if (this.dirty) this.flames.tint(1, Math.round((1 + 0.05 * Math.sin(this.now * 7)) * 100) / 100, 1, 1);       // a flame stirs about eight times a second; a table of no lights is drawn only when something changes
   }
+  // The DM's desk, on a table of the rule `light` (sight.md, Decision 7): the floor stays fully lit, and each creature that carries a light gets its bright and dim rings and a flame over its head, in a piece of its
+  // own that follows its drawn place (`#placeDesk`). Nothing under another rule or for a player: `deskLights` is empty.
+  #syncDesk() {
+    const S = this.state, th = this.theme, ls = S ? deskLights({ map: S.map, sight: S.sight, entities: S.entities, settings: S.settings, ceiling: this.ceiling }) : [];
+    const key = `${deskSig(ls)}|${(th.torch ?? WARM).join()}|${th.name ?? ''}|${this.terrainKey}`;       // the ground it lies on
+    if (key === this.deskKey) { this.deskNow = ls; return; }
+    this.deskKey = key; this.deskNow = ls;
+    const ids = new Set(ls.map((l) => l.id));
+    for (const [id, p] of this.desk) if (!ids.has(id)) { p.free(); this.desk.delete(id); }
+    for (const l of ls) {
+      const p = this.desk.get(l.id) ?? new Piece(this, { flat: true, lit: 0, blend: true, offset: true, order: 7 });
+      this.desk.set(l.id, p.set(buildDeskLight({ ...l, ...S.entities[l.id] }, { theme: th, G: this.G, torch: th.torch ?? WARM, map: S.map })));
+    }
+    this.dirty = true;
+  }
+  #placeDesk() {
+    for (const l of this.deskNow ?? []) {
+      const p = this.desk.get(l.id), a = this.actors.get(l.id);
+      if (!p) continue;
+      if (!a || a.above) { if (!a) { const w = stand(this.state.map, l.pos); p.place(model(w.x, w.y, w.z, 0, 0)); p.show(true); } else p.show(false); continue; }
+      p.place(model(a.x, a.y + (a.lift ?? 0), a.z, 0, 0)); p.tint(1, 1, 1, a.fade ?? 1); p.show(true);
+    }
+  }
   // The lights setting changed (`hextable-lights`, or a script): 'on' or 'off'.
   setLights(mode) {
     const m = mode === 'off' ? 'off' : 'on';
@@ -724,8 +763,21 @@ export class ThreeRenderer {
   }
   #dropGhost(g) { if (g.label) { g.el.remove(); g.src.piece.free(); } g.piece.free(); }
 
-  setCeiling(z) { if (z !== this.ceiling) { this.ceiling = z; this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
-  setHighlights(hl) { this.dirty = true; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], marked: null, selected: null, turn: null, column: null, plane: null, ...hl }; if (this.state) this.#buildOverlay(); }
+  setCeiling(z) { if (z !== this.appCeiling) { this.appCeiling = z; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
+  // Which buildings are open (#2032): one with a party creature, or the creature the app has selected, inside it (its floor under a roof). A map with a building
+  // draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as before. `grey` is the test for a tile of an
+  // open building that the viewer has not explored, set only for the players' look: the DM's desk sees everything.
+  #keep() {
+    const s = this.state;
+    if (!s) { this.ceiling = this.appCeiling; return; }
+    const m = s.map, sig = `${m.id}:${m.levels.map((l) => `${l.id}:${Object.keys(l.tiles).length}`).join()}`;
+    if (sig !== this.bldSig) { this.bldSig = sig; this.bld = buildings(m); }
+    const k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false });       // a player's seat (the app says whose), or the DM looking as the players do
+    this.keep = k; this.open = k.open; this.ceiling = k.ceiling; this.grey = k.grey; this.greySig = k.sig;
+  }
+  setHighlights(hl) { this.dirty = true; const was = this.hl?.selected; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], marked: null, selected: null, turn: null, column: null, plane: null, ...hl };
+    if (this.state && this.bld?.count && this.hl.selected !== was) { const k = `${this.ceiling}|${this.greySig}`; this.#keep(); if (k !== `${this.ceiling}|${this.greySig}`) { this.terrainKey = ''; this.setState(this.state, []); } }       // #2032: whoever is looked at may open or close a building
+    if (this.state) this.#buildOverlay(); }
   focus(id, snap = false) {
     const a = this.actors.get(id); if (!a) return false;      // false: it has no figure yet (app.js's first look tries again, #1737)
     const end = a.way.length ? a.way[a.way.length - 1] : a; this.handAt = this.hand; this.look = { x: end.x, z: end.z };
@@ -852,7 +904,7 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
     for (const el of this.traceEls) el.remove();
-    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece]) p?.free();
+    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -912,7 +964,7 @@ export class ThreeRenderer {
   #clearPictures() { for (const m of this.picMeshes) { this.scene.remove(m); m.geometry.dispose(); this.receivers.delete(m.material); m.material.dispose(); } this.picMeshes = []; }
 
   #buildTerrain() {
-    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id) });
+    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id), mist: this.grey });
     this.#clearPictures();
     for (const p of built.pictures) {                                      // a level's picture: a textured quad, lit by the hour and fogged like the rest
       const g = new THREE.BufferGeometry(), { x0, x1, z0, z1, y } = p;
@@ -924,20 +976,23 @@ export class ThreeRenderer {
       this.scene.add(mesh); this.picMeshes.push(mesh);
     }
     this.overgrown = built.overgrown;                                      // how many overgrown tiles the map drew (the smoke pass reads it)
-    this.floorData = built.floorData; this.#measureBoard(built.terrain.d);
+    this.floorData = built.floorData; markBuildings(this.floorData, this.bld); this.#measureBoard(built.terrain.d);
     this.terrain.set(built.terrain); this.grid.set(built.grid); this.shadows.set(built.shadows);
     const e = buildEdge({ map: s.map, enc: s.encounter, theme: this.theme, ceiling: this.ceiling }); this.edge.set(e.b); this.edgeBase = e.base;
     this.#buildWalls(true);
   }
   #buildWalls(force = false) {
-    const cut = cutSetFor(this.theme, this.floorData, this.cam.yaw), sig = cut ? [...cut].sort().join() : '';
+    const cut = cutSetFor(this.theme, this.floorData, this.cam.yaw, (f) => f.building === null || f.building === undefined || this.open.has(f.building)), sig = cut ? [...cut].sort().join() : '';
     this.cutYaw = this.cam.yaw;
     if (!force && sig === this.cutSig) return;
     this.cutSig = sig; this.wallsDirty = false;
-    const { b, doorInfo } = buildWalls({ map: this.state.map, theme: this.theme, ceiling: this.ceiling, floorData: this.floorData, cut, doors: this.doors });
+    const { b, doorInfo } = buildWalls({ map: this.state.map, theme: this.theme, ceiling: this.ceiling, floorData: this.floorData, cut, doors: this.doors, mist: this.grey, rise: this.bld?.count ? (lv, pt) => riseOf(this.state.map, this.bld, this.open, lv, pt) : null });
     this.doorInfo = doorInfo;
     this.wallMesh.set(b);
   }
+  // A creature that is not drawn, named or picked because of where it stands (#2032): inside a building no one is in (a creature of the party or the one selected would open it), or on a tile of an open
+  // building the viewer has not explored.
+  #shut(e) { return shutIn(this.state, this.bld, this.keep, e); }
   #buildMist() {
     const k = mistSig(this.state, this.theme);
     if (k === this.mistKey) return;
@@ -1239,6 +1294,12 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
     for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace]) p.place(ident);
     for (const v of this.veils.values()) v.piece.place(ident);
+    this.#placeDesk();
+  }
+  // #2018: on a phone the level of the selected creature, when it is the level in view, is said once in a corner (not on its label).
+  #cornerLevel(words) {
+    if (!this.cornerEl) { if (!words) return; const el = document.createElement('div'); el.className = 'level-corner'; el.setAttribute('role', 'note'); el.hidden = true; this.labels.append(el); this.cornerEl = el; }
+    if (this.cornerEl.textContent !== words) { this.cornerEl.textContent = words; this.cornerEl.hidden = !words; }
   }
   #labels(C, dt) {
     // #1792: the level in view is the selected creature's (else where most of the party is). A creature on another level names it; the selected one always does (a map of several levels).
@@ -1248,15 +1309,19 @@ export class ThreeRenderer {
       if (sel?.lvl) here = sel.lvl.id;
       else { const n = {}; let best = 0; for (const a of this.actors.values()) if (a.party && a.lvl) { n[a.lvl.id] = (n[a.lvl.id] ?? 0) + 1; if (n[a.lvl.id] > best) { best = n[a.lvl.id]; here = a.lvl.id; } } }
     }
+    let corner = '';
     for (const [id, a] of this.actors) {
-      { const tag = a.el.querySelector('.lvl'), words = a.lvl && (a.lvl.id !== here || id === this.hl.selected) ? a.lvl.words : '';
-        if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; a.box = null; } }
+      { const tag = a.el.querySelector('.lvl'), t = levelTag({ lvl: a.lvl, here, selected: id === this.hl.selected, phone: this.phone }), words = t.inline ? '' : t.label, inl = t.inline ? t.label : '';
+        if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; a.box = null; }
+        if ((a.el.dataset.lv ?? '') !== inl) { if (inl) a.el.dataset.lv = inl; else delete a.el.dataset.lv; a.el.firstChild.dataset.lv = inl; a.box = null; }       // #2018: on a phone the level follows the name on its own line (style.css)
+        if (t.corner) corner = t.corner; }
       // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
       const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
       a.at = p && !a.above ? p : null;
       a.el.style.display = p && !a.above ? '' : 'none';
       { const on = id === this.hl.marked; if (on !== a.keymark) { a.keymark = on; a.el.classList.toggle('keymark', on); a.box = null; } }       // #1839: the creature the keys marked: a ring and a word on its label (style.css), not a colour alone
     }
+    this.#cornerLevel(corner);
     // #1845: where two names would be drawn over each other, the more important keeps its name (labels.js). The sizes are measured only for a label whose words changed
     // (all reads together, one layout), and nothing else here reads the page.
     const items = [], eye = C.eye;

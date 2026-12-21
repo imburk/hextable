@@ -327,7 +327,7 @@ async function levelTokens(browser, url, name, opts) {
         const box = await look(ids[2]); await shot('2-cellar');
         const n = await differs(ids[2], box);
         if (n < 40) throw new Error(`the silhouette changes ${n} pixels (needs 40)`);
-        const words = await page.evaluate((i) => { const nm = window.hextable.state.entities[i].name; const el = [...document.querySelectorAll('#labels .label')].find((l) => l.firstChild?.textContent === nm); const t = el?.querySelector('.lvl'); return t && !t.hidden ? t.textContent : null; }, ids[2]);
+        const words = await page.evaluate((i) => { const nm = window.hextable.state.entities[i].name; const el = [...document.querySelectorAll('#labels .label')].find((l) => l.firstChild?.textContent === nm); const t = el?.querySelector('.lvl'); return t && !t.hidden ? t.textContent : (el?.firstChild?.dataset.lv || null); }, ids[2]);       // #2018: on a phone the level follows the name (the name span's data-lv), not a pill
         if (words !== 'Cellar (-30 ft)') throw new Error(`the label's level: ${words}`);
         const ground = await page.evaluate((i) => { const nm = window.hextable.state.entities[i].name; const el = [...document.querySelectorAll('#labels .label')].find((l) => l.firstChild?.textContent === nm); return el?.querySelector('.lvl')?.hidden; }, ids[0]);
         if (ground !== true) throw new Error('a hero on the level in view carries a level tag');
@@ -355,6 +355,35 @@ async function levelTokens(browser, url, name, opts) {
         await wait(page, (i) => window.hextable.state.entities[i].pos.q !== -4 || window.hextable.state.entities[i].pos.r !== 3, ids[1], 4000);
         const at = await page.evaluate((i) => window.hextable.state.entities[i].pos, ids[1]);
         if (at.z !== 0 || (at.q === -3 && at.r === 2)) throw new Error(`placed at ${JSON.stringify(at)}: the silhouette's own hex was used`);
+      });
+      // #2032: a small keep of our own (a lawn, two rooms under a storey and a roof): drawn whole and closed while the party is outside, opened where a hero goes in, and its unexplored room grey for a player's eyes.
+      await run.do('a keep with a roof is drawn closed with the party outside, opens when a hero goes in, and shows its unexplored room as grey mist through a player\'s eyes', async () => {
+        await page.evaluate(async () => {
+          const { newMap } = await import('./shared/map.js');
+          const block = (q0, q1, r0, r1, t = 'stone') => { const o = {}; for (let r = r0; r <= r1; r++) for (let q = q0; q <= q1; q++) o[`${q},${r}`] = { t }; return o; };
+          const map = newMap({ id: 'closedkeep', name: 'Closed keep', starts: [{ q: -3, r: 1 }, { q: -3, r: 2 }, { q: -2, r: 1 }, { q: -2, r: 2 }],
+            levels: [{ id: 'g', name: 'Ground', z: 0, tiles: { ...block(-4, -1, 0, 3, 'grass'), ...block(0, 6, 0, 3) } }, { id: 'u', name: 'Upper', z: 20, tiles: block(0, 6, 0, 3) }, { id: 'r', name: 'Roof', z: 40, tiles: block(0, 6, 0, 3) }],
+            regions: [{ id: 'hall', name: 'Hall', level: 'g', hexes: Object.keys(block(0, 3, 0, 3)), revealed: true }, { id: 'back', name: 'Back room', level: 'g', hexes: Object.keys(block(4, 6, 0, 3)), revealed: false }] });
+          await window.hextable.act({ type: 'loadMap', map });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'closedkeep');
+        const keep = (id) => page.evaluate((i) => window.hextable.select(i), id);
+        const ids2 = await page.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'party').map((e) => e.id));
+        await keep(ids2[0]); await sleep(500);
+        const out = await page.evaluate(() => { const r = window.hextable.R.inner ?? window.hextable.R; return { open: r.open.size, ceiling: r.ceiling, buildings: r.bld.count }; });
+        if (out.buildings !== 1 || out.open !== 0 || out.ceiling !== Infinity) throw new Error(`with the party outside: ${JSON.stringify(out)}`);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-closedkeep-1-closed.png` });
+        await page.evaluate((i) => window.hextable.act({ type: 'place', actor: i, to: { q: 1, r: 1, z: 0 } }), ids2[0]);
+        await wait(page, (i) => { const r = window.hextable.R.inner ?? window.hextable.R; return window.hextable.state.entities[i].pos.q === 1 && r.open.size === 1 && r.ceiling < 20; }, ids2[0], 5000);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-closedkeep-2-open.png` });
+        const own = await page.evaluate(() => { const r = window.hextable.R.inner ?? window.hextable.R; return r.grey; });
+        if (own !== null) throw new Error('the DM\'s own desk was given mist');
+        await page.evaluate(() => { const r = window.hextable.R.inner ?? window.hextable.R; r.playersLook = true; r.setState(r.state, []); });
+        const grey = await page.evaluate(() => { const r = window.hextable.R.inner ?? window.hextable.R; return r.grey && [r.grey('g', '5,1'), r.grey('g', '1,1'), r.grey('g', '-2,1')]; });
+        if (JSON.stringify(grey) !== '[true,false,false]') throw new Error(`mist: ${JSON.stringify(grey)} (the unexplored room, the hall, the lawn)`);
+        await sleep(700);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-closedkeep-3-mist.png` });
+        await page.evaluate(() => { (window.hextable.R.inner ?? window.hextable.R).playersLook = false; });
       });
     } finally { await ctx.close(); }
   });

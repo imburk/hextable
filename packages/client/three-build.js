@@ -6,7 +6,7 @@ import { HEX, gridOf, col as cellCol, key as cellKey, parse as cellParse } from 
 import { allTiles, footprint, ground, regionAt, shown, surfaces, under } from './shared/space.js';
 import { objectBlocks, objectDef, objectSegment } from './shared/walls.js';
 import { ambientAt, inView } from './shared/sight.js';
-import { buildFloors, caveLevels, caveOf, cellParts, cutaway } from './floors.js';
+import { buildFloors, caveLevels, caveOf, cellParts, cutaway, hexAt, insideOf } from './floors.js';
 
 export const UNIT = Math.sqrt(3) / 5;                       // drawing units per foot: a hex is 5 ft across
 export const surfY = (z, tile) => z * UNIT + (tile?.lift ?? 0.6);
@@ -307,15 +307,58 @@ export function lightPoints({ map, sight, entities, settings, ceiling = Infinity
   const G = gridOf(map), a = G.toWorld({ q: 0, r: 0 }), n = G.toWorld({ q: 1, r: 0 }), ft = Math.hypot(n.x - a.x, n.z - a.z) / 5;       // drawing units in a foot
   return src.filter((s) => s.bright + s.dim > 0 && (map.levels.find((l) => l.id === s.level)?.z ?? 0) <= ceiling).map((s) => { const w = stand(map, s.pos); return { id: s.id, x: w.x, y: w.y + LAMP, z: w.z, r: (s.bright + s.dim) * ft }; });
 }
+// ---- The light a creature carries, as the DM's desk draws it (docs/specs/sight.md, Decision 7: DM client-side lighting) ----
+// Only the desk (the view carries no `sight`) of a table on the rule `light`: every creature that carries a light, with its bright and dim radii in feet. Under any other rule, and for a player, none.
+// The desk's floor stays fully lit (the DM sees everything); these are rings on it and a flame on the bearer, so he can see what the party sees by. Pure: it reads the state it is given.
+export const deskShows = ({ sight, settings }) => !sight && settings?.sight === 'light';
+export function deskLights({ map, sight, entities, settings, ceiling = Infinity }) {
+  if (!deskShows({ sight, settings })) return [];
+  const out = [];
+  for (const e of Object.values(entities ?? {})) {
+    if (!e?.pos || !e.light || !(e.light.bright > 0 || e.light.dim > 0) || e.dead || e.away || e.vanished) continue;
+    const sf = under(map, e.pos);
+    if (!sf || sf.level.z > ceiling) continue;
+    out.push({ id: e.id, bright: e.light.bright ?? 0, dim: e.light.dim ?? 0, item: e.light.item ?? null, size: e.size, pos: e.pos });
+  }
+  return out;
+}
+// The radii to draw for one of them, in drawing units: the bright ring at `bright`, the dim ring at `bright + dim` (how far a dim light reaches). A light with no bright part has only the dim ring.
+export function deskRings(l, G) {
+  const a = G.toWorld({ q: 0, r: 0 }), n = G.toWorld({ q: 1, r: 0 }), ft = Math.hypot(n.x - a.x, n.z - a.z) / 5, out = [];
+  if (l.bright > 0) out.push({ kind: 'bright', r: l.bright * ft });
+  if (l.dim > 0) out.push({ kind: 'dim', r: (l.bright + l.dim) * ft });
+  return out;
+}
+export const deskSig = (lights) => lights.map((l) => `${l.id}:${l.bright}/${l.dim}:${l.size ?? ''}`).join(';');
+// A bearer's rings and flame, built about the origin (the piece is placed on the bearer's feet): two faint bands of the torch's colour on the floor, the dim one fainter, and a small flame over the head.
+// Given the map, each point of a ring lies on the floor of the hex under it (the surface nearest the bearer's height, within a climb of 10 ft), so a ring runs over a hill and into a hollow; without it, or off the map, flat.
+export function buildDeskLight(l, { theme: th, G = HEX, torch = WARM, map = null }) {
+  const b = new Builder(G), w = 0.1, A = { bright: 0.6, dim: 0.34 }, N = 96, base = map && l.pos ? stand(map, l.pos) : null;
+  const rise = (x, z) => {
+    if (!base) return 0.05;
+    const h = G.fromWorld(base.x + x, base.z + z); let best = null;
+    for (const sf of surfaces(map, h)) if (Math.abs(sf.z - (l.pos.z ?? 0)) <= 10 && (!best || Math.abs(sf.z - (l.pos.z ?? 0)) < Math.abs(best.z - (l.pos.z ?? 0)))) best = sf;
+    return best ? surfY(best.z, best.tile) - base.y + 0.05 : 0.05;
+  };
+  const circle = (r) => { const out = []; for (let i = 0; i < N; i++) { const a = (i * 2 * Math.PI) / N, x = r * Math.cos(a), z = r * Math.sin(a); out.push([x, rise(x, z), z]); } return out; };
+  for (const { kind, r } of deskRings(l, G)) {
+    const o = circle(r + w / 2), i = circle(Math.max(0.01, r - w / 2)), col = [torch[0], torch[1], torch[2], A[kind]];
+    for (let k = 0; k < N; k++) { const j = (k + 1) % N; b.quad(o[j], o[k], i[k], i[j], col); }
+  }
+  const h = pawnHeight(th, l, G) + 0.12, s = Math.min(1, girth(l, G)) * 0.7 + 0.3;
+  b.lathe(0, 0, h, [[0.17 * s, 0], [0.1 * s, 0.22 * s], [0.03 * s, 0.4 * s], [0, 0.5 * s]], 7, 0.2, (i) => [[1, 0.55, 0.12, 1], [1, 0.7, 0.2, 1], [1, 0.8, 0.3, 1]][i]);
+  b.lathe(0, 0, h, [[0.08 * s, 0], [0.04 * s, 0.14 * s], [0, 0.26 * s]], 6, 0.5, (i) => [[1, 0.9, 0.55, 1], [1, 0.96, 0.75, 1]][i]);
+  return b;
+}
 // A fingerprint of the lit things on the map, for the flame meshes: they are rebuilt when it changes.
 export const flameSig = (map) => (map.objects ?? []).filter((o) => objectDef(o)?.states[o.state]?.light).map((o) => `${o.id}@${o.level}:${o.at.q},${o.at.r}`).join(';');
 // A flame on each lit map object (a brazier, a campfire): a dark bowl and two cones, one inside the other. Drawn as last seen, so a remembered brazier keeps its flame though it lights nothing now.
 // Presentation only: it is built from what the map sends. A level the ceiling lifts away shows none.
-export function buildFlames({ map, ceiling = Infinity }) {
+export function buildFlames({ map, ceiling = Infinity, mist = null }) {
   const G = gridOf(map), b = new Builder(G);
   for (const o of map.objects ?? []) {
     const lv = objectDef(o)?.states[o.state]?.light && map.levels.find((x) => x.id === o.level);
-    if (!lv || lv.z > ceiling || !lv.tiles[cellCol(o.at)]) continue;
+    if (!lv || lv.z > ceiling || !lv.tiles[cellCol(o.at)] || mist?.(lv.id, cellCol(o.at))) continue;
     const w = stand(map, { q: o.at.q, r: o.at.r, z: lv.z + (lv.tiles[cellCol(o.at)].h ?? 0) });
     b.lathe(w.x, w.z, w.y, [[0.3, 0], [0.34, 0.16], [0.3, 0.3], [0, 0.3]], 8, 0, () => [0.2, 0.17, 0.15, 1]);
     b.lathe(w.x, w.z, w.y + 0.3, [[0.24, 0], [0.16, 0.34], [0.05, 0.62], [0, 0.78]], 7, 0.2, (i) => [[1, 0.5, 0.1, 1], [1, 0.62, 0.15, 1], [1, 0.75, 0.25, 1]][i]);
@@ -400,7 +443,7 @@ export function litLook({ map, sight, entities, torch = WARM }) {
 }
 // `hasPicture(levelId)` says whether a level's picture has arrived. Returns the builders, the floors (for walls and the cut-away) and
 // the pictures to draw ({ asset, x0, x1, z0, z1, y }).
-export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false }) {
+export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null }) {
   const G = gridOf(map), b = new Builder(G), sb = new Builder(), gb = new Builder(G), sh = th.shadow ?? { a: 0.4 };
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
   const caves = th.floors === 'rooms' && th.caves ? new Set(caveLevels(map)) : new Set();
@@ -424,6 +467,12 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
   let overgrown = 0;
   for (const h of allTiles(map)) {
     if (h.z > ceiling) continue;
+    if (mist?.(h.level.id, cellCol(h))) {       // #2032: a part the viewer has not explored, in a building the cut-away opens: an even grey block, nothing of the floor
+      const w = G.toWorld(h), y = surfY(h.z, h.tile), top = b.cellRing(w.x, w.z, 1.02, y + FULL), bot = b.cellRing(w.x, w.z, 1.02, y - SLAB), c = [...MIST, 1];
+      b.flatHex(w.x, w.z, y + FULL, 0, 1.02, c);
+      for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], c); }
+      continue;
+    }
     if (pictured.has(h.level.id)) {
       const w = G.toWorld(h);
       gb.flatHex(w.x, w.z, surfY(h.z, h.tile) + 0.012, 0.94, 1, shown(map, h.level.id, h) ? [0.06, 0.06, 0.08, 0.3] : [0.3, 0.4, 0.9, 0.35]);
@@ -467,6 +516,7 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
     for (const pa of fl.patches) {
       const y = pa.top * UNIT;
       for (const cell of pa.cells) {
+        if (mist?.(lv.id, cell.hex)) continue;
         const t = lv.tiles[cell.hex], key = cell.hex, locked = enc && !enc.arena[key], hex = cellParse(key), hz = lv.z + (t.h ?? 0);
         let c = tileColour(t, th.tiles[t.t], th).slice();
         if (locked) { const g = (c[0] + c[1] + c[2]) / 3; c = c.map((v) => (v * 0.35 + g * 0.65) * 0.5); }
@@ -482,6 +532,7 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
       for (const e of pa.outline) {
         if (e.kind !== 'open' && e.kind !== 'drop') continue;
         if (e.kind === 'open' && caves.has(fl.id)) continue;
+        if (mist?.(lv.id, e.hex)) continue;
         const t = lv.tiles[e.hex], key = e.hex, locked = enc && !enc.arena[key];
         let c = tileColour(t, th.tiles[t.t], th).slice();
         if (locked) { const g = (c[0] + c[1] + c[2]) / 3; c = c.map((v) => (v * 0.35 + g * 0.65) * 0.5); }
@@ -526,17 +577,62 @@ function drawCave(b, cv, lv, tintOf, th) {
   }
 }
 
-// The keys of the wall faces that are cut down for a camera turned by `yaw`, or null if there is no cut-away.
-export function cutSetFor(th, floorData, yaw) {
+// The keys of the wall faces that are cut down for a camera turned by `yaw`, or null if there is no cut-away. `opened(face)` (#2032) says whether the
+// building a face belongs to may be cut at all: a building nobody is in stays closed, every wall at full height. Omitted, every face may be cut.
+export function cutSetFor(th, floorData, yaw, opened = null) {
   if (th.floors !== 'rooms' || th.cutaway === false || !floorData.length) return null;
   const toCam = [Math.sin(yaw), Math.cos(yaw)], out = new Set();
-  for (const fl of floorData) for (const i of cutaway(fl.walls, toCam)) out.add(fl.walls[i].key);
+  for (const fl of floorData) for (const i of cutaway(fl.walls, toCam)) if (!opened || opened(fl.walls[i])) out.add(fl.walls[i].key);
   return out;
+}
+
+// Has the viewer explored this tile of the map (#2032)? Its region is revealed (a tile in no region always is) and, under the light rule, when the map carries what
+// the party remembers (the DM's does), it is among those tiles. A player's map holds only tiles they were sent, so every one of them is explored.
+export function exploredAt(state, levelId, key) {
+  const m = state.map, lv = m.levels.find((l) => l.id === levelId), t = lv?.tiles[key];
+  if (!t) return true;
+  if (!shown(m, levelId, { ...cellParse(key), z: lv.z + (t.h ?? 0) })) return false;
+  if (state.settings?.sight === 'light' && m.seen?.tiles) return !!m.seen.tiles[levelId]?.includes(key);
+  return true;
+}
+// Which buildings are open, and so what is drawn (#2032). A building is open while a creature of the party, or the one the app looks at (`selected`), is inside it (its
+// floor under a roof). A map with buildings draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as it did
+// before, and without one it is the highest inside + 9 ft. `bl` is floors.js `buildings(map)`. `eyes` says the viewer is a player (or the DM looking as one): then `grey(levelId, col)`
+// is true for a tile of an open building that has not been explored, which is drawn as mist and holds nothing. Returns { open, ceiling, grey, sig }.
+export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes = false }) {
+  const m = state.map, open = new Set();
+  let top = -Infinity;
+  if (bl.count) for (const e of Object.values(state.entities)) {
+    if (!e.pos || e.dead || !(e.side === 'party' || e.id === selected)) continue;
+    const b = insideOf(m, bl, e.pos);
+    if (b !== null) { open.add(b); top = Math.max(top, e.pos.z); }
+  }
+  if (open.size) for (let i = 0; i < bl.count; i++) open.add(i);       // one ceiling is kept for the whole map (what the app asks), so once a creature is inside one building every one is opened, not left standing without its roof
+  const ceiling = !bl.count ? appCeiling : !open.size ? Infinity : appCeiling !== Infinity ? appCeiling : top + 9;
+  const grey = eyes && open.size ? (levelId, key) => { const b = bl.at(key); return b !== null && open.has(b) && !exploredAt(state, levelId, key); } : null;
+  return { open, ceiling, grey, sig: `${[...open].sort().join()}:${grey ? 'g' : ''}` };
+}
+// Is this creature left out of the picture, as the floor it stands on is lifted away would be: it is inside a building nobody is in, or on a tile of an open one the viewer has not explored?
+export function shutIn(state, bl, keep, e) {
+  if (!bl?.count || !e.pos) return false;
+  const sf = under(state.map, e.pos), k = cellCol(e.pos), b = bl.at(k);
+  if (!sf || b === null) return false;
+  return !!keep.grey?.(sf.level.id, k) || (!keep.open.has(b) && insideOf(state.map, bl, e.pos) !== null);
+}
+// The grey a part of a building the viewer has not explored is drawn in when the cut-away opens it (#2032): one flat colour, no floor, object or creature.
+export const MIST = [0.62, 0.64, 0.68];
+// Is a point of a wall inside such a part: has it floor beside it on the level, and every floor beside it is mist? A wall on the edge of an explored room is not.
+// `mist(levelId, col)` says whether a tile is mist.
+export function wallInMist(map, G, mist, levelId, pt) {
+  if (!mist) return false;
+  const lv = map.levels.find((l) => l.id === levelId), h = hexAt(pt[0], pt[1], G);
+  const near = lv ? [h, ...G.neighbors(h)].map(cellCol).filter((k) => lv.tiles[k]) : [];
+  return near.length > 0 && near.every((k) => mist(levelId, k));
 }
 
 // Walls, doors and the things standing in hexes. `cut` is the set from cutSetFor (or null), `doors` maps an object id to its drawn state
 // ({ v: 0 shut .. 1 open, tw }). Returns the builder and the info a swinging door is drawn from.
-export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors }) {
+export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map();
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
@@ -544,16 +640,21 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   const LOW = { wall: 1.15, window: 0.55, rail: 0.5, curtain: 1.15 };
   const baseOf = (id) => (map.levels.find((l) => l.id === id)?.z ?? 0) * UNIT + 0.55;
   const half = 0.09, capped = (c) => shade(c, 0.5);
+  // The height of an uncut wall (#2032): its own, or up to the floor above while its building is closed (`rise(levelId, point)`, feet, from floors.js `riseOf`).
+  const wallH = (level, p, q) => { const f = rise?.(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); return f ? f * FT : FULL; };
   const run = (kind, level, key, p, q, base = baseOf(level)) => {
+    if (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // inside a part nobody has explored: the grey block stands for it
     if (!high(level) || kind === 'rail' || cut.has(key)) return b.slab(p, q, base, LOW[kind] ?? LOW.wall, half, col[kind] ?? col.wall, high(level) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);
-    if (kind === 'window') { b.slab(p, q, base, SILL, half, col.wall); b.slab(p, q, base + SILL, WINDOW_TOP - SILL, half, col.window); return; }
-    b.slab(p, q, base, FULL, half, col[kind] ?? col.wall);
+    const H = wallH(level, p, q);
+    if (kind === 'window') { b.slab(p, q, base, SILL, half, col.wall); b.slab(p, q, base + SILL, WINDOW_TOP - SILL, half, col.window); if (H > WINDOW_TOP) b.slab(p, q, base + WINDOW_TOP, H - WINDOW_TOP, half, col.wall); return; }
+    b.slab(p, q, base, H, half, col[kind] ?? col.wall);
   };
   for (const fl of floorData) {
     if (hid(fl.id)) continue;
     for (const post of fl.posts) {
+      if (mist && wallInMist(map, G, mist, fl.id, post.at)) continue;
       const s = 0.26, up = post.keys.some((k) => !cut.has(k)), kind = post.kind === 'rail' ? 'rail' : post.kind === 'window' ? 'wall' : post.kind;
-      if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? WINDOW_TOP : FULL + 0.04, half, col[kind] ?? col.wall);
+      if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? Math.max(WINDOW_TOP, wallH(fl.id, post.at, post.at) - 0.01) : wallH(fl.id, post.at, post.at) + 0.04, half, col[kind] ?? col.wall);
       else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[post.kind] ?? LOW.wall) + 0.04, half, col[post.kind] ?? col.wall, high(fl.id) && post.kind !== 'rail' ? capped(col[post.kind] ?? col.wall) : null);
     }
   }
@@ -561,6 +662,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   for (const o of map.objects) {
     if (hid(o.level)) continue;
     const seg = objectSegment(o, G), unseen = !!objectDef(o)?.states[o.state]?.hidden;
+    if (mist && (seg ? wallInMist(map, G, mist, o.level, [(seg[0][0] + seg[1][0]) / 2, (seg[0][1] + seg[1][1]) / 2]) : mist(o.level, cellCol(o.at)))) continue;       // #2032: nothing of an object in a part nobody has explored
     if (!seg) {
       const lv = map.levels.find((l) => l.id === o.level), w = G.toWorld(o.at), y = stand(map, { q: o.at.q, r: o.at.r, z: (lv?.z ?? 0) + (lv?.tiles[cellCol(o.at)]?.h ?? 0) }).y + 0.02;
       if (o.outlined) { const oc = outlineRgb(o.outlined.colour); b.flatHex(w.x, w.z, y + 0.014, 0.52, 0.66, [...oc, 0.95]); b.flatHex(w.x, w.z, y + 0.012, 0.66, 0.92, [...oc, 0.3]); }       // a ring and a soft halo round it, under the object's own mark
@@ -586,7 +688,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
       continue;
     }
     const shut = objectBlocks(o, 'move'), c = th.door ?? [0.5, 0.33, 0.17], tall = high(o.level) && !cut.has(`o:${o.id}`), leaf = tall ? DOOR_TALL : unseen ? 1.25 : 1.0;
-    if (tall) b.slab(seg[0], seg[1], baseOf(o.level) + DOOR_TALL, FULL - DOOR_TALL, 0.09, th.wall ?? [0.44, 0.42, 0.4]);
+    if (tall) b.slab(seg[0], seg[1], baseOf(o.level) + DOOR_TALL, Math.max(FULL, wallH(o.level, seg[0], seg[1])) - DOOR_TALL, 0.09, th.wall ?? [0.44, 0.42, 0.4]);
     const d = doors.get(o.id), closing = Object.values(objectDef(o)?.states ?? {}).find((st) => st.blocks?.includes('move'));
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
     if (d?.tw) { doorInfo.set(o.id, { seg, y0: baseOf(o.level), h: leaf, open: c, shut: shutCol }); continue; }

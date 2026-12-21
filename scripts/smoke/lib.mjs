@@ -265,7 +265,8 @@ const openMenuTo = async (page, want, { sheet = true } = {}) => {
       if (sub === 'all') {
         if (have[1] && have[1] !== 'all') { await page.click(`#acc-bar-${want[0]}-${have[1]}`); await page.waitForFunction((p) => document.getElementById('drawer').dataset.path === p, want[0], { timeout: 5000 }); }
         await page.click(`#${panel} > .acc-all [data-sec="all"]`);
-      } else await page.click(`#acc-bar-${want[0]}-${sub}`);
+      } else if ((await page.getAttribute(`#acc-bar-${want[0]}-${sub}`, 'aria-expanded')) === 'true') await page.evaluate(([l, k]) => window.hextable.drawer.open(`${l}/${k}`), [want[0], sub]);      // DM tools is one page whose sections stay open (#2021): a tap on an open bar would shut it
+      else await page.click(`#acc-bar-${want[0]}-${sub}`);
       await waitMenuAt(page, [want[0], sub]);
     }
   }

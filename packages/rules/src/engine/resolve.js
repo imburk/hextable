@@ -648,15 +648,17 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   // Both notes are for the DM alone (partial). Each opens with a short sentence that stands whole in the to-do card's first line (todo.js `splitWords` cuts a first sentence longer than 160
   // characters), and the names follow.
   if (opts?.dm) {
+    // A foe a module staged (`enc`) is hidden until its room is shown; it is a foe of the fight at hand, so it is named too (#2024) though it is not put in the order unseen (the DM's own hidden creature is not named).
     const out = Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side !== 'party' && !e.hidden && arena[col(e.pos)] && !who.includes(e));
-    if (out.length) {
-      const rooms = placesOf(s, out), many = out.length > 1, names = out.map((e) => e.name).join(', '), where = rooms.length ? ` (${rooms.join(', ')})` : '', show = rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place';
-      if (!who.some((e) => e.side === 'foe') && out.some((e) => e.side === 'foe')) {
-        who.push(...out);
-        ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `Every foe of this fight stands where the party has not been shown. ${many ? 'They are' : 'It is'} in the initiative order unseen: ${names}${where}. The players are told only that someone they cannot see acts, or nothing (the table's setting for unseen turns), never who or how many. Show ${show} (Map, sight and light) when the party sees ${many ? 'them' : 'it'}.` });
-      } else {
-        ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${many ? `${out.length} creatures stay` : 'One creature stays'} out of this fight, where the party has not been shown. ${many ? 'They are' : 'It is'}: ${names}${where}. Show ${show} (Map, sight and light) and ${many ? 'they join' : 'it joins'} the fight at once.` });
-      }
+    const named = [...out, ...Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side === 'foe' && e.hidden && e.enc && arena[col(e.pos)] && !who.includes(e))];
+    const words = (list) => { const rooms = placesOf(s, list), many = list.length > 1; return { many, names: list.map((e) => e.name).join(', '), where: rooms.length ? ` (${rooms.join(', ')})` : '', show: rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place' }; };
+    if (!who.some((e) => e.side === 'foe') && out.some((e) => e.side === 'foe')) {
+      const { many, names, where, show } = words(out);
+      who.push(...out);
+      ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `Every foe of this fight stands where the party has not been shown. ${many ? 'They are' : 'It is'} in the initiative order unseen: ${names}${where}. The players are told only that someone they cannot see acts, or nothing (the table's setting for unseen turns), never who or how many. Show ${show} (Map, sight and light) when the party sees ${many ? 'them' : 'it'}.` });
+    } else if (named.length) {
+      const { many, names, where, show } = words(named);
+      ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${many ? `${named.length} creatures stay` : 'One creature stays'} out of this fight, where the party has not been shown. ${many ? 'They are' : 'It is'}: ${names}${where}. Show ${show} (Map, sight and light) and ${many ? 'they join' : 'it joins'} the fight at once.` });
     }
   }
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen
@@ -672,6 +674,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   endRest(s, ev);                                        // a fight ends an open Short Rest (#1238), and the log says so (#1587)
   s.encounter = {
     id: nextFight(s), center, radius, arena, round: 1, turn: -1, budget: null, flags: {},
+    knew: Object.values(s.entities).filter((e) => e.side === 'foe' && !e.hidden && arena[col(e.pos)] && !unseenCreature(s.map, e, (c) => aloft(s, c))).map((e) => e.id),      // the foes the party knew of at the call (#2024): the only ones a won fight is held open for
     order: null, where: fightPlace(s, center, who), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
   };
   // Each rolls, in the order the creatures are kept, but a companion whose turn is its master's and whose master
