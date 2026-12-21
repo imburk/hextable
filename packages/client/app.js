@@ -521,19 +521,20 @@ let owedDesk = [], lapse = null, lapseDrawn = null;      // #1990: of owedWho, t
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
-function act(action, byAI = false) {
+function act(action, byAI = false) {       // truthy when the action went out (or is armed to), falsy when it was dropped
   if (byAI ? skipping() : skippedBy()) return;
-  if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return; }      // M6: said, not sent; the table has the last word when the link is back
+  if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return false; }      // M6: said, not sent; the table has the last word when the link is back
   acted++;
   if (action.type === 'spendHitDie') dieAsked.set(String(action.id), Date.now());
   action = CLS.decorate(action);
-  if (!toThrow(action, byAI)) return T.send(action);
+  if (!toThrow(action, byAI)) { T.send(action); return true; }
   closeTray?.();
   const e = S.entities[action.actor], p = preview(e, action);
   armed = action;
   closeTray = DICE.tray({ dice: p.dice, label: `${e.name}: ${p.what}`, sub: [p.sub, 'flick, tap or click the dice to throw'].filter(Boolean).join(' · '), color: colorOf(S, e.id),
     onThrow: (f) => { closeTray = null; armed = null; flick = f ?? { x: 0, y: -1 }; T.send(action); },
     onCancel: () => { closeTray = null; armed = null; if (aiSent === action.actor) aiSent = null; } });
+  return true;
 }
 // What a viewer's events throw: one group a roll, in order. The dice are the faces the events
 // carry, so nothing is shown that this viewer was not sent. Rolls made inside someone else's
@@ -1838,6 +1839,7 @@ $('rest-chip').onclick = () => {
   if (!id) return;
   select(id); D.open('sheet'); refresh(); AP.openGroup('rest');
 };
+function joinTop() { document.body.style.setProperty('--join-top', `${Math.max(0, Math.round(innerHeight - $('join').getBoundingClientRect().top))}px`); }       // #2040: where the bring-in bar's top is, for the foes' card above it
 function refresh() {
   if (!S) return;
   restChip();
@@ -1851,7 +1853,7 @@ function refresh() {
   // #2040: the foes' card (adventurepanel.css `.ap-ask`) stands above this bar, not over it: where the bar's top is, measured once it is up.
   document.body.classList.toggle('join-up', !!out.length);
   if (!out.length) document.body.style.removeProperty('--join-top');
-  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); document.body.style.setProperty('--join-top', `${Math.max(0, Math.round(innerHeight - $('join').getBoundingClientRect().top))}px`); }
+  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); joinTop(); }
   showOrder(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
@@ -2250,6 +2252,8 @@ function lastLineSync() {
   if (left !== null) llTimer = setTimeout(lastLineSync, left + 50);
 }
 addEventListener('resize', lastLinePlace);
+addEventListener('resize', () => { if (!$('join').hidden) joinTop(); });       // #2044: the bar moves with a turned phone, so its height is measured again
+
 if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(lastLinePlace); ro.observe($('wait-note')); ro.observe($('wait-why')); }
 $('lastline-go').addEventListener('click', () => { const e = llEntry; D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
 function renderLog() { const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
@@ -3147,7 +3151,7 @@ R.onHover = (hex, hit, how) => {
   if (((mode.kind === 'spell' && aimOf().area) || ((mode.kind === 'action' || mode.kind === 'feature') && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
 // ---------- controls ----------
-const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; act({ type: 'endTurn', actor: id }); return true; };       // Self-Restoration with a choice asks first
+const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
 // End turn, or for the DM on another player's turn Skip (#1809), which asks once more: the sheet's `#c-end` and key N (#2020: the turn line is gone).
 // #2040: a phone's sheet covers the map, so once its own End turn is sent it folds away (the die brings it back); a wide screen's column stays.
 function endOrSkip(id) {

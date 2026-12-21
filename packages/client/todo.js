@@ -247,13 +247,23 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
     queue = [...b.steps];
     bringing = n; sig = null; sync();
     toast(`${b.steps.some((x) => x.type === 'revealRegion') ? 'Showing their room and calling the fight' : 'Calling the fight'}… this can take a few seconds.`, true, 6000);       // #2040: the steps wait for the beats, so say at once what is happening
+    // Each step goes only once the one before it applied (the state no longer lists it): a refused reveal must not be followed by a fight in a room never shown.
+    const key = (x) => JSON.stringify(x), left = (step) => { const fresh = open().find((x) => x.n === n), nb = fresh ? bringNote(S(), fresh) : null; return !!nb && nb.steps.some((x) => key(x) === key(step)); };
+    const stop = (why) => { queue = []; bringing = null; sig = null; sync(); toast(why, true); };
+    const waited = (step, until) => {
+      clearTimeout(pump);
+      if (busy()) { pump = setTimeout(() => waited(step, until), 60); return; }
+      if (!left(step)) { if (queue.length) pump = setTimeout(next, 80); else { bringing = null; sig = null; sync(); } return; }
+      if (Date.now() > until) return stop('A step was not taken, so the rest were not sent. Look at the table, then try again.');
+      pump = setTimeout(() => waited(step, until), 60);
+    };
     const next = () => {
       clearTimeout(pump);
       if (!queue.length) return;
       if (busy()) { pump = setTimeout(next, 60); return; }
-      act(queue.shift());
-      if (queue.length) pump = setTimeout(next, 80);
-      else { bringing = null; sig = null; sync(); }
+      const step = queue.shift();
+      if (!act(step)) return stop('That step was not sent (the table is busy or offline), so the rest were not either.');
+      waited(step, Date.now() + 4000);
     };
     next();
   }
