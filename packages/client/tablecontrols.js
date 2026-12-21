@@ -4,6 +4,7 @@
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { gridOf } from './shared/grid.js';
+import { under } from './shared/space.js';
 import { esc } from './esc.js';
 
 const $ = (id) => document.getElementById(id);
@@ -149,10 +150,27 @@ export function settingChangeWords(before, after) {
   return said.map(([k, w]) => `The DM set ${w.label}: ${w.value(eff(after, k))}`).join('. ');
 }
 
+// #2016: the controls that app.js builds (the desk's fight, sight and light choices, the characters rule) are held by the same sender. Where each setting's control is, and for a
+// tick box how a held value reads as a tick (the value sent is the setting's own: 'on' and 'off', or a plain true and false).
+export const APP_CONTROL = { autoEngage: 'dm-engage', vertical: 'dm-vertical', cover: 'dm-cover', creatureCover: 'dm-creature-cover', legendaryWindows: 'dm-legendary-windows', legendaryResistance: 'dm-legendary-resistance',
+  climbing: 'dm-climb', engageRange: 'dm-engage-range', passiveFind: 'dm-passive', sight: 'dm-sight', unseenTurns: 'dm-unseen-turns', foeHealth: 'dm-foe-health', diceThrow: 'dm-dice-throw', characters: 'dm-characters' };
+export const TICKED = { autoEngage: (v) => !!v, creatureCover: (v) => v !== 'off', climbing: (v) => v !== 'off', legendaryWindows: (v) => v !== false, legendaryResistance: (v) => v !== false };
+// Show a held value on its control: a tick box ticked or not, a choice set to the value.
+export function showHeld(el, key, value) { if (key in TICKED) el.checked = TICKED[key](value); else el.value = String(value); }
+
+// #2016: is a region on a level above the party's (a roof, a ceiling layer)? A level's height is its `z` (space.js); the party's levels are those its living members stand on.
+// Above means higher than every one of them. With no party member placed, or a region or level the map does not have, nothing is above.
+export function regionAbove(map, entities, regionId) {
+  const r = map?.regions?.find((x) => x.id === regionId), lv = map?.levels?.find((l) => l.id === r?.level);
+  if (!lv) return false;
+  const zs = Object.values(entities ?? {}).filter((e) => e.side === 'party' && !e.dead && e.pos).map((e) => under(map, e.pos)?.level.z).filter((z) => Number.isFinite(z));
+  return zs.length > 0 && zs.every((z) => lv.z > z);
+}
+
 export function initTableControls({ act, getState, isDM, toast, busy = () => false, onStill = (cb) => cb() }) {
   // Where each setting's control is, for the held value and the note under it (#2012).
   const CONTROL = { pace: 'dm-pace', conclusion: 'dm-conclusion', xpShare: 'dm-xpshare', strikeFirst: 'dm-strike-first', weaponsInHand: 'dm-hands', loadBesideShield: 'dm-load',
-    scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])) };
+    scoreReroll: 'dm-score-reroll', scoreRerollBelow: 'dm-score-below', scoreRerollResult: 'dm-score-result', hpMethod: 'dm-hp-method', hpRollLow: 'dm-hp-low', ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, `dm-${r.key}`])), ...APP_CONTROL };
   const note = (key, on) => {
     const el = $(CONTROL[key]); if (!el) return;
     let p = $(`dm-wait-${key}`);
@@ -163,6 +181,8 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
   const sender = createSettingSender({ act: (a) => { sentAt = Date.now(); act(a); }, busy, onStill, note });
          // when a setting was last sent: a refusal soon after puts the controls back to the table's values
   const setting = (key, value) => sender.send(key, value);
+  // Put every held value back on its control (the page's own repaint has just written the table's value over it).
+  const showAll = () => { for (const [key, value] of sender.entries()) { const el = $(CONTROL[key]); if (el) showHeld(el, key, value); } };
   const opts = STOCK_MAPS.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
   $('dm-pace').innerHTML = PACES.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
   $('dm-stock').innerHTML = opts;
@@ -272,10 +292,16 @@ export function initTableControls({ act, getState, isDM, toast, busy = () => fal
     sync(S) {
       paint(S);
       // A setting chosen while the monsters play is still held: its control keeps the chosen value, and says so (#2012).
-      for (const [key, value] of sender.entries()) { const el = $(CONTROL[key]); if (el) el.value = String(value); }
+      showAll();
     },
+    // #2016: a setting from a control app.js builds: held while the monsters' beats play, sent once the table is still. True when it was held.
+    setting(key, value) { setting(key, value); return sender.has(key); },
+    // Repaint the held values (app.js calls this after it has set its own controls from the table).
+    showHeld: showAll,
+    has: (key) => sender.has(key),
     // The engine refused what was sent (T.on.error says why to the person): the controls go back to the table's values, and what was held is let go.
-    refused() { if (Date.now() - sentAt > 6000) return; sentAt = 0; sender.drop(); paint(getState()); },
+    // True when it put them back (app.js then repaints the controls it builds).
+    refused() { if (Date.now() - sentAt > 6000) return false; sentAt = 0; sender.drop(); paint(getState()); return true; },
     // A new table is opened: nothing is held for the old one.
     fresh() { sender.drop(); },
     lobbyChoice: () => loadStock($('lobby-map').value),
