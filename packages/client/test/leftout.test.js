@@ -82,3 +82,10 @@ test('foes in a shown room outside the order are asked about too, without "not s
   assert.equal(g.ids.length, 1, 'only the staged, living one');
   assert.equal(P.outLine([g]), '1 waits unseen in Barracks. It joins when you show that room');
 });
+
+test('a region with no `revealed` at all is not shown (a module\'s rooms carry none until they are shown)', () => {
+  const s = table();
+  delete s.map.regions.find((x) => x.id === 'barracks').revealed;
+  must(s, { type: 'startEncounter', center: { q: 2, r: 0 }, radius: 8 });
+  assert.equal(P.foesOut(s)[0].shown, false);
+});

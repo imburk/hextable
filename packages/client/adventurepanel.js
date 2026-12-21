@@ -242,7 +242,7 @@ export function foesOut(s) {
   const by = new Map();
   for (const c of standingOut(s)) {
     const sf = c.pos ? under(map, c.pos) : null, r = sf ? regionAt(map, sf.level.id, c.pos) : null, region = r?.id ?? '';
-    if (!by.has(region)) by.set(region, { key: `out/${region}`, region, place: String(r?.name || r?.id || 'the arena'), shown: r ? r.revealed !== false : true, ids: [], hidden: [] });
+    if (!by.has(region)) by.set(region, { key: `out/${region}`, region, place: String(r?.name || r?.id || 'the arena'), shown: r ? !!r.revealed : true, ids: [], hidden: [] });
     const g = by.get(region);
     g.ids.push(c.id);
     if (c.hidden) g.hidden.push(c.id);
