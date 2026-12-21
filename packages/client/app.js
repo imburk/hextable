@@ -101,7 +101,7 @@ import { refreshReport, refreshNote, refreshBlockNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
 import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
-import { initTableControls, importLine, gridWords, aimedWords, settingChangeWords } from './tablecontrols.js';
+import { initTableControls, importLine, gridWords, aimedWords, settingChangeWords, regionAbove, WAITS_WORDS } from './tablecontrols.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
 import { levelOf } from './shared/derive.js';
 import { levelOfPos, onLevelShown } from './floors.js';
@@ -908,7 +908,7 @@ function words(ev) {
       return [`${ev.name && !known.has(ev.id) ? ev.name : n(ev.id)} ${w}.`, ev.why === 'hp0' ? 'bad' : ''];
     }
     case 'map': return [`The scene changes: ${ev.name}.`];
-    case 'region': return [`The party sees ${ev.name}.`];
+    case 'region': return regionAbove(S?.map, S?.entities, ev.region) ? null : [`The party sees ${ev.name}.`];       // #2016: a roof or ceiling layer's name is not a place the party is in
     // A group came to a place of the world (travel.md; the view sends it only for a place and a group the viewer may know of).
     case 'arrived': {
       const who = (Array.isArray(ev.ids) ? ev.ids : []).map(n);
@@ -2458,6 +2458,7 @@ function renderDM() {
     };
     row.append(document.createTextNode(x.name), sel); chars.append(row);
   }
+  TC.showHeld();       // #2016: a setting still held keeps the value chosen, not the table's old one
   $('chron-list').innerHTML = (T.solo ? soloRecall(['chronicle']) : chron).slice().reverse().map((c) => `<li><time>${clockText(c.t)}</time>${esc(c.title)}</li>`).join('');
 }
 
@@ -2476,7 +2477,7 @@ function levelControl(id) {
   const [a, b] = wrap.querySelectorAll('select'); a.value = String(mn); b.value = String(mx);
   const keep = () => offerUi.set(id, { ...(offerUi.get(id) ?? {}), min: +a.value, max: +b.value });
   a.onchange = b.onchange = keep;
-  wrap.querySelector('button').onclick = () => { keep(); act({ type: 'setting', key: 'level', value: { min: +a.value, max: +b.value } }); };
+  wrap.querySelector('button').onclick = () => { keep(); if (TC.setting('level', { min: +a.value, max: +b.value })) toast(`${WAITS_WORDS}.`); };       // #2016: held while the monsters play (there is no control to carry the note)
   return wrap;
 }
 function offerRows(table, lb) {
@@ -2507,7 +2508,7 @@ function offerRows(table, lb) {
 // Setup: whether players may bring characters, and the adventure's levels.
 const ruleSel = $('dm-characters');
 ruleSel.innerHTML = SETTINGS.characters.map((v) => `<option value="${esc(v)}">${esc(NAMES_RULE[v] ?? v)}</option>`).join('');
-ruleSel.onchange = (ev) => act({ type: 'setting', key: 'characters', value: ev.target.value });
+ruleSel.onchange = (ev) => held('characters', ev.target.value);
 function bringSetup() {
   $('dm-bring-box').hidden = T.solo;
   if (T.solo) return;
@@ -3415,14 +3416,16 @@ $('dm-remove').onclick = () => { const e = S.entities[selId]; if (!e) return toa
 $('dm-remove-yes').onclick = () => { removeSure.hidden = true; if (S.entities[removeSure.dataset.id]) act({ type: 'remove', actor: removeSure.dataset.id }); };
 $('dm-remove-no').onclick = () => { removeSure.hidden = true; };
 $('dm-hide').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'reveal', actor: e.id, hidden: !e.hidden }); };
-$('dm-engage').onchange = (ev) => act({ type: 'setting', key: 'autoEngage', value: ev.target.checked });
-$('dm-vertical').onchange = (ev) => act({ type: 'setting', key: 'vertical', value: ev.target.value });
-$('dm-cover').onchange = (ev) => act({ type: 'setting', key: 'cover', value: ev.target.value });
-$('dm-creature-cover').onchange = (ev) => act({ type: 'setting', key: 'creatureCover', value: ev.target.checked ? 'on' : 'off' });
+// #2016: the desk's other table rules go through the same held sender as the Table rules (tablecontrols.js): a choice made while the monsters' beats play is kept on its control and sent when the table is still.
+const held = (key, value) => { TC.setting(key, value); };
+$('dm-engage').onchange = (ev) => held('autoEngage', ev.target.checked);
+$('dm-vertical').onchange = (ev) => held('vertical', ev.target.value);
+$('dm-cover').onchange = (ev) => held('cover', ev.target.value);
+$('dm-creature-cover').onchange = (ev) => held('creatureCover', ev.target.checked ? 'on' : 'off');
 bindSwitches($('dm-legendary'), (a) => act(a));
-$('dm-legendary-windows').onchange = (ev) => act({ type: 'setting', key: 'legendaryWindows', value: ev.target.checked });
-$('dm-legendary-resistance').onchange = (ev) => act({ type: 'setting', key: 'legendaryResistance', value: ev.target.checked });
-$('dm-climb').onchange = (ev) => act({ type: 'setting', key: 'climbing', value: ev.target.checked ? 'on' : 'off' });
+$('dm-legendary-windows').onchange = (ev) => held('legendaryWindows', ev.target.checked);
+$('dm-legendary-resistance').onchange = (ev) => held('legendaryResistance', ev.target.checked);
+$('dm-climb').onchange = (ev) => held('climbing', ev.target.checked ? 'on' : 'off');
 $('dm-size').onchange = (ev) => { if (S.entities[selId]) act({ type: 'setSize', actor: selId, size: ev.target.value }); };
 // The DM's Ask for a roll (askroll.js): a save or a check with a DC for the picked creatures.
 const ASK = initAskRoll({ host: $('dm-askroll'), state: () => S, act: (a) => act(a), selected: () => selId, toast: (m) => toast(m) });
@@ -3455,14 +3458,14 @@ $('dm-bond').onclick = () => {
 };
 $('dm-bond-free').onclick = () => { const e = S.entities[selId]; if (e?.bond) act({ type: 'bond', actor: e.id, to: null }); };
 $('dm-fly').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'setSpeed', actor: e.id, mode: 'fly', feet: e.speeds?.fly ? 0 : 60 }); };
-$('dm-engage-range').onchange = (ev) => act({ type: 'setting', key: 'engageRange', value: +ev.target.value });
-$('dm-passive').onchange = (ev) => act({ type: 'setting', key: 'passiveFind', value: ev.target.value });
+$('dm-engage-range').onchange = (ev) => held('engageRange', +ev.target.value);
+$('dm-passive').onchange = (ev) => held('passiveFind', ev.target.value);
 // Sight and light (docs/specs/sight.md). Ambient light is set on the level the selected creature stands on, or the first level.
 function dmLevel() { const e = S?.entities[selId]; return (e && under(S.map, e.pos)?.level) || S?.map.levels[0] || null; }
-$('dm-sight').onchange = (ev) => act({ type: 'setting', key: 'sight', value: ev.target.value });
-$('dm-unseen-turns').onchange = (ev) => act({ type: 'setting', key: 'unseenTurns', value: ev.target.value });
-$('dm-foe-health').onchange = (ev) => act({ type: 'setting', key: 'foeHealth', value: ev.target.value });
-$('dm-dice-throw').onchange = (ev) => act({ type: 'setting', key: 'diceThrow', value: ev.target.value });
+$('dm-sight').onchange = (ev) => held('sight', ev.target.value);
+$('dm-unseen-turns').onchange = (ev) => held('unseenTurns', ev.target.value);
+$('dm-foe-health').onchange = (ev) => held('foeHealth', ev.target.value);
+$('dm-dice-throw').onchange = (ev) => held('diceThrow', ev.target.value);
 $('dm-ambient').onchange = (ev) => { const l = dmLevel(); if (l) act({ type: 'mapEdit', ops: [{ op: 'level', level: { id: l.id, light: ev.target.value === 'bright' ? null : ev.target.value } }] }); };
 $('dm-torch').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'setLight', actor: e.id, item: e.light ? null : 'torch' }); };
 $('dm-auto').onchange = () => S && onUpdate(S, []);
@@ -3876,7 +3879,8 @@ function start(transport, map = null) {
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
     if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
-    TC.refused(); WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg); UC.refused();
+    if (TC.refused() && S && isDM()) renderDM();       // #2016: the desk's own controls go back to the table's values too
+    WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg); UC.refused();
     if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)
       T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
       showLobby(msg); return;

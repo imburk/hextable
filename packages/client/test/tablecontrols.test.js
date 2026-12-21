@@ -138,3 +138,48 @@ test('#2012: when the table refuses the setting, the control goes back to the va
   assert.equal($('dm-hands-text').textContent, handsLine('off'));
   function handsLine(v) { return v === 'off' ? 'Characters attack with any weapon they carry. What each hand holds is still kept, and refuses nothing.' : ''; }
 });
+
+// ---- #2016: the desk's other setting controls (built in app.js) go through the same held sender ----
+const { showHeld, APP_CONTROL, TICKED } = await import(pathToFileURL(join(tmp, 'tablecontrols.js')));
+
+test('#2016: a setting chosen from an app.js control while beats play is sent once, when the table is still, with its note and its chosen value kept', () => {
+  const $ = fakePage();
+  let busy = true, still = null; const sent = []; const state = { settings: {} };
+  const tc = initTableControls({ act: (a) => sent.push(a), getState: () => state, isDM: () => true, toast() {}, busy: () => busy, onStill: (cb) => { still = cb; } });
+  assert.equal(tc.setting('sight', 'los'), true, 'held');
+  assert.deepEqual(sent, [], 'not sent while the beats play');
+  assert.equal($('dm-wait-sight').textContent, WAITS_WORDS);
+  assert.equal($('dm-wait-sight').hidden, false);
+  $('dm-sight').value = 'rooms';        // the page's own repaint of the desk writes the table's value over the control
+  tc.showHeld();
+  assert.equal($('dm-sight').value, 'los', 'the chosen value is put back');
+  tc.setting('sight', 'light');
+  busy = false; still();
+  assert.deepEqual(sent, [{ type: 'setting', key: 'sight', value: 'light' }], 'one send, the last value chosen');
+  assert.equal($('dm-wait-sight').hidden, true);
+  assert.equal(tc.has('sight'), false);
+  assert.equal(tc.setting('cover', 'off'), false, 'with the table still it goes at once');
+  assert.deepEqual(sent.at(-1), { type: 'setting', key: 'cover', value: 'off' });
+});
+
+test('#2016: a tick box held shows as ticked or not from the value it will send; every desk control has an id', () => {
+  const $ = fakePage();
+  const box = $('dm-climb');
+  showHeld(box, 'climbing', 'off'); assert.equal(box.checked, false);
+  showHeld(box, 'climbing', 'on'); assert.equal(box.checked, true);
+  showHeld(box, 'legendaryWindows', false); assert.equal(box.checked, false);
+  showHeld(box, 'autoEngage', true); assert.equal(box.checked, true);
+  const sel = $('dm-engage-range'); showHeld(sel, 'engageRange', 30); assert.equal(sel.value, '30');
+  for (const k of Object.keys(TICKED)) assert.ok(APP_CONTROL[k], `${k} has a control`);
+  for (const k of ['sight', 'cover', 'vertical', 'creatureCover', 'climbing', 'autoEngage', 'engageRange', 'passiveFind', 'unseenTurns', 'foeHealth', 'diceThrow', 'legendaryWindows', 'legendaryResistance', 'characters']) assert.match(APP_CONTROL[k], /^dm-/);
+});
+
+test('#2016: a refused setting from an app.js control lets go of what was held and says it put the controls back', () => {
+  const $ = fakePage();
+  let busy = true; const sent = []; const state = { settings: {} };
+  const tc = initTableControls({ act: (a) => sent.push(a), getState: () => state, isDM: () => true, toast() {}, busy: () => busy, onStill: () => {} });
+  assert.equal(tc.refused(), false, 'nothing was sent lately: nothing to put back');
+  busy = false; tc.setting('diceThrow', 'manual');
+  assert.equal(sent.length, 1);
+  assert.equal(tc.refused(), true);
+});
