@@ -297,7 +297,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   // 9. A check, from the sheet's skills.
   const check = row({ id: 'check', kind: 'check', label: 'Check…', sub: 'Skills, on the sheet' });
 
-  const head = [...hold, ...objects], tail = [...dark, hide, ...rituals, check];
+  const head = [...hold, ...objects, ...dark], tail = [hide, ...rituals, check];       // #2036: in the dark the light is among the first rows, not under Hide
   // A hurt creature's healing comes before Formation...: the party follows its first hero from the start of a solo game, so Formation... is
   // there from the first turn and would push the healing under More (#671).
   const base = aid.length && formationRow ? [...follows.filter((r) => r !== formationRow), ...aid, formationRow, ...(weary ? rests : [])] : [...follows, ...aid, ...(weary ? rests : [])];
@@ -922,7 +922,12 @@ export const offered = (r) => !r.why || !!r.armed || !!r.keep;
 // #1999: in the Heal group the rows that can be used now come first and the greyed ones (out of reach, spent) follow, in a fight and out of one; each keeps its order among its own kind. An armed row counts as usable.
 export const usableFirst = (rows) => [...rows.filter((r) => !r.why || r.armed), ...rows.filter((r) => r.why && !r.armed)];
 // #2008: in the Attack group what is in hand comes first, then the weapons one change makes ready ("Draw and attack"), then the dimmed ones no change fixes (they open the Hands row); each keeps its order among its own kind.
-export const readyFirst = (rows) => [...rows.filter((r) => !r.unready), ...rows.filter((r) => r.unready && r.kind !== 'hands'), ...rows.filter((r) => r.kind === 'hands')];
+// #2036: with nothing in hand (Unarmed Strike is the only ready weapon row) the carried weapons' "Draw and attack" rows come before the bare-handed ones (Unarmed Strike and its Grapple and Shove).
+export const readyFirst = (rows) => {
+  const draw = rows.filter((r) => r.unready && r.kind !== 'hands'), bare = (r) => !r.unready && /unarmed-strike/.test(r.id ?? '');
+  const lead = draw.length ? rows.filter((r) => !r.unready && !bare(r)) : rows.filter((r) => !r.unready);
+  return [...lead, ...draw, ...(draw.length ? rows.filter(bare) : []), ...rows.filter((r) => r.kind === 'hands')];
+};
 // The rows of one group for `e`, every one (greyed ones too: `groupsFor` takes them out of a fight). `o`: { mode, fly, dm, found, comp: { attacks, features, move } (companions.js), inv (an `itemRows`) }.
 export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found = false, comp = null, inv = null, dry = null, wallDry = null } = {}) {
   const cr = comp ?? { attacks: [], features: [], move: [] };
@@ -941,7 +946,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
     case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...exploreRows(S, e, { dm, mode, found, dry }), ...farDoorRows(S, e), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
     case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
-    case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
+    case 'items': { const it = items(); return [...(it.light ? [it.light] : []), ...it.uses]; }
     default: return [];
   }
 }
@@ -1049,7 +1054,7 @@ export function groupsFor(S, e, ctx, o = {}) {
     } else if (id === 'items') {
       g.rows = groupRows(S, e, id, { ...o, inv });
       const acts = [...inv.gear.flatMap((x) => x.acts), ...inv.names.flatMap((x) => x.acts), ...inv.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : [])])];
-      g.offered = [...filtered(inv.uses), ...(inv.light && offered(inv.light) ? [inv.light] : []), ...acts.filter((a) => !a.why)];
+      g.offered = [...(inv.light && offered(inv.light) ? [inv.light] : []), ...filtered(inv.uses), ...acts.filter((a) => !a.why)];
       g.shown = fight ? g.offered.length > 0 : inv.any;
       g.tip = inv.any ? `${inv.gear.length + inv.names.length} carried${inv.uses.length ? ` · ${inv.uses.length} to use` : ''}` : 'Nothing carried';
     } else {
@@ -1539,7 +1544,7 @@ export function initActionPanel(ctx) {
     const lightList = it.light ? [it.light] : [];
     const groundActs = it.ground.flatMap((p) => [...p.things, ...(p.all ? [p.all] : [])]);
     const acts = [...it.gear.flatMap((g) => g.acts), ...it.names.flatMap((n) => n.acts), ...groundActs];
-    rowsBy.items = [...it.uses, ...lightList]; rowsBy.itemsGear = acts; rowsBy.itemsTargets = it.targets;
+    rowsBy.items = [...lightList, ...it.uses]; rowsBy.itemsGear = acts; rowsBy.itemsTargets = it.targets;
     if (giving && (giving.actor !== e.id || !acts.some((a) => a.id === giving.id && a.give && !a.why))) giving = null;
     const wid = (a) => `ap-w-${esc(a.id).replace(/[^\w-]/g, '_')}`;
     const btn = (a, did = wid(a)) => `<button type="button" data-gact="${esc(a.id)}" aria-disabled="${a.why ? 'true' : 'false'}"${a.why ? ` aria-describedby="${did}" class="off"` : ''}${a.give ? ` aria-expanded="${giving?.id === a.id}"` : ''}>${esc(a.label)}</button>`;
@@ -1554,9 +1559,8 @@ export function initActionPanel(ctx) {
     const names = it.names.map((n) => carriedRow(n.id, n.label, n.count > 1 ? `x${n.count}` : '', n.acts, '')).join('');
     const ground = it.ground.map((p) => `<div class="ap-row ap-gear info" data-pile="${esc(p.object)}"><span class="ap-top"><span class="ap-t">${esc(p.label)}</span>${p.unseen ? '<span class="ap-chip">Not seen by the players</span>' : ''}</span>${
       p.things.map((x) => `<span class="ap-line"><span>${esc(x.label)}</span>${btn({ ...x, label: 'Pick up' }, wid(p.things[0]))}</span>`).join('')}${p.all ? `<span class="ap-acts">${btn(p.all, wid(p.things[0]))}</span>` : ''}${timeLine}${why(p.things.slice(0, 1))}</div>`).join('');
-    setHtml(panes.items, `${handsHead(S, e)}${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
-      ground ? `<h4 class="ap-head">On the ground here</h4><div class="ap-list">${ground}</div>` : ''}${
-      lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${!it.any ? `<p class="ap-why-line">${fight ? 'Nothing to do with what you carry now.' : 'Nothing carried.'}</p>` : ''}`);
+    setHtml(panes.items, `${lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${handsHead(S, e)}${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
+      ground ? `<h4 class="ap-head">On the ground here</h4><div class="ap-list">${ground}</div>` : ''}${!it.any ? `<p class="ap-why-line">${fight ? 'Nothing to do with what you carry now.' : 'Nothing carried.'}</p>` : ''}`);
   }
 
   let rxEdit = null;       // #1954: the creature whose Reactions summary is open as selects (the Change button)
@@ -1777,7 +1781,7 @@ export function initActionPanel(ctx) {
         if (!isOpen) { if (panes[id].dataset.sig) setHtml(panes[id], ''); continue; }
         if (id === 'explore') { rowsBy.explore = g.rows; setHtml(panes.explore, exploreHtml(g.rows)); }
         else if (id === 'spells') spellsPane(S, e, mode, G.fight);
-        else if (id === 'items') { rowsBy.items = [...inv.uses.filter((r) => !G.fight || offered(r)), ...(inv.light && (!G.fight || offered(inv.light)) ? [inv.light] : [])]; itemsPane(S, e, inv, G.fight); }
+        else if (id === 'items') { rowsBy.items = [...(inv.light && (!G.fight || offered(inv.light)) ? [inv.light] : []), ...inv.uses.filter((r) => !G.fight || offered(r))]; itemsPane(S, e, inv, G.fight); }
         else if (id === 'reactions') reactionsPane(S, e, react);
         else groupPane(S, e, id, g.offered, mode);
       }
