@@ -150,6 +150,16 @@ export function unseenWords(n) {
   return `${n.spell} also reached ${plural(rows.length, 'creature', 'creatures')}${places.length ? ` in ${places.join(' and ')}` : ''} that the party has not seen: ${tally.join(', ')}.`;
 }
 
+// #2050: the engine's "Fight won" note names the foes still standing outside the initiative order when the fight closed (encounter.js `checkEnd`). Once every one of them is dead, gone or in a fight, the note is
+// history and its card goes (the note itself is true and stays in the log). A note that names no foes, or that this cannot read, stays. -> true when the card is stale.
+export function fightWonStale(s, card) {
+  if (!s?.entities || card?.kind !== 'manual' || card.name !== 'Fight won') return false;
+  const m = /Outside the initiative order: (.+?)(?: \(not shown to the party:[^)]*\))?\.(?: |$)/.exec(String(card.text ?? ''));
+  if (!m) return false;
+  const inFight = new Set((s.encounter?.order ?? []).map((o) => o.id));
+  return m[1].split(', ').every((n) => { const es = Object.values(s.entities).filter((e) => e?.side === 'foe' && e.name === n); return es.every((e) => e.dead || e.hp <= 0 || inFight.has(e.id)); });
+}
+
 export function initTodo({ mount, state, isDM, act, toast, place, waitLine = null, levelUp = null, busy = () => false, undo = null }) {
   let edit = null;                 // { n, id, tool }: the tool open under a creature of a card
   let face = null;                 // { n, tool: 'hp' | 'cond', mode, target, amount, type, cond }: the one-tap form open on a card (what is typed is kept here, so a redraw keeps it)
@@ -167,7 +177,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
   const S = () => state();
   const open = () => {
     const s = S();
-    return (Array.isArray(s?.todo?.cards) ? s.todo.cards : []).filter((c) => (c.kind !== 'run' || (s.entities[c.actor] && !s.entities[c.actor].dead)) && !valleyLeftovers(c));
+    return (Array.isArray(s?.todo?.cards) ? s.todo.cards : []).filter((c) => (c.kind !== 'run' || (s.entities[c.actor] && !s.entities[c.actor].dead)) && !valleyLeftovers(c) && !fightWonStale(s, c));
   };
   const requests = () => (isDM() && S() ? levelRequests(S(), heard).filter((r) => !hidden.has(r.key)) : []);
   // The notes still true: one is dropped once any creature it names has moved on from what the area left it (an Undo put it back, the DM changed it) or none of them is unknown to the party any more (their room was shown).

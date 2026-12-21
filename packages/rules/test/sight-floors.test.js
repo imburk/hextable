@@ -117,3 +117,17 @@ test("under los the party is told of nothing in the cellar from the yard, and of
   for (const id of ["rogue", "cleric", "wizard"]) s.entities[id].pos = at(-3, 3);
   assert.ok([...partyView(s).sight.values()].some((t) => t.level === "cellar"), "from the rim");
 });
+
+test("a creature standing on a roof is seen from the ground at the roof's foot, and sees the ground from the roof's edge: the floor it stands on is not between", () => {
+  // A roof 30 feet up over three hexes round 5,0 (levitate.test.js's yard): `inViewOf` reads a creature as standing, a tile as a place.
+  const map = newMap({ id: "r", name: "Roof", levels: [{ id: "g", name: "G", z: 0, tiles: tiles(cells(at(0, 0), 14)) }, { id: "roof", name: "Roof", z: 30, tiles: tiles(cells(at(5, 0), 1)) }] });
+  const on = (q, r, z = 0) => ({ pos: at(q, r, z), size: "medium" });
+  for (const q of [-5, -1, 2, 3]) assert.equal(inViewOf(map, on(q, 0), on(5, 0, 30)), true, `from the ground at ${q},0 to a creature on the middle of the roof`);
+  assert.equal(inViewOf(map, on(0, 0), on(4, 0, 30)), true, "to one on the roof's near edge");
+  assert.equal(inViewOf(map, on(5, 0, 30), on(-1, 0)), true, "and from the roof to the ground");
+  assert.equal(inViewOf(map, on(4, 0, 30), on(0, 0)), true, "from the roof's edge");
+  // Further under the roof than the hex beside it, the line is under the floor the creature stands on.
+  assert.equal(inViewOf(map, on(0, 0), on(6, 0, 30)), false, "a creature on the far edge of the roof, from the ground in front of it");
+  // A tile of the roof is a place, not a creature: its floor is between (above).
+  assert.equal(inView(map, at(0, 0), at(5, 0, 30)), false);
+});

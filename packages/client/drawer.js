@@ -490,7 +490,15 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (returnFocus) (to.offsetParent !== null || getComputedStyle(to).position === 'fixed' ? to : token).focus({ preventScroll: true });
     change('close');
   }
-  const toggle = () => { if (isOpen) return close(); const at = folded; open(at, token); };
+  // #2050: a die that shows a badge opens what waits ("Waiting for you", above the arc) and not the place a card folded the menu away from: a DM whose menu was folded at the bottom of DM tools
+  // found the list hundreds of pixels above the pane. The folded place is kept for a die with no badge, and `open` forgets it.
+  const badged = () => !$('menu-badge').hidden || (Number($('menu-waiting')?.dataset.count) || 0) > 0;
+  const toggle = () => {
+    if (isOpen) return close();
+    const waits = badged(), at = waits ? [] : folded;
+    open(at, token);
+    if (waits && isOpen) { const w = $('menu-waiting'); if (w) w.scrollTop = 0; }
+  };
   // A prompt or a card arrived (Decision 2): the menu folds away, and it stays away. It remembers its place (and each section its scroll) for the next tap on the token.
   function fold() {
     if (!isOpen) return false;
