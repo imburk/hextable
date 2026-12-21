@@ -60,7 +60,7 @@ import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -3880,7 +3880,11 @@ function start(transport, map = null) {
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
-    } else if (/^Can't get there\.(?: (?:The .+|A door|A wall|A wall and a door) (?:is|are) in the way\.)?$/.test(msg) && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) toast(blockedWords(S.entities[selId], lastMove.hex));       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
+    } else if (/^Can't get there\.(?: (?:The .+|A door|A wall|A wall and a door) (?:is|are) in the way\.)?$/.test(msg) && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) {
+      const e = S.entities[selId], bd = mine(e) ? blockedDoor(onLevelShown(S, e, lastMove.hex), e, lastMove.hex, (p) => R.screenOf(p)) : null;
+      if (bd && UC.tap({ at: bd.at }, { hex: bd.hex }, null)) toast(bd.words, true, 2600);       // #2033: a door in the way is offered to open, there and then (the card walks to it first when it is out of reach), not told to be found in the Use list
+      else toast(blockedWords(e, lastMove.hex));
+    }       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
     else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
     else toast(sightSay(msg));       // #1900: a caster who cannot see the target is told what would do, from the player's own sheet and view
     walkRearm = null; lastMove = null; };       // #1856: a refused move puts the re-arming away at once
