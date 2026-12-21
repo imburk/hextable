@@ -42,7 +42,7 @@ test('a tap on the closed keep shell is the hex under it, a hex of `map.shell.ti
   assert.match(shellHex, /this\.shellOpen/, 'an open shell is no roof');
   assert.match(shellHex, /sh\.tiles\.find\(\(x\) => x\.k === k\)/, 'only a column the table sent');
   assert.match(shellHex, /z: tile\.base/);
-  assert.match(three, /const shellHex = this\.#shellHex\(\.\.\.p\);/);
+  assert.match(three, /const shellHex = hit \? null : this\.#shellHex\(\.\.\.p\);/);
   assert.match(app, /if \(raw0\.none && raw0\.shellHex && spotAimed\(\)\)/);
   const spot = app.slice(app.indexOf('function spotAimed() {'), app.indexOf('R.onTap = (raw0)'));
   assert.match(spot, /mode\.kind === 'feature' \|\| mode\.kind === 'action'\) return !!mode\.area/);
