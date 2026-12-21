@@ -1,7 +1,7 @@
 // Sight: line of sight and cover, worked out on hexes from the centre and the corners, and light.
 // Design: docs/specs/sight.md, decisions 1 to 3.
-import { gridOf, col } from './grid.js';
-import { FT, WALL_HEIGHT, allSent, apart, areaCut, cutOff, floorBetween, footprint, gap, landing, regionAt, rise, shapeOf, under } from './space.js';
+import { gridOf, col, clipToCell } from './grid.js';
+import { FT, WALL_HEIGHT, allSent, apart, areaCut, cutOff, floorBetween, footprint, gap, landing, regionAt, rise, shapeOf, surfaces, under } from './space.js';
 import { barriers, objectBlocks, objectDef, objectSegment } from './walls.js';
 import { denied, has, immuneTo, modifiers, sensesOf } from './modifiers.js';
 import { darkAt, gasWalls, obscuredAt, terrainsOf } from './terrain.js';
@@ -32,6 +32,46 @@ function stopped(map, B, p, zp, q, zq, lists) {
   }
   return false;
 }
+// ---------- floors on the way between two levels (#2047) ----------
+// A line of sight between two levels is stopped by a floor it passes through, in any column along it (`floorBetween` reads only the column of the lower end). A floor is a level's tile at its height,
+// `level.z + tile.h` (a water tile's is its bed: the surface is no floor to look through). The floor the eye stands on, or is over, is not between: in the eye's own column the surfaces at or below
+// its height are left out (a creature at the rim of a hole looks down it); one above it (a loft over it) is counted if the line reaches it. The far end's column is read whole: a line that comes up under
+// a floor to a place on it, or to a creature over it, has crossed it (`inView` asks both ways round, so the place is seen from the eye that can see it). A hole (no tile in a column), a pit, a stair, the
+// edge of a level let the line through as the map says. Asked only of two positions that are on different levels (`under`), so one level's sight, hills and dips of its tiles included, is as it was.
+const SAMPLE = FT / 2;                                     // how far apart the line is looked at for the columns it crosses: a hex is 5 feet across
+const floorOf = (sf) => (sf.tile.t === 'water' && Number.isFinite(sf.tile.depth) ? sf.z - sf.tile.depth : sf.z);
+const crossLevels = (map, a, b) => map.levels.length > 1 && under(map, a)?.level !== under(map, b)?.level;
+// Does a floor lie across the straight line from point p (at height za, the eye) to point q (at zb)? `a` is the eye's position. The eye's own floor is not crossed where the line leaves the eye's column,
+// but the line that went down through it there (the eye is at the middle of its hex, over its own floor) is under the ground of the columns it then runs through: a floor of such a column (at or below the
+// eye, no lower than where the line left the eye's column) is across it. So a line down to a cellar under the yard is stopped by the yard, and one down a hole beside the eye, whose column holds no such floor, is not.
+function floorOnLine(map, G, p, za, q, zb, a) {
+  const len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(len / SAMPLE)), ka = col(a);
+  let under = -Infinity;                                   // the lowest height the line reaches in the eye's own column
+  // The line is looked at every half hex and the samples that fall in one column are one run. The stretch of the line a run stands for is where the line enters and leaves its hex; where it only grazes a corner
+  // (no stretch to speak of) it is the step either side of the samples, so that no gap is left where a floor at the height of the line would stop it.
+  let run = null;
+  const settle = () => {
+    if (!run) return false;
+    const { h, k, i0, i1 } = run, clip = clipToCell(G, p, q, h) ?? (k === ka ? null : [Math.max(0, (i0 - 1) / n), Math.min(1, (i1 + 1) / n)]);
+    if (!clip) return false;
+    const z0 = za + EYE + clip[0] * (zb - za), z1 = za + EYE + clip[1] * (zb - za), lo = Math.min(z0, z1), hi = Math.max(z0, z1);
+    if (k === ka) under = lo;
+    for (const sf of surfaces(map, h)) {
+      const f = floorOf(sf);
+      if (k === ka && sf.z <= a.z) continue;
+      if (f >= lo && f <= hi) return true;
+      if (k !== ka && f > hi && sf.z <= a.z && f >= under) return true;
+    }
+    return false;
+  };
+  for (let i = 0; i <= n; i++) {
+    const h = G.cell(p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n), k = col(h);
+    if (run?.k === k) { run.i1 = i; continue; }
+    if (settle()) return true;
+    run = { h, k, i0: i, i1: i };
+  }
+  return settle();
+}
 const memo = new WeakMap();
 const MEMO_MAX = 200000;                                   // lines kept per map before the table is started afresh
 // What can be made out of hex `b` from the centre of hex `a`: { centre, corners } where corners
@@ -52,11 +92,12 @@ export function sightline(map, a, b, what = 'both', floors = true) {
   else {
     const p = G.center(a), c = G.center(b);
     let corners = 0;
+    const between = floors && what === 'sight' && crossLevels(map, a, b);       // two levels: a floor on the way stops the line (above)
     // A corner counts if it is reached and is on the target's own side of any wall that cuts through its hex.
     for (const k2 of G.corners(b, CORNER)) {
-      if (!stopped(map, B, p, a.z, k2, b.z, [what]) && !stopped(map, B, c, b.z, k2, b.z, [what])) corners++;
+      if (!stopped(map, B, p, a.z, k2, b.z, [what]) && !stopped(map, B, c, b.z, k2, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, k2, b.z, a))) corners++;
     }
-    v = { centre: !stopped(map, B, p, a.z, c, b.z, [what]), corners, low: what === 'both' && stopped(map, B, p, a.z, c, b.z, ['low']) };
+    v = { centre: !stopped(map, B, p, a.z, c, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, c, b.z, a)), corners, low: what === 'both' && stopped(map, B, p, a.z, c, b.z, ['low']) };
   }
   had.at.set(k, v);
   return v;
