@@ -1,11 +1,7 @@
-// #2024 (Isaac's Cliff Keep rehearsal): the DM's call for initiative leaves out the foes staged in a room the party has not been shown, and the fight is not closed while they stand in its arena (the DM is asked,
-// engine/encounter.js `checkEnd`). Played through the table server: the one foe in plain sight is struck down and two rounds go by with the fight held open. The foe left out is a hidden, module-staged creature:
-// an Ogre called the Warden in one world, a goblin called the rat-catcher on another cell of the barracks in the other (the number of foes left out cannot be varied: the ids share one counter, DEBT T11).
-// Players are sent the fight going on, the heroes' order and nothing else, the same bytes in both: no name, no room, no "someone". The DM's stream differs and carries the card. Fails if the question or the
-// note reaches a player (tried: the note made not `partial`).
-//
-// What no twin can show is a world with nobody left out beside this one: there the fight closes with its rewards, here it stays on. That a fight stays on is the one thing players are sent, as of a fight with a foe
-// they cannot see; who, where and how many are not.
+// #2024 (Isaac's Cliff Keep rehearsal): the DM's call for initiative leaves out the foes staged in a room the party has not been shown. Such a foe is not known to the party, so it changes nothing players are sent: the
+// fight closes as it always did when the one in plain sight falls, and the DM alone is told, at the call and at the close, who stands in which room (engine/resolve.js `startEncounter`, encounter.js `checkEnd`).
+// Played through the table server in two worlds: a hidden, module-staged Ogre in the barracks, or nobody there (the plain world burns the id, DEBT T11). Players are sent the same bytes in both, to the die;
+// the DM's stream differs and carries the notes. Fails if either note reaches a player (tried: the note made not `partial`).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as H from "../../rules/src/hex.js";
@@ -21,7 +17,7 @@ const putIn = (monster, at, name) => (w) => {
   e.enc = "cliff/E1";
 };
 
-test("a fight held open for foes left out (twin): players are sent the same bytes whoever the foe in the barracks is", () => {
+test("a foe staged in a room not shown (twin): the fight closes as with nobody there, players are sent the same bytes", () => {
   const r = twin({
     setup(w) {
       const s = w.state, tiles = Object.fromEntries(H.range({ q: 0, r: 0 }, 7).map((h) => [H.col(h), { t: "stone" }]));
@@ -37,23 +33,18 @@ test("a fight held open for foes left out (twin): players are sent the same byte
     steps: [
       { by: "dm", act: { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 } },
       (w) => { w.must({ type: "harm", actor: byName(w, "Skeleton 4").id, amount: 500 }); },
-      (w) => { for (let i = 0; i < 9; i++) w.must({ type: "endTurn", actor: current(w.state) }); },
+      (w) => { for (let i = 0; i < 4 && w.state.encounter; i++) w.must({ type: "endTurn", actor: current(w.state) }); },
       { by: "Pat", act: { type: "say", as: "fighter", text: "Who is there?" } },
       { by: "Pat", send: { t: "history", limit: 200 } },
     ],
-  }, { hide: putIn("ogre", { q: 5, r: 0 }, "The Warden"), plain: putIn("goblin-warrior", { q: 6, r: -1 }, "The rat-catcher") });
-  for (const world of [r.plain, r.hidden]) {
-    const s = world.w.state, foe = Object.values(s.entities).find((e) => e.enc);
-    assert.ok(s.encounter && s.encounter.round >= 2, "the fight is still on, two rounds in");
-    assert.ok(!s.encounter.order.some((o) => o.id === foe.id), "the hidden case happened: the foe in the barracks is outside the order");
-    assert.equal(s.map.regions[0].revealed, false, "and the barracks is still not shown");
-    const dm = JSON.stringify(world.raw.dm);
-    assert.ok(dm.includes("Foes still stand") && dm.includes("The barracks"), "the DM is asked, naming the room");
-    assert.ok(dm.includes("These creatures stay") || dm.includes("One creature stays out of this fight"), "and told at the call");
-  }
+  }, { hide: putIn("ogre", { q: 5, r: 0 }, "The Warden"), plain: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "burn" }); delete w.state.entities[byName(w, "burn").id]; } });
+  for (const world of [r.plain, r.hidden]) assert.equal(world.w.state.encounter, null, "the fight closed as won in both worlds");
+  const dm = JSON.stringify(r.hidden.raw.dm);
+  assert.ok(dm.includes("One creature stays out of this fight") && dm.includes("The barracks"), "the DM is told at the call");
+  assert.ok(dm.includes("The fight is won, but one foe still stands") && dm.includes("not shown to the party: The barracks"), "and at the close, naming the room");
+  assert.ok(!JSON.stringify(r.plain.raw.dm).includes("still stands"), "with nobody there, nothing");
   for (const n of ["Pat", "Sam"]) {
     const raw = JSON.stringify(r.hidden.raw[n]);
-    for (const bad of ["Warden", "Ogre", "ogre", "barracks", "Foes still stand", "stays out", "outAsked", "someone"]) assert.ok(!raw.includes(bad), `${n} was sent "${bad}"`);
-    assert.ok(!r.hidden.raw[n].some((m) => (m.state ?? m.patch)?.entities?.[Object.values(r.hidden.w.state.entities).find((e) => e.enc).id]), `${n} is sent no record of it`);
+    for (const bad of ["Warden", "Ogre", "ogre", "barracks", "Foes still stand", "stays out", "still stands", "knew"]) assert.ok(!raw.includes(bad), `${n} was sent "${bad}"`);
   }
 });

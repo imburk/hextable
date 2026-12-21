@@ -674,6 +674,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   endRest(s, ev);                                        // a fight ends an open Short Rest (#1238), and the log says so (#1587)
   s.encounter = {
     id: nextFight(s), center, radius, arena, round: 1, turn: -1, budget: null, flags: {},
+    knew: Object.values(s.entities).filter((e) => e.side === 'foe' && !e.hidden && arena[col(e.pos)] && !unseenCreature(s.map, e, (c) => aloft(s, c))).map((e) => e.id),      // the foes the party knew of at the call (#2024): the only ones a won fight is held open for
     order: null, where: fightPlace(s, center, who), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
   };
   // Each rolls, in the order the creatures are kept, but a companion whose turn is its master's and whose master
