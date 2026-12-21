@@ -244,7 +244,17 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false, via
 // rounds at 60 feet per round; the spell's note tells the DM). The spell ends for it on landing. One cast covers up to five creatures that fall in
 // the same action (a pit under a group): the caster's `cast` event of this action lists them. Returns true when the fall was slowed.
 function featherFall(s, t, feet, ev, from, via = null) {
-  const land = () => { ev.push(fellEvent(s, t, feet, from, via, { slowed: true })); return true; };
+  // The spell's own `manual` step says the same on every cast (what the engine did, and that a long fall is the DM's to play out), so a card made of it asks the DM for nothing (#2027).
+  // The engine has landed the creature, so a fall of 60 feet or less leaves the DM nothing and makes no card. A longer one leaves the drift, said to the DM alone (`partial`: the
+  // faller may be one the party does not know of) in one line that starts with what the DM does, once for each faller. It names no condition and no number to roll.
+  const land = (by) => {
+    ev.push(fellEvent(s, t, feet, from, via, { slowed: true }));
+    if (Number.isFinite(feet) && feet > 60) {
+      const rounds = Math.ceil(feet / 60);
+      ev.push({ type: 'manual', actor: by, name: 'Feather Fall', partial: true, text: `Play out ${t.name}'s drift if it matters: Feather Fall slows a fall to 60 feet per round, and this one of ${feet} feet is more than 60 feet, so it comes down over ${rounds} rounds. You say what it can do on the way. The engine has already landed it on its feet with no fall damage, so nothing is rolled or applied.` });
+    }
+    return true;
+  };
   // Range and sight are worked out from where it began to fall (`from`: the creature has already been put on the floor below).
   const near = (r, sp) => {
     const at = t.pos;
@@ -261,7 +271,7 @@ function featherFall(s, t, feet, ev, from, via = null) {
   for (const r of Object.values(s.entities)) {
     if (r.object || r.dead || (r.id !== t.id && hostile(r, t)) || tells(r)) continue;
     const covered = ev.findLast((x) => x.type === 'cast' && x.actor === r.id && x.spell === 'feather-fall' && x.reaction === true);
-    if (covered && covered.targets.length < 5 && near(r, SPELLS['feather-fall'])) { covered.targets.push(t.id); return land(); }
+    if (covered && covered.targets.length < 5 && near(r, SPELLS['feather-fall'])) { covered.targets.push(t.id); return land(r.id); }
   }
   for (const r of Object.values(s.entities)) {
     if (!canReact(r) || r.object || (r.id !== t.id && hostile(r, t)) || tells(r)) continue;
@@ -282,10 +292,14 @@ function featherFall(s, t, feet, ev, from, via = null) {
       if (a.take !== rx.id) continue;
       slot = a.slot ?? slot;
     }
+    const mark = ev.length;
     const src = castReaction(s, r, sp, slot, 'fall', r.id === t.id ? null : t.id, ev, [t.id]);
+    // The spell's standing `manual` step is taken out of this cast's events: `land` says what is left for the DM, if anything.
+    const said = new Set((sp.def?.effects ?? sp.effects ?? []).filter((x) => typeof x?.manual === 'string').map((x) => x.manual));
+    for (let i = ev.length - 1; i >= mark; i--) if (ev[i].type === 'manual' && ev[i].actor === r.id && said.has(ev[i].text)) ev.splice(i, 1);
     const fx = src.fx && effectsOf(s).find((x) => x.id === src.fx);
     if (fx) endEffect(s, ev, fx, 'landed');
-    return land();
+    return land(r.id);
   }
   return false;
 }

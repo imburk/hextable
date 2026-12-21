@@ -9,6 +9,7 @@ import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { lintPack } from "../src/content/schema.js";
 import { reactionsOf } from "../src/reactions.js";
+import { cardFacts } from "../src/todo.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -54,8 +55,47 @@ test("by standing instruction an ally's fall lands with no damage and not Prone;
   assert.ok(r.events.some((e) => e.type === "reaction" && e.reaction === "feather-fall" && e.trigger === "fall" && e.id === "wizard"));
   assert.equal(s.entities.wizard.slots[1], 3);
   assert.equal(s.entities.wizard.reactionUsed, true);
-  assert.equal(r.events.filter((e) => e.type === "manual" && e.name === "Feather Fall").length, 1, "one note for the DM, not two");
+  assert.equal(r.events.filter((e) => e.type === "manual").length, 0, "the engine did all of a short fall: no note, so no to-do card (#2027)");
+  assert.deepEqual(s.todo?.cards ?? [], []);
   assert.ok(!s.effects?.length, "the spell ended for the creature on landing");
+});
+
+test("a fall of more than 60 feet leaves the DM one card that says what to do, once, to the DM alone (#2027)", () => {
+  const s = world({ depth: 150 });
+  const hp = s.entities.fighter.hp;
+  const r = ok(walkIn(s));
+  assert.equal(s.entities.fighter.hp, hp);
+  assert.ok(r.events.some((e) => e.type === "fell" && e.slowed && e.feet === 150));
+  const notes = r.events.filter((e) => e.type === "manual");
+  assert.equal(notes.length, 1, "the spell's standing note is not said as well");
+  assert.equal(notes[0].partial, true);
+  assert.equal(notes[0].actor, "wizard");
+  assert.match(notes[0].text, /^Play out Brenna's drift if it matters: .*this one of 150 feet is more than 60 feet, so it comes down over 3 rounds\./);
+  assert.match(notes[0].text, /nothing is rolled or applied/);
+  assert.equal(s.todo.cards.length, 1);
+  const c = s.todo.cards[0];
+  assert.equal(c.name, "Feather Fall");
+  assert.ok(!c.waits, "the caster is not told to wait: the engine did its part");
+  const f = cardFacts(c, s);
+  assert.deepEqual(f.conditions, [], "no condition is offered for the DM to add");
+  assert.equal(f.damage, null);
+  assert.equal(f.numbers, false);
+  assert.match(f.happened, /^Play out Brenna's drift/);
+});
+
+test("one cast covers a group: each faller of more than 60 feet gets its own line", () => {
+  const s = world({ depth: 100 });
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: -2, r: 1 } }, DM));
+  Object.assign(s.entities.wizard, { slots: { 1: 4, 4: 1 }, slotsMax: { 1: 4, 4: 1 } });
+  s.entities.wizard.spells.push("fly");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "fly", slot: 4, targets: ["fighter", "wizard"] }, DM));
+  for (const id of ["fighter", "wizard"]) s.entities[id].pos = { ...s.entities[id].pos, z: 100 };   // the caster flies too: both are in reach of the other's spell
+  s.todo = { n: 0, cards: [] };
+  const r = ok(apply(s, { type: "endEffect", actor: "wizard", effect: s.effects.find((fx) => fx.spell === "fly").id }, DM));
+  assert.equal(r.events.filter((e) => e.type === "reaction" && e.reaction === "feather-fall").length, 1, "one cast");
+  const notes = r.events.filter((e) => e.type === "manual" && e.name === "Feather Fall");
+  assert.deepEqual(notes.map((e) => e.text.match(/^Play out (\w+)'s/)[1]).sort(), [s.entities.fighter.name, s.entities.wizard.name].sort());
+  assert.equal(s.todo.cards.filter((c) => c.name === "Feather Fall").length, 2);
 });
 
 test("the default is never: the fall hurts as before", () => {
