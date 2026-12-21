@@ -84,7 +84,7 @@ async function tvPass(browser, url, label, opts, want) {
         if (Math.abs(again['#btn-menu']?.w - 64 * k) > 1.5) throw new Error('the size did not come back');
       });
 
-      await run.do('the buttons a turn uses are at least 44 px, and so is the die (End turn, the sheet's, is measured where it is used, below)', async () => {
+      await run.do('the buttons a turn uses are at least 44 px, and so is the die (End turn is measured where it is used, below)', async () => {
         const small = await page.evaluate(() => ['#btn-menu', '#hint button', '#cam button'].flatMap((s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { s, id: e.id, w: Math.round(r.width), h: Math.round(r.height) }; })).filter((r) => Math.min(r.w, r.h) < 44));
         if (small.length) throw new Error(`under 44 px: ${JSON.stringify(small)}`);
       });
