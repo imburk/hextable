@@ -45,11 +45,11 @@ async function ways(run, page, name, level) {
     await run.do('the sheet folded to its handle: Cancel, and the handle tapped first', async () => {
       await arm('cone-of-cold'); await die(); await page.evaluate(() => document.getElementById('drawer-scrim').dispatchEvent(new Event('wheel'))); await sleep(400);
       if (!(await look(page)).fold) throw new Error('the sheet did not fold to its handle');
-      await page.tap('#hint-cancel'); await sleep(400); await shut('Cancel with the sheet folded');
+      await page.tap('#hint-cancel'); await back('Cancel with the sheet folded');
       await arm('cone-of-cold'); await die(); await page.evaluate(() => document.getElementById('drawer-scrim').dispatchEvent(new Event('wheel'))); await sleep(400);
       await page.tap('#drawer-handle'); await sleep(400);
       if ((await look(page)).fold || !(await look(page)).bars) throw new Error('a tap on the handle did not bring the sheet back');
-      await page.tap('#hint-cancel'); await sleep(400); await shut('Cancel after the handle');
+      await page.tap('#hint-cancel'); await back('Cancel after the handle');
     });
   }
   await run.do('a cast that is sent leaves the menu shut', async () => {
