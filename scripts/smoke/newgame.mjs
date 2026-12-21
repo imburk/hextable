@@ -161,6 +161,7 @@ async function valley(browser, url, label, opts) {
         if (labels.join('|') !== 'Valley on squares|Valley on hexes') throw new Error(`choices: ${labels}`);
         if ((await picked(page)) !== 'square') throw new Error(`squares are not the first-visit choice (${await picked(page)})`);
         await lobbyPanel(page, '#lobby-grid');                       // the grid choice is in the Host panel (#1235)
+        await page.$eval('#lobby-grid', (e) => e.scrollIntoView({ block: 'center' }));       // #2039: the module leads Host, so the valley's choices are a scroll down
         if (!(await inView(page, '#lobby-grid label:first-child'))) throw new Error('the choice is out of view');
         await tap('#lobby-grid label:last-child');
         if ((await picked(page)) !== 'hex') throw new Error('one tap did not pick hexes');
