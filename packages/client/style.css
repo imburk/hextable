@@ -99,7 +99,8 @@ body.editing #cam-party, body.in-scene #cam-party { display: none; }
 .label.unseen > span[data-lv]:not([data-lv=""])::after { content: ' (hidden) \00b7  ' attr(data-lv); }
 .level-corner { position: fixed; z-index: 2; left: calc(max(8px, var(--safe-l, 0px), var(--inset-l, 0px)) + 4px); bottom: calc(var(--dock-h, 0px) + var(--turn-h, 0px) + 56px); max-width: 45vw; padding: 1px 8px; border-radius: 9px; border: 1px solid #0007; background: #3b4a7ad9; color: #fff; font: 700 11px/1.4 var(--body); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .level-corner[hidden] { display: none; }
 /* #2018: a spell is being aimed (its bar is up): the turn note gives the last-line box the room on a phone. */
-@media (max-width: 700px) { body:has(#hint:not([hidden])) #wait-note, body:has(#hint:not([hidden])) #wait-why { visibility: hidden; } }
+/* #2036: only while an aim is open: the bar's Cancel is shown for an aim (app.js hides it for the tap hint, a line to read), so the plain tap hint leaves the turn note up. */
+@media (max-width: 700px) { body:has(#hint:not([hidden]) #hint-cancel:not([hidden])) #wait-note, body:has(#hint:not([hidden]) #hint-cancel:not([hidden])) #wait-why { visibility: hidden; } }
 .label.col-label { font-size: 11px; font-weight: 700; opacity: .85; padding: 1px 5px; border-radius: 8px; background: #0006; text-shadow: none; }
 .label.col-label.picked { opacity: 1; font-size: 13px; background: var(--accent); color: var(--accent-ink); }
 

@@ -104,3 +104,15 @@ test('the Hands row with the rule off: not drawn for one weapon, one folded line
   assert.equal(H.handsPlace(H.handsRow(on.s, on.hero)), 'top');
   assert.match(H.handsHtml(H.handsRow(on.s, on.hero), { fold: { unfold: false } }), /class="ap-hands"/, 'the rule on: never folded');
 });
+
+// #2036 (KT48 finding 3): nothing in hand: the carried weapons' "Draw and attack" rows come before Unarmed Strike (which is ready, as no weapon is needed).
+test('empty hands, rule ON: "Draw and attack" rows lead, Unarmed Strike follows; with a weapon in hand it is as before', () => {
+  const { s, hero } = zaarth({ hands: [] });
+  const rows = groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true }).groups.find((g) => g.id === 'attacks').rows.filter((r) => r.kind === 'arm' || r.kind === 'hands');
+  const first = rows.findIndex((r) => /unarmed-strike/.test(r.id));
+  assert.ok(first > 0, 'Unarmed Strike is not first');
+  for (const k of ['greataxe', 'spear', 'greatsword']) assert.ok(rows.findIndex((r) => r.id === `atk:${k}`) < first, `${k} draws before Unarmed Strike`);
+  assert.match(rows.find((r) => r.id === 'atk:greataxe').sub, /Draw and attack/);
+  const held = zaarth();
+  assert.equal(keyOf(weaponIds(attackRows(held.s, held.hero))[0]), 'spear', 'a weapon in hand still leads');
+});
