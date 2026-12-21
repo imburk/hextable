@@ -132,7 +132,7 @@ test('the DM\'s desk sees everything; a player\'s eyes turn the unexplored part 
   assert.ok(colours(grey.terrain).filter(isMist).length > 0, 'mist is drawn');
   assert.ok(grey.terrain.count > 0 && grey.terrain.count !== plain.terrain.count);
   const peak = (b) => { let y = 0; for (let i = 0; i < b.d.length; i += 10) if (isMist(b.d.slice(i + 6, i + 9))) y = Math.max(y, b.d[i + 1]); return y; };
-  assert.ok(Math.abs(peak(grey.terrain) - (0.6 + 10 * B.UNIT)) < 0.01, 'a block as high as a wall');
+  assert.ok(Math.abs(peak(grey.terrain) - (0.6 + B.MIST_H)) < 0.01, 'a block as high as a cut wall (#2034: it was a full wall, 10 ft, and hid what stood behind it), never to the roof');
   const wallsOf = (mist) => B.buildWalls({ map: m, theme, ceiling: 9, floorData: grey.floorData, cut: new Set(), doors: new Map(), mist });
   assert.ok(wallsOf(eyes.grey).b.count < wallsOf(null).b.count, 'the walls inside the unexplored part are not drawn');
   assert.ok(wallsOf(eyes.grey).b.count > 0);

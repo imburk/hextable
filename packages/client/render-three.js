@@ -19,7 +19,7 @@ import { buildings, insideOf, levelOfPos, markBuildings, riseOf } from './floors
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -260,16 +260,21 @@ export function levelTag({ lvl, here, selected = false, phone = false }) {
 // the parts of a building the cut-away opens that the party has not explored are drawn as grey mist, as a player would have them.
 const playersLook = () => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('look') === 'players' || globalThis.localStorage?.getItem('hextable.look') === 'players'; } catch { return false; } };
 // The top of the shell a creature of the party (or the one the app looks at) is inside, in feet, else null: its column is one of the shell's, and its floor is more than 5 ft under the roof (#2034).
-function shellTop(s, selected) {
+function shellTop(s, selected, yard = null) {
   const sh = s.map.shell;
   if (!sh?.tiles.length) return null;
   const roof = new Map(sh.tiles.map((t) => [t.k, t.top]));
-  let best = null;
+  let best = null, yardTop = null, yardHero = false;
   for (const e of Object.values(s.entities)) {
-    if (!e.pos || e.dead || !(e.side === 'party' || e.id === selected)) continue;
-    const top = roof.get(cellCol(e.pos));
+    if (!e.pos || e.dead) continue;
+    const col = cellCol(e.pos), inYard = yard?.has(col);
+    if (inYard) yardTop = Math.max(yardTop ?? -Infinity, e.pos.z ?? 0);       // #2034: whoever stands in the yard sets the ceiling, as in keepOf
+    if (!(e.side === 'party' || e.id === selected)) continue;
+    const top = roof.get(col);
     if (top !== undefined && top - (e.pos.z ?? 0) > 5 && (best === null || top > best)) best = top;
+    else if (inYard && e.side === 'party') yardHero = true;
   }
+  if (best === null && yardHero) return yardTop;       // #2034: a hero in the yard of the keep is inside its outline: the shell is open to him, to the height of what stands in the yard
   return best;
 }
 export const pickable = (map, h, ceiling = Infinity) => surfaces(map, h).filter((sf) => sf.level.z <= ceiling);
@@ -337,7 +342,7 @@ export class ThreeRenderer {
     this.lights = { pts: [], chosen: new Set(), fade: new Map(), flickAt: 0, held: new Set() };       // S8b: the sources the view sends now, the ones that are real lights, and how strong each is
     this.blobGeom = new Piece(this, o(12)); this.blobGeom.show(false); this.#makeBlob();
     this.ceiling = Infinity; this.appCeiling = Infinity;       // `ceiling` is what is drawn (#2032: the app's, unless a building nobody is in is closed); `appCeiling` is what the app asked for
-    this.bld = null; this.keep = null; this.bldSig = ''; this.open = new Set(); this.grey = null; this.greySig = ''; this.playersLook = playersLook();
+    this.bld = null; this.keep = null; this.bldSig = ''; this.yard = null; this.shellCut = { cols: new Set(), walls: new Set(), key: '' }; this.open = new Set(); this.grey = null; this.greySig = ''; this.playersLook = playersLook();
     this.cam = { x: 0, y: 0.6, z: 0, yaw: 0.5, pitch: 0.95, dist: 22, goal: null, yawGoal: null }; this.turns = 0; this.hand = 0; this.handAt = 0; this.look = null;      // turns: manual turns of the view so far (keyboard.md: a manual turn suspends following); hand: the player's own pans, zooms and turns so far, handAt: where it stood at the last look the app chose (`frame`, `focus`: #1837); look: the middle that look went to
     this.hl = { move: [], path: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null };
     this.G = HEX;                             // the grid the map is drawn on (gridOf(map) once there is one)
@@ -784,11 +789,17 @@ export class ThreeRenderer {
   #keep() {
     const s = this.state;
     if (!s) { this.ceiling = this.appCeiling; return; }
-    const m = s.map, sig = `${m.id}:${m.levels.map((l) => `${l.id}:${Object.keys(l.tiles).length}`).join()}`;
-    if (sig !== this.bldSig) { this.bldSig = sig; this.bld = buildings(m); }
-    let k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false });       // a player's seat (the app says whose), or the DM looking as the players do
+    const m = s.map, sig = `${m.id}:${m.levels.map((l) => `${l.id}:${Object.keys(l.tiles).length}`).join()}:${m.shell?.tiles.length ?? 0}:${m.walls.length}:${m.objects.length}`;
+    if (sig !== this.bldSig) {
+      this.bldSig = sig; this.bld = buildings(m);
+      // #2034: the yard of the keep: the columns the buildings (and what the shell tells of) and the walls shut in. A hero standing there is inside its outline.
+      const fp = new Set(m.shell?.tiles.map((t) => t.k) ?? []);
+      if (this.bld.count) for (const l of m.levels) for (const kk in l.tiles) if (this.bld.at(kk) !== null) fp.add(kk);
+      this.yard = fp.size ? yardOf(m, fp, m.shell?.walls ?? []) : null;
+    }
+    let k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false, yard: this.yard });       // a player's seat (the app says whose), or the DM looking as the players do
     // #2034: a player is sent the shell of a keep, not the rooms nor the roof over them, so a hero standing in a room of it stands under no roof the map sent. He is inside by the shell: the building is open, as if it were.
-    const top = shellTop(s, this.hl?.selected);
+    const top = shellTop(s, this.hl?.selected, this.yard);
     this.shellOpen = k.open.size > 0 || top !== null;
     if (top !== null && !k.open.size) {
       const open = new Set(); for (let i = 0; i < this.bld.count; i++) open.add(i);
@@ -1017,34 +1028,65 @@ export class ThreeRenderer {
   #shut(e) { return shutIn(this.state, this.bld, this.keep, e); }
   // The outside of a building the party has not been shown the inside of (#2034, rules view-map.js `shellOf`): while no one is inside, its roof and its outer walls, drawn as the closed keep (a wall to the roof,
   // the roof over all), where the map sent no tile of its own; once someone is inside, the roof and the walls lift away and a column of it that nothing was sent of is a block of grey mist, as the cut-away does for a room not explored.
+  // The blocks and wall pieces of the shell as they stand now, in drawing units: what hides a creature that is drawn (#2034). Closed, a roof slab over each column and the walls up to it; open, the low mist of
+  // each column nothing was sent of. `at` and `cut` are the same for the drawing and for the test of what stands in the way.
+  #shellParts() {
+    const s = this.state, sh = s.map.shell;
+    if (!sh?.tiles.length || !this.theme) return null;
+    const G = gridOf(s.map), blocks = [], walls = [];
+    const sentAt = (k, z) => s.map.levels.some((l) => l.tiles[k] && l.z + (l.tiles[k].h ?? 0) >= z);       // a surface this high is in the map: it is drawn as sent
+    for (const t of sh.tiles) {
+      const [q, r] = t.k.split(',').map(Number), w = G.toWorld({ q, r });
+      if (this.shellOpen) { if (s.map.levels.some((l) => l.tiles[t.k])) continue; const y = t.base * UNIT + 0.6; blocks.push({ k: t.k, x: w.x, z: w.z, base: y - 0.35, top: y + MIST_H, w, y }); }
+      else { if (sentAt(t.k, t.top)) continue; const y = t.top * UNIT + 0.6; blocks.push({ k: t.k, x: w.x, z: w.z, base: y - 0.35, top: y, w, y, low: t.base * UNIT + 0.6 + MIST_H }); }
+    }
+    if (!this.shellOpen) sh.walls.forEach((w, i) => walls.push({ i, a: [w.a[0] * UNIT, w.a[1] * UNIT], b: [w.b[0] * UNIT, w.b[1] * UNIT], base: w.z0 * UNIT + 0.55, top: w.z0 * UNIT + 0.55 + (w.z1 - w.z0) * UNIT, w }));
+    return { blocks, walls };
+  }
+  // What of the shell stands between the camera and a creature that is drawn (#2034): those columns and wall pieces are cut (low mist; a wall at the cut-wall height), so a shut keep never hides a fight beside it.
+  // Called as the camera or a creature moves; rebuilds the shell when the set changes.
+  #shellCutStep() {
+    const sh = this.state?.map.shell;
+    if (!sh?.tiles.length) { if (this.shellCut.key) { this.shellCut = { cols: new Set(), walls: new Set(), key: '' }; } return; }
+    const parts = this.#shellParts(); if (!parts) return;
+    const c = this.cam, cp = Math.cos(c.pitch), eye = [c.x + c.dist * cp * Math.sin(c.yaw), c.y + c.dist * Math.sin(c.pitch), c.z + c.dist * cp * Math.cos(c.yaw)], targets = [];
+    for (const [id, a] of this.actors) { const e = this.state.entities[id]; if (!e || e.dead || a.above || a.unseen) continue; targets.push({ x: a.x, y: a.y + (a.lift ?? 0), z: a.z, h: 1.7 * (a.k ?? 1) }); }
+    const hit = targets.length ? occluders({ eye, targets, blocks: parts.blocks, walls: parts.walls }) : { cols: new Set(), walls: new Set() };
+    const key = `${[...hit.cols].sort().join(';')}|${[...hit.walls].sort((x, y) => x - y).join(',')}`;
+    if (key === this.shellCut.key) return;
+    this.shellCut = { ...hit, key };
+    this.#buildShell();
+  }
   #buildShell() {
     const s = this.state, sh = s.map.shell, th = this.theme;
-    const sig = sh && th ? `${s.map.id}|${sh.tiles.length}:${sh.walls.length}|${[...new Set(sh.tiles.map((t) => `${t.b}:${t.base}:${t.top}`))].join()}|${sh.walls.reduce((n, w) => n + w.z0 + w.z1, 0)}|${this.shellOpen ? 1 : 0}|${s.map.levels.map((l) => Object.keys(l.tiles).length).join()}` : '';
+    const sig = sh && th ? `${s.map.id}|${sh.tiles.length}:${sh.walls.length}|${[...new Set(sh.tiles.map((t) => `${t.b}:${t.base}:${t.top}`))].join()}|${sh.walls.reduce((n, w) => n + w.z0 + w.z1, 0)}|${this.shellOpen ? 1 : 0}|${s.map.levels.map((l) => Object.keys(l.tiles).length).join()}|${this.shellCut.key}` : '';
     if (sig === this.shellKey) return;
     this.shellKey = sig;
     const b = new Builder(gridOf(s.map));
     if (sig) {
-      const G = gridOf(s.map), wall = th.wall ?? [0.44, 0.42, 0.4], roof = [...wall.map((v) => v * 0.68), 1], glass = th.wallWindow ?? [0.55, 0.62, 0.68], curtain = th.curtain ?? [0.38, 0.3, 0.45], mist = [...MIST, 1];
-      const sentAt = (k, z) => s.map.levels.some((l) => l.tiles[k] && l.z + (l.tiles[k].h ?? 0) >= z);       // a surface this high is in the map: it is drawn as sent
-      for (const t of sh.tiles) {
-        const [q, r] = t.k.split(',').map(Number), w = G.toWorld({ q, r });
-        if (this.shellOpen) {
-          if (s.map.levels.some((l) => l.tiles[t.k])) continue;       // a column of which something was sent is drawn from what was
-          const y = t.base * UNIT + 0.6, top = b.cellRing(w.x, w.z, 1.02, y + 10 * UNIT), bot = b.cellRing(w.x, w.z, 1.02, y - 0.35);
-          b.flatHex(w.x, w.z, y + 10 * UNIT, 0, 1.02, mist);
-          for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], mist); }
-          continue;
+      const wall = th.wall ?? [0.44, 0.42, 0.4], roof = [...wall.map((v) => v * 0.68), 1], glass = th.wallWindow ?? [0.55, 0.62, 0.68], curtain = th.curtain ?? [0.38, 0.3, 0.45], mist = [...MIST, 1];
+      const parts = this.#shellParts(), cut = this.shellCut;
+      // A column of grey mist: low, the cut-wall height the shown rooms use, never to the roof; flat where it would hide a creature.
+      const block = (c, y, h) => {
+        const top = b.cellRing(c.w.x, c.w.z, 1.02, y + h), bot = b.cellRing(c.w.x, c.w.z, 1.02, y - 0.35);
+        b.flatHex(c.w.x, c.w.z, y + h, 0, 1.02, mist);
+        for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], mist); }
+      };
+      for (const c of parts?.blocks ?? []) {
+        const hid = cut.cols.has(c.k);
+        if (this.shellOpen) block(c, c.y, hid ? 0.08 : MIST_H);
+        else if (hid) block(c, c.low - MIST_H, MIST_H);       // a roof that is in the way: the column is low mist from the ground
+        else {
+          const top = b.cellRing(c.w.x, c.w.z, 1.01, c.y), bot = b.cellRing(c.w.x, c.w.z, 1.01, c.y - 0.35);
+          b.flatHex(c.w.x, c.w.z, c.y, 0, 1.01, roof);
+          for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], roof); }
         }
-        if (sentAt(t.k, t.top)) continue;
-        const y = t.top * UNIT + 0.6, top = b.cellRing(w.x, w.z, 1.01, y), bot = b.cellRing(w.x, w.z, 1.01, y - 0.35);
-        b.flatHex(w.x, w.z, y, 0, 1.01, roof);
-        for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], roof); }
       }
-      if (!this.shellOpen) for (const w of sh.walls) {
-        const base = w.z0 * UNIT + 0.55, H = (w.z1 - w.z0) * UNIT, half = 0.09, c = w.kind === 'curtain' ? curtain : wall;
-        if (w.kind === 'window') {
+      for (const pw of parts?.walls ?? []) {
+        const w = pw.w, base = w.z0 * UNIT + 0.55, H = cut.walls.has(pw.i) ? Math.min(MIST_H, (w.z1 - w.z0) * UNIT) : (w.z1 - w.z0) * UNIT, half = 0.09, c = w.kind === 'curtain' ? curtain : wall;
+        if (w.kind === 'window' && H > 3 * UNIT) {
           const sill = 3 * UNIT, top = 7 * UNIT;
-          b.slab(w.a, w.b, base, sill, half, wall); b.slab(w.a, w.b, base + sill, top - sill, half, glass);
+          b.slab(w.a, w.b, base, sill, half, wall); b.slab(w.a, w.b, base + sill, Math.min(top, H) - sill, half, glass);
           if (H > top) b.slab(w.a, w.b, base + top, H - top, half, wall);
         } else b.slab(w.a, w.b, base, H, half, c);
       }
@@ -1243,6 +1285,7 @@ export class ThreeRenderer {
     if (sig !== this.sig) { this.sig = sig; this.dirty = true; }       // the camera, the picture's size, the light of the hour, the shadow setting
     if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
     if (this.cutYaw === null || Math.abs(Math.atan2(Math.sin(c.yaw - this.cutYaw), Math.cos(c.yaw - this.cutYaw))) > 0.015) this.#buildWalls();
+    this.#shellCutStep();       // #2034
     this.#placeThings(dt);
     this.#lightStep(dt);
     this.anim += dt;
