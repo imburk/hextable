@@ -48,56 +48,41 @@ const weaponIds = (rows) => rows.filter((r) => /^atk:/.test(r.id)).map((r) => r.
 
 const ids = (l) => l.map((a) => a.id);
 
-test('weaponOrder with the rule ON: the weapon in hand first, then the tap\'s ranking; with no hands kept, the ranking alone', () => {
-  const { s, hero } = zaarth({ fought: false });
-  const order = ids(H.weaponOrder(s, hero, hero.attacks)), spear = (k) => keyOf(k) === 'spear';
-  assert.equal(keyOf(order[0]), 'spear', 'the Spear leads');
-  const n = order.filter(spear).length;
-  assert.ok(order.slice(0, n).every(spear), 'with its own forms right behind it');
+test('heldFirst: the rule ON puts the weapon in hand first, the rest as the sheet has them; OFF or with no hands, the list as it is', () => {
+  const on = zaarth({ fought: false }), spear = (k) => keyOf(k) === 'spear';
+  const order = ids(H.heldFirst(on.s, on.hero, on.hero.attacks));
+  assert.equal(order[0], 'spear', 'the Spear leads');
+  assert.ok(order.slice(0, order.filter(spear).length).every(spear), 'with its own forms right behind it');
+  assert.deepEqual(order.filter((k) => !spear(k)), ids(on.hero.attacks).filter((k) => !spear(k)), 'the others in the sheet\'s order');
+  assert.equal(keyOf(ids(on.hero.attacks)[0]), 'greataxe', 'the sheet leads with the Greataxe');
+  const off = zaarth({ rule: false, fought: false });
+  assert.equal(H.heldFirst(off.s, off.hero, off.hero.attacks), off.hero.attacks, 'the rule off: the sheet\'s order');
   const bare = zaarth({ hands: null, fought: false });
-  assert.deepEqual(ids(H.weaponOrder(bare.s, bare.hero, bare.hero.attacks)), ids(H.weaponOrder({ ...bare.s, settings: { ...bare.s.settings, weaponsInHand: 'off' } }, bare.hero, bare.hero.attacks)), 'no hands: the rule makes no difference');
+  assert.equal(H.heldFirst(bare.s, bare.hero, bare.hero.attacks), bare.hero.attacks, 'no hands kept: as it is');
 });
 
-test('the attack rows, the group header, the quick bar and the tap on a foe all start with the Spear (the rule ON, the Spear in hand)', () => {
+test('the rule ON: the attack rows, the group header, the quick bar and the tap all name the Spear, which is in hand, first', () => {
   const { s, hero, foe } = zaarth();
   assert.equal(keyOf(weaponIds(attackRows(s, hero))[0]), 'spear');
   const G = groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true });
   const atk = G.groups.find((g) => g.id === 'attacks');
   assert.match(atk.tip, /^Spear/, `the header: ${atk.tip}`);
   assert.equal(keyOf(quickRows(G)[0].id), 'spear', 'the quick bar');
-  assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'spear', 'the tap');
-  assert.match(tapPlan(s, hero, 5, foe).weapon.name, /^Spear/);
+  assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'spear', 'the tap (the engine refuses what is not in hand)');
   assert.equal(H.handsRow(s, hero).chips[0].label, 'Spear', 'and it is what the hand holds');
   hero.hands = ['greatsword'];
   assert.equal(keyOf(weaponIds(attackRows(s, hero))[0]), 'greatsword');
   assert.equal(keyOf(tapAttack(s, hero, 5, null, foe)), 'greatsword', 'what is in hand changes all of them');
 });
 
-test('the rule OFF: hands play no part; the rows, the header, the quick bar and the tap agree on the tap\'s own ranking', () => {
+test('the rule OFF: the rows, the header and the quick bar are the sheet\'s order (the Greataxe first); the tap keeps its own ranking', () => {
   const { s, hero, foe } = zaarth({ rule: false });
-  assert.equal(hero.hands.join(), 'spear', 'the Spear is in hand and is not first');
-  const rows = weaponIds(attackRows(s, hero)), want = ids(H.weaponOrder(s, hero, hero.attacks)).filter((k) => !/-thrown$/.test(k));
-  assert.notEqual(keyOf(rows[0]), 'spear', 'what is in hand does not lead');
-  assert.deepEqual(rows.filter((k) => want.includes(k)), want.filter((k) => rows.includes(k)), 'the rows follow the ranking');
+  assert.equal(hero.hands.join(), 'spear');
+  assert.equal(keyOf(weaponIds(attackRows(s, hero))[0]), 'greataxe', 'the rows');
   const G = groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true });
-  const tap = tapAttack(s, hero, 5, null, foe);
-  assert.equal(quickRows(G)[0].id, `atk:${tap}`, 'the quick bar leads with what the tap makes');
-  assert.equal(G.groups.find((g) => g.id === 'attacks').tip.split(',')[0], attackRows(s, hero).find((r) => r.id === `atk:${tap}`).label, 'and the header names it first');
-});
-
-test('a Javelin the sheet puts in a hand is not what a tap throws at a foe beside you (the rule off); with it on, what is in hand leads', () => {
-  const off = zaarth({ weapons: ['javelin', 'dagger', 'longsword'], hands: ['javelin'], rule: false });
-  assert.equal(keyOf(tapAttack(off.s, off.hero, 5, null, off.foe)), 'longsword');
-  assert.equal(keyOf(weaponIds(attackRows(off.s, off.hero))[0]), 'longsword');
-  const on = zaarth({ weapons: ['javelin', 'dagger', 'longsword'], hands: ['longsword'] });
-  assert.equal(keyOf(tapAttack(on.s, on.hero, 5, null, on.foe)), 'longsword');
-  assert.equal(tapAttack(on.s, on.hero, 30, null, on.foe), 'javelin-thrown', 'beyond reach only a throw reaches');
-});
-
-test('a creature that keeps no hands is ordered by the same ranking', () => {
-  const { s, hero, foe } = zaarth({ hands: null, rule: false });
-  assert.equal(hero.hands, undefined);
-  assert.equal(`atk:${tapAttack(s, hero, 5, null, foe)}`, attackRows(s, hero).find((r) => r.kind === 'arm').id);
+  assert.match(G.groups.find((g) => g.id === 'attacks').tip, /^Greataxe/, 'the header');
+  assert.equal(keyOf(quickRows(G)[0].id), 'greataxe', 'the quick bar');
+  assert.ok(tapAttack(s, hero, 5, null, foe), 'a tap answers which attack against this foe (flurry.test.js holds its ranking)');
 });
 
 test('the Hands row with the rule off: not drawn for one weapon, one folded line under the attacks for more; with it on, whole and first', () => {

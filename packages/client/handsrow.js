@@ -1,9 +1,9 @@
 // The Hands row (docs/specs/hands.md, Decision 11; stage R10c, #1998): what is in each hand of a character built from a sheet, Draw and Stow with what each would cost,
 // and "Draw and attack" for an attack whose weapon is not in hand. Nothing here decides a rule: the cost is the engine's `wieldCost`, a refusal its own sentence
 // (`heldRefusal`, `readyBy`), and a tap sends the same `wield` or `attack` (with `first`) the engine takes. Pure; actionpanel.js draws it and sends what it says.
-import { copiesOf, handHolds, heldLight, lightName, needsBothHands, handsFull, handsHeld, handsUsed, heldRefusal, heavyWeak, inHand, readyBy, shieldLoadsRefusal, spareStrike, weaponName } from './shared/weapons.js';
+import { copiesOf, handHolds, heldLight, lightName, needsBothHands, handsFull, handsHeld, handsUsed, heldRefusal, inHand, readyBy, shieldLoadsRefusal, weaponName } from './shared/weapons.js';
 import { wieldCost, up } from './shared/engine.js';
-import { armed, weaponKey } from './shared/imbue.js';
+import { weaponKey } from './shared/imbue.js';
 import { esc } from './esc.js';
 
 // What a change of weapon costs, in the words of the Hands row (`time` as `wieldCost` answers it).
@@ -12,22 +12,15 @@ export const costWords = (cost) => COST_WORDS[cost?.time ?? 'none'] ?? COST_WORD
 // The same as a one-word chip.
 export const COST_CHIP = { none: 'Free', attack: 'With attack', free: 'Free', action: 'Utilize' };
 
-// One order of a creature's weapon attacks for the whole phone (#2017): the order a tap on a foe ranks them in. The attack rows, the Attack group's header, the quick bar and the tap all read it.
-// `attackScore`: a weapon in hand before a thrown one beside the foe, before the spare Unarmed Strike (the one every built character has) and a Bonus Action attack, which is not the Attack action's;
-// then the higher expected damage, weighed by the chance to hit `foe` (its AC when it is known, else 13). The rules' own helpers say what the attack is now (`armed`: a Shillelagh staff) and how it
-// rolls (`heavyWeak`: Disadvantage). With the table's rule `weaponsInHand` ON the weapon in hand comes before the rest; off, hands are bookkeeping and play no part (a Javelin the sheet defaults
-// into a hand is not thrown at a foe beside you). The sheet's order breaks a tie. Nothing here decides a rule: it moves rows, the engine still says which may be made.
-export const avg = (d) => { const m = /^(?:(\d+)d(\d+))?([+-]\d+)?$/.exec(String(d ?? '').replace(/\s/g, '')); return m ? (m[1] ? +m[1] * (+m[2] + 1) / 2 : 0) + (m[3] ? +m[3] : 0) : 0; };
-export function attackScore(S, e, a, d, foe = null) {
-  const now = armed(S, e, a), ac = Number.isFinite(foe?.ac) ? foe.ac : 13;
-  const hit = Math.min(0.95, Math.max(0.05, (21 + (now.bonus ?? 0) - ac) / 20)) * (heavyWeak(e, a) ? 0.75 : 1);
-  const rank = spareStrike(e, a) ? 2 : a.time === 'bonus' ? 3 : a.type === 'ranged' && d <= 5 ? 1 : 0;
-  return { rank, value: avg(now.damage) * hit };
-}
+// One order of a creature's weapon attacks for the phone (#2017). The sheet's own order, which is what the quick bar, the Attack group's header and the attack rows have always used; at a table whose
+// rule `weaponsInHand` is ON, the weapon in hand comes first (a stable partition, so its thrown and two-handed forms follow it). Off, hands are bookkeeping and play no part: the order is the sheet's.
+// A tap on a foe (flurry.js `tapAttack`) answers another question, which attack against this foe, and keeps its own ranking; with the rule on the engine already refuses a weapon not in hand, so it
+// takes what is in hand. Nothing here decides a rule: it moves rows, the engine still says which may be made.
 export const isHeld = (e, a, held = inHand(e)) => !!held && !a?.spell && typeof a?.weapon === 'string' && held.includes(weaponKey(a));
-export function weaponOrder(S, e, list, { d = 5, foe = null } = {}) {
-  const held = handsHeld(S) ? inHand(e) : null, k = new Map(list.map((a) => [a, { ...attackScore(S, e, a, d, foe), held: isHeld(e, a, held) ? 0 : 1 }]));
-  return [...list].sort((x, y) => { const p = k.get(x), q = k.get(y); return p.held - q.held || p.rank - q.rank || (Math.abs(p.value - q.value) > 1e-9 ? q.value - p.value : 0); });
+export function heldFirst(S, e, list) {
+  const held = handsHeld(S) ? inHand(e) : null;
+  if (!held?.length) return list;
+  return [...list.filter((a) => isHeld(e, a, held)), ...list.filter((a) => !isHeld(e, a, held))];
 }
 
 // The keys of the weapons a creature carries, once each (a weapon listed twice is two copies of one key: `copiesOf`).
