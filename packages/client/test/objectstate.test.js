@@ -11,7 +11,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { objectRows, stateAction, objectTapped, blockerFor, blockerWords, useChecks, roomsBehind, revealAction, levelInView, foldRows, waysIntoUnseen } = await imp('objectstate.js');
+const { objectRows, stateAction, objectTapped, blockerFor, blockerWords, useChecks, roomsBehind, revealAction, levelInView, foldRows, waysIntoUnseen, roomsNearParty, unsentBeside } = await imp('objectstate.js');
 const { newGame } = await imp('shared/scenario.js');
 const { apply, usesFor } = await imp('shared/engine.js');
 const DM = { role: 'dm' };
@@ -168,4 +168,59 @@ test('a player is told of the open ways that stand beside ground no tile was sen
   level.tiles[`${east.q},${east.r}`] = { t: 'stone', h: 0 };
   for (const n of [{ q: east.q + 1, r: east.r }, { q: east.q, r: east.r - 1 }, { q: east.q + 1, r: east.r - 1 }, { q: east.q, r: east.r + 1 }, { q: east.q - 1, r: east.r + 1 }, { q: east.q - 1, r: east.r }, { q: e.pos.q, r: e.pos.r - 1 }, { q: e.pos.q - 1, r: e.pos.r }, { q: e.pos.q - 1, r: e.pos.r + 1 }, { q: e.pos.q, r: e.pos.r + 1 }, { q: e.pos.q + 1, r: e.pos.r - 1 }]) level.tiles[`${n.q},${n.r}`] ??= { t: 'stone', h: 0 };
   assert.deepEqual(waysIntoUnseen(s), [], 'everything around it is sent: nothing unseen past it');
+});
+
+// #2035 (KT48 finding 1): a passage runs into an unseen room with nothing between them.
+// A line of floor along row r: the party's room (shown) at q 0..2, the yard (not shown) at q 3..5, open floor between, no wall.
+function passage(contents = false) {
+  const s = newGame(7), level = s.map.levels[0], k = (q, r) => `${q},${r}`;
+  for (const key of Object.keys(level.tiles)) delete level.tiles[key];
+  for (let q = 0; q <= 5; q++) level.tiles[k(q, 40)] = { t: 'stone', h: 0 };
+  s.map.walls = []; s.map.objects = [];
+  s.map.regions = [
+    { id: 'passage', name: '1. Gate passage', level: level.id, hexes: [k(0, 40), k(1, 40), k(2, 40)], revealed: true },
+    { id: 'yard', name: '2. Gatehouse yard', level: level.id, hexes: [k(3, 40), k(4, 40), k(5, 40)], revealed: false },
+  ];
+  const pcs = Object.values(s.entities).filter((x) => x.kind === 'pc'); pcs.forEach((p, i) => { p.pos = { q: 0, r: 40, z: 0 }; if (i) p.dead = true; });
+  if (contents) { const foe = Object.values(s.entities).find((x) => x.side !== 'party'); foe.pos = { q: 4, r: 40, z: 0 }; }
+  return { s, level, pc: pcs[0], k };
+}
+
+test('the DM is offered the room that lies on open floor near the party and is not shown; not one out of reach, behind a closed way, shown already, or with no one of the party near', () => {
+  const { s, pc } = passage();
+  assert.deepEqual(roomsNearParty(s), [{ id: 'yard', name: '2. Gatehouse yard' }], 'the yard\'s first hex is three hexes from the party at q 0: the passage\'s end, as in KT48');
+  assert.deepEqual(roomsNearParty(s, 2), [], 'out of a shorter reach');
+  pc.pos = { q: 1, r: 40, z: 0 };
+  const act = revealAction(s, 'yard');
+  assert.equal(act.type, 'revealRegion', 'the offer is the Rooms and foes list\'s own action');
+  const taken = structuredClone(s);
+  assert.ok(apply(taken, act, DM).ok && taken.map.regions.find((r) => r.id === 'yard').revealed, 'and the engine takes it');
+  const doored = structuredClone(s), level = doored.map.levels[0].id;
+  doored.map.objects = [{ id: 'door', def: 'door-wooden', level, at: { q: 2, r: 40 }, edge: 0, state: 'closed' }];
+  assert.deepEqual(roomsNearParty(doored), [], 'a closed door on the line: the way\'s own offer (#2009), not this one');
+  doored.map.objects[0].state = 'open';
+  assert.equal(roomsNearParty(doored).length, 1, 'an open door does not hide it');
+  const shown = structuredClone(s); shown.map.regions[1].revealed = true;
+  assert.deepEqual(roomsNearParty(shown), [], 'shown already');
+  pc.dead = true;
+  assert.deepEqual(roomsNearParty(s), [], 'nobody of the party alive near it');
+  assert.deepEqual(roomsNearParty({ map: { regions: [], levels: [] }, entities: {} }), []);
+  assert.deepEqual(roomsNearParty(null), []);
+});
+
+test('a player is told what was not sent beside the shown floor: the same hexes with a room and a foe there as with solid rock', async () => {
+  const { view } = await imp('shared/view.js');
+  const seenBy = (s) => { const v = view(s, { role: 'player', userId: 'u1' }); return { v, e: Object.values(v.entities).find((x) => x.kind === 'pc' && x.pos) }; };
+  const room = passage(true), rock = passage(false);
+  for (let q = 3; q <= 5; q++) delete rock.level.tiles[rock.k(q, 40)];      // no yard at all
+  rock.s.map.regions.pop();
+  const a = seenBy(room.s), b = seenBy(rock.s);
+  assert.ok(a.e && b.e, 'the player is sent the hero');
+  assert.equal(a.v.map.levels[0].tiles['3,40'], undefined, 'the yard is not sent');
+  const got = unsentBeside(a.v, a.e);
+  assert.ok(got.some((h) => h.q === 3 && h.r === 40), 'the yard\'s first hex is named');
+  assert.ok(got.every((h) => !a.v.map.levels[0].tiles[`${h.q},${h.r}`]), 'only hexes no tile was sent for');
+  assert.deepEqual(got, unsentBeside(b.v, b.e), 'a room, a foe and a yard change nothing a player can be told');
+  assert.deepEqual(unsentBeside({ map: { levels: [{ id: 'g', tiles: { '0,0': {} } }], regions: [] } }, { pos: { q: 0, r: 0 } }), [], 'a map the table sent no room of: "Nothing there" stays true');
+  assert.deepEqual(unsentBeside(null, null), []);
 });

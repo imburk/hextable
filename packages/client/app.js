@@ -79,6 +79,8 @@ import { initQuickEntry } from './quickentry.js';
 import { initWater, tideWords } from './water.js';
 import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
 import { waysIntoUnseen } from './objectstate.js';       // #2009
+import { roomsNearParty, unsentBeside, revealAction } from './objectstate.js';       // #2035
+import { pastEdge } from './tilepick.js';       // #2035
 import { pastOpenWay, pastWays } from './tilepick.js';       // #2009
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
@@ -1685,6 +1687,7 @@ function waitItems() {
   if (isDM()) {
     for (const p of (T.lobby?.pending ?? [])) items.push({ text: `${p.name} is waiting to join`, short: `${p.name} asks to join`, label: 'Let in', act: `in:${p.id}` });
     if (S.conclusion && S.conclusion.published === false) items.push({ text: 'A fight is over and its rewards are not settled', short: 'rewards to settle', label: 'Settle', act: 'rewards' });
+    for (const r of roomsNearParty(S)) items.push({ text: `The party is close to ${r.name}, which the players have not been shown`, short: `${r.name} is close and not shown`, label: 'Reveal', act: `reveal:${r.id}` });       // #2035: open floor between, no door: the engine shows nothing until one stands beside it
   } else {
     for (const h of HO.unseen()) items.push({ text: `New handout: ${h.title || 'untitled'}`, short: `a new handout (${h.title || 'untitled'})`, label: 'Open', act: `ho:${h.id}` });
     for (const e of Object.values(S.entities)) if (e.kind === 'pc' && e.owner === T.you.userId && levelReady(e)) items.push({ text: `${shownName(S, e)} can reach level ${levelNext(e)}. Your DM levels them up.`, short: `${shownName(S, e)} can reach level ${levelNext(e)}`, label: 'Open', act: `sheet:${e.id}` });
@@ -2600,7 +2603,7 @@ function pastWords(e, at) {
   if (isDM() || !e?.pos || !at) return '';
   const ways = waysIntoUnseen(onLevelShown(S, e, null)).map((w) => ({ id: w.id, name: w.name, spots: w.hexes.map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })) }));
   const w = pastOpenWay(ways, { at });
-  return w ? pastWays(w) : '';
+  return w ? pastWays(w) : pastEdge(unsentBeside(onLevelShown(S, e, null), e).map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })), { at });       // #2035: no way between: the same words for a room, rock or nothing, said of what the player was sent alone
 }
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
 // A spot out of reach is shown but never cast (the hint says how far it is, and Cast is hidden). A second tap straight after the first is a double tap and waits.
@@ -3382,6 +3385,7 @@ $('waiting-list').addEventListener('click', (ev) => {
   const [kind, id] = [b.dataset.wait.split(':')[0], b.dataset.wait.split(':').slice(1).join(':')];
   if (kind === 'in') T.approve?.(id, true);
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
+  else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }
   else if (kind === 'sheet') { select(id); D.open('sheet'); refresh(); }
 });
