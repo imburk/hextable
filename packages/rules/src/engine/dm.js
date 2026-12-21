@@ -19,7 +19,7 @@ import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
 import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
-import { ARENA_RADIUS, control, current, ent, fail, inFight, living, ownerOf, pocketOf, RuleError, spot, up } from './shared.js';
+import { able, ARENA_RADIUS, control, controllerOf, current, ent, fail, inFight, living, need, ownerOf, payAction, pocketOf, RuleError, spot, up } from './shared.js';
 import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
@@ -44,6 +44,45 @@ function keepWhileWaiting(s, e, ctx) {
   if (sent && s.pending.ctx?.role !== 'dm') fail(WAITING);
 }
 
+// What a light of `content/lights.js` is called among a creature's gear ("Torch (PHB)", "10 Torches", "Lantern, Hooded"): the sheet carries the light when one of its gear names reads as that.
+const LIGHT_GEAR = { candle: /^candles?$/, torch: /^torch(es)?$/, lamp: /^lamps?$/, 'hooded-lantern': /^(hooded lanterns?|lanterns?, hooded)$/ };
+const HOODED = new Set(['hooded-lantern', 'hooded-lantern-lowered']);
+const gearName = (g) => String(g).toLowerCase().replace(/\([^)]*\)/g, '').replace(/^\s*\d+\s*x?\s+/, '').replace(/\s+/g, ' ').trim();
+// The packs of the SRD's Adventuring Gear that hold a light (Explorer's and Dungeoneer's: 10 Torches; Burglar's: 10 Candles and a Hooded Lantern; Priest's, Scholar's and Diplomat's: a Lamp). A pack is carried as one name.
+const PACK_GEAR = [[/^(explorer|dungeoneer)['\u2019]?s pack$/, ['torch']], [/^burglar['\u2019]?s pack$/, ['candle', 'hooded-lantern']], [/^(priest|scholar|diplomat)['\u2019]?s pack$/, ['lamp']]];
+export const carriesLight = (e, item) => {
+  const key = HOODED.has(item) ? 'hooded-lantern' : item;
+  return (e.gear ?? []).some((g) => { const n = gearName(g); return LIGHT_GEAR[key]?.test(n) || PACK_GEAR.some(([re, has]) => has.includes(key) && re.test(n)); });
+};
+// A light lit or put out by the creature's own player (`setLight` above). Everything is checked before anything changes; the cost is paid last.
+function ownLight(s, e, a, ctx, ev) {
+  (typeof ctx.userId === 'string' && controllerOf(s, e) === ctx.userId) || fail('Only the DM can hand out light.');
+  control(s, e, ctx);
+  a.light === undefined || fail('Only the DM sets a light by its radii. Name the light you carry.');
+  const fight = !!s.encounter && inFight(s, e.id);
+  up(e) || fail(`${e.name} is down.`);
+  able(e);
+  if (a.item === null) {
+    e.light || fail(`${e.name} carries no light.`);
+    e.light.item || fail(`${e.name}'s light is not one they carry. Ask the DM to put it out.`);
+    // Putting out a Torch or a Candle has no price in the SRD. Burning Oil in a Lamp or a Lantern is put out as a Utilize action ("Fuel").
+    const oil = e.light.item !== 'torch' && e.light.item !== 'candle';
+    if (oil && fight) need(s, e, 'action', 'utilize');
+    delete e.light;
+    if (oil && fight) payAction(s, e, 'utilize');
+    return ev.push({ type: 'light', id: e.id, bright: 0, dim: 0 });
+  }
+  const item = typeof a.item === 'string' && Object.hasOwn(LIGHTS, a.item) ? a.item : fail(typeof a.item === 'string' ? 'Unknown light.' : 'Name a light you carry.');
+  carriesLight(e, item) || fail(`${e.name} carries no ${LIGHTS[item].name.replace(/ \(.*\)$/, '').toLowerCase()}.`);
+  if (e.light) {
+    // The hood of a lit Hooded Lantern: a Bonus Action to lower it or raise it. Any other light already carried is put out first.
+    e.light.item !== item && HOODED.has(e.light.item) && HOODED.has(item) || fail(e.light.item === item ? `${e.name} already carries that light.` : `${e.name} already carries a light. Put it out first.`);
+  }
+  const l = LIGHTS[item];
+  if (fight) { need(s, e, 'bonus'); s.encounter.budget.bonus--; }
+  e.light = { bright: l.bright, dim: l.dim, item };
+  ev.push({ type: 'light', id: e.id, bright: l.bright, dim: l.dim, item, name: l.name });
+}
 export const handlers = {
 
   // ----- table management -----
@@ -270,9 +309,11 @@ export const handlers = {
   },
   // Hand a creature a light to carry, or take it away. { type: 'setLight', actor, item } with an item
   // from content/lights.js (a torch, a lamp), or { light: { bright, dim } } in feet; `item: null` puts it out.
+  // The one who plays a creature may light and put out a light its sheet carries (#2010): `item` only, never radii, and only what its gear holds; priced by the SRD ("Tinderbox": lighting a Candle, Lamp, Lantern
+  // or Torch takes a Bonus Action; "Hooded Lantern": a Bonus Action to lower the hood or raise it; "Fuel": a Utilize action to put out burning Oil). The DM keeps every power below, free of cost.
   setLight(s, a, ctx, ev) {
-    ctx.role === 'dm' || fail('Only the DM can hand out light.');
     const e = ent(s, a.actor);
+    if (ctx.role !== 'dm') return ownLight(s, e, a, ctx, ev);
     if (a.item === null || a.light === null) {
       e.light || fail(`${e.name} carries no light.`);
       delete e.light;

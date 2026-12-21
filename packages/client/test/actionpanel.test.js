@@ -480,17 +480,59 @@ test('items: gear says carried, worn or held and attuned; Wear and Attune are bu
   assert.match(refused.error, /in the middle of a fight/, 'the row\'s words are the engine\'s');
 });
 
-test('items: the light row: the DM lights or puts out, a player is told why not; a creature with nothing and no light has none', () => {
+test('items: the light row: the DM lights or puts out; the one who plays the hero lights what its gear carries (#2010); a creature with nothing and no light has none', () => {
   const s = newGame(7), f = s.entities.fighter;
-  assert.equal(lightRow(s, f, { dm: false }).why, 'Only the DM hands out light.');
+  // The DM: a torch, free, whatever the gear.
   assert.deepEqual(lightRow(s, f, { dm: true }).send, { type: 'setLight', actor: 'fighter', item: 'torch' });
-  ok(apply(s, lightRow(s, f, { dm: true }).send, DMCTX));
-  const out = lightRow(s, s.entities.fighter, { dm: true });
+  assert.equal(lightRow(s, f, { dm: true }).why, '');
+  // A player: the gear is the Explorer's Pack, which holds torches (SRD): the row is live and sends what the engine takes.
+  const mine = lightRow(s, f, { dm: false });
+  assert.equal(mine.why, '');
+  assert.equal(mine.label, 'Light a torch');
+  const PLAYER = { role: 'player', userId: 'pat' };
+  ok(apply(s, { type: 'claim', entity: 'fighter', user: 'pat', userName: 'Pat' }, PLAYER));
+  ok(apply(s, mine.send, PLAYER));
+  const out = lightRow(s, s.entities.fighter, { dm: false });
   assert.match(out.label, /Put out the torch/);
   assert.match(out.sub, /Bright 20 ft, then Dim 20 ft/);
+  assert.equal(out.why, '');
   assert.deepEqual(out.send, { type: 'setLight', actor: 'fighter', item: null });
-  ok(apply(s, out.send, DMCTX));
+  ok(apply(s, out.send, PLAYER));
   assert.equal(s.entities.fighter.light, undefined);
+  // Nothing carried: greyed, with a reason; the engine refuses it in the same words.
+  s.entities.fighter.gear = ['Rope'];
+  const none = lightRow(s, s.entities.fighter, { dm: false });
+  assert.match(none.why, /carries no torch, lamp or candle/);
+  assert.equal(apply(s, none.send, PLAYER).ok, false);
+  assert.equal(lightRow(s, s.entities.fighter, { dm: true }).why, '', 'the DM hands one out all the same');
+  // A light the DM set by radii is not one the player carries.
+  ok(apply(s, { type: 'setLight', actor: 'fighter', light: { bright: 15, dim: 30 } }, DMCTX));
+  assert.match(lightRow(s, s.entities.fighter, { dm: false }).why, /not one you carry/);
+  assert.equal(lightRow(s, s.entities.fighter, { dm: true }).why, '');
+  ok(apply(s, { type: 'setLight', actor: 'fighter', item: null }, DMCTX));
+});
+test('items: the light row in a fight names its price: a Bonus Action to light, the Utilize action to put out burning Oil, and its reason when it is not the hero\'s turn', () => {
+  const s = newGame(7), f = s.entities.fighter;
+  f.gear = ['Torch', 'Lamp'];
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DMCTX));
+  const row = lightRow(s, f, { dm: false });
+  assert.match(row.sub, /Bonus Action/);
+  if (current(s) !== 'fighter') assert.match(row.why, /isn't Brenna's turn/);
+  assert.equal(lightRow(s, f, { dm: true }).why, '', 'the DM is not held to a turn');
+  while (current(s) !== 'fighter') ok(apply(s, { type: 'endTurn', actor: current(s) }, DMCTX));
+  assert.equal(lightRow(s, f, { dm: false }).why, '');
+  ok(apply(s, { type: 'claim', entity: 'fighter', user: 'pat', userName: 'Pat' }, { role: 'player', userId: 'pat' }));
+  ok(apply(s, { type: 'setLight', actor: 'fighter', item: 'lamp' }, { role: 'player', userId: 'pat' }));
+  assert.match(lightRow(s, s.entities.fighter, { dm: false }).sub, /Action/, 'a Lamp is put out as the Utilize action');
+});
+test('the DM override has "Give a torch" beside Condition, wired like the Map screen\'s button', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const box = html.slice(html.indexOf('id="dm-override"'), html.indexOf('<div id="dm-table">'));
+  const cond = box.split('\n').find((l) => l.includes('id="dmo-cond"'));
+  assert.ok(cond.includes('data-dmo="torch"') && cond.includes('Give a torch'), 'on the Condition row');
+  assert.match(app, /dmoTorch\(\)\.onclick = \(\) => \{ const e = overridePick\(\); if \(e\) act\(\{ type: 'setLight', actor: e\.id, item: e\.light \? null : 'torch' \}\); \};/);
+  assert.match(app, /t\.textContent = e\?\.light \? 'Put out the light' : 'Give a torch'/);
 });
 
 test('items: two of the same potion are one row marked x2 that sends the first; different items and charged items are not merged', () => {

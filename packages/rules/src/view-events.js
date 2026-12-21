@@ -461,6 +461,15 @@ function viewEventsOf(events, state, viewer) {
         if (sm.live ? sm.live.has(ev.object) : sm.doc.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; if (typeof e.name === 'string') e.name = told(state.map.objects.find((o) => o.id === ev.object), e.name); out.push(e); }
         else if (ev.type === 'object' && ev.seen && !state.map.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; out.push(e); }
         break;
+      case 'fell': {                                   // a fall; through a map object (#2010) it names the object only where the object is sent (as `triggered` does) and the level only where players are sent that level
+        const e = structuredClone(ev);
+        const o = e.object === undefined ? null : state.map.objects.find((x) => x.id === e.object);
+        const sent = !!o && (sm.live ? sm.live.has(e.object) : sm.doc.objects.some((x) => x.id === e.object));
+        if (sent) e.name = told(o, e.name); else { delete e.object; delete e.name; }
+        if (e.levelId !== undefined) { const lv = sm.doc.levels.find((l) => l.id === e.levelId); if (lv) e.level = lv.name; else delete e.level; delete e.levelId; }
+        out.push(e);
+        break;
+      }
       case 'moved': {                                  // a creature not theirs is seen only where players may know of it: under los and light where it is in view, under the regions rule where it is not in a room not revealed
         // A step's level is read from its height (`under`: the surface it stands on, or the nearest below if it is in the air, as in a fall), so a path that changes level is cut step by step (#1304). A step with no height is judged by its column.
         if (byRule && cls(ev.id) !== 'open') {

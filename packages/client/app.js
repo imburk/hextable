@@ -91,7 +91,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast } from './logview.js';
 import { weaponName as heldName } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
@@ -928,7 +928,7 @@ function words(ev) {
     }
     case 'noticed': return [`${n(ev.id)} notices a ${ev.name.toLowerCase()}.`];
     case 'triggered': return [`${n(ev.id)} sets off a ${ev.name.toLowerCase()}!`];
-    case 'fell': return [`${n(ev.id)} falls ${ev.feet} ft.`];
+    case 'fell': return [fallLine(ev, n)];
     case 'size': return [`${n(ev.id)} is now ${ev.size[0].toUpperCase()}${ev.size.slice(1)}.`];
     case 'speed': return [ev.feet ? `${n(ev.id)} now has a ${ev.mode === 'walk' ? '' : `${ev.mode[0].toUpperCase()}${ev.mode.slice(1)} `}Speed of ${ev.feet} ft.` : `${n(ev.id)} no longer has a ${ev.mode} speed.`];
     case 'object':
@@ -1033,6 +1033,7 @@ function beat(ev, ctx) {
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (T.solo || !isDM()) { LL.feed(LLS, ev, line, { owns: llOwns, now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
+  if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
   const tide = tideSay(ev);
   if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
   const f = floatOf(ev);
@@ -1065,6 +1066,8 @@ function onUpdate(state, events, fresh) {
   { const ch = leadChange(first ? null : leadsSeen, S, events); leadsSeen = leaderIds(S);       // #1945 (T3b): a new leader is in the log, and the player who led before is told (not the one who took it, who knows)
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
+  { const lost = (events ?? []).filter((ev) => ev?.type === 'follow' && !ev.leader && ev.why && ev.was !== undefined && S.entities[ev.id] && (T.solo || !isDM()) && mine(S.entities[ev.id]) && !(S.entities[ev.was] && mine(S.entities[ev.was])));       // #2010: a follower's "stops following" is told to the player of the follower (the leader's player has the line above)
+    if (lost.length) toast(lost.map((ev) => describe(ev)?.[0]).filter(Boolean).join(' '), true, 4500); }
   TL.setPace(pace());
   if (first) {
     LV.reset(); LLS = LL.create(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
@@ -2327,9 +2330,11 @@ function renderOverride() {
   for (const id of ['dmo-heal', 'dmo-dmg', 'dmo-full']) $(id).disabled = !hp;
   $('dmo-move').disabled = !e;
   $('dmo-cond-set').disabled = !e; $('dmo-cond-clear').disabled = !e || !e.cond?.[$('dmo-cond').value];
+  { const t = dmoTorch(); t.disabled = !e; t.textContent = e?.light ? 'Put out the light' : 'Give a torch'; }      // #2010: the light of the selected creature, beside Condition (the same `setLight` as the Map screen's button)
   $('dmo-skip').disabled = !cur; $('dmo-skip').textContent = cur ? `Skip ${shownName(S, cur)}'s turn` : 'Skip turn';
   $('dmo-window').hidden = !enc?.between;
 }
+const dmoTorch = () => $('dm-override').querySelector('[data-dmo="torch"]');      // no id: menusections.test.js lists the ids that may stand above the list of DM screens
 const overridePick = () => { const e = S?.entities[selId]; if (!e) toast('Choose a creature first.'); return e; };
 function overrideHp(sign) {
   const e = overridePick(); if (!e) return;
@@ -2346,6 +2351,7 @@ $('dmo-full').onclick = () => { const e = overridePick(); if (e) act({ type: 'se
 $('dmo-cond').onchange = () => refresh();
 $('dmo-cond-set').onclick = () => condSet($('dmo-cond').value);
 $('dmo-cond-clear').onclick = () => condClear($('dmo-cond').value);
+dmoTorch().onclick = () => { const e = overridePick(); if (e) act({ type: 'setLight', actor: e.id, item: e.light ? null : 'torch' }); };
 $('dmo-move').onclick = () => { if (!overridePick()) return; closeDM(); setMode({ kind: 'place' }); };
 $('dmo-skip').onclick = () => { if (S?.encounter && !S.encounter.between) act({ type: 'endTurn', actor: current(S), skip: true }); };
 $('dmo-window').onclick = () => act({ type: 'legendary', done: true });

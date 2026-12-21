@@ -298,6 +298,16 @@ into. S4 to S7 are the dark-cave work and depend on each other in that order.
   Torch 20 + 20, Lamp 15 + 30, Hooded Lantern 30 + 30, or 0 + 5 with the hood lowered) or with
   radii; `item: null` puts it out. The map editor sets ambient light with the same edits (Levels: a Light selector for the level; Rooms: one for the room, "Same as the level" by default), and Properties has a lit/unlit button for a thing that gives light. The Bullseye Lantern's cone is not supported. Distance to a
   light counts height by the `vertical` table rule.
+  **A player lights his own** (#2010, KT47 finding 3). The one who plays a creature may send `setLight` with an
+  `item` (never radii) for it when its gear carries that light: a name of Torch, Candle, Lamp or Hooded Lantern,
+  or a pack that holds one (Explorer's, Dungeoneer's: Torches; Burglar's: Candles and a Hooded Lantern; Priest's,
+  Scholar's, Diplomat's: a Lamp). `item: null` puts out a light that came from an item. Priced by the SRD: out of a
+  fight nothing; in one, lighting takes a Bonus Action ("Tinderbox": lighting a Candle, Lamp, Lantern or Torch),
+  the hood of a lit Hooded Lantern a Bonus Action ("Lantern, Hooded"), and putting out burning Oil in a Lamp or
+  Lantern the Utilize action ("Fuel"). A Torch or Candle put out costs nothing: the SRD names no price. No Tinderbox
+  is asked for (the SRD does not say a flame cannot be had otherwise). A light of radii, or one the DM set, is the
+  DM's to put out; he keeps every power, free of cost, and the desk's override box has "Give a torch" beside Condition.
+  Not modelled: a Torch burns for 1 hour and Oil for 6 hours, and a lit torch takes no hand.
 - **Seeing is not reaching** (S4). Light, and from S5 sight, go by `inView`: the S1 lines stopped by
   anything that blocks sight (walls, curtains, shut doors, floors), where cover and total cover go
   by what blocks movement and sight. So light passes a window or a rail, and a curtain stops it.

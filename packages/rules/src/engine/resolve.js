@@ -142,12 +142,22 @@ function intoPit(s, t, feet, ev, o) {
   }
   const lurkers = living(s).filter((x) => x.id !== t.id && overlapAt(x, x.pos, t, at, gridOf(s.map)));
   if (lurkers.length) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} fell to the bottom of a pit where ${lurkers.map((x) => x.name).join(' and ')} already ${lurkers.length === 1 ? 'is' : 'are'}, and the party does not know of ${lurkers.length === 1 ? 'it' : 'them'}, so the engine put ${t.name} in the same space as the party could not tell. The DM settles who ends up where.` });
-  fall(s, t, 'surface', ev);
+  fall(s, t, 'surface', ev, null, null, false, o);
   return true;
 }
-export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
+// The `fell` event of a creature that fell through a map object (`via`: a pit, a trapdoor; #2010): the event names the object and the level it landed on when that is another level than the one it fell from, so that
+// every screen that may know of it can say what happened (view-events.js sends the object only where the object is sent, and the level only where players are sent it). Any other fall carries neither.
+function fellEvent(s, t, feet, from, via, more = {}) {
+  const out = { type: 'fell', id: t.id, feet, ...more };
+  if (!via) return out;
+  const to = t.pos ? under(s.map, t.pos)?.level : null, top = from ? under(s.map, from)?.level : null;
+  // `level` is the name that is said; `levelId` is what view-events.js reads to tell whether players are sent that level (it is not sent).
+  return { ...out, object: via.id, name: objectName(via), ...(to && (!top || top.id !== to.id) ? { level: to.name, levelId: to.id } : {}) };
+}
+export function fall(s, t, feet, ev, into = null, from = null, sent = false, via = null) {
   // A pit's own depth is read in the pit's own column (not under a big creature's anchor, which may be another hex, or one an earlier pit of a wide pit has dug).
   if (into && feet === 10 && !t.dead && t.pos && (into.sunk || !surfaces(s.map, into.at).some((x) => x.z === objectZ(s, into) - 10)) && intoPit(s, t, feet, ev, into)) return;
+  via ??= into;
   if (into && feet > 10 && Number.isInteger(feet)) {
     // A creature the party knows of is dropped to a floor of the pit's depth that players are sent; the real floor, if it is another, is the DM's to settle.
     const z = t.pos.z ?? 0, deep = surfaces(s.map, t.pos).filter((x) => x.z <= z - 10 && x.z >= z - feet), known = knownAt(s, t, t.pos);
@@ -173,7 +183,7 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
       const drop = z - to.z, top = { ...t.pos };
       t.pos = { q: to.q, r: to.r, z: to.z };
       // One the party does not know of lands on the real floor, and its fall is rolled as far as the highest floor of the pit's depth that players are sent (`rolledOnSent`, #1455, DEBT T215).
-      fall(s, t, known ? drop : rolledOnSent(s, t, top, to, deep.findLast((x) => sentTile(s, x.level.id, top)), ev), ev, null, top, true);
+      fall(s, t, known ? drop : rolledOnSent(s, t, top, to, deep.findLast((x) => sentTile(s, x.level.id, top)), ev), ev, null, top, true, via);
       return lookAround(s, ev, [t]);
     }
   }
@@ -201,9 +211,9 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
     feet = (t.pos.z ?? 0) - sf.z;
     const top = { ...t.pos };
     t.pos = { q: t.pos.q, r: t.pos.r, z: sf.z };
-    if (t.dead) { ev.push({ type: 'fell', id: t.id, feet }); return lookAround(s, ev, [t]); }          // a body comes down with no damage, as the gravity pass puts it
+    if (t.dead) { ev.push(fellEvent(s, t, feet, top, via)); return lookAround(s, ev, [t]); }          // a body comes down with no damage, as the gravity pass puts it
     if (!known) feet = rolledOnSent(s, t, top, sf, sentUnder(s, top), ev);                             // one the party does not know of rests on the real floor, and its fall is rolled on the floors players are sent (#1455, T215)
-    fall(s, t, feet, ev, null, top, true);
+    fall(s, t, feet, ev, null, top, true, via);
     return lookAround(s, ev, [t]);
   }
   // The gravity pass and a fall's callers have put the creature on the real floor below it. One the party knows of (as it was where it began to fall) lands on the floor players are sent under that place, if that is lower.
@@ -218,8 +228,8 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
   const dice = Math.min(20, Math.floor(feet / 10));
   // Where it has come to rest (every fall ends here: the pit's and the fall to the surface call back with `sent`): one the party sees that rests on a floor players are not sent is told to the DM alone (#1510, DEBT T264).
   const landed = () => { plunge(s, t, ev); floorNote(s, ev, t, 'fell'); };
-  if (dice && !t.dead && featherFall(s, t, feet, ev, from)) return landed();
-  ev.push({ type: 'fell', id: t.id, feet });
+  if (dice && !t.dead && featherFall(s, t, feet, ev, from, via)) return landed();
+  ev.push(fellEvent(s, t, feet, from, via));
   if (!dice) return landed();
   const mark = ev.length;
   const r = roll(s, `${dice}d6`);
@@ -233,8 +243,8 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
 // of). The fall is instant in the engine, so the creature lands at once, with no damage and not Prone (a fall of more than 60 feet would take
 // rounds at 60 feet per round; the spell's note tells the DM). The spell ends for it on landing. One cast covers up to five creatures that fall in
 // the same action (a pit under a group): the caster's `cast` event of this action lists them. Returns true when the fall was slowed.
-function featherFall(s, t, feet, ev, from) {
-  const land = () => { ev.push({ type: 'fell', id: t.id, feet, slowed: true }); return true; };
+function featherFall(s, t, feet, ev, from, via = null) {
+  const land = () => { ev.push(fellEvent(s, t, feet, from, via, { slowed: true })); return true; };
   // Range and sight are worked out from where it began to fall (`from`: the creature has already been put on the floor below).
   const near = (r, sp) => {
     const at = t.pos;
