@@ -114,17 +114,68 @@ test('the room rule: the room\'s near walls and the walls between are low, the f
   assert.ok(far.length && far.every((x) => !r.cut.has(x.id)), 'a wall far off to the side stands full');
 });
 
-test('hysteresis: a small turn back and forth across where a run would flip never flickers it', () => {
+test('hysteresis: a small turn back and forth across where a run would flip changes it at most once, and a cut run stands again only well past', () => {
   const m = keep(), fl = F.buildFloors(m).levels[0], look = { ...F.roomLook(m, [fl], hero), reach: 60 };
+  let checked = 0;
   for (const run of fl.runs) {
     let flip = null;
     for (let d = 0; d < 360 && flip === null; d++) if (F.runCut(run, d * deg, look) !== F.runCut(run, (d + 1) * deg, look)) flip = d + 0.5;
     if (flip === null) continue;
-    let prev = F.cutRuns([run], (flip - 20) * deg, look).state;
-    const start = prev.get(run.id);
-    for (let i = 0; i < 40; i++) { const d = flip + (i % 2 ? 6 : -6); prev = F.cutRuns([run], d * deg, look, prev).state; assert.equal(prev.get(run.id), start, `run ${run.id} flickered at ${d}`); }
-    prev = F.cutRuns([run], (flip + 30) * deg, look, prev).state;
-    if (F.runCut(run, (flip + 30) * deg, look) !== start && F.runCut(run, (flip + 20) * deg, look) !== start && F.runCut(run, (flip + 40) * deg, look) !== start) assert.notEqual(prev.get(run.id), start, 'a turn well past it does change it');
+    let prev = F.cutRuns([run], (flip - 20) * deg, look).state, n = 0, was = prev.get(run.id);
+    for (let i = 0; i < 40; i++) { const d = flip + (i % 2 ? 6 : -6); prev = F.cutRuns([run], d * deg, look, prev).state; if (prev.get(run.id) !== was) { n++; was = prev.get(run.id); } }
+    assert.ok(n <= 1, `run ${run.id} flickered ${n} times about ${flip}`);
+    // Cut before the flip and standing after it: walked up to 5 degrees past, it is still cut.
+    if (F.runCut(run, (flip - 25) * deg, look) && F.runCut(run, (flip - 0.5) * deg, look) && !F.runCut(run, (flip + 0.5) * deg, look) && !F.runCut(run, (flip + 30) * deg, look)) {
+      let st = null;
+      for (let d = flip - 25; d <= flip + 5; d++) st = F.cutRuns([run], d * deg, look, st).state;
+      assert.equal(st.get(run.id), true, `run ${run.id} stood up again only 5 degrees past`);
+      for (let d = flip + 5; d <= flip + 40; d++) st = F.cutRuns([run], d * deg, look, st).state;
+      assert.equal(st.get(run.id), false, 'and well past, it stands');
+      checked++;
+    }
+  }
+  assert.ok(checked > 0, 'some run was walked past its flip');
+});
+
+// Runs made by hand, for one rule at a time. y is south; the camera turned by yaw 0 is to the south.
+const run = (id, a, b, rooms = { left: [], right: [] }, level = 'g') => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return { id, level, keys: [`w:${id}`], a, b, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n: [-(b[1] - a[1]) / l, (b[0] - a[0]) / l], len: l, floor: { left: rooms.left.length > 0, right: rooms.right.length > 0 }, rooms }; };
+test('the band from the room\'s middle: a wall of another room between the camera and the room is cut, beside it or on another level not', () => {
+  const look = { room: 'R', level: 'g', centre: [0, 0], width: 15, pos: [-10, 0], reach: 60 };
+  assert.equal(F.runCut(run('between', [5, 30], [10, 30]), 0, look), true, 'south of the room, in its band, out of the creature\'s');
+  assert.equal(F.runCut(run('aside', [30, 30], [35, 30]), 0, look), false, 'south-east, out of both bands');
+  assert.equal(F.runCut(run('behind', [5, -30], [10, -30]), 0, look), false, 'north of the room, the camera south');
+  assert.equal(F.runCut(run('below', [5, 30], [10, 30], undefined, 'cellar'), 0, look), false, 'the same wall on a storey below the room');
+});
+test('the band from the creature: in a big room a wall between the camera and the creature is cut though far from the room\'s middle', () => {
+  const look = { room: 'R', level: 'g', centre: [20, 0], width: 5, pos: [-10, 0], reach: 60 };
+  assert.equal(F.runCut(run('near-hero', [-12, 30], [-9, 30]), 0, look), true);
+  assert.equal(F.runCut(run('near-hero', [-12, 30], [-9, 30]), 0, { ...look, pos: undefined }), false, 'which the band from the middle alone misses');
+});
+test('a wall of the room facing away from the camera is cut when another room beyond it stands between the camera and the creature', () => {
+  // A chamber in a ring: the creature in the ring north of it, the chamber's south wall with the ring on its south side, the camera south.
+  const look = { room: 'R', level: 'g', centre: [0, 0], width: 25, pos: [-10, -20], reach: 60 };
+  const wall = run('chamber-south', [-15, 10], [-5, 10], { left: ['R'], right: ['Q'] });
+  assert.equal(F.runCut(wall, 0, look), true, 'between the camera and the creature');
+  assert.equal(F.runCut(wall, Math.PI / 2, look), false, 'the camera east: it is not');
+  assert.equal(F.runCut(run('edge', [-15, 10], [-5, 10], { left: ['R'], right: [] }), 0, look), false, 'with nothing beyond it, the room\'s own wall facing away stands');
+});
+test('a wall with the room on both sides is cut from every side', () => {
+  const look = { room: 'R', level: 'g', centre: [0, 0], width: 10, pos: [0, 0], reach: 60 };
+  const part = run('part', [0, 30], [0, 40], { left: ['R'], right: ['R'] });
+  for (let d = 0; d < 360; d += 10) assert.equal(F.runCut(part, d * deg, look), true, `at ${d}`);
+});
+test('a run cut over a narrow span of the turn is cut while the camera turns through it', () => {
+  const look = { room: 'R', level: 'g', centre: [0, 0], width: 3, pos: [0, 0], reach: 60 };
+  const thin = run('thin', [-0.5, 40], [0.5, 40]);
+  let st = null, n = 0, on = false;
+  for (let d = 180; d <= 540; d++) { st = F.cutRuns([thin], d * deg, look, st).state; if (st.get('thin') !== on) { n++; on = st.get('thin'); } }
+  assert.ok(n === 2, `cut once and stood again once in a turn (${n} changes)`);
+});
+test('the rule is read at the yaw rounded to 10 degrees: the runs that flip in a turn flip together', () => {
+  const m = keep(), fl = F.buildFloors(m).levels[0], look = { ...F.roomLook(m, [fl], hero), reach: 60 };
+  for (const lk of [look, null]) for (let d = 0; d < 360; d++) {
+    const at = [...F.cutRuns(fl.runs, d * deg, lk).cut].sort().join(), step = [...F.cutRuns(fl.runs, Math.round(d / 10) * 10 * deg, lk).cut].sort().join();
+    assert.equal(at, step, `at ${d} degrees`);
   }
 });
 

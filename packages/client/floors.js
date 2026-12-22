@@ -465,22 +465,16 @@ export function cutaway(faces, toCam, edgeOn = 0.2) {
 //   look.room set (the room the selected creature stands in): a run of that room is cut when the room is on its far side from the camera (its
 //     outward normal points to the camera; a run with the room on both sides always); any other run is cut when it crosses the band from the
 //     room to the camera: a strip `width` feet either side of the line from the room's middle (`centre`) toward the camera, `reach` feet long,
-//     on the room's own level (`level`; a storey below is under its floor, one above is lifted away by the ceiling).
+//     on the room's own level (`level`; a storey below is under its floor, one above is lifted away by the ceiling), or the narrower band
+//     (HERO_BAND) from the creature itself (`pos`), which a big room's middle may be far from. A run of the room facing away from the camera
+//     with another room beyond it is cut too when it crosses the creature's band (it stands between the camera and the creature).
 //   no room: the rule as it was, a run at a time: a run with floor on its far side is cut; seen within EDGE_ON of edge on, one with floor beside it.
 // Each of these is cut over one span of the turn, so a run changes at most twice in a whole turn of the camera.
 const EDGE_ON = 0.2;
-export function runCut(run, yaw, look = null) {
-  const toCam = [Math.sin(yaw), Math.cos(yaw)];
-  if (!look?.room) {
-    const s = dot2(run.n, toCam);
-    if (Math.abs(s) < EDGE_ON) return run.floor.left || run.floor.right;
-    return s > 0 ? run.floor.right : run.floor.left;
-  }
-  const L = run.rooms.left.includes(look.room), R = run.rooms.right.includes(look.room);
-  if (L && R) return true;
-  if (L || R) return dot2(run.n, toCam) * (L ? -1 : 1) > 0;
-  if (look.level && run.level !== look.level) return false;       // another storey: under the room's floor, or lifted away above it
-  const { centre: c, width: w = 10, reach = 60 } = look, steps = Math.max(1, Math.ceil(run.len / 1.5));
+export const HERO_BAND = 4;                         // feet either side of the line from the selected creature to the camera
+// Does the run cross the band `w` feet either side of the line from `c` toward the camera, `reach` feet long?
+function inBand(run, toCam, c, w, reach) {
+  const steps = Math.max(1, Math.ceil(run.len / 1.5));
   for (let k = 0; k <= steps; k++) {
     const p = [run.a[0] + ((run.b[0] - run.a[0]) * k) / steps - c[0], run.a[1] + ((run.b[1] - run.a[1]) * k) / steps - c[1]], d = len2(p);
     if (d > reach) continue;
@@ -488,9 +482,26 @@ export function runCut(run, yaw, look = null) {
   }
   return false;
 }
-// The runs cut for a camera turned by `yaw`, with hysteresis: a run keeps the state it had in `prev` (a Map of run id -> cut, from the last call
-// for the same room; null for none) unless the rule gives the other state all through HYSTERESIS either side of `yaw`, so a run changes only
-// once the camera has turned that far past where it would flip. `opened(run)` (#2032) says whether a run may be cut at all. Returns
+export function runCut(run, yaw, look = null) {
+  const toCam = [Math.sin(yaw), Math.cos(yaw)];
+  if (!look?.room) {
+    const s = dot2(run.n, toCam);
+    if (Math.abs(s) < EDGE_ON) return run.floor.left || run.floor.right;
+    return s > 0 ? run.floor.right : run.floor.left;
+  }
+  const L = run.rooms.left.includes(look.room), R = run.rooms.right.includes(look.room), reach = look.reach ?? 60;
+  const hero = () => !!look.pos && inBand(run, toCam, look.pos, HERO_BAND, reach);
+  if (L && R) return true;
+  if (L || R) {
+    if (dot2(run.n, toCam) * (L ? -1 : 1) > 0) return true;
+    return (L ? run.rooms.right : run.rooms.left).length > 0 && hero();       // facing away, but another room beyond it lies between the camera and the creature (a hut on open ground, a chamber in a ring)
+  }
+  if (look.level && run.level !== look.level) return false;       // another storey: under the room's floor, or lifted away above it
+  return inBand(run, toCam, look.centre, look.width ?? 10, reach) || hero();
+}
+// The runs cut for a camera turned by `yaw`, with hysteresis: a run is cut as soon as the rule says so, and a run cut in `prev` (a Map of run id ->
+// cut, from the last call for the same room; null for none) stands again only when the rule says so all through HYSTERESIS either side of `yaw`,
+// so it stands only once the camera has turned that far past where it would flip. `opened(run)` (#2032) says whether a run may be cut at all. Returns
 // { cut: Set of run ids, keys: Set of the faces' keys in them, state: the Map to pass as `prev` next time }.
 // The rule is read at the camera's yaw rounded to CUT_STEP, so the runs that flip in one turn flip together at a few angles and the walls are
 // rebuilt a few times a turn, not at every run's own angle; the window is widened by half a step, so a run still changes only once the camera
@@ -500,10 +511,9 @@ export function cutRuns(runs, yawIn, look = null, prev = null, opened = null) {
   const cut = new Set(), keys = new Set(), state = new Map(), yaw = Math.round(yawIn / CUT_STEP) * CUT_STEP;
   for (const run of runs) {
     if (opened && !opened(run)) continue;
-    let on = runCut(run, yaw, look);
-    const was = prev?.get(run.id);
-    const h = HYSTERESIS + CUT_STEP / 2;
-    if (was !== undefined && was !== on && !(runCut(run, yaw - h, look) === on && runCut(run, yaw + h, look) === on)) on = was;
+    // Cut at once when the rule says so; once cut, it stands up again only when the rule says so all through the window either side, so even a
+    // run cut over a narrow span of the turn is cut, and none flickers.
+    const h = HYSTERESIS + CUT_STEP / 2, on = runCut(run, yaw, look) || (prev?.get(run.id) === true && (runCut(run, yaw - h, look) || runCut(run, yaw + h, look)));
     state.set(run.id, on);
     if (on) { cut.add(run.id); for (const k of run.keys) keys.add(k); }
   }
@@ -517,7 +527,7 @@ export function roomLook(map, floorLevels, pos) {
   const key = cellCol(pos), patch = fl.patches.find((p) => p.cells.some((c) => !c.fill && c.hex === key));
   if (!patch) return null;
   const pts = fl.patches.filter((p) => p.room === patch.room).flatMap((p) => p.cells.flatMap((c) => c.poly)), c = centroid(pts);
-  return { room: patch.room, level: fl.id, centre: c, width: Math.min(25, Math.max(5, ...pts.map((p) => len2(sub2(p, c))))) };
+  return { room: patch.room, level: fl.id, centre: c, width: Math.min(25, Math.max(5, ...pts.map((p) => len2(sub2(p, c))))), pos: gridOf(map).center(pos) };
 }
 
 // ---------- buildings: what is closed and what is open (#2032) ----------
