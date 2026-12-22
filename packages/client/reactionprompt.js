@@ -30,6 +30,10 @@ export const deskForm = (q, dm, opened = false, owner = null, links = null) => (
 // The bar's words: who is choosing and about what, short.
 export const deskLine = (q, who) => `${who} is choosing: ${q.trigger === 'ownHit' ? 'add a smite?' : q.trigger === 'save' ? 'use Legendary Resistance?' : q.trigger === 'reroll' ? 'reroll with Heroic Inspiration?' : q.trigger === 'light' ? 'which light?' : (q.options ?? []).length ? `use ${q.options.map((o) => o.name).join(' or ')}?` : 'use a reaction?'}`;
 
+// #2026: the desk's bar is the one control the DM has while a question waits (DM tools are held shut, the die and the Undo chip lie under it), so it carries Undo: it takes back the action that asked
+// (the engine's own Undo, which goes back past every question of it). The words name the action where it is a move, which is what a fall is.
+export const undoWords = (action) => (action?.type === 'move' ? 'Undo the move' : 'Undo this');
+
 // What the hit has dealt so far, as a question after it says it (`total` and `dtype`: the weapon's damage alone, sent only where the party knows of the foe; rules engine/resolve.js `previewStrike`).
 // A smite adds to it. Nothing is said where the question carries no damage (a creature the party does not know of).
 export const dealtText = (q) => (q.total > 0 ? ` So far it deals ${q.total}${q.dtype ? ` ${q.dtype}` : ''} damage; a smite adds to that.` : '');
@@ -120,7 +124,7 @@ export const levelColumns = (n) => (n <= 4 ? n : n <= 6 || n === 9 ? 3 : 4);
 export const askedAbout = (q, st) => [q?.by, q?.target].find((id) => id !== undefined && st?.entities?.[id]?.pos);
 
 // `bring(id, px)` (any screen, #1868: the card stands over the middle of a desk's map too): show the creature in the map above a card `px` high; `bring(null)` lets the map go back. `hush(dm)`: a card is up, so the page's toast goes if the viewer is the one to answer (a player, or the one at a solo table).
-export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = () => {} }) {
+export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = () => {}, undo = () => {} }) {
   const modal = document.createElement('div');
   modal.id = 'rp'; modal.hidden = true;
   const bar = document.createElement('div');
@@ -268,7 +272,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       document.body.classList.remove('rp-open', 'rp-compact');
       modal.classList.add('rp-dm', 'rp-low'); modal.classList.remove('rp-side');
       if (broughtFor) { broughtFor = ''; bring(null); }
-      modal.innerHTML = `<div class="rp-bar" role="status"><span class="rp-bar-text">${esc(deskLine(q, nameOf(q.reactor) ?? 'A player'))}</span><button type="button" class="rp-bar-open" data-open="1">Answer for them</button></div>`;
+      modal.innerHTML = `<div class="rp-bar" role="status"><span class="rp-bar-text">${esc(deskLine(q, nameOf(q.reactor) ?? 'A player'))}</span><button type="button" class="rp-bar-undo" data-undo="1">${undoWords(pend?.action)}</button><button type="button" class="rp-bar-open" data-open="1">Answer for them</button></div>`;
       return;
     }
     const compact = !!q;      // every question is the compact card at the foot of the screen, the map left in view (reactionprompt.css)
@@ -290,6 +294,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   modal.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
     if (!b || b.disabled) return;
+    if (b.dataset.undo) { if (isDM() && S()?.pending) undo(); return; }      // #2026: the DM's Undo from the desk's bar (not armed: it answers nothing)
     const st = S(), q = isDM() ? (st?.pending ? { n: st.pending.n } : null) : st?.prompt;
     if (!q || q.waiting) return;
     if (b.dataset.open) { opened = key; draw(true); return; }

@@ -2,9 +2,9 @@
 // object on the map with the states its definition has, in the definition's own words, one button each; or "Pick on the map" and tap the object. Each button sends one
 // `setObject` (engine/dm.js); the engine is the one that refuses, and its words come back through `refused()`. Pure helpers first (tested in test/objectstate.test.js), then the screen.
 // Also here: `blockerFor`, what a hero's refused tap on a place behind a closed way can be told (the engine's own refusal there is only "Can't get there.").
-import { gridOf, key as cellKey } from './shared/grid.js';
+import { gridOf, key as cellKey, parse as cellParse } from './shared/grid.js';
 import { objectName } from './shared/engine.js';
-import { objectDef, objectHexes, objectSegment, objectBlocks, crosses } from './shared/walls.js';
+import { objectDef, objectHexes, objectSegment, objectBlocks, crosses, barriers } from './shared/walls.js';
 import { objectAt } from './objectaim.js';
 import { regionAt, under } from './shared/space.js';
 
@@ -50,6 +50,36 @@ export function waysIntoUnseen(S) {
     const seen = new Set(), hexes = [];
     for (const h of objectHexes(o, G)) for (const n of [h, ...G.neighbors(h)]) { const k = cellKey(n); if (!seen.has(k) && !tiles[k]) { seen.add(k); hexes.push({ q: n.q, r: n.r }); } }
     if (hexes.length) out.push({ id: o.id, name: objectName(o), hexes });
+  }
+  return out;
+}
+// #2035 (dress rehearsal KT48, finding 1): a room the party has not been shown that lies on open floor a few hexes from a party creature (no door, gate or wall on the line between: the engine shows a room only once a creature stands beside it,
+// so this one waits for the DM). #2048 (KT50, finding 2): and the room behind an open way (a door, a gate, a raised portcullis) that a party creature stands beside, which no straight line from where it stands need pass through
+// (a hero at the side of a double door has a wall between it and most of the hall): `roomsBehind`, the same rooms the object's own row offers, now offered on the die too. The DM's alone: it reads the whole map, which a player is never sent.
+// { id, name }, in the map's order, each once. A map with no regions has none.
+export const NEAR_ROOM = 3;
+export const NEAR_WAY = 1;
+export function roomsNearParty(S, reach = NEAR_ROOM) {
+  if (!S?.map?.regions?.length || !S.map.levels) return [];
+  const G = gridOf(S.map), B = barriers(S.map);
+  const party = Object.values(S.entities ?? {}).filter((e) => e?.side === 'party' && e.kind === 'pc' && !e.dead && !e.melded && e.pos).map((e) => ({ pos: e.pos, level: under(S.map, e.pos)?.level.id })).filter((p) => p.level);
+  const open = (level, a, b) => !B.blocked(level, a, b, 'move') && !B.blocked(level, a, b, 'sight');
+  const ids = new Set(S.map.regions.filter((r) => !r.revealed && party.some((p) => p.level === r.level && r.hexes.some((k) => { const h = cellParse(k); return G.dist(p.pos, h) <= reach && open(p.level, p.pos, h); }))).map((r) => r.id));
+  for (const o of S.map.objects ?? []) {
+    if (!opened(o) || !party.length) continue;
+    const level = o.level ?? S.map.levels[0]?.id, hexes = objectHexes(o, G);
+    if (party.some((p) => p.level === level && hexes.some((h) => G.dist(p.pos, h) <= NEAR_WAY))) for (const r of roomsBehind(S, o, G)) ids.add(r.id);
+  }
+  return S.map.regions.filter((r) => ids.has(r.id)).map((r) => ({ id: r.id, name: r.name ?? r.id }));
+}
+// What a player's tap past the edge of what they were sent can say (#2035): the hexes no tile was sent for that touch a hex that was, within `reach` of the creature. Only what the table sent is read, so the answer is the same whether
+// a room, a wall of rock or nothing lies there: a player learns no more from it than from the map in front of them. [] on a map the table sent no room of (the starting valley has none: "Nothing there" is true on it). { q, r } list.
+export function unsentBeside(S, e, reach = 6) {
+  if (!S?.map?.levels || !S.map.regions?.length || !e?.pos) return [];
+  const G = gridOf(S.map), lv = under(S.map, e.pos)?.level ?? S.map.levels[0], tiles = lv?.tiles ?? {}, seen = new Set(), out = [];
+  for (const h of G.range(e.pos, reach)) {
+    if (!tiles[cellKey(h)]) continue;
+    for (const n of G.neighbors(h)) { const k = cellKey(n); if (!tiles[k] && !seen.has(k) && G.dist(e.pos, n) <= reach) { seen.add(k); out.push({ q: n.q, r: n.r }); } }
   }
   return out;
 }

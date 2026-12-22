@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../tilepick.js'), join(tmp, 'tilepick.js'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind, objectUnderFinger, objectWhy, OBJECT_NEAR_PX, pastOpenWay, pastWays, PAST_NEAR_PX } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
+const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind, objectUnderFinger, objectWhy, OBJECT_NEAR_PX, pastOpenWay, pastWays, PAST_NEAR_PX, pastEdge, PAST_EDGE_WORDS } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
 const { HEX } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
 
 const UNIT = Math.sqrt(3) / 5, topOf = (t) => (t.h ?? 0) * UNIT + 0.6, planeAt = 0.6 + 0.035;
@@ -198,4 +198,16 @@ test('the words say what was not seen and who can change it, by the way\'s own n
   assert.equal(pastWays({ name: 'Outer portcullis' }), 'You have not seen past the outer portcullis. Ask the DM.');
   assert.equal(pastWays({ name: 'Gate' }), 'You have not seen past the gate. Ask the DM.');
   assert.equal(pastWays(null), 'You have not seen past the way. Ask the DM.');
+});
+
+test('#2035: a tap near the hexes no tile was sent for is told they are not shown, in the same words wherever it lands; a far tap or none says nothing', () => {
+  const spots = [{ x: 200, y: 200 }, { x: 240, y: 200 }];
+  assert.equal(PAST_EDGE_WORDS, 'The DM has not shown that yet.');
+  assert.equal(pastEdge(spots, { at: [230, 120] }), PAST_EDGE_WORDS, 'into the unseen yard');
+  assert.equal(pastEdge(spots, { at: [200, 200 + PAST_NEAR_PX - 1] }), PAST_EDGE_WORDS);
+  assert.equal(pastEdge(spots, { at: [200, 200 + PAST_NEAR_PX + 5] }), '', 'too far from the edge');
+  assert.equal(pastEdge([], { at: [200, 200] }), '', 'nothing unsent beside the shown floor');
+  assert.equal(pastEdge(spots, { at: null }), '');
+  assert.equal(pastEdge([{ x: NaN, y: 1 }, null], { at: [1, 1] }), '', 'a spot off screen is not one');
+  assert.ok(!/nothing|rock|room|wall|empty/i.test(PAST_EDGE_WORDS), 'the words say nothing of what lies there');
 });

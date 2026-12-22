@@ -3073,6 +3073,18 @@ export function catchUp(s, arena, walked, ev) {
   }
 }
 
+// Why a hero is not brought into a fight, and what to do (#2051). Players are sent this note as it stands, so it names nothing the party does not know (a hazard is only "dangerous").
+// Judged as `keepUpWhy` does: it could not act, then the way was barred, then no place in the fight is in its reach at all, else it was too far (the 60 ft rule: CATCH_UP). Every reason but the first
+// ends in what the player can do: walk into the fight, which is the same as joining it.
+function notBroughtIn(f, leader, ways, perilous, arena) {
+  const walk = 'walk into the fight to join';
+  if (!up(f)) return `${f.name} can't act, so can't be brought into the fight.`;
+  if (!leader) return `${f.name} can't be brought in: nobody from the party is in the fight yet.`;
+  if (perilous) return `${f.name} can't be brought in, the way is dangerous: ${walk}.`;
+  if (![...ways.values()].some((v) => v.canStop && arena[col(v.h)])) return `${f.name} can't find a way into the fight from here: ${walk} once there is one.`;
+  return `${f.name} is too far to be brought in: ${walk}.`;
+}
+
 // A fight is running and these party members stand outside it (`ids`, or all of them): each walks in to the nearest free place behind the
 // party member in the fight that is closest to it, if it could have got there (as `catchUp`: a path, and at most CATCH_UP feet from that
 // member, and at most CATCH_UP feet of its own walking), then joins and rolls Initiative as any creature arriving does (`joinEncounter`).
@@ -3084,8 +3096,8 @@ export function bringIn(s, ids, ev) {
   for (const f of out) {
     const near = living(s).filter((e) => e.side === 'party' && inFight(s, e.id)).sort((a, b) => G.dist(a.pos, f.pos) - G.dist(b.pos, f.pos));
     const leader = near[0];
-    const { best, mine } = leader && up(f) ? placeBehind(s, f, leader, arena, null, foes, G, true) : { best: null };
-    if (!best) { ev.push({ type: 'note', id: f.id, why: 'joinFight', text: `${f.name} can't get to the fight.` }); refused.push(f.id); continue; }
+    const { best, mine, perilous } = leader && up(f) ? placeBehind(s, f, leader, arena, null, foes, G, true) : { best: null };
+    if (!best) { ev.push({ type: 'note', id: f.id, why: 'joinFight', text: notBroughtIn(f, leader, mine, perilous, arena) }); refused.push(f.id); continue; }
     f.pos = best.v.h;
     const path = route(mine, best.k).map((x) => x.h);
     ev.push({ type: 'moved', id: f.id, path, caughtUp: true });

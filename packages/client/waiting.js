@@ -38,6 +38,15 @@ export function turnLineWords(S, tl) {
   return { ...tl, text: `${tl.text.replace(/…$/, '')} · ${who.name}'s turn` };
 }
 
+// #2020 (T1a; docs/specs/turn-from-sheet.md, Decision 2): the one line over the die that says what the order strip does not. The strip says whose turn it is, which round and who is "You", so none of that is
+// repeated; what is left is the words of a wait or a state: "Waiting for a reaction…", "Waiting for the DM" (the pause between two turns, for a player; the DM is told "Legendary actions"), "You are down · Death saves ✓ ○ ○", and
+// `why` (allowance.js `turnLineWhy`: why a foe's turn is held). `tl` is `screenTurnLine`'s own answer, not `turnLineWords`' (the reaction's wait does not name the turn). '' when there is nothing to say.
+export function noteWords(S, tl, why = '') {
+  if (!tl) return '';
+  if (tl.waiting || tl.down || S?.encounter?.between) return String(tl.text ?? '').replace(/^Round \d+ \u00b7 /, '');
+  return String(why ?? '');
+}
+
 // A question waits for an answer (#1784): the words a tap or a button is met with when it cannot go through, or "" when none waits. A tap that only skipped the beats
 // said nothing, and the engine's own refusal ("The table is waiting for a reaction to be answered.") does not say that the question is the player's to answer.
 // `S.prompt` is what a player is sent (`{ waiting: true }` when it is another's to answer), `S.pending` what the DM is sent; `dm` says which this viewer is.
@@ -81,7 +90,7 @@ export function slowTurnWords(S, ms, mine = () => false) {
   const t = clockWords(ms);
   if (who.unseen) return S?.settings?.unseenTurns === 'quiet' ? null : { text: `Something moves unseen · ${t}`, nudge: false };
   if (!own) return { text: `${who.name}'s turn · ${t}`, nudge: false };
-  return ms >= NUDGE_MS ? { text: `Still your turn, ${who.name} · ${t} · tap End turn`, nudge: true } : { text: `Your turn, ${who.name} · ${t}`, nudge: false };
+  return ms >= NUDGE_MS ? { text: `Still your turn, ${who.name} · ${t} · your sheet has End turn`, nudge: true } : { text: `Your turn, ${who.name} · ${t}`, nudge: false };
 }
 
 // The clock of a turn: how long this device has seen the same turn go on. A turn joined in the middle counts from the joining (nothing earlier is known).
@@ -135,7 +144,7 @@ export function bandChanges(S, seen, { dm = false } = {}) {
 
 // ---------- the page ----------
 
-// ctx: { state(), isDM(), mine(e), plays(e), skip(), note (the element of the health note, #hp-note), now() }
+// ctx: { state(), isDM(), mine(e), plays(e), skip(), sheet() (opens the sheet of the creature up: the nudge's tap), note (the element of the health note, #hp-note), now(), said() (the words `noteWords` gives, drawn when nothing else is) }
 export function initWaiting(ctx) {
   const now = ctx.now ?? (() => Date.now());
   const clock = createTurnClock(now);
@@ -143,7 +152,7 @@ export function initWaiting(ctx) {
   let who = null, turn = null, on = false, hurried = false, hpTimer = 0, first = true;
   const el = document.createElement('button');
   el.type = 'button'; el.id = 'wait-note'; el.hidden = true;
-  el.addEventListener('click', () => ctx.skip());
+  el.addEventListener('click', () => { if (el.classList.contains('skip')) ctx.skip(); else if (el.classList.contains('nudge')) ctx.sheet?.(); });      // #2020: a tap on the nudge opens the sheet, where End turn is outlined
   const whyEl = document.createElement('p');
   whyEl.id = 'wait-why'; whyEl.hidden = true; whyEl.textContent = TIMER_WHY; whyEl.setAttribute('role', 'note');
   document.body.append(el, whyEl);
@@ -167,13 +176,13 @@ export function initWaiting(ctx) {
         // The first time it shows on this device it says what it is, for as long as it stays up; it is not said again.
         if (!explained) { explaining = true; explained = true; try { ctx.prefs?.set(TIMER_TOLD, true); } catch { /* no storage: said once this visit */ } }
         if (explaining) { why = TIMER_WHY; label = `${slow.text}. ${TIMER_WHY}`; }
-      } else explaining = false;
+      } else { explaining = false; text = ctx.said?.() ?? ''; label = text; }      // #2020: with no timer to show, the words of a wait
     }
     if (chip) chip.setAttribute('aria-label', on ? label : 'Playing: tap to skip');
     el.hidden = !text;
     el.classList.toggle('nudge', cls === 'nudge');
     el.classList.toggle('skip', go);
-    el.disabled = !go;                    // only the playing note acts (a tap skips); the timer is words
+    el.disabled = !(go || cls === 'nudge');                    // the playing note skips on a tap, the nudge opens the sheet; the rest is words
     if (text && el.textContent !== text) el.textContent = text;
     if (text) el.setAttribute('aria-label', label || text);
     whyEl.hidden = !(text && why);                    // what the timer is, in a line of its own above it: the first time it shows on this device

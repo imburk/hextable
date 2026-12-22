@@ -52,7 +52,7 @@ const FLICK = 0.5, SWIPE = 60;                 // px per ms, px: how far or fast
 const HOLD_MS = 500;                           // a symbol of the arc held this long opens Arrange (Decision 4c)
 const SLIDE_MS = 720;                          // the longest slide (Decision 6, round 2); a panel stays drawn this long after it leaves
 
-export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
+export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, home = () => 'arc', lookHome = () => false, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
   const el = $('drawer'), scrim = $('drawer-scrim'), token = $('btn-menu'), title = $('drawer-title'), live = $('drawer-live');
   const rootList = $('menu-root'), moreLevel = $('menu-table'), moreList = $('more-list'), body = $('drawer-body'), arcEl = $('menu-arc'), arc = $('arc');
   const mqWide = matchMedia(WIDE), mqCols = matchMedia(COLUMNS);
@@ -107,6 +107,10 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   const opened = {};
   const isFlat = (leaf) => !!leaf && !!ACC[leaf] && panelOf(leaf).hasAttribute('data-flat');
   const openSet = (leaf) => (opened[leaf] ??= new Set());
+  // #2039: any number of sections stay open at once, except the two that can run to thousands of pixels (Creatures with its folds, Map with the lists of every room and object):
+  // opening one shuts the other, so the page does not grow to twenty screens. The small ones (Table rules, Party and time, Scenes) stack as before.
+  const HEAVY = new Set(['creatures', 'map']);
+  const oneHeavy = (set, sec) => { if (HEAVY.has(sec)) for (const h of HEAVY) if (h !== sec) set.delete(h); };
   let noReveal = false;               // a section opened by its own bar is under the finger already: the page does not move to it
   const allRow = (leaf) => panelOf(leaf).querySelector(':scope > .acc-all [data-sec="all"]');
   // A screen under a page (a real next step, Decision 4a): a `.sub-screen[data-sec]` of its panel with its own heading (Arrange, under Setup), or "all on one page".
@@ -364,7 +368,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       if (id !== leaf || !ACC[id]) continue;
       const panel = $(t.panel), at = sub ?? '', all = at === 'all', scr = under(id, at), flat = isFlat(id), set = flat ? openSet(id) : null;
       if (!scr) mem[id] = at;
-      if (flat && at && !scr) set.add(at);
+      if (flat && at && !scr) { oneHeavy(set, at); set.add(at); }
       panel.dataset.sec = at; panel.classList.toggle('pin', !!at && !scr && !flat);
       panel.toggleAttribute('data-sub', scr && !all);
       for (const x of panel.querySelectorAll(':scope > .sub-screen')) x.hidden = x.dataset.sec !== at;
@@ -486,11 +490,20 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (returnFocus) (to.offsetParent !== null || getComputedStyle(to).position === 'fixed' ? to : token).focus({ preventScroll: true });
     change('close');
   }
-  const toggle = () => { if (isOpen) return close(); const at = folded; open(at, token); };
+  // #2050: a die that has something NEW waiting since the menu was folded opens "Waiting for you" (above the arc), not the place the fold left: a DM whose menu was folded at the bottom of DM tools found the list
+  // hundreds of pixels above the pane. What already waited when the fold came (#2050b: a to-do card or a join request lit while a question folded the menu) does not count, and that die returns to the folded place.
+  const waitN = () => (!$('menu-waiting') || $('menu-waiting').hidden ? 0 : Number($('menu-waiting').dataset.count) || 0);
+  let foldedN = 0;                  // what waited when the menu was folded
+  const toggle = () => {
+    if (isOpen) return close();
+    const waits = !!folded && waitN() > foldedN, at = waits ? [] : folded;
+    open(at, token);
+    if (waits && isOpen) { const w = $('menu-waiting'); if (w) w.scrollTop = 0; }
+  };
   // A prompt or a card arrived (Decision 2): the menu folds away, and it stays away. It remembers its place (and each section its scroll) for the next tap on the token.
   function fold() {
     if (!isOpen) return false;
-    folded = [...path]; close(false);
+    folded = [...path]; foldedN = waitN(); close(false);
     return true;
   }
   // One level back: an open section shuts (the focus stays on its bar, so a keyboard keeps its place); "all on one page" goes back to the bars; More to the arc.
@@ -520,7 +533,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (bar && body.contains(bar) && isFlat(leafOf(path))) {    // flat: each bar opens or shuts its own section in place and the page keeps its scroll
       const at0 = leafOf(path), sec = bar.dataset.sec, set = openSet(at0);
       if (set.has(sec) && subOf(path) !== 'all') { set.delete(sec); go(subOf(path) === sec ? [at0] : path, { focus: null }); }
-      else { noReveal = true; try { go([at0, sec], { focus: null }); } finally { noReveal = false; } }
+      else { oneHeavy(set, sec); noReveal = true; try { go([at0, sec], { focus: null }); } finally { noReveal = false; } }
       bar.focus({ preventScroll: true }); return;
     }
     if (bar && body.contains(bar) && leafOf(path) && ACC[leafOf(path)]) { const at0 = leafOf(path); if (subOf(path) !== bar.dataset.sec) scrolls.delete(`${at0}/${bar.dataset.sec}`); /* #1858: a section opened by its bar starts at its first row, not where it was left (a row half under the header) */ go(subOf(path) === bar.dataset.sec ? [at0] : [at0, bar.dataset.sec], { focus: null }); bar.focus({ preventScroll: true }); return; }
@@ -560,7 +573,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   addEventListener('resize', () => { if (isOpen) paint(); });
 
   // ---- buttons ----
-  token.addEventListener('click', () => { if (tokenOf()?.wait && confirm()) return; toggle(); });      // #750: a tap on the die while an action waits confirms it and does not open the menu
+  // #750: a tap on the die while an action waits confirms it and does not open the menu. After a fold the die returns to where the menu was (M2); both come before #2020's rule: on a turn this person runs
+// (`home()` says `sheet`) the die is that creature's Character screen (`lookHome()` selects it, looks at it and opens it; false when it did not), and anywhere else the arc as before.
+token.addEventListener('click', () => { if (tokenOf()?.wait && confirm()) return; if (!isOpen && !folded && home() === 'sheet' && lookHome()) return; toggle(); });
   $('drawer-close').addEventListener('click', () => close());
   // #793: where the finger went down on the dimmed map, so its click can be told from a drag; when the app says this tap is also the map's (passTap), it is passed on after the menu closes
   let scrimDown = null;

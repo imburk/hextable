@@ -53,14 +53,14 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, orderChips, chipsSig, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, leaderIds, leadChange, takesLeadWords } from './tracker.js';
-import { initWaiting, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
+import { createTracker, shownName, screenTurnLine, orderChips, chipsSig, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, turnHome, leaderIds, leadChange, takesLeadWords } from './tracker.js';
+import { initWaiting, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -79,6 +79,8 @@ import { initQuickEntry } from './quickentry.js';
 import { initWater, tideWords } from './water.js';
 import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
 import { waysIntoUnseen } from './objectstate.js';       // #2009
+import { roomsNearParty, unsentBeside, revealAction } from './objectstate.js';       // #2035
+import { pastEdge } from './tilepick.js';       // #2035
 import { pastOpenWay, pastWays } from './tilepick.js';       // #2009
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
@@ -91,7 +93,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm } from './logview.js';
 import { weaponName as heldName } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
@@ -340,7 +342,7 @@ setInterval(runTip, 1000);      // a long beat between two updates is still coun
 const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), note: $('hp-note'), prefs });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet({ cancel: true }), note: $('hp-note'), said: () => noteSaid(), prefs });
 
 let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
@@ -415,6 +417,14 @@ function liveStrike(e) {
   const now = strikeFollows(k, tapPlan(S, e, gap(S, e.pos, f.pos) * FT, f).weapon);
   if (now) mode.strike = now;
   return now;
+}
+const stoodOut = new Map();       // #2051: hero id -> { enc, text }: the engine's words for why the DM's Bring them in left it out of the running fight
+// The line for a hero of this screen's who stands outside the fight it was refused entry to (why, and to walk in): while the fight is the same one and the hero is not in it.
+function outsideHint(e) {
+  const o = e && stoodOut.get(e.id);
+  if (!o) return '';
+  if (!S.encounter || S.encounter.id !== o.enc || inFight(S, e.id) || !up(e)) { stoodOut.delete(e.id); return ''; }
+  return o.text;
 }
 let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
 function tapHint(e) {
@@ -497,7 +507,7 @@ function mapCovers() {
   const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = pageRect(el); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
   // #1848: the margin the picture is cut by is a band the map does not show in, on each side that has one.
   const e = UI.edge, vw = innerWidth, vh = innerHeight, bands = [e.t && { top: 0, bottom: e.t, left: 0, right: vw, edge: 'top' }, e.b && { top: vh - e.b, bottom: vh, left: 0, right: vw, edge: 'bottom' }, e.l && { top: 0, bottom: vh, left: 0, right: e.l, edge: 'left' }, e.r && { top: 0, bottom: vh, left: vw - e.r, right: vw, edge: 'right' }];
-  return [...bands, box('#hint', undefined, true), box('#order', undefined, true), box('#turnline', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+  return [...bands, box('#hint', undefined, true), box('#order', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
 }
 const clearMap = () => visibleRect({ vw: innerWidth, vh: innerHeight, covers: mapCovers() });
 const NT = initNextTarget({
@@ -519,19 +529,20 @@ let owedDesk = [], lapse = null, lapseDrawn = null;      // #1990: of owedWho, t
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
-function act(action, byAI = false) {
+function act(action, byAI = false) {       // truthy when the action went out (or is armed to), falsy when it was dropped
   if (byAI ? skipping() : skippedBy()) return;
-  if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return; }      // M6: said, not sent; the table has the last word when the link is back
+  if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return false; }      // M6: said, not sent; the table has the last word when the link is back
   acted++;
   if (action.type === 'spendHitDie') dieAsked.set(String(action.id), Date.now());
   action = CLS.decorate(action);
-  if (!toThrow(action, byAI)) return T.send(action);
+  if (!toThrow(action, byAI)) { T.send(action); return true; }
   closeTray?.();
   const e = S.entities[action.actor], p = preview(e, action);
   armed = action;
   closeTray = DICE.tray({ dice: p.dice, label: `${e.name}: ${p.what}`, sub: [p.sub, 'flick, tap or click the dice to throw'].filter(Boolean).join(' · '), color: colorOf(S, e.id),
     onThrow: (f) => { closeTray = null; armed = null; flick = f ?? { x: 0, y: -1 }; T.send(action); },
     onCancel: () => { closeTray = null; armed = null; if (aiSent === action.actor) aiSent = null; } });
+  return true;
 }
 // What a viewer's events throw: one group a roll, in order. The dice are the faces the events
 // carry, so nothing is shown that this viewer was not sent. Rolls made inside someone else's
@@ -636,7 +647,7 @@ function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.te
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
-// #1897: the aim of the hero whose turn it is, when the selection leaves that hero: `Back to <hero>` (the turn line) brings the selection back and arms it again, on the same turn only.
+// #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
 // #1900: the engine's refusal for a spell that needs a creature the caster can see, with what would do (sightwords.js)
 const sightSay = (msg) => sightHelp(msg, { e: S?.entities[selId], S, spells: SPELLS });
@@ -1032,9 +1043,10 @@ function beat(ev, ctx) {
   WAIT.beat(ev);
   const line = describe(ev);
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
-  if (T.solo || !isDM()) { LL.feed(LLS, ev, line, { owns: llOwns, now: Date.now(), entry: logged ?? null }); lastLineSync(); }
+  if (T.solo || !isDM()) { LL.feed(LLS, ev, line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
+  { const nt = noticeToast(ev, line, { map: S.map, items: ctx?.update?.items }); if (nt && (T.solo || !isDM() || ev.type === 'skipped')) toast(nt.text, true, nt.ms); }      // #2041: a room the DM showed, a turn the DM skipped: told on the phones, not only in the log (the DM who did the first needs no toast; the second is public)
   const tide = tideSay(ev);
   if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
   const f = floatOf(ev);
@@ -1056,7 +1068,7 @@ function beat(ev, ctx) {
 let settingsSeen = null;
 function onUpdate(state, events, fresh) {
   const first = !S || fresh;
-  if (first) known.clear();
+  if (first) { known.clear(); stoodOut.clear(); }
   const hadOffer = new Set(first ? [] : offers(S).map((o) => o.id));      // who held movement from an Opportunity Attack before this update
   for (const e of Object.values(S?.entities ?? {})) known.set(e.id, shownName(S, e));      // what a creature that vanishes in these events was called
   const hadAsk = !first && askUp(S, isDM());
@@ -1068,7 +1080,7 @@ function onUpdate(state, events, fresh) {
   if (refreshAsk && Date.now() - refreshAsk.at > 8000) refreshAsk = null;
   if (refreshAsk) { const say = refreshReport(events, (id) => known.get(id) ?? S.entities[id]?.name ?? 'Someone', refreshAsk); if (say) { refreshAsk = null; toast(say, !/Not refreshed/.test(say)); } }
   for (const e of Object.values(S.entities)) known.set(e.id, shownName(S, e));
-  for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') toast(String(ev.text), true);      // a hero who could not get into the fight (`joinFight`)
+  for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') { toast(String(ev.text), true, 6000); if (typeof ev.id === 'string' && S.encounter) stoodOut.set(ev.id, { enc: S.encounter.id, text: String(ev.text) }); }      // a hero who could not get into the fight (`joinFight`): said to every screen, and kept as a line on the hero's owner's screen while it stands outside (#2051: a phone showed no turn and no hint)
   { const ch = leadChange(first ? null : leadsSeen, S, events); leadsSeen = leaderIds(S);       // #1945 (T3b): a new leader is in the log, and the player who led before is told (not the one who took it, who knows)
     for (const t of ch.takes) { takesLead.add(t.ev); const l = S.entities[t.id]; if (l && !mine(l) && ch.left.some((id) => S.entities[id] && mine(S.entities[id]))) toast(takesLeadWords(shownName(S, l)), true, 4500); } }
   { const say = GM.stoppedWords(events, (id) => (T.solo || !isDM()) && mine(S.entities[id])); if (say) toast(say, true); }      // #1908: followers left behind by a leader who fell or walked on: said once, to the player who leads (the DM's own desk has the log)
@@ -1575,48 +1587,66 @@ function hintWords(offer, waits) {
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
 }
-// The turn line (tracker.js `screenTurnLine`): one line above the token in a fight, with End turn on the viewer's own turn.
+// The words of a turn (tracker.js `screenTurnLine`) and of its End turn and Skip. The turn line itself is gone (#2020, T1b): the strip says whose turn it is, the sheet has End turn, the note over the die has the rest.
 let skipAsk = null;       // #1809: the DM's first tap on "Skip <hero>'s turn" (another player's): { id, at }; the second tap within SKIP_ASK_MS sends it
 const SKIP_ASK_MS = 6000;
-function showTurnLine() {
-  const tl = WAIT.line(screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) })), box = $('turnline');      // the DM's foes are not "yours" in the words, though the DM may end their turns
-  box.hidden = !tl;
-  if (!tl) return;
-  { const why = turnLineWhy(S, tl, (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId)); if (why) tl.text = `${tl.text} \u00b7 ${why}`; }       // #1990, #2004: on every screen, why a foe's turn is not going on
-  if ($('turn-text').textContent !== tl.text) $('turn-text').textContent = tl.text;
-  box.classList.toggle('mine', tl.mine); box.classList.toggle('down', !!tl.down);
-  const now = S.entities[current(S)];
-  const theirTurn = !!now && playedByOther(now);       // #1809: another player's turn, seen by the DM: Skip (asks once more) in place of End turn
-  $('btn-end').hidden = !(now && mine(now) && !T.readOnly && !S.encounter.between);
-  const askedSkip = skipAsk && skipAsk.id === now?.id && Date.now() - skipAsk.at < SKIP_ASK_MS;
-  const endWords = theirTurn ? (askedSkip ? `Skip ${shownName(S, now)}'s turn? Tap again` : `Skip ${shownName(S, now)}'s turn`) : 'End turn';
-  if ($('btn-end').textContent !== endWords) $('btn-end').textContent = endWords;
-  $('btn-end').classList.toggle('skip', theirTurn);
-  // #1802: the DM's one-tap way to the creature whose turn it is (the camera never follows by itself). #1897: a player's too, when the hero up is theirs and the selection is elsewhere: "Back to Zaarth", and the aim that was lost with it, if any.
-  const back = !!now && now.id !== selId && mine(now) && plays(now) && up(now) && !T.readOnly && !S.encounter.between, lost = back ? lostAimNow(now) : null;
-  $('turn-go').hidden = !((isDM() && now) || back);
-  { const words = back ? `Back to ${shownName(S, now)}` : 'Go to active', sub = lost ? aimName(now, lost.mode) : '', g = $('turn-go'), sig = `${words}|${sub}`;
-    if (g.dataset.sig !== sig) { g.dataset.sig = sig; g.innerHTML = `<span>${esc(words)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`; g.setAttribute('aria-label', sub ? `${words}, ${sub} armed again` : words); } }
+// The words of End turn / Skip for a creature whose turn it is: `{ text, skip }` (the sheet's `#c-end` and key N say the same).
+function endWordsOf(e) {
+  const their = playedByOther(e), asked = !!skipAsk && skipAsk.id === e.id && Date.now() - skipAsk.at < SKIP_ASK_MS;
+  return { skip: their, text: their ? (asked ? `Skip ${shownName(S, e)}'s turn? Tap again` : `Skip ${shownName(S, e)}'s turn`) : 'End turn' };
+}
+// #2020 (T1a): the turn line's words as the screen has them, before the wait adds whose turn it is; the note over the die says what the order strip does not (waiting.js `noteWords`).
+const rawTurnLine = () => screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) });
+const yoursNow = (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId);
+function noteSaid() {
+  if (!S?.encounter || !T) return '';
+  const tl = rawTurnLine(), why = tl ? turnLineWhy(S, tl, yoursNow) : '';
+  return noteWords(S, tl, why);
+}
+// Where the die goes now (turn-from-sheet.md, Decision 3): the sheet of the creature up when this person runs it, else the arc. `byAI`: the engine's own answer for what the auto-play plays.
+const turnHomeNow = () => (S && T ? turnHome(S, { plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) }) : 'arc');
+// The die on a turn I run: the creature up is selected and looked at, and its Character screen opens. An aim that selecting another creature lost is armed again as it was (`goToActive`), and the
+// sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die and the lit chip fall through (the arc, Turns) rather than doing nothing. Returns whether the sheet opened.
+// `cancel`: the long-turn nudge's tap (a live button that must do something): the armed aim is put down and the sheet opens, with End turn outlined (waiting.css `body.turn-nudge #c-end`).
+function openTurnSheet({ cancel = false } = {}) {
+  const e = S?.encounter && S.entities[current(S)]; if (!e || !goToActive()) return false;
+  if (mode.kind !== 'move') {
+    if (!cancel) return false;       // an aim is armed (no target chosen yet): the sheet stays shut and the die falls through to the arc, as it did before #2020
+    setMode(MOVE);
+  }
+  D.open('sheet');
+  return true;
 }
 // The order strip (#1954; player-screen.md, Decision 2): a chip to a turn at the top of the map, in a fight, for a player and for a solo table (the DM's desk keeps its tracker). It starts where the current turn
 // and my own next one are both in view (tracker.js `keepInView`); it is set again when the order or the turn changes, not on each refresh, so a finger that scrolled it is left alone.
 let orderSig = '';
+function orderSaid(text) { const live = $('order-live'); if (live && live.textContent !== text) live.textContent = text; }       // #order-live: role=status, aria-live=polite
 function snapOrder(chips) {
-  const box = $('order'), kids = [...box.children]; if (!kids.length) return;
+  const box = $('order'), kids = [...box.children].filter((k) => k.classList.contains('ord')); if (!kids.length) return;
   const cs = getComputedStyle(box), pad = parseFloat(cs.paddingLeft) || 0, gap = parseFloat(cs.columnGap) || 0;
-  const start = keepInView(chips, kids.map((k) => k.offsetWidth + gap), box.clientWidth - 2 * pad + gap);
-  box.scrollLeft = kids[start].offsetLeft - pad;
+  const lead = box.querySelector('.ord-round'), room = box.clientWidth - 2 * pad + gap;
+  const start = keepInView(chips, kids.map((k) => k.offsetWidth + gap), room - (lead ? lead.offsetWidth + gap : 0));       // the round stands before the first chip
+  box.scrollLeft = start === 0 ? 0 : kids[start].offsetLeft - pad;
 }
 function showOrder() {
-  const box = $('order'), on = !!S?.encounter && (!isDM() || !!T?.solo);
+  const box = $('order'), on = !!S?.encounter;       // #2020: on the DM's screen too (the tracker keeps its place in the menu)
   box.hidden = !on; document.body.classList.toggle('order-on', on);
-  if (!on) { orderSig = ''; return; }
-  const chips = orderChips(S, plays), sig = chipsSig(chips);
+  if (!on) { orderSig = ''; orderSaid(''); return; }
+  orderSaid(rawTurnLine()?.text ?? '');       // the strip is drawn for the eye: whose turn it is is also said (the turn line it replaced was a live region)
+  const chips = orderChips(S, plays, { player: orderPlayer }), round = S.encounter.round, sig = `${round}~${chipsSig(chips)}`;
   if (sig === orderSig) return;
-  orderSig = sig; box.innerHTML = orderHTML(chips); snapOrder(chips);
+  orderSig = sig; box.innerHTML = orderHTML(chips, { round }); snapOrder(chips);
 }
-$('order').onclick = (ev) => { if (ev.target.closest('.ord')) D.open('turns', ev.target.closest('.ord')); };       // a chip opens Turns, as the turn line does
-if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (S?.encounter && !$('order').hidden) snapOrder(orderChips(S, plays)); }).observe($('order'));
+// The name under a hero's chip on the DM's strip: the person who plays it (a hero another player plays; nothing for a creature the DM plays).
+const orderPlayer = (e) => (isDM() && playedByOther(e) ? playerName(e) : null);
+// A chip opens Turns, as the turn line did; the lit one is the creature up: for a person who may end or skip its turn it is that creature's sheet (Go to active and Back to <hero> are this tap).
+$('order').onclick = (ev) => {
+  const c = ev.target.closest('.ord'); if (!c) return;
+  const now = S?.encounter && !S.encounter.between ? S.entities[current(S)] : null;
+  if (c.classList.contains('now') && now && mine(now) && !T?.readOnly && openTurnSheet()) return;
+  D.open('turns', c);
+};
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (S?.encounter && !$('order').hidden) snapOrder(orderChips(S, plays, { player: orderPlayer })); }).observe($('order'));
 // Go to active (#1802): select the creature up and frame it as a tap on it in Turns does (its level is the one shown, as the selected creature's always is). Nothing if it is gone.
 function goToActive() {
   if (!S?.encounter) return false;
@@ -1628,8 +1658,6 @@ function goToActive() {
   refresh(); R.focus(e.id, reducedMotion());
   return true;
 }
-// The name of what an aim does, for the turn line's second line: the weapon, the spell, the feature.
-function aimName(e, m) { return m.name ?? m.label ?? (m.kind === 'spell' ? SPELLS[m.id]?.name : (strikeOf(e, m.id)?.name ?? e.feats?.find((f) => f.id === m.id)?.name)) ?? ''; }
 // ---------- M6: the states of Decision 7 (docs/specs/one-token-menu.md) ----------
 // Offline: the link to the table is lost (linkquality.js). A bar across the top, the token greyed and crossed, the rows greyed with the sentence, and nothing is sent.
 const OFFLINE_WHY = 'Nothing you do is sent until the table is back.';
@@ -1664,7 +1692,7 @@ let hpSeen = null, hpTimer = null;
 function tokenState() {
   if (!S) return null;
   const e = S.entities[selId], known = !!e?.abil && typeof e.maxHp === 'number' && (mine(e) || e.side === 'party');
-  const now = S.encounter ? S.entities[current(S)] : null, turn = !!now && plays(now) && up(now);
+  const turn = turnHomeNow() === 'sheet';       // #2020: the ring is lit exactly when the die is this turn's sheet
   const frac = known ? Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp))) : null;
   const n = Number($('menu-waiting').dataset.count) || 0;
   const words = [turn ? 'Your turn' : '', known ? (e.dead ? `${shownName(S, e)} has died` : `${shownName(S, e)}, ${e.hp} of ${e.maxHp} Hit Points`) : '', n ? `${n} waiting for you` : '', waitFor ? (waitFor.most && !waitFor.n ? 'No target yet: tap one, then the die' : 'Tap to confirm') : '', isOffline() ? 'The link to the table is lost' : ''].filter(Boolean);
@@ -1685,6 +1713,7 @@ function waitItems() {
   if (isDM()) {
     for (const p of (T.lobby?.pending ?? [])) items.push({ text: `${p.name} is waiting to join`, short: `${p.name} asks to join`, label: 'Let in', act: `in:${p.id}` });
     if (S.conclusion && S.conclusion.published === false) items.push({ text: 'A fight is over and its rewards are not settled', short: 'rewards to settle', label: 'Settle', act: 'rewards' });
+    for (const r of roomsNearParty(S)) items.push({ text: `The party is close to ${r.name}, which the players have not been shown`, short: `${r.name} is close and not shown`, label: 'Reveal', act: `reveal:${r.id}` });       // #2035: open floor between, no door: the engine shows nothing until one stands beside it
   } else {
     for (const h of HO.unseen()) items.push({ text: `New handout: ${h.title || 'untitled'}`, short: `a new handout (${h.title || 'untitled'})`, label: 'Open', act: `ho:${h.id}` });
     for (const e of Object.values(S.entities)) if (e.kind === 'pc' && e.owner === T.you.userId && levelReady(e)) items.push({ text: `${shownName(S, e)} can reach level ${levelNext(e)}. Your DM levels them up.`, short: `${shownName(S, e)} can reach level ${levelNext(e)}`, label: 'Open', act: `sheet:${e.id}` });
@@ -1804,19 +1833,6 @@ function breathLine(e) {
   p.hidden = !v; p.classList.toggle('warn', !!v?.warn);
   if (p.textContent !== (v?.words ?? '')) p.textContent = v?.words ?? '';
 }
-// #717: the quick actions of the turn line. On a turn of mine, for the selected creature when the turn is its own: up to three rows that need the map next, so a fight
-// action is the quick action and then the target. They are the action panel's own rows (AP.quick), and a tap is a tap on the row.
-// #1815: a weapon's second form reads apart from the first even when the name is cut short: #1963: the name stays whole on top and the qualifier is a small line under it (no ", " in the markup; the aria-label has the full words).
-const quickName = (label) => { const m = /^(.*?)\s*\((thrown|two-handed)\)$/.exec(label); return m ? `<span>${esc(m[1])}</span><span class="tq-q">${esc(m[2])}</span>` : `<span>${esc(label)}</span>`; };
-function showQuick() {
-  const box = $('turn-quick'), now = S.encounter ? S.entities[current(S)] : null;
-  const on = now && now.id === selId && plays(now) && up(now) && !T.readOnly && prefs.get('hextable.quickRows') !== false && !$('turnline').hidden;
-  const rows = on ? AP.quick() : [], feats = on ? AP.feats() : [];      // #1863: the class features' chips are a second row under the attack and spell rows
-  box.hidden = !rows.length && !feats.length;
-  const featHtml = feats.length ? `<i class="tq-br" aria-hidden="true"></i>${feats.map((r) => `<button type="button" class="tq tq-feat${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.uses ? `, ${esc(r.uses)} left` : ''}"><span>${esc(r.label)}</span>${r.uses ? `<span class="tq-sfx"> ${esc(r.uses)}</span>` : ''}</button>`).join('')}` : '';
-  const html = rows.map((r) => `<button type="button" class="tq${r.armed ? ' armed' : ''}" data-quick="${esc(r.id)}" aria-pressed="${r.armed}" aria-label="${esc(r.label)}${r.sub ? `, ${esc(r.sub)}` : ''}">${quickName(r.label)}</button>`).join('') + featHtml;
-  if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
-}
 function sizeDock() { const t = pageRect($('btn-menu')); R.inset = Math.max((t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0), rpInset) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
 let joinNo = null;               // the fight whose "Bring the others in?" was put off
 // The party members a running fight has left outside, who could be brought in: alive, able, on their own feet (a rider goes with its mount).
@@ -1831,6 +1847,7 @@ $('rest-chip').onclick = () => {
   if (!id) return;
   select(id); D.open('sheet'); refresh(); AP.openGroup('rest');
 };
+function joinTop() { document.body.style.setProperty('--join-top', `${Math.max(0, Math.round(innerHeight - $('join').getBoundingClientRect().top))}px`); }       // #2040: where the bring-in bar's top is, for the foes' card above it
 function refresh() {
   if (!S) return;
   restChip();
@@ -1841,8 +1858,11 @@ function refresh() {
   // A fight with party members outside it: the DM (in solo, the player) is asked once per fight whether to bring them in (`joinFight`, #671).
   const out = enc && isDM() && !T.readOnly && joinNo !== enc.id ? outsiders(S) : [];
   $('join').hidden = !out.length;
-  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); }
-  showTurnLine(); showOrder(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
+  // #2040: the foes' card (adventurepanel.css `.ap-ask`) stands above this bar, not over it: where the bar's top is, measured once it is up.
+  document.body.classList.toggle('join-up', !!out.length);
+  if (!out.length) document.body.style.removeProperty('--join-top');
+  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); joinTop(); }
+  showOrder(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
   { const n = leaveNote(); if ($('set-leave-note').textContent !== n) $('set-leave-note').textContent = n; }
@@ -1888,7 +1908,6 @@ function refresh() {
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
-  showQuick();
   if (e) {
     // full: we were sent this creature's whole record (a party member, or anything if we are the DM).
     const my = mine(e), full = !!e.abil;
@@ -2130,7 +2149,7 @@ function refresh() {
   }
   document.getElementById('hint').classList.toggle('owed-desk', owedUi === 'wait' && owedDesk.length > 0);
   if (lapse) document.getElementById('hint').style.setProperty('--lapse', String(lapse.left / LAPSE_MS));
-  if (!hint && !ED.on && !owedUi && mode === MOVE && S.entities[selId] && mine(S.entities[selId])) { hint = tapHint(S.entities[selId]); tapUi = !!hint; }       // #1244
+  if (!hint && !ED.on && !owedUi && mode === MOVE && S.entities[selId] && mine(S.entities[selId])) { hint = tapHint(S.entities[selId]) || outsideHint(S.entities[selId]); tapUi = !!hint; }       // #1244; #2051
   else { tapNow = null; tapUi = false; }
   if (hint && mode.kind === 'spell' && S.entities[selId]) hint += CLS.hint(S.entities[selId], mode.id);
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
@@ -2219,13 +2238,12 @@ const LV = initLogView({
 // is the player's own, and the DM's desk (the log has it all) gets no line. The words come from `describe` through the log; the state is read only for whose a creature is.
 const llOwns = (id) => { const e = S?.entities[id]; return !!e && (T?.solo ? e.side === 'party' : !isDM() && mine(e)); };
 const llBlocked = () => ['cc', 'df', 'rp'].some((id) => { const el = document.getElementById(id); return !!el && !el.hidden; });
-// Just above the turn line when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
+// Just above the note over the die (and the line above it that says what the timer is) when it is up, else above the d20 (the line never covers either, nor the chat button beside the d20).
 function lastLinePlace() {
   const box = $('lastline'); if (box.hidden) return;
-  const tl = $('turnline'), anchor = !tl.hidden && tl.getClientRects().length ? tl : $('btn-menu');
+  const lit = ['wait-why', 'wait-note'].map((i) => $(i)).filter((x) => x && !x.hidden && x.getClientRects().length), anchor = lit.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0] ?? $('btn-menu');       // the highest of the note over the die and the line that says what its timer is
   const top = anchor.getBoundingClientRect().top;
   if (top > 0) box.style.setProperty('--ll-bottom', `${Math.round(innerHeight - top + 6)}px`);
-  if (anchor === tl) box.style.setProperty('--ll-w', `${Math.max(280, Math.round(tl.getBoundingClientRect().width))}px`); else box.style.removeProperty('--ll-w');       // the turn line's own width
 }
 function lastLineSync() {
   const box = $('lastline'), now = Date.now();
@@ -2242,7 +2260,9 @@ function lastLineSync() {
   if (left !== null) llTimer = setTimeout(lastLineSync, left + 50);
 }
 addEventListener('resize', lastLinePlace);
-if (typeof ResizeObserver === 'function') new ResizeObserver(lastLinePlace).observe($('turnline'));
+addEventListener('resize', () => { if (!$('join').hidden) joinTop(); });       // #2044: the bar moves with a turned phone, so its height is measured again
+
+if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(lastLinePlace); ro.observe($('wait-note')); ro.observe($('wait-why')); }
 $('lastline-go').addEventListener('click', () => { const e = llEntry; D.open('log/log'); setTimeout(() => { if (!LV.reveal(e)) LV.render(); }, 0); });
 function renderLog() { const c = $('log-clock'), t = S && Number.isFinite(S.clock) ? `It is ${clockText(S.clock)}.` : ''; c.hidden = !t; if (c.textContent !== t) c.textContent = t; LV.render(); }      // the clock heads Log and chat, as it heads Turns (M5)
 
@@ -2600,7 +2620,7 @@ function pastWords(e, at) {
   if (isDM() || !e?.pos || !at) return '';
   const ways = waysIntoUnseen(onLevelShown(S, e, null)).map((w) => ({ id: w.id, name: w.name, spots: w.hexes.map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })) }));
   const w = pastOpenWay(ways, { at });
-  return w ? pastWays(w) : '';
+  return w ? pastWays(w) : askTheDm(pastEdge(unsentBeside(onLevelShown(S, e, null), e).map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })), { at }));       // #2035; #2041: and who to ask: no way between: the same words for a room, rock or nothing, said of what the player was sent alone
 }
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
 // A spot out of reach is shown but never cast (the hint says how far it is, and Cast is hidden). A second tap straight after the first is a double tap and waits.
@@ -3077,17 +3097,28 @@ function reachWordsAt(key) {
   const G = gridOf(S.map), h = parseKey(key), cost = m.costs.get(key);
   return reachWords(S, { cost: cost ?? null, most: m.most, ft: G.dist(e.pos, h) * FT });
 }
+// #2023: a wall, window, door or thing the pointer is over names itself in the same box ({ text, x, y, press }): a mouse's hover, or a phone's press of 400 ms (the renderer's `press`, as for the walk's cost). The reach label gives way to it.
+let thingNow = null, thingTimer = 0;
 function reachLabel() {
-  const text = reachAt && S ? reachWordsAt(reachAt.key) : null, e = S?.entities[selId], p = text && e ? R.screenOf({ ...parseKey(reachAt.key), z: e.pos.z }) : null;
+  const t = thingNow, text = t ? t.text : reachAt && S ? reachWordsAt(reachAt.key) : null, e = S?.entities[selId], p = t ? t : text && e ? R.screenOf({ ...parseKey(reachAt.key), z: e.pos.z }) : null;
   if (!p) { reachBox.hidden = true; return; }
-  reachBox.textContent = text; reachBox.hidden = false; reachBox.dataset.far = String(!reachMemo.costs.has(reachAt.key));
-  const w = reachBox.offsetWidth, h = reachBox.offsetHeight, up = reachAt.press ? 52 : 26, ll = $('lastline');
+  reachBox.textContent = text; reachBox.hidden = false; reachBox.dataset.far = String(t ? false : !reachMemo.costs.has(reachAt.key));
+  const w = reachBox.offsetWidth, h = reachBox.offsetHeight, up = (t ? t.press : reachAt.press) ? 52 : 26, ll = $('lastline');
   let x = Math.max(6, Math.min(innerWidth - w - 6, p.x - w / 2)), y = Math.max(6, p.y - up - h);
   if (!ll.hidden) { const r = ll.getBoundingClientRect(); if (y + h > r.top - 4 && y < r.bottom && x + w > r.left && x < r.right) y = Math.max(6, r.top - 4 - h); }       // never over the last-thing line
   reachBox.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
+function thingHover(hit, how) {
+  const t = how === 'clear' ? null : hit?.thing ? { ...hit.thing, press: how === 'press' } : null;
+  clearTimeout(thingTimer);
+  if (t?.press) thingTimer = setTimeout(() => { thingNow = null; reachLabel(); }, 5000);       // a finger has lifted: the name stays a while, then goes
+  const same = (thingNow?.text ?? null) === (t?.text ?? null) && thingNow?.x === t?.x && thingNow?.y === t?.y;
+  thingNow = t;
+  if (!same) reachLabel();
+  return !!t;
+}
 function reachHover(hex, hit, how) {
-  const keep = how !== 'clear' && hex && !hit?.id && !hit?.hidden && !ED.on && mode.kind === 'move' && reachMemo && reachMemo.id === selId && !!S?.entities[selId];
+  const keep = how !== 'clear' && hex && !hit?.id && !hit?.thing && !hit?.hidden && !ED.on && mode.kind === 'move' && reachMemo && reachMemo.id === selId && !!S?.entities[selId];
   const key = keep ? cellKey(hex) : null, here = keep && S.entities[selId].pos, at = keep && key !== cellKey(here) ? { key, press: how === 'press' } : null;
   clearTimeout(reachTimer);
   if (!at) { if (reachAt) { reachAt = null; if (hlNow) R.setHighlights({ ...hlNow, path: [] }); reachLabel(); } return false; }
@@ -3098,7 +3129,7 @@ function reachHover(hex, hit, how) {
   return true;
 }
 R.onHover = (hex, hit, how) => {
-  { const took = reachHover(hex, hit, how); if (how === 'press' || how === 'clear') return took; }
+  { const named = thingHover(hit, how), took = reachHover(hex, hit, how); if (how === 'press' || how === 'clear') return took || named; }
   if (mode === MOVE && S && !ED.on) {       // #1244: a mouse over a foe makes the tap hint speak of that foe (a touch screen has no hover: the hint names the nearest foe)
     const over = hit?.id && S.entities[hit.id] ? hit.id : null;
     if (over !== tapOver) { tapOver = over; if (tapUi || over) refresh(); }
@@ -3128,19 +3159,20 @@ R.onHover = (hex, hit, how) => {
   if (((mode.kind === 'spell' && aimOf().area) || ((mode.kind === 'action' || mode.kind === 'feature') && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
 // ---------- controls ----------
-const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return; act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
-$('btn-end').onclick = () => {          // the turn line's End turn is for whoever's turn it is, when it is the viewer's
-  const id = current(S), e = S.entities[id];
-  if (!playedByOther(e)) return endTurn(id);
-  if (skippedBy()) return;       // the beats are playing: the tap only skips them, and the question is kept as it was
+const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
+// End turn, or for the DM on another player's turn Skip (#1809), which asks once more: the sheet's `#c-end` and key N (#2020: the turn line is gone).
+// #2040: a phone's sheet covers the map, so once its own End turn is sent it folds away (the die brings it back); a wide screen's column stays.
+function endOrSkip(id) {
+  const e = S.entities[id];
+  if (!playedByOther(e)) { if (endTurn(id) && D.isOpen && !D.columns && D.tab === 'sheet') foldMenu(); return; }
+  if (skippedBy()) { if (!askedWords()) toast('What was playing is skipped. Tap again to skip the turn.', true, 3200); return; }       // the beats are playing: the tap only skips them, and the question is kept as it was (#2050: and says so)
   // #1809: another player's turn: the DM skips it, after one more tap (the same pattern as a move that asks first)
-  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; showTurnLine(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) showTurnLine(); } }, SKIP_ASK_MS + 50); return; }
-  skipAsk = null; act({ type: 'endTurn', actor: id, skip: true });
-};
-$('c-end').onclick = () => endTurn(selId);       // Self-Restoration with a choice asks first
-// The join question sits above the turn line, whatever its height (one row, or two with the quick actions on a phone): the line's measured height is `--turn-h`.
-let turnMax = 106;      // the join question stands above the tallest the line has been (#698), not above its height of the moment: the question does not move as the line wraps and unwraps
-new ResizeObserver(() => { const h = $('turnline').offsetHeight; document.documentElement.style.setProperty('--turn-h', `${h}px`); if (h > turnMax) { turnMax = h; document.documentElement.style.setProperty('--turn-max', `${h}px`); } }).observe($('turnline'));
+  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; refresh(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) refresh(); } }, SKIP_ASK_MS + 50); return; }
+  // #2050: the ask is cleared only when the skip went out. `act` drops an action while beats play or the link is down (and says why only for a waiting question or the link): a dropped skip keeps its ask and says why.
+  if (act({ type: 'endTurn', actor: id, skip: true })) { skipAsk = null; return; }
+  if (!isOffline() && !askedWords()) toast(`Not skipped: the table was still playing. Tap again to skip ${shownName(S, e)}'s turn.`, true, 3200);       // the ask stays as it was (it ends by itself at SKIP_ASK_MS)
+}
+$('c-end').onclick = () => endOrSkip(selId);       // the sheet's End turn (Self-Restoration with a choice asks first, in `endTurn`); Skip for the DM on another player's turn
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
@@ -3293,7 +3325,7 @@ function pickChar(id) {
   R.focus(x.id);
   D.open('sheet'); refresh();
 }
-const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar,
+const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, home: () => turnHomeNow(), lookHome: () => openTurnSheet(),
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
 const openPanel = (id) => D.open(id);
@@ -3371,11 +3403,10 @@ $('waiting-list').addEventListener('click', (ev) => {
   const [kind, id] = [b.dataset.wait.split(':')[0], b.dataset.wait.split(':').slice(1).join(':')];
   if (kind === 'in') T.approve?.(id, true);
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
+  else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }
   else if (kind === 'sheet') { select(id); D.open('sheet'); refresh(); }
 });
-$('turn-quick').addEventListener('click', (ev) => { const b = ev.target.closest('[data-quick]'); if (b) AP.runQuick(b.dataset.quick); });
-$('set-quick').checked = prefs.get('hextable.quickRows') !== false;
 $('set-follow').checked = followTurn();
 $('set-turnalert').checked = turnAlertOn();
 $('set-turnsound').checked = turnSoundOn();
@@ -3383,9 +3414,6 @@ $('set-turnalert').onchange = (ev) => { prefs.set('hextable.turnAlert', ev.targe
 $('set-turnsound').onchange = (ev) => { prefs.set('hextable.turnSound', ev.target.checked); if (ev.target.checked) tone(); };       // the tone plays once as a test, which also lets the browser start its audio
 $('dm-auto').addEventListener('change', () => turnAlert());
 $('set-follow').onchange = (ev) => prefs.set('hextable.followTurn', ev.target.checked);
-$('set-quick').onchange = (ev) => { prefs.set('hextable.quickRows', ev.target.checked); refresh(); };
-$('turn-go').onclick = () => { goToActive(); };
-$('turn-text').onclick = () => D.open('turns');       // the turn line opens Turns
 $('lobby-about').onclick = (ev) => D.open('about', ev.currentTarget);
 $('splash-about').onclick = (ev) => D.open('about', ev.currentTarget);
 const renderAbout = () => { const html = aboutHTML({ stateVersion: VERSION, tableVersion: S?.version, buildLine: FB.buildLine() }); if ($('about').dataset.sig !== html) { $('about').dataset.sig = html; $('about').innerHTML = html; } };
@@ -3510,7 +3538,7 @@ function reallyLeave() {
   TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
-  $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turnline').hidden = $('order').hidden = true; document.body.classList.remove('order-on'); orderSig = '';
+  $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('order').hidden = true; document.body.classList.remove('order-on'); orderSig = '';
   D.sync(null);
   lobbyBusy(false); showLobby('You left the table.');
 }
@@ -3632,9 +3660,10 @@ function takeMark() {       // exactly a tap on the marked creature: the same fu
 }
 // The marked creature waits for its Enter: the keys chose it and it has not been taken yet.
 const markWaits = () => !!keyMark && !keyMark.taken && KEYED.confirmTarget.can();
-const turnButton = () => { const b = $('btn-end'); return b && !b.hidden && !$('turnline').hidden ? b : null; };
+// Key N: End turn (or Skip, for the DM on another player's turn) for the creature up, when it is the viewer's to end: what the sheet's `#c-end` shows (#2020, T1b: the turn line's button is gone).
+const endNow = () => { const now = S?.encounter && !S.encounter.between ? S.entities[current(S)] : null; return now && mine(now) && !T.readOnly ? now : null; };
 const KEYED = {
-  endTurn: { can: () => !!S && !!turnButton(), run: () => turnButton()?.click() },       // the End turn button's own onclick: its questions (Self-Restoration, skipping another's turn) and refusals
+  endTurn: { can: () => !!S && !!endNow(), run: () => endOrSkip(endNow().id) },       // the sheet's End turn: its questions (Self-Restoration, skipping another's turn) and refusals
   targetNext: { can: litNow, run: () => pickMark(1) },
   targetPrev: { can: litNow, run: () => pickMark(-1) },
   confirmTarget: { can: () => litNow() && !!keyMark && walkPool().includes(keyMark.id) && !!S.entities[keyMark.id]?.pos, run: takeMark },
@@ -3668,7 +3697,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
   if (mode.kind === 'spell' && !SPELLS[mode.id]) mode = MOVE;
   if (S) refresh();
 } });
-const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
+const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, busy: () => skipping(), toast, waitLine: $('todo-wait'), levelUp: (id) => QE.levelUp(id), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
 // One tap to talk (#1816): a button beside the chips (or T on a keyboard) opens a one-line bar; Enter sends the line and closes it. It speaks as the speaker the Say box of
 // Log and chat has (that box builds the choices: here they are copied), and the choice either one makes is kept on this device (`hextable.sayAs`).
@@ -3717,9 +3746,9 @@ function chatSend() {
 const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, focus: (id) => { if (S?.entities[id]) { select(id); R.focus(id); closeDM?.(); } } });      // the DM's module panel (adventurepanel.js, A6)
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
 const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); } });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
-const RP = initReactionPrompt({ act, state: () => shownState(S), isDM,
+const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
-  hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question
+  hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
 const LG = initLegendary({ mount: document.body.appendChild(document.createElement('div')), skip: () => skipping(), auto: () => $('dm-auto').checked, state: () => S, isDM, act: (a) => act(a), toast: (m) => toast(m), dry, mode: () => mode, setMode: (m) => setMode(m), move: MOVE, render: () => refresh() });      // the DM's legendary window (legendary.js)
 // The cards that come after a fight: the party has fallen (defeat.js). Drawn from the state once the beats that led to it have played.
 const DF = initDefeat({ state: () => S, isDM, solo: () => !!T?.solo, info: () => T?.undoInfo ?? {}, rewind: (to) => T.rewind?.(to) });
@@ -3749,7 +3778,7 @@ $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[d
 const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); };
 const AP = initActionPanel({ userId: () => T?.you?.userId ?? null, comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
   castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); showSkills($('ap-bar-sheet'), $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
-  budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }),
+  budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }), endWords: (e) => endWordsOf(e),
   openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem,
   fly: (e, delta) => { const row = flyRow(e), next = row ? stepRow(flyH(e), row, Math.sign(delta)) : null; if (next) flyPick = makePick(S, e, next.z); refresh(); },
@@ -3838,7 +3867,7 @@ let MP = null;
   new MutationObserver(open).observe(host, { attributes: true, attributeFilter: ['hidden'] }); open(); }
 
 // For the browser console, tests and future automation.
-window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, ui: UI /* the size of text and panels and the edge margin (uiscale.js), for the smoke pass */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
+window.hextable = { R /* the smoke script's test surface: it may read the default renderer's insides; the app may not */, ui: UI /* the size of text and panels and the edge margin (uiscale.js), for the smoke pass */, models: MODELS /* load(zip bytes or Blob) -> the report; remove(); report(): the DM's model pack, for the smoke pass */, describe: (ev) => describe(ev)?.[0] ?? null /* the log's words for an event, for the smoke passes */, get home() { return turnHomeNow(); } /* where the die goes now: 'sheet' or 'arc' (#2020), for the smoke pass */, get packs() { return PK.peek(); }, get link() { return T?.link; }, get links() { return T?.links; }, dropSocket: () => T?.dropSocket?.(), drawer: D, ED, act: (action, byAI) => { settle(TL); return act(action, byAI); } /* programmatic: the beats finish first, then it is sent, never dropped (#705); the UI's own controls skip instead (renderer.md Decision 3) */, timeline: TL, pace, played, dice: DICE, thrown, get armed() { return armed; }, get waiting() { return waiting; }, get assets() { return T?.assets; }, select: (id) => { select(id); refresh(); }, get state() { return S; }, get mode() { return mode; }, get keys() { return KB; } /* the keyboard walker, for the smoke pass */ };
 
 // ---------- the splash ----------
 // The page shows its name and a line at once (index.html, drawer.css); it goes when there is a table to look at or a lobby to
@@ -3920,7 +3949,11 @@ function start(transport, map = null) {
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
-    } else if (/^Can't get there\.(?: (?:The .+|A door|A wall|A wall and a door) (?:is|are) in the way\.)?$/.test(msg) && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) toast(blockedWords(S.entities[selId], lastMove.hex));       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
+    } else if (/^Can't get there\.(?: (?:The .+|A door|A wall|A wall and a door) (?:is|are) in the way\.)?$/.test(msg) && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) {
+      const e = S.entities[selId], bd = mine(e) ? blockedDoor(onLevelShown(S, e, lastMove.hex), e, lastMove.hex, (p) => R.screenOf(p)) : null;
+      if (bd && UC.tap({ at: bd.at }, { hex: bd.hex }, null)) toast(bd.words, true, 2600);       // #2033: a door in the way is offered to open, there and then (the card walks to it first when it is out of reach), not told to be found in the Use list
+      else toast(blockedWords(e, lastMove.hex));
+    }       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
     else if (askedWords() && msg === askedWords()) { toast(msg, true, 2600); RP.refresh(); }       // #1784: a quiet line (the question's own card is the loud thing), and the question drawn if it was not yet
     else toast(sightSay(msg));       // #1900: a caster who cannot see the target is told what would do, from the player's own sheet and view
     walkRearm = null; lastMove = null; };       // #1856: a refused move puts the re-arming away at once
@@ -4201,11 +4234,11 @@ async function runHostModule() {
   if (out.ok) { keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
   else toast(out.text, false, 15000);
 }
-// The Host choices lead with the module once this device has hosted one (the starter valley is still there, and still one tap).
+// The Host choices lead with the module, always, as the filled button (#2039); once this device has hosted one the starter valley's button goes quiet. The valley and a saved table are still there, one tap each.
 function syncHost() {
   const last = loadHostLast(), module = hostPrefers(last) === 'module';
   $('host-what').classList.toggle('module-first', module);
-  $('host-module').classList.toggle('quiet', !module); $('lobby-host').classList.toggle('quiet', module);
+  $('host-module').classList.toggle('quiet', !module); $('lobby-host').classList.toggle('quiet', module && !!last);
   $('host-module-last').textContent = hostLastLine(last); $('host-module-last').hidden = !last;
 }
 // Open a saved table (#1818): the file goes to the server, which makes a NEW table of it; this window is then seated as its DM. `savedWhere` says which line shows the progress.

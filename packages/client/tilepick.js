@@ -249,3 +249,10 @@ export function pastOpenWay(ways, { at = null, near = PAST_NEAR_PX } = {}) {
 }
 // What the player is told: the room past it is not shown to them yet, and who can change that.
 export const pastWays = (w) => `You have not seen past the ${String(w?.name ?? 'way').toLowerCase()}. Ask the DM.`;
+
+// #2035 (dress rehearsal KT48, finding 1): the same tap where no door or gate stands between the shown floor and what is not shown yet (a passage that runs into a room). `spots` are the page points of the hexes no tile was sent for that touch
+// a hex that was (objectstate.js `unsentBeside`); a tap within `near` of one is told what the player can know of it, and who can change it. The words never say whether anything is there: they are the same for a room, solid rock and nothing. '' for any other tap. Pure.
+export const PAST_EDGE_WORDS = 'The DM has not shown that yet.';
+export function pastEdge(spots, { at = null, near = PAST_NEAR_PX } = {}) {
+  return pastOpenWay([{ id: 'edge', name: '', spots }], { at, near }) ? PAST_EDGE_WORDS : '';
+}

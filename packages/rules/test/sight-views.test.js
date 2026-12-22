@@ -492,9 +492,12 @@ test("the hall: three levels, a stair, a ladder and a door, each of them in play
   assert.ok([...up.values()].some((o) => o.h.z === 10), "the gallery can be reached from the hall floor");
   const below = moveOptions(s, s.entities.rogue);
   assert.ok([...below.values()].some((o) => o.h.z === -10), "and the cellar, by the ladder");
-  // The cellar floor can be seen down the hole, so the cellar is revealed; a goblin in it, under the
+  // The cellar floor is not seen from across the hall (the floor of the hall is in the way, #2047), and is seen down the hole from its rim, which reveals the cellar; a goblin in it, under the
   // floor beside the hole, is not seen from the hall.
+  assert.ok(!s.map.regions.find((r) => r.id === "cellar").revealed);
+  ok(apply(s, { type: "place", actor: "rogue", to: at(-4, 4) }, DM));
   assert.ok(s.map.regions.find((r) => r.id === "cellar").revealed);
+  ok(apply(s, { type: "place", actor: "rogue", to: at(-5, 1) }, DM));
   const gob = add(at(-2, 4, -10), "Delver");
   for (const who of PLAYERS) assert.equal(sent(s, null, who).includes("Delver"), false);
   // The gallery is in sight from the floor, and revealed by it; a goblin up there is seen.

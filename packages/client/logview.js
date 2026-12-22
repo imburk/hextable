@@ -99,6 +99,22 @@ export const fallLine = (ev, n) => {
   return typeof ev.name === 'string' && ev.object !== undefined ? `${ev.name} opens under ${who}: ${fell}` : fell;
 };
 export const fellToast = (ev) => ev?.type === 'fell' && (ev.object !== undefined || ev.level !== undefined);
+// #2041 (dress rehearsal KT49): three things that change a phone's game were told by the log alone. All three are read from events the viewer was already sent; `line` is app.js `describe`'s line for the event.
+// A room the DM showed (`region`, sent to every player as it is) is toasted where the viewer's own map has it revealed (a roof layer has no line, and a region this viewer is not told of is not in its map), and not when the update also moves
+// someone: walking into a room shows it too, and the walker sees that. A skipped turn (`skipped`, sent wherever its creature is not hidden) is public at the table: every seat is told. Returns { text, ms } or null.
+export function noticeToast(ev, line, { map = null, items = [] } = {}) {
+  const text = Array.isArray(line) && typeof line[0] === 'string' ? line[0] : '';
+  if (!text) return null;
+  if (ev?.type === 'skipped') return { text, ms: 4500 };
+  if (ev?.type !== 'region') return null;
+  if (!map?.regions?.some((r) => r.id === ev.region && r.revealed)) return null;
+  if (items.some((it) => it?.ev?.type === 'moved')) return null;
+  return { text, ms: 4500 };
+}
+// A fall is told on every screen that was sent it (the log, a toast), and stays as the last line on each of them, not only the faller's: for a fall the last-thing line (lastline.js) counts every creature as the viewer's.
+export const lastLineOwns = (ev, owns) => (ev?.type === 'fell' ? () => true : owns);
+// A player's line at ground the DM has not shown names nobody who can change that: it says to ask.
+export const askTheDm = (words) => (typeof words === 'string' && words ? `${words.replace(/\.$/, '')}; ask the DM.` : words);
 // The log's kind of an event: combat, explore, loot, talk or dm. Where it stands (inside a fight or not) refines combat and explore.
 export function kindOf(ev) {
   const t = ev?.type;

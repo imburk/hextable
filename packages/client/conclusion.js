@@ -72,9 +72,10 @@ export function dyingLine(list) {
 }
 export const dyingHow = 'Healing brings them up. Someone within 5 feet can try to stabilise them (Wisdom (Medicine) check, DC 10, the Stabilize action), or Spare the Dying makes them Stable. There is no turn out of a fight, so their Death Saving Throws are rolled for them as time passes (a rest, or the DM moving the clock on).';
 // The line a player waits under while the DM works out the rewards: the others who are dying to heal or stabilise, and their own state said once, not as an order to themselves. `owns(e)`: whether this viewer plays that hero.
-export function waitLine(st, owns = () => false) {
+// #2050: `settled` is true once the line has stood a while (see `waitFresh`): the news is old, and only what a player can still do something about (a hero who is dying) is left.
+export function waitLine(st, owns = () => false, settled = false) {
   const down = dyingHeroes(st), own = down.filter(owns), others = down.filter((e) => !owns(e));
-  const parts = ['The fight is over. The DM is working out the rewards.'];
+  const parts = settled ? [] : ['The fight is over. The DM is working out the rewards.'];
   if (others.length) parts.push(`${dyingLine(others).replace('The fight is over, but ', '')} Heal or stabilise them.`);
   if (own.length) parts.push('You are dying: your friends can heal or stabilise you.');
   return parts.join(' ');
@@ -112,6 +113,13 @@ export function tapAsk(S, e, to, ways) {
 }
 // Whether a player sees the wait line: the rewards are pending, and no fight runs (while one does, the turn line is the news; the line comes back when it ends).
 export const waitShown = (st, dm) => !!st?.conclusion?.pending && !dm && !st.encounter;
+// #2050: "The fight is over. The DM is working out the rewards." stood over every phone's map for as long as the rewards were unsettled (twenty minutes at a rehearsal). It stays WAIT_MS from the first time
+// this fight's wait was shown, then fades; the fight's end stays in the log. `prev` is { fight, at } (or null); -> { mem, fresh }.
+export const WAIT_MS = 12000;
+export function waitFresh(prev, st, now, ms = WAIT_MS) {
+  const fight = st?.conclusion?.fight ?? null, at = prev && prev.fight === fight ? prev.at : now;
+  return { mem: { fight, at }, fresh: now - at < ms };
+}
 // The block on a card: a line for each hero and the ways out. It comes after the XP and the loot, and the ways out fold, so a phone sees what was got first (#1796).
 const dyingBlock = (st) => {
   const list = dyingHeroes(st);
@@ -193,13 +201,24 @@ export function initConclusion(ctx) {
       <div class="cc-actions"><button type="button" class="cc-go" data-cc="continue">Continue</button></div></div>`;
   }
 
+  // The wait line, for a player: whole for WAIT_MS, then only what is still to do for a dying hero; a timer takes it down when that time is up.
+  let waitMem = null, waitTimer = null;
+  function paintWait(St, dm) {
+    clearTimeout(waitTimer); waitTimer = null;
+    if (!waitShown(St, dm)) { wait.hidden = true; return; }
+    const now = Date.now(), { mem, fresh } = waitFresh(waitMem, St, now);
+    waitMem = mem;
+    const text = waitLine(St, ctx.owns, !fresh);
+    wait.hidden = !text; wait.textContent = text;
+    if (fresh) waitTimer = setTimeout(() => { waitTimer = null; const cur = S(); if (cur) paintWait(cur, ctx.isDM()); }, WAIT_MS - (now - mem.at) + 20);
+  }
+
   function sync(St, { calm = true } = {}) {
     const c = St?.conclusion, dm = ctx.isDM(), held = !!(St && (St.prompt || St.pending));
     const pendingDM = !!c && dm && c.published === false;
     // A new fight's rewards wait as a line at the top, not over the map: the DM may still want to place, heal or look first.
     if (pendingDM && offered !== c.fight) { offered = c.fight; later = c.fight; }
-    wait.hidden = !waitShown(St, dm);
-    if (!wait.hidden) wait.textContent = waitLine(St, ctx.owns);
+    paintWait(St, dm);
     const dmBox = $('dm-rewards');
     if (dmBox) { dmBox.hidden = !pendingDM; $('dm-rewards-open').hidden = !pendingDM; }
     if (!c || c.pending || !calm) { if (!c || c.pending) { wrap.hidden = chip.hidden = true; wrap.textContent = ''; key = ''; document.body.classList.remove('cc-open'); } return; }

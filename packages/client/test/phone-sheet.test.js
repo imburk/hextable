@@ -3,7 +3,7 @@
 // have a short form; a row that scrolls sideways says which edge has more. The client imports the rules as ./shared, so the test lays the two side by side in a temporary folder, as groups.test.js does.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,7 +13,9 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const AP = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
-const { groupsFor, panelContext, quickRows, spellRow, spellWhy, needsSight, rangeIssue, statusHtml, edgeClasses } = AP;
+const { groupsFor, panelContext, spellRow, spellWhy, needsSight, rangeIssue, statusHtml, edgeClasses } = AP;
+// #2020 (T1b): the turn line's quick actions are gone; what is offered and usable in Attack and Cast is what they were drawn from.
+const usableNow = (G) => G.groups.filter((g) => g.id === 'attacks' || g.id === 'spells').flatMap((g) => g.offered).filter((r) => ['arm', 'strike', 'spell'].includes(r.kind) && !r.why);
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
@@ -40,11 +42,11 @@ test('a casting time of a minute or more is greyed in a fight, with the engine\'
     assert.match(spellWhy(s, e, SPELLS[id]), /takes longer than a turn to cast, so it can't be cast during a fight/, id);
     assert.ok(!castRows(G(s, 'wizard')).some((r) => r.spell === id), `${id} is not offered in a fight`);
   }
-  const q = quickRows(G(s, 'wizard'));
-  assert.ok(q.length > 0 && q.every((r) => !longer.includes(r.spell)), `the quick actions: ${q.map((r) => r.label)}`);
+  const q = usableNow(G(s, 'wizard'));
+  assert.ok(q.length > 0 && q.every((r) => !longer.includes(r.spell)), `what is usable: ${q.map((r) => r.label)}`);
   // With the Action spent nothing usable is left, and the long spells do not stand in for it.
   s.encounter.budget.action = 0; s.encounter.budget.bonus = 0;
-  assert.deepEqual(quickRows(G(s, 'wizard')).map((r) => r.label), [], 'a spent turn has no quick action');
+  assert.deepEqual(usableNow(G(s, 'wizard')).map((r) => r.label), [], 'a spent turn has nothing usable to offer');
   // Out of a fight the same spell is a row with no such reason.
   const free = newGame(7), fe = free.entities.wizard;
   fe.spells.push(...longer); fe.slotsMax = { 1: 9, 2: 9, 3: 9, 4: 9, 5: 9 }; fe.slots = { ...fe.slotsMax };
@@ -73,7 +75,7 @@ test('Hold Person needs a creature the caster can see: lit, it is a plain row; d
   assert.ok(row.keep && row.sight, 'kept on the list in a fight');
   const cast = G(s, 'wizard');
   assert.ok(castRows(cast).some((r) => r.spell === 'hold-person' && r.why), 'a fight still offers the row, greyed');
-  assert.ok(!quickRows(cast).some((r) => r.spell === 'hold-person'), 'but not as a quick action');
+  assert.ok(!usableNow(cast).some((r) => r.spell === 'hold-person'), 'but not as a usable one');
   const tip = cast.groups.find((g) => g.id === 'spells').tip;
   assert.ok(tip && !/Hold Person/.test(tip), `the Cast bar's tip names what can be done, not the greyed spell: ${tip}`);
 });
@@ -108,4 +110,11 @@ test('edgeClasses: a sideways row says which edge has more', () => {
   const b = el(800, 360, 0); edgeClasses(b); assert.deepEqual([...b.classList.on], ['more-r']);
   const c = el(800, 360, 200); edgeClasses(c); assert.deepEqual([...c.classList.on].sort(), ['more-l', 'more-r']);
   const d = el(800, 360, 440); edgeClasses(d); assert.deepEqual([...d.classList.on], ['more-l']);
+});
+
+// #2020 review of T1b: the folded page is 60 columns of no width of their own; 59 gaps of 6 px are 354 px, wider than a phone's sheet at Large text (282 px), so the open group (a Features row: 442 px in a 390 px screen) ran off it.
+test('the folded page has no gap between its 60 columns, and the bars that share a row keep their space as margin', () => {
+  const css = readFileSync(join(here, '../actionpanel.css'), 'utf8');
+  assert.match(css, /#sheet\.pin #ap-body\[data-fold\] \{ column-gap: 0; \}/);
+  assert.match(css, /#sheet\.pin #ap-body\[data-fold\] > \.ap-sec:not\(\.open\) \{ margin-inline: 3px; \}/);
 });

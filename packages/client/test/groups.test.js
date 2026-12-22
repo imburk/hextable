@@ -135,105 +135,22 @@ test('a creature that is down or not yours has no groups', () => {
   assert.deepEqual(groupsFor(s, e, panelContext(s, e, { dm: true })).shown, []);
 });
 
-// #717 (docs/specs/one-token-menu.md, "#717 build notes"): the quick actions of the turn line.
-test('quick actions: on its own turn a creature gets up to three rows that need the map next, in a fixed order, and none at any other time', () => {
-  const { quickRows, QUICK_KINDS } = AP;
+// #2020 (T1b): the turn line's quick actions are gone; what they were is the first rows of the Attack and Cast sections of the sheet, in the order the sheet has (a tap on a foe still attacks with the first weapon).
+test('on its own turn the Attack section offers usable attack rows first, none twice, and a creature that is not up has none to offer', () => {
+  const KINDS = new Set(['arm', 'strike', 'spell']);
+  assert.equal(AP.quickRows, undefined, 'the quick bar is gone');
   for (const id of ['fighter', 'rogue', 'cleric', 'wizard']) {
-    // Out of a fight, and on another's turn: none.
-    const free = G(newGame(7), id);
-    assert.deepEqual(quickRows(free.G), [], `${id}: no quick action while exploring`);
-    const f = turnOf(id), mine = G(f, id).G, q = quickRows(mine);
-    assert.ok(q.length >= 1 && q.length <= 3, `${id} on its turn: ${q.map((r) => r.label)}`);
-    assert.equal(new Set(q.map((r) => r.id)).size, q.length, 'no row twice');
-    const offeredNow = mine.groups.filter((g) => g.id === 'attacks' || g.id === 'spells').flatMap((g) => g.offered);
-    for (const r of q) {
-      assert.ok(QUICK_KINDS.has(r.kind), `${r.label} is an attack or a spell`);
-      assert.ok(!r.why, `${r.label} can be used now`);
-      assert.ok(offeredNow.includes(r), `${r.label} is a row the Character screen offers now`);
-    }
-    assert.equal(q[0], mine.groups.find((g) => g.id === 'attacks').offered.find((r) => QUICK_KINDS.has(r.kind)), `${id}: the first is Attack's first row`);
-    // #1815: the order is the creature's own: `last` is gone, an old option changes nothing.
-    assert.deepEqual(quickRows(mine, { last: offeredNow.at(-1)?.id }), q);
-    assert.equal(quickRows(mine, { max: 1 }).length, 1);
-    // Someone else's turn in the same fight.
+    const f = turnOf(id), mine = G(f, id).G, atk = mine.groups.find((g) => g.id === 'attacks');
+    assert.ok(atk?.shown, `${id}: Attack is on the sheet on its turn`);
+    const usable = atk.offered.filter((r) => KINDS.has(r.kind) && !r.why);
+    assert.ok(usable.length >= 1, `${id}: something to attack with: ${atk.offered.map((r) => r.label)}`);
+    assert.equal(atk.offered.find((r) => KINDS.has(r.kind)), usable[0], `${id}: the first row is usable`);
+    for (const g of mine.groups.filter((x) => x.id === 'attacks' || x.id === 'spells')) assert.equal(new Set(g.offered.map((r) => r.id)).size, g.offered.length, `${id}: no row twice in ${g.id}`);
     const someoneElse = ['fighter', 'rogue', 'cleric', 'wizard'].find((x) => x !== id);
-    assert.deepEqual(quickRows(G(f, someoneElse).G), [], `${someoneElse} has none on ${id}'s turn`);
+    assert.ok(!(G(f, someoneElse).G.groups.find((g) => g.id === 'attacks')?.offered ?? []).some((r) => KINDS.has(r.kind) && !r.why), `${someoneElse} has no attack to make on ${id}'s turn`);
   }
-  // A caster's are from both groups: a weapon and a spell.
-  const w = quickRows(G(turnOf('wizard'), 'wizard').G);
-  assert.ok(w.some((r) => r.kind === 'spell') && w.some((r) => r.kind !== 'spell'), `the wizard's: ${w.map((r) => `${r.kind} ${r.label}`)}`);
-  // Spent: with the Action used, what is left to offer is what the engine still allows.
-  assert.deepEqual(quickRows(null), []);
-  // #1807: with the Action spent the cleric's bar leads with a usable bonus spell, and nothing unusable is on it; with it free, a fourth row is counted for "+N more".
-  const cl = turnOf('cleric');
-  const plan0 = AP.quickPlan(G(cl, 'cleric').G);
-  assert.equal(plan0.rows.length, 3); assert.ok(plan0.more >= 1, 'the rows beyond three are counted'); assert.equal(plan0.group, 'spells');
-  ok(apply(cl, { type: 'dodge', actor: 'cleric' }, DM));
-  const spent = AP.quickPlan(G(cl, 'cleric').G);
-  assert.ok(spent.rows.length >= 1 && spent.rows.every((r) => r.time === 'bonus' && !r.why), `spent: ${spent.rows.map((r) => r.label)}`);
-  assert.equal(spent.more, 0);
-  // #1815: the order holds over turns (an attack, a spell, the next round) and a ranged form leads only when no foe is in reach, as read at the turn's start.
-  {
-    const mk = (id, extra = {}) => ({ id, kind: 'arm', time: 'action', ...extra });
-    const jav = mk('atk:javelin'), thr = mk('atk:javelin-thrown', { ranged: true }), sof = { id: 'spell:sof', kind: 'spell', time: 'bonus' }, bolt = { id: 'spell:bolt', kind: 'spell', time: 'action' };
-    const g = (atks, sp) => ({ fight: true, situation: 'turn', groups: [{ id: 'attacks', shown: true, offered: atks }, { id: 'spells', shown: true, offered: sp }] });
-    const ids = (G2, o) => quickRows(G2, o).map((r) => r.id);
-    const r1 = ids(g([jav, thr], [sof]));
-    assert.deepEqual(r1, ['atk:javelin', 'spell:sof', 'atk:javelin-thrown']);
-    // round 2, after the thrown javelin and the spell were used: the same rows in the same order (nothing "last" leads)
-    assert.deepEqual(ids(g([jav, thr], [sof]), { last: 'atk:javelin-thrown' }), r1);
-    // the Bonus Action spent: Shield of Faith is not usable and goes; the usable ones keep their order
-    assert.deepEqual(ids(g([jav, thr], [{ ...sof, why: 'spent' }])), ['atk:javelin', 'atk:javelin-thrown']);
-    // a spell used up in round 3, a cantrip in its place: still the same lead
-    assert.deepEqual(ids(g([jav, thr], [bolt, sof])), ['atk:javelin', 'spell:bolt', 'atk:javelin-thrown']);
-    // no foe in reach: the thrown form leads, and that holds for the turn (it is the caller's `afar`)
-    assert.deepEqual(ids(g([jav, thr], [sof]), { afar: true }), ['atk:javelin-thrown', 'spell:sof', 'atk:javelin']);
-    assert.deepEqual(ids(g([jav, thr], [sof]), { afar: true }), ids(g([jav, thr], [sof]), { afar: true }));
-    // a melee-only creature is unchanged by afar
-    assert.deepEqual(ids(g([jav], [sof]), { afar: true }), ['atk:javelin', 'spell:sof']);
-  }
-  // #1815: a foe within 5 ft (and only a living one of the other side) is "in reach".
-  {
-    const S = newGame(7), me = { id: 'me', side: 'party', hp: 5, pos: { q: 0, r: 0, z: 0 } };
-    const at = (q, r, o = {}) => ({ id: `x${q}${r}`, side: 'foe', hp: 5, pos: { q, r, z: 0 }, ...o });
-    const t = (...others) => AP.noFoeInReach({ map: S.map, entities: Object.fromEntries([me, ...others].map((x) => [x.id, x])) }, me);
-    assert.equal(t(), true); assert.equal(t(at(1, 0)), false); assert.equal(t(at(3, 0)), true);
-    assert.equal(t(at(1, 0, { dead: true })), true); assert.equal(t(at(1, 0, { side: 'party' })), true);
-  }
-  // A reaction spell (Shield) comes after what is usable on the turn itself.
-  const fake = { fight: true, situation: 'turn', groups: [{ id: 'spells', shown: true, offered: [{ id: 'a', kind: 'spell', time: 'reaction' }, { id: 'b', kind: 'spell', time: 'bonus' }] }] };
-  assert.deepEqual(quickRows(fake).map((r) => r.id), ['b', 'a']);
-});
-
-// #1875: with no foe in reach the first ranged attack leads and the hero's main melee weapon is next among the attacks; with a foe in reach nothing changes.
-test('quick bar with no foe in reach: one ranged attack, then the main melee weapon; Unarmed Strike only when it is the only one; spells keep their place', async () => {
-  const { derive } = await import(pathToFileURL(join(tmp, 'shared/derive.js')));
-  const A = { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 12 };
-  const hero = (cls, sub, skills, attacks) => {
-    const s = newGame(7), r = derive({ name: 'Xan', class: cls, level: 5, subclass: sub, abilities: A, skills, choices: {}, spells: [] });
-    ok(apply(s, { type: 'addCharacter', record: r.record, at: { q: 0, r: 3, z: 0 } }, DM));
-    const id = Object.keys(s.entities).find((k) => s.entities[k].name === 'Xan');
-    ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM));
-    for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
-    const e = s.entities[id];
-    if (attacks) e.attacks = attacks.map(([aid, name, type, dmg]) => ({ id: aid, name, type, bonus: 5, damage: dmg, dtype: 'slashing', ...(type === 'ranged' ? { range: [20, 60] } : { reach: 5 }) }));
-    return { s, e };
-  };
-  const bar = (x, afar) => AP.quickPlan(groupsFor(x.s, x.e, panelContext(x.s, x.e, { dm: true }), { dm: true }), { afar }).rows.map((r) => r.label);
-  const pal = hero('paladin', 'devotion', ['athletics', 'insight'], [['dagger-thrown', 'Dagger', 'ranged', '1d4'], ['handaxe-thrown', 'Handaxe', 'ranged', '1d6'], ['greataxe', 'Greataxe', 'melee', '1d12'], ['unarmed-strike', 'Unarmed Strike', 'melee', '1']]);
-  const near = bar(pal, false), far = bar(pal, true);
-  assert.equal(far[0], 'Dagger', `the first ranged attack leads: ${far}`);
-  assert.ok(far.includes('Greataxe') && !far.includes('Handaxe'), `the greataxe is among the three and the second thrown weapon is not: ${far}`);
-  assert.ok(!far.some((l) => /Grapple|Shove|Unarmed/.test(l)), `no Grapple, Shove or Unarmed Strike: ${far}`);
-  assert.deepEqual(near, ['Dagger', 'Divine Smite', 'Handaxe'], `a foe in reach: the order the creature has: ${near}`);
-  assert.deepEqual(far, ['Dagger', 'Divine Smite', 'Greataxe'], `no foe in reach: one thrown weapon, the spell where it was, the axe: ${far}`);
-  const arc = hero('fighter', 'champion', ['athletics', 'perception'], [['shortsword', 'Shortsword', 'melee', '1d6'], ['shortbow', 'Shortbow', 'ranged', '1d6'], ['longbow', 'Longbow', 'ranged', '1d8']]);
-  assert.deepEqual(bar(arc, true).slice(0, 2), ['Shortbow', 'Shortsword']); assert.deepEqual(bar(arc, false).slice(0, 2), ['Shortsword', 'Shortbow']);
-  const wiz = hero('wizard', 'evoker', ['arcana', 'history'], [['quarterstaff', 'Quarterstaff', 'melee', '1d6']]);
-  assert.equal(bar(wiz, true).filter((l) => l === 'Quarterstaff').length, 1); assert.deepEqual(bar(wiz, true), bar(wiz, false).length === bar(wiz, true).length ? bar(wiz, true) : [], 'the staff once');
-  const monk = hero('monk', 'open-hand', ['acrobatics', 'insight'], [['unarmed-strike', 'Unarmed Strike', 'melee', '1d8']]);
-  assert.ok(bar(monk, true).includes('Unarmed Strike'), `a monk's Unarmed Strike is the main melee weapon: ${bar(monk, true)}`);
-  assert.equal(bar(monk, true)[0], 'Unarmed Strike');
+  const w = G(turnOf('wizard'), 'wizard').G;
+  assert.ok(w.groups.some((g) => g.id === 'spells' && g.offered.some((r) => r.kind === 'spell')) && w.groups.some((g) => g.id === 'attacks' && g.offered.some((r) => r.kind !== 'spell')), 'a caster has a weapon and a spell on the sheet');
 });
 
 // #1863: a class's main limited features, two taps from the turn line or the first screen of the Character screen. `featurePlan` picks them from the data (rows with a count of uses, a

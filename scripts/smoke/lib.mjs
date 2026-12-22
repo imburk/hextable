@@ -228,7 +228,8 @@ export const openArc = async (page) => {
   if (is.open) { await page.click('#btn-menu'); await page.waitForFunction(() => !window.hextable.drawer.isOpen, null, { timeout: 5000 }); }
   // M2: a prompt or a card folded the menu, and the next tap on the die puts it back where it was, not on the arc. A pass that wants the arc forgets that place first
   // (the passes that look at the way back say so themselves: `reactions`, `rewards`, `defeat`).
-  if (await page.evaluate(() => !!window.hextable.drawer.folded)) await page.evaluate(() => window.hextable.drawer.open([]));
+  // #2020: on a turn the person runs the die is the creature's sheet; the arc is then opened as the fold's place is, by the menu's own way.
+  if (await page.evaluate(() => !!window.hextable.drawer.folded || window.hextable.home === 'sheet')) await page.evaluate(() => window.hextable.drawer.open([]));
   else await page.click('#btn-menu');
   await waitShown(page, '#menu-arc');
   await page.waitForFunction(() => document.getElementById('menu-arc').classList.contains('out'), null, { timeout: 5000 });
@@ -625,3 +626,13 @@ export async function passTo(page, who, { leave = false, also = [], timeout = 20
   throw new Error(`it never became ${who}'s turn`);
 }
 
+
+// #2020: End turn the way a person does it now: the die opens the sheet of the creature up, and its End turn ends the turn (turn-from-sheet.md, Decision 2). The sheet stays open after it; a pass that goes on to the map closes it.
+export const endTurnUi = async (page, touch = false) => {
+  const sel = '#c-end:not([hidden])';
+  if (!(await page.evaluate((s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; }, sel))) {
+    await (touch ? page.locator('#btn-menu').tap() : page.locator('#btn-menu').click());
+    await page.waitForFunction((s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; }, sel, { timeout: 8000 });
+  }
+  await (touch ? page.locator('#c-end').tap() : page.locator('#c-end').click());
+};

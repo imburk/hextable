@@ -10,7 +10,7 @@ import { buildFloors, caveLevels, caveOf, cellParts, cutaway, hexAt, insideOf } 
 
 export const UNIT = Math.sqrt(3) / 5;                       // drawing units per foot: a hex is 5 ft across
 export const surfY = (z, tile) => z * UNIT + (tile?.lift ?? 0.6);
-const FT = UNIT, FULL = 10 * FT, SILL = 3 * FT, WINDOW_TOP = 7 * FT, DOOR_TALL = 7 * FT, SLAB = 0.35;
+const FT = UNIT, FULL = 10 * FT, WINDOW_TOP = 7 * FT, DOOR_TALL = 7 * FT, SLAB = 0.35;
 export const GIRTH = { tiny: 0.55, small: 0.8, medium: 1, large: 1.7, huge: 2.5, gargantuan: 3.2 };
 // On squares a Large creature fills 2 by 2 squares, Huge 3 by 3, Gargantuan 4 by 4 (SRD),, so its base is drawn wider to fill them.
 const GIRTH_SQUARE = { ...GIRTH, large: 2, huge: 3, gargantuan: 4 };
@@ -164,8 +164,10 @@ const shapeOf = (G) => { let o = SHAPES.get(G); if (!o) SHAPES.set(G, (o = G.cor
 // The unit vector from a cell's centre through the middle of its side `i` (side i runs from corner i to corner i + 1).
 const sideAt = (shape, i) => { const a = shape[i], b = shape[(i + 1) % shape.length], x = a[0] + b[0], z = a[1] + b[1], n = Math.hypot(x, z); return [x / n, z / n]; };
 export class Builder {
-  constructor(G = HEX) { this.d = []; this.shape = shapeOf(G); }
+  constructor(G = HEX) { this.d = []; this.shape = shapeOf(G); this.marks = []; }
   get count() { return this.d.length / 10; }
+  // #2023: what the triangles drawn from here on are, for the pointer to name (three-build.js): `tag` is { k: 'wall' | 'object', id }, or null for a part that is nothing of its own. A mark stands until the next.
+  mark(tag) { const at = this.count, last = this.marks[this.marks.length - 1]; if (last?.at === at) last.tag = tag; else this.marks.push({ at, tag }); }
   // `col` is one colour, or a function of the vertex ([x, y, z]) that gives the colour there (S8a: the ground's shade differs from corner to corner).
   tri(a, b, c, col) {
     const n = norm(cross(sub(b, a), sub(c, a)));
@@ -468,8 +470,8 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
   for (const h of allTiles(map)) {
     if (h.z > ceiling) continue;
     if (mist?.(h.level.id, cellCol(h))) {       // #2032: a part the viewer has not explored, in a building the cut-away opens: an even grey block, nothing of the floor
-      const w = G.toWorld(h), y = surfY(h.z, h.tile), top = b.cellRing(w.x, w.z, 1.02, y + FULL), bot = b.cellRing(w.x, w.z, 1.02, y - SLAB), c = [...MIST, 1];
-      b.flatHex(w.x, w.z, y + FULL, 0, 1.02, c);
+      const w = G.toWorld(h), y = surfY(h.z, h.tile), top = b.cellRing(w.x, w.z, 1.02, y + MIST_H), bot = b.cellRing(w.x, w.z, 1.02, y - SLAB), c = [...MIST, 1];       // #2034: low, the height the shown rooms' cut walls stand at, never to the roof
+      b.flatHex(w.x, w.z, y + MIST_H, 0, 1.02, c);
       for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], c); }
       continue;
     }
@@ -599,14 +601,18 @@ export function exploredAt(state, levelId, key) {
 // floor under a roof). A map with buildings draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as it did
 // before, and without one it is the highest inside + 9 ft. `bl` is floors.js `buildings(map)`. `eyes` says the viewer is a player (or the DM looking as one): then `grey(levelId, col)`
 // is true for a tile of an open building that has not been explored, which is drawn as mist and holds nothing. Returns { open, ceiling, grey, sig }.
-export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes = false }) {
+export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes = false, yard = null }) {
   const m = state.map, open = new Set();
-  let top = -Infinity;
+  let top = -Infinity, courtyard = false;
   if (bl.count) for (const e of Object.values(state.entities)) {
-    if (!e.pos || e.dead || !(e.side === 'party' || e.id === selected)) continue;
+    if (!e.pos || e.dead) continue;
+    const col = yard?.has(cellCol(e.pos));
+    if (col) top = Math.max(top, e.pos.z ?? 0);       // #2034: whoever stands in the yard sets the ceiling with the heroes, so a foe on the rampart is not lifted away
+    if (!(e.side === 'party' || e.id === selected)) continue;
     const b = insideOf(m, bl, e.pos);
-    if (b !== null) { open.add(b); top = Math.max(top, e.pos.z); }
+    if (b !== null) { open.add(b); top = Math.max(top, e.pos.z); } else if (col && e.side === 'party') courtyard = true;       // #2034: a hero in the yard of a keep is inside its outline: the building is open to him
   }
+  if (courtyard && !open.size) for (let i = 0; i < bl.count; i++) open.add(i);
   if (open.size) for (let i = 0; i < bl.count; i++) open.add(i);       // one ceiling is kept for the whole map (what the app asks), so once a creature is inside one building every one is opened, not left standing without its roof
   const ceiling = !bl.count ? appCeiling : !open.size ? Infinity : appCeiling !== Infinity ? appCeiling : top + 9;
   const grey = eyes && open.size ? (levelId, key) => { const b = bl.at(key); return b !== null && open.has(b) && !exploredAt(state, levelId, key); } : null;
@@ -621,15 +627,110 @@ export function shutIn(state, bl, keep, e) {
 }
 // The grey a part of a building the viewer has not explored is drawn in when the cut-away opens it (#2032): one flat colour, no floor, object or creature.
 export const MIST = [0.62, 0.64, 0.68];
+// #2034: the height an unexplored part is drawn at beside a hero: the cut-wall height the shown rooms use (buildWalls' LOW), never to the roof.
+export const MIST_H = 1.15;
+// The yard of a keep (#2034): the columns of no building that the buildings and the walls shut in, so that a hero standing there is inside the outline of the keep. `footprint` is the set of
+// columns of the buildings (a roof over a floor, and what the shell tells of); `shellWalls` are the walls a player is told of ({ a, b } in feet). Open ground that has any way out (round a wall's end, across a
+// map edge) is no yard, and neither is an enclosure bigger than `cap` columns: it is a field with a wall round it. Returns the set of columns.
+export function yardOf(map, footprint, shellWalls = [], cap = 160) {
+  const out = new Set();
+  if (!footprint?.size) return out;
+  const G = gridOf(map), tiles = new Set(footprint);
+  for (const l of map.levels) for (const k in l.tiles) tiles.add(k);
+  const segs = [...map.walls.filter((w) => w.kind !== 'rail').map((w) => [w.a, w.b]), ...shellWalls.map((w) => [w.a, w.b])];
+  for (const o of map.objects) { const sg = objectSegment(o, G); if (sg) segs.push(sg); }
+  const feet = (c) => { const w = G.toWorld(c); return [w.x / UNIT, w.z / UNIT]; };
+  const near = (m, [a, b]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((m[0] - a[0]) * dx + (m[1] - a[1]) * dy) / l2)) : 0;
+    return Math.hypot(m[0] - a[0] - dx * t, m[1] - a[1] - dy * t) < 0.6;
+  };
+  const shut = (a, b) => { const fa = feet(a), fb = feet(b), m = [(fa[0] + fb[0]) / 2, (fa[1] + fb[1]) / 2]; return segs.some((sg) => near(m, sg)); };
+  let q0 = Infinity, q1 = -Infinity, r0 = Infinity, r1 = -Infinity;
+  for (const k of tiles) { const c = cellParse(k); q0 = Math.min(q0, c.q); q1 = Math.max(q1, c.q); r0 = Math.min(r0, c.r); r1 = Math.max(r1, c.r); }
+  q0--; q1++; r0--; r1++;
+  const inBox = (c) => c.q >= q0 && c.q <= q1 && c.r >= r0 && c.r <= r1;
+  const reached = new Set(), todo = [];
+  for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) if (q === q0 || q === q1 || r === r0 || r === r1) { const c = { q, r }, k = cellKey(c); if (!footprint.has(k)) { reached.add(k); todo.push(c); } }
+  while (todo.length) {
+    const c = todo.pop();
+    for (const n of G.neighbors(c)) { const k = cellCol(n); if (!inBox(n) || reached.has(k) || footprint.has(k) || shut(c, n)) continue; reached.add(k); todo.push(n); }
+  }
+  const seen = new Set();
+  for (const k0 of tiles) {
+    if (footprint.has(k0) || reached.has(k0) || seen.has(k0)) continue;
+    const comp = [k0], stack = [cellParse(k0)]; let touches = false;
+    seen.add(k0);
+    while (stack.length) {
+      const c = stack.pop();
+      for (const n of G.neighbors(c)) {
+        const k = cellCol(n);
+        if (footprint.has(k)) { touches = true; continue; }
+        if (seen.has(k) || reached.has(k) || !tiles.has(k) || shut(c, n)) continue;
+        seen.add(k); comp.push(k); stack.push(n);
+      }
+    }
+    if (touches && comp.length <= cap) for (const k of comp) out.add(k);
+  }
+  return out;
+}
+// Which blocks and wall pieces stand between the eye and a creature that is drawn (#2034). All in drawing units. `eye` [x, y, z]; `targets` [{ x, y, z, h }] (the foot and the height of each); `blocks`
+// [{ k, x, z, base, top }], a column's block taken as a disc of radius `r`; `walls` [{ i, a: [x, z], b: [x, z], base, top }]. The column it stands in is not one
+// that hides it. A creature is looked at in the middle of its body and at its head, and 0.4 either side of the line, so a wall's edge does not leave half of it behind a slab. Returns { cols: Set of k, walls: Set of i }.
+export function occluders({ eye, targets, blocks = [], walls = [], r = 0.9 }) {
+  const cols = new Set(), wl = new Set();
+  for (const t of targets) for (const f of [0.5, 1]) for (const side of [-0.4, 0, 0.4]) {       // the middle and the head, and the width of the body either side of the line
+    const lx = t.x - eye[0], lz = t.z - eye[2], ll = Math.hypot(lx, lz) || 1;
+    const dx = t.x - lz / ll * side - eye[0], dy = t.y + t.h * f - eye[1], dz = t.z + lx / ll * side - eye[2], A = dx * dx + dz * dz;
+    if (A < 1e-9) continue;
+    const yAt = (u) => eye[1] + dy * u;
+    for (const c of blocks) {
+      if (Math.hypot(c.x - t.x, c.z - t.z) < r) continue;
+      const ex = eye[0] - c.x, ez = eye[2] - c.z, B = 2 * (ex * dx + ez * dz), C = ex * ex + ez * ez - r * r, D = B * B - 4 * A * C;
+      if (D <= 0) continue;
+      const sq = Math.sqrt(D), u0 = Math.max((-B - sq) / (2 * A), 0), u1 = Math.min((-B + sq) / (2 * A), 1);
+      if (u0 >= u1) continue;
+      const lo = Math.min(yAt(u0), yAt(u1)), hi = Math.max(yAt(u0), yAt(u1));
+      if (lo < c.top - 0.05 && hi > c.base) cols.add(c.k);
+    }
+    for (const w of walls) {
+      const sx = w.b[0] - w.a[0], sz = w.b[1] - w.a[1], den = dx * sz - dz * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const u = ((w.a[0] - eye[0]) * sz - (w.a[1] - eye[2]) * sx) / den, v = ((w.a[0] - eye[0]) * dz - (w.a[1] - eye[2]) * dx) / den;
+      if (u > 0 && u < 1 && v >= 0 && v <= 1 && yAt(u) < w.top && yAt(u) > w.base - 0.5) wl.add(w.i);
+    }
+  }
+  return { cols, walls: wl };
+}
 // Is a point of a wall inside such a part: has it floor beside it on the level, and every floor beside it is mist? A wall on the edge of an explored room is not.
 // `mist(levelId, col)` says whether a tile is mist.
-export function wallInMist(map, G, mist, levelId, pt) {
+export function wallInMist(map, G, mist, levelId, pt, any = false) {
   if (!mist) return false;
   const lv = map.levels.find((l) => l.id === levelId), h = hexAt(pt[0], pt[1], G);
   const near = lv ? [h, ...G.neighbors(h)].map(cellCol).filter((k) => lv.tiles[k]) : [];
-  return near.length > 0 && near.every((k) => mist(levelId, k));
+  return near.length > 0 && (any ? near.some((k) => mist(levelId, k)) : near.every((k) => mist(levelId, k)));       // `any` (#2034): the wall touches a part nobody has explored, as the edge of one does
 }
 
+// #2033: a window is a frame set in the wall, not a coloured half wall: wall below (with a ledge that stands out), wall above, a pier of wall at each end, and between them a recessed pane in the glass colour with a
+// frame that stands proud and a cross of bars. A theme that says `windowStyle: 'shutters'` closes the pane's two sides with leaves in the door's colour. `H` is the wall's drawn height; `cap` is the top's colour (a tall wall's).
+export function buildWindow(b, p, q, base, H, { wall, glass, frame, leaf = null, half = 0.09, cap = null }) {
+  const at = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], sill = H * 0.3, top = H * 0.72, open = top - sill, bar = Math.min(0.06, H * 0.05), edge = 0.07;
+  b.slab(p, q, base, sill, half, wall); b.slab(p, q, base + sill - bar, bar * 0.9, half + 0.05, shade(wall, 1.12));
+  b.slab(p, q, base + top, H - top, half, wall, cap);
+  b.slab(p, at(edge), base + sill, open, half, wall); b.slab(at(1 - edge), q, base + sill, open, half, wall);
+  const [a, z] = [edge, 1 - edge], side = leaf ? 0.24 : 0, [pa, pz] = [a + side * (z - a), z - side * (z - a)], mid = (pa + pz) / 2;
+  b.slab(at(pa), at(pz), base + sill, open, 0.035, glass);
+  for (const [u, v, y, h] of [[pa, pz, sill, bar], [pa, pz, top - bar, bar]]) b.slab(at(u), at(v), base + y, h, half + 0.025, frame);
+  for (const u of [pa, pz]) b.slab(at(u - 0.012), at(u + 0.012), base + sill, open, half + 0.025, frame);
+  b.slab(at(mid - 0.012), at(mid + 0.012), base + sill, open, half + 0.03, frame);       // the upright bar of the cross
+  b.slab(at(pa), at(pz), base + sill + open / 2 - bar / 4, bar / 2, half + 0.03, frame);       // and its cross bar
+  if (leaf) { b.slab(at(a), at(pa), base + sill, open, half + 0.04, leaf); b.slab(at(pz), at(z), base + sill, open, half + 0.04, leaf); }
+}
+
+// #2039 (KT49 finding 6): a portcullis is a grille that slides up inside its own frame (a door leaf swung on a hinge made a board five hexes long out of a raised one).
+// `f` is how far up it is, 0 lowered to 1 raised; a raised one keeps a hand's height of grille hanging at the top of the arch.
+export const isPortcullis = (o) => /portcullis/i.test(`${o.def} ${o.name ?? ''}`);
+export const RAISED_GRILLE = 0.28, RAISED_IRON = [0.3, 0.3, 0.33];
+export const riseOf = (f, h) => { const g = Math.min(RAISED_GRILLE, h), y = f * (h - g); return { y, h: h - y }; };
 // Walls, doors and the things standing in hexes. `cut` is the set from cutSetFor (or null), `doors` maps an object id to its drawn state
 // ({ v: 0 shut .. 1 open, tw }). Returns the builder and the info a swinging door is drawn from.
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
@@ -637,30 +738,33 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
   const col = { wall: th.wall ?? [0.44, 0.42, 0.4], window: th.wallWindow ?? [0.55, 0.62, 0.68], curtain: th.curtain ?? [0.38, 0.3, 0.45] };
-  const LOW = { wall: 1.15, window: 0.55, rail: 0.5, curtain: 1.15 };
+  const LOW = { wall: 1.15, window: 1.15, rail: 0.5, curtain: 1.15 };
+  const win = { wall: col.wall, glass: col.window, frame: th.windowFrame ?? shade(col.wall, 0.5), leaf: th.windowStyle === 'shutters' ? (th.door ?? [0.5, 0.33, 0.17]) : null };
   const baseOf = (id) => (map.levels.find((l) => l.id === id)?.z ?? 0) * UNIT + 0.55;
   const half = 0.09, capped = (c) => shade(c, 0.5);
   // The height of an uncut wall (#2032): its own, or up to the floor above while its building is closed (`rise(levelId, point)`, feet, from floors.js `riseOf`).
   const wallH = (level, p, q) => { const f = rise?.(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); return f ? f * FT : FULL; };
   const run = (kind, level, key, p, q, base = baseOf(level)) => {
     if (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // inside a part nobody has explored: the grey block stands for it
-    if (!high(level) || kind === 'rail' || cut.has(key)) return b.slab(p, q, base, LOW[kind] ?? LOW.wall, half, col[kind] ?? col.wall, high(level) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);
-    const H = wallH(level, p, q);
-    if (kind === 'window') { b.slab(p, q, base, SILL, half, col.wall); b.slab(p, q, base + SILL, WINDOW_TOP - SILL, half, col.window); if (H > WINDOW_TOP) b.slab(p, q, base + WINDOW_TOP, H - WINDOW_TOP, half, col.wall); return; }
+    const H = wallH(level, p, q), lowered = !high(level) || cut.has(key) || (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], true));       // #2034: the edge of an unexplored part stands as low as the mist beside it, so no wall of it hides a creature behind
+    if (kind === 'window') return buildWindow(b, p, q, base, lowered ? LOW.window : H, { ...win, half, cap: high(level) ? capped(col.wall) : null });       // #2033 (the height of an uncut one is #2032's)
+    if (lowered || kind === 'rail') return b.slab(p, q, base, LOW[kind] ?? LOW.wall, half, col[kind] ?? col.wall, high(level) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);
     b.slab(p, q, base, H, half, col[kind] ?? col.wall);
   };
+  b.mark(null);
   for (const fl of floorData) {
     if (hid(fl.id)) continue;
     for (const post of fl.posts) {
       if (mist && wallInMist(map, G, mist, fl.id, post.at)) continue;
       const s = 0.26, up = post.keys.some((k) => !cut.has(k)), kind = post.kind === 'rail' ? 'rail' : post.kind === 'window' ? 'wall' : post.kind;
       if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? Math.max(WINDOW_TOP, wallH(fl.id, post.at, post.at) - 0.01) : wallH(fl.id, post.at, post.at) + 0.04, half, col[kind] ?? col.wall);
-      else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[post.kind] ?? LOW.wall) + 0.04, half, col[post.kind] ?? col.wall, high(fl.id) && post.kind !== 'rail' ? capped(col[post.kind] ?? col.wall) : null);
+      else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[kind] ?? LOW.wall) + 0.04, half, col[kind] ?? col.wall, high(fl.id) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);       // #2033: a corner post of a window is wall
     }
   }
-  for (const w of map.walls) if (!hid(w.level)) run(w.kind, w.level, `w:${w.id}`, w.a, w.b);
+  for (const w of map.walls) if (!hid(w.level)) { b.mark({ k: 'wall', id: w.id }); run(w.kind, w.level, `w:${w.id}`, w.a, w.b); }
   for (const o of map.objects) {
     if (hid(o.level)) continue;
+    b.mark({ k: 'object', id: o.id });
     const seg = objectSegment(o, G), unseen = !!objectDef(o)?.states[o.state]?.hidden;
     if (mist && (seg ? wallInMist(map, G, mist, o.level, [(seg[0][0] + seg[1][0]) / 2, (seg[0][1] + seg[1][1]) / 2]) : mist(o.level, cellCol(o.at)))) continue;       // #2032: nothing of an object in a part nobody has explored
     if (!seg) {
@@ -691,14 +795,16 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     if (tall) b.slab(seg[0], seg[1], baseOf(o.level) + DOOR_TALL, Math.max(FULL, wallH(o.level, seg[0], seg[1])) - DOOR_TALL, 0.09, th.wall ?? [0.44, 0.42, 0.4]);
     const d = doors.get(o.id), closing = Object.values(objectDef(o)?.states ?? {}).find((st) => st.blocks?.includes('move'));
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
-    if (d?.tw) { doorInfo.set(o.id, { seg, y0: baseOf(o.level), h: leaf, open: c, shut: shutCol }); continue; }
+    const grille = isPortcullis(o);
+    if (d?.tw) { doorInfo.set(o.id, { seg, y0: baseOf(o.level), h: leaf, open: c, shut: shutCol, grille }); continue; }
     const isShut = d ? d.v === 0 : shut;
     if (o.outlined && !d?.tw) {       // a shut door is wrapped in the colour; an open leaf is thickened in it
       const oc = outlineRgb(o.outlined.colour);
-      if (isShut) b.slab(seg[0], seg[1], baseOf(o.level) - 0.01, leaf + 0.06, 0.17, oc);
+      if (isShut || grille) { const r = riseOf(isShut ? 0 : 1, leaf); b.slab(seg[0], seg[1], baseOf(o.level) + r.y - 0.01, r.h + 0.06, 0.17, oc); }
       else { const [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1]; b.slab(p, [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level) - 0.01, leaf + 0.06, 0.12, oc); }
     }
-    if (isShut) b.slab(seg[0], seg[1], baseOf(o.level), leaf, 0.07, shutCol);
+    if (grille) { const r = riseOf(isShut ? 0 : 1, leaf); b.slab(seg[0], seg[1], baseOf(o.level) + r.y, r.h, isShut ? 0.07 : 0.06, isShut ? shutCol : RAISED_IRON); }       // a portcullis goes up in its frame; it never swings out of it
+    else if (isShut) b.slab(seg[0], seg[1], baseOf(o.level), leaf, 0.07, shutCol);
     else { const [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1]; b.slab(p, [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level), leaf, 0.05, c); }
   }
   return { b, doorInfo };
@@ -706,6 +812,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
 
 // A door that is swinging: the leaf turns about its hinge (the first end of its line) from the shut line to the open one.
 export function swingDoor(b, info, f) {
+  if (info.grille) { const r = riseOf(f, info.h); b.slab(info.seg[0], info.seg[1], info.y0 + r.y, r.h, 0.07 - 0.01 * f, info.shut.map((v, i) => v + (RAISED_IRON[i] - v) * f)); return; }
   const [p, q] = info.seg, dx = q[0] - p[0], dy = q[1] - p[1], th = (f * Math.PI) / 2, len = 1 - 0.2 * f;
   const ex = p[0] + (dx * Math.cos(th) - dy * Math.sin(th)) * len, ey = p[1] + (dx * Math.sin(th) + dy * Math.cos(th)) * len;
   b.slab(p, [ex, ey], info.y0, info.h, 0.07 - 0.02 * f, info.shut.map((v, i) => v + (info.open[i] - v) * f));
@@ -1065,4 +1172,62 @@ export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bar
     }
   }
   return b;
+}
+
+// ---------- #2023: the things of the map that name themselves under a pointer ----------
+// A mouse over a wall, a window, a door or a chest shows its name; a press of 400 ms on a phone does the same (render-three.js `#thingAt`). The names come from the map the viewer is given and nothing else:
+// a player's map (view-map.js) holds an undiscovered door among its walls, as a wall, and leaves a hidden object out, so neither can be named as what it is; an object's own name is the one players are told (vision.js `nameSent`). Pure.
+export const WALL_NAMES = { wall: 'Wall', window: 'Window', rail: 'Low wall', curtain: 'Curtain' };
+
+// The words for a thing: "Wall", "Window", "Wooden door (closed)", "Chest (locked)". `tag` is { k: 'wall' | 'object', id } (three-build.js `Builder.mark`). Null where the map holds no such thing.
+export function thingName(map, tag) {
+  if (!map || !tag) return null;
+  // #2042: the outer shell of a building (map.shell): its roof, its walls by the kind the shell sends. No name of the building and nothing of what is inside: the shell holds none.
+  if (tag.k === 'shell') {
+    if (tag.roof) return map.shell?.tiles?.length ? 'Roof' : null;
+    const w = map.shell?.walls?.[tag.wall]; return w ? WALL_NAMES[w.kind] ?? 'Wall' : null;
+  }
+  if (tag.k === 'wall') { const w = (map.walls ?? []).find((x) => x.id === tag.id); return w ? WALL_NAMES[w.kind] ?? 'Wall' : null; }
+  const o = (map.objects ?? []).find((x) => x.id === tag.id), def = o && objectDef(o);
+  if (!o) return null;
+  const name = o.name ?? def?.name ?? o.def, state = def?.states?.[o.state]?.name;
+  return state && state !== name ? `${name} (${state})` : name;
+}
+
+// The thing standing in a cell of its own (a chest, a lever, a glyph) where the pointer is over that cell: a finger is wider than a post. `hex` is { q, r, z? } as the renderer's pick gives it; `z` is the floor the pointer met,
+// and a thing on another level of the same column is not meant (the tolerance is the height of a step, 5 ft). A door or a window on a cell's edge is not here: the ray meets it.
+export function thingInCell(map, hex, G) {
+  if (!map || !hex) return null;
+  for (const o of map.objects ?? []) {
+    if (objectSegment(o, G) || o.at.q !== hex.q || o.at.r !== hex.r) continue;
+    const lv = map.levels.find((l) => l.id === o.level), top = (lv?.z ?? 0) + (lv?.tiles?.[`${o.at.q},${o.at.r}`]?.h ?? 0);
+    if (hex.z !== undefined && Math.abs(hex.z - top) > 5) continue;
+    return { k: 'object', id: o.id };
+  }
+  return null;
+}
+
+// The nearest tagged triangle a ray meets: { tag, t } or null. `arr` is a builder's data (`stride` floats a vertex, position first, three vertices to a triangle, `n` vertices), `marks` its `marks`: a mark owns the
+// triangles from its `at` (a vertex number) to the next mark. Either face counts: a wall is seen from both sides. `far` is the ray's reach in drawing units.
+export function nearestTag(eye, dir, arr, n, marks, stride = 10, far = 200) {
+  if (!arr || !(n >= 3) || !marks?.length) return null;
+  const [ox, oy, oz] = eye, [dx, dy, dz] = dir;
+  let best = null;
+  for (let m = 0; m < marks.length; m++) {
+    const tag = marks[m].tag; if (!tag) continue;
+    const end = m + 1 < marks.length ? marks[m + 1].at : n;
+    for (let v = marks[m].at; v + 2 < end + 0.5; v += 3) {
+      const i = v * stride, ax = arr[i], ay = arr[i + 1], az = arr[i + 2];
+      const e1x = arr[i + stride] - ax, e1y = arr[i + stride + 1] - ay, e1z = arr[i + stride + 2] - az, e2x = arr[i + 2 * stride] - ax, e2y = arr[i + 2 * stride + 1] - ay, e2z = arr[i + 2 * stride + 2] - az;
+      const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz;
+      if (Math.abs(det) < 1e-12) continue;
+      const inv = 1 / det, tx = ox - ax, ty = oy - ay, tz = oz - az, u = (tx * px + ty * py + tz * pz) * inv;
+      if (u < 0 || u > 1) continue;
+      const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, w = (dx * qx + dy * qy + dz * qz) * inv;
+      if (w < 0 || u + w > 1) continue;
+      const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+      if (t > 0 && t < far && (!best || t < best.t)) best = { tag, t };
+    }
+  }
+  return best;
 }

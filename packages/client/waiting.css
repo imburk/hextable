@@ -1,15 +1,16 @@
 /* The note over the die while beats play, and the timer of a turn that has gone long (waiting.js, #1756). */
 #wait-note { position: fixed; z-index: 4; left: calc(50% + (var(--inset-l, 0px) - var(--inset-r, 0px)) / 2); transform: translateX(-50%);
-  bottom: calc(var(--dock-h, 0px) + var(--turn-h, 0px) + 12px); width: max-content; max-width: calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px));
+  bottom: calc(var(--dock-h, 0px) + 12px); width: max-content; max-width: calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px));
   min-height: 32px; padding: 4px 12px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font: 600 13px/1.25 var(--body); text-align: center; }
 #wait-note[hidden] { display: none; }
 #wait-note.skip { min-height: 44px; color: inherit; cursor: pointer; }
 #wait-note:disabled { opacity: 1; cursor: default; }
-/* The timer is quiet (#1819): a long turn changes its words, not its colour; nothing pulses or glows, and End turn is pointed at with a thin neutral line. */
+/* The timer is quiet (#1819): a long turn changes its words, not its colour; nothing pulses or glows, and End turn on the sheet is pointed at with a thin neutral line. */
+#wait-note.nudge { cursor: pointer; }
 #wait-note.nudge { color: inherit; }
-body.turn-nudge #btn-end { outline: 1px solid var(--muted); outline-offset: 2px; }
+body.turn-nudge #c-end { outline: 1px solid var(--muted); outline-offset: 2px; }
 #wait-why { position: fixed; z-index: 4; left: calc(50% + (var(--inset-l, 0px) - var(--inset-r, 0px)) / 2); transform: translateX(-50%); margin: 0;
-  bottom: calc(var(--dock-h, 0px) + var(--turn-h, 0px) + 50px); width: max-content; max-width: min(24em, calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px)));
+  bottom: calc(var(--dock-h, 0px) + 50px); width: max-content; max-width: min(24em, calc(100% - 24px - var(--inset-l, 0px) - var(--inset-r, 0px)));
   padding: 4px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font: 400 12px/1.3 var(--body); text-align: center; }
 #wait-why[hidden] { display: none; }
 body:is(.drawer-open, .menu-arc, .in-scene, .drawer-pretable) #wait-why { visibility: hidden; }

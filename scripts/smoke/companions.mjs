@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openTab, calm, spawnNear, selectAndMove, panelTab, rowOf, settle, onCanvas, tapAt, chipPick, openMenu, tapDie } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, playSolo, closeMenu, openTab, calm, spawnNear, selectAndMove, panelTab, rowOf, settle, onCanvas, tapAt, chipPick, openMenu, tapDie, endTurnUi } from './lib.mjs';
 
 // ---------- companions ----------
 // The client side of companions C1 (docs/specs/companions.md; issue #318). Solo at both sizes, the DM bonds a foe to Brenna as a familiar that
@@ -483,7 +483,7 @@ export async function screens(browser, url, label, opts) {
         await page.click(rowOf('defend', 'Dodge'), { timeout: 8000 }).catch(async (err) => { throw new Error(`no Dodge row: ${err.message.split('\n')[0]}; the page says: ${await page.evaluate(() => document.querySelector('#ap-body')?.innerText.replace(/\s+/g, ' ').slice(0, 400))}`); });
         await wait(page, (z) => window.hextable.state.entities[z].cond?.dodging || true, zed);
         await closeMenu(page);
-        await page.click('#btn-end');
+        await endTurnUi(page, touch);
         await wait(page, (z) => window.hextable.state.encounter.order[window.hextable.state.encounter.turn].id !== z, zed);
       });
       await run.do('Conjure Fey: Teleport first… lights the spirit\'s reach, a tap names the space, and the command carries `to` (#1170)', async () => {

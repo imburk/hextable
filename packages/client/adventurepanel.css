@@ -21,9 +21,11 @@
 .ap-field label { font-size: 13px; color: var(--muted); }
 .ap-btns { margin: 6px 0 0; }
 /* "The party is in ...; it is staged here" (adventurepanel.js, #1810): a card for the DM alone, in the strip above the turn line like the legendary window, never over the middle of the map. */
-.ap-ask { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); width: min(520px, calc(100% - 24px)); box-sizing: border-box; bottom: calc(var(--dock-h, 80px) + var(--turn-h, 52px) + 12px); max-height: 40vh; overflow-y: auto; overscroll-behavior: contain;
+.ap-ask { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); width: min(520px, calc(100% - 24px)); box-sizing: border-box; bottom: calc(var(--dock-h, 80px) + 12px); max-height: 40vh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--panel-2); color: var(--ink); border: 2px solid var(--accent); border-radius: var(--radius); padding: 10px 12px; box-shadow: 0 8px 40px #000a; }
 .ap-ask[hidden], body.drawer-open .ap-ask { display: none; }
+/* #2040: with the bar "Bring the others in?" up (`#join`, app.js sets --join-top, the distance of its top from the foot of the screen in screen pixels) the card stands above it, not over it. The card is zoomed at Large and TV text, the bar's measure is not. */
+body.join-up .ap-ask { bottom: calc((var(--join-top, 0px) + 8px) / var(--ui, 1)); max-height: calc(40vh / var(--ui, 1)); }
 .ap-ask p { margin: 0 0 8px; font-weight: 600; overflow-wrap: anywhere; }
 .ap-ask .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .ap-ask button { flex: 1 1 120px; min-height: 44px; }

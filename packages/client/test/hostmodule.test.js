@@ -28,10 +28,10 @@ test('Begin is what the module panel sends, with the heroes only when asked', ()
   assert.deepEqual(F.hostBegin('cliff-keep', true), { type: 'stage', begin: 'cliff-keep', party: 'pregens' });
 });
 
-test('the module hosted last leads the choices; with none, the starter valley does; storage that fails is no module', () => {
+test('the module leads the choices, with a module hosted before or none (#2039); storage that fails is no module', () => {
   const st = store();
   assert.equal(F.loadHostLast(st), null);
-  assert.equal(F.hostPrefers(F.loadHostLast(st)), 'valley');
+  assert.equal(F.hostPrefers(F.loadHostLast(st)), 'module', 'on a first visit too: it was the quiet button at the foot of the screen');
   assert.equal(F.hostLastLine(null), '');
   assert.equal(F.keepHostLast('Cliff Keep', st), true);
   assert.deepEqual(F.loadHostLast(st), { title: 'Cliff Keep' });
@@ -107,4 +107,13 @@ test('the page has the three choices, each reachable, and the dialog is wired to
   assert.match(app, /initMyCharacters\(\{ twoTap, toast, hostModule:/);
   assert.match(app, /if \(!\(pendingModule && !T\.solo && isDM\(\)\)\) splashDone\(\);/, 'the splash is not lifted before the module is in');
   assert.match(app, /if \(first && pendingModule && !T\.solo && isDM\(\)\) runHostModule\(\);/);
+});
+
+test('#2039: the module is first on Host and a filled button, then a saved table, then the starter valley', () => {
+  const css = readFileSync(join(here, '../style.css'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
+  const order = (id) => Number(css.match(new RegExp(`#host-opt-${id} \\{ order: (\\d)`))?.[1]);
+  assert.deepEqual([order('module'), order('saved'), order('valley')], [0, 1, 2]);
+  assert.match(css, /#host-module:not\(\.quiet\) \{[^}]*background: var\(--accent\)/);
+  assert.match(app, /\$\('host-module'\)\.classList\.toggle\('quiet', !module\)/);
+  assert.match(app, /\$\('lobby-host'\)\.classList\.toggle\('quiet', module && !!last\)/, 'the valley goes quiet only once a module was hosted from here');
 });

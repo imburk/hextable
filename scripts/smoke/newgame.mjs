@@ -161,6 +161,7 @@ async function valley(browser, url, label, opts) {
         if (labels.join('|') !== 'Valley on squares|Valley on hexes') throw new Error(`choices: ${labels}`);
         if ((await picked(page)) !== 'square') throw new Error(`squares are not the first-visit choice (${await picked(page)})`);
         await lobbyPanel(page, '#lobby-grid');                       // the grid choice is in the Host panel (#1235)
+        await page.$eval('#lobby-grid', (e) => e.scrollIntoView({ block: 'center' }));       // #2039: the module leads Host, so the valley's choices are a scroll down
         if (!(await inView(page, '#lobby-grid label:first-child'))) throw new Error('the choice is out of view');
         await tap('#lobby-grid label:last-child');
         if ((await picked(page)) !== 'hex') throw new Error('one tap did not pick hexes');
@@ -249,13 +250,15 @@ async function hostModule(browser, url, label, opts) {
         const f = () => { const s = window.hextable?.state; if (s) window.__frames.push({ from: s.map?.from ?? null, cover: +getComputedStyle(document.getElementById('splash')).opacity }); requestAnimationFrame(f); };
         requestAnimationFrame(f);
       });
-      await run.do('Host asks what you are running: a module, a saved table, the starter valley, and leads with the valley on a first visit', async () => {
+      await run.do('Host asks what you are running: a module, a saved table, the starter valley, and leads with the module on a first visit, in view', async () => {
         await open(page, url); await waitShown(page, '#lobby');
         await page.click('#start-host');
         for (const id of ['#host-module', '#lobby-open', '#lobby-host']) if (!(await shown(page, id))) throw new Error(`${id} is not on the Host panel`);
         if (!/what are you running/i.test(await text(page, '#host-what-h'))) throw new Error('the step is not named');
-        if (await page.$eval('#lobby-host', (e) => e.classList.contains('quiet'))) throw new Error('the starter valley is not the lead choice on a first visit');
-        if (!(await page.$eval('#host-module', (e) => e.classList.contains('quiet')))) throw new Error('the module is the lead choice with none hosted before');
+        if (await page.$eval('#host-module', (e) => e.classList.contains('quiet'))) throw new Error('the module is a quiet button on a first visit');
+        const at = await page.evaluate(() => ['host-module', 'lobby-open', 'lobby-host'].map((i) => { const r = document.getElementById(i).getBoundingClientRect(); return { i, top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight }; }));
+        if (!(at[0].top < at[1].top && at[1].top < at[2].top)) throw new Error(`the module does not lead, then the saved table, then the valley: ${JSON.stringify(at)}`);
+        if (at[0].bottom > at[0].vh || at[1].bottom > at[1].vh) throw new Error(`the module and the saved table are not both on the first screen: ${JSON.stringify(at)}`);
       });
       await run.do('a file that is not a module is refused with its reason, and nothing is hosted', async () => {
         const [fc] = await Promise.all([page.waitForEvent('filechooser'), tap('#host-module')]);

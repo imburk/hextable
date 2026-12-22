@@ -1,4 +1,4 @@
-import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, openMenu, waitShown, sleep, spawnNear, setPace } from './lib.mjs';
+import { scenario, wait, calm, state, shown, open, playSolo, closeMenu, openMenu, waitShown, sleep, spawnNear, setPace, panelTab } from './lib.mjs';
 
 // ---------- waiting at the table (#1756) and a question that waits (#1784) ----------
 // While beats play in pace `wait` a note over the die names whose turn it is and says how to skip; a turn that has gone long shows its timer, and the viewer's own is
@@ -57,13 +57,39 @@ async function solo(browser, url, label, opts) {
         if (why.hidden || !why.inside || why.text !== 'Counts up so the table can see who is thinking. Nothing happens when it gets long.') throw new Error(`the first showing does not say what the timer is: ${JSON.stringify(why)}`);
         await shot(page, `waitnote-${tag}-why`);
         await page.evaluate(() => { window.__skew = 100000; });
-        await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && /tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
+        await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && / · your sheet has End turn$/.test(document.getElementById('wait-note').textContent) && !/tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
         if (!(await inside(page, '#wait-note'))) throw new Error('the nudge is off the screen');
         if (!(await page.evaluate(() => document.body.classList.contains('turn-nudge')))) throw new Error('End turn is not pointed at');
         await shot(page, `waitnote-${tag}-nudge`);
         // Quiet: the long-turn note has no pulse and no glow.
         const loud = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('wait-note')); return { animation: c.animationName, glow: c.boxShadow }; });
         if (loud.animation !== 'none' || loud.glow !== 'none') throw new Error(`the timer pulses or glows: ${JSON.stringify(loud)}`);
+        // #2020 (T1b): the nudge says where End turn is, and a tap on it opens the sheet, where End turn is the thing outlined.
+        if (await page.evaluate(() => document.getElementById('wait-note').disabled)) throw new Error('the nudge is not a button');
+        await (opts.hasTouch ? page.locator('#wait-note').tap() : page.click('#wait-note'));
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-end').getClientRects().length > 0, null, 5000);
+        const mark = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('c-end')); return { style: c.outlineStyle, width: c.outlineWidth }; });
+        if (mark.style === 'none' || parseFloat(mark.width) < 1) throw new Error(`End turn is not outlined on the sheet: ${JSON.stringify(mark)}`);
+        await shot(page, `waitnote-${tag}-nudge-sheet`);
+        await closeMenu(page);
+        // #2020 review of T1b: with an aim armed (no target chosen) the sheet stays shut for the die, but the nudge is a live button: its tap puts the aim down and opens the sheet, End turn outlined.
+        await panelTab(page, 'attacks');
+        { const row = page.locator('#ap-attacks [data-row][aria-disabled="false"]').first(); await (opts.hasTouch ? row.tap() : row.click()); }
+        await wait(page, () => window.hextable.mode.kind !== 'move' && !window.hextable.drawer.isOpen, null, 4000).catch(() => { throw new Error('an attack row did not arm an aim and fold the menu'); });
+        if (!(await page.evaluate(() => document.getElementById('wait-note').classList.contains('nudge')))) throw new Error('the nudge went while the aim was armed');
+        if (opts.hasTouch) {
+          // a phone gives the room to the aim's hint, with its Cancel (style.css: the note is hidden while it is up): the nudge is not there to tap, and Cancel is the way out
+          if ((await page.evaluate(() => getComputedStyle(document.getElementById('wait-note')).visibility)) !== 'hidden') throw new Error('the note stands over the aim\'s hint on a phone');
+          await page.locator('#hint-cancel').tap({ timeout: 8000 });
+          await wait(page, () => window.hextable.mode.kind === 'move', null, 4000);
+        } else {
+          await page.click('#wait-note', { timeout: 8000 });
+          await wait(page, () => window.hextable.mode.kind === 'move' && window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-end').getClientRects().length > 0, null, 5000)
+            .catch(async () => { throw new Error(`the nudge's tap with an aim armed: ${JSON.stringify(await page.evaluate(() => ({ mode: window.hextable.mode.kind, open: window.hextable.drawer.isOpen, tab: window.hextable.drawer.tab })))}`); });
+          const mark2 = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('c-end')); return { style: c.outlineStyle, width: c.outlineWidth }; });
+          if (mark2.style === 'none' || parseFloat(mark2.width) < 1) throw new Error(`End turn is not outlined after the nudge cancelled an aim: ${JSON.stringify(mark2)}`);
+        }
+        await closeMenu(page);
       });
       await run.do('the timer is switched off in Settings for this device, and on again', async () => {
         const set = (on) => page.evaluate((v) => { const c = document.getElementById('set-turntimer'); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, on);

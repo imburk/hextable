@@ -405,11 +405,12 @@ test("a game that stopped to ask replays exactly, and the DM's undo and redo are
   assert.match(labels[1], /\(after .*'s reaction\)/);
   assert.match(labels[2], /waiting for .*'s reaction/);
   const end = JSON.stringify(a.s);
-  assert.ok(a.h.undo(a.s)); assert.ok(a.h.undo(a.s));
-  assert.ok(a.s.pending, "undoing the answer puts the question back");
-  assert.ok(a.h.undo(a.s));
-  assert.equal(a.s.pending, undefined);
-  for (let i = 0; i < 3; i++) assert.ok(a.h.redo(a.s));
+  assert.ok(a.h.undo(a.s));                   // the turn's end
+  assert.ok(a.h.undo(a.s));                   // the answer: and on back past the question it answered (#2026), the whole action
+  assert.equal(a.s.pending, undefined, "undoing the answer goes back past the question to before the action");
+  assert.ok(a.h.redo(a.s));
+  assert.ok(a.s.pending, "Undo then Redo puts the question back, waiting, to answer otherwise");
+  for (let i = 0; i < 2; i++) assert.ok(a.h.redo(a.s));
   assert.equal(JSON.stringify(a.s), end);
 });
 

@@ -408,13 +408,25 @@ async function drawerPass(browser, url, label, opts) {
           for (const sec of (await dmState()).open) { await page.click(`#acc-bar-dm-${sec}`); }
           const shut = await page.evaluate(() => [...document.querySelectorAll('#dm > .acc-sec:not([hidden]) .acc-bar')].map((b) => ({ sec: b.dataset.sec, h: b.getBoundingClientRect().height, tip: b.querySelector('.acc-tip').textContent.trim(), tipShown: getComputedStyle(b.querySelector('.acc-tip')).display !== 'none', open: b.getAttribute('aria-expanded') })));
           if (shut.length < 2 || shut.some((b) => b.open !== 'false' || b.h < 52 || !b.tip || !b.tipShown)) throw new Error(`dm, none open: ${JSON.stringify(shut)}`);
-          const first = shut.map((b) => b.sec);
-          for (const sec of first.slice(0, 3)) { await page.click(`#acc-bar-dm-${sec}`); await wait(page, (w) => document.getElementById('drawer').dataset.path === w, `dm/${sec}`); }
+          const all = shut.map((b) => b.sec);
+          // #2039: Creatures and Map are the two long sections and are never open together, so the three taps are Creatures and two small ones; Map is tried after.
+          if (!['creatures', 'map'].every((s) => all.includes(s))) throw new Error(`dm: no Creatures or Map section among ${all}`);
+          const first = [all[0] === 'creatures' || all[0] === 'map' ? all.find((s) => s !== 'creatures' && s !== 'map') : all[0], 'creatures'];
+          first.push(all.find((s) => s !== 'creatures' && s !== 'map' && !first.includes(s)));
+          for (const sec of first) { await page.click(`#acc-bar-dm-${sec}`); await wait(page, (w) => document.getElementById('drawer').dataset.path === w, `dm/${sec}`); }
           let at = await dmState();
-          if (at.open.join() !== first.slice(0, 3).join()) throw new Error(`dm: after three taps ${at.open} are open, not ${first.slice(0, 3)}`);
+          if (at.open.join() !== first.join()) throw new Error(`dm: after three taps ${at.open} are open, not ${first}`);
           if (at.pin || at.inner.length || !at.bodyScrolls || at.small) throw new Error(`dm: the page is pinned, has an inner scroll, or a bar is under 44 px: ${JSON.stringify(at)}`);
           const gap = await page.evaluate(() => { const body = document.getElementById('drawer-body').getBoundingClientRect(); return [...document.querySelectorAll('#dm > .acc-sec.open > .acc-body')].every((b) => { const r = b.getBoundingClientRect(); return r.height > 0 && r.left >= body.left - 1 && r.right <= body.right + 1; }); });
           if (!gap) throw new Error('dm: an open section does not sit inside the page');
+          // a tap on Map shuts Creatures and no other; a tap on Creatures shuts Map again
+          const order = (set) => all.filter((s) => set.includes(s)).join();
+          await page.click('#acc-bar-dm-map'); await wait(page, () => document.getElementById('drawer').dataset.path === 'dm/map');
+          at = await dmState();
+          if (at.open.join() !== order([first[0], 'map', first[2]])) throw new Error(`dm: Map opened over Creatures and left ${at.open} open`);
+          await page.click(`#acc-bar-dm-${first[1]}`); await wait(page, (w) => document.getElementById('drawer').dataset.path === w, `dm/${first[1]}`);
+          at = await dmState();
+          if (at.open.join() !== order(first)) throw new Error(`dm: Creatures opened over Map and left ${at.open} open`);
           await page.click(`#acc-bar-dm-${first[1]}`); await page.waitForTimeout(150);
           at = await dmState();
           if (at.open.join() !== [first[0], first[2]].join()) throw new Error(`dm: a second tap on ${first[1]} left ${at.open} open`);
@@ -630,7 +642,7 @@ async function drawerPass(browser, url, label, opts) {
         if (!/^Round 1 · .+'s turn$/.test(await page.$eval('#sum-turns', (e) => e.textContent.trim()))) throw new Error('the place does not say whose turn it is');
         await page.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/drawer-turns-${phone ? 'phone' : 'wide'}.png` : '/dev/null' }).catch(() => {});
       });
-      await run.do('a tap on a row selects that creature, and on a phone closes the drawer; the turn line opens it again', async () => {
+      await run.do('a tap on a row selects that creature, and on a phone closes the drawer; a chip of the order strip opens it again', async () => {
         const id = await state(page, (S) => S.encounter.order.at(-1).id);
         if (phone) await page.tap(`#tr-list li[data-id="${id}"] .tr-main`); else await page.click(`#tr-list li[data-id="${id}"] .tr-main`);
         await wait(page, (i) => window.hextable.state && document.querySelector('#c-name')?.textContent === window.hextable.state.entities[i].name, id);
@@ -638,27 +650,28 @@ async function drawerPass(browser, url, label, opts) {
         else { await closeMenu(page); }
         // The fight starts at a foe with the party far off, so "The party has fallen" can be up by now (it comes when the beats are still): put it aside, it is not what this step is about.
         if (await shown(page, '#df .df-card')) { await page.click('#df [data-df="aside"]'); await waitShown(page, '#df .df-card', false); }
-        await page.click('#turn-text'); await waitShown(page, '#drawer'); await waitShown(page, '#tracker');
+        await page.click('#order .ord:not(.now)'); await waitShown(page, '#drawer'); await waitShown(page, '#tracker');       // #2020: the strip took the turn line's place: a chip that is not lit opens Turns
         await closeMenu(page);
       });
-      // #1963: two thrown weapons on the bar were told apart only by a cut name ("Ja…, thrown"). The name is whole on top and the qualifier a small line under it.
-      await run.do('a quick-bar chip with a qualifier keeps its weapon name whole, with the qualifier on a line under it and no comma (#1963)', async () => {
+      // #1963, kept for the sheet (#2020, T1b: the quick bar is gone): two forms of one weapon (Javelin, Javelin (thrown)) are told apart by a name that is whole, on a row a thumb high; the Attack section is where the quick bar's chips went.
+      await run.do('an Attack row with a qualifier keeps its weapon name whole, and a row is a thumb high (#1963)', async () => {
         const turn0 = await state(page, (S) => S.encounter.turn);
         await page.evaluate(() => { const h = window.hextable, E = h.state.encounter; E.turn = E.order.findIndex((o) => o.id === 'fighter'); h.state.entities.fighter.attacks.splice(0, 1, { id: 'handaxe', name: 'Handaxe', type: 'melee', bonus: 5, damage: '1d6+3', dtype: 'slashing', reach: 5, thrown: true, range: [20, 60] }); h.select('fighter'); });      // the view's own copy of the state: Brenna has a Javelin and a Handaxe, her turn
-        await wait(page, () => document.querySelectorAll('#turn-quick .tq-q').length > 0, null, 10000);
-        const chips = await page.evaluate(() => [...document.querySelectorAll('#turn-quick .tq')].map((b) => { const n = b.querySelector('span:first-child'), q = b.querySelector('.tq-q'), r = (e) => e.getBoundingClientRect(); return { text: b.textContent, label: b.getAttribute('aria-label'), name: n.textContent, cut: n.scrollWidth > n.clientWidth + 1, q: q?.textContent ?? null, under: q ? r(q).top >= r(n).bottom - 2 : null, h: r(b).height }; }));
-        const withQ = chips.filter((c) => c.q);
-        if (!withQ.length) throw new Error(`no chip carries a qualifier: ${JSON.stringify(chips)}`);
-        for (const c of chips) {
-          if (c.cut) throw new Error(`a chip's name is cut: ${JSON.stringify(c)}`);
-          if (c.text.includes(',')) throw new Error(`a chip has a comma in it: ${JSON.stringify(c)}`);
-          if (c.h < 40) throw new Error(`a chip is under a thumb high: ${JSON.stringify(c)}`);
+        await panelTab(page, 'attacks');
+        const rows = await page.evaluate(() => [...document.querySelectorAll('#ap-attacks .ap-row[data-row^="atk:"]')].map((b) => { const n = b.querySelector('.ap-t'), r = (e) => e.getBoundingClientRect(); return { id: b.dataset.row, name: n.textContent, cut: n.scrollWidth > n.clientWidth + 1, h: r(b).height }; }));
+        const withQ = rows.filter((c) => /\((thrown|two-handed)\)$/.test(c.name));
+        if (!withQ.length) throw new Error(`no row carries a qualifier: ${JSON.stringify(rows)}`);
+        for (const c of rows) {
+          if (c.cut) throw new Error(`a row's name is cut: ${JSON.stringify(c)}`);
+          if (c.h < 40) throw new Error(`a row is under a thumb high: ${JSON.stringify(c)}`);
         }
-        for (const c of withQ) if (!c.under || !/\(thrown\)|\(two-handed\)/.test(c.label)) throw new Error(`the qualifier is not under the name, or the label lost it: ${JSON.stringify(c)}`);
+        await closeMenu(page);
         await page.evaluate((t) => { window.hextable.state.encounter.turn = t; }, turn0);
         await page.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/drawer-quick-${phone ? 'phone' : 'wide'}.png` : '/dev/null' }).catch(() => {});
       });
       await run.do('an order made in Arrange survives a reload', async () => {
+        // The fight is over before the reload: on a hero's turn the die is that hero's sheet (#2020), and this step is about the arc the die opens at any other time.
+        if (await page.evaluate(() => !!window.hextable.state.encounter)) { await page.evaluate(() => window.hextable.act({ type: 'endEncounter' })); await wait(page, () => !window.hextable.state.encounter, null, 8000); }
         await page.evaluate(() => window.hextable.drawer.open('settings/arrange'));
         await page.click('#arrange .arr-row[data-key="settings"] [data-move="1"]'); await page.click('#arrange .arr-row[data-key="chars"] [data-move="1"]');
         await page.reload(); await waitShown(page, '#lobby'); await playSolo(page); await sleep(400);
