@@ -285,6 +285,12 @@ body[data-menu-shape="columns"] #menu-levels { margin-bottom: 84px; }
   body[data-menu-shape="columns"][data-drawer="left"] #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; }
   body[data-menu-shape="columns"][data-drawer="left"] #sheet.pin #ap-rail { margin-bottom: 68px; }
 }
+/* M3: the sheet's column is on the right unless Setup turns the sides round. It takes the column to its foot the same way, unless the die is in that corner; Say, Undo and Redo, which stand right of a die in the
+   middle, keep to the room between the die and the column and wrap upward there (on a screen too narrow for one of them, under about 1010 px, the last stands over the column's edge). */
+@media (min-height: 501px) {
+  body[data-menu-shape="columns"][data-drawer="right"]:not([data-token="right"]) #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; }
+  body.sheet-out[data-menu-shape="columns"][data-drawer="right"]:not([data-token]) #chips, body.sheet-out[data-menu-shape="columns"][data-drawer="right"][data-token="center"] #chips { max-width: max(44px, calc(50% - 50px - var(--inset-r, 0px))); }
+}
 body[data-menu-shape="columns"].drawer-pretable #menu-levels { margin-bottom: 0; }
 body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 .set-rules { margin: 0 0 8px; padding-left: 18px; font-size: 14px; display: grid; gap: 4px; }

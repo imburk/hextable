@@ -101,6 +101,9 @@
 <aside id="drawer" aria-labelledby="drawer-title" hidden>
   <button type="button" id="drawer-handle" aria-label="Close menu" title="Close menu (or drag down)"><i></i></button>
   <header id="drawer-head">
+    <!-- The characters this person plays, as round symbols at the head of the sheet, before its name (docs/specs/menu.md, Decision 2): a tap switches the sheet to that one. Only on the sheet, and only
+         with more than one. actionpanel.js draws them. In the head, they take no line of their own from the filters. -->
+    <div id="c-chars" role="group" aria-label="Your characters" hidden></div>
     <nav id="drawer-crumb" aria-label="Where you are">
       <button type="button" id="drawer-back" aria-label="Back" hidden>&lsaquo;</button>
       <ol id="crumb-list"><li id="crumb-here"><h2 id="drawer-title" tabindex="-1">Menu</h2></li></ol>
@@ -147,8 +150,6 @@
 <div id="drawer-body" class="menu-level">
     <section id="tracker" class="tabpanel" role="region" aria-labelledby="drawer-title" hidden></section>
     <section id="sheet" class="tabpanel" role="region" aria-labelledby="drawer-title" hidden>
-      <!-- The characters this person plays, as round symbols at the top of the sheet (docs/specs/menu.md, Decision 2): a tap switches the sheet to that one. Only with more than one. actionpanel.js draws them. -->
-      <div id="c-chars" role="group" aria-label="Your characters" hidden></div>
       <div id="status-block" hidden>
         <div id="card-head">
           <div><strong id="c-name"></strong><span id="c-sub"></span></div>

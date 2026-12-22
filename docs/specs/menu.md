@@ -380,7 +380,8 @@ Each of these was the designer's call. Say the word and it changes.
   was in at both sizes now. A change of shape while the panel is out (the die pressed over the list) is made at once, not slid.
 - The sheet's column sets `--inset-r` (or `--inset-l`) to its width: Party, Fly, the camera buttons, the aim bar and the note over
   the die move in by it. The map does not move (#749), and the menu takes no room: the map beside it is dimmed.
-- The sheet's column on the right ends above the die's strip (Say, Undo and Redo stand at its foot on a screen under about 1100 px).
-  On a phone on its side the chips in the top right corner stand beside the column.
-- With more than one character the sheet has their round symbols at its top (`#c-chars`): the rows the menu's list has. A tap
-  switches the sheet to that character.
+- The sheet's column on the right runs to its foot, as the left one did, unless the die is in that corner; Say, Undo and Redo keep to
+  the room between the die and the column and wrap upward (under about 1010 px wide the last stands over the column's edge). On a
+  phone on its side the chips in the top right corner stand beside the column.
+- With more than one character the sheet has their round symbols in its head, before its name (`#c-chars`): the rows the menu's
+  list has. A tap switches the sheet to that character. In the head they take no line from the filters.
