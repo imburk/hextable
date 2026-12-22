@@ -288,7 +288,7 @@ const openMenuTo = async (page, want, { sheet = true } = {}) => {
   if (want[0] === 'sheet' && sheet && (await page.$('#card:not([hidden])'))) {
     await chooseFilter(page, 'all');
     await waitShown(page, '#ap-sheet', true, 8000);
-    await page.evaluate(() => document.querySelector('#ap-body .ap-sec[data-sec="sheet"]')?.scrollIntoView({ block: 'start' }));
+    await page.evaluate(() => { const l = document.getElementById('ap-list'), s = document.querySelector('#ap-body .ap-sec[data-sec="sheet"]'); if (l && s) l.scrollTop += s.getBoundingClientRect().top - l.getBoundingClientRect().top; });      // the list alone scrolls
   }
   await menuStill(page);
 };

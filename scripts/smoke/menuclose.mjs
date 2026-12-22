@@ -11,9 +11,8 @@ const STATES = [
   ['More, the list of every place', { path: 'more' }],
   ['Party (Turns)', { path: 'turns' }],
   ['Dice', { path: 'dice' }],
-  ['a character\'s page with a group open', { path: 'sheet', make: () => { const b = document.querySelector('#ap-body .ap-sec:not([hidden]) .ap-bar:not(#ap-bar-sheet)'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }, until: () => !!document.querySelector('#sheet.pin .ap-sec.open:not([data-sec="sheet"])') }],
-  ['a character\'s page with the Sheet section open', { path: 'sheet', make: () => { const b = document.getElementById('ap-bar-sheet'); if (b.getAttribute('aria-expanded') !== 'true') b.click(); }, until: () => document.getElementById('ap-bar-sheet').getAttribute('aria-expanded') === 'true' }],
-  // #1751: a second tap on the open bar leaves it open, so a character's page with no section open cannot be reached by tapping a bar: that state is no longer one to close.
+  ['a character\'s page with a filter chosen', { path: 'sheet', make: () => { const b = document.querySelector('#ap-rail [data-filter]:not([hidden]):not([data-filter="all"])'); if (b && b.getAttribute('aria-checked') !== 'true') b.click(); }, until: () => !!document.querySelector('#sheet.pin #ap-rail [data-filter]:not([data-filter="all"])[aria-checked="true"]') }],
+  ['a character\'s page under All', { path: 'sheet', make: () => { document.querySelector('#ap-rail [data-filter="all"]')?.click(); }, until: () => document.getElementById('card').dataset.filter === 'all' && !document.querySelector('#ap-body .ap-sec[data-sec="sheet"]').hidden }],
   ['Log and chat, the log open', { path: 'log/log' }],
   ['Log and chat, Talk open', { path: 'log/talk' }],
   ['Setup with no section open', { path: 'settings', shut: true }],

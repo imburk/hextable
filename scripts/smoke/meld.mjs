@@ -85,7 +85,7 @@ async function run(browser, url, label, opts) {
         if (rows[0] !== 'unmeld' || rows.some((x) => /^(attack|dodge|dash|disengage|hide|search|spell:meld)/.test(x))) throw new Error(`rows: ${rows.join()}`);
         const head = await page.evaluate(() => document.getElementById('c-res').textContent);
         if (!/Melded into stone/.test(head)) throw new Error(`header: ${head}`);
-        const bars = await page.$$eval('#ap-body .ap-bar', (b) => b.filter((x) => !x.closest('[hidden]')).map((x) => x.dataset.sec));
+        const bars = await page.$$eval('#ap-body .ap-sec:not([hidden])', (b) => b.map((x) => x.dataset.sec));
         if (bars.some((x) => ['attacks', 'move', 'defend', 'explore', 'items'].includes(x))) throw new Error(`bars: ${bars.join()}`);
         await shot('panel');
       });
