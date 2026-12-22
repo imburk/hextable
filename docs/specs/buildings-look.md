@@ -52,7 +52,7 @@ Read with [renderer.md](renderer.md) (Decision 1: floors are built from the map 
 
 ## Decision 4: the keep itself
 
-The private module needs nothing new from the game beyond B1 to B5: its author straightens its walls with the tool (B1), adds a `backdrop` (B4), and replaces stair columns with a traced ramp where he wants (a stair stays a run of raised tiles in the rules). These are module edits in the private repo, not game work.
+The private module needs nothing new from the game beyond B1 to B5: its author straightens its walls with the tool (B1), adds a `backdrop` (B5; the module checker must first list the field, see the amendment in [maps-and-objects.md](maps-and-objects.md)), and replaces stair columns with a traced ramp where he wants (a stair stays a run of raised tiles in the rules). These are module edits in the private repo, not game work.
 
 A door that stands on a building's outer wall over a column with no floor of its own level (the floor beyond it is on another level, such as the head of a stair down) is drawn as a door into the open air. The map linter should say so: "A door opens onto no floor on its level; wall the far side or give it a floor." That is a warning in the map linter's advice list (`map.js` `mapWarnings`), built with B5 (#2067).
 
