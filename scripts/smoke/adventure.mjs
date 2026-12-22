@@ -459,7 +459,9 @@ async function panelPass(browser, url, label, opts) {
         await tap(dm, `${row} [data-do="show"]`);
         await wait(dm, () => window.hextable.R.placeLight?.on && window.hextable.R.placeLight.n > 0, null, 3000);
         if (touch) await waitShown(dm, '#drawer', false);
-        await wait(dm, () => !window.hextable.R.cam.goal, null, 5000);
+        // The view eases there a share of the way each frame (`stepCamera`, a frame's step at most 0.05 s), so how long it takes is a count of frames, not seconds: about 20 from the yard. With
+        // three pages drawing in software GL a CI runner can draw under 4 frames a second, and 5 s was too short there (#2065: the goal was still easing, a hundredth of a cell away, when the wait gave up).
+        await wait(dm, () => !window.hextable.R.cam.goal, null, 15000);
         await shot('5b-shown');
         if (await dm.evaluate(() => document.body.classList.contains('in-scene'))) throw new Error('the scene still covers the map');
         const at = await dm.evaluate(() => {
