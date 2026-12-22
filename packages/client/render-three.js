@@ -863,22 +863,8 @@ export class ThreeRenderer {
   #tapped(p, pointer) { this.onTap(this.#hitOf(p, pointer)); }
   #hitOf(p, pointer) {
     const hit = this.#pick(...p), named = this.#namesAt(...p), a = hit?.id ? this.actors.get(hit.id) : null, far = a && this.C ? this.#farOf(a, this.C) : null;
-    const shellHex = hit ? null : this.#shellHex(...p);       // #2049: a tap that met no floor but met the closed keep's drawn shell
-    const more = { ...(named.length ? { named, ...(far !== null ? { far } : {}) } : {}), ...(shellHex ? { shellHex } : {}) };
+    const more = named.length ? { named, ...(far !== null ? { far } : {}) } : {};
     return hit ? { ...hit, ...more, pointer, at: p } : { none: true, hex: null, id: null, along: [], ...more, pointer, at: p };
-  }
-  // #2049 (dress rehearsal KT50, finding 5): the hex under the closed keep's roof or wall that a tap met, as { q, r, z } (z: the ground the shell sends for that column), or null. Only a column of `map.shell.tiles` (what the player was
-  // sent) is ever named, and only while the shell is drawn closed: no tile of the inside is read, nor any hex the ray passes beyond. The app takes it as the tap's hex for an armed area, never for a walk.
-  #shellHex(px, py) {
-    const C = this.C, sh = this.state?.map.shell, sc = this.shell;
-    if (!C || !sh?.tiles.length || this.shellOpen || !sc.geom) return null;
-    const d = this.#dir(C, px, py), near = nearestTag(C.eye, d, sc.geom.attributes.position.data.array, sc.n, this.shellMarks);
-    if (!near) return null;
-    for (const dt of [0, 0.25]) {       // a wall is met on the edge of its column: a step on, into the building's own
-      const t = near.t + dt, h = this.G.fromWorld(C.eye[0] + d[0] * t, C.eye[2] + d[2] * t), k = `${h.q},${h.r}`, tile = sh.tiles.find((x) => x.k === k);
-      if (tile) return { q: h.q, r: h.r, z: tile.base };
-    }
-    return null;
   }
   // #1897: what a tap at a page point would report, sent nowhere: the app asks it for what lies under a height tag besides the tag's own creature.
   hitAt(cx, cy, pointer = 'touch') { const r = this.canvas.getBoundingClientRect(); return this.#hitOf([cx - r.left, cy - r.top], pointer); }
