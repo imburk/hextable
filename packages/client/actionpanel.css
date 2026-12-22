@@ -123,7 +123,8 @@ button.ap-fchip[aria-pressed="true"] { background: var(--accent); color: var(--a
 button.ap-flt { flex: 1 0 auto; min-width: 44px; min-height: 44px; padding: 2px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; font-size: 13px; line-height: 1.15; white-space: nowrap; }
 button.ap-flt[hidden] { display: none; }
 /* A button never moves under a thumb (Decision 5): on a phone no width follows its words, so a second line that grows ("1 attack left") or the chosen one's bold shifts no neighbour. The first row is five shares of its width; a kind has a width of its own. */
-body[data-menu-shape="sheet"] .ap-fr[data-part="time"] { display: grid; grid-template-columns: minmax(44px, .8fr) minmax(0, 1.25fr) minmax(0, 1.05fr) minmax(0, 1.3fr) minmax(44px, .75fr); }
+body[data-menu-shape="sheet"] .ap-fr[data-part="time"] { display: grid; grid-template-columns: minmax(44px, .8fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.45fr) minmax(44px, .75fr); }
+body[data-menu-shape="sheet"] button.ap-flt:not([aria-checked="true"]) .ap-tick { display: none; }      /* widths do not follow the words here, so the tick takes room only where it shows: "Reaction" stays whole at Large text */
 body[data-menu-shape="sheet"] .ap-fr[data-part="time"] > button.ap-flt { min-width: 0; }
 body[data-menu-shape="sheet"] .ap-fr[data-part="kind"] > button.ap-flt { flex: 0 0 70px; }
 body[data-menu-shape="sheet"] .ap-fr button.ap-flt[data-filter="move"] { flex-basis: 80px; } body[data-menu-shape="sheet"] .ap-fr button.ap-flt:is([data-filter="feature"], [data-filter="explore"]) { flex-basis: 78px; } body[data-menu-shape="sheet"] .ap-fr button.ap-flt[data-filter="companion"] { flex-basis: 96px; }
