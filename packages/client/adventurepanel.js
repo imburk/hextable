@@ -3,14 +3,15 @@
 // Undo my edit), `retire`, and the ordinary `say`, `scene`, `sceneNpc`, `endScene`, `handout`, `showHandout` and `time`. A module never reaches the engine by any other way,
 // and players are sent nothing of it: this panel is drawn for the DM alone and no frame of a module is ever sent to a player.
 //
-//   const AP = initAdventurePanel({ mount, state, isDM, act, busy, toast, transport, monsters, focus });
+//   const AP = initAdventurePanel({ mount, state, isDM, act, busy, toast, transport, monsters, show });
+//   show(spot, id)   look at a place of the map in play (`spot` from `rowPlaces`), selecting creature `id` if given      AP.back()   the row Show on the map was tapped on, again
 //   AP.sync(S)       after every update       AP.describe(ev)   a log line for the events of a module, or null       AP.feed(msg)   a {t:'modules'} or {t:'module'} frame
 //
 // Where the module's text comes from: solo, the device's own store (IndexedDB `hextable-modules`, read by the hash the campaign record names); at a table, the frames
 // the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change), which the transport hands on (`t.on.modules`, `t.on.module`) and app.js gives to `feed`.
 //
 // The helpers above `initAdventurePanel` are pure (adventurepanel.test.js).
-import { itemOf } from './shared/adventure.js';
+import { byPlace, itemOf, whereOf } from './shared/adventure.js';
 import { untouchedStarters } from './shared/engine/dm.js';
 import { standingOut } from './shared/engine/encounter.js';
 import { ARENA_RADIUS } from './shared/engine/shared.js';
@@ -129,6 +130,34 @@ export function hereNotes(s, alias, notes) {
   const here = [], map = [], elsewhere = [];
   for (const n of notes) (inMap(n.at) ? (stands(n.at) ? here : map) : elsewhere).push(n);
   return { here, map, elsewhere };
+}
+
+// ---------- where an item is (docs/specs/adventure-places.md, Decision 4) ----------
+// The second line of a row. `place`: { name, levelName } | { scene: title } (a handout a scene hands over) | { gone: true } | null (none given). A handout's `found` words follow.
+export function whereLine(place, item) {
+  const words = !place ? 'No place given' : place.gone ? 'Its room is not on the map now' : place.scene !== undefined ? `In the scene: ${place.scene}` : `${place.name} \u00b7 ${place.levelName}`;
+  return typeof item?.found === 'string' && item.found ? `${words} \u00b7 ${item.found}` : words;
+}
+// Every note, encounter, scene and handout of a module as this table has it -> Map 'section/id' -> { place (as `whereLine` takes it), spot }. `spot` is what the map is shown:
+// { map, level, q, r, hexes: ['q,r'] } (the one cell, else the room's cells; a map not in play needs none to be shown), or null for an item with nowhere to show. The map in play is read as it stands now.
+export function rowPlaces(s, alias, mod, rec) {
+  const from = String(s?.map?.from ?? ''), here = from.startsWith(`${alias}/`) ? from.slice(alias.length + 1) : null;
+  const opts = { record: rec, maps: here === null ? {} : { [here]: s.map } }, out = new Map();
+  for (const p of byPlace(mod, rec, opts)) {
+    for (const x of p.items) {
+      const at = whereOf(mod, x.section, itemOf(mod, rec, x.section, x.id), opts);
+      const scene = at?.scene !== undefined ? String(itemOf(mod, rec, 'scenes', at.scene)?.title ?? at.scene) : undefined;
+      const place = x.why ? { gone: true } : scene !== undefined ? { scene } : p.kind === 'place' ? { name: p.name, levelName: p.levelName } : null;
+      let spot = null;
+      if (p.kind === 'place') {
+        const cell = at?.cell ?? p.cell, doc = here === p.map ? s.map : mod.data.maps[p.map];
+        const room = cell ? null : list(doc?.regions).find((r) => r?.id === p.region);
+        spot = { map: p.map, level: p.level, q: (cell ?? p.anchor).q, r: (cell ?? p.anchor).r, hexes: cell ? [`${cell.q},${cell.r}`] : [...list(room?.hexes)] };
+      }
+      out.set(`${x.section}/${x.id}`, { place, spot });
+    }
+  }
+  return out;
 }
 
 export const npcStep = (n) => ({ type: 'sceneNpc', npc: { name: n.name, ...(typeof n.portrait === 'string' ? { portrait: n.portrait } : {}), ...(typeof n.roleplay === 'string' && n.roleplay.trim() ? { notes: n.roleplay } : {}) } });
@@ -319,9 +348,10 @@ export function askStep(asked, here, { silent = false, fight = false } = {}) {
 // The editor and section state is kept per module: two modules may share an item id.
 export const stateKey = (alias, k) => `${alias}/${k}`;
 
-export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), focus = () => {} }) {
+export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {} }) {
   const copies = new Map();            // alias -> { hash, manifest, data }
-  const ui = { picked: null, editing: new Set(), part: new Map() };       // part: alias -> the part of its page that is open
+  const ui = { picked: null, editing: new Set(), part: new Map(), armed: null, left: null };       // part: alias -> the part of its page that is open; armed: the Go there first that waits for its second tap; left: the row Show on the map was tapped on
+  let where = new Map();               // `rowPlaces` of the module shown, as last drawn
   const loading = new Set();
   let last = '', queue = [], pump = null, S = null, dirty = false, pendingShow = null;
   const watch = { asked: new Set(), asks: [], based: null, fight: null, waits: [], waived: new Set() };       // the entry prompt (#1810): what was asked, what waits on the DM, whether the page's first look is taken; the foes a fight began without (#1814): the fight seen, the groups, the ones the DM let go
@@ -399,10 +429,17 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     }).join('');
     return `<form class="ap-edit" data-k="${esc(k)}" data-alias="${esc(alias)}">${rows}<div class="row">${btn('Save my edit', 'data-do="save"')}${btn('Cancel', 'data-do="cancel"', 'quiet')}</div></form>`;
   }
+  // Show on the map, or for a place on a map that is not in play Go there first, which asks by a second tap: it moves the party.
+  const placeButton = (alias, k, spot) => {
+    if (!spot) return '';
+    if (S.map?.from === `${alias}/${spot.map}`) return btn('Show on the map', 'data-do="show"', 'quiet');
+    const armed = ui.armed === stateKey(alias, k);
+    return btn(armed ? 'Tap again: the party goes there' : 'Go there first', 'data-do="gofirst"', armed ? '' : 'quiet');
+  };
   const item = (alias, sec, it, { title, meta = '', inner = '', buttons = '' }) => {
-    const k = `${sec}/${it.id}`, editing = ui.editing.has(stateKey(alias, k));
-    return `<li class="ap-item" data-k="${esc(k)}" data-alias="${esc(alias)}"><div class="ap-head"><b>${esc(title)}</b>${it.edited.length ? chip('edited', 'ap-edited') : ''} ${meta}</div>${inner}
-      <div class="row ap-btns">${buttons}${btn(editing ? 'Close editor' : 'Edit', `data-do="${editing ? 'cancel' : 'edit'}"`, 'quiet')}${it.edited.length ? btn('Undo my edit', 'data-do="undo"', 'quiet') : ''}</div>${editing ? editor(alias, sec, it) : ''}</li>`;
+    const k = `${sec}/${it.id}`, editing = ui.editing.has(stateKey(alias, k)), w = where.get(k);       // no line for a person: `where` holds none
+    return `<li class="ap-item" data-k="${esc(k)}" data-alias="${esc(alias)}"><div class="ap-head"><b>${esc(title)}</b>${it.edited.length ? chip('edited', 'ap-edited') : ''} ${meta}</div>${w ? `<p class="note ap-where">${esc(whereLine(w.place, it))}</p>` : ''}${inner}
+      <div class="row ap-btns">${buttons}${placeButton(alias, k, w?.spot)}${btn(editing ? 'Close editor' : 'Edit', `data-do="${editing ? 'cancel' : 'edit'}"`, 'quiet')}${it.edited.length ? btn('Undo my edit', 'data-do="undo"', 'quiet') : ''}</div>${editing ? editor(alias, sec, it) : ''}</li>`;
   };
   const aloudBox = (t) => (t ? `<p class="ap-aloud"><small>Read aloud</small> ${esc(t)}</p>` : '');
   const dmNote = (t) => (t ? `<p class="note">${esc(t)}</p>` : '');
@@ -414,6 +451,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (r.missing || !m) return `<p class="note">${esc(r.title)} is not on this ${T()?.solo ? 'device' : 'table'}${r.missing ? '; add it again' : ' yet; it is being read'}. Its notes, scenes and encounters come back with it.</p>`;
     const d = m.data, scenes = itemsOf(m, r, 'scenes'), npcs = itemsOf(m, r, 'npcs'), handouts = itemsOf(m, r, 'handouts'), notes = itemsOf(m, r, 'notes'), encs = itemsOf(m, r, 'encounters');
     const inPlay = S.map?.from?.split('/')[0] === alias, parts = [];
+    where = rowPlaces(S, alias, m, r);
     const mod = m.manifest?.module ?? {}, start = d.start ?? {}, adv = clockAdvice(S, m), head = [];
     head.push(`<div class="ap-start">${mod.blurb ? `<p>${esc(mod.blurb)}</p>` : ''}${start.weather ? `<p class="note">Weather: ${esc(start.weather)}</p>` : ''}${adv && adv.minutes ? `<p class="note">It starts at ${clockText(adv.at)}. ${btn(`Set the clock to ${clockText(adv.at)}`, `data-do="clock" data-minutes="${adv.minutes}"`, 'quiet')}</p>` : ''}</div>`);
     const g = hereNotes(S, alias, notes);
@@ -422,7 +460,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     parts.push(open(alias, 'encounters', 'Encounters', `<ol class="ap-list">${encs.map((e) => {
       const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters());
       return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''} · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}</p>${dmNote(e.tactics)}`,
-        buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive ? btn('Go to', `data-do="goto" data-id="${esc(st.ids[0])}"`, 'quiet') : ''}${st.alive && fightPlan(S, st.ids) ? btn('Start the fight', 'data-do="fight"', 'quiet') : ''}` });
+        buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive && fightPlan(S, st.ids) ? btn('Start the fight', 'data-do="fight"', 'quiet') : ''}` });
     }).join('') || none}</ol>`, encs.length));
     parts.push(open(alias, 'scenes', 'Scenes', `<ol class="ap-list">${scenes.map((sc) => {
       const here = S.scene?.from === `${alias}/${sc.id}`, on = here && S.scene.open;
@@ -470,7 +508,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     mount.hidden = !rows.length;
     if (!rows.length) { if (mount.innerHTML) mount.innerHTML = ''; last = ''; return; }
     const shown = shownAlias(S, ui.picked);
-    const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.part], shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos]), rows.map((x) => x.offer), !!S.encounter, !!S.map?.holding]);
+    const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.map?.regions, S.map?.levels?.map((l) => l.name), ui.armed, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.part], shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos]), rows.map((x) => x.offer), !!S.encounter, !!S.map?.holding]);
     if (!force && sig === last) return;
     if (mount.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { dirty = true; return; }     // never take the text from under a typing hand
     last = sig; dirty = false;
@@ -545,7 +583,21 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const alias = b.dataset.alias ?? b.closest('[data-alias]')?.dataset.alias ?? shownAlias(S, ui.picked), k = b.closest('[data-k]')?.dataset.k;
     const { sec, id, m, it } = k ? find(alias, k) : {};
     const r = rec(alias);
+    if (b.dataset.do !== 'gofirst') ui.armed = null;
     switch (b.dataset.do) {
+      case 'show': case 'gofirst': {
+        const spot = m ? rowPlaces(S, alias, m, r).get(k)?.spot : null;
+        if (!spot) return;
+        if (busy()) return void toast('One moment, the last step is still playing.', true);
+        if (b.dataset.do === 'gofirst') {
+          if (ui.armed === stateKey(alias, k)) { ui.armed = null; go([{ type: 'stage', begin: alias, map: spot.map }]); return render(true); }
+          ui.armed = stateKey(alias, k); render(true);
+          return void mount.querySelector(`.ap-item[data-alias="${CSS.escape(alias)}"][data-k="${CSS.escape(k)}"] [data-do="gofirst"]`)?.focus({ preventScroll: true });
+        }
+        ui.left = { alias, k, part: partOpen(openParts(alias), ui.part.get(alias), true) };
+        const st = sec === 'encounters' ? encounterState(S, alias, id) : null;
+        return show(spot, st?.alive ? st.ids[0] : null);
+      }
       case 'begin': return go([beginStep(alias, b.dataset.heroes === '1')]);
       case 'goto-map': return go([{ type: 'stage', begin: alias, map: b.dataset.map }]);
       case 'retire': return go([{ type: 'retire', module: alias }]);
@@ -560,7 +612,6 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
         mount.querySelector(`.ap-tab[data-part="${CSS.escape(t.part)}"]`)?.focus({ preventScroll: true });
         return void mount.querySelector('#ap-part')?.scrollIntoView({ block: 'start' });          // the open part is scrolled to, never folded away by its own tap
       }
-      case 'goto': return focus(b.dataset.id);
       case 'fight': return go([fightStep(fightPlan(S, encounterState(S, alias, id).ids))]);
       case 'aloud': return go(sayActions(it?.readAloud));
       case 'notehandout': return go([{ type: 'handout', handout: { title: String(it?.title ?? 'A note').slice(0, 80), text: String(it?.readAloud ?? '').slice(0, 2000) } }]);
@@ -619,5 +670,19 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       default: return null;
     }
   }
-  return { sync, describe, feed, copies };
+  // The box at the row Show on the map was tapped on (the chip "Back to Adventure"): its part open, the row in view.
+  function back() {
+    const l = ui.left;
+    if (!l || !S || !isDM()) return;
+    if (shownAlias(S, ui.picked) !== l.alias) ui.picked = l.alias;       // not pinned when it is the one shown anyway: the box goes on following the module in play
+    if (l.part) ui.part.set(l.alias, l.part);
+    render(true);
+    const row = mount.querySelector(`.ap-item[data-alias="${CSS.escape(l.alias)}"][data-k="${CSS.escape(l.k)}"]`);
+    if (!row) return;
+    const more = row.closest('details');
+    if (more) more.open = true;
+    row.scrollIntoView({ block: 'center' });
+    row.querySelector('[data-do="show"]')?.focus({ preventScroll: true });
+  }
+  return { sync, describe, feed, back, copies };
 }
