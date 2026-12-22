@@ -32,7 +32,6 @@ import { noObjectWhy } from './objectaim.js';
 import { lightObjects } from './lightaim.js';
 import { studyOffers, studyRow } from './portalaim.js';
 import { noWallWhy } from './wallpick.js';
-import { gridPlan } from './accordion.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
 import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft, leaveFeat } from './classes.js';
 import { slotChoices } from './upcast.js';
@@ -1098,27 +1097,9 @@ export function blockedDoor(S, e, hex, screen) {
   if (!cells.length || !pts.length) return null;
   return { id: o.id, hex: { q: cells[0].q, r: cells[0].r, z: e.pos.z }, at: [pts.reduce((a, p) => a + p.x, 0) / pts.length, pts.reduce((a, p) => a + p.y, 0) / pts.length], words: `The ${b.name.toLowerCase()} is ${b.stateName}.` };
 }
-// #1994: on a phone, while a group is open, the bars of the other groups are folded: all those after the open one in a single row (two when there are more than five), not the two or
-// three rows of three that left the open list a strip two rows high (Healing Word below the fold under Cure Wounds). A pinned page is a grid of `cols` columns (60 splits into 1 to 6);
-// a page that is not pinned, or a wide screen, keeps accordion.js's own plan of 6. Pure. Returns { plan, cols, fold }.
-export const NARROW = '(max-width: 600px)';
-export function foldPlan(ids, open, narrow) {
-  const base = gridPlan(ids, open);
-  if (!narrow || !base.pinned) return { plan: base, cols: 6, fold: false };
-  return { plan: gridPlan(ids, open, 5, 60), cols: 60, fold: true };
-}
-// #1863: a class's main limited features, on the first screen of the Character screen (the turn line they stood in is gone, #2020 T1b). Chosen from the data, not from a list for each class:
-// the rows of the Features and Heal groups that have a count of uses (`pips`: its own uses or the pool it spends) and a button (send, arm or chooser, not "works by itself"), that can be
-// used now (a greyed one stays in its group and says why). A chip is a feature that costs a Bonus Action, an Action or nothing but its use (`time`): one with no cost of its own (Favored Enemy, Font of Magic,
-// Wild Resurgence) is done inside another action and is only counted under "+N more". One chip for each pool (Divine Spark and Preserve Life both spend Channel Divinity: the first of them stands for it; Flurry of
-// Blows, Patient Defense and Step of the Wind spend Focus Points). The order is the order the creature was given them (`e.feats` is level order, so the feature a class is known for, Rage, Wild Shape,
-// Channel Divinity, Second Wind, Bardic Inspiration, Lay On Hands, comes before its subclass's). The first `max` are chips; every other usable one is counted for "+N more", which opens the group that
-// holds the first of them. `G` is `groupsFor`'s answer. Pure.
-export const FEAT_MORE = 'feat-more';
-export const FEAT_KINDS = new Set(['send', 'arm', 'chooser']);
-// #1878: while a creature is in a form it can leave (Wild Shape), the way back is the first chip, ahead of the others and in place of the feature's own: it opens the same card ("Leave the form",
+// #1878: while a creature is in a form it can leave (Wild Shape), the way back is the first row of Features, in place of the feature's own: it opens the same card ("Leave the form",
 // "Change form"). It does not need a use (leaving costs none), so it stays with none left; it costs what the feature's time says, in a fight, and says so ("End form (Bonus)"). Offered only when
-// the engine would allow it now (`dry`, the engine's answer on a copy; with none, the budget check): a spent Bonus Action, a creature that is down, leave no chip. Null when there is nothing to leave.
+// the engine would allow it now (`dry`, the engine's answer on a copy; with none, the budget check): a spent Bonus Action, a creature that is down, leave no such row. Null when there is nothing to leave.
 // `armed` is false: the feature's own row is lit while in a form, which would make the way back look already chosen.
 export function leaveChip(S, e, dry = null) {
   const f = S && e.form ? leaveFeat(S, e) : null;
@@ -1128,27 +1109,6 @@ export function leaveChip(S, e, dry = null) {
   if (why) return null;
   return { id: `feat:${f.id}`, kind: 'chooser', feature: f.id, label: `End form${cost ? ` (${CHIP[cost] ?? cost})` : ''}`, why: '', time: cost, chip: cost ? CHIP[cost] : '', leave: true, armed: false, pips: null };
 }
-export function featurePlan(e, G, { max = 2, S = null, dry = null } = {}) {
-  if (!G || !G.groups?.length) return { rows: [], more: 0, group: null };
-  const leave = leaveChip(S, e, dry);
-  const feats = e.feats ?? [], order = (r) => { const i = feats.findIndex((f) => `feat:${f.id}` === r.id); return i < 0 ? feats.length : i; };
-  const pool = (r) => { const f = feats.find((x) => `feat:${x.id}` === r.id); return f?.action?.cost?.resource ?? f?.id ?? r.id; };
-  const seen = new Set(), all = [];
-  for (const g of G.groups.filter((x) => x.id === 'features' || x.id === 'heal')) for (const r of g.rows) {
-    if (!/^feat:/.test(r.id) || seen.has(r.id)) continue;
-    seen.add(r.id);
-    if (r.pips && FEAT_KINDS.has(r.kind) && !r.why) all.push({ r, g: g.id });
-  }
-  all.sort((a, b) => order(a.r) - order(b.r));
-  const pools = new Set(), one = [];
-  if (leave) { pools.add(pool(leave)); one.push({ r: leave, g: 'features' }); }
-  for (const x of all.filter((y) => y.r.time && y.r.id !== leave?.id)) { const p = pool(x.r); if (!pools.has(p)) { pools.add(p); one.push(x); } }
-  const also = all.filter((x) => x.r.id !== leave?.id && !one.slice(0, max).includes(x));      // "+N more" counts every usable feature the chips do not show, even one that shares a pool
-  return { rows: one.slice(0, max).map((x) => x.r), more: also.length, group: also.length ? (also[0].g) : null };
-}
-// What a chip says of the uses left: "2/2", "25/25 HP".
-export const usesChip = (r) => (r.pips ? `${r.pips.left}/${r.pips.max}${r.pips.unit ? ` ${r.pips.unit}` : ''}` : '');
-
 // Everything that costs `cost` ('action', 'bonus', 'reaction'), from every group, once each (Decision 4: the turn bar filters). `G` is `groupsFor`'s answer.
 export function costRows(S, e, cost, G, { mode = null, fly = null } = {}) {
   if (cost === 'bonus') return bonusRows(S, e, { mode, fly }).rows;
@@ -1161,7 +1121,7 @@ export function costRows(S, e, cost, G, { mode = null, fly = null } = {}) {
 
 // ---------- the sheet's plan (docs/specs/turn-from-sheet.md, Decisions 4 and 5; #2020 T2) ----------
 // The Character screen as data: the one order of its sections, the filters that choose among them, and for the chosen filter the rows to draw. Pure: it reads `groupsFor`'s answer (and asks
-// `costRows` and `bonusRows` what costs a time), and nothing here decides a rule. T3 draws it; nothing draws it yet.
+// `costRows` and `bonusRows` what costs a time), and nothing here decides a rule. The page below draws it.
 // The sections, in the one order every creature has, in a fight and out of one. A section with nothing in it is left out and the others keep their place. Heal is not a section: its rows are
 // the rows of Features, Cast and Items (and In reach, for a friend to stabilise or wake), so each row is on the page once.
 export const SECTION_ORDER = ['explore', 'attacks', 'features', 'spells', 'move', 'defend', 'use', 'items', 'companions', 'reactions', 'rest', 'sheet'];
@@ -1196,7 +1156,7 @@ const orphanHome = (r) => (/^roll:/.test(r.id) ? 'move' : 'features');
 //   filters:  [{ id, part, label, short, sub, state: 'ready' | 'spent' | 'none', dim, on, n }]; the set depends on the creature, never on the budget, so a button stays where a hand left it. `dim`: nothing to show now.
 //   sections: [{ id, label, rows, page }], in SECTION_ORDER; `page` is a section whose rest the page draws itself (the instructions of Reactions, the gear of Items, the Sheet).
 //   line:     "Showing: Bonus Action (2)", '' for All.      why: the engine's words when the chosen filter has nothing.
-export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null, fly = null } = {}) {
+export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null, fly = null, dry = null } = {}) {
   const fight = !!G?.fight, groups = G?.groups ?? [], gr = Object.fromEntries(groups.map((g) => [g.id, g])), mine = groups.length > 0;
   const own = fight && !!S.encounter && current(S) === e.id, b = own ? budget : null;
   const seen = (rows) => { const ids = new Set(); return rows.filter((r) => !ids.has(r.id) && ids.add(r.id)); };
@@ -1213,6 +1173,8 @@ export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null,
   }
   // A friend to stabilise or wake is the Heal group's, and it is In reach when the group of In reach is not there (a fight with nothing to use): make the section from them.
   if (!full.use) { const f = heal.filter((r) => FRIEND_ROW.test(r.id)); if (f.length) full.use = f; }
+  const leave = mine ? leaveChip(S, e, dry) : null;       // #1878: the way out of a form is the first row of Features, in place of the feature's own (it needs no use)
+  if (leave) full.features = [leave, ...(full.features ?? []).filter((r) => r.id !== leave.id)];
   const vis = (rows) => (fight ? rows.filter(offered) : rows);
   const pageOf = (id) => id === 'reactions' ? !!gr.reactions?.shown : id === 'items' ? !!gr.items?.shown : false;       // the instructions of Reactions and the gear of Items are drawn by the page, beside the rows
   const section = (id, rows) => ({ id, label: SECTION_LABEL[id] ?? gr[id]?.label ?? id, rows, page: id === 'reactions' || id === 'items' || id === 'sheet' });
@@ -1234,7 +1196,8 @@ export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null,
     let rows;
     if (def.cost) {
       const have = new Map(all.flatMap((s) => s.rows.map((r) => [r.id, s.id])));
-      const costed = costRows(S, e, def.cost, G, { mode, fly });
+      const costed = costRows(S, e, def.cost, G, { mode, fly }).filter((r) => r.id !== leave?.id);
+      if (leave && leave.time === def.cost) costed.unshift(leave);
       rows = vis(costed).map((r) => ({ r, s: have.get(r.id) ?? Object.keys(full).find((id) => (full[id] ?? []).some((x) => x.id === r.id)) ?? orphanHome(r) }));
     } else rows = all.flatMap((s) => s.rows.filter((r) => r.time === 'free').map((r) => ({ r, s: s.id })));
     const out = [];
@@ -1329,11 +1292,10 @@ export function howItEnds(S, e, key, { mine = false, dm = false } = {}) {
 
 // A lasting effect gives the creature an extra action (Haste: a part with `extra`, engine/shared.js `extraLeft`).
 const hasExtra = (S, e) => (S.effects ?? []).some((fx) => (fx.parts ?? []).some((p) => p.target === e.id && Array.isArray(p.extra)));
-// The pills of a creature: { html } for the status line. `full`: we were sent its whole record; `myTurn`: the turn budget is shown.
-export function statusHtml(S, e, { mine = false, full = false, formLabel = '', budget = null, open = '' } = {}) {
-  const enc = S.encounter, b = budget;
-  // The turn bar's four segments are buttons (a tap opens everything that costs it: Decision 4); the rest are plain words.
-  const pip = (label, have, cost = '') => (cost && mine ? `<button type="button" class="pip ${have ? 'have' : 'spent'}" data-cost="${cost}" aria-pressed="${open === (cost === 'move' ? 'move' : cost === 'reaction' ? 'reactions' : `cost:${cost}`)}">${label}</button>` : `<span class="${have ? 'have' : 'spent'}">${label}</span>`);
+// The status line of a creature, as HTML: spell slots, conditions, lasting effects. `full`: we were sent its whole record.
+export function statusHtml(S, e, { full = false, formLabel = '' } = {}) {
+  // The turn's budget is on the filters (Decision 5): the line keeps the conditions, the lasting effects and the spell slots, as words.
+  const pip = (label, have) => `<span class="${have ? 'have' : 'spent'}">${label}</span>`;
   const pill = (key, label, cls = '') => `<button type="button" class="pill ${cls}" data-how="${esc(key)}" aria-expanded="false">${label}</button>`;
   const dying = !e.dead && e.hp <= 0 && full && (e.cond?.stable ? 'Stable' : `Dying ${e.death?.s ?? 0}✓ ${e.death?.f ?? 0}✗`);
   const conds = Object.keys(e.cond ?? {}).filter((c) => e.cond[c] && c !== 'stable');
@@ -1342,9 +1304,7 @@ export function statusHtml(S, e, { mine = false, full = false, formLabel = '', b
     const left = untilText(S, fx), label = `${esc(fx.name)}${fx.conc ? ' (C)' : ''}${left ? ` · ${esc(left.replace(' left', '').replace(/^until /, 'until '))}` : ''}`;
     return pill(`fx:${fx.id}`, label, 'fx');
   }).join('');
-  return (b ? pip('Action', b.action > 0, 'action') + (hasExtra(S, e) ? pip('Extra action', !b.extraUsed, 'action') : '') + (b.attacks ? pip(`Attacks left ${b.attacksLeft}`, true) : '') + pip('Bonus Action', b.bonus > 0, 'bonus') + pip(`Move ${feetShown(S, b.move)} ft`, b.move >= 5, 'move') : '') +
-    (full && enc && inFight(S, e.id) ? pip('Reaction', !e.reactionUsed, 'reaction') : '') +
-    Object.keys(e.slotsMax || {}).map((l) => pip(`<span class="sl-long">Level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}</span><span class="sl-short" aria-hidden="true">L${l} ${e.slots[l]}/${e.slotsMax[l]}</span>`, e.slots[l] > 0)).join('') +
+  return Object.keys(e.slotsMax || {}).map((l) => pip(`<span class="sl-long">Level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}</span><span class="sl-short" aria-hidden="true">L${l} ${e.slots[l]}/${e.slotsMax[l]}</span>`, e.slots[l] > 0)).join('') +
     (e.melded && !e.dead ? `<span class="stone">Melded into stone${meldedLeft(S, e) ? ` · ${esc(meldedLeft(S, e))}` : ''}</span>` : '') + plain + (formLabel ? `<b class="form">${esc(formLabel)} form</b>` : '') + (dying ? pill('dying', esc(dying)) : '') + (e.hidden ? '<span>Hidden from players</span>' : '') +
     conds.map((c) => pill(`cond:${c}`, esc(c === 'grappled' ? heldText(S, e) : conditionName(c) + (e.cond[c].level ? ` ${e.cond[c].level}` : '')))).join('') + lasting;
 }
@@ -1368,33 +1328,35 @@ const ARMS = (m) => !!m && m.kind !== 'move';
 //        shortRest(), hpFraction(e), formLabel(e), budget(e), openFeature(e, id) (a chooser of classes.js), flyInfo(e) ({ has, why, words, aloft, alt, up, down }),
 //        choices() (what the armed spell waits to be told: { key, name, groups }, confirm.js; #750 part 2), choose(group, value),
 //        fly(e, delta) (change the height of the next move), flyOpen(e, armed) (open the column of heights, or close it), metamagic(e) (the Metamagic button of classes.js, or null), render(), selected() }.
-// The groups are drawn into `#ap-body` of the Character screen (`#sheet`): one bar for each group, one open at a time (Decision 4d), under the status block, which draws the turn bar.
-// M10: the page is one accordion. The sheet is its last section (`#sheet-body` is moved into it), and while a section is open the page is pinned (`#sheet.pin`): the status block goes
-// compact, the open section's pane scrolls, and the other bars stay on the screen above and below it as titles side by side (accordion.js `gridPlan`), so every one is one tap away.
+// The Character screen is one list in one order, with filters beside it (docs/specs/turn-from-sheet.md, Decisions 4 and 5; #2020 T3): `#ap-rail` (a radio group, `FILTERS`) and `#ap-list`, the only
+// thing that scrolls up and down, with a section for each entry of `sheetPlan` (`#ap-<id>`; the sheet of `#sheet-body` is the last). Under a filter that costs a time the sections are in `#ap-cost`.
+// The filters are two rows on a phone and a rail down the left in the column shape (actionpanel.css). The head above them is pinned (`#sheet.pin`).
 export function initActionPanel(ctx) {
   initSpellCards();                                      // hover, long press or the I key on any node with data-spellcard (#787)
   const { prefs } = ctx;
   const card = $('card'), body = $('ap-body'), how = $('ap-how');
-  let sel = { key: '', tab: null }, rowsBy = {}, moreOpen = false, howKey = null, ctxNow = null, found = [false, false], openNow = '', curE = null, groupsNow = [], featNow = [], featMore = null;
-  const pref = () => (prefs.get('hextable.panelTab') === 'remember' ? 'remember' : 'auto');
-  const last = () => prefs.get('hextable.panelLast') ?? {};
-  // One section for each group, then the screen of a turn-bar segment (`cost`) and the note of a creature that is down. Each is a bar (a button) and the pane it opens.
-  const secs = {}, panes = {}, bars = {};
+  let sel = { key: '', filter: 'all' }, rowsBy = {}, howKey = null, found = [false, false], curE = null, moreOpen = false, filterIds = [];
   const mk = (tag, props = {}, ...kids) => { const x = document.createElement(tag); for (const [k, v] of Object.entries(props)) x.setAttribute(k, v); x.append(...kids); return x; };
-  // #1863: the class features strip, at the top of the Character screen's action part: the chips of `featurePlan` and "+N more". The same chips stand in the turn line on the creature's own turn.
-  const featEl = mk('div', { id: 'ap-feats', class: 'ap-feats', role: 'group', 'aria-label': 'Class features' }); featEl.hidden = true;
-  card.insertBefore(featEl, body);
-  featEl.addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-fc]'); if (!b || ctx.skipping()) return;
-    if (b.dataset.fc === FEAT_MORE) { if (featMore) choose(featMore.group); return; }
-    const r = featNow.find((x) => x.id === b.dataset.fc); if (r) run(r);
-  });
+  // The filters: every button is made once and only shown, hidden and relabelled, so none moves under a thumb. The first row is All and the times, the second the kinds.
+  const rail = mk('div', { id: 'ap-rail', role: 'radiogroup', 'aria-label': 'Show' }), fbtn = {};
+  const rows = { time: mk('div', { class: 'ap-fr', 'data-part': 'time' }), kind: mk('div', { class: 'ap-fr', 'data-part': 'kind' }) };
+  for (const f of FILTERS) {
+    const part = f.part === 'kind' ? 'kind' : 'time';
+    if (f.id === 'action' || f.id === 'attack') rows[part].append(mk('span', { class: 'ap-fh', 'aria-hidden': 'true' }, PART_LABEL[part]));
+    const b = mk('button', { type: 'button', class: 'ap-flt', role: 'radio', 'data-filter': f.id, 'aria-checked': 'false' });
+    b.innerHTML = `<span class="ap-fl"><span class="ap-tick" aria-hidden="true">\u2713 </span>${esc(f.short)}</span><small class="ap-fs" hidden></small>`;
+    b.hidden = true; fbtn[f.id] = b; rows[part].append(b);
+  }
+  rail.append(mk('div', { class: 'ap-fwrap' }, rows.time), mk('div', { class: 'ap-fwrap' }, rows.kind));
+  const list = mk('div', { id: 'ap-list' });
+  const showText = mk('span'), showEl = mk('div', { id: 'ap-show', class: 'ap-showing' }, showText, mk('button', { type: 'button', 'data-showall': '' }, 'Show all')); showEl.hidden = true;
+  const whyEl = mk('p', { id: 'ap-why', class: 'ap-why-line', role: 'status' }); whyEl.hidden = true;
   const noteEl = mk('p', { id: 'ap-empty', class: 'ap-why-line', role: 'status' }); noteEl.hidden = true;
+  const panes = {}, secs = {};
   panes.down = mk('div', { id: 'ap-down', class: 'ap-down', role: 'status' }); panes.down.hidden = true;
-  body.append(noteEl, panes.down);
   // #750 part 2: the choices an armed action waits for (a spell's slot level, its weapon or skill), at the top of the open section. One element, moved into the pane that is open.
   const choicesEl = mk('div', { id: 'ap-choices', class: 'ap-choices', role: 'group' }); choicesEl.hidden = true;
-  let choiceSeen = '';
+  let choiceSeen = '', filterSeen = 'all';
   let sfSeen = '';                                       // what the Sort and filter sheet was opened over: the creature, the armed action and the tab; a change shuts it (a sheet left open over the list on a phone hides the rows and the tab bar)
   choicesEl.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-ch]'); if (!b || ctx.skipping()) return;
@@ -1410,15 +1372,16 @@ export function initActionPanel(ctx) {
       return `<button type="button" role="${g.multi ? 'checkbox' : 'radio'}" class="ap-ch ${o.why ? 'off' : 'use'}${o.on ? ' on' : ''}" data-ch="${g.id}" data-v="${esc(o.value)}" data-why="${esc(o.why)}" aria-checked="${o.on}" aria-disabled="${o.why ? 'true' : 'false'}"${o.why ? ` aria-describedby="${wid}"` : ''}><span class="ap-ch-t">${o.on ? '\u2713 ' : ''}${esc(o.label)}</span>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}${o.why ? `<small class="ap-why" id="${wid}">${esc(o.why)}</small>` : ''}</button>`;
     }).join('')}</div></div>`;
   }).join('')}`;
-  for (const id of ['cost', ...new Set([...GROUP_ORDER.fight, ...GROUP_ORDER.free, 'stone']), 'sheet']) {      // 'stone': the one group of a creature merged with stone
-    const bar = mk('button', { type: 'button', class: 'ap-bar', id: `ap-bar-${id}`, 'data-sec': id, 'aria-expanded': 'false', 'aria-controls': `ap-${id}` },
-      mk('span', { class: 'ap-bt' }), mk('small', { class: 'ap-tip' }), mk('span', { class: 'ap-chev', 'aria-hidden': 'true' }, '›'));
-    const pane = mk('div', { id: `ap-${id}`, class: 'ap-pane', role: 'region', 'aria-labelledby': `ap-bar-${id}` }); pane.hidden = true;
-    const likely = mk('button', { type: 'button', class: 'ap-likely', 'data-likely': id }); likely.hidden = true;
-    const sec = mk('section', { class: 'ap-sec', 'data-sec': id }, mk('h3', { class: 'ap-h' }, bar), likely, pane); sec.hidden = true;
-    secs[id] = sec; panes[id] = pane; bars[id] = bar; body.append(sec);
+  const secsEl = mk('div', { id: 'ap-secs' });
+  for (const id of ['stone', ...SECTION_ORDER]) {       // 'stone': the one group of a creature merged with stone. Made once, in the plan's order: a section is only shown and hidden
+    const head = mk('h3', { class: 'ap-h', id: `ap-h-${id}` }, SECTION_LABEL[id] ?? GROUP_LABEL[id]);
+    const pane = mk('div', { id: `ap-${id}`, class: 'ap-pane', role: 'region', 'aria-labelledby': `ap-h-${id}` });
+    const sec = mk('section', { class: 'ap-sec', 'data-sec': id }, head, pane); sec.hidden = true;
+    secs[id] = sec; panes[id] = pane; secsEl.append(sec);
   }
-  const LISTS = ['explore', 'attacks', 'spells', 'heal', 'move', 'defend', 'use', 'features', 'companions', 'rest', 'stone', 'cost', 'items'];
+  list.append(choicesEl, showEl, whyEl, noteEl, panes.down, secsEl);
+  body.append(rail, list);
+  const LISTS = ['explore', 'attacks', 'spells', 'move', 'defend', 'use', 'features', 'companions', 'rest', 'stone', 'items', 'reactions'];
   let picking = null;                                    // the Inventory, Heal or Use row whose potion is being given: { id, actor }
   let giving = null;                                     // the Give... button whose list of creatures is open: { id (of the act), actor }
   // The Cast section's sort (kept on this device) and filters (kept while the page is open, not between sessions).
@@ -1429,9 +1392,9 @@ export function initActionPanel(ctx) {
   const findEl = mk('div', { class: 'ap-find' }, mk('input', { type: 'search', 'data-find': '', placeholder: 'Find a spell', 'aria-label': 'Find a spell by name', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'search' }));
   const findIn = findEl.firstChild;
   // #2008 One head for the slots, the finder and the sort: the slots on a line of their own when the finder is there, the finder and "Sort and filter" side by side under them (a phone's Cast pane is about 170 px high).
-  const spellHead = mk('div', { class: 'ap-spellhead' }), slotsHost = mk('div', { class: 'ap-host' }), toolsHost = mk('div', { class: 'ap-host' }), spellRes = mk('div', { class: 'ap-spellres' });
+  const spellHead = mk('div', { class: 'ap-spellhead' }), slotsHost = mk('div', { class: 'ap-host' }), toolsHost = mk('div', { class: 'ap-host' }), spellRes = mk('div', { class: 'ap-spellres' }), spellPlain = mk('div', {});
   spellHead.append(slotsHost, findEl, toolsHost);
-  panes.spells.append(spellHead, spellRes);
+  panes.spells.append(spellHead, spellRes, spellPlain);
   // #1223 pins (kept on this device, for each creature: `hextable.spellPins`) and the spells each creature cast lately (kept while the page is open, from the cast events).
   const recentCasts = new Map();
   const pinStore = () => { try { const v = prefs.get('hextable.spellPins'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
@@ -1442,26 +1405,14 @@ export function initActionPanel(ctx) {
 
   const setHtml = (el, html) => { if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; } };
 
-  // A bar opens its group; a second tap on the open one leaves it open (#1751: on a phone a second tap shut the section and the whole page jumped; another bar, or the turn bar's segments, change what is open).
-  // `''` is "none open" (a choice: it stays), `null` is "not chosen yet" (the likeliest opens).
+  // One filter at a time (Decision 5): a tap on another switches to it, a tap on the chosen one changes nothing. A new list starts at its top.
   function choose(id) {
-    sel.tab = id;
-    if (pref() === 'remember' && ctxNow && id) prefs.set('hextable.panelLast', { ...last(), [ctxNow.situation]: id });
+    if (id === sel.filter) return;
+    sel.filter = id; list.scrollTop = 0;
     ctx.render();
   }
-  body.addEventListener('click', (ev) => {
-    const bar = ev.target.closest('.ap-bar');
-    if (bar) { if (openNow !== bar.dataset.sec) choose(bar.dataset.sec); bar.focus({ preventScroll: true }); return; }
-    const lk = ev.target.closest('[data-likely]');
-    if (lk) { const r = rowOfId(lk.dataset.rid); if (r) run(r); return; }
-  });
-  // A turn bar segment opens everything that costs it (Decision 4); a second tap closes it. Move and Reaction stand for their groups.
-  $('c-res').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-cost]'); if (!b) return;
-    const k = b.dataset.cost, id = k === 'move' ? 'move' : k === 'reaction' ? 'reactions' : `cost:${k}`;
-    if (!id.startsWith('cost:') && !groupsNow.some((g) => g.id === id)) return ctx.toast(k === 'move' ? 'Nothing you can do with your Move now.' : (reactionState(ctx.state(), ctx.state().entities[ctx.selected()], { dm: ctx.isDM() }).why || 'No Reaction to use now.'));
-    choose(openNow === id ? '' : id);
-  });
+  rail.addEventListener('click', (ev) => { const b = ev.target.closest('[data-filter]'); if (b) choose(b.dataset.filter); });
+  showEl.addEventListener('click', (ev) => { if (!ev.target.closest('[data-showall]')) return; choose('all'); fbtn.all.focus({ preventScroll: true }); });
 
   // A tap on a row does what the same button of the bar did.
   function run(r) {
@@ -1598,13 +1549,14 @@ export function initActionPanel(ctx) {
     const html = sortFilterHtml({ sort: sortNow(), filters, open: filtersOpen });
     return { bar: html.bar, panel: html.sheet };
   };
-  function spellsPane(S, e, mode, fight) {
+  function spellsPane(S, e, mode, fight, given) {
     if (findFor !== e.id) { findFor = e.id; findText = ''; findIn.value = ''; }
-    const all = spellRows(S, e, { mode }), canNow = filterSpells(all, filters).filter(fight ? offered : () => true), meta = ctx.metamagic?.(e);
-    const finder = findShown(all.filter(fight ? offered : () => true).length, findText);
+    // `given`: the plan's rows of the Cast section (greyed ones already taken out in a fight). The spells are sorted and found; a later action of a running spell ("Call Lightning again") comes first.
+    const all = given.filter((r) => r.kind === 'spell' || r.kind === 'ritual'), later = given.filter((r) => !all.includes(r) && r.id !== 'metamagic'), canNow = filterSpells(all, filters), meta = ctx.metamagic?.(e);
+    const finder = findShown(all.length, findText);
     const shown = finder ? findSpells(canNow, findText) : canNow;
     const metaRow = meta ? { id: 'metamagic', kind: 'meta', label: meta.label, sub: meta.sub, why: meta.why, armed: /\barmed\b/.test(meta.cls ?? ''), chip: 'Cast with' } : null;
-    rowsBy.spells = [...(metaRow ? [metaRow] : []), ...shown];
+    rowsBy.spells = [...(metaRow ? [metaRow] : []), ...later, ...shown];
     const kindOn = filters.kind.length > 0;
     const mark = (r) => (kindOn && !r.kinds.length ? { ...r, sub: `${r.sub} · kind not known` } : r);
     const tb = toolbarHtml(), pins = pinsNow(e.id), { ready, rest } = readyRows(shown, pins, recentCasts.get(e.id) ?? []);
@@ -1614,14 +1566,14 @@ export function initActionPanel(ctx) {
     const unfit = untrainedLine(e), typed = finder && findText.trim();
     setHtml(slotsHost, slotsHtml(e)); setHtml(toolsHost, tb.bar);
     findEl.hidden = !finder; if (findIn.value !== findText) findIn.value = findText;
-    setHtml(spellRes, `${tb.panel}${unfit ? `<p class="ap-why-line ap-unfit" role="status">${esc(unfit)}</p>` : ''}${metaRow ? `<div class="ap-list">${rowHtml(metaRow)}</div>` : ''}${readyHtml}${
+    setHtml(spellRes, `${tb.panel}${unfit ? `<p class="ap-why-line ap-unfit" role="status">${esc(unfit)}</p>` : ''}${metaRow || later.length ? `<div class="ap-list">${rowsHtml([...(metaRow ? [metaRow] : []), ...later])}</div>` : ''}${readyHtml}${
       groupsRest.map((g) => `${g.head ? `<h4 class="ap-head">${esc(g.head)}</h4>` : ''}<div class="ap-list">${g.rows.map(spellHtml).join('')}</div>`).join('')}${
       all.length && !shown.length && !(unfit && fight) ? `<p class="ap-why-line">${typed ? `No spell is named like \u201c${esc(findText.trim())}\u201d.` : fight ? 'No spell can be cast now.' : 'No spell matches these filters.'}</p>` : ''}`);
   }
   const pinHtml = (r, on) => `<button type="button" class="ap-pin${on ? ' on' : ''}" data-pin="${esc(r.spell)}" aria-pressed="${on}" aria-label="${on ? 'Unpin' : 'Pin'} ${esc(r.label)}" title="${on ? 'Unpin' : 'Pin to Ready'}">${on ? '\u2605' : '\u2606'}</button>`;
 
   // The Items tab: what can be used (greyed with the engine's reason), what is carried and how, the light.
-  function itemsPane(S, e, it, fight) {
+  function itemsPane(S, e, it, fight, hands = true) {
     // In a fight only what can be done now is shown: a use that is greyed, a button that is greyed, a thing that is only carried (nothing to do with it now) are left out.
     if (fight) {
       it = { ...it, uses: it.uses.filter(offered), light: it.light && offered(it.light) ? it.light : null,
@@ -1648,7 +1600,7 @@ export function initActionPanel(ctx) {
     const names = it.names.map((n) => carriedRow(n.id, n.label, n.count > 1 ? `x${n.count}` : '', n.acts, '')).join('');
     const ground = it.ground.map((p) => `<div class="ap-row ap-gear info" data-pile="${esc(p.object)}"><span class="ap-top"><span class="ap-t">${esc(p.label)}</span>${p.unseen ? '<span class="ap-chip">Not seen by the players</span>' : ''}</span>${
       p.things.map((x) => `<span class="ap-line"><span>${esc(x.label)}</span>${btn({ ...x, label: 'Pick up' }, wid(p.things[0]))}</span>`).join('')}${p.all ? `<span class="ap-acts">${btn(p.all, wid(p.things[0]))}</span>` : ''}${timeLine}${why(p.things.slice(0, 1))}</div>`).join('');
-    setHtml(panes.items, `${lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${handsHead(S, e)}${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
+    setHtml(panes.items, `${lightList.length ? `<h4 class="ap-head">Light</h4><div class="ap-list">${lightList.map(rowHtml).join('')}</div>` : ''}${hands ? handsHead(S, e) : ''}${it.uses.length ? `<h4 class="ap-head">Use</h4><div class="ap-list">${uses}</div>` : ''}${gear || names ? `<h4 class="ap-head">Carried</h4><div class="ap-list">${gear}${names}</div>` : ''}${
       ground ? `<h4 class="ap-head">On the ground here</h4><div class="ap-list">${ground}</div>` : ''}${!it.any ? `<p class="ap-why-line">${fight ? 'Nothing to do with what you carry now.' : 'Nothing carried.'}</p>` : ''}`);
   }
 
@@ -1685,10 +1637,6 @@ export function initActionPanel(ctx) {
   });
 
 
-  // The Settings tab's choice of how the panel picks its section.
-  const pick = $('set-paneltab');
-  if (pick) { pick.value = pref(); pick.onchange = () => { prefs.set('hextable.panelTab', pick.value); sel = { key: '', tab: null }; ctx.render(); }; }
-
   // The Hands row (handsrow.js): what is in each hand and what a tap on a chip offers. `handsOpen`: 'stow:<key>', 'empty' or 'shield', for the creature `handsFor`.
   let handsOpen = '', handsFor = null, handsUnfold = false;      // #2017: `handsUnfold`: the folded line of a table whose rule is off, opened
   // `where`: 'top' (above the attacks: the rule is on), 'under' (one line under them: the rule is off, handsrow.js `handsPlace`) or null (the Items tab: the whole row, whatever the rule).
@@ -1720,14 +1668,12 @@ export function initActionPanel(ctx) {
     if (id === 'move') head = moveHead(S, e);
     if (id === 'move' || id === 'attacks' || id === 'companions') head += ctx.comp?.picker(e) ?? '';
     if (id === 'attacks') head = handsHead(S, e, 'top') + head;
-    if (id === 'heal' && !list.length) head += `<p class="ap-why-line">${esc(`${e.name} has no healing spell or item.`)}</p>`;
     rowsBy[id] = list;
     setHtml(panes[id], listHtml(head, list) + (id === 'attacks' ? handsHead(S, e, 'under') : ''));       // #2017: with the table's rule off the Hands row is one line under the attacks
     ctx.comp?.after(panes[id]);
   }
 
-  // #1840: the tabs drawn now, in drawn order (the cost bar of a turn-bar segment is no tab; the Sheet bar is the last), and the digit keys that choose them.
-  const drawn = () => Object.keys(secs).filter((id) => id !== 'cost' && !secs[id].hidden).sort((a, b) => (+secs[a].style.order || 0) - (+secs[b].style.order || 0));
+  // #1840: the digit keys choose the filters drawn now, in order.
   addEventListener('keydown', (ev) => {
     const i = digitIndex(ev.code);
     // keys.js `leaveAlone` would refuse every key in the menu (the drawer is a dialog), and the panel lives there: so the same rules without the dialog ones.
@@ -1735,11 +1681,11 @@ export function initActionPanel(ctx) {
     if (i < 0 || ev.shiftKey || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || body.hidden || !body.getClientRects().length) return;
     if (t && (t.isContentEditable || t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
     if (document.body.classList.contains('rp-open') || [...document.querySelectorAll('[aria-modal="true"]')].some((m) => m.id !== 'drawer' && shown(m))) return;
-    const id = tabAt(drawn(), i);
-    if (!id) return;       // a digit past the last tab does nothing, and the browser keeps the key
+    const id = tabAt(filterIds, i);
+    if (!id) return;       // a digit past the last filter does nothing, and the browser keeps the key
     ev.preventDefault();
     choose(id);
-    bars[id].focus({ preventScroll: true });       // focus goes into the tab: the arrows and Tab go on from there
+    fbtn[id].focus({ preventScroll: true });       // focus goes into the filters: Tab goes on from there
   });
   return {
     // Events of an update: a `noticed` or `triggered` one moves Search up for the next two updates.
@@ -1747,13 +1693,16 @@ export function initActionPanel(ctx) {
       for (const ev of events) if (ev.type === 'cast' && ev.actor && ev.actor === findFor && findText) { findText = ''; findIn.value = ''; }      // #1751: the name typed to find the spell was for that cast; the next list opens whole
       for (const ev of events) if (ev.type === 'cast' && ev.actor && ev.spell && !ev.via && !ev.item) recentCasts.set(ev.actor, noteCast(recentCasts.get(ev.actor) ?? [], ev.spell));      // #1223: a spell from an item or a feature is not one the creature has to find again
       found = [events.some((ev) => ev.type === 'noticed' || ev.type === 'triggered'), found[0]]; },
-    // Opens a group of the Character screen (the Rest chip's tap, #1255).
-    openGroup(id) { choose(id); },
-    fresh() { featNow = []; featMore = null; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
-    // Draws the status block and the groups for `e` (or hides them). `mode` is app.js's current mode. Returns the open group.
+    // Shows a section of the list (the Rest chip's tap, #1255; a check's way to the sheet): All, scrolled to it.
+    openGroup(id) {
+      sel.filter = 'all'; ctx.render();
+      if (secs[id] && !secs[id].hidden) list.scrollTop += secs[id].getBoundingClientRect().top - list.getBoundingClientRect().top;
+    },
+    fresh() { found = [false, false]; sel = { key: '', filter: 'all' }; howKey = null; picking = null; giving = null; },
+    // Draws the status block, the filters and the list for `e` (or hides them). `mode` is app.js's current mode. Returns the chosen filter.
     render(e, mode, { my, full }) {
       const S = ctx.state(), enc = S.encounter, cur = current(S);
-      card.hidden = !e; $('status-block').hidden = !e; featNow = []; featMore = null;
+      card.hidden = !e; $('status-block').hidden = !e;
       // The sheet is the page's last section while a creature is selected; with none, its words ("Select one of the characters") stand alone on the page.
       const page = $('sheet'), sheetBody = $('sheet-body');
       if (!e) { if (sheetBody.parentElement !== page) page.append(sheetBody); page.classList.remove('pin'); return null; }
@@ -1785,112 +1734,90 @@ export function initActionPanel(ctx) {
 
 
       const dm = ctx.isDM(), fight = !!enc && inFight(S, e.id);
-      ctxNow = panelContext(S, e, { mine: my, dm });
+      const ctxNow = panelContext(S, e, { mine: my, dm });
       const fly = ctx.flyInfo(e), comp = my ? ctx.comp?.rows(e) ?? null : null, meta = my ? ctx.metamagic?.(e) ?? null : null;
       const inv = itemRows(S, e, { dm, mode });
       if (picking && (picking.actor !== e.id || !inv.uses.some((r) => r.id === picking.id && !r.why && (r.targets.length || r.upTo > r.level)))) picking = null;
       const react = reactionState(S, e, { dm });
       const G = groupsFor(S, e, ctxNow, { mode, fly, dm, found: found[0] || found[1], comp, inv, meta, react, dry: ctx.dry, wallDry: ctx.canDry?.() ? ctx.dry : null });
-      groupsNow = G.shown;
-      const key = `${e.id}|${ctxNow.situation}|${enc ? `${enc.round}:${enc.turn}` : ''}|${react.pending ? 'q' : ''}`;
-      { const fp = my && ctxNow.situation !== 'wait' ? featurePlan(e, G, { S, dry: ctx.canDry?.() ? ctx.dry : null }) : null; featNow = fp ? fp.rows : []; featMore = fp?.more ? fp : null; }
-      { const html = featNow.map((r) => `<button type="button" class="ap-fc${r.armed ? ' armed' : ''}" data-fc="${esc(r.id)}" aria-pressed="${!!r.armed}" aria-label="${esc(r.label)}${usesChip(r) ? `, ${esc(usesChip(r))} left` : ''}"><span class="ap-fc-n">${esc(r.label)}</span>${usesChip(r) ? `<small>${esc(usesChip(r))}</small>` : ''}</button>`).join('') + (featMore ? `<button type="button" class="ap-fc ap-fc-more" data-fc="${FEAT_MORE}"><span class="ap-fc-n">+${featMore.more} more</span></button>` : '');
-        featEl.hidden = !html; setHtml(featEl, html); }
-      if (sel.key !== key) sel = { key, tab: null };
-      // #750 part 2: the choices an armed action waits for. When they first appear the section that holds the armed row opens (the one already open if it holds it); they are drawn at its top.
-      const ch = my ? ctx.choices?.() ?? null : null;
-      const armedIn = G.shown.filter((g) => g.rows.some((r) => r.armed)).map((g) => g.id), armedId = armedIn.includes(openNow) ? openNow : armedIn[0] ?? null;
-      if (!ch) choiceSeen = ''; else if (ch.key !== choiceSeen) { choiceSeen = ch.key; if (armedId) sel.tab = armedId; }
-      const kinds = G.shown;
-      const costOk = (id) => /^cost:(action|bonus)$/.test(id) && G.fight && ctxNow.situation === 'turn';
-      const wanted = sel.tab !== null && (sel.tab === '' || sel.tab === 'sheet' || costOk(sel.tab) || kinds.some((g) => g.id === sel.tab)) ? sel.tab : null;
-      // A creature with nothing to do here (someone else's, a foe looked at) opens on its sheet: it is the only section it has.
-      let tab = wanted ?? (!kinds.length && !G.empty && ctxNow.situation !== 'down' ? 'sheet' : ctxNow.situation === 'wait' && kinds.some((g) => g.id === 'reactions') ? 'reactions' : defaultTab(ctxNow, kinds, { pref: pref(), last: last() })) ?? '';
-      if (ch && !tab) tab = armedId ?? kinds[0]?.id ?? 'sheet';      // the choices need a section to sit in: closing every section does not hide them
-      openNow = tab;
-      { const k = `${e.id}|${mode ? `${mode.kind}:${mode.id ?? ''}` : ''}|${tab}`; if (k !== sfSeen) { sfSeen = k; filtersOpen = false; } }
-      if (ctxNow.situation === 'turn' && tab && sel.tab === null) sel.tab = tab;       // the group a turn opens on stays for the turn: spending the last slot does not move it (opensOnSpells, from main)
-      // the status block's turn bar says which segment is open
-      setHtml($('c-res'), statusHtml(S, e, { mine: my, full, formLabel: ctx.formLabel(e), budget: !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null, open: openNow }));
+      // A new turn starts on All, and so does another creature's sheet (Decision 5); during a turn the choice stays, through a fold and back.
+      const key = `${e.id}|${enc ? `${enc.round}:${enc.turn}` : ''}`;
+      if (sel.key !== key) { sel = { key, filter: 'all' }; list.scrollTop = 0; }
+      const budget = !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null;
+      const plan = sheetPlan(S, e, G, { filter: sel.filter, budget, mode, fly, dry: ctx.canDry?.() ? ctx.dry : null });
+      const chosen = FILTERS.find((f) => f.id === plan.filter);
+      // the filters
+      filterIds = plan.filters.map((f) => f.id);
+      const byId = new Map(plan.filters.map((f) => [f.id, f]));
+      for (const [id, b] of Object.entries(fbtn)) {
+        const f = byId.get(id);
+        b.hidden = !f;
+        if (!f) { b.setAttribute('aria-checked', 'false'); continue; }
+        b.setAttribute('aria-checked', String(f.on)); b.classList.toggle('dim', f.dim);
+        b.setAttribute('aria-label', `${f.label}${f.sub ? `, ${f.sub}` : ''}${f.dim ? ', nothing now' : ''}`);
+        const sub = b.querySelector('.ap-fs'), html = f.sub ? `<span class="ap-dot" aria-hidden="true">${f.state === 'ready' ? '\u25cf' : '\u25cb'}</span> ${esc(f.sub)}` : '';
+        sub.hidden = !f.sub; setHtml(sub, html);
+      }
+      rail.hidden = filterIds.length < 2;       // one filter (a creature looked at: its sheet alone) is no choice
+      rows.kind.parentElement.hidden = !plan.filters.some((f) => f.part === 'kind');
+      // the words: what is showing, and why nothing is
+      showEl.hidden = plan.filter === 'all';
+      const words = plan.count || plan.why ? plan.line : `Showing: ${chosen.label}`;       // a section only the page fills (the instructions of Reactions) has no rows to count
+      if (showText.textContent !== words) showText.textContent = words;
+      whyEl.hidden = !plan.why; if (whyEl.textContent !== plan.why) whyEl.textContent = plan.why;
+
+      setHtml($('c-res'), statusHtml(S, e, { full, formLabel: ctx.formLabel(e) }));
       edges($('c-res'));
       renderHow(S, e);
 
-      // the bars: each group that is shown, in the state's order, with its tip; the open one shows its rows under it
-      let order = 0;
-      const sorted = [...kinds];
-      const cost = /^cost:/.test(tab) ? tab.slice(5) : '';
-      secs.cost.hidden = !cost; secs.cost.style.order = -1;
-      if (cost) {
-        bars.cost.querySelector('.ap-bt').textContent = `Costs your ${COSTS[cost]}`; bars.cost.querySelector('.ap-tip').textContent = '';
-        bars.cost.setAttribute('aria-expanded', 'true'); panes.cost.hidden = false;
-        let list = costRows(S, e, cost, G, { mode, fly });
-        list = list.filter(offered);
-        const b = bonusRows(S, e, { mode, fly });
-        rowsBy.cost = list;
-        setHtml(panes.cost, listHtml(list.length ? '' : `<p class="ap-why-line">${esc(cost === 'bonus' && !b.available ? `No Bonus Action: ${b.why}` : `Nothing you can do now costs your ${COSTS[cost]}.`)}</p>`, list));
-      } else { panes.cost.hidden = true; bars.cost.setAttribute('aria-expanded', 'false'); }
-      const first = ctxNow.situation === 'turn' ? sorted[0] : null;
-      for (const id of Object.keys(secs)) {
-        if (id === 'cost') continue;
-        if (id === 'sheet') {
-          secs.sheet.hidden = false; secs.sheet.style.order = 99;
-          const bt = bars.sheet.querySelector('.ap-bt'), tp = bars.sheet.querySelector('.ap-tip');
-          if (bt.textContent !== 'Sheet') { bt.textContent = 'Sheet'; tp.textContent = 'Abilities, features, spells, story'; }
-          bars.sheet.setAttribute('aria-expanded', String(tab === 'sheet')); panes.sheet.hidden = tab !== 'sheet';
-          continue;
-        }
-        const g = G.groups.find((x) => x.id === id), on = !!g?.shown;
-        secs[id].hidden = !on;
-        if (!on) { bars[id].setAttribute('aria-expanded', 'false'); panes[id].hidden = true; if (panes[id].dataset.sig) setHtml(panes[id], ''); continue; }      // a group that is gone leaves nothing behind
-        secs[id].style.order = sorted.indexOf(g);
-        const bt = bars[id].querySelector('.ap-bt'), tp = bars[id].querySelector('.ap-tip');
-        if (bt.textContent !== g.label) bt.textContent = g.label;
-        const tip = g.tip ?? '';
-        if (tp.textContent !== tip) tp.textContent = tip;
-        const isOpen = id === tab;
-        bars[id].setAttribute('aria-expanded', String(isOpen)); bars[id].classList.toggle('off', !G.fight && (g.rows.length ? g.rows.every((r) => r.why) : !!g.why));
-        panes[id].hidden = !isOpen;
-        rowsBy[id] = g.offered;
-        // The likeliest row, inline, on my turn: the first group's first usable row (it replaces the old choice of a tab)
-        const lk = secs[id].querySelector('.ap-likely'), top = g === first && !isOpen ? g.offered.find((r) => !r.why && r.kind !== 'none' && r.kind !== 'hands') : null;
-        lk.hidden = !top;
-        if (top) { lk.dataset.rid = top.id; const t = `${top.label}${top.sub ? ` · ${top.sub}` : ''}`; if (lk.textContent !== t) lk.textContent = t; lk.setAttribute('aria-label', `${g.label}: ${top.label}`); }
-        order++;
-        if (!isOpen) { if (panes[id].dataset.sig) setHtml(panes[id], ''); continue; }
-        if (id === 'explore') { rowsBy.explore = g.rows; setHtml(panes.explore, exploreHtml(g.rows)); }
-        else if (id === 'spells') spellsPane(S, e, mode, G.fight);
-        else if (id === 'items') { rowsBy.items = [...(inv.light && (!G.fight || offered(inv.light)) ? [inv.light] : []), ...inv.uses.filter((r) => !G.fight || offered(r))]; itemsPane(S, e, inv, G.fight); }
+      // #750 part 2: the choices an armed action waits for, at the top of the list whatever filter is chosen. When they first appear the list goes back to its top, where they are.
+      const ch = my ? ctx.choices?.() ?? null : null;
+      choicesEl.hidden = !ch;
+      if (!ch) { choiceSeen = ''; setHtml(choicesEl, ''); } else { setHtml(choicesEl, choicesHtml(ch)); if (ch.key !== choiceSeen) { choiceSeen = ch.key; list.scrollTop = 0; } }
+      { const k = `${e.id}|${mode ? `${mode.kind}:${mode.id ?? ''}` : ''}|${plan.filter}`; if (k !== sfSeen) { sfSeen = k; filtersOpen = false; } }
+      if (filterSeen !== plan.filter) { filterSeen = plan.filter; list.scrollTop = 0; }
+
+      // the sections, in the plan's one order
+      const shown = new Map(plan.sections.map((s) => [s.id, s]));
+      const whole = plan.filter === 'all' || chosen.part === 'kind';
+      // #1249: a creature with no training for its armour is told why it casts nothing, also when a fight has taken every spell off the list.
+      const unfit = (plan.filter === 'all' || plan.filter === 'cast') && G.groups.find((g) => g.id === 'spells')?.why;
+      if (unfit && !shown.has('spells')) shown.set('spells', { id: 'spells', rows: [] });
+      if (shown.has('spells')) whyEl.hidden = whyEl.hidden || !!unfit;
+      secsEl.id = chosen.cost ? 'ap-cost' : 'ap-secs';
+      rowsBy = {};
+      for (const [id, box] of Object.entries(secs)) {
+        const sc = id === 'sheet' && !plan.filters.length ? null : shown.get(id), pane = panes[id];
+        box.hidden = !sc;
+        if (id === 'sheet') continue;
+        if (!sc) { if (pane.dataset.sig) setHtml(pane, ''); if (id === 'spells') { setHtml(spellRes, ''); setHtml(spellPlain, ''); } continue; }      // a section that is gone leaves nothing behind
+        const its = sc.rows;
+        rowsBy[id] = its;
+        if (id === 'spells') {
+          // Under All and Cast the section has its finder and its own sort; under another filter it is the rows that filter chose.
+          const full2 = plan.filter === 'all' || plan.filter === 'cast';
+          spellHead.hidden = !full2; spellRes.hidden = !full2; spellPlain.hidden = full2;
+          if (full2) { setHtml(spellPlain, ''); spellsPane(S, e, mode, G.fight, its); }
+          else { setHtml(spellRes, ''); setHtml(spellPlain, listHtml('', its)); }
+        } else if (id === 'items' && whole && plan.filter !== 'heal') itemsPane(S, e, inv, G.fight, !shown.has('attacks'));       // the Hands row is under Attack when that is on the page
         else if (id === 'reactions') reactionsPane(S, e, react);
-        else groupPane(S, e, id, g.offered, mode);
+        else if (id === 'explore' && whole) setHtml(pane, exploreHtml(its));
+        else groupPane(S, e, id, its, mode);
       }
-      // a creature that is down: the words, and no groups (R29, Decision 7)
+      // a creature that is down: the words, and no rows (R29, Decision 7)
       panes.down.hidden = ctxNow.situation !== 'down';
       if (ctxNow.situation === 'down') downPane(S, e);
       // a fight with nothing to do: one line, the engine's reason
-      const empty = G.empty && ctxNow.situation !== 'down';
+      const empty = G.empty && ctxNow.situation !== 'down' && plan.filter === 'all';
       noteEl.hidden = !empty; if (empty && noteEl.textContent !== G.empty) noteEl.textContent = G.empty;
-      { const host = ch && tab ? panes[cost ? 'cost' : tab] : null;
-        choicesEl.hidden = !host;
-        if (host) { setHtml(choicesEl, choicesHtml(ch)); if (host.firstChild !== choicesEl) host.prepend(choicesEl); }
-        else if (choicesEl.isConnected) choicesEl.remove(); }
       body.hidden = false;
-      // Where each bar goes (accordion.js): with a section open, the bars before it fill the rows above it and those after it the rows below, side by side.
-      const openId = cost ? 'cost' : tab, ids = [...(cost ? ['cost'] : []), ...sorted.map((g) => g.id), 'sheet'];
-      const { plan, cols, fold } = foldPlan(ids, openId, typeof matchMedia === 'function' && matchMedia(NARROW).matches);
-      for (const id of Object.keys(secs)) { const sp = `span ${plan.span[id] ?? cols}`; if (secs[id].style.gridColumn !== sp) secs[id].style.gridColumn = sp; secs[id].classList.toggle('open', plan.pinned && id === openId); }
-      { const tc = fold ? `repeat(${cols}, minmax(0, 1fr))` : ''; if (body.style.gridTemplateColumns !== tc) body.style.gridTemplateColumns = tc; body.toggleAttribute('data-fold', fold); }
-      const lead = (noteEl.hidden ? 0 : 1) + (panes.down.hidden ? 0 : 1);
-      const rowsCss = plan.pinned ? [...Array(lead).fill('auto'), ...plan.rows.map((r) => (r === 'open' ? 'minmax(164px, 1fr)' : 'auto'))].join(' ') : '';
-      if (body.style.gridTemplateRows !== rowsCss) body.style.gridTemplateRows = rowsCss;
-      page.classList.toggle('pin', plan.pinned);
-      body.dataset.open = tab && !cost ? tab : cost ? 'cost' : '';
-      body.toggleAttribute('data-open-any', !!tab);
-      card.dataset.tab = tab ?? '';
+      page.classList.add('pin');
+      card.dataset.filter = plan.filter;
       card.dataset.situation = ctxNow.situation;
-      if (tab && !cost && picking) { const pk = panes[tab]?.querySelector('.ap-pick'); pk?.focus?.({ preventScroll: true }); pk?.scrollIntoView?.({ block: 'nearest' }); }      // a short pane on a phone: the "Give it to" pick comes into view
-      return tab;
+      edges(rows.time); edges(rows.kind);
+      if (picking) { const pk = list.querySelector('.ap-pick'); pk?.focus?.({ preventScroll: true }); pk?.scrollIntoView?.({ block: 'nearest' }); }      // a short list on a phone: the "Give it to" pick comes into view
+      return plan.filter;
     },
-    get tab() { return openNow || card.dataset.tab; },
     choose,
   };
 }

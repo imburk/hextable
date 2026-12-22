@@ -57,7 +57,7 @@ body[data-token="right"] #hp-note { right: calc(16px + var(--safe-r)); bottom: c
 /* offline: a bar across the top; it takes no tap (the connection dot may be under it) */
 #offline-bar { position: fixed; z-index: 8; top: max(0px, var(--safe-t)); left: 0; right: 0; pointer-events: none; padding: 8px 14px; background: var(--bad); color: #fff; font-size: 14px; text-align: center; }
 #offline-bar[hidden] { display: none; }
-body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.offline #c-end { opacity: .45; }
+body.offline #ap-body .ap-row, body.offline #c-res button, body.offline #c-end { opacity: .45; }
 #offline-why[hidden], #dead-line[hidden] { display: none; }
 #offline-why, #dead-line { margin: 8px 0 0; }
 #dead-line { padding: 8px 10px; border: 1px solid var(--bad); border-radius: var(--radius); }
@@ -224,7 +224,7 @@ body[data-menu-motion="appear"] :is(.arc-b, .ab-label) { transition: none !impor
 .acc-body > section { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 .acc-body > section:first-child, .acc-body > .sec-screen > section:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .acc-body > :first-child { margin-top: 0; }
-body[data-menu-motion="appear"] .acc-chev, body[data-menu-motion="appear"] .ap-chev { transition: none; }
+body[data-menu-motion="appear"] .acc-chev { transition: none; }
 @media (prefers-reduced-motion: reduce) { .acc-chev { transition: none; } }
 /* pinned: the screen does not scroll, the page fills it, and the open section takes what the bars leave (never under 164 px: a shorter screen scrolls the page instead) */
 #drawer-body:has(> .tabpanel.pin:not([hidden])) { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 8px; }

@@ -26,7 +26,7 @@ test('the quick-action rows and plans are gone from the action panel, and the pa
   const ap = up('actionpanel.js');
   assert.doesNotMatch(ap, /quickRows|quickPlan|noFoeInReach|QUICK_MORE|QUICK_KINDS|runQuick|quickNow|featTurn|doorRows/);
   assert.doesNotMatch(ap, /\n    (quick|feats): \(\) =>/);
-  assert.match(ap, /export function featurePlan/, 'featurePlan stays until T3 of #2020 (the strip of the sheet is drawn from it)');
+  assert.doesNotMatch(ap, /featurePlan|ap-feats|data-cost=/, 'T3 of #2020: the strip of feature chips and the time chips of the status line are gone');
 });
 
 test('key N ends the turn through the sheet\'s own function, for the creature up, when it is the viewer\'s to end or skip', () => {

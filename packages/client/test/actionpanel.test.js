@@ -208,6 +208,9 @@ test('Attacks: a monster lists its actions, Multiattack, recharge and uses a day
   assert.match(attackRows(s, spent)[0].sub, /recharge 5–6/);
 });
 
+// The turn's budget is on the sheet's filters (#2020 T3), no longer in the status line.
+const onFilters = (s, e, budget = { ...s.encounter.budget }) => Object.fromEntries(AP.sheetPlan(s, e, groupsFor(s, e, panelContext(s, e, { mine: true, dm: false }), {}), { budget }).filters.map((f) => [f.id, f.sub]));
+
 test('Haste (#1066): with only the extra action left, Dash, Disengage and an attack are offered; Dodge and Search are not; the status shows the extra action', () => {
   const s = newGame(7), e = inFightAs(s, 'fighter');
   s.effects.push({ id: 'fxh', name: 'Haste', spell: 'haste', source: e.id, conc: true, lasts: '1 minute', until: null, parts: [{ target: e.id, extra: ['attack', 'dash', 'disengage', 'hide', 'utilize'] }] });
@@ -217,7 +220,7 @@ test('Haste (#1066): with only the extra action left, Dash, Disengage and an att
   for (const id of ['dash', 'disengage']) assert.equal(rows.find((r) => r.id === id).why, '');
   for (const id of ['dodge', 'search']) assert.match(rows.find((r) => r.id === id).why, /already used an action/);
   assert.equal(attackRows(s, e).find((r) => r.id.startsWith('atk:')).why, '');
-  assert.match(statusHtml(s, e, { mine: true, full: true, budget: { ...s.encounter.budget } }), /Extra action/);
+  assert.equal(onFilters(s, e).action, 'ready', 'the extra action is an action to use');
   ok(apply(s, { type: 'dash', actor: e.id }, DM));
   assert.match(moveRows(s, e).find((r) => r.id === 'dash').why, /already used an action/);
 });
@@ -304,7 +307,8 @@ test('movement left is shown in whole feet, rounded down, on a square map only; 
   const s = newGame(7, { grid: 'square' }), e = inFightAs(s, 'fighter');
   s.encounter.budget.move = 30 - 5 * Math.SQRT2;
   assert.equal(moveBudget(s, e).left, 22);
-  assert.match(statusHtml(s, e, { mine: true, full: true, budget: { ...s.encounter.budget, attacksLeft: 0 } }), /Move 22 ft/);
+  assert.equal(onFilters(s, e, { ...s.encounter.budget, attacksLeft: 0 }).move, '22 ft left');
+  assert.doesNotMatch(statusHtml(s, e, { full: true }), /Move|Action|data-cost/, 'the status line holds no time chips');
 });
 
 // ---------- the Spells tab (T4b) ----------
@@ -1383,9 +1387,9 @@ test('a held foe on its commanded turn: the mark makes it the player\'s, rows dr
   assert.match(hide.sub, /^Stealth · DC 15$/);
   assert.match(search.sub, /^(?:\S.* )?Perception · /);
   assert.ok(rows.every((r) => !/ {2}/.test(r.sub ?? '')), 'no doubled space');
-  const html = statusHtml(v, rec, { mine: true, full: false, budget: { ...v.encounter.budget, attacksLeft: 0 } });
-  assert.match(html, /Move 30 ft/);
-  assert.match(html, /Action/);
+  const on = onFilters(v, rec, { ...v.encounter.budget, attacksLeft: 0 });
+  assert.equal(on.move, '30 ft left');
+  assert.equal(on.action, 'ready');
 });
 
 // #1712: the same foe with Spellcasting (a Mage), as the caster's player is sent it on the commanded turn: its spell lines and the features it can use, with their uses left, and the numbers its casts use, no ability scores. The Spells group
@@ -1545,29 +1549,6 @@ test('Reactions out of a fight: last among the free bars, shown for a creature w
 
 const AP = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 // ---------- #1994: the open group on a phone, a touch heal that cannot reach anyone hurt, a caster with no weapon ----------
-test('1994: on a phone a pinned page folds the bars after the open group into one row; a wide screen and a page with nothing open keep the plan of 6', async () => {
-  const { foldPlan } = await import(pathToFileURL(join(tmp, 'actionpanel.js'))), { gridPlan } = await import(pathToFileURL(join(tmp, 'accordion.js')));
-  const ids = ['attacks', 'spells', 'heal', 'move', 'defend', 'reactions', 'items', 'sheet'];
-  const wide = foldPlan(ids, 'heal', false);
-  assert.deepEqual(wide, { plan: gridPlan(ids, 'heal'), cols: 6, fold: false }, 'a wide screen is as it was');
-  assert.deepEqual(wide.plan.rows, ['bar', 'open', 'bar', 'bar'], 'three bars to a row there: three rows around the open one');
-  const phone = foldPlan(ids, 'heal', true);
-  assert.equal(phone.fold, true); assert.equal(phone.cols, 60);
-  assert.deepEqual(phone.plan.rows, ['bar', 'open', 'bar'], 'five after the open one: 3+2 became 5 in a row below');
-  const five = foldPlan(['attacks', 'spells', 'heal', 'move', 'defend', 'reactions', 'sheet'], 'heal', true).plan;
-  assert.deepEqual(five.rows, ['bar', 'open', 'bar'], 'four after: one row');
-  assert.deepEqual(['move', 'defend', 'reactions', 'sheet'].map((id) => five.span[id]), [15, 15, 15, 15], '60 columns shared by four');
-  assert.deepEqual(['attacks', 'spells'].map((id) => five.span[id]), [30, 30]);
-  assert.equal(five.span.heal, 60);
-  const none = foldPlan(ids, '', true);
-  assert.deepEqual(none, { plan: gridPlan(ids, ''), cols: 6, fold: false }, 'nothing open: nothing pinned, nothing folded');
-  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
-    const list = ['a', ...Array.from({ length: n }, (_, i) => `b${i}`)], p = foldPlan(list, 'a', true).plan;
-    assert.equal(p.rows.length, 1 + Math.ceil(n / 5), `${n} bars after: rows of at most five`);
-    for (const id of list.slice(1)) assert.ok(Number.isInteger(p.span[id]) && p.span[id] >= 10, `${n}: whole columns, at least a sixth of the width`);
-  }
-});
-
 test('1994: in the Heal group a touch healing spell is greyed when the only one hurt is out of reach, as Stabilise is; Healing Word, a hurt caster, a friend beside the caster and a party with nobody hurt change nothing', () => {
   const s = fight(), e = s.entities.cleric, pal = s.entities.rogue;
   e.pos = { q: 0, r: 0, z: 0 }; for (const x of Object.values(s.entities)) if (x.id !== e.id && x.side === 'party') x.pos = { q: 20 + (x.id.length), r: 20, z: 0 };
