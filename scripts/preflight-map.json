@@ -657,7 +657,9 @@
       "packages/rules/src/adventure.js"
     ],
     "tests": [
-      "packages/rules/test/adventure-example.test.js"
+      "packages/rules/test/adventure-example.test.js",
+      "packages/rules/test/adventure-places.test.js",
+      "packages/server/test/twin-places.test.js"
     ],
     "why": "the repo's example module is a folder the script must build and lint clean, every monster an SRD id, and free of the trademark words outside the attribution (A8)"
   },

@@ -32,6 +32,36 @@ A module is a folder, not a zip. Write the folder; the script builds the zip.
 Do not write `manifest`, `data` or `pictures` in `adventure.json`: the script writes
 them. Do not write `licence.srd`: the script writes the SRD sentence.
 
+## Where things are on the map
+
+A handout, a scene and a note can say where they are, and the game lists them for
+the DM in the order the party meets them. A place is a region of a map, or one
+cell of one level:
+
+    "at": { "map": "mill", "region": "cellar" }
+    "at": { "map": "mill", "level": "ground", "q": 3, "r": 1 }
+
+- A note's `at` is required. A handout's and a scene's are optional.
+- A handout may have `found`, one line of at most 120 letters for the DM: how the
+  party comes by it ("In the desk drawer; a Search finds it").
+- A scene may list up to 20 `handouts` by id, the ones handed over in it. A
+  handout with no `at` of its own is listed where its scene is.
+- An encounter needs nothing new: it is in its `region`, or else where its first
+  creature stands.
+- The order is the start map first, and in each map its `regions` as the map lists
+  them, so draw or write the rooms in the order the party walks them. Where that is
+  not so, `route` in `adventure.json` corrects it: a list of
+  `{ "map": "mill", "region": "yard" }`, at most 500. Regions it leaves out follow.
+
+`lint`, `read` and `build` name the handouts and scenes that have no place and
+that no scene lists (`handouts/ledger: no place given.`). That is advice: the
+module is still accepted. Check the order too; a scene that happens away from the
+map simply has no `at`.
+
+Where things are is the DM's alone: players are sent none of it. The DM's screen
+will show it, so a DM who shares that screen shows it too. A game older than these
+keys refuses a module that uses them, naming the key.
+
 ## Build, lint and read
 
 Run these from the repository root. Nothing is installed.

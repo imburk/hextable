@@ -9,6 +9,8 @@
 //   readAdventureJson(input, opts)        the JSON form (Decision 1): { ok, problems, unpacked } with the pictures checked (pass 4)
 //   placeIn(map, region, bodies, taken)   where creatures set down in a region stand, with no dice (Decision 3)
 //   refusal(result, n)                    the first ten problems and "and 14 more.", as the spec words a refusal
+//   whereOf(module, section, item, opts)  where an item is: a place on a map, the scene it is handed over in, or null (docs/specs/adventure-places.md)
+//   byPlace(module, record, opts)         a module's items by place, in the order the party meets them (the same spec, Decision 3)
 //
 // Pure: no I/O, no clock, no randomness, never a zip and never a picture's bytes except through the JSON form. Nothing
 // here changes the engine; it reads the engine's own tables (SETTINGS, the sheet check, the map linter, the placing
@@ -26,7 +28,7 @@ import { emptyCampaign, unresolvedHomebrew } from './engine/dm.js';
 import { VERSION } from './migrate.js';
 import { partyProblems, seatParty } from './scenario.js';
 import { validate } from './derive.js';
-import { col } from './grid.js';
+import { col, gridOf, parse } from './grid.js';
 import { newPlacing, placeAt, placeInRegion, placeWith } from './engine/dm.js';
 
 export const ADVENTURE_FORMAT = 'hextable-adventure';
@@ -43,7 +45,8 @@ export const ADVENTURE_LIMITS = Object.freeze({
   pictures: 300, pictureBytes: 5 * MB, picturesBytes: 90 * MB,
   encounters: 200, creatures: 40, creaturesTotal: 1000,
   npcs: 200, scenes: 100, handouts: 200, notes: 500, links: 20, pregens: 8,
-  name: 60, title: 80,
+  route: 500, sceneHandouts: 20,
+  name: 60, title: 80, found: 120,
   text: 2000, blurb: 500, weather: 500, licenceText: 8000,
   id: 40, by: 200, attribution: 500, srd: 1000, present: 20,
   depth: 16, string: 8000, key: 200, problems: 100,
@@ -61,7 +64,7 @@ const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
 const HIDING = /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 const TEXT_KEYS = new Set(['readAloud', 'notes', 'dm', 'roleplay', 'tactics', 'text', 'weather', 'blurb', 'attribution', 'srd']);
 const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-const SECTIONS = ['settings', 'start', 'links', 'maps', 'world', 'markets', 'shops', 'homebrew', 'encounters', 'npcs', 'scenes', 'handouts', 'notes', 'pregens'];
+const SECTIONS = ['settings', 'start', 'links', 'maps', 'world', 'markets', 'shops', 'homebrew', 'encounters', 'npcs', 'scenes', 'handouts', 'notes', 'route', 'pregens'];
 // Not in this game yet: read, named in the report, and the module is added without them.
 const LATER = { world: 'the atlas', markets: 'markets', shops: 'stores' };
 // Settings a module may preset that `SETTINGS` does not hold yet (docs/specs/portable-characters.md, Decision 5).
@@ -81,8 +84,8 @@ const KEYS = {
   creature: ['monster', 'count', 'at', 'hidden', 'name'],
   budget: ['difficulty', 'level', 'size'],
   npc: ['id', 'name', 'monster', 'portrait', 'roleplay', 'scenes'],
-  scene: ['id', 'title', 'image', 'present', 'notes', 'readAloud'],
-  handout: ['id', 'title', 'text', 'asset'],
+  scene: ['id', 'title', 'image', 'present', 'notes', 'readAloud', 'at', 'handouts'],
+  handout: ['id', 'title', 'text', 'asset', 'at', 'found'],
   note: ['id', 'at', 'title', 'readAloud', 'dm'],
   pregen: ['id', 'sheet'],
 };
@@ -268,10 +271,11 @@ function mapShape(doc) {
 // pictures the module came with (the wrapper's list; the JSON form's reader gives it too); a module without them in
 // hand is a lean copy of it. Returns:
 //   { ok, problems, more, unsupported: [{ section, sentence }], missing: [asset ids], unused: [asset ids],
-//     encounters: { [id]: { xp, creatures, standIns } } }
+//     encounters: { [id]: { xp, creatures, standIns } }, unplaced: [{ section, id }] }
+// `unplaced` is advice for the author, never a problem: the handouts and scenes with no place and no scene that lists them.
 // `ok` means nothing refuses the module. `problems` holds at most `limits.problems` sentences, `more` how many were left out.
 export function lintAdventure(unpacked, opts = {}) {
-  const out = { ok: false, problems: [], more: 0, unsupported: [], missing: [], unused: [], encounters: {}, packs: { carried: [], wanted: [] } };
+  const out = { ok: false, problems: [], more: 0, unsupported: [], missing: [], unused: [], encounters: {}, packs: { carried: [], wanted: [] }, unplaced: [] };
   try {
     // The module's own packs are lent to every check that reads the rules (a map's `hb-` object kinds, a hero built on a homebrew subclass, a
     // monster of the pack) for the length of the lint. Another table's homebrew installed at the time cannot be set aside (`using` does not
@@ -521,6 +525,20 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
     }
   }
 
+  // A place on a map (docs/specs/adventure-places.md, Decision 1): a region, or one cell of one level. One check for notes, handouts and scenes.
+  const place = (path, at) => {
+    if (!isRec(at)) { say(path, 'must be { map, region } or { map, level, q, r }.'); return; }
+    const cell = at.region === undefined && ['level', 'q', 'r'].some((k) => at[k] !== undefined);
+    closed(at, cell ? ['map', 'level', 'q', 'r'] : ['map', 'region'], path);
+    if (typeof at.map !== 'string' || !own(data.maps, at.map)) { say(path, `the map ${quote(at.map)} is not in this module.`); return; }
+    const m = maps.get(at.map);
+    if (!m) return;                                     // the map itself is refused above
+    if (!cell) { if (typeof at.region !== 'string' || !m.regions.has(at.region)) say(path, `Region ${quote(at.region)} is not a region of this map.`); return; }
+    if (typeof at.level !== 'string' || !m.levels.has(at.level)) say(path, `Level ${quote(at.level)} is not a level of this map.`);
+    else if (!Number.isInteger(at.q) || !Number.isInteger(at.r)) say(path, 'a cell is { map, level, q, r }, with whole numbers for q and r.');
+    else if (!Object.hasOwn(m.doc.levels.find((l) => l.id === at.level).tiles, col(at))) say(path, `there is no floor at ${at.q},${at.r} on level ${at.level}.`);
+  };
+
   // npcs and scenes are checked together (each names the other); ids first.
   const npcs = data.npcs === undefined ? [] : list('npcs', data.npcs, L.npcs, 'NPCs') ?? [];
   const scenes = data.scenes === undefined ? [] : list('scenes', data.scenes, L.scenes, 'scenes') ?? [];
@@ -637,6 +655,7 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
   });
 
   // scenes
+  const handoutIds = new Set((Array.isArray(data.handouts) ? data.handouts : []).filter(isRec).map((h) => h.id));
   scenes.forEach((sc, i) => {
     if (!isRec(sc)) return;
     const path = `scenes/${idOf(sc, i)}`;
@@ -656,6 +675,18 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
         });
       }
     }
+    if (sc.at !== undefined) place(`${path}/at`, sc.at);
+    if (sc.handouts !== undefined) {
+      const l = list(`${path}/handouts`, sc.handouts, L.sceneHandouts, 'handouts');
+      if (l) {
+        const seen = new Set();
+        l.forEach((h, j) => {
+          if (typeof h !== 'string' || !handoutIds.has(h)) say(`${path}/handouts/${j}`, `the handout ${quote(h)} is not in this module.`);
+          else if (seen.has(h)) say(`${path}/handouts/${j}`, `${quote(h)} is listed twice.`);
+          else seen.add(h);
+        });
+      }
+    }
   });
 
   // handouts
@@ -668,6 +699,8 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
     str(`${path}/title`, h.title, L.title, { label: 'a title' });
     str(`${path}/text`, h.text, L.text, { required: false });
     picture(`${path}/asset`, h.asset);
+    if (h.at !== undefined) place(`${path}/at`, h.at);
+    str(`${path}/found`, h.found, L.found, { required: false });
     if (!(typeof h.text === 'string' && h.text.trim()) && h.asset === undefined) say(path, 'needs a picture or some text.');
   });
 
@@ -681,14 +714,33 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
     str(`${path}/title`, n.title, L.title, { label: 'a title' });
     str(`${path}/readAloud`, n.readAloud, L.text, { required: false });
     str(`${path}/dm`, n.dm, L.text, { required: false });
-    const at = n.at;
-    if (!isRec(at)) say(`${path}/at`, 'must be { map, region }.');
-    else {
-      closed(at, ['map', 'region'], `${path}/at`);
-      if (typeof at.map !== 'string' || !own(data.maps, at.map)) say(`${path}/at`, `the map ${quote(at.map)} is not in this module.`);
-      else if (maps.has(at.map) && (typeof at.region !== 'string' || !maps.get(at.map).regions.has(at.region))) say(`${path}/at`, `Region ${quote(at.region)} is not a region of this map.`);
-    }
+    place(`${path}/at`, n.at);
   });
+
+  // route: the order of the map's places, where the order of its regions is not the order the party walks them
+  if (data.route !== undefined) {
+    const l = list('route', data.route, L.route, 'places');
+    const seen = new Set();
+    if (l) l.forEach((p, i) => {
+      const path = `route/${i}`;
+      if (!isRec(p)) { say(path, 'must be { map, region }.'); return; }
+      closed(p, ['map', 'region'], path);
+      if (typeof p.map !== 'string' || !own(data.maps, p.map)) say(path, `the map ${quote(p.map)} is not in this module.`);
+      else if (maps.has(p.map)) {
+        const key = JSON.stringify([p.map, p.region]);
+        if (typeof p.region !== 'string' || !maps.get(p.map).regions.has(p.region)) say(path, `Region ${quote(p.region)} is not a region of this map.`);
+        else if (seen.has(key)) say(path, `the region ${quote(p.region)} of the map ${quote(p.map)} is listed twice.`);
+        else seen.add(key);
+      }
+    });
+  }
+
+  // what the author may still want to place
+  const inScene = new Set(scenes.filter(isRec).flatMap((sc) => (Array.isArray(sc.handouts) ? sc.handouts : [])));
+  out.unplaced = [
+    ...scenes.filter((sc) => isRec(sc) && idOk(sc.id) && sc.at === undefined).map((sc) => ({ section: 'scenes', id: sc.id })),
+    ...handouts.filter((h) => isRec(h) && idOk(h.id) && h.at === undefined && !inScene.has(h.id)).map((h) => ({ section: 'handouts', id: h.id })),
+  ];
 
   // pregens: sheets the engine's own check accepts
   const pregens = data.pregens === undefined ? [] : list('pregens', data.pregens, L.pregens, 'heroes') ?? [];
@@ -879,7 +931,11 @@ export function rewriteAssets(data, ids = {}) {
   for (const n of Array.isArray(out.npcs) ? out.npcs : []) if (n?.portrait !== undefined) { const a = to(n.portrait); if (a) n.portrait = a; else delete n.portrait; }
   if (Array.isArray(out.handouts)) {
     for (const h of out.handouts) if (h?.asset !== undefined) { const a = to(h.asset); if (a) h.asset = a; else delete h.asset; }
-    out.handouts = out.handouts.filter((h) => (typeof h?.text === 'string' && h.text.trim()) || h?.asset !== undefined);
+    const had = out.handouts;
+    out.handouts = had.filter((h) => (typeof h?.text === 'string' && h.text.trim()) || h?.asset !== undefined);
+    // A scene never lists a handout that was just left out, so the data the table keeps still lints.
+    const lost = new Set(had.filter((h) => !out.handouts.includes(h)).map((h) => h?.id));
+    if (lost.size) for (const sc of Array.isArray(out.scenes) ? out.scenes : []) if (Array.isArray(sc?.handouts)) sc.handouts = sc.handouts.filter((id) => !lost.has(id));
   }
   return { data: out, dropped: [...dropped] };
 }
@@ -893,6 +949,114 @@ export function itemOf(module, record, section, id) {
   const edit = record?.delta?.prep?.[`${section}/${id}`];
   if (edit?.removed) return null;
   return { ...structuredClone(base), ...structuredClone(edit?.set ?? {}) };
+}
+
+// ---------- places on a module's maps (docs/specs/adventure-places.md, stage P1) ----------
+// Worked out from the DM's copy of the module and nothing else: no state, no action, nothing a player is sent.
+const ROOM_GONE = 'its room is not on the map now';
+const PLACED_KINDS = ['notes', 'encounters', 'scenes', 'handouts'];         // the order within one place
+const records = (v) => (Array.isArray(v) ? v.filter(isRec) : []);
+
+// The map a place is read on: the one the caller holds live (`opts.maps`), else the module's own.
+function mapOf(module, id, opts) {
+  if (!own(module?.data?.maps, id)) return null;
+  const doc = (own(opts.maps, id) ? opts.maps[id] : null) ?? module.data.maps[id];
+  if (!isRec(doc)) return null;
+  return Array.isArray(doc.levels) ? doc : migrateMap(structuredClone(doc));      // only a map of before the levels needs migrating
+}
+
+// `at` on the map `mapId`, as { map, level, region, cell }. `level` null: the map no longer has the room (or the level) it names.
+function spotOf(module, mapId, at, opts) {
+  const doc = mapOf(module, mapId, opts);
+  if (!doc || !isRec(at)) return null;
+  const regions = records(doc.regions), levels = records(doc.levels);
+  if (typeof at.region === 'string') {
+    const r = regions.find((x) => x.id === at.region);
+    return { map: mapId, level: r?.hexes?.length ? r.level : null, region: at.region, cell: null };
+  }
+  if (!Number.isInteger(at.q) || !Number.isInteger(at.r)) return null;
+  // A creature's cell may leave the level out: the first level with ground there, as the linter and `stage` read it.
+  const level = at.level === undefined ? levels.find((l) => own(l.tiles, col(at))) : levels.find((l) => l.id === at.level);
+  const region = level ? regions.find((r) => r.level === level.id && r.hexes?.includes(col(at))) : undefined;
+  return { map: mapId, level: level?.id ?? null, region: region?.id ?? null, cell: { q: at.q, r: at.r } };
+}
+
+// Where one item is: { map, level, region | null, cell | null }, or { scene } for a handout with no place that a scene hands over (the first
+// scene in the file that lists it), or null. An encounter is at its `region`, else where its first creature stands. `level` is null when
+// the map no longer has that room. `opts.maps`: { [map id]: map document } held live; `opts.record`: the table's record, for the DM's edits.
+export function whereOf(module, section, item, opts = {}) {
+  if (!isRec(item) || !PLACED_KINDS.includes(section)) return null;
+  if (section === 'encounters') return spotOf(module, item.map, typeof item.region === 'string' ? { region: item.region } : item.creatures?.[0]?.at, opts);
+  if (item.at !== undefined) return spotOf(module, item.at?.map, item.at, opts);
+  if (section !== 'handouts') return null;
+  // A scene's `handouts` is not a field the DM edits, so only a scene that lists it is read (and left out when the DM took it out).
+  const scene = records(module?.data?.scenes).find((x) => Array.isArray(x.handouts) && x.handouts.includes(item.id) && itemOf(module, opts.record, 'scenes', x.id));
+  return scene ? { scene: scene.id } : null;
+}
+
+// The cell of a region nearest the middle of its cells (of two as near, the lower q, then r): where a mark stands.
+function middleCell(grid, keys) {
+  const cells = keys.map((k) => { const c = parse(k); return { q: c.q, r: c.r, p: grid.center(c) }; });
+  const mid = [0, 1].map((i) => cells.reduce((sum, c) => sum + c.p[i], 0) / cells.length);
+  const off = (c) => Math.round(((c.p[0] - mid[0]) ** 2 + (c.p[1] - mid[1]) ** 2) * 1000);
+  const best = cells.reduce((a, c) => ((off(c) - off(a) || c.q - a.q || c.r - a.r) < 0 ? c : a));
+  return { q: best.q, r: best.r };
+}
+
+// The module's notes, encounters, scenes and handouts by place, in the order the party meets them: first what comes before the map (the start
+// scene when it has no place, and the handouts it lists), then the places of the start map and of each other map, then what has no place.
+// Within a map the regions named in `data.route` come first, in that order, then the rest as the map lists them; a cell in no region is a
+// place of its own after the last region of its level. An item the DM took out is left out. Returns
+// [{ key, kind: 'before' | 'place' | 'none', map?, level?, region?, cell?, name, levelName, anchor, items: [{ section, id, why? }] }].
+export function byPlace(module, record, opts = {}) {
+  const data = isRec(module?.data) ? module.data : {};
+  const o = { ...opts, record };
+  const live = Object.fromEntries(PLACED_KINDS.map((s) => [s, records(data[s]).map((x) => itemOf(module, record, s, x.id)).filter(Boolean)]));
+  const opening = live.scenes.find((x) => x.id === data.start?.scene && x.at === undefined)?.id;
+  const before = [], none = [], spots = new Map();
+  for (const section of PLACED_KINDS) {
+    for (const item of live[section]) {
+      const entry = { section, id: item.id };
+      let at = whereOf(module, section, item, o), scene = section === 'scenes' ? item.id : undefined;
+      if (at?.scene !== undefined) { scene = at.scene; at = whereOf(module, 'scenes', live.scenes.find((x) => x.id === scene), o); }
+      if (!at && opening !== undefined && scene === opening) before.push(entry);
+      else if (!at) none.push(entry);
+      else if (at.level === null) none.push({ ...entry, why: ROOM_GONE });
+      else {
+        const key = at.region !== null ? `${at.map}/${at.region}` : `${at.map}/${at.level}:${at.cell.q},${at.cell.r}`;
+        if (!spots.has(key)) spots.set(key, { ...at, cell: at.region !== null ? null : at.cell, items: [] });
+        spots.get(key).items.push(entry);
+      }
+    }
+  }
+  const out = [];
+  const group = (kind, name, items) => { if (items.length) out.push({ key: kind, kind, name, levelName: null, anchor: null, items }); };
+  group('before', 'Before the map', before);
+  const ids = isRec(data.maps) ? Object.keys(data.maps) : [], first = data.start?.map;
+  for (const mapId of ids.includes(first) ? [first, ...ids.filter((id) => id !== first)] : ids) {
+    const doc = mapOf(module, mapId, opts);
+    if (!doc) continue;
+    const levels = records(doc.levels), regions = records(doc.regions), grid = gridOf(doc);
+    const byId = new Map(regions.map((r) => [r.id, r]));
+    const route = records(data.route).filter((x) => x.map === mapId && byId.has(x.region)).map((x) => byId.get(x.region));
+    const rooms = [...new Set([...route, ...regions])];
+    const last = new Map(rooms.map((r, i) => [r.level, i]));
+    const put = (key, spot, name, cell) => {
+      const levelName = levels.find((l) => l.id === spot.level)?.name || spot.level;
+      out.push({ key, kind: 'place', map: mapId, level: spot.level, region: spot.region, cell: spot.cell, name, levelName, anchor: { level: spot.level, ...cell }, items: spot.items });
+    };
+    const loose = (level) => [...spots].filter(([, p]) => p.map === mapId && p.region === null && p.level === level)
+      .sort(([, a], [, b]) => a.cell.q - b.cell.q || a.cell.r - b.cell.r)
+      .forEach(([key, p]) => put(key, p, `A spot at ${p.cell.q},${p.cell.r}`, p.cell));
+    rooms.forEach((r, i) => {
+      const key = `${mapId}/${r.id}`, spot = spots.get(key);
+      if (spot) put(key, spot, r.name || r.id, middleCell(grid, r.hexes));
+      if (last.get(r.level) === i) loose(r.level);
+    });
+    for (const l of levels) if (!last.has(l.id)) loose(l.id);
+  }
+  group('none', 'No place given', none);
+  return out;
 }
 
 const fillError = (m) => { throw new Error(m); };

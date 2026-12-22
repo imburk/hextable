@@ -1,7 +1,7 @@
 # Spec: a module's handouts, scenes and encounters, tied to places on its map
 
-Status: draft by an agent, to be reviewed by the design owner. Issue #2022. Nothing here is built. No code is written
-by this spec. It adds to [adventure modules](adventure-module.md) (Decisions 2, 3 and 8) and changes none of its rules.
+Status: draft by an agent, to be reviewed by the design owner. Issue #2022. P1 (the format, its checks and the order,
+#2054) is built; see "Build notes". P2 to P6 are not. It adds to [adventure modules](adventure-module.md) (Decisions 2, 3 and 8) and changes none of its rules.
 
 Style follows `adventure-module.md` and `turn-from-sheet.md`.
 
@@ -388,3 +388,26 @@ Work proceeds on the default unless he says otherwise.
    staged fight names them too, once, never during a fight. *Default: yes.*
 8. **Things that hold something** say so to the DM under the pointer ("Crate · … is found here"). *Default: yes, with
    the marks (P4).*
+
+## Build notes
+
+### P1: the format, its checks and the order (#2054)
+
+Built as written: `handouts[].at` and `found`, `scenes[].at` and `handouts`, the section `route`, `notes[].at` by region
+or cell, `ADVENTURE_LIMITS.found`, `route` and `sceneHandouts` (20), one place check, `unplaced`, `whereOf`, `byPlace`,
+the example placed (gate scene in the yard, ledger page in the cellar with a `found` line). What was settled:
+
+- **`unplaced`** is `[{ section, id }]`, scenes first, then handouts, each in file order. A scene with no `at` is listed
+  even when it is the start's scene. `lint`, `read` and `build` print one line each: `handouts/ledger: no place given.`
+- **`whereOf`** takes `opts.record` as well as `opts.maps`, so a scene the DM took out hands nothing over. `level: null`
+  in its answer means the map no longer has that room (the region is gone or has no cells, or the level is gone). A cell
+  in a region answers with both `region` and `cell`; its place in `byPlace` is the region's.
+- **"The first scene that lists it"** is the first in the file, also when a later one is the start's scene.
+- **`byPlace`**: `levelName` and `anchor` are `null` for `before` and `none`. A cell in no region is named "A spot at
+  q,r". A level with loose cells and no region of its own comes after the map's regions. An item whose room is gone
+  carries `why: 'its room is not on the map now'`. `anchor` is the region's cell nearest the mean of its cell centres
+  (of two as near, the lower q, then r), in whatever grid the map is on.
+- **A lean copy.** `rewriteAssets` leaves a handout with neither text nor picture out of the kept data (as before); it
+  now takes that id out of every scene's `handouts` too, so the kept data still lints.
+- **The twin test** (`twin-places.test.js`) was shown failing with the module frame sent to every approved member
+  (`tables.js`, `addModuleTo`, the role test removed for one run): both players differed at `module.hash`.

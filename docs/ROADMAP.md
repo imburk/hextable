@@ -33,6 +33,6 @@ Alongside: the first release tag `v0.1.0` (Three.js is the default; the lead tag
 - 3D character models, then animation ([renderer spec](specs/renderer.md)); the DM's own models as a private pack per table ([model packs](specs/model-packs.md), designed, not built).
 - Persistent world across sessions; AI DM and AI characters reading the timeline.
 - Rest of travel, shops and modules: stages after those above, in their specs.
-- A module's handouts, scenes and encounters tied to places on its map, listed for the DM in the order the party meets them, with a mark on the DM's map for each ([adventure places](specs/adventure-places.md), designed, not built).
+- A module's handouts, scenes and encounters tied to places on its map, listed for the DM in the order the party meets them, with a mark on the DM's map for each ([adventure places](specs/adventure-places.md); P1, the format and the order, built; the screen not).
 - Portable characters ([spec](specs/portable-characters.md)); outside dice ([spec](specs/outside-dice.md)); the homebrew builder ([spec](specs/homebrew.md)).
 - The official online service, a separate project: [service](service/FOUNDING.md).
