@@ -132,8 +132,102 @@ async function walls(browser, url, label, opts) {
   });
 }
 
+// ---------- the cut-away by room (docs/specs/buildings-look.md, B4) ----------
+// Two rooms traced along hex sides, as a map is before its walls are straightened, with an open way between them. A hero is selected in the west room: the camera
+// south of it, the room's walls toward the camera are cut down and its far walls stand. The hero walks into the east room: that room opens instead. Turned through
+// a whole turn, no run of the walls goes up or down more than twice.
+async function rooms(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch;
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-rooms-${n}.png` }); };
+      // The cut as the renderer has it now, with the camera over `at` looking north (yaw 0: the camera south): the room, and for each run of it whether it is cut.
+      const look = (at, yaw = 0) => page.evaluate(async ([h, y]) => {
+        const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R.inner ?? window.hextable.R, w = G.toWorld(h);
+        R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.yawGoal = null; R.cam.yaw = y; R.cam.dist = 22;
+        await new Promise((r) => setTimeout(r, 500));
+        const room = R.cutLook?.room ?? null, cut = new Set(R.cutSig ? R.cutSig.split(',') : []);
+        const runs = R.floorData.flatMap((fl) => fl.runs ?? []).filter((r) => r.rooms.left.includes(room) || r.rooms.right.includes(room)).map((r) => ({ id: r.id, y: r.mid[1], cut: r.keys.every((k) => cut.has(k)), whole: r.keys.every((k) => cut.has(k)) || r.keys.every((k) => !cut.has(k)) }));
+        return { room, runs, centre: R.cutLook?.centre ?? null };
+      }, [at, yaw]);
+      const check = (v, where) => {
+        if (!v.room) throw new Error(`${where}: the renderer has no room for the hero`);
+        if (v.runs.some((r) => !r.whole)) throw new Error(`${where}: a run is cut in part`);
+        const near = v.runs.filter((r) => r.y > v.centre[1] + 3), far = v.runs.filter((r) => r.y < v.centre[1] - 3);
+        if (!near.length || !near.every((r) => r.cut)) throw new Error(`${where}: the room's walls toward the camera are not all down: ${JSON.stringify(near)}`);
+        if (!far.length || far.some((r) => r.cut)) throw new Error(`${where}: a far wall of the room is down: ${JSON.stringify(far)}`);
+      };
+      let hero, west, east;
+
+      await run.do('a map of two rooms traced along hex sides; the hero selected in the west room: its near walls are down, its far walls stand', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const M = await import('./shared/map.js'), W = await import('./shared/walls.js'), H = await import('./shared/hex.js');
+          const tiles = {}, label = new Map();
+          for (let r = 0; r <= 4; r++) for (let q = -3; q <= 12; q++) { const x = q + r / 2; if (x < 0 || x >= 14) continue; tiles[`${q},${r}`] = { t: 'stone' }; label.set(`${q},${r}`, x < 7 ? 'W' : 'E'); }
+          const walls = [], objects = [], seen = new Set();
+          for (const [k, room] of label) {
+            const [q, r] = k.split(',').map(Number);
+            H.DIRS.forEach(([dq, dr], d) => {
+              const nk = `${q + dq},${r + dr}`, other = label.get(nk), id = [k, nk].sort().join('|');
+              if (other === room || seen.has(id)) return;
+              seen.add(id);
+              if (k === '5,2' && nk === '6,2') { objects.push({ id: 'way', def: 'door-wooden', level: 'ground', at: { q, r }, edge: d, state: 'open' }); return; }       // the way through: an open door
+              const [a, b] = W.edgeSegment({ q, r }, d);
+              walls.push({ id: `w${walls.length}`, level: 'ground', kind: 'wall', a, b });
+            });
+          }
+          const starts = [[2, 1], [3, 1], [2, 3], [3, 3], [4, 2], [1, 2]].map(([q, r]) => ({ q, r, z: 0 }));
+          window.hextable.act({ type: 'loadMap', map: M.newMap({ id: 'smoke-rooms', name: 'Two rooms', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], walls, objects, starts }) });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'smoke-rooms', null, 15000);
+        await wait(page, () => window.hextable.waiting === 0, null, 20000);
+        hero = await state(page, (S) => Object.values(S.entities).find((e) => e.side === 'party' && !e.dead).id);
+        await page.evaluate((id) => window.hextable.act({ type: 'place', actor: id, to: { q: 2, r: 2 } }), hero);
+        await wait(page, (id) => { const p = window.hextable.state.entities[id].pos; return p.q === 2 && p.r === 2; }, hero, 10000);
+        await page.evaluate((id) => window.hextable.select(id), hero);
+        west = await look({ q: 2, r: 2 });
+        check(west, 'west room');
+        await shot('1-west');
+      });
+
+      await run.do('the hero walks through the door to the east room: that room opens instead', async () => {
+        await page.evaluate((id) => window.hextable.act({ type: 'move', actor: id, to: { q: 8, r: 2 } }), hero);
+        await wait(page, (id) => { const p = window.hextable.state.entities[id].pos; return p.q === 8 && p.r === 2; }, hero, 20000);
+        await wait(page, () => !window.hextable.timeline.busy(), null, 20000);
+        east = await look({ q: 8, r: 2 });
+        check(east, 'east room');
+        if (east.room === west.room) throw new Error('the room did not change');
+        if (JSON.stringify(east.runs) === JSON.stringify(west.runs)) throw new Error('the cut did not change');
+        await shot('2-east');
+      });
+
+      await run.do('turned through a whole turn round the east room, no run goes up or down more than twice', async () => {
+        const n = await page.evaluate(async () => {
+          const R = window.hextable.R.inner ?? window.hextable.R, changes = new Map();
+          let last = new Set(R.cutSig ? R.cutSig.split(',') : []);
+          for (let i = 0; i < 72; i++) {
+            R.cam.yaw += Math.PI / 36; R.dirty = true;
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const now = new Set(R.cutSig ? R.cutSig.split(',') : []);
+            for (const k of new Set([...now, ...last])) if (now.has(k) !== last.has(k)) changes.set(k, (changes.get(k) ?? 0) + 1);
+            last = now;
+          }
+          return Math.max(0, ...changes.values());
+        });
+        if (n > 2) throw new Error(`a wall changed ${n} times in one turn`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=walls.
 export default async function (browser, url) {
+  await rooms(browser, url, 'the cut-away by room: a hero walks from room to room at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await rooms(browser, url, 'the cut-away by room: a hero walks from room to room at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await walls(browser, url, 'a wall\'s direction and a rolling sphere at 1280x800', { viewport: { width: 1280, height: 800 } });
   await walls(browser, url, 'a wall\'s direction and a rolling sphere at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 }
