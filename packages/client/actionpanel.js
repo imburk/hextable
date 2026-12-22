@@ -1059,7 +1059,8 @@ export function leaveChip(S, e, dry = null) {
   const time = f.action.time === 'free' ? null : f.action.time, cost = time && S.encounter && inFight(S, e.id) ? time : null;
   const why = typeof dry === 'function' ? dry({ type: 'feature', actor: e.id, feature: f.id }) : (cost && blocked(S, e, cost)) || '';
   if (why) return null;
-  return { id: `feat:${f.id}`, kind: 'chooser', feature: f.id, label: `End form${cost ? ` (${CHIP[cost] ?? cost})` : ''}`, why: '', time: cost, chip: cost ? CHIP[cost] : '', leave: true, armed: false, pips: null };
+  // The row stands for the feature's own (#2020), so it says which form the creature is in and that the card behind it also changes the form.
+  return { id: `feat:${f.id}`, kind: 'chooser', feature: f.id, label: `End form${cost ? ` (${CHIP[cost] ?? cost})` : ''}`, sub: `${f.name} · in ${e.form.name} form · leave it or change it`, why: '', time: cost, chip: cost ? CHIP[cost] : '', leave: true, armed: false, pips: null };
 }
 // Everything that costs `cost` ('action', 'bonus', 'reaction'), from every group, once each (Decision 4: the turn bar filters). `G` is `groupsFor`'s answer.
 export function costRows(S, e, cost, G, { mode = null, fly = null } = {}) {

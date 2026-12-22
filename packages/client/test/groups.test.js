@@ -176,6 +176,7 @@ test('a druid in a form: the way back is the first row of Features, with uses le
     const rows = feats(plan(d, filter)), first = rows[0];
     assert.equal(first.leave, true, `${filter}: first`); assert.equal(first.label, 'End form (Bonus)'); assert.equal(first.feature, 'wild-shape'); assert.equal(first.kind, 'chooser');
     assert.equal(rows.filter((x) => x.id === 'feat:wild-shape').length, 1, 'one row for the feature');
+    assert.equal(first.sub, 'Wild Shape · in Wolf form · leave it or change it', 'it names the feature and the form');
     assert.ok(!first.armed && !first.why);
   }
   // None left: leaving costs none, so the row stays.

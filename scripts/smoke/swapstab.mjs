@@ -65,9 +65,9 @@ async function pass(browser, url, label, opts) {
         await page.evaluate((t) => window.hextable.act({ type: 'setHp', actor: t, hp: 0 }), ids.Tor);
         await wait(page, (t) => window.hextable.state.entities[t].hp === 0, ids.Tor);
         await pick('Dru'); await panelTab(page, 'heal');
-        const row = '#ap-heal [data-row="stabilize:' + ids.Tor + '"]';
+        const row = '#ap-use [data-row="stabilize:' + ids.Tor + '"]';       // Heal shows each healing row under its section (#2020): a friend to stabilise is In reach, first there
         await waitShown(page, row);
-        if (await page.$eval('#ap-heal [data-row]', (r) => r.dataset.row) !== `stabilize:${ids.Tor}`) throw new Error('Stabilize is not first in Heal');
+        if (await page.$eval('#ap-use [data-row]', (r) => r.dataset.row) !== `stabilize:${ids.Tor}`) throw new Error('Stabilize is not first of In reach under Heal');
         if (!/out of reach/.test(await page.$eval(row, (x) => x.textContent)) || await page.$eval(row, (x) => x.getAttribute('aria-disabled')) !== 'true') throw new Error('the row is not greyed with the reason');
         await placeBeside(page, ids.Tor, ids.Dru);
         await pick('Dru'); await panelTab(page, 'heal');
