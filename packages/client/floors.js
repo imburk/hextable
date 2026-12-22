@@ -460,7 +460,8 @@ export function cutaway(faces, toCam, edgeOn = 0.2) {
 // The cut-away by run (buildings-look.md, Decision 2, B4). Whether one run is cut for a camera turned by `yaw` (toCam = [sin yaw, cos yaw]):
 //   look.room set (the room the selected creature stands in): a run of that room is cut when the room is on its far side from the camera (its
 //     outward normal points to the camera; a run with the room on both sides always); any other run is cut when it crosses the band from the
-//     room to the camera: a strip `width` feet either side of the line from the room's middle (`centre`) toward the camera, `reach` feet long.
+//     room to the camera: a strip `width` feet either side of the line from the room's middle (`centre`) toward the camera, `reach` feet long,
+//     on the room's own level (`level`; a storey below is under its floor, one above is lifted away by the ceiling).
 //   no room: the rule as it was, a run at a time: a run with floor on its far side is cut; seen within EDGE_ON of edge on, one with floor beside it.
 // Each of these is cut over one span of the turn, so a run changes at most twice in a whole turn of the camera.
 const EDGE_ON = 0.2;
@@ -474,6 +475,7 @@ export function runCut(run, yaw, look = null) {
   const L = run.rooms.left.includes(look.room), R = run.rooms.right.includes(look.room);
   if (L && R) return true;
   if (L || R) return dot2(run.n, toCam) * (L ? -1 : 1) > 0;
+  if (look.level && run.level !== look.level) return false;       // another storey: under the room's floor, or lifted away above it
   const { centre: c, width: w = 10, reach = 60 } = look, steps = Math.max(1, Math.ceil(run.len / 1.5));
   for (let k = 0; k <= steps; k++) {
     const p = [run.a[0] + ((run.b[0] - run.a[0]) * k) / steps - c[0], run.a[1] + ((run.b[1] - run.a[1]) * k) / steps - c[1]], d = len2(p);
