@@ -1,7 +1,8 @@
 # Spec: a module's handouts, scenes and encounters, tied to places on its map
 
 Status: draft by an agent, to be reviewed by the design owner. Issue #2022. P1 (the format, its checks and the order,
-#2054) is built; see "Build notes". P2 to P6 are not. It adds to [adventure modules](adventure-module.md) (Decisions 2, 3 and 8) and changes none of its rules.
+#2054) and P2 (every row says where, Show on the map,
+#2055) are built; see "Build notes". P3 to P6 are not. It adds to [adventure modules](adventure-module.md) (Decisions 2, 3 and 8) and changes none of its rules.
 
 Style follows `adventure-module.md` and `turn-from-sheet.md`.
 
@@ -411,3 +412,19 @@ the example placed (gate scene in the yard, ledger page in the cellar with a `fo
   now takes that id out of every scene's `handouts` too, so the kept data still lints.
 - **The twin test** (`twin-places.test.js`) was shown failing with the module frame sent to every approved member
   (`tables.js`, `addModuleTo`, the role test removed for one run): both players differed at `module.hash`.
+
+### P2: every row says where, and Show on the map (#2055)
+
+Built: `whereLine(place, item)` and `rowPlaces(state, alias, module, record)` in `adventurepanel.js`, the second line on
+the rows of Here, Encounters, Scenes and Handouts, **Show on the map** and **Go there first**, the renderer's
+`lookAt(at, hexes, rect)`, and the chip **Back to Adventure**. What was settled:
+
+- **The line.** `Cellar · Cellar level`, then ` · ` and the `found` words. A handout a scene hands over reads
+  `In the scene: At the mill gate`, and has the button when that scene is placed.
+- **An open scene** covers the map, so Show on the map first does what the scene's own Map button does.
+- **The lifted floors** stay lifted until another creature is selected, the map changes, the view is called back
+  (Space, Go to active) or the party acts. A building nobody is in is opened when the place is inside it.
+- **The usual ask** of Go there first did not exist (the Maps part's Go there sends at once), so the button asks by a
+  second tap: "Tap again: the party goes there".
+- **The chip** is in `#chips` beside the die; it also goes when the map or the table changes.
+
