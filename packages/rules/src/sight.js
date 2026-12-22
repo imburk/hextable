@@ -20,10 +20,12 @@ function crossAt(p, q, a, b) {
 }
 // Is the straight line from point p at height zp to point q at height zq stopped by anything in
 // the lists named? A wall stops it if the line is below the wall's top where they meet.
-// `deep` (a line of sight between two levels, #2056): a wall stands on the rock under it, so it stops the line under its foot too, down to the floor of the level next below (`footOf`).
+// `deep` (a line of sight between two levels, #2056): a wall of a level at or below the ground (`GROUND`) stands on the rock under it, so it stops the line under its foot too, down to the floor of the
+// level next below (`footOf`). A wall of a level above the ground has air under it (an upper room on posts over a yard): it stops a line only at its own height, as before.
+const GROUND = 0;                                          // a level at this height or lower is cut in rock where it has no tile; one above it stands in the air
 function stopped(map, B, p, zp, q, zq, lists, deep = false) {
   for (const l of map.levels) {
-    const foot = deep ? footOf(map, l) : l.z;
+    const foot = deep && l.z <= GROUND ? footOf(map, l) : l.z;
     if (Math.max(zp, zq) + EYE < foot || Math.min(zp, zq) + EYE >= l.z + WALL_HEIGHT) continue;
     for (const what of lists) for (const [a, b] of B.segments(l.id, what)) {
       const t = crossAt(p, q, a, b);
@@ -51,14 +53,15 @@ const SAMPLE = FT / 2;                                     // how far apart the 
 const floorOf = (sf) => (sf.tile.t === 'water' && Number.isFinite(sf.tile.depth) ? sf.z - sf.tile.depth : sf.z);
 const crossLevels = (map, a, b) => map.levels.length > 1 && under(map, a)?.level !== under(map, b)?.level;
 // ---------- the rock of a level (#2056) ----------
-// A level's height is solid wherever the level has no tile: the rock its rooms are cut in, the ground beside a cellar. A line between two levels that crosses that height in such a column is stopped, unless
+// The height of a level at or below the ground (`GROUND`, height 0) is solid wherever the level has no tile: the rock its rooms are cut in, the ground beside a cellar. A level above the ground stands in the
+// air: where it has no tile nothing is there (a gallery round a hall, a balcony, a wall walk), as before. A line between two levels that crosses such a height in such a column is stopped, unless
 // the map says the column is open there:
 //   - open to the sky: the column has a floor under that height and none over it (a hole in a yard over a cellar, the edge of a loft or a roof, the foot of a cliff);
 //   - a stair: the floor next under that height in the column is a step, a tile raised from its own level (`h` above 0), as the steps of a stair up to this level are;
 //   - a way the map names: an object in the column that joins two places (`to`: a ladder, a well's) or that drops (`fall`: a pit), or the place one leads to.
 // A column with no tile at all is no opening (nothing is there to see into: it is the rock, or what lies beyond the map), nor is one with a floor over that height and no stair or way in it (a room of a
 // lower level with no tile of this level over it, under a floor higher up: its ceiling is rock).
-// And a wall stands on rock (`stopped`, `deep`): a line between two levels that passes under the foot of a wall is stopped by it, down to the floor of the level next below. That is what tells
+// And a wall of such a level stands on rock (`stopped`, `deep`): a line between two levels that passes under the foot of one is stopped by it, down to the floor of the level next below. That is what tells
 // the edge of a cellar (walled: rock beyond it) from the rim of a hole or the edge of a roof (not walled: air), where the tiles alone are the same.
 const ways = new WeakMap();
 function waysOf(map) {
@@ -104,7 +107,7 @@ function floorOnLine(map, G, p, za, q, zb, a, b, stands) {
     // The rock of a level (#2056): where the line crosses a level's own height in a column that level has no tile in, or runs under that height having gone down through it in the eye's column, it is in
     // the rock beside that level's rooms, unless the map says the column is open there (`opening`).
     for (const l of map.levels) {
-      if (l.tiles[k]) continue;
+      if (l.z > GROUND || l.tiles[k]) continue;             // above the ground a level with no tile in a column is air there: a gallery looks down into its hall under a roof
       if ((lo < l.z && l.z <= hi) || (k !== ka && hi < l.z && l.z <= a.z && l.z >= under)) { if (!opening(map, sfs, l.z, k)) return true; }
     }
     return false;

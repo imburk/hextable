@@ -1,5 +1,5 @@
 // #2056 (KT51 dress rehearsal, finding 1): under the sight rules `los` and `light` sight left a level through its rock. #2047 stopped a line between two levels at a floor tile; where the level had no
-// tile in a column (the rock beside a cellar's rooms) nothing stopped it, so a hero in a cellar was sent the rooms of the levels under it. Now a level's height is solid wherever the level has no tile,
+// tile in a column (the rock beside a cellar's rooms) nothing stopped it, so a hero in a cellar was sent the rooms of the levels under it. Now the height of a level at or below the ground is solid wherever the level has no tile,
 // unless the map says the column is open there (open to the sky, a stair, a way an object makes), and a wall stops a line under its foot. Design: docs/specs/maps-and-objects.md, "Build notes: sight
 // through rock (#2056)". The hole, the rim, the loft and the roof of #2047 are pinned in sight-floors.test.js and stay as they were.
 import assert from "node:assert/strict";
@@ -7,7 +7,9 @@ import { test } from "node:test";
 import { gridOf } from "../src/grid.js";
 import * as H from "../src/hex.js";
 import { newMap } from "../src/map.js";
-import { inView } from "../src/sight.js";
+import { apply } from "../src/engine.js";
+import { newGame } from "../src/scenario.js";
+import { canSee, inView, inViewOf } from "../src/sight.js";
 import { tilesInSight } from "../src/vision.js";
 
 const at = (q, r, z = 0) => ({ q, r, z });
@@ -67,4 +69,51 @@ test("a stair is an opening: its steps are tiles raised from their own level, un
   // An object that joins two places there (a ladder down it) makes its column a way.
   shaft.objects = [{ id: "ladder", def: "ladder", level: "ground", at: { q: 2, r: 0 }, state: "there", to: { q: 3, r: 0, z: -30 } }];
   assert.equal(inView(shaft, at(2, 0), at(3, 0, -30)), true, "down the ladder's shaft");
+});
+
+// ---------- above the ground a level stands in the air (review of #2056) ----------
+// A hall on the ground (five hexes round 0,0), a gallery 10 feet up round it (the two outer rings), and a third floor 20 feet up over all of it.
+const HALL = cells(at(0, 0), 5);
+const hall = () => newMap({ id: "hall", name: "Hall", starts: [{ q: 0, r: 0 }], levels: [level("ground", 0, tiles(HALL)), level("gallery", 10, tiles(HALL.filter((h) => H.dist(h, at(0, 0)) >= 4))), level("third", 20, tiles(HALL))] });
+
+test("a gallery looks down into its hall under a roof, and the hall up at the gallery's edge: a level above the ground has air where it has no tile", () => {
+  const map = hall();
+  const edge4 = HALL.filter((h) => H.dist(h, at(0, 0)) === 4), floor = HALL.filter((h) => H.dist(h, at(0, 0)) <= 3);
+  let seen = 0;
+  for (const g of edge4) for (const f of floor) if (inView(map, { ...g, z: 10 }, f)) seen++;
+  // Every hex of the gallery's inner edge sees the hall's floor from the hex under its rim outwards (what #2047 left it: a floor is looked over from its edge).
+  assert.ok(seen > edge4.length * floor.length / 2, `gallery to floor pairs in view: ${seen} of ${edge4.length * floor.length}`);
+  assert.equal(inView(map, at(4, 0, 10), at(0, 0)), true, "the middle of the hall from the gallery");
+  assert.equal(inView(map, at(0, 0), at(4, 0, 10)), true, "and the gallery's edge from the middle of the hall");
+  assert.equal(inViewOf(map, { pos: at(4, 0, 10), size: "medium" }, { pos: at(-2, 0), size: "medium" }), true, "a creature in the hall, from the gallery");
+});
+
+test("a wall of a level above the ground has air under it: from a wall walk, a creature in the yard is seen past an upper room that stands on posts", () => {
+  // A yard, a wall walk 10 feet up at its west side, and beside the walk an upper room 20 feet up on posts (one hex round 3,0) with walls all round it and nothing under it but the yard. The line from
+  // the walk to the far yard runs under the room's floor and crosses its walls in plan between 10 and 20 feet up: under their foot, in the air.
+  const room = cells(at(3, 0), 1);
+  const map = newMap({ id: "o", name: "Overhang", levels: [level("ground", 0, tiles(cells(at(0, 0), 12))), level("walk", 10, tiles([at(0, 0), at(1, 0), at(0, 1), at(1, -1)])), level("upper", 20, tiles(room))] });
+  map.walls = room.flatMap((h) => H.neighbors(h).filter((n) => H.dist(n, at(3, 0)) > 1).map((n, i) => edge(map, `u${h.q},${h.r},${i}`, "upper", h, n)));
+  const walker = { pos: at(1, 0, 10), size: "medium" };
+  for (const q of [8, 9, 10, 11]) assert.equal(inViewOf(map, walker, { pos: at(q, 0), size: "medium" }), true, `a creature in the yard at ${q},0, beyond the room on posts`);
+  assert.equal(inView(map, at(1, 0, 10), at(9, 0)), true, "and the yard itself beyond it");
+  // The room's walls still stop a line at their own height.
+  assert.equal(inView(map, at(1, 0, 10), at(3, 0, 20)), false, "the room's floor behind its wall, from below");
+});
+
+test("on a Rooms table a creature on a balcony still sees, and attacks, one in the hall below: `canSee` reads these lines under every sight rule", () => {
+  const DM = { role: "dm", userId: "dm" };
+  const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (id !== "wizard") delete s.entities[id];
+  ok(apply(s, { type: "loadMap", map: hall() }, DM));
+  assert.equal(s.settings?.sight ?? "rooms", "rooms", "the default rule");
+  s.settings.autoEngage = false;
+  s.entities.wizard.pos = at(4, 0, 10);
+  const id = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -1, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+  Object.assign(s.entities[id], { pos: at(-1, 0, 0), hp: 500, maxHp: 500 });
+  assert.notEqual(canSee(s, s.entities.wizard, s.entities[id]), "no", "from the balcony down into the hall");
+  assert.notEqual(canSee(s, s.entities[id], s.entities.wizard), "no", "and up from the hall");
+  const r = apply(s, { type: "cast", actor: "wizard", spell: "fire-bolt", target: id }, DM);
+  assert.ok(r.ok, `the cast is not refused: ${r.error}`);
 });

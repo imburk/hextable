@@ -2,7 +2,7 @@
 // the level had no tile, so a hero in a cellar was sent, and toasted of, the rooms of the level under it that no cellar tile lies over. The hidden thing is a crypt 60 feet down, a room not revealed,
 // beside the cellar the party stands in and not under it: it is there in one world and not in the other. Two shapes of it:
 //   `roofed`: the yard's ground is over the cellar and the crypt alike (the rock rule: the cellar's height is solid where the cellar has no tile and the column is not open, sight.js `opening`);
-//   `walled`: no ground is over the crypt or beside the cellar (the column is open to the sky, as the edge of a roof is), and the cellar has a wall on its edge (a wall stands on rock, `stopped` `deep`).
+//   `walled`: no ground is over the crypt or beside the cellar (the column is open to the sky, as the edge of a roof is), and the cellar has a wall on its edge (a wall of a level at or below the ground stands on rock, `stopped` `deep`).
 // The party walks about the cellar, to its edge over the crypt, and a player's check is sent last so the rolls after it are compared too. Whatever the party is sent must be the same bytes in both worlds,
 // under `los` and under `light`, with a Lurker in the crypt alive, dead, or nobody. Each fails with its guard out (`roofed`: the loop over the levels in `floorOnLine`; `walled`: `deep` false).
 // Pinned with them in: `packages/rules/test/sight-rock.test.js`.
