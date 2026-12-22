@@ -15,7 +15,7 @@ import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
-import { buildings, insideOf, levelOfPos, markBuildings, riseOf } from './floors.js';
+import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
@@ -334,7 +334,7 @@ export class ThreeRenderer {
     this.placeLight = new Piece(this, { flat: true, lit: 0, blend: true, order: 16 }); this.placeLight.mat.depthTest = false; this.placeAt = null; this.placeLit = null;       // #2055: the place `lookAt` shows: its light ({ map, t0 }) and, while the app's ceiling is its, { col, z }
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
-    this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
+    this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false; this.cutLookKey = null; this.cutLook = null; this.cutState = null;       // B4: the selected creature's room, and each run's cut state (hysteresis)
     this.doors = new Map(); this.doorInfo = new Map(); this.seenRegions = null; this.veils = new Map(); this.ghosts = []; this.fell = new Set(); this.now = clock();
     this.flames = new Piece(this, { flat: true, lit: 0, order: 6 }); this.desk = new Map(); this.deskKey = '';       // the DM's desk under the rule light: rings and a flame on each bearer of a light (three-build.js, `buildDeskLight`)
     this.shell = new Piece(this, { cast: true }); this.shellKey = ''; this.shellMarks = []; this.shellOpen = false;       // #2034: the outside of a building nobody has been shown the inside of (`map.shell`)
@@ -1069,8 +1069,19 @@ export class ThreeRenderer {
     const e = buildEdge({ map: s.map, enc: s.encounter, theme: this.theme, ceiling: this.ceiling }); this.edge.set(e.b); this.edgeBase = e.base;
     this.#buildWalls(true);
   }
+  // B4 (buildings-look.md, Decision 2): the room the selected creature stands in, which the cut-away opens, and the building it is in, the one
+  // building whose walls are cut (outdoors, the buildings open as before follow the rule). Null with nobody selected: the rule by facing alone.
+  #lookKey() { const e = this.state?.entities[this.hl?.selected]; return e?.pos ? `${e.id}:${e.pos.q},${e.pos.r},${e.pos.z ?? 0}` : ''; }
+  #cutLook() {
+    const s = this.state, e = s?.entities[this.hl?.selected], look = e?.pos && this.floorData.length ? roomLook(s.map, this.floorData, e.pos) : null;
+    return look ? { ...look, reach: 60, building: this.bld?.count ? insideOf(s.map, this.bld, e.pos) : null } : null;
+  }
   #buildWalls(force = false) {
-    const cut = cutSetFor(this.theme, this.floorData, this.cam.yaw, (f) => f.building === null || f.building === undefined || this.open.has(f.building)), sig = cut ? [...cut].sort().join() : '';
+    const lk = this.#lookKey();
+    if (force || lk !== this.cutLookKey) { this.cutLookKey = lk; const was = this.cutLook?.room; this.cutLook = this.#cutLook(); if (this.cutLook?.room !== was) this.cutState = null; }
+    const look = this.cutLook, open = (r) => r.building === null || r.building === undefined || (look ? r.building === look.building || (look.building === null && this.open.has(r.building)) : this.open.has(r.building));
+    const cut = cutSetFor(this.theme, this.floorData, this.cam.yaw, open, look, this.cutState), sig = cut ? [...cut].sort().join() : '';
+    this.cutState = cut?.state ?? null;
     this.cutYaw = this.cam.yaw;
     if (!force && sig === this.cutSig) return;
     this.cutSig = sig; this.wallsDirty = false;
@@ -1342,7 +1353,7 @@ export class ThreeRenderer {
     const sig = [c.x, c.y, c.z, c.yaw, c.pitch, c.dist, this.inset, this.canvas.width, this.canvas.height, ...sky, ...lt.light, th.fog[1], this.sh.on, !!this.state].join();
     if (sig !== this.sig) { this.sig = sig; this.dirty = true; }       // the camera, the picture's size, the light of the hour, the shadow setting
     if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
-    if (this.cutYaw === null || Math.abs(Math.atan2(Math.sin(c.yaw - this.cutYaw), Math.cos(c.yaw - this.cutYaw))) > 0.015) this.#buildWalls();
+    if (this.cutYaw === null || Math.abs(Math.atan2(Math.sin(c.yaw - this.cutYaw), Math.cos(c.yaw - this.cutYaw))) > 0.015 || this.#lookKey() !== this.cutLookKey) this.#buildWalls();
     this.#shellCutStep();       // #2034
     this.#placeThings(dt);
     this.#lightStep(dt);

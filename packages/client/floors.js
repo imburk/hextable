@@ -264,7 +264,7 @@ function floorOfLevel(map, level, cave = false) {
   const lowest = (key) => { if (!lowestAt.has(key)) lowestAt.set(key, surfaces(map, cellParse(key))[0]?.level === level); return lowestAt.get(key); };
   // 3 and 4. Across every edge: what is there, and which cells are one patch.
   const parent = cells.map((_, i) => i), find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
-  const edges = new Map(cells.map((c) => [c, []]));
+  const edges = new Map(cells.map((c) => [c, []])), rooms = [];
   for (const c of cells) {
     const poly = c.poly, found = contacts.get(c.piece).filter((x) => cellOf.has(x.other));
     for (let i = 0; i < poly.length; i++) {
@@ -282,6 +282,7 @@ function floorOfLevel(map, level, cave = false) {
           else kind = 'inner';
         }
         if (kind === 'inner') { if (cellOf.get(other).n > c.n) parent[find(c.n)] = find(o.n); return; }
+        if (o && !wall) rooms.push([c.n, o.n]);       // B4: a step, a seam or a dais is inside one room; only a wall or a door parts two
         edges.get(c).push({ a: p, b: q, kind, hex: c.hex, lowest: lowest(c.hex), ...(kind === 'drop' && { toTop: o.top }) });
       };
       for (const x of along) { emit(at, x.lo, null); emit(x.lo, x.hi, x.other, x.wall); at = Math.max(at, x.hi); }
@@ -289,15 +290,19 @@ function floorOfLevel(map, level, cave = false) {
     }
   }
   // 5. Patches, with their outlines.
+  // A room (buildings-look.md, Decision 2): patches joined across anything but a wall or a door's line.
+  const rpar = new Map(), rfind = (x) => { while (rpar.has(x)) x = rpar.get(x); return x; };
+  for (const [x, y] of rooms) { const a = rfind(find(x)), b = rfind(find(y)); if (a !== b) rpar.set(a, b); }
+  const roomIds = new Map(), roomName = (n) => { const r = rfind(find(n)); if (!roomIds.has(r)) roomIds.set(r, `${level.id}:r${roomIds.size}`); return roomIds.get(r); };
   const groups = new Map();
   for (const c of cells) { const r = find(c.n); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(c); }
   const patches = [...groups.values()].map((list) => ({ list, first: list.map((c) => c.hex).sort()[0] })).sort((x, y) => (x.first < y.first ? -1 : x.first > y.first ? 1 : 0)).map(({ list }, i) => {
     const c0 = list[0], outline = list.flatMap((c) => edges.get(c));
     inset(outline);
-    return { id: `${level.id}:${i}`, level: level.id, region: c0.region, terrain: c0.terrain, z: c0.z, lift: c0.lift, top: c0.top, lowest: list.some((c) => c.lowest), cells: list.map(({ hex, at, fill, poly }) => ({ hex, at, fill, poly })), outline };
+    return { id: `${level.id}:${i}`, room: roomName(c0.n), level: level.id, region: c0.region, terrain: c0.terrain, z: c0.z, lift: c0.lift, top: c0.top, lowest: list.some((c) => c.lowest), cells: list.map(({ hex, at, fill, poly }) => ({ hex, at, fill, poly })), outline };
   });
-  const walls = faces(map, level, patches);
-  return { id: level.id, z: level.z, patches, walls, posts: posts(map, level) };
+  const walls = faces(map, level, patches), runs = runsOf(map, level, walls);
+  return { id: level.id, z: level.z, patches, walls, runs, posts: posts(map, level, runs.interior) };
 }
 const inside = (poly, p) => poly.every((a, i) => cross2(sub2(poly[(i + 1) % poly.length], a), sub2(p, a)) >= -1e-9);
 const distToLine = (p, a, d, l) => Math.abs(cross2(d, sub2(p, a))) / l;
@@ -336,7 +341,7 @@ export function cellParts(cell, k, G = HEX) {
 // A post stands where wall segments meet, so that corners close: where two ends meet, or an end meets the
 // side of another wall. { at: [x, y], kind: the tallest kind meeting there, kinds, keys: the `key` of each wall face that meets there }
 const TALL = { wall: 3, curtain: 3, window: 2, rail: 1 };
-function posts(map, level) {
+function posts(map, level, interior = new Set()) {
   const ws = map.walls.filter((w) => w.level === level.id && WALL_KINDS[w.kind]);
   const ends = new Map();
   ws.forEach((w, i) => { for (const p of [w.a, w.b]) { const k = pkey(p); if (!ends.has(k)) ends.set(k, { at: p, ids: new Set(), kinds: new Set() }); const e = ends.get(k); e.ids.add(i); e.kinds.add(w.kind); } });
@@ -344,7 +349,7 @@ function posts(map, level) {
   for (const e of ends.values()) {
     const ids = new Set(e.ids), kinds = new Set(e.kinds);
     ws.forEach((w, i) => { if (!ids.has(i) && distToSeg(e.at, [w.a, w.b]) <= TOL) { ids.add(i); kinds.add(w.kind); } });       // an end on the side of another
-    if (ids.size < 2) continue;
+    if (ids.size < 2 || (ids.size === 2 && interior.has(pkey(e.at)))) continue;       // a joint inside one run (a zigzag's) is closed by mitring its faces, with no post
     const list = [...kinds].sort((x, y) => TALL[y] - TALL[x]);
     out.push({ at: e.at, kind: list[0], kinds: list, keys: [...ids].sort((x, y) => x - y).map((i) => `w:${ws[i].id}`) });
   }
@@ -354,15 +359,86 @@ function posts(map, level) {
 // on each side of it. n is the left-hand unit normal of a to b; floor.left and floor.right say if a point just off each side is floor.
 function faces(map, level, patches) {
   const G = gridOf(map), cellsAt = new Map();
-  for (const p of patches) for (const c of p.cells) { if (!cellsAt.has(c.at)) cellsAt.set(c.at, []); cellsAt.get(c.at).push(c); }
-  const floorAt = (pt) => { const h = hexAt(pt[0], pt[1], G); return [h, ...G.neighbors(h)].some((n) => (cellsAt.get(cellCol(n)) ?? []).some((c) => inside(c.poly, pt))); };
+  for (const p of patches) for (const c of p.cells) { if (!cellsAt.has(c.at)) cellsAt.set(c.at, []); cellsAt.get(c.at).push([c, p]); }
+  const roomAt = (pt) => { const h = hexAt(pt[0], pt[1], G); for (const n of [h, ...G.neighbors(h)]) for (const [c, p] of cellsAt.get(cellCol(n)) ?? []) if (inside(c.poly, pt)) return p.room; return null; };
   const one = (key, id, kind, a, b) => {
     const d = sub2(b, a), l = len2(d) || 1, n = [-d[1] / l, d[0] / l], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], off = 0.75;
-    return { key, id, kind, a, b, mid, n, floor: { left: floorAt([mid[0] + n[0] * off, mid[1] + n[1] * off]), right: floorAt([mid[0] - n[0] * off, mid[1] - n[1] * off]) } };
+    const room = { left: roomAt([mid[0] + n[0] * off, mid[1] + n[1] * off]), right: roomAt([mid[0] - n[0] * off, mid[1] - n[1] * off]) };
+    return { key, id, kind, a, b, mid, n, floor: { left: room.left !== null, right: room.right !== null }, room };
   };
   const out = map.walls.filter((w) => w.level === level.id && WALL_KINDS[w.kind]).map((w) => one(`w:${w.id}`, w.id, w.kind, w.a, w.b));
   for (const o of map.objects) if (o.level === level.id) { const s = objectSegment(o, G); if (s) out.push({ ...one(`o:${o.id}`, o.id, 'door', s[0], s[1]), object: true }); }     // a door or a portcullis lies in a wall and is lowered with it
   return out;
+}
+
+// ---------- runs (buildings-look.md, Decisions 1 and 2: B3, B4) ----------
+// A run is a wall as a person sees it: a chain of wall faces (and the doors in them) joined end to end, cut where it turns a corner. A wall
+// straightened by `straightRuns` (walls.js) is one face; a wall traced along hex sides is a zigzag of faces at 60 degrees to each other, and
+// is one run by its overall direction: the chain stays one run while every joint of it lies within RUN_BEND of the line from its first
+// point to its last (a zigzag along a hex axis strays 1.44 ft, one square across a row 2.5 ft; a corner with arms a hex long strays more).
+// Rails stand low and are no run. { runs: [run], interior: Set of point keys where two faces of one run meet (no post stands there) }.
+//   run: { id, level, keys (the faces' keys), pts (the chain's points), a, b (its ends), mid, n (left normal of a to b), len,
+//          floor: { left, right }, rooms: { left: [room ids], right: [...] }, outer: floor on one side and none on the other, sky: nothing over it }
+//   Each face of a run gains `run` (the run's id) and `join`: [at a, at b], the tangent of half the turn to the next face of the run at that
+//   end, or null where the run ends (the drawing lengthens a face by its half-width times that, so a zigzag closes with no post at its joints).
+export const RUN_BEND = 2.6;
+function runsOf(map, level, faces) {
+  const segs = faces.filter((f) => f.kind !== 'rail'), nodes = new Map();
+  segs.forEach((f, i) => { for (const e of [0, 1]) { const p = e ? f.b : f.a, k = pkey(p); if (!nodes.has(k)) nodes.set(k, { p, at: [] }); nodes.get(k).at.push([i, e]); } });
+  const used = new Set(), chains = [];
+  const walk = (i, e) => {                                   // from end e of face i, on through every point two faces share
+    const list = [i], pts = [e ? segs[i].b : segs[i].a, e ? segs[i].a : segs[i].b];
+    used.add(i);
+    for (;;) {
+      const nd = nodes.get(pkey(pts.at(-1)));
+      if (nd.at.length !== 2) break;
+      const nx = nd.at.find(([j]) => j !== list.at(-1));
+      if (!nx || used.has(nx[0])) break;
+      used.add(nx[0]); list.push(nx[0]); pts.push(nx[1] ? segs[nx[0]].a : segs[nx[0]].b);
+    }
+    return { list, pts };
+  };
+  for (const nd of [...nodes.values()].sort((x, y) => x.p[0] - y.p[0] || x.p[1] - y.p[1])) if (nd.at.length !== 2) for (const [i, e] of nd.at) if (!used.has(i)) chains.push(walk(i, e));
+  segs.forEach((_, i) => {                                   // what is left is closed loops: start one at the point farthest from its middle, a corner
+    if (used.has(i)) return;
+    const loop = walk(i, 0), c = centroid(loop.pts.slice(0, -1));
+    let far = 0; loop.pts.slice(0, -1).forEach((p, k) => { if (len2(sub2(p, c)) > len2(sub2(loop.pts[far], c)) + 1e-9) far = k; });
+    const n = loop.list.length, list = [...loop.list.slice(far), ...loop.list.slice(0, far)], pts = [...loop.pts.slice(far, n), ...loop.pts.slice(0, far + 1)];
+    chains.push({ list, pts });
+  });
+  const runs = [], interior = new Set();
+  const stray = (pts, i, j) => { let k = -1, d = RUN_BEND; for (let m = i + 1; m < j; m++) { const x = distToSeg(pts[m], [pts[i], pts[j]]); if (x > d) { d = x; k = m; } } return k; };
+  for (const { list, pts } of chains) {
+    const cuts = [0, pts.length - 1], split = (i, j) => { const k = stray(pts, i, j); if (k > 0) { cuts.push(k); split(i, k); split(k, j); } };
+    split(0, pts.length - 1);
+    cuts.sort((x, y) => x - y);
+    for (let r = 0; r + 1 < cuts.length; r++) {
+      const i = cuts[r], j = cuts[r + 1], members = list.slice(i, j).map((m) => segs[m]), own = pts.slice(i, j + 1);
+      const a = own[0], b = own.at(-1), d = sub2(b, a), l = len2(d) || 1, n = [-d[1] / l, d[0] / l];
+      const run = { id: `${level.id}:${runs.length}`, level: level.id, keys: members.map((f) => f.key), pts: own, a, b, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n, len: l, floor: { left: false, right: false }, rooms: { left: [], right: [] } };
+      const mitred = (m) => members[m - 1].kind === members[m].kind && members[m].kind !== 'door' && members[m].kind !== 'window';       // a joint closed by mitring: two faces of one kind, not a door or a window (they have ends of their own)
+      members.forEach((f, m) => {
+        const same = dot2(f.n, n) >= 0, L = same ? 'left' : 'right', R = same ? 'right' : 'left';
+        if (f.room[L] !== null) { run.floor.left = true; if (!run.rooms.left.includes(f.room[L])) run.rooms.left.push(f.room[L]); }
+        if (f.room[R] !== null) { run.floor.right = true; if (!run.rooms.right.includes(f.room[R])) run.rooms.right.push(f.room[R]); }
+        f.run = run.id;
+        // The turn to the next face of the run at each end of this one.
+        const u = sub2(own[m + 1], own[m]), turn = (v) => Math.tan(Math.acos(Math.max(-1, Math.min(1, dot2(u, v) / ((len2(u) * len2(v)) || 1)))) / 2);
+        const at = (p) => {
+          if (m > 0 && len2(sub2(own[m], p)) <= TOL) return mitred(m) ? turn(sub2(own[m], own[m - 1])) : null;
+          if (m < members.length - 1 && len2(sub2(own[m + 1], p)) <= TOL) return mitred(m + 1) ? turn(sub2(own[m + 2], own[m + 1])) : null;
+          return null;
+        };
+        f.join = [at(f.a), at(f.b)];
+      });
+      for (let m = 1; m < own.length - 1; m++) if (mitred(m)) interior.add(pkey(own[m]));
+      run.outer = run.floor.left !== run.floor.right;
+      const G = gridOf(map), side = run.floor.left ? -1 : 1, probe = [run.mid[0] + n[0] * side * 2, run.mid[1] + n[1] * side * 2], h = hexAt(probe[0], probe[1], G);
+      run.sky = !map.levels.some((lv) => lv.z > level.z + ROOF_CLEAR && [h, ...G.neighbors(h)].some((c) => lv.tiles[cellCol(c)]));
+      runs.push(run);
+    }
+  }
+  return Object.assign(runs, { interior });
 }
 // Which wall faces to lower, seen from a camera that is `toCam` away from what it follows (a unit vector on the
 // ground, map feet). A wall is cut away when it stands between the camera and a room: the camera is on one side
@@ -379,6 +455,59 @@ export function cutaway(faces, toCam, edgeOn = 0.2) {
     if (far) out.add(i);
   });
   return out;
+}
+
+// The cut-away by run (buildings-look.md, Decision 2, B4). Whether one run is cut for a camera turned by `yaw` (toCam = [sin yaw, cos yaw]):
+//   look.room set (the room the selected creature stands in): a run of that room is cut when the room is on its far side from the camera (its
+//     outward normal points to the camera; a run with the room on both sides always); any other run is cut when it crosses the band from the
+//     room to the camera: a strip `width` feet either side of the line from the room's middle (`centre`) toward the camera, `reach` feet long.
+//   no room: the rule as it was, a run at a time: a run with floor on its far side is cut; seen within EDGE_ON of edge on, one with floor beside it.
+// Each of these is cut over one span of the turn, so a run changes at most twice in a whole turn of the camera.
+const EDGE_ON = 0.2;
+export function runCut(run, yaw, look = null) {
+  const toCam = [Math.sin(yaw), Math.cos(yaw)];
+  if (!look?.room) {
+    const s = dot2(run.n, toCam);
+    if (Math.abs(s) < EDGE_ON) return run.floor.left || run.floor.right;
+    return s > 0 ? run.floor.right : run.floor.left;
+  }
+  const L = run.rooms.left.includes(look.room), R = run.rooms.right.includes(look.room);
+  if (L && R) return true;
+  if (L || R) return dot2(run.n, toCam) * (L ? -1 : 1) > 0;
+  const { centre: c, width: w = 10, reach = 60 } = look, steps = Math.max(1, Math.ceil(run.len / 1.5));
+  for (let k = 0; k <= steps; k++) {
+    const p = [run.a[0] + ((run.b[0] - run.a[0]) * k) / steps - c[0], run.a[1] + ((run.b[1] - run.a[1]) * k) / steps - c[1]], d = len2(p);
+    if (d > reach) continue;
+    if (d <= w ? dot2(p, toCam) > 0 : dot2(p, toCam) / d > Math.sqrt(1 - (w / d) ** 2)) return true;
+  }
+  return false;
+}
+// The runs cut for a camera turned by `yaw`, with hysteresis: a run keeps the state it had in `prev` (a Map of run id -> cut, from the last call
+// for the same room; null for none) unless the rule gives the other state all through HYSTERESIS either side of `yaw`, so a run changes only
+// once the camera has turned that far past where it would flip. `opened(run)` (#2032) says whether a run may be cut at all. Returns
+// { cut: Set of run ids, keys: Set of the faces' keys in them, state: the Map to pass as `prev` next time }.
+export const HYSTERESIS = (10 * Math.PI) / 180;
+export function cutRuns(runs, yaw, look = null, prev = null, opened = null) {
+  const cut = new Set(), keys = new Set(), state = new Map();
+  for (const run of runs) {
+    if (opened && !opened(run)) continue;
+    let on = runCut(run, yaw, look);
+    const was = prev?.get(run.id);
+    if (was !== undefined && was !== on && !(runCut(run, yaw - HYSTERESIS, look) === on && runCut(run, yaw + HYSTERESIS, look) === on)) on = was;
+    state.set(run.id, on);
+    if (on) { cut.add(run.id); for (const k of run.keys) keys.add(k); }
+  }
+  return { cut, keys, state };
+}
+// The room a creature at `pos` stands in, from the floors (buildFloors' levels), as `look` for runCut: { room, level, centre, width }, or null.
+// centre is the middle of the room's floor; width how far its floor reaches from there (at most 25 ft).
+export function roomLook(map, floorLevels, pos) {
+  const sf = pos && under(map, pos), fl = sf && floorLevels.find((l) => l.id === sf.level.id);
+  if (!fl) return null;
+  const key = cellCol(pos), patch = fl.patches.find((p) => p.cells.some((c) => !c.fill && c.hex === key));
+  if (!patch) return null;
+  const pts = fl.patches.filter((p) => p.room === patch.room).flatMap((p) => p.cells.flatMap((c) => c.poly)), c = centroid(pts);
+  return { room: patch.room, level: fl.id, centre: c, width: Math.min(25, Math.max(5, ...pts.map((p) => len2(sub2(p, c))))) };
 }
 
 // ---------- buildings: what is closed and what is open (#2032) ----------
@@ -425,7 +554,10 @@ export function insideOf(map, bl, pos) {
 }
 // Marks every wall face of the floors with the building it belongs to (`building`, a number or null), so the cut-away can leave a closed one alone.
 export function markBuildings(floorData, bl) {
-  for (const fl of floorData) for (const f of fl.walls) f.building = bl.near(f.mid);
+  for (const fl of floorData) {
+    for (const f of fl.walls) f.building = bl.near(f.mid);
+    for (const r of fl.runs ?? []) { const n = new Map(); for (const f of fl.walls) if (f.run === r.id && f.building !== null) n.set(f.building, (n.get(f.building) ?? 0) + 1); r.building = n.size ? [...n].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0] : null; }
+  }
 }
 
 // ---------- caves ----------
