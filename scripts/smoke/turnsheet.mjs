@@ -1,4 +1,4 @@
-import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, passTo, calm, sleep, playSolo, endTurnUi, chipPick, panelTab } from './lib.mjs';
+import { scenario, wait, state, open, placeBeside, closeMenu, menuStill, openTab, waitShown, passTo, calm, sleep, playSolo, endTurnUi, chipPick, panelTab } from './lib.mjs';
 
 // ---------- a turn is run from the sheet: stage T1a (docs/specs/turn-from-sheet.md; #2020) ----------
 // T1b: the bar above the die is gone from the page on every seat (no #turnline, no quick actions, no Go to active, no End turn but the sheet's), and nothing but the note sits between the die and the map.
@@ -132,15 +132,16 @@ const filtersNow = (page) => page.evaluate(() => {
   const outer = [document.getElementById('sheet'), document.getElementById('drawer-body')].filter(scrolls).map((el) => el.id);
   return { n: all.length, checked: all.filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.dataset.filter), bad, others, outer, list: Math.round(list.clientHeight) };
 });
-const places = (page) => page.evaluate(() => [...document.querySelectorAll('#ap-rail [data-filter]:not([hidden])')].map((b) => `${b.dataset.filter}@${b.offsetLeft},${b.offsetTop}`).join(' '));
-async function filters(browser, url, label, opts, large) {
+const places = (page) => page.evaluate(() => [...document.querySelectorAll('#ap-rail [data-filter]:not([hidden])')].map((b) => `${b.dataset.filter}@${b.offsetLeft},${b.offsetTop},${b.offsetWidth}`).join(' '));
+async function filters(browser, url, label, opts, large, token) {
   await scenario(label, async (run) => {
-    const touch = !!opts.hasTouch, tag = `${touch ? 'phone' : 'wide'}${large ? '-large' : ''}`;
-    // At Large text a computer's screen is too short for one filter to a line: the rail then scrolls by itself (its own scroll), and nothing else does.
-    const odd = (others) => others.filter((i) => !(large && !touch && i === 'ap-rail')).length > 0;
+    const land = opts.viewport.height <= 500, tag = `${land ? 'landscape' : opts.hasTouch ? 'phone' : 'wide'}${large ? '-large' : ''}${token ? `-token-${token}` : ''}`, touch = !!opts.hasTouch;
+    // Where a computer's screen is too short for one filter to a line (Large text, the die at the bottom left, a phone on its side) the rail scrolls by itself (its own scroll), and nothing else does.
+    const odd = (others) => others.filter((i) => !(((large && !touch) || token === 'left' || land) && i === 'ap-rail')).length > 0;
     const ctx = await browser.newContext(opts);
     try {
       if (large) await ctx.addInitScript(() => { try { localStorage.setItem('hextable.uiSize', '"large"'); } catch { /* storage unavailable */ } });
+      if (token) await ctx.addInitScript((t) => { try { localStorage.setItem('hextable.menuToken', JSON.stringify(t)); } catch { /* storage unavailable */ } }, token);
       const page = await ctx.newPage(); run.watch(page);
       let hero;
       await run.do('the cleric\'s turn: the filters are 44 px and clear of the die, one is checked, and only the list scrolls up and down', async () => {
@@ -155,12 +156,15 @@ async function filters(browser, url, label, opts, large) {
         await menuStill(page);
         const f = await filtersNow(page);
         if (f.checked.join() !== 'all' || f.bad.length || odd(f.others) || f.outer.length || f.list < 100) throw new Error(`the filters: ${JSON.stringify(f)}`);
+        if (token && (await page.evaluate(() => document.body.dataset.token)) !== token) throw new Error('the die is not where it was asked');
         await noSideways(page, tag);
         await shot(page, `turnsheet-${tag}-all`);
       });
       await run.do('Bonus Action: it alone is checked, the line says so, and every row costs a Bonus Action; Show all comes back', async () => {
+        const unchosen = await places(page);
         await press(page, touch, '#ap-rail [data-filter="bonus"]');
         await wait(page, () => document.querySelector('#ap-rail [data-filter="bonus"]').getAttribute('aria-checked') === 'true');
+        if ((await places(page)) !== unchosen) throw new Error(`choosing a filter moved one: ${unchosen} / ${await places(page)}`);
         const at = await page.evaluate(() => ({ line: document.querySelector('#ap-show span').textContent, chips: [...document.querySelectorAll('#ap-list [data-row]')].filter((r) => r.getClientRects().length).map((r) => r.querySelector('.ap-chip')?.textContent ?? '') }));
         const f = await filtersNow(page);
         if (f.checked.join() !== 'bonus' || f.bad.length || odd(f.others) || f.outer.length) throw new Error(`under Bonus: ${JSON.stringify(f)}`);
@@ -179,6 +183,24 @@ async function filters(browser, url, label, opts, large) {
         const now = await places(page);
         if (now !== was) throw new Error(`a filter moved: ${was} / ${now}`);
         await shot(page, `turnsheet-${tag}-spent`);
+      });
+      await run.do('a move and an attack are made: the second lines change and no filter has moved or changed its width', async () => {
+        await page.evaluate((h) => window.hextable.act({ type: 'endTurn', actor: h }), hero);
+        await passTo(page, hero, { timeout: 30000 }); await calm(page, 30000);
+        if (!(await page.evaluate(() => window.hextable.drawer.isOpen))) { await press(page, touch, '#btn-menu'); await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet'); }
+        await page.evaluate((h) => window.hextable.select(h), hero); await menuStill(page);
+        const was = await places(page), feet = () => page.evaluate(() => document.querySelector('#ap-rail [data-filter="move"] .ap-fs').textContent);
+        const before = await feet();
+        await page.evaluate((h) => { const x = window.hextable, at = x.state.entities[h].pos, left = x.state.encounter.budget.move; for (const [q, r] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]]) { if (x.state.encounter.budget.move < left) break; x.act({ type: 'move', actor: h, to: { q: at.q + q, r: at.r + r, z: at.z } }); } }, hero);
+        await wait(page, (t) => document.querySelector('#ap-rail [data-filter="move"] .ap-fs').textContent !== t, before);
+        await calm(page, 30000); await menuStill(page);
+        if ((await places(page)) !== was) throw new Error(`a move moved a filter: ${was} / ${await places(page)}`);
+        const foe = await state(page, (S) => S.encounter.order.map((o) => o.id).find((i) => S.entities[i].side === 'foe' && S.entities[i].hp > 0));
+        await placeBeside(page, hero, foe);
+        await page.evaluate(([h, f]) => window.hextable.act({ type: 'attack', actor: h, target: f, attack: window.hextable.state.entities[h].attacks[0].id }), [hero, foe]);
+        await wait(page, () => /spent/.test(document.querySelector('#ap-rail [data-filter="action"]').textContent));
+        await calm(page, 30000); await menuStill(page);
+        if ((await places(page)) !== was) throw new Error(`an attack moved a filter: ${was} / ${await places(page)}`);
       });
     } finally { await ctx.close(); }
   });
@@ -275,6 +297,8 @@ export default async function (browser, url) {
     await filters(browser, url, `turnsheet: the filters at 1280x800${large ? ', Large text' : ''}`, DESK, large);
     await filters(browser, url, `turnsheet: the filters at 390x844 with touch${large ? ', Large text' : ''}`, PHONE, large);
   }
+  await filters(browser, url, 'turnsheet: the filters at 1280x800 with the die at the bottom left', DESK, false, 'left');
+  await filters(browser, url, 'turnsheet: the filters on a phone on its side, 844x390', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, false);
   await table(browser, url, 'turnsheet: the DM and a player, the DM at 1280x800 and the player on a phone', DESK, PHONE);
   await table(browser, url, 'turnsheet: the DM and a player, the DM on a phone and the player at 1280x800', PHONE, DESK);
 }

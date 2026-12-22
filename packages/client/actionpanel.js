@@ -71,71 +71,23 @@ export function reactionState(S, e, { dm = false } = {}) {
   return { ok: !why, why, pending, free };
 }
 
-// The panel is a function of the state and the selected creature. `mine`: the viewer controls `e` (the DM controls all).
-// Whether a turn opens on Spells although the creature has attacks (issue 678). The rule: a character (not a monster, and not a creature in a form such as
-// Wild Shape, which opens on Attacks) opens on Spells when it can cast something worth casting and has no weapon worth using; otherwise Attacks.
-// "A weapon worth using" is a weapon attack that hits for 5.5 or more on average (WEAPON_WORTH: a Mace with a +2 modifier, a Rapier, a Greatsword). Unarmed Strike (with its
-// Bonus Action twin, Grapple and Shove, which are rows of it), improvised weapons and the d4 and d6 weapons a wizard carries (a Dagger, a Quarterstaff, also two-handed) are not: a
-// wizard's cantrip beats them and grows with level. So a cleric with a mace and a paladin with a greatsword open on Attacks, a wizard with a dagger on Spells.
-// "Something worth casting" is a spell that can be cast on this creature's turn at all (`time: 'action'`) and either a cantrip whose roll is an attack or a
-// saving throw, or a levelled spell with a slot left. The action economy is left out on purpose (a spent Action does not flip the tab), and `initActionPanel` keeps
-// the tab a turn opened on, so it does not move under the player when the last slot goes. A tab the player picked wins over all of this.
-export const WEAPON_WORTH = 5.5;
 const damageAvg = (d) => {
   const m = /^\s*(?:(\d+)d(\d+))?\s*([+-]\s*\d+)?\s*$/.exec(String(d ?? ''));
   return m ? (m[1] ? (+m[1] * (+m[2] + 1)) / 2 : 0) + (m[3] ? +m[3].replace(/\s/g, '') : 0) : 0;
 };
 // #1388: an Unarmed Strike that would do 0 or 1 damage (no Strength bonus): not worth a tap that swings at once when a cantrip is known.
 export const poorStrike = (w) => !!w && /^unarmed-strike/.test(w.id ?? '') && damageAvg(w.damage) <= 1;
-export function opensOnSpells(S, e) {
-  if (e.form || e.actions || !e.spells?.length) return false;
-  if ((e.attacks ?? []).some((a) => !/^unarmed-strike|-two-handed$/.test(a.id) && !/improvised/i.test(`${a.id} ${a.name}`) && damageAvg(a.damage) >= WEAPON_WORTH)) return false;
-  return e.spells.some((id) => {
-    const sp = SPELLS[id];
-    if (!sp || sp.time !== 'action') return false;
-    return sp.level > 0 ? slotChoices(e, sp).length > 0 : sp.roll === 'attack' || /^save:/.test(sp.roll ?? '');
-  });
-}
-
-// Returns { situation, tabs: [{ id, label, built, ... }], default } with every tab the spec names; the shell draws the built ones.
+// Returns { situation, tabs: [{ id, label, built, ... }] } with every tab the spec names.
 export function panelContext(S, e, { mine = true, dm = false } = {}) {
-  if (!e) return { situation: 'none', tabs: [], default: null };
+  if (!e) return { situation: 'none', tabs: [] };
   const tab = (id, extra = {}) => ({ id, label: TAB_LABEL[id], built: BUILT.has(id), ...extra });
-  if (!mine) return { situation: 'watch', tabs: [], default: null };
-  if (e.dead || !up(e)) return { situation: 'down', tabs: [tab('down')], default: 'down' };
+  if (!mine) return { situation: 'watch', tabs: [] };
+  if (e.dead || !up(e)) return { situation: 'down', tabs: [tab('down')] };
   const fight = !!S.encounter && inFight(S, e.id);
-  if (!fight) return { situation: 'explore', tabs: ['explore', 'spells', 'features', 'items'].map((id) => tab(id)), default: 'explore' };
-  if (current(S) === e.id) {
-    const armed = attackRows(S, e).length > 0;
-    return { situation: 'turn', tabs: ['attacks', 'spells', 'bonus', 'move', 'features', 'items'].map((id) => tab(id)), default: armed && !opensOnSpells(S, e) ? 'attacks' : 'spells' };
-  }
+  if (!fight) return { situation: 'explore', tabs: ['explore', 'spells', 'features', 'items'].map((id) => tab(id)) };
+  if (current(S) === e.id) return { situation: 'turn', tabs: ['attacks', 'spells', 'bonus', 'move', 'features', 'items'].map((id) => tab(id)) };
   const r = reactionState(S, e, { dm });
-  return { situation: 'wait', tabs: ['reactions', 'spells', 'features', 'items'].map((id) => tab(id, id === 'reactions' ? { ok: r.ok, why: r.why, pending: r.pending, free: r.free } : { why: 'It isn\'t your turn.' })), default: 'reactions' };
-}
-
-// The tabs the shell draws: the built ones in the spec's order. `has` says which tabs have anything in them: Attacks, Spells, Features and Items are left out when
-// empty (a wizard has no attack; a monster no features); Bonus and Move are always there on your turn, and a Bonus tab with nothing available says why.
-export function visibleTabs(ctx, { spells = true, attacks = true, features = true, items = true } = {}) {
-  const out = [];
-  for (const t of ctx.tabs) {
-    if (!t.built) continue;
-    if ((t.id === 'attacks' && !attacks) || (t.id === 'spells' && !spells) || (t.id === 'features' && !features) || (t.id === 'items' && !items)) continue;
-    out.push(t);
-  }
-  return out;
-}
-
-// Which tab is open. `pref`: 'auto' (the spec's default) or 'remember' (the last tab used in this situation). `last`: { [situation]: tab id }.
-export function defaultTab(ctx, tabs, { pref = 'auto', last = {} } = {}) {
-  const has = (id) => tabs.some((t) => t.id === id);
-  if (pref === 'remember' && has(last[ctx.situation])) return last[ctx.situation];
-  if (ctx.situation === 'wait') {
-    const r = ctx.tabs.find((t) => t.id === 'reactions');
-    if (r && (r.ok || r.pending) && has('reactions')) return 'reactions';
-    if (has(last.wait)) return last.wait;
-  }
-  if (has(ctx.default)) return ctx.default;
-  return has('spells') ? 'spells' : tabs[0]?.id ?? null;
+  return { situation: 'wait', tabs: ['reactions', 'spells', 'features', 'items'].map((id) => tab(id, id === 'reactions' ? { ok: r.ok, why: r.why, pending: r.pending, free: r.free } : { why: 'It isn\'t your turn.' })) };
 }
 
 // ---------- the Explore tab ----------
@@ -908,7 +860,6 @@ export const GROUP_LABEL = { stone: 'In the stone', explore: 'Explore', attacks:
 // The order never changes within a state (Decision 4), so a hand learns it. Inventory ends the list in both.
 export const GROUP_ORDER = { fight: ['attacks', 'spells', 'heal', 'move', 'defend', 'use', 'features', 'companions', 'reactions', 'items'], free: ['explore', 'spells', 'heal', 'use', 'rest', 'features', 'companions', 'items', 'reactions'] };
 // What a turn-bar segment opens (Decision 4: the segment is the question): a screen of everything that costs that, or the group it stands for.
-export const COSTS = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', move: 'Move' };
 const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
 const spellHeals = (id) => !!(SPELLS[id]?.heals || SPELLS[id]?.heal);
 export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label) || (!!r.reach && /heal/i.test(r.itemName ?? ''))));
@@ -1156,7 +1107,7 @@ const orphanHome = (r) => (/^roll:/.test(r.id) ? 'move' : 'features');
 //   filters:  [{ id, part, label, short, sub, state: 'ready' | 'spent' | 'none', dim, on, n }]; the set depends on the creature, never on the budget, so a button stays where a hand left it. `dim`: nothing to show now.
 //   sections: [{ id, label, rows, page }], in SECTION_ORDER; `page` is a section whose rest the page draws itself (the instructions of Reactions, the gear of Items, the Sheet).
 //   line:     "Showing: Bonus Action (2)", '' for All.      why: the engine's words when the chosen filter has nothing.
-export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null, fly = null, dry = null } = {}) {
+export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null, fly = null, dry = null, pins = [], find = '' } = {}) {
   const fight = !!G?.fight, groups = G?.groups ?? [], gr = Object.fromEntries(groups.map((g) => [g.id, g])), mine = groups.length > 0;
   const own = fight && !!S.encounter && current(S) === e.id, b = own ? budget : null;
   const seen = (rows) => { const ids = new Set(); return rows.filter((r) => !ids.has(r.id) && ids.add(r.id)); };
@@ -1181,13 +1132,16 @@ export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null,
   const present = (id, rows) => rows.length > 0 || pageOf(id);
   const order = [...Object.keys(full).filter((id) => !SECTION_ORDER.includes(id)), ...SECTION_ORDER];       // the stone a Meld into Stone creature is in comes before them all
   // The rows under each filter.
-  const allSections = () => {
+  // An attack cantrip is listed under Attack and under Cast; under All it is on the page once, under Attack, unless Cast's Ready (a pin) or its finder has it: then there (`claim`).
+  const pool = vis(full.spells ?? []), q = String(find ?? '').trim().toLowerCase();
+  const claimed = new Set(pool.filter((r) => r.spell && (pins.includes(r.spell) || (q && String(r.label ?? '').toLowerCase().includes(q)))).map((r) => r.id));
+  const allSections = (claim = new Set()) => {
     const taken = new Set(), out = [];
     for (const id of order) {
       if (id === 'sheet') { out.push(section('sheet', [])); continue; }
-      const rows = vis(full[id] ?? []).filter((r) => !taken.has(r.id));
+      const rows = vis(full[id] ?? []).filter((r) => !taken.has(r.id) && (id === 'spells' || !claim.has(r.id)));
       for (const r of rows) taken.add(r.id);
-      if (present(id, rows)) out.push(section(id, rows));
+      if (present(id, rows)) out.push(id === 'spells' ? { ...section(id, rows), of: pool.length } : section(id, rows));      // `of`: how many spells it has in all, for the finder
     }
     return out;
   };
@@ -1213,7 +1167,7 @@ export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null,
     }
     return def.groups.map((id) => [id, vis(full[id] ?? [])]).filter(([id, rows]) => present(id, rows)).map(([id, rows]) => section(id, rows));
   };
-  const sectionsOf = (def) => (def.id === 'all' ? allSections() : def.part === 'time' ? byTime(def) : byKind(def));
+  const sectionsOf = (def) => (def.id === 'all' ? allSections(claimed) : def.part === 'time' ? byTime(def) : byKind(def));
   const countOf = (secs) => secs.reduce((n, s) => n + s.rows.length, 0);
   const hasPage = (secs) => secs.some((s) => s.id === 'reactions' || (s.id === 'items' && s.rows.length === 0));       // a section only the page can fill still has something to show
   // Which filters this creature has: the times always, a kind when the creature has any row of it. It does not depend on the budget or on whose turn it is.
@@ -1293,7 +1247,7 @@ export function howItEnds(S, e, key, { mine = false, dm = false } = {}) {
 // A lasting effect gives the creature an extra action (Haste: a part with `extra`, engine/shared.js `extraLeft`).
 const hasExtra = (S, e) => (S.effects ?? []).some((fx) => (fx.parts ?? []).some((p) => p.target === e.id && Array.isArray(p.extra)));
 // The status line of a creature, as HTML: spell slots, conditions, lasting effects. `full`: we were sent its whole record.
-export function statusHtml(S, e, { full = false, formLabel = '' } = {}) {
+export function statusHtml(S, e, { full = false, formLabel = '', reaction = false } = {}) {
   // The turn's budget is on the filters (Decision 5): the line keeps the conditions, the lasting effects and the spell slots, as words.
   const pip = (label, have) => `<span class="${have ? 'have' : 'spent'}">${label}</span>`;
   const pill = (key, label, cls = '') => `<button type="button" class="pill ${cls}" data-how="${esc(key)}" aria-expanded="false">${label}</button>`;
@@ -1304,7 +1258,9 @@ export function statusHtml(S, e, { full = false, formLabel = '' } = {}) {
     const left = untilText(S, fx), label = `${esc(fx.name)}${fx.conc ? ' (C)' : ''}${left ? ` · ${esc(left.replace(' left', '').replace(/^until /, 'until '))}` : ''}`;
     return pill(`fx:${fx.id}`, label, 'fx');
   }).join('');
-  return Object.keys(e.slotsMax || {}).map((l) => pip(`<span class="sl-long">Level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}</span><span class="sl-short" aria-hidden="true">L${l} ${e.slots[l]}/${e.slotsMax[l]}</span>`, e.slots[l] > 0)).join('') +
+  // With no filters to carry it (a sheet the viewer does not run), the line says whether the creature has its Reaction.
+  const react = reaction && full && S.encounter && inFight(S, e.id) ? pip(`Reaction ${!e.reactionUsed && canReact(e) ? 'ready' : 'spent'}`, !e.reactionUsed && canReact(e)) : '';
+  return react + Object.keys(e.slotsMax || {}).map((l) => pip(`<span class="sl-long">Level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}</span><span class="sl-short" aria-hidden="true">L${l} ${e.slots[l]}/${e.slotsMax[l]}</span>`, e.slots[l] > 0)).join('') +
     (e.melded && !e.dead ? `<span class="stone">Melded into stone${meldedLeft(S, e) ? ` · ${esc(meldedLeft(S, e))}` : ''}</span>` : '') + plain + (formLabel ? `<b class="form">${esc(formLabel)} form</b>` : '') + (dying ? pill('dying', esc(dying)) : '') + (e.hidden ? '<span>Hidden from players</span>' : '') +
     conds.map((c) => pill(`cond:${c}`, esc(c === 'grappled' ? heldText(S, e) : conditionName(c) + (e.cond[c].level ? ` ${e.cond[c].level}` : '')))).join('') + lasting;
 }
@@ -1549,11 +1505,11 @@ export function initActionPanel(ctx) {
     const html = sortFilterHtml({ sort: sortNow(), filters, open: filtersOpen });
     return { bar: html.bar, panel: html.sheet };
   };
-  function spellsPane(S, e, mode, fight, given) {
+  function spellsPane(S, e, mode, fight, given, of = 0) {
     if (findFor !== e.id) { findFor = e.id; findText = ''; findIn.value = ''; }
     // `given`: the plan's rows of the Cast section (greyed ones already taken out in a fight). The spells are sorted and found; a later action of a running spell ("Call Lightning again") comes first.
     const all = given.filter((r) => r.kind === 'spell' || r.kind === 'ritual'), later = given.filter((r) => !all.includes(r) && r.id !== 'metamagic'), canNow = filterSpells(all, filters), meta = ctx.metamagic?.(e);
-    const finder = findShown(all.length, findText);
+    const finder = findShown(Math.max(all.length, of), findText);
     const shown = finder ? findSpells(canNow, findText) : canNow;
     const metaRow = meta ? { id: 'metamagic', kind: 'meta', label: meta.label, sub: meta.sub, why: meta.why, armed: /\barmed\b/.test(meta.cls ?? ''), chip: 'Cast with' } : null;
     rowsBy.spells = [...(metaRow ? [metaRow] : []), ...later, ...shown];
@@ -1744,7 +1700,7 @@ export function initActionPanel(ctx) {
       const key = `${e.id}|${enc ? `${enc.round}:${enc.turn}` : ''}`;
       if (sel.key !== key) { sel = { key, filter: 'all' }; list.scrollTop = 0; }
       const budget = !!enc && cur === e.id && up(e) && turnBarShown(e, full) ? ctx.budget(e) : null;
-      const plan = sheetPlan(S, e, G, { filter: sel.filter, budget, mode, fly, dry: ctx.canDry?.() ? ctx.dry : null });
+      const plan = sheetPlan(S, e, G, { filter: sel.filter, budget, mode, fly, dry: ctx.canDry?.() ? ctx.dry : null, pins: pinsNow(e.id), find: findFor === e.id ? findText : '' });
       const chosen = FILTERS.find((f) => f.id === plan.filter);
       // the filters
       filterIds = plan.filters.map((f) => f.id);
@@ -1766,7 +1722,7 @@ export function initActionPanel(ctx) {
       if (showText.textContent !== words) showText.textContent = words;
       whyEl.hidden = !plan.why; if (whyEl.textContent !== plan.why) whyEl.textContent = plan.why;
 
-      setHtml($('c-res'), statusHtml(S, e, { full, formLabel: ctx.formLabel(e) }));
+      setHtml($('c-res'), statusHtml(S, e, { full, formLabel: ctx.formLabel(e), reaction: plan.filters.length < 2 }));
       edges($('c-res'));
       renderHow(S, e);
 
@@ -1797,7 +1753,7 @@ export function initActionPanel(ctx) {
           // Under All and Cast the section has its finder and its own sort; under another filter it is the rows that filter chose.
           const full2 = plan.filter === 'all' || plan.filter === 'cast';
           spellHead.hidden = !full2; spellRes.hidden = !full2; spellPlain.hidden = full2;
-          if (full2) { setHtml(spellPlain, ''); spellsPane(S, e, mode, G.fight, its); }
+          if (full2) { setHtml(spellPlain, ''); spellsPane(S, e, mode, G.fight, its, shown.get('spells')?.of); }
           else { setHtml(spellRes, ''); setHtml(spellPlain, listHtml('', its)); }
         } else if (id === 'items' && whole && plan.filter !== 'heal') itemsPane(S, e, inv, G.fight, !shown.has('attacks'));       // the Hands row is under Attack when that is on the page
         else if (id === 'reactions') reactionsPane(S, e, react);
