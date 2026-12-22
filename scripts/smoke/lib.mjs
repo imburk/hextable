@@ -151,6 +151,7 @@ export async function panelTab(page, id) {
   await openChar(page);
   if (g === 'down') return waitShown(page, '#ap-down', true, 8000);
   await chooseFilter(page, f);
+  if (g === 'sheet') await page.evaluate(() => { const l = document.getElementById('ap-list'), x = document.querySelector('#ap-body .ap-sec[data-sec="sheet"]'); if (l && x) l.scrollTop += x.getBoundingClientRect().top - l.getBoundingClientRect().top; });
   if (g === 'heal') await waitShown(page, '#ap-list', true, 8000); else await waitShown(page, paneOf(id), true, 8000);
   await menuStill(page);
 }
