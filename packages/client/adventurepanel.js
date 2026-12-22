@@ -453,7 +453,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   function readStore(hash) {
     return new Promise((resolve) => {
       let rq;
-      try { rq = indexedDB.open(alias, 'hextable-modules'); } catch { return resolve(null); }
+      try { rq = indexedDB.open('hextable-modules', 1); } catch { return resolve(null); }       // #2022: the store transport.js keeps solo modules in (it opened a database named by an unset `alias`: the solo box never had its copy)
       rq.onerror = () => resolve(null);
       rq.onupgradeneeded = () => { try { rq.result.createObjectStore('modules'); } catch { /* exists */ } };
       rq.onsuccess = () => {
