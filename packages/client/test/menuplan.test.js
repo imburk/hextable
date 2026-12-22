@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { menuPlan, turnChip, dieHome, menuHome, endTurnShown, panelShape } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
+const { menuPlan, turnChip, dieHome, menuHome, panelShape } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
 const { screenTurnLine, turnHome } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { lineHTML, markHTML } = await import(pathToFileURL(join(tmp, 'linkdot.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
@@ -35,28 +35,15 @@ const foeId = (s) => s.encounter.order.map((o) => o.id).find((id) => s.entities[
 const pat = (e) => e.owner === 'pat';
 const ids = (p) => p.rows.map((r) => r.id);
 
-test('the list, top to bottom: a player out of a fight has Party, their character, Dice, Log and chat, Setup, About, Help; no DM tools, no chip', () => {
-  const p = menuPlan(table(), { plays: pat });
-  assert.deepEqual(ids(p), ['turns', 'c:fighter', 'dice', 'log', 'settings', 'about', 'help']);
+test('the rows the list takes from the table: Party with its health out of a fight, and DM tools with what waits for the DM; no chip', () => {
+  const s = table(), p = menuPlan(s, { plays: pat });
+  assert.deepEqual(ids(p), ['turns']);
   assert.equal(p.rows[0].name, 'Party');
-  assert.match(p.rows[1].sum, /^\d+ \/ \d+ HP/, 'a character\'s second line starts with its Hit Points');
+  assert.match(p.rows[0].sum, / \d+\/\d+/);
   assert.equal(p.chip, null, 'no chip out of a fight');
-  assert.equal(p.foot, null, 'a table with no server has no connection line');
-});
-
-test('before a table the list is Setup, About, and Help and feedback: one can be reached from the other', () => {
-  assert.deepEqual(ids(menuPlan(null)), ['settings', 'about', 'help']);
-  assert.equal(menuPlan(null).chip, null);
-});
-
-test('Waiting for you and Pick who you play are rows only when there is something in them, and come first; the DM has DM tools with what waits', () => {
-  const s = table();
-  assert.deepEqual(ids(menuPlan(s, { plays: () => false, waiting: 2, pick: true })).slice(0, 3), ['waiting', 'pick', 'turns']);
-  assert.equal(menuPlan(s, { plays: () => false, waiting: 2 }).rows[0].badge, 2);
-  const dm = menuPlan(s, { dm: true, dmWaiting: 2 }), row = dm.rows.find((r) => r.id === 'dm');
-  assert.ok(row, 'the DM has DM tools'); assert.equal(row.sum, 'Waiting (2)');
-  assert.ok(!ids(menuPlan(s, { plays: pat })).includes('dm'));
-  assert.equal(menuPlan(s, { plays: pat, handouts: 1 }).rows.find((r) => r.id === 'log').badge, 1, 'a new handout marks Log and chat');
+  const dm = menuPlan(s, { dm: true, dmWaiting: 2 });
+  assert.deepEqual(ids(dm), ['turns', 'dm']); assert.equal(dm.rows[1].sum, 'Waiting (2)');
+  assert.deepEqual(menuPlan(null), { rows: [], chip: null }, 'before a table');
 });
 
 test('in a fight the first row is Turns with the round and who is up, and the chip says the same', () => {
@@ -89,8 +76,7 @@ test('the DM\'s chip: a hero another player plays carries the player\'s name; a 
   assert.equal(turnHome(s, by), 'sheet');
   const r = turnChip(s, dmPlays, { turn: { dm: true, youIn: false }, home: turnHome(s, by) });
   assert.equal(r.text, `Round 1 \u00b7 ${s.entities[foe].name} \u00b7 you run it`); assert.equal(r.mine, true);
-  assert.equal(endTurnShown(s, by), true, 'End turn stands beside the die by the same rule');
-  assert.equal(endTurnShown(s, { ...by, auto: true, byAI: () => true }), false, 'not while the auto-play runs it');
+  assert.equal(turnHome(s, { ...by, auto: true, byAI: () => true }), 'arc', 'not while the auto-play runs it');
 });
 
 // The valley as tracker.test.js makes it: the party sees by light, and a goblin that is invisible to them is in the fight.
@@ -115,8 +101,6 @@ test('the chip tells a player nothing the turn line did not: an unseen creature\
 });
 
 test('the connection is a line at the foot: the word and the sentence, and the DM\'s for a player; the mark on the menu button only when it is not good', () => {
-  const p = menuPlan(table(), { plays: pat, link: { state: 'good', text: 'Connected. Replies in about 48 ms', dm: 'good' } });
-  assert.deepEqual(p.foot, { state: 'good', word: 'Good', text: 'Connected. Replies in about 48 ms. The DM\'s connection: good' });
   assert.match(lineHTML({ state: 'good', text: '48 ms' }, 'good'), /<b>Connection: Good<\/b><span>48 ms<\/span><span class="ld-dm">The DM's connection: good<\/span>/);
   assert.equal(markHTML({ state: 'good', text: '' }), '', 'a good link puts nothing on the menu button');
   assert.match(markHTML({ state: 'shaky', text: '' }), /ld-shaky[\s\S]*<span class="ld-word">Shaky<\/span>/, 'a shape and its word, not colour alone');

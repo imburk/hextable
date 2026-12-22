@@ -170,6 +170,12 @@ body.drawer-over #drawer { z-index: 12; } body.drawer-over #drawer-scrim { z-ind
 #drawer-body h2 { margin: 0 0 8px; }
 #dm h2 { display: none; }
 
+/* the note about the health ring, once on a device (drawer.js) */
+#ring-note { margin: 12px 14px 0; padding: 8px 10px; border: 1px solid var(--good); border-radius: var(--radius); font-size: 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#ring-note[hidden] { display: none; }
+#ring-note button { flex: none; min-height: 44px; }
+/* no room beside the die before the sheet's column (drawer.js `chips-up`): Say, Undo and Redo stand in one row above it, ending at the column, and never over its filters */
+@media (min-height: 501px) { body.chips-up[data-menu-shape="columns"] #chips#chips { left: auto; right: calc(var(--inset-r, 0px) + 8px); bottom: calc(max(16px, var(--safe-b)) + 84px); max-width: none; flex-direction: row; flex-wrap: nowrap; } }
 /* the fan of symbols round the die (one-token-menu.md, Decision 4c; a setting, off unless turned on: menu.md): 52 px round buttons on rings; the die is above it and does not move */
 #menu-arc { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
 #menu-arc[hidden] { display: none; }

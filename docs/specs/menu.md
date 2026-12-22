@@ -144,7 +144,8 @@ top of the sheet, which are the same symbols the strip starts with today. A tap 
   one line shorter.
 - **End turn is one button beside the die** (`#turn-end`), filled with the accent colour, at least 44 px high and 96 px wide, 12 px
   from the die, on the side away from the chips (the left, when the die is in the middle). It is there only while the creature up
-  is one I run: the rule that lights the die's ring (`turnHome`). It is in the same place whether the sheet is out or in, so a turn
+  is one I run: the rule that lights the die's ring (`turnHome`), and it stays when that creature drops to 0 Hit Points on its own turn, the ring dark
+  (`turnMine`). It is in the same place whether the sheet is out or in, so a turn
   ends with one tap, not two, and never from the top of the screen. Key N still ends the turn.
 - With the die in a corner, End turn stands above it.
 - **The DM on another player's turn** has no End turn beside the die. Skip turn is the button already on that hero's row of Turns
@@ -365,8 +366,10 @@ Each of these was the designer's call. Say the word and it changes.
   table has it. About is a row at a table again, and Help and feedback opens that section of Setup. The second lines of Dice ("the
   last roll") and of Log and chat ("the last line") are not filled yet.
 - The level "More" (`#menu-table`) is left in the page, empty and never opened: M2 does not name it among the parts that go.
-  `orderChips`, `chipsSig`, `chipLabel` and `orderHTML` stay in `tracker.js` as the pure account of the order (tests outside this
-  stage pin them); `keepInView` went with the strip.
+  The strip's chips and markup (`orderChips`, `orderHTML`) and `keepInView` went with the strip.
+- The note about the health ring, once on a device, is a line of the list (it stood above the arc).
+- With no room beside the die before the sheet's column (Large or TV text, a narrow computer), Say, Undo and Redo stand in a row
+  above the die.
 - Keys: M puts the focus on the first row of the list, and on the list Left and Right move between rows as Up and Down do (they
   moved round the arc and along the strip); Enter opens a row; on a page Left or Backspace goes back to the list. M4 has the rest.
 - After a fold each handle brings back its own panel. The die opening the sheet forgets a folded page of the menu (one memory).
@@ -385,12 +388,12 @@ Each of these was the designer's call. Say the word and it changes.
   was in at both sizes now. A change of shape while the panel is out (the die pressed over the list) is made at once, not slid.
 - The sheet's column sets `--inset-r` (or `--inset-l`) to its width: Party, Fly, the camera buttons, the aim bar and the note over
   the die move in by it. The map does not move (#749), and the menu takes no room: the map beside it is dimmed.
-- The sheet's column on the right runs to its foot, as the left one did, unless the die is in that corner; Say, Undo and Redo keep to
-  the room between the die and the column and wrap upward (under about 1010 px wide the last stands over the column's edge). On a
+- The sheet's column on the right runs to its foot, as the left one did, unless the die is in that corner; Say, Undo and Redo stand beside
+  the die while there is room for them before the column, and otherwise in a row above it. On a
   phone on its side the chips in the top right corner stand beside the column.
 **The fan as a setting (the owner's answer to question 1).** `menuarc.js` and its test are back as they were; `dieHome` answers
 `arc` only with the setting on. The fan brings the symbols only: "Waiting for you", "Pick who you play" and the note about the
-health ring stay where this spec has them (the list, and the menu button's badge), and holding a symbol does not open Arrange. The
+health ring stay in the list (the menu button's badge counts what waits), and holding a symbol does not open Arrange. The
 page has no `#menu-arc` until the fan is first out, and none after the setting is turned off.
 
 - With more than one character the sheet has their round symbols in its head, before its name (`#c-chars`): the rows the menu's

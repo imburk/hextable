@@ -88,7 +88,7 @@ export default async function seating(browser, url) {
         // #1737: the camera is on the hero they took, and nothing on the page still tells a player who has one to pick.
         await wait(pl, (i) => { const R = window.hextable.R, a = R.actors.get(i); return !!a && Math.hypot(a.x - R.cam.x, a.z - R.cam.z) < 1; }, id)
           .catch(async () => { throw new Error(`the camera is not on the hero: ${await pl.evaluate((i) => { const R = window.hextable.R, a = R.actors.get(i); return JSON.stringify({ cam: [R.cam.x, R.cam.z], hero: a && [a.x, a.z] }); }, id)}`); });
-        const stale = await pl.evaluate(() => ((document.getElementById('menu-pick').hidden ? '' : document.getElementById('menu-pick').textContent) + [...document.querySelectorAll('#menu-root #party .pr')].map((b) => b.textContent).join(' ')).match(/Pick who you play|Play as /)?.[0] ?? null);
+        const stale = await pl.evaluate(() => (document.getElementById('menu-pick').textContent + [...document.querySelectorAll('#menu-root #party .pr')].map((b) => b.textContent).join(' ')).match(/Pick who you play|Play as /)?.[0] ?? null);
         if (stale) throw new Error(`the page still says "${stale}" to a player who has a hero`);
       });
 

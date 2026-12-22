@@ -53,7 +53,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, leaderIds, leadChange, takesLeadWords } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords } from './tracker.js';
 import { initWaiting, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -1616,7 +1616,9 @@ function noteSaid() {
 }
 // Whether the turn that is up is one this person runs (turn-from-sheet.md, Decision 3; menu.md, Decision 3): `sheet` then (the die's ring is lit, End turn stands beside it, the die's sheet is that creature's), else `arc`
 // (the old name for "not mine": the die is then the sheet of my own character). `byAI`: the engine's own answer for what the auto-play plays.
-const turnHomeNow = () => (S && T ? turnHome(S, { plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) }) : 'arc');
+const turnWho = () => ({ plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) });
+const turnHomeNow = () => (S && T ? turnHome(S, turnWho()) : 'arc');
+const endsTurn = () => !!S && !!T && !T.readOnly && turnMine(S, turnWho());       // End turn beside the die: my creature's turn, at 0 Hit Points too (the ring is dark then)
 // The die on a turn I run: the creature up is selected and looked at, and its Character screen opens. An aim that selecting another creature lost is armed again as it was (`goToActive`), and the
 // sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die falls through (`dieSheet`) rather than doing nothing. Returns whether the sheet opened.
 // `cancel`: the long-turn nudge's tap (a live button that must do something): the armed aim is put down and the sheet opens, with End turn outlined (style.css `body.turn-nudge #turn-end`).
@@ -1649,9 +1651,7 @@ function dieSheet() {
 // The rows of the menu's list and the turn chip's words (menuplan.js), from what this person was sent and what the app knows of the table.
 function planNow() {
   if (!S || !T) return menuPlan(null);
-  const l = !T.solo && T.link?.known ? T.link : null, dmLink = l && !isDM() ? [...(T.links ?? [])].find(([id]) => id !== T.you?.userId) : null;
-  return menuPlan(S, { dm: isDM(), plays, waiting: Number($('menu-waiting').dataset.count) || 0, pick: !$('menu-pick').hidden, link: l ? { state: l.state, text: l.text, dm: dmLink ? dmLink[1].state : '' } : null,
-    handouts: $('ho-badge').hidden ? 0 : Number($('ho-badge').textContent) || 0, dmWaiting: $('dm-badge').hidden ? 0 : Number($('dm-badge').textContent) || 0,
+  return menuPlan(S, { dm: isDM(), plays, dmWaiting: $('dm-badge').hidden ? 0 : Number($('dm-badge').textContent) || 0,
     turn: { youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) }, home: turnHomeNow() });
 }
 // The turn chip and End turn (docs/specs/menu.md, Decisions 3 and 4). The chip stands right of the menu button through a fight: one line that says the round and who is up, and a tap on it opens Turns
@@ -1673,7 +1673,7 @@ function showTurn() {
     chip.querySelector('.tc-rest').textContent = c.rest ? `\u00b7 ${c.rest}` : '';
     chip.setAttribute('aria-label', `${c.label}. Open Turns`); chip.title = c.text;
   }
-  const ends = !!S && !!T && !T.readOnly && turnHomeNow() === 'sheet';
+  const ends = endsTurn();
   end.hidden = !ends; document.body.classList.toggle('end-on', ends);
 }
 $('turn-chip').onclick = (ev) => D.open('turns', ev.currentTarget);
@@ -3224,7 +3224,7 @@ function endOrSkip(id) {
   if (act({ type: 'endTurn', actor: id, skip: true })) { skipAsk = null; return; }
   if (!isOffline() && !askedWords()) toast(`Not skipped: the table was still playing. Tap again to skip ${shownName(S, e)}'s turn.`, true, 3200);       // the ask stays as it was (it ends by itself at SKIP_ASK_MS)
 }
-$('turn-end').onclick = () => { const now = endNow(); if (now && turnHomeNow() === 'sheet') endOrSkip(now.id); };       // End turn beside the die: the creature up, which this person runs (Self-Restoration with a choice asks first, in `endTurn`)
+$('turn-end').onclick = () => { const now = endNow(); if (now && endsTurn()) endOrSkip(now.id); };       // End turn beside the die: the creature up, which this person runs (Self-Restoration with a choice asks first, in `endTurn`)
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());

@@ -113,7 +113,7 @@ async function solo(browser, url, label, opts, large = false) {
       });
 
       await run.do('the die out of a fight opens the selected character\'s sheet, and a second tap puts it away', async () => {
-        await page.evaluate((h) => window.hextable.select(h), hero);
+        await page.evaluate((h) => { window.hextable.select(h); window.hextable.act({ type: 'harm', actor: h, amount: 1 }); }, hero);      // an action, so Undo stands beside the die with Say
         await press(page, touch, '#btn-menu');
         await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
         await menuStill(page);
@@ -126,6 +126,16 @@ async function solo(browser, url, label, opts, large = false) {
         if (touch ? (m.shape !== 'sheet' || m.l > 1 || m.r < m.vw - 1 || m.t < 40 || m.b < m.vh - 1) : (m.shape !== 'columns' || m.at !== 'right' || m.r < m.vw - 1 || m.w < 340 || m.w > 580 || m.t > 1)) throw new Error(`the sheet's shape: ${JSON.stringify(m)}`);
         if (!touch) for (const k of ['party', 'fly']) if (m[k] && m[k].r > m.l + 1) throw new Error(`${k} is under the sheet's column: ${JSON.stringify(m)}`);
         if (!touch && !m.party) throw new Error('Party is not shown beside the sheet');
+        // Say, Undo and Redo keep clear of the sheet's column (and its filters) and of the die, at this size and at a TV's.
+        for (const size of touch ? [] : [large ? 'large' : 'normal', 'tv', large ? 'large' : 'normal']) {
+          await page.evaluate((s) => window.hextable.ui.setSize(s), size); await menuStill(page);
+          const col = await box(page, '#drawer'), die = await box(page, '#btn-menu');
+          const chips = await page.evaluate(() => [...document.querySelectorAll('#chips button')].filter((b) => !b.hidden && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden').map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, l: r.left, t: r.top, r: r.right, b: r.bottom }; }));
+          if (!chips.length) throw new Error(`no chip beside the die (${size})`);
+          const over = chips.filter((c) => !apart(c, col) || !apart(c, die) || c.l < 0);
+          if (over.length || chips.some((c) => Math.abs(c.t - chips[0].t) > 2)) throw new Error(`the chips are not in a row clear of the column and the die (${size}): ${JSON.stringify({ chips, col, die })}`);
+          if (size === 'tv') await shot(page, `menu-${tag}-sheet-tv`);
+        }
         // the symbols of my characters at the top of the sheet: a thumb high, the one shown marked; a tap switches the sheet
         const sy = await page.evaluate(() => [...document.querySelectorAll('#c-chars .c-char')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.char, sel: b.getAttribute('aria-pressed') === 'true', name: b.getAttribute('aria-label'), w: r.width, h: r.height, on: r.left >= 0 && r.right <= innerWidth && r.top >= 0 }; }));
         if (sy.length !== 4 || sy.filter((x) => x.sel).length !== 1 || sy.find((x) => x.sel).id !== hero || sy.some((x) => x.w < 43.5 || x.h < 43.5 || !x.on || !x.name)) throw new Error(`the symbols at the top of the sheet: ${JSON.stringify(sy)}`);
@@ -306,6 +316,24 @@ async function table(browser, url, label, dopts, popts) {
         await wait(pl, (t) => { const E = window.hextable.state.encounter; return `${E.round}/${E.turn}/${E.order[E.turn]?.id}` !== t; }, t0);
         if (sent.slice(n0).some((a) => a.type === 'endTurn')) throw new Error('the DM sent the endTurn, not the player');
         await wait(pl, () => document.getElementById('turn-end').hidden);
+      });
+
+      await run.do('the player\'s hero drops to 0 Hit Points on its own turn: End turn still stands beside the player\'s die and ends it', async () => {
+        await passTo(dm, hero, { also: [pl] }); await calm(dm); await calm(pl);
+        const full = await state(dm, (S, h) => S.entities[h].hp, hero), t0 = await turnOf(pl);
+        await dm.evaluate((h) => window.hextable.act({ type: 'setHp', actor: h, hp: 0 }), hero);
+        await wait(pl, (h) => window.hextable.state.entities[h].hp === 0, hero); await calm(pl);
+        await wait(pl, () => !document.getElementById('turn-end').hidden);
+        if ((await turnOf(pl)) !== t0) throw new Error('the turn moved by itself');
+        const end = await box(pl, '#turn-end'), die = await box(pl, '#btn-menu');
+        const top = await pl.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [end.l + end.w / 2, end.t + end.h / 2]);
+        if (top !== 'turn-end' || !apart(end, die)) throw new Error(`End turn at 0 Hit Points is under ${top}: ${JSON.stringify({ end, die })}`);
+        await shot(pl, `menu-table-${ptouch ? 'phone' : 'wide'}-player-down`);
+        await pl.waitForFunction(() => !window.hextable.timeline.busy());
+        await press(pl, ptouch, '#turn-end');
+        await wait(pl, (t) => { const E = window.hextable.state.encounter; return `${E.round}/${E.turn}/${E.order[E.turn]?.id}` !== t; }, t0);
+        await dm.evaluate(([h, hp]) => window.hextable.act({ type: 'setHp', actor: h, hp }), [hero, full]);
+        await wait(pl, ([h, hp]) => window.hextable.state.entities[h].hp === hp, [hero, full]);
       });
 
       await run.do('the DM skips the player\'s turn from the hero\'s row of Turns, which asks for a second tap', async () => {

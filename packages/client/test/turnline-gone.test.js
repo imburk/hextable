@@ -1,5 +1,5 @@
 // #2020, stage T1b (docs/specs/turn-from-sheet.md, Decision 1): the bar above the die is gone, on every seat, and nothing is left that reads it. The page is read as text, as the other
-// page tests do; the behaviour of the pieces that took its jobs is tested where they are (turnhome.test.js, order-strip.test.js, waiting.test.js).
+// page tests do; the behaviour of the pieces that took its jobs is tested where they are (turnhome.test.js, menuplan.test.js, waiting.test.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

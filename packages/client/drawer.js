@@ -21,7 +21,7 @@
 //
 // Preferences it keeps (client only, through `prefs`): hextable.drawerSide ('left' | 'right': the side the menu comes from; the sheet's column is on the other one),
 // hextable.menuMotion ('slide' | 'appear'), hextable.menuToken ('center' | 'left' | 'right': where the die sits; it sits there
-// whatever is open), hextable.dieFan (true: the fan of symbols round the die, menuarc.js), hextable.menuLabels ('3s' | 'always': the words under the fan's symbols),
+// whatever is open), hextable.seen.ring (the note about the health ring was read), hextable.dieFan (true: the fan of symbols round the die, menuarc.js), hextable.menuLabels ('3s' | 'always': the words under the fan's symbols),
 // hextable.menuOrder and hextable.menuHidden (M9, Arrange: the order of the rows and which are hidden; menuorder.js).
 // Where the menu is open is in memory only, and a closed menu opens on its list.
 import { mapTap } from './passtap.js';
@@ -53,6 +53,7 @@ const SIDES = ['left', 'right'], MOTIONS = ['slide', 'appear'], TOKENS = ['cente
 const WIDE = '(min-width: 900px)';             // a wide screen (the column's side, #888: the menu is always modal)
 const COLUMNS = `${WIDE}, (orientation: landscape) and (max-height: 500px)`;      // the shape with a column: a wide screen, or a phone on its side
 const FLICK = 0.5, SWIPE = 60;                 // px per ms, px: how far or fast a drag on the handle must go to close
+const CHIPS_ROOM = 160;                        // px beside the die for Say, Undo and Redo in a row (three of 44, their gaps, the gap to the die)
 const SLIDE_MS = 720;                          // the longest slide (Decision 6, round 2); a panel stays drawn this long after it leaves
 
 export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, dieSheet = () => false, hasChar = () => true, myTurn = () => false, plan = () => null, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
@@ -384,7 +385,10 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     { const colW = open && kind === 'sheet' && shape === 'columns' ? `${el.offsetWidth}px` : '0px', bs = document.body.style;
       const l = at === 'left' ? colW : '0px', r = at === 'right' ? colW : '0px';
       if (bs.getPropertyValue('--inset-l') !== l) bs.setProperty('--inset-l', l);
-      if (bs.getPropertyValue('--inset-r') !== r) bs.setProperty('--inset-r', r); }
+      if (bs.getPropertyValue('--inset-r') !== r) bs.setProperty('--inset-r', r);
+      // Say, Undo and Redo stand beside the die; with no room there before the sheet's column (a TV's or Large text, a narrow computer) they stand in a row above it (drawer.css).
+      const k = currentK(), room = r === '0px' ? Infinity : innerWidth - el.offsetWidth * k - pageRect(token).right;
+      document.body.classList.toggle('chips-up', room < CHIPS_ROOM * k); }
 
     // The list's rows: which can be reached. A page with sections has one open (its bars pinned above and below it), none (every bar with its tip), or all.
     for (const [id, t] of Object.entries(TABS)) {
@@ -419,6 +423,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     $('drawer-handle').hidden = shape === 'columns';
     const list = places();
     paintList(); markRows(list);
+    // The note about the health ring, once on a device: the first time the list is out with a creature whose health the die shows.
+    if (open && !fanOn && !leaf) {
+      const tk = tokenOf(), e = selected(), note = $('ring-note');
+      const say = tk?.hp != null && e && prefs.get('hextable.seen.ring') !== true ? `The ring round the die is ${charName() || e.name}'s health: ${e.hp} of ${e.maxHp} HP.` : '';
+      note.hidden = !say; if ($('ring-note-text').textContent !== say) $('ring-note-text').textContent = say;
+    }
     paintArc(list.filter((p) => shows(hiddenPl, p.key, 'arc') && p.key !== 'about'), fanOn);       // About is a row of the list; on the fan it is in Setup, as it was
     paintArrange(list, open && leaf === 'settings' && sub === 'arrange');
 
@@ -590,8 +600,10 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const jump = ev.target.closest('[data-menu-open]');     // a button of a screen that opens another place (Setup's rows to the Dice screen, DM tools, About)
     if (jump && el.contains(jump)) go(land(valid(pathOf(jump.dataset.menuOpen), reach())));
   });
+  $('ring-ok').addEventListener('click', () => { prefs.set('hextable.seen.ring', true); paint(); focusHere(); });
   $('drawer-back').addEventListener('click', () => { if (under(leafOf(path), subOf(path))) back(); else toList(); });       // \u2039 Menu goes to the list whatever section is open
   addEventListener('resize', () => { if (isOpen) paint(); });
+  addEventListener('hextable-ui', () => { if (isOpen) paint(); });       // the size of text and panels changed: the column's width with it
 
   // ---- buttons ----
   token.addEventListener('click', dieTap);

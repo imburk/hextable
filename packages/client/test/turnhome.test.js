@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { turnHome } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { turnHome, turnMine } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { autoPlays } = await import(pathToFileURL(join(tmp, 'shared/ai.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
@@ -88,18 +88,30 @@ test('the DM: a hero set aside under a stand-in is the AI\'s, so the arc', () =>
   assert.equal(turnHome(s, dmSide(s)), 'arc');
 });
 
+test('a hero who drops to 0 Hit Points on its own turn still has End turn: the ring is dark, and the turn is still mine to end', () => {
+  const s = turnOf(fight(), 'fighter'), dmSide = { plays: (e) => e.side === 'party' && !e.owner, dm: true };
+  s.entities.fighter.hp = 0;
+  assert.equal(turnHome(s, player('pat')), 'arc', 'down: no sheet to act from');
+  assert.equal(turnMine(s, player('pat')), true, 'the player ends it');
+  assert.equal(turnMine(s, player('someone-else')), false, "another player's hero");
+  assert.equal(turnMine(s, dmSide), false, 'the DM skips it from its row of Turns, not by End turn');
+  s.entities.fighter.dead = true;
+  assert.equal(turnMine(s, player('pat')), true, 'dead on its own turn: it is still to be ended');
+});
+
 // docs/specs/menu.md (M1, M2): the ring, End turn beside the die and the die's sheet all hang on the one answer; the die follows `dieHome` (menuplan.js) at all times.
 test('the page lights the ring, shows End turn beside the die and picks the die\'s sheet from turnHome; the die follows dieHome', () => {
   const app = readFileSync(join(tmp, 'app.js'), 'utf8'), drawer = readFileSync(join(tmp, 'drawer.js'), 'utf8'), html = readFileSync(join(tmp, 'index.html'), 'utf8');
   assert.match(app, /turn = turnHomeNow\(\) === 'sheet'/, 'the ring is lit by the same answer');
-  assert.match(app, /const ends = !!S && !!T && !T\.readOnly && turnHomeNow\(\) === 'sheet';\s*\n\s*end\.hidden = !ends;/, 'End turn beside the die shows by the same answer');
+  assert.match(app, /const endsTurn = \(\) => !!S && !!T && !T\.readOnly && turnMine\(S, turnWho\(\)\);/, 'End turn asks the same question, standing or down');
+  assert.match(app, /const ends = endsTurn\(\);\s*\n\s*end\.hidden = !ends;/);
   assert.match(app, /if \(turnHomeNow\(\) === 'sheet' && openTurnSheet\(\)\) return true;/, 'and the die\'s sheet is the creature up');
   assert.match(app, /dieSheet: \(\) => dieSheet\(\)/, 'the die takes it');
   assert.match(drawer, /if \(tokenOf\(\)\?\.wait && dieHome\(\{ wait: true \}\) === 'confirm' && confirm\(\)\) return;/, 'the confirm comes first');
   assert.match(drawer, /const what = dieHome\(\{ folded, sheetOut: sheetOutNow\(\), has: hasChar\(\), fan, turn: fan && myTurn\(\),/, 'then the sheet: away, back, or out (and the fan, where the setting has it)');
   assert.match(app, /myTurn: \(\) => turnHomeNow\(\) === 'sheet'/, 'a turn I run is the sheet with the fan on too');
   assert.match(drawer, /token\.addEventListener\('click', dieTap\)/);
-  assert.match(app, /\$\('turn-end'\)\.onclick = \(\) => \{ const now = endNow\(\); if \(now && turnHomeNow\(\) === 'sheet'\) endOrSkip\(now\.id\); \};/);
+  assert.match(app, /\$\('turn-end'\)\.onclick = \(\) => \{ const now = endNow\(\); if \(now && endsTurn\(\)\) endOrSkip\(now\.id\); \};/);
   assert.match(html, /<button type="button" id="turn-end" hidden>End turn<\/button>/, 'one button, two words');
   assert.doesNotMatch(html, /id="c-end"|id="order"|id="menu-arc"|id="menu-strip"|id="link-dot"/, 'the old ways are out of the page (M2; the fan is made only when its setting is on)');
   assert.doesNotMatch(app, /btn-end|turnline|c-end/, 'the turn line, its End turn and the sheet\'s End turn are gone');

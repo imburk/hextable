@@ -149,7 +149,11 @@ async function drawerPass(browser, url, label, opts) {
         for (let i = 1; i < syms.length; i++) if (syms[i].t < syms[i - 1].b - 1) throw new Error(`${syms[i].name} and ${syms[i - 1].name} overlap`);
         if (!(await page.evaluate(() => { const q = document.getElementById('btn-menu').getBoundingClientRect(); return document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('#btn-menu') !== null; }))) throw new Error('the list covers the die');
         if (await page.$('#drawer-tabs')) throw new Error('the old tab strip is still there');
-        if (await page.$('#ring-note, #arc')) throw new Error('a part of the arc is still in the page');
+        if (await page.$('#arc')) throw new Error('a part of the arc is still in the page');
+        // The note about the health ring, once on a device: one line and Got it.
+        if (!(await shown(page, '#ring-note')) || !/health/.test(await page.textContent('#ring-note-text'))) throw new Error('no note about the health ring the first time');
+        await page.click('#ring-ok'); await waitShown(page, '#ring-note', false);
+        if ((await page.evaluate(() => localStorage.getItem('hextable.seen.ring'))) !== 'true') throw new Error('the note was not put away for good');
         if (await shown(page, '#link-line')) throw new Error('a solo table shows a connection line');
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-list-${phone ? 'phone' : 'wide'}.png` }).catch(() => {});
       });

@@ -1,9 +1,8 @@
-// The menu as a list of names, the turn chip's words, and where the die goes (docs/specs/menu.md, Decisions 1 to 5; stages M1 and M2). Pure: it reads the state
+// What the list of the menu says of the table, the turn chip's words, and where the die goes (docs/specs/menu.md, Decisions 1 to 5; stages M1 and M2). Pure: it reads the state
 // this person was sent and what the app says of the table, and gives back words. drawer.js draws the rows from it, app.js the chip, and both follow `dieHome`.
 // Nothing here is new knowledge: the chip is made from `screenTurnLine` (tracker.js), so a turn nobody is sent is still "Something moves unseen".
-import { screenTurnLine, shownName, turnHome } from './tracker.js';
+import { screenTurnLine, shownName } from './tracker.js';
 
-const LINK_WORDS = { good: 'Good', shaky: 'Shaky', lost: 'Lost' };
 const up = (e) => !!e && !e.dead;
 
 // The turn chip (Decision 4): one line beside the menu button through a fight. `{ round, who, rest, text, mine, label }`: `round` ("Round 2") and `rest` ("you in 2",
@@ -30,33 +29,18 @@ export function turnChip(S, plays = () => false, { turn = {}, home = 'arc' } = {
   return { round, who, rest, text, mine: runs, label: text };
 }
 
-// The rows of the menu's first level, top to bottom as the spec lists them (Decision 5); drawer.js keeps the person's own order from Arrange over it.
-// Each row: { id, name, sum (the second line), badge (a count, 0 for none) }. `chars` are rows of their own ({ id: 'c:<entity id>', ... }).
-//   dm: the viewer is the DM; plays(e): the viewer plays e; fight: a fight is on (S.encounter by default); waiting: what "Waiting for you" counts;
-//   pick: a player with no character may pick one; link: { state, text, dm } or null (a solo table); lastRoll, lastLine: words for Dice and for Log and chat;
-//   handouts: handouts not opened yet; dmWaiting: what waits in DM tools; turn, home: as `turnChip` takes them.
-// Also `chip` (the turn chip, null out of a fight) and `foot` (the connection line: { state, word, text } or null).
-export function menuPlan(S, { dm = false, plays = () => false, fight = !!S?.encounter, waiting = 0, pick = false, link = null, lastRoll = '', lastLine = '', handouts = 0, dmWaiting = 0, turn = {}, home = 'arc' } = {}) {
-  if (!S) return { rows: [{ id: 'settings', name: 'Setup', sum: '', badge: 0 }, { id: 'about', name: 'About', sum: '', badge: 0 }, { id: 'help', name: 'Help and feedback', sum: '', badge: 0 }], chip: null, foot: null };       // before a table: the lobby's links open Setup or About, and the list holds these
+// What the list's rows say that the page does not say by itself, and the turn chip (Decisions 4 and 5): `{ rows, chip }`. The rows of the list are written in index.html (and the characters'
+// by app.js); `rows` here are the two that drawer.js names or fills from the table: Turns (Party while nobody fights) and, for the DM, DM tools with what waits. Each is { id, name, sum }.
+//   dm: the viewer is the DM; plays(e): the viewer plays e; fight: a fight is on (S.encounter by default); dmWaiting: what waits in DM tools; turn, home: as `turnChip` takes them.
+export function menuPlan(S, { dm = false, plays = () => false, fight = !!S?.encounter, dmWaiting = 0, turn = {}, home = 'arc' } = {}) {
+  if (!S) return { rows: [], chip: null };
   const chip = fight ? turnChip(S, plays, { turn: { ...turn, dm }, home }) : null;
-  const mine = Object.values(S.entities ?? {}).filter((e) => e.kind === 'pc' && plays(e));
-  const hp = (e) => (typeof e.maxHp === 'number' ? `${e.hp} / ${e.maxHp} HP` : '');
   const party = Object.values(S.entities ?? {}).filter((e) => e.kind === 'pc' && e.side === 'party' && up(e));
-  const rows = [];
-  if (waiting > 0) rows.push({ id: 'waiting', name: 'Waiting for you', sum: '', badge: waiting });
-  if (pick) rows.push({ id: 'pick', name: 'Pick who you play', sum: '', badge: 0 });
-  rows.push(fight
-    ? { id: 'turns', name: 'Turns', sum: chip ? [chip.round, chip.who].filter(Boolean).join(' \u00b7 ') : '', badge: 0 }
-    : { id: 'turns', name: 'Party', sum: party.length ? party.map((e) => `${shownName(S, e)} ${e.hp}/${e.maxHp}`).join(', ') : '', badge: 0 });
-  for (const e of mine) rows.push({ id: `c:${e.id}`, name: shownName(S, e), sum: [e.dead ? 'Dead' : hp(e), e.class && e.level ? `${String(e.class).replace(/^./, (c) => c.toUpperCase())} ${e.level}` : ''].filter(Boolean).join(' \u00b7 '), badge: 0 });
-  rows.push({ id: 'dice', name: 'Dice', sum: lastRoll, badge: 0 });
-  rows.push({ id: 'log', name: 'Log and chat', sum: lastLine, badge: handouts });
-  rows.push({ id: 'settings', name: 'Setup', sum: '', badge: 0 });
-  if (dm) rows.push({ id: 'dm', name: 'DM tools', sum: dmWaiting ? `Waiting (${dmWaiting})` : '', badge: dmWaiting });
-  rows.push({ id: 'about', name: 'About', sum: '', badge: 0 }, { id: 'help', name: 'Help and feedback', sum: '', badge: 0 });
-  const state = link && LINK_WORDS[link.state] ? link.state : link ? 'lost' : null;
-  const foot = state ? { state, word: LINK_WORDS[state], text: [link.text, link.dm ? `The DM's connection: ${link.dm}` : ''].filter(Boolean).join('. ').replace(/\.\. /g, '. ') } : null;
-  return { rows, chip, foot };
+  const rows = [fight
+    ? { id: 'turns', name: 'Turns', sum: chip ? [chip.round, chip.who].filter(Boolean).join(' \u00b7 ') : '' }
+    : { id: 'turns', name: 'Party', sum: party.length ? party.map((e) => `${shownName(S, e)} ${e.hp}/${e.maxHp}`).join(', ') : '' }];
+  if (dm) rows.push({ id: 'dm', name: 'DM tools', sum: dmWaiting ? `Waiting (${dmWaiting})` : '' });
+  return { rows, chip };
 }
 
 // Where a tap on the die goes (Decision 2), in order: `confirm` while an action waits for it (#750); `back` when the sheet folded for an aim and waits to come back;
@@ -80,8 +64,6 @@ export function menuHome({ folded = null, menuOut = false } = {}) {
   if (menuOut) return 'close';
   return Array.isArray(folded) && folded.length && folded[0] !== 'sheet' ? 'back' : 'open';
 }
-// End turn stands beside the die only on a turn this person runs: the rule that lights the die's ring (Decision 3).
-export const endTurnShown = (S, who = {}) => turnHome(S, who) === 'sheet';
 
 // The shape the one panel takes from its page (docs/specs/menu.md, Decisions 3 and 5; stage M3). `leaf` is the page ('sheet', 'turns', ... or null for the list), `cols` whether the screen
 // is one with room for a column (900 px wide, or a phone on its side), `side` the side the menu comes from (Setup's choice, the left unless it says the right).
