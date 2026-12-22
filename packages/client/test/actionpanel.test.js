@@ -13,7 +13,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
-const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, healsRow, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, healsRow, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows, sheetPlan } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { skillBonus } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { findWords, findRow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
@@ -1079,6 +1079,8 @@ test('a creature merged with stone is offered Step out and its spells on itself,
   if (first !== 'wizard') {
     assert.match(stepOutRow(s, e).why, /isn't .*'s turn/);
     assert.equal(apply(s, stepOutRow(s, e).send, P).ok, false, 'the engine refuses it too');
+    const plan = sheetPlan(s, e, groupsFor(s, e, panelContext(s, e, { mine: true }), {}));
+    assert.deepEqual(plan.sections.find((x) => x.id === 'stone')?.rows.map((r) => r.id), ['unmeld'], 'the one list keeps the greyed Step out');
     s.encounter.turn = s.encounter.order.findIndex((o) => (o.id ?? o) === 'wizard');
   }
   assert.equal(current(s), 'wizard');

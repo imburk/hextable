@@ -1026,7 +1026,7 @@ export function stepOutRow(S, e) {
   return { id: 'unmeld', kind: 'send', label: 'Step out', sub: `Leave the stone${fight ? ` · costs ${FT} ft of movement` : ''}`, chip: fight ? 'Move' : '', time: null, why, send: { type: 'unmeld', actor: e.id } };
 }
 const meldedGroups = (S, e, o) => {
-  const out = [], step = stepOutRow(S, e), self = spellRows(S, e, { mode: o.mode }).filter((r) => SPELLS[r.spell]?.aim === 'self');
+  const out = [], step = { ...stepOutRow(S, e), keep: true }, self = spellRows(S, e, { mode: o.mode }).filter((r) => SPELLS[r.spell]?.aim === 'self');   // keep: out of its turn the way out stays, greyed with why
   const fight = !!S.encounter && inFight(S, e.id), filtered = fight ? (l) => l.filter(offered) : (l) => l;
   for (const [id, rows] of [['stone', [step]], ['spells', self]]) {
     const g = { id, label: GROUP_LABEL[id], rows, offered: id === 'stone' ? rows : filtered(rows), tip: '', why: '', shown: id === 'stone' || rows.length > 0 };
