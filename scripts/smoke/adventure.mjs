@@ -17,7 +17,7 @@ import { PREGEN_SHEETS } from '../../packages/rules/src/content/index.js';
 // cannot be added; the same module id with another text asks for an alias and adds it beside; the DM at a table adds a module through the same dialog and the zip goes to the table.
 // A6, the DM's module panel (adventurepanel.js, Decision 8), at a table with a DM and two players, at both sizes: the DM adds the example, begins it from the panel, reads the cellar note aloud,
 // stages the goblins, opens the gate scene with Oswin, edits his roleplay note (and the edit shows, with Undo my edit), shows the ledger to one player, then goes on to a second module by the
-// panel's link; the other player's screen never shows the ledger, and no player is ever sent a word of what the module only prepared. Every button of the panel is a thumb high and the panel does not scroll sideways.
+// panel's link; every row says where (#2055), Show on the map keeps the box beside the map on a wide screen and on a phone closes it behind a "Back to Adventure" chip, a row of a map not in play says Go there first; the other player's screen never shows the ledger, and no player is ever sent a word of what the module only prepared. Every button of the panel is a thumb high and the panel does not scroll sideways.
 
 // A module of our own for the game night (#1728): the example's mill, made private, with a pack of its own (a spell) and two heroes, one of them built on the pack's spell.
 const NIGHT_SPELL = { id: 'hb-gatehouse-cinder-lash', name: 'Cinder Lash', source: 'homebrew:gatehouse', level: 1, school: 'evocation', classes: ['wizard'], time: 'action', range: 60,
@@ -310,7 +310,7 @@ async function pass(browser, url, label, opts) {
 
 
 // ---------- A6: the DM's module panel at a table ----------
-const CANARIES = ['ledger', 'ashamed', 'sluice', 'Stage the goblins when', 'Calm, and lying', 'flooded-mill/', 'cellar-rats', 'loft-goblins'];
+const CANARIES = ['ledger', 'ashamed', 'sluice', 'Stage the goblins when', 'Calm, and lying', 'flooded-mill/', 'cellar-rats', 'loft-goblins', 'Wedged under'];
 async function panelPass(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide';
@@ -449,6 +449,44 @@ async function panelPass(browser, url, label, opts) {
         if ((await quin.evaluate(() => (window.hextable.state.handouts ?? []).length)) !== 0) throw new Error('Quin has a handout');
         await shot('5-ledger');
       });
+      // #2055 (docs/specs/adventure-places.md, P2): every row says where, and Show on the map looks there.
+      await run.do('the ledger\'s row names its room; Show on the map lights it: the box stays beside the map on the wide screen, and on the phone a chip brings it back at that row', async () => {
+        await panel(); await part('handouts');
+        const row = '#ap-shown [data-k="handouts/ledger"]', where = await text(dm, `${row} .ap-where`);
+        if (!/^Cellar \u00b7 .+ \u00b7 Wedged under/.test(where)) throw new Error(`the row says: ${where}`);
+        await thumbs('with the places'); await shot('5a-where');
+        if (!(await dm.evaluate(() => document.body.classList.contains('in-scene')))) throw new Error('the gate scene does not cover the map before the tap');
+        await tap(dm, `${row} [data-do="show"]`);
+        await wait(dm, () => window.hextable.R.placeLight?.on && window.hextable.R.placeLight.n > 0, null, 3000);
+        if (touch) await waitShown(dm, '#drawer', false);
+        await wait(dm, () => !window.hextable.R.cam.goal, null, 5000);
+        await shot('5b-shown');
+        if (await dm.evaluate(() => document.body.classList.contains('in-scene'))) throw new Error('the scene still covers the map');
+        const at = await dm.evaluate(() => {
+          const { state: S, R } = window.hextable, rg = S.map.regions.find((r) => r.id === 'cellar'), z = S.map.levels.find((l) => l.id === rg.level).z;
+          const pts = rg.hexes.map((k) => { const [q, r] = k.split(',').map(Number); return R.screenOf({ q, r, z }); });
+          const x = pts.reduce((a, p) => a + p.x, 0) / pts.length, y = pts.reduce((a, p) => a + p.y, 0) / pts.length, d = document.getElementById('drawer'), b = d.hidden ? null : d.getBoundingClientRect();
+          return { x: Math.round(x), y: Math.round(y), w: innerWidth, h: innerHeight, covered: !!b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom, ceiling: R.appCeiling, want: z + 9 };
+        });
+        if (at.covered || at.x < 0 || at.x > at.w || at.y < 0 || at.y > at.h) throw new Error(`the cellar is not in the clear part of the map: ${JSON.stringify(at)}`);
+        if (at.ceiling !== at.want) throw new Error(`the floors above are not lifted: ${JSON.stringify(at)}`);
+        const box = await shown(dm, '#ap-shown'), chip = await shown(dm, '#adv-chip');
+        if (touch ? box || !chip : !box || chip) throw new Error(`box ${box}, chip ${chip}`);
+        if (touch) {
+          if (await dm.evaluate(() => { const r = document.getElementById('adv-chip').getBoundingClientRect(); return r.height < 43.5 || r.left < 0 || r.right > innerWidth; })) throw new Error('the chip is not a thumb high or hangs off the screen');
+          await tap(dm, '#adv-chip');
+          await waitShown(dm, '#ap-shown');
+          await wait(dm, (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 44; }, `${row} [data-do="show"]`, 5000);
+          if (await shown(dm, '#adv-chip')) throw new Error('the chip stays after the box is back');
+          await shot('5c-back');
+        }
+        await part('encounters');
+        await tap(dm, '#ap-shown [data-k="encounters/cellar-rats"] [data-do="show"]');
+        if (touch) { await waitShown(dm, '#adv-chip'); await openMenu(dm, ['log']); if (await shown(dm, '#adv-chip')) throw new Error('the chip stays with a menu open'); }
+        for (const [pg, who] of [[pia, 'Pia'], [quin, 'Quin']]) {
+          if (await pg.evaluate(() => !!document.querySelector('.ap-where') || !document.getElementById('adv-chip').hidden || (JSON.stringify(window.hextable.state) + document.body.innerText).includes('Wedged under'))) throw new Error(`${who} is shown where things are`);
+        }
+      });
       // #1810: the party walks into the room of a staged encounter. The DM alone is asked (a card clear of the middle of the map); Not yet asks no more for that entry; the next entry asks again;
       // Start the fight begins it with the rats in it; the players are shown no card.
       const party = () => dm.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'party' && e.kind === 'pc').map((e) => e.id));
@@ -547,6 +585,18 @@ async function panelPass(browser, url, label, opts) {
           if (found.length) throw new Error(`${who}'s screen holds ${found.join(', ')}`);
         }
         await panel(); await thumbs('with two modules'); await shot('6-second');
+        // #2055: the mill is no longer the map in play: its rows say Go there first, which asks by a second tap before the party moves.
+        await tap(dm, '#ap-mods li[data-alias="flooded-mill"] [data-do="pick"]');
+        await part('handouts');
+        const first = '#ap-shown [data-k="handouts/ledger"] [data-do="gofirst"]';
+        if ((await text(dm, first)) !== 'Go there first') throw new Error(await text(dm, first));
+        await tap(dm, first);
+        await wait(dm, (s) => /Tap again/.test(document.querySelector(s)?.textContent ?? ''), first, 5000);
+        if ((await D((st) => st.map.from)) !== 'drowned-chapel/mill') throw new Error('one tap moved the party');
+        await thumbs('asking before it goes'); await shot('6a-gofirst');
+        await tap(dm, first);
+        await wait(dm, () => window.hextable.state.map.from === 'flooded-mill/mill', null, 15000);
+        await calmed();
       });
       await sleep(100);
     } finally { await ctx.close(); }

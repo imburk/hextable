@@ -656,6 +656,9 @@ function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.te
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
+// #2055 (docs/specs/adventure-places.md, Decision 4): the level Show on the map lifted the floors to, `{ z, sel, from }`, until another creature is selected, the map changes, the view is called back or the party acts.
+let placeLook = null;
+const lookZ = () => { if (placeLook && (placeLook.sel !== selId || placeLook.from !== S?.map.from)) placeLook = null; return placeLook?.z ?? null; };
 // #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
 // #1900: the engine's refusal for a spell that needs a creature the caster can see, with what would do (sightwords.js)
@@ -1117,6 +1120,7 @@ function onUpdate(state, events, fresh) {
   ASKS.feed(events, fresh); ASKS.sync();
   SC.events(events);
   AP.updated(events);
+  if (first || (events ?? []).some((ev) => S.entities[ev.actor ?? ev.id]?.side === 'party')) { placeLook = null; $('adv-chip').hidden = true; }      // #2055: the party's next action plays
   // #1255: a Hit Die spent at an open Short Rest says what it rolled, whoever's it was (the creature's player, or the DM in solo).
   for (const ev of events) {
     const asked = ev.type === 'heal' && Array.isArray(ev.dice) && Date.now() - (dieAsked.get(ev.target) ?? 0) < 8000, t = asked ? S.entities[ev.target] : null;
@@ -1662,6 +1666,7 @@ function goToActive() {
   const e = S.entities[current(S)]; if (!e) return false;
   if (!isDM() && !(mine(e) && plays(e))) return false;
   if (e.id !== selId) select(e.id);
+  placeLook = null;
   const l = lostAimNow(e); lostAim = null;
   if (l && mode === MOVE && !S.encounter.between) { const m = l.mode; setMode({ ...m, ...(Array.isArray(m.picked) ? { picked: [] } : {}) }); }       // #1897: the attack still to be made is armed again, with nothing chosen yet
   refresh(); R.focus(e.id, reducedMotion());
@@ -2211,7 +2216,7 @@ function refresh() {
   hintWords(offer, waits);
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'); b.hidden = !st?.has; b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  R.setCeiling(ED.on ? ED.ceiling() : S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);     // floors above whoever is selected are lifted out of the way
+  R.setCeiling(ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
     if (mode.kind === 'party' && (why || !S.entities[mode.id])) { mode = MOVE; refresh(); return; }
     b.hidden = ED.on || !!S.encounter || !lead; b.classList.toggle('off', !!why); b.setAttribute('aria-pressed', String(mode.kind === 'party'));
@@ -3357,7 +3362,7 @@ function pickChar(id) {
 }
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, home: () => turnHomeNow(), lookHome: () => openTurnSheet(),
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
-  change: (why) => { if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
+  change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
 const openPanel = (id) => D.open(id);
 // #1839: the menu was shut by keys (Escape, M) with an aim armed: the focus came back to the token button, where Enter would press the button and V, C and Enter would not be the map's.
 // A person using the keyboard (the focus is visible) has it put on the page; a mouse or a finger keeps what it has.
@@ -3708,7 +3713,7 @@ const PRESS = {
   chat: () => { if (chatOk()) chatOpen(true); },
   // A flyer's height: the first press opens the column, each press after moves the pick one block; Home the ground, End the top.
   heightUp: () => flyKey(1), heightDown: () => flyKey(-1), heightGround: () => flyKey('ground'), heightTop: () => flyKey('top'),
-  recentre() { if (!S?.entities[selId]) return; const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
+  recentre() { if (!S?.entities[selId]) return; placeLook = null; refresh(); const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
 };
 addEventListener('keyup', (ev) => { if (ev.key === 'Shift') KB.shift(false); const a = actionOf({ code: ev.code }, keyMap()); if (a) KB.up(a); });
 addEventListener('blur', () => KB.release());
@@ -3775,7 +3780,27 @@ function chatSend() {
   $('qchat').addEventListener('focusout', (ev) => { if (!$('qchat').contains(ev.relatedTarget) && !$('qchat-text').value.trim()) setTimeout(() => { if (!$('qchat').contains(document.activeElement)) chatOpen(false); }, 0); });
   for (const sel of [$('say-as'), $('qchat-as')]) sel.addEventListener('change', () => { prefs.set(SAY_KEY, sel.value); syncSay(); });
 }
-const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, focus: (id) => { if (S?.entities[id]) { select(id); R.focus(id); closeDM?.(); } } });      // the DM's module panel (adventurepanel.js, A6)
+const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id) });      // the DM's module panel (adventurepanel.js, A6)
+// #2055: Show on the map. Nothing is sent: only this screen's view changes. Where the menu is a column (900 px) it stays and the place is put in the part of the map it leaves;
+// where it covers the map it closes, and the chip by the die brings the box back at the row.
+function showPlace(spot, id) {
+  const lv = S?.map.levels.find((l) => l.id === spot.level);
+  if (!lv) return;
+  if (id && S.entities[id]) select(id);
+  placeLook = { z: lv.z + 9, sel: selId, from: S.map.from };
+  turnFramed = null;
+  if (document.body.classList.contains('in-scene')) document.getElementById('sc-map')?.click();       // an open scene covers the map: its own Map button (the scene goes on)
+  const beside = D.wide;
+  if (!beside) D.close();
+  refresh();
+  R.lookAt({ level: spot.level, q: spot.q, r: spot.r }, spot.hexes, beside ? clearMap() : null);
+  $('adv-chip').hidden = beside;
+}
+$('adv-chip').onclick = () => {
+  $('adv-chip').hidden = true;
+  D.open('dm/scenes');
+  requestAnimationFrame(() => requestAnimationFrame(() => ADV.back()));       // after the menu's own scroll to the section
+};
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
 const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); } });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),

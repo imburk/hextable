@@ -242,3 +242,19 @@ test("the example folder round-trips: build, unpack, build gives the same bytes 
   assert.equal(adventure("build", dir, "-o", b).code, 0);
   assert.deepEqual(new Uint8Array(readFileSync(a)), new Uint8Array(readFileSync(b)));
 });
+
+test("lint, read and build name the handouts and scenes with no place, and still exit clean (adventure places, P1)", () => {
+  // This folder is the fixture, which places everything: nothing is named.
+  assert.doesNotMatch(adventure("lint", folder).out, /no place given/);
+  const bare = join(root, "bare");
+  assert.equal(adventure("unpack", join(root, "full.zip"), bare).code, 0);
+  const doc = JSON.parse(readFileSync(join(bare, "adventure.json"), "utf8"));
+  delete doc.handouts[0].at;
+  delete doc.scenes[0].at;
+  writeFileSync(join(bare, "adventure.json"), JSON.stringify(doc, null, 2));
+  for (const args of [["lint", bare], ["read", bare], ["build", bare, "-o", join(root, "bare.zip")]]) {
+    const r = adventure(...args);
+    assert.equal(r.code, 0, r.err);
+    assert.ok(r.out.includes("scenes/gate: no place given.\nhandouts/ledger: no place given."), `${args[0]}\n${r.out}`);
+  }
+});

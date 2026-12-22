@@ -24,6 +24,7 @@ import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, are
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
 const FLASH = 0.45, SHAKE = 0.5, RETRY_MS = 8000, HOLD_MAX = 4, SLAB = 0.35;
+const PLACE_LIT = 2, PLACE_COLOUR = [1, 0.82, 0.25];       // #2055: how long Show on the map lights its place (s), and in what colour
 const MELD_SINK = 0.55, MELD_ALPHA = 0.38;       // how plain the marker of a creature merged with stone is drawn
 const SECS = { door: 0.5, portcullis: 0.8, region: 0.6, rise: 1.2, sink: 0.6, fall: 0.6, prone: 0.3, stand: 0.4, appear: 0.4, vanish: 0.3, placed: 0.3, drop: 0.6 };
 const smooth = (p) => p * p * (3 - 2 * p);
@@ -330,6 +331,7 @@ export class ThreeRenderer {
     try { document.fonts?.ready.then(() => { for (const a of this.actors.values()) a.box = null; this.dirty = true; }); } catch { /* no font set: the sizes stay as measured */ }       // #1845: label sizes are measured again when the fonts have come
     this.edge = new Piece(this, o(14)); this.edgeId = null; this.edgeBase = 0; this.edgeFx = { phase: 'on', t0: 0 }; this.sinkFx = null; this.anim = 0;
     this.flash = new Piece(this, { flat: true, lit: 0, blend: true, order: 15 }); this.flashAt = null;       // a refused move lights the border cells nearest it (the page event `hextable-arena-flash`, from app.js)
+    this.placeLight = new Piece(this, { flat: true, lit: 0, blend: true, order: 16 }); this.placeLight.mat.depthTest = false; this.placeAt = null; this.placeLit = null;       // #2055: the place `lookAt` shows: its light ({ map, t0 }) and, while the app's ceiling is its, { col, z }
     this.onFlash = (ev) => this.#flashEdge(ev.detail); window.addEventListener('hextable-arena-flash', this.onFlash);
     this.actors = new Map(); this.models = null; this.tbl = null; this.capSet = new Set(); this.capAt = 0; this.modelMode = modelsMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.models')); } catch { return null; } })());
     this.floorData = []; this.cutSig = ''; this.cutYaw = null; this.wallsDirty = false;
@@ -782,7 +784,7 @@ export class ThreeRenderer {
   }
   #dropGhost(g) { if (g.label) { g.el.remove(); g.src.piece.free(); } g.piece.free(); }
 
-  setCeiling(z) { if (z !== this.appCeiling) { this.appCeiling = z; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
+  setCeiling(z) { if (z !== this.appCeiling) { this.appCeiling = z; if (this.placeAt && this.placeAt.z !== z) this.placeAt = null; this.#keep(); this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
   // Which buildings are open (#2032): one with a party creature, or the creature the app has selected, inside it (its floor under a roof). A map with a building
   // draws every level, closed, while none is open; once one is, the app's ceiling lifts what is above whoever is looked at, as before. `grey` is the test for a tile of an
   // open building that the viewer has not explored, set only for the players' look: the DM's desk sees everything.
@@ -806,9 +808,15 @@ export class ThreeRenderer {
       const eyes = this.playersLook || s.barRule?.dm === false, bl = this.bld;
       k = { open, ceiling: this.appCeiling !== Infinity ? this.appCeiling : top + 9, grey: eyes ? (levelId, key) => { const b = bl.at(key); return b !== null && !exploredAt(s, levelId, key); } : null, sig: `shell:${eyes ? 'g' : ''}` };
     }
+    // #2055: a place shown inside a building nobody is in: the building is opened, or its roof would hide what the DM asked to see.
+    if (this.placeAt && !k.open.size && this.bld.count && this.appCeiling !== Infinity && this.bld.at(this.placeAt.col) !== null) {
+      const open = new Set(); for (let i = 0; i < this.bld.count; i++) open.add(i);
+      k = { open, ceiling: this.appCeiling, grey: null, sig: 'place' };
+    }
     this.keep = k; this.open = k.open; this.ceiling = k.ceiling; this.grey = k.grey; this.greySig = k.sig;
   }
   setHighlights(hl) { this.dirty = true; const was = this.hl?.selected; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], marked: null, selected: null, turn: null, column: null, plane: null, ...hl };
+    if (this.hl.selected !== was) this.placeAt = null;
     if (this.state && this.bld?.count && this.hl.selected !== was) { const k = `${this.ceiling}|${this.greySig}`; this.#keep(); if (k !== `${this.ceiling}|${this.greySig}`) { this.terrainKey = ''; this.setState(this.state, []); } }       // #2032: whoever is looked at may open or close a building
     if (this.state) this.#buildOverlay(); }
   focus(id, snap = false) {
@@ -817,6 +825,39 @@ export class ThreeRenderer {
     // The view goes to the creature's place at its height too (#1715), so a level above or below the ground is looked at, not past.
     if (snap) { this.cam.x = end.x; this.cam.y = end.y; this.cam.z = end.z; this.cam.goal = null; } else this.cam.goal = { x: end.x, y: end.y, z: end.z };
     return true;
+  }
+  // #2055 (docs/specs/adventure-places.md, Decision 4): look at a place of the map and light `hexes` ('q,r') for two seconds. `at`: { level, q, r }. With `rect` (page pixels:
+  // the part of the map no menu covers) the place comes to its middle, the zoom as it is. The floors above are the app's to lift (`setCeiling`, before this). Sent to nobody: it is this screen's view.
+  lookAt(at, hexes = [], rect = null) {
+    const s = this.state, lv = s?.map.levels.find((l) => l.id === at?.level); if (!lv) return false;
+    const spotOf = (q, r) => stand(s.map, { q, r, z: lv.z }), w = spotOf(at.q, at.r), c0 = this.cam;
+    let g = { x: w.x, y: w.y, z: w.z };
+    if (rect && this.C) {
+      let got = null;
+      try { got = fitCamera({ project: (c, x, y, z) => this.#project(this.#camera(c), x, y, z), cam: { ...g, dist: c0.dist, yaw: c0.yaw, pitch: c0.pitch }, bodies: [{ ...g, up: 0.2, pad: 22 }], rect, centre: true, zoom: false }); }
+      finally { this.#camera(); }
+      if (got) g = { x: got.cam.x, y: got.cam.y, z: got.cam.z };
+    }
+    this.handAt = this.hand; this.look = { x: g.x, z: g.z }; c0.distGoal = null;
+    if (this.reduced) { Object.assign(c0, g); c0.goal = null; } else c0.goal = g;
+    const b = new Builder(this.G);
+    for (const k of hexes) {
+      const [q, r] = String(k).split(',').map(Number), p = spotOf(q, r);
+      b.flatHex(p.x, p.z, p.y + 0.04, 0, 0.94, [...PLACE_COLOUR, 0.4]); b.flatHex(p.x, p.z, p.y + 0.05, 0.74, 0.94, [...PLACE_COLOUR, 0.95]);
+    }
+    this.placeLight.set(b); this.placeLight.show(true); this.placeLight.tint(1, 1, 1, 1);
+    this.placeAt = { col: `${at.q},${at.r}`, z: this.appCeiling }; this.placeLit = { map: s.map.id, t0: clock() };
+    const was = `${this.ceiling}|${this.greySig}`; this.#keep();
+    if (was !== `${this.ceiling}|${this.greySig}`) { this.terrainKey = ''; this.setState(s, []); }
+    this.dirty = true;
+    return true;
+  }
+  // The place's light: steady with a slow pulse, gone after its two seconds or with the map it belongs to.
+  #placeStep() {
+    if (!this.placeLight.on) return;
+    const p = this.placeLit, age = p ? this.now - p.t0 : Infinity;
+    if (!p || p.map !== this.state?.map.id || age > PLACE_LIT) return void this.placeLight.show(false);
+    this.placeLight.tint(1, 1, 1, age > PLACE_LIT - 0.4 ? Math.max(0, (PLACE_LIT - age) / 0.4) : 0.8 + 0.2 * Math.cos(age * 9));
   }
   // Where a creature's drawn body is on the screen (#1823): its foot, its head and how wide a finger must be to take it (the width of its cylinder, and on a phone never under 22 pixels: the same body `#march` and `#bodyAt` tap).
   // null where it has no figure (or none the viewer is shown). `at` is the camera's matrices (the current ones by default).
@@ -951,7 +992,7 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
     for (const el of this.traceEls) el.remove();
-    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.shell, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
+    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.shell, this.placeLight, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -1400,6 +1441,7 @@ export class ThreeRenderer {
       const age = fx.phase === 'on' ? 9 : this.now - fx.t0, k = Math.min(1, age / SECS.rise), pulse = 0.82 + 0.18 * Math.sin(this.anim * 2.4), burst = Math.max(0, 1 - age / 1.6) * 0.8, rise = smooth(k);
       this.edge.show(true); this.edge.place(edgeM(rise, this.edgeBase)); this.edge.tint(1 + burst, 1 + burst, 1 + burst, k * k * pulse);
     } else this.edge.show(false);
+    this.#placeStep();
     if (this.flashAt !== null) {                                                  // the flash of a refused move: two quick pulses over 1.1 s
       const age = this.now - this.flashAt;
       if (age > 1.1 || !enc) { this.flashAt = null; this.flash.show(false); }

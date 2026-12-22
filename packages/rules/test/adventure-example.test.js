@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, extname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SRD_ATTRIBUTION } from "../src/adventure.js";
+import { byPlace, SRD_ATTRIBUTION } from "../src/adventure.js";
 import { CONTENT } from "../src/content/index.js";
 import { readModuleZip } from "../../client/modulezip.js";
 
@@ -78,4 +78,17 @@ test("the example and its guide say none of the words the project keeps out, out
     const text = readFileSync(f, "utf8").split(SRD_ATTRIBUTION).join("");
     assert.doesNotMatch(text, TRADEMARKS, `${relative(ROOT, f)} names a word the project keeps out`);
   }
+});
+
+test("the example places its gate scene and its ledger page, and lists by place in the order the party walks it (adventure places, P1)", () => {
+  const data = JSON.parse(readFileSync(join(FOLDER, "adventure.json"), "utf8"));
+  data.maps = { mill: JSON.parse(readFileSync(join(FOLDER, "maps", "mill.json"), "utf8")) };
+  const list = byPlace({ data }, {});
+  assert.deepEqual(list.map((p) => [p.name, p.items.map((i) => i.id)]), [
+    ["Mill yard", ["gate"]],
+    ["Cellar", ["n-cellar", "cellar-rats", "ledger"]],
+    ["Grain loft", ["n-loft", "loft-goblins"]],
+  ]);
+  assert.match(data.handouts[0].found, /Search/);
+  assert.doesNotMatch(adventure("lint", FOLDER).out, /no place given/);
 });
