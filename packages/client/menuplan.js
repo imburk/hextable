@@ -76,3 +76,14 @@ export function menuHome({ folded = null, menuOut = false } = {}) {
 }
 // End turn stands beside the die only on a turn this person runs: the rule that lights the die's ring (Decision 3).
 export const endTurnShown = (S, who = {}) => turnHome(S, who) === 'sheet';
+
+// The shape the one panel takes from its page (docs/specs/menu.md, Decisions 3 and 5; stage M3). `leaf` is the page ('sheet', 'turns', ... or null for the list), `cols` whether the screen
+// is one with room for a column (900 px wide, or a phone on its side), `side` the side the menu comes from (Setup's choice, the left unless it says the right).
+//   kind: 'sheet' (the die's panel) or 'menu' (the menu button's);
+//   shape: 'sheet' (it rises from the bottom) only for the sheet on a phone; 'columns' (a panel from a side) for everything else;
+//   at: the side it comes from: the menu from `side`, the sheet's column from the other one, so the two pull-outs have two edges;
+//   narrow: the menu on a phone: the full height, the width of the screen less 44 px of map that closes it.
+export function panelShape({ leaf = null, cols = false, side = 'left' } = {}) {
+  const kind = leaf === 'sheet' ? 'sheet' : 'menu', menuAt = side === 'right' ? 'right' : 'left';
+  return { kind, shape: cols || kind === 'menu' ? 'columns' : 'sheet', at: kind === 'sheet' ? (menuAt === 'left' ? 'right' : 'left') : menuAt, narrow: kind === 'menu' && !cols };
+}

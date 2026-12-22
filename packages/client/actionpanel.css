@@ -230,3 +230,13 @@ span.ap-hand { border: 1px solid var(--line); }
 /* #2008: on a phone the offer is two columns (the whole of a Draw offer of five weapons is three rows, in a pane about 250 px high), an odd one last and a lone offer across the width. */
 @media (max-width: 600px) { .ap-handoffer { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ap-handoffer > :last-child:nth-child(odd) { grid-column: 1 / -1; } .ap-handgo { align-content: center; min-width: 0; } .ap-handgo small { overflow-wrap: anywhere; } }
 .ap-row.dim { opacity: .75; } .ap-row.dim .ap-t { font-weight: 400; }
+/* The characters this person plays, at the top of the sheet (docs/specs/menu.md, Decision 2; M3): round symbols with the health ring, 44 px each; the one shown has a rim in the accent colour. The row scrolls
+   sideways by itself when there are many. */
+#c-chars { display: flex; gap: 6px; flex: none; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 2px 2px 6px; }
+#c-chars[hidden] { display: none; } #c-chars::-webkit-scrollbar { display: none; }
+#c-chars .c-char { flex: none; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; }
+#c-chars .c-char .pr-sig { width: 40px; height: 40px; } #c-chars .c-char .pr-sig b { width: 30px; height: 30px; font-size: 15px; }
+#c-chars .c-char.sel .pr-sig { outline: 2px solid var(--accent); outline-offset: 1px; }
+#c-chars .c-char.now .pr-sig { box-shadow: 0 0 0 2px var(--accent); }
+#c-chars .c-char:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+

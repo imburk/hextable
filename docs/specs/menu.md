@@ -1,7 +1,7 @@
 # Spec: one menu for the table screen
 
 Status: draft by an agent (#2060), 22 December 2026; not yet reviewed by the owner. Stages M1 and M2 are built (#2063; see "Build
-notes" at the end); M3, M4 and the two small fixes F1 and F2 are not. The picture is [`mockups/menu.html`](mockups/menu.html) (open the
+notes" at the end), and so are M3 and the small fix F2; M4 is not, and F1 went with the note it fixed. The picture is [`mockups/menu.html`](mockups/menu.html) (open the
 file in a browser; nothing in it runs the game).
 
 Where this spec and [`turn-from-sheet.md`](turn-from-sheet.md), [`one-token-menu.md`](one-token-menu.md),
@@ -371,3 +371,16 @@ Each of these was the designer's call. Say the word and it changes.
   with the note it placed: M2 has no `#link-dot` and no `#link-note`, and the connection is a line of the menu.
 - Left for M4, whose files they are: Setup still shows "Words under the symbols" and "Arrange the symbols" (the first does nothing
   now); the first-turn hint still says only that the die opens the sheet (`hints.js`, pinned by its test).
+
+**M3 (#2063), on the same branch.**
+
+- `panelShape` (`menuplan.js`) is the pure rule: the sheet rises from the bottom on a phone and is a column on the right on a
+  computer; every other page comes from the left, a column on a computer and the width of the screen less 44 px on a phone. Setup's
+  "side" still chooses the menu's side; the sheet's column is on the other one. The panel's own x is in the corner the menu button
+  was in at both sizes now. A change of shape while the panel is out (the die pressed over the list) is made at once, not slid.
+- The sheet's column sets `--inset-r` (or `--inset-l`) to its width: Party, Fly, the camera buttons, the aim bar and the note over
+  the die move in by it. The map does not move (#749), and the menu takes no room: the map beside it is dimmed.
+- The sheet's column on the right ends above the die's strip (Say, Undo and Redo stand at its foot on a screen under about 1100 px).
+  On a phone on its side the chips in the top right corner stand beside the column.
+- With more than one character the sheet has their round symbols at its top (`#c-chars`): the rows the menu's list has. A tap
+  switches the sheet to that character.

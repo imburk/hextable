@@ -11,6 +11,10 @@ import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, 
 //   5. A creature the DM runs by hand: the DM's chip says "you run it" and End turn stands beside the DM's die; the player's chip says how long until them, and the player has no End turn.
 //   6. The player's turn: the player's chip is filled and says "Your turn: <hero>", and the player's End turn ends it. The DM's chip names the player, the DM has no End turn, and Skip turn on that
 //      hero's row of Turns asks for a second tap before it sends endTurn with skip.
+// M3, two shapes (solo, both sizes, and again at Large text):
+//   8. The phone's menu comes from the left, the full height, and leaves 44 px of dimmed map that closes it. The computer's menu is a column on the left.
+//   9. The sheet rises from the bottom on a phone and is a column on the right on a computer, where Party (and Fly) stand clear of it. The two are never both out. With more than one
+//      character the sheet has their round symbols at its top, and a tap on one switches the sheet to it.
 //   7. The connection is a line at the foot of the list. A link that is lost marks the player's menu button with its shape and its word, and the mark goes when the link is back.
 const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
@@ -22,6 +26,10 @@ const noSideways = (page, who) => page.evaluate(() => ({ sw: document.documentEl
 const box = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e || e.hidden || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden') return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, text: e.textContent.trim() }; }, sel);
 const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
 const menu = (page) => page.evaluate(() => { const d = window.hextable.drawer; return { open: d.isOpen, list: d.arc, path: d.path.join('/'), tab: d.tab }; });
+// M3: where the panel is and what shape it has.
+const panel = (page) => page.evaluate(() => { const d = document.getElementById('drawer').getBoundingClientRect(), b = document.body.dataset, r = (id) => { const e = document.getElementById(id); if (!e || e.hidden || !e.getClientRects().length) return null; const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; };
+  return { l: d.left, r: d.right, t: d.top, b: d.bottom, w: d.width, vw: innerWidth, vh: innerHeight, shape: b.menuShape, at: b.drawer, kind: b.menuKind, party: r('cam-party'), fly: r('cam-fly'), list: !!r('menu-root'), sheet: !!r('sheet'),
+    both: document.getElementById('btn-menu').getAttribute('aria-expanded') === 'true' && document.getElementById('menu-open').getAttribute('aria-expanded') === 'true' }; });
 const turnOf = (page) => page.evaluate(() => { const E = window.hextable.state.encounter; return E ? `${E.round}/${E.turn}/${E.order[E.turn]?.id}` : ''; });
 const chipText = (page) => page.evaluate(() => { const c = document.getElementById('turn-chip'); return c.hidden ? null : { text: c.dataset.text, mine: c.classList.contains('mine'), label: c.getAttribute('aria-label') }; });
 // The menu button's corner: on a column the panel covers the button and its own x stands there; on a phone's sheet the button itself is the x.
@@ -40,10 +48,11 @@ async function openList(page, touch) {
   await waitShown(page, '#menu-root'); await menuStill(page);
 }
 
-async function solo(browser, url, label, opts) {
+async function solo(browser, url, label, opts, large = false) {
   await scenario(label, async (run) => {
-    const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide';
+    const touch = !!opts.hasTouch, tag = `${touch ? 'phone' : 'wide'}${large ? '-large' : ''}`;
     const ctx = await browser.newContext(opts);
+    if (large) await ctx.addInitScript(() => { try { localStorage.setItem('hextable.uiSize', JSON.stringify('large')); } catch { /* none */ } });
     try {
       const page = await ctx.newPage(); run.watch(page);
       let hero;
@@ -67,6 +76,17 @@ async function solo(browser, url, label, opts) {
         for (const want of ['Party', 'Dice', 'Log and chat', 'Setup', 'DM tools', 'About', 'Help and feedback']) if (!names.includes(want)) throw new Error(`no row "${want}" in ${names.join(', ')}`);
         if ((await page.textContent('#drawer-title')).trim() !== 'Menu') throw new Error('the list is not headed Menu');
         await noSideways(page, 'solo, the list'); await shot(page, `menu-${tag}-list`);
+        // M3: the menu comes from the left at both sizes: a column on a computer; on a phone the full height and the width of the screen less 44 px, and the 44 px of dimmed map beside it close it.
+        const m = await panel(page);
+        if (m.kind !== 'menu' || m.shape !== 'columns' || m.at !== 'left' || m.l > 1 || m.t > 1 || m.b < m.vh - 1 || m.sheet || m.both) throw new Error(`the menu is not a panel from the left: ${JSON.stringify(m)}`);
+        if (touch ? Math.abs(m.vw - m.r - 44) > 1.5 : (m.w < 340 || m.w > 580)) throw new Error(`the menu's width: ${JSON.stringify(m)}`);
+        if (touch) {
+          const at = [m.vw - 22, Math.round(m.vh / 2)];
+          if ((await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, at)) !== 'drawer-scrim') throw new Error('the 44 px beside the phone\'s menu are not the dimmed map');
+          await page.touchscreen.tap(at[0], at[1]);
+          await waitShown(page, '#drawer', false);
+          await openList(page, touch);
+        }
         await closeByCorner(page, touch, 'solo');
       });
 
@@ -98,6 +118,21 @@ async function solo(browser, url, label, opts) {
         const name = await state(page, (S, h) => S.entities[h].name, hero);
         if ((await page.textContent('#c-name')).trim() !== name) throw new Error('the sheet is not the selected character\'s');
         await shot(page, `menu-${tag}-sheet`);
+        // M3: the sheet is its own shape: it rises from the bottom on a phone; on a computer it is a column on the right, and Party and Fly stand clear of it. The list is not out with it.
+        const m = await panel(page);
+        if (m.kind !== 'sheet' || m.list || m.both) throw new Error(`the sheet and the menu are both out, or the panel is not the sheet's: ${JSON.stringify(m)}`);
+        if (touch ? (m.shape !== 'sheet' || m.l > 1 || m.r < m.vw - 1 || m.t < 40 || m.b < m.vh - 1) : (m.shape !== 'columns' || m.at !== 'right' || m.r < m.vw - 1 || m.w < 340 || m.w > 580 || m.t > 1)) throw new Error(`the sheet's shape: ${JSON.stringify(m)}`);
+        if (!touch) for (const k of ['party', 'fly']) if (m[k] && m[k].r > m.l + 1) throw new Error(`${k} is under the sheet's column: ${JSON.stringify(m)}`);
+        if (!touch && !m.party) throw new Error('Party is not shown beside the sheet');
+        // the symbols of my characters at the top of the sheet: a thumb high, the one shown marked; a tap switches the sheet
+        const sy = await page.evaluate(() => [...document.querySelectorAll('#c-chars .c-char')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.char, sel: b.getAttribute('aria-pressed') === 'true', name: b.getAttribute('aria-label'), w: r.width, h: r.height, on: r.left >= 0 && r.right <= innerWidth && r.top >= 0 }; }));
+        if (sy.length !== 4 || sy.filter((x) => x.sel).length !== 1 || sy.find((x) => x.sel).id !== hero || sy.some((x) => x.w < 43.5 || x.h < 43.5 || !x.on || !x.name)) throw new Error(`the symbols at the top of the sheet: ${JSON.stringify(sy)}`);
+        const other = sy.find((x) => !x.sel);
+        await press(page, touch, `#c-chars .c-char[data-char="${other.id}"]`);
+        await wait(page, (n) => document.getElementById('c-name').textContent.trim() === n && document.querySelector('#c-chars .c-char[aria-pressed="true"]')?.getAttribute('aria-label') === n, other.name);
+        if (!(await page.evaluate(() => window.hextable.drawer.isOpen && window.hextable.drawer.path[0] === 'sheet'))) throw new Error('a tap on a symbol put the sheet away');
+        await press(page, touch, `#c-chars .c-char[data-char="${hero}"]`);
+        await wait(page, (n) => document.getElementById('c-name').textContent.trim() === n, name);
         await press(page, touch, '#btn-menu');
         await waitShown(page, '#drawer', false);
       });
@@ -281,6 +316,8 @@ async function table(browser, url, label, dopts, popts) {
 export default async function (browser, url) {
   await solo(browser, url, 'menu: solo at 1280x800', DESK);
   await solo(browser, url, 'menu: solo at 390x844 with touch', PHONE);
+  await solo(browser, url, 'menu: solo at 1280x800, Large text', DESK, true);
+  await solo(browser, url, 'menu: solo at 390x844 with touch, Large text', PHONE, true);
   await table(browser, url, 'menu: the DM and a player, the DM at 1280x800 and the player on a phone', DESK, PHONE);
   await table(browser, url, 'menu: the DM and a player, the DM on a phone and the player at 1280x800', PHONE, DESK);
 }

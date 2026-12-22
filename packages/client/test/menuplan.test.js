@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { menuPlan, turnChip, dieHome, menuHome, endTurnShown } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
+const { menuPlan, turnChip, dieHome, menuHome, endTurnShown, panelShape } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
 const { screenTurnLine, turnHome } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { lineHTML, markHTML } = await import(pathToFileURL(join(tmp, 'linkdot.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
@@ -152,4 +152,24 @@ test('the page: the menu button and the chip are in the top left, the badge is o
   assert.match(drawer, /menuBtn\.addEventListener\('click', \(\) => menuTap\(menuBtn\)\)/);
   assert.match(app, /\$\('turn-chip'\)\.onclick = \(ev\) => D\.open\('turns', ev\.currentTarget\);/, 'a tap on the chip opens the menu at Turns');
   assert.match(app, /mountDot\(\{ transport: \(\) => T, line: \$\('link-line'\), mark: \$\('menu-link'\) \}\)/);
+});
+
+// M3: two shapes, the menu from the left and the sheet from the die.
+test('the panel takes its shape from its page: the sheet rises from the bottom on a phone and is a column on the right on a computer; any other page comes from the left', () => {
+  assert.deepEqual(panelShape({ leaf: 'sheet', cols: false }), { kind: 'sheet', shape: 'sheet', at: 'right', narrow: false });
+  assert.deepEqual(panelShape({ leaf: 'sheet', cols: true }), { kind: 'sheet', shape: 'columns', at: 'right', narrow: false });
+  for (const leaf of [null, 'turns', 'dice', 'log', 'settings', 'dm', 'about']) {
+    assert.deepEqual(panelShape({ leaf, cols: true }), { kind: 'menu', shape: 'columns', at: 'left', narrow: false }, `${leaf} on a computer`);
+    assert.deepEqual(panelShape({ leaf, cols: false }), { kind: 'menu', shape: 'columns', at: 'left', narrow: true }, `${leaf} on a phone: from the left, the width less 44 px`);
+  }
+  assert.equal(panelShape({ leaf: 'turns', cols: true, side: 'right' }).at, 'right', 'Setup may put the menu on the right');
+  assert.equal(panelShape({ leaf: 'sheet', cols: true, side: 'right' }).at, 'left', 'and the sheet is then on the other side: the two pull-outs have two edges');
+});
+test('the page: the drawer reads panelShape, the phone\'s menu leaves 44 px of map, and the sheet\'s column moves the right-edge buttons in', () => {
+  const drawer = readFileSync(join(here, '../drawer.js'), 'utf8'), css = readFileSync(join(here, '../drawer.css'), 'utf8');
+  assert.match(drawer, /const \{ kind, shape, at \} = panelShape\(\{ leaf, cols, side \}\);/);
+  assert.match(drawer, /document\.body\.dataset\.drawer = at;\s*document\.body\.dataset\.menuShape = shape;/);
+  assert.match(css, /body\[data-menu-shape="columns"\]\[data-menu-wide="no"\] #drawer \{ width: calc\(\(100vw - 44px\) \/ var\(--ui\)\);/);
+  assert.match(drawer, /const colW = open && kind === 'sheet' && shape === 'columns' \? `\$\{el\.offsetWidth\}px` : '0px'/, 'only the sheet\'s column takes room from the map\'s edge');
+  assert.match(css, /#cam \{ right: calc\(12px \+ var\(--inset-r\)\); \}/, 'the camera buttons read it (Party and Fly do in style.css)');
 });

@@ -270,6 +270,9 @@ body[data-menu-shape="columns"] #drawer.open { transition: transform var(--menu-
 body[data-menu-shape="columns"][data-drawer="left"] #drawer { left: 0; right: auto; border-left: 0; transform: translateX(-100%); padding: var(--safe-t) 0 0 var(--safe-l); }
 body[data-menu-shape="columns"][data-drawer="right"] #drawer { right: 0; left: auto; border-right: 0; transform: translateX(100%); padding: var(--safe-t) var(--safe-r) 0 0; }
 body[data-menu-shape="columns"] #drawer.open { transform: none; }
+/* M3 (docs/specs/menu.md, Decision 5): on a phone the menu is the same panel from the side, the full height and the width of the screen less 44 px; the 44 px of dimmed map beside it close it.
+   (The sheet of a character keeps its own shape there: it rises from the bottom.) The lengths are the panel's own: it is zoomed under Large text, and the 44 px are the page's. */
+body[data-menu-shape="columns"][data-menu-wide="no"] #drawer { width: calc((100vw - 44px) / var(--ui)); min-width: 0; max-width: none; }
 body[data-menu-shape="columns"] #drawer-head { cursor: grab; touch-action: pan-y; }
 body[data-menu-shape="columns"] #menu-levels { overflow: hidden; }
 /* the column ends above the token's strip (it does not move for it: round 6, R25) */
@@ -315,7 +318,8 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
    the chips go to the top right corner */
 @media (max-height: 500px) {
   body[data-token] #btn-menu { width: 56px; height: 56px; top: auto; right: auto; left: calc(4px + var(--safe-l)); bottom: max(8px, var(--safe-b)); transform: none; }
-  body[data-token] #chips { left: auto; right: calc(8px + var(--safe-r)); bottom: auto; top: max(8px, var(--safe-t)); flex-direction: row-reverse; }
+  body[data-token] #chips { left: auto; right: calc(8px + var(--safe-r) + var(--inset-r, 0px)); bottom: auto; top: max(8px, var(--safe-t)); flex-direction: row-reverse; }       /* beside the sheet's column when it is out on the right (M3) */
+  body[data-menu-shape="columns"][data-drawer="right"] #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; }       /* the die is in the bottom left: nothing stands at the foot of a column on the right */
   :root { --dock-h: max(8px, var(--safe-b)); }
   body.editing[data-token] #editor { left: calc(var(--inset-l) + 68px + var(--safe-l)); }       /* the token keeps the bottom-left corner: the bar starts beside it */
 }

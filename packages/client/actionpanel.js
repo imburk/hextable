@@ -1370,6 +1370,7 @@ export function initActionPanel(ctx) {
     ctx.render();
   }
   rail.addEventListener('click', (ev) => { const b = ev.target.closest('[data-filter]'); if (b) choose(b.dataset.filter); });
+  $('c-chars')?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-char]'); if (b) ctx.pickChar?.(b.dataset.char); });       // M3: the symbols of my characters at the top of the sheet
   // A filter chosen by a key takes the focus, and its row (or the rail) scrolls to show it.
   const chooseByKey = (id) => { choose(id); fbtn[id].focus({ preventScroll: true }); fbtn[id].scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
   // The arrow keys move within the filters and choose as they go (a radio group); the drawer leaves those keys to them (drawer.js).
@@ -1669,6 +1670,11 @@ export function initActionPanel(ctx) {
     // Draws the status block, the filters and the list for `e` (or hides them). `mode` is app.js's current mode. Returns the chosen filter.
     render(e, mode, { my, full }) {
       const S = ctx.state(), enc = S.encounter, cur = current(S);
+      // The characters this person plays, as round symbols at the top of the sheet (docs/specs/menu.md, Decision 2; M3): the ones the menu's list has as rows (`ctx.chars()`), the one
+      // shown marked. A tap switches the sheet to that character. Only with more than one: with one there is nothing to switch to.
+      { const box = $('c-chars'), all = box ? ctx.chars?.() ?? [] : [];
+        if (box) { box.hidden = all.length < 2;
+          setHtml(box, box.hidden ? '' : all.map((c) => `<button type="button" class="c-char${c.sel ? ' sel' : ''}${c.now ? ' now' : ''}" data-char="${esc(c.id)}" aria-pressed="${c.sel ? 'true' : 'false'}" aria-label="${esc(c.name)}" title="${esc(c.name)}">${c.sig}</button>`).join('')); } }
       card.hidden = !e; $('status-block').hidden = !e;
       // The sheet is the page's last section while a creature is selected; with none, its words ("Select one of the characters") stand alone on the page.
       const page = $('sheet'), sheetBody = $('sheet-body');

@@ -147,6 +147,8 @@
 <div id="drawer-body" class="menu-level">
     <section id="tracker" class="tabpanel" role="region" aria-labelledby="drawer-title" hidden></section>
     <section id="sheet" class="tabpanel" role="region" aria-labelledby="drawer-title" hidden>
+      <!-- The characters this person plays, as round symbols at the top of the sheet (docs/specs/menu.md, Decision 2): a tap switches the sheet to that one. Only with more than one. actionpanel.js draws them. -->
+      <div id="c-chars" role="group" aria-label="Your characters" hidden></div>
       <div id="status-block" hidden>
         <div id="card-head">
           <div><strong id="c-name"></strong><span id="c-sub"></span></div>

@@ -153,24 +153,36 @@ async function drawerPass(browser, url, label, opts) {
         if (await shown(page, '#link-line')) throw new Error('a solo table shows a connection line');
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-list-${phone ? 'phone' : 'wide'}.png` }).catch(() => {});
       });
-      await run.do('a row opens its page in the same panel, a dialog: a sheet from the bottom on a phone with a handle and no x, a column from the side on a wide screen', async () => {
+      await run.do('a row opens its page in the same panel, a dialog from the left with an x and no handle: a column on a wide screen, the width of the screen less 44 px on a phone; the sheet of a character rises from the bottom on a phone and is a column on the right on a wide screen (menu.md, M3)', async () => {
         await openArc(page);
         await page.click('#menu-root [data-go="turns"]'); await waitShown(page, '#drawer'); await waitShown(page, '#tracker');
         await waitShown(page, '#menu-root', false);
         await sleep(900);
         const r = await rectOf(page, '#drawer');
-        if (phone) {
-          if (Math.abs(r.w - r.vw) > 2 && r.w > 561) throw new Error(`the sheet is ${r.w} wide`);
-          if (Math.abs(r.t - 0.12 * r.vh) > 4) throw new Error(`the sheet does not stop 12% below the top: ${r.t}`);
-        } else if (r.l > 2 || r.w < 340 || r.w > 580) throw new Error(`a wide menu comes from the left, one column: ${JSON.stringify(r)}`);
+        if (r.l > 2 || r.t > 2 || r.vh - r.b > 2) throw new Error(`the menu is not a panel from the left, the full height: ${JSON.stringify(r)}`);
+        if (phone ? Math.abs(r.vw - r.r - 44) > 2 : (r.w < 340 || r.w > 580)) throw new Error(`the menu's width: ${JSON.stringify(r)}`);
         if ((await page.getAttribute('#drawer', 'role')) !== 'dialog') throw new Error('the menu is not a dialog over the map');
-        if (phone) {
-          const small = await page.evaluate(() => [...document.querySelectorAll('#drawer-back, #drawer-handle')].filter((b) => b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44).map((b) => b.id || b.dataset.id));
-          if (small.length) throw new Error(`targets under 44 px: ${small}`);
-          if (await shown(page, '#drawer-close')) throw new Error('a phone sheet has an x');
-          if (!(await shown(page, '#drawer-handle'))) throw new Error('a phone sheet has no handle');
-        } else if (!(await shown(page, '#drawer-close'))) throw new Error('a wide menu has no x');
+        const small = await page.evaluate(() => [...document.querySelectorAll('#drawer-back, #drawer-close')].filter((b) => b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44).map((b) => b.id || b.dataset.id));
+        if (small.length) throw new Error(`targets under 44 px: ${small}`);
+        if (!(await shown(page, '#drawer-close'))) throw new Error('the menu has no x');
+        if (await shown(page, '#drawer-handle')) throw new Error('the menu, a panel from the side, has a handle');
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-screen-${phone ? 'phone' : 'wide'}.png` }).catch(() => {});
+        // the sheet: its own shape
+        await openMenu(page, 'sheet'); await sleep(900);
+        const q = await rectOf(page, '#drawer');
+        if (phone) {
+          if (Math.abs(q.w - q.vw) > 2 && q.w > 561) throw new Error(`the sheet is ${q.w} wide`);
+          if (Math.abs(q.t - 0.12 * q.vh) > 4) throw new Error(`the sheet does not stop 12% below the top: ${q.t}`);
+          if (await shown(page, '#drawer-close')) throw new Error('a phone sheet has an x');
+          if (!(await shown(page, '#drawer-handle')) || (await rectOf(page, '#drawer-handle')).h < 44) throw new Error('a phone sheet has no handle a thumb high');
+        } else {
+          if (Math.abs(q.r - q.vw) > 2 || q.w < 340 || q.w > 580 || q.t > 2) throw new Error(`a wide screen's sheet is a column on the right: ${JSON.stringify(q)}`);
+          if (!(await shown(page, '#drawer-close')) || await shown(page, '#drawer-handle')) throw new Error('a column has an x and no handle');
+          const p = await rectOf(page, '#cam-party');
+          if (p.r > q.l + 1) throw new Error(`Party is under the sheet's column: ${JSON.stringify([p, q])}`);
+        }
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-sheet-${phone ? 'phone' : 'wide'}.png` }).catch(() => {});
+        await openMenu(page, 'turns');
       });
       await run.do('every page is headed by its own name and has a way back to the list; the list marks the place it was left at; a section keeps the page\'s name, and a screen inside a screen has a way back that names it', async () => {
         const rows = await page.evaluate(() => document.querySelectorAll('#tr-list li[data-id]').length);
@@ -213,7 +225,7 @@ async function drawerPass(browser, url, label, opts) {
         if ((await page.evaluate(() => document.activeElement?.dataset.sec)) !== 'all') throw new Error('back did not leave focus on the row that was chosen');
         if ((await page.textContent('#drawer-title')) !== 'DM tools') throw new Error('the heading after going back');
       });
-      if (phone) await run.do('on a phone the sheet runs to the bottom edge, its screen ends above the token, with nothing of the old strip above its head', async () => {
+      if (phone) await run.do('on a phone the menu runs to the bottom edge, its page ends above the die, with nothing of the old strip above its head', async () => {
         const d = await rectOf(page, '#drawer'), t = await rectOf(page, '#btn-menu');
         if (d.vh - d.b > 1) throw new Error(`the sheet stops ${d.vh - d.b} px short of the bottom`);
         const lv = await page.evaluate(() => document.getElementById('menu-levels').getBoundingClientRect().bottom);
@@ -235,7 +247,7 @@ async function drawerPass(browser, url, label, opts) {
       await run.do('the corner that opened the menu and Escape close the list; Escape and the handle or x close a page; the die puts the sheet away; focus returns to the handle that opened the panel', async () => {
         const focus = () => page.evaluate(() => document.activeElement?.id);
         await page.click('#menu-open'); await waitShown(page, '#menu-root');
-        await page.click(phone ? '#menu-open' : '#drawer-close'); await waitShown(page, '#drawer', false);       // a phone's button is the x; a column's x stands where the button was
+        await page.click('#drawer-close'); await waitShown(page, '#drawer', false);       // the panel's x stands where the menu button was, at both sizes (M3)
         if ((await focus()) !== 'menu-open') throw new Error(`focus did not return to the menu button (the corner, list): ${await focus()}`);
         if ((await page.getAttribute('#menu-open', 'aria-expanded')) !== 'false') throw new Error('aria-expanded after closing');
         await page.click('#menu-open'); await waitShown(page, '#menu-root');
@@ -245,8 +257,8 @@ async function drawerPass(browser, url, label, opts) {
         await page.keyboard.press('Escape'); await waitShown(page, '#drawer', false);
         if ((await focus()) !== 'menu-open') throw new Error('focus did not return to the menu button (Escape, page)');
         await openMenu(page, 'turns');
-        await page.click(phone ? '#drawer-handle' : '#drawer-close'); await waitShown(page, '#drawer', false);
-        if ((await focus()) !== 'menu-open') throw new Error('focus did not return to the menu button (handle or x)');
+        await page.click('#drawer-close'); await waitShown(page, '#drawer', false);
+        if ((await focus()) !== 'menu-open') throw new Error('focus did not return to the menu button (the x)');
         // The die is the sheet's handle: it pulls it out and puts it away, and the focus comes back to it.
         await page.click('#btn-menu'); await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && window.hextable.drawer.path[0] === 'sheet');
         if ((await page.getAttribute('#btn-menu', 'aria-expanded')) !== 'true' || (await page.getAttribute('#menu-open', 'aria-expanded')) !== 'false') throw new Error('aria-expanded with the sheet out');
@@ -260,7 +272,7 @@ async function drawerPass(browser, url, label, opts) {
       });
       await run.do('one tap on the map closes every level, and that tap does nothing else', async () => {
         await openMenu(page, 'table/settings'); await sleep(900);
-        const clear = phone ? [200, 40] : [1200, 300];
+        const clear = phone ? [375, 300] : [1200, 300];       // beside the menu: the 44 px of map a phone's menu leaves, the map beside a wide screen's column
         const at = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, clear);
         if (at !== 'drawer-scrim') throw new Error(`the clear zone is ${at}, not the dimmed map's scrim`);
         const pos = await state(page, (S) => JSON.stringify(Object.values(S.entities).map((e) => e.pos)));
@@ -277,10 +289,15 @@ async function drawerPass(browser, url, label, opts) {
         if ((await state(page, (S) => JSON.stringify(Object.values(S.entities).map((e) => e.pos)))) !== pos) throw new Error('the tap that closed the list moved somebody');
         if (await page.evaluate(() => window.hextable.drawer.isOpen)) throw new Error('the menu is still open');
       });
-      await run.do('a drag down on the handle (a sheet) or away from the side on the header (columns) closes it', async () => {
+      await run.do('a drag on the header toward the side it came from closes the menu; a drag down on the handle closes a phone\'s sheet', async () => {
         await openMenu(page, 'turns'); await sleep(900);
+        await page.evaluate(() => { const h = document.getElementById('drawer-head'), r = h.getBoundingClientRect(), y = r.top + 20, x = r.left + 200;
+          const fire = (t, d) => h.dispatchEvent(new PointerEvent(t, { pointerId: 7, clientX: x - d, clientY: y, bubbles: true, isPrimary: true }));
+          fire('pointerdown', 0); fire('pointermove', 30); fire('pointermove', 90); fire('pointerup', 90); });
+        await waitShown(page, '#drawer', false);
+        await openMenu(page, 'sheet'); await sleep(900);
         await page.evaluate((isPhone) => { const h = document.getElementById(isPhone ? 'drawer-handle' : 'drawer-head'), r = h.getBoundingClientRect(), y = r.top + 20, x = r.left + 160;
-          const fire = (t, d) => h.dispatchEvent(new PointerEvent(t, { pointerId: 7, clientX: isPhone ? x : x - d, clientY: isPhone ? y + d : y, bubbles: true, isPrimary: true }));
+          const fire = (t, d) => h.dispatchEvent(new PointerEvent(t, { pointerId: 7, clientX: isPhone ? x : x + d, clientY: isPhone ? y + d : y, bubbles: true, isPrimary: true }));       // a column on the right goes back to the right
           fire('pointerdown', 0); fire('pointermove', 30); fire('pointermove', 90); fire('pointerup', 90); }, phone);
         await waitShown(page, '#drawer', false);
       });

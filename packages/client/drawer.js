@@ -2,7 +2,8 @@
 // The menu button, `#menu-open`, top left: everything that is not my character. It pulls out a list of names (the first level): Waiting for you, Pick who you play, my
 // characters, Turns (Party while nobody fights), Dice, Log and chat, Setup, DM tools for the DM, About, Help and feedback, and the connection as a line at the foot. A row
 // opens its page in the same panel, with Back and the title at the top. The die, `#btn-menu`: act now. It confirms what waits; otherwise it pulls out the sheet of my
-// character, and puts it away. One panel holds both, so the two are never both out: below 900 px a sheet that rises from the bottom, from 900 px a column from the side.
+// character, and puts it away. One panel holds both, so the two are never both out, and it takes its shape from its page (menu.md, stage M3): the sheet is a sheet that rises from the
+// bottom below 900 px and a column on the right from 900 px; any other page is a panel from the left, a column 420 px wide from 900 px and the width of the screen less 44 px below it.
 // A tap on the dimmed map or Escape closes it. It is a view over the page, not over the game: it reads the state it is given, to hide itself under a question and to say
 // whose turn it is, and it changes nothing in it. The pages are the old drawer's panels with their ids; the rows are the old first level's, with theirs.
 //
@@ -16,7 +17,7 @@
 // Old names still open their screens (`open('character')` is `open('sheet')`; a leading 'table', the list that held Setup and DM tools, is
 // dropped; 'handouts', a place until M10, is that section of Log and chat; 'more', the old list of every place, is the list).
 //
-// Preferences it keeps (client only, through `prefs`): hextable.drawerSide ('left' | 'right': where a wide screen's column comes from),
+// Preferences it keeps (client only, through `prefs`): hextable.drawerSide ('left' | 'right': the side the menu comes from; the sheet's column is on the other one),
 // hextable.menuMotion ('slide' | 'appear'), hextable.menuToken ('center' | 'left' | 'right': where the die sits; it sits there
 // whatever is open), hextable.menuLabels (kept from the strip of symbols; nothing reads it now),
 // hextable.menuOrder and hextable.menuHidden (M9, Arrange: the order of the rows and which are hidden; menuorder.js).
@@ -24,7 +25,7 @@
 import { mapTap } from './passtap.js';
 import { current } from './shared/engine.js';
 import { symbol, placeSymbol } from './symbols.js';
-import { dieHome, menuHome } from './menuplan.js';
+import { dieHome, menuHome, panelShape } from './menuplan.js';
 import { dieName } from './confirm.js';
 import { mountAccordion } from './accordion.js';
 import { GROUPS, FIXED, normalOrder, normalHidden, moveTo, moveBy, canMove, setHidden, rank, shows, slotOf } from './menuorder.js';
@@ -61,11 +62,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   let tokenAt = TOKENS.includes(savedToken) ? savedToken : 'center';
   let labels = LABELS.includes(savedLabels) ? savedLabels : '3s';
   let order = normalOrder(prefs.get('hextable.menuOrder')), hiddenPl = normalHidden(prefs.get('hextable.menuHidden'));      // Arrange (M9)
-  let path = [], isOpen = false, held = false, opener = null, hideTimer = null;
+  let path = [], isOpen = false, held = false, opener = null, hideTimer = null, drag = null;
   let folded = null;                // the place the menu was at when a prompt or a card folded it away (Decision 2): one tap on the token puts it back there; nothing else does
   let changedAt = -Infinity;          // #1812: when the menu last opened or closed, or its sheet went up or down (performance.now()); app.js sends no guessed attack just after
   let drawerUp = false;               // the panel is up: the list, a page of the menu, or the sheet
   let shownLeaf = null;               // the screen whose panel is drawn: it stays drawn while the sheet slides it away
+  let shapeKey = '';                  // the shape the panel last had (its shape, its side, its kind): a change of it while the panel is out is not slid
   let shownKey = '';                  // that screen and the screen inside it, 'dm/creatures': what a kept scroll belongs to
   let wantScroll = null;              // a screen's kept scroll, put back again once the app has drawn the screen (an empty panel cannot be scrolled)
   const scrolls = new Map();          // a screen's scroll, kept while another is shown (Decision 4a)
@@ -300,8 +302,17 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     path = valid(path, ok);
     // Before a table there is no die and no menu button; the lobby's links open Setup or About, and the list behind them (Back) holds those two rows, so one can be reached from the other.
     const open = isOpen && !held, leaf = leafOf(path), sub = subOf(path), up = isOpen, menuOut = open && leaf !== 'sheet';
-    document.body.dataset.drawer = side;
-    document.body.dataset.menuShape = cols ? 'columns' : 'sheet';
+    // The shape is the page's (menu.md, Decision 3 and 5; M3). The sheet: a sheet from the bottom on a phone, a column on a wide screen, on the side away from the menu's. Any other page: a panel
+    // from the menu's side (the left unless Setup says the right): a column on a wide screen, the width of the screen less 44 px on a phone. While closed the panel keeps the shape of the place it
+    // was at, so it slides away the way it came. A change of shape while it is out (the die pressed over the list) is made at once: the panel does not fly across the screen.
+    const { kind, shape, at } = panelShape({ leaf, cols, side });
+    const shapeNow = `${shape}/${at}/${cols}`;
+    if (drawerUp && isOpen && shapeKey && shapeNow !== shapeKey) { el.style.transition = 'none'; requestAnimationFrame(() => requestAnimationFrame(() => { if (!drag) el.style.transition = ''; })); }
+    shapeKey = shapeNow;
+    document.body.dataset.drawer = at;
+    document.body.dataset.menuShape = shape;
+    document.body.dataset.menuKind = kind;
+    document.body.dataset.menuWide = cols ? 'yes' : 'no';
     document.body.dataset.menuMotion = still() ? 'appear' : 'slide';
     document.body.dataset.menuLabels = labels;
     document.body.dataset.token = tokenAt;
@@ -314,6 +325,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     // The panel is up while the list, a page or the sheet is out.
     if (up !== drawerUp) changedAt = performance.now();
     if (up && !drawerUp) { drawerUp = true; show(); } else if (!up && drawerUp) { drawerUp = false; hide(); }
+    // The sheet's column takes its width from the map's edge (M3): Party, Fly, the camera buttons, the aim bar and the note over the die read --inset-l and --inset-r (drawer.css) and move in by it.
+    // The map itself does not move (#749: the canvas, the camera and the renderer's inset are the same open or shut). The menu takes nothing: the map beside it is dimmed, and a tap there closes it.
+    { const colW = open && kind === 'sheet' && shape === 'columns' ? `${el.offsetWidth}px` : '0px', bs = document.body.style;
+      const l = at === 'left' ? colW : '0px', r = at === 'right' ? colW : '0px';
+      if (bs.getPropertyValue('--inset-l') !== l) bs.setProperty('--inset-l', l);
+      if (bs.getPropertyValue('--inset-r') !== r) bs.setProperty('--inset-r', r); }
 
     // The list's rows: which can be reached. A page with sections has one open (its bars pinned above and below it), none (every bar with its tip), or all.
     for (const [id, t] of Object.entries(TABS)) {
@@ -345,7 +362,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
 
     // The levels: the list or a page. Switching places swaps the page where it is (R20): nothing slides but the panel itself.
     rootList.dataset.pos = leaf ? 'over' : 'here'; body.dataset.pos = leaf ? 'here' : 'over';
-    $('drawer-handle').hidden = cols;
+    $('drawer-handle').hidden = shape === 'columns';
     const list = places();
     paintList(); markRows(list);
     paintArrange(list, open && leaf === 'settings' && sub === 'arrange');
@@ -372,7 +389,6 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       if (want) { wantScroll = scrolls.get(key) ?? 0; scroller().scrollTop = wantScroll; }
     } else applyPanels();
 
-    // The menu slides over the map and the map does not move (#749): no inset is set, so --inset-l and --inset-r stay 0 (drawer.css) and the canvas, the camera and the renderer inset are the same open or shut.
     // The die does not move for the menu (round 6, R25): the sheet and the column keep their bottom strip empty for it (drawer.css).
     // Each handle says whether its own panel is out.
     token.setAttribute('aria-expanded', String(open && leaf === 'sheet'));
@@ -576,7 +592,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   }, true);
 
   // ---- a drag on the handle (a sheet: down) or on the header (columns: toward the edge they came from) closes it; a tap on the handle does too ----
-  let drag = null, dragged = false;
+  let dragged = false;
   const handle = $('drawer-handle'), head = $('drawer-head');
   function start(ev) {
     dragged = false;      // a new press is a new gesture: the click after an earlier drag (60 ms below) has come and gone, so a tap now is a tap (#1618)
@@ -586,10 +602,10 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   }
   function move(ev) {
     if (!drag || ev.pointerId !== drag.id) return;
-    const sheet = !columns();
-    drag.d = sheet ? ev.clientY - drag.y : (ev.clientX - drag.x) * (side === 'right' ? 1 : -1);
+    const sheet = document.body.dataset.menuShape === 'sheet', right = document.body.dataset.drawer === 'right';       // the shape and the side the panel has now (its page's, M3)
+    drag.d = sheet ? ev.clientY - drag.y : (ev.clientX - drag.x) * (right ? 1 : -1);
     if (drag.d > 6) dragged = true;
-    if (drag.d > 0) { el.style.transition = 'none'; const own = drag.d / currentK(); el.style.transform = sheet ? `translateY(${own}px)` : `translateX(${own * (side === 'right' ? 1 : -1)}px)`; }       // #1848: the drawer is zoomed, and a transform in its own style is multiplied by the zoom: the finger's page pixels are divided
+    if (drag.d > 0) { el.style.transition = 'none'; const own = drag.d / currentK(); el.style.transform = sheet ? `translateY(${own}px)` : `translateX(${own * (right ? 1 : -1)}px)`; }       // #1848: the drawer is zoomed, and a transform in its own style is multiplied by the zoom: the finger's page pixels are divided
   }
   function end(ev) {
     if (!drag || ev.pointerId !== drag.id) return;

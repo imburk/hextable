@@ -58,13 +58,14 @@ export default async function menuclose(browser, url) {
           if (st.until) await page.waitForFunction(st.until, null, { timeout: 4000 }).catch(() => { throw new Error(`${name}: could not get there`); });
         };
         const die = () => page.evaluate(() => { const r = document.getElementById('btn-menu').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
-        // A point of the dimmed map: above a phone's sheet, beside a wide screen's column. It must be the scrim that is there, nothing else.
+        // A point of the dimmed map: beside the menu, above a phone's sheet, beside a wide screen's column. It must be the scrim that is there, nothing else.
         const mapPoint = async (name) => {
-          for (const [x, y] of phone ? [[195, 40], [40, 60], [350, 60]] : [[1100, 300], [900, 200], [1200, 80]]) {
+          for (const [x, y] of phone ? [[375, 300], [195, 40], [40, 60], [350, 60]] : [[640, 300], [1100, 300], [200, 300]]) {       // M3: beside the menu (a phone's leaves 44 px at the right), above a phone's sheet, between the two sides on a wide screen
             if ((await page.evaluate(([a, b]) => document.elementFromPoint(a, b)?.id, [x, y])) === 'drawer-scrim') return [x, y];
           }
           throw new Error(`${name}: no dimmed map to tap: ${JSON.stringify(await is())}`);
         };
+        const risesOn = (st) => phone && st[1].path === 'sheet';
         const WAYS = [
           // Each handle closes its own panel (menu.md): the die the sheet; the corner that opened the menu a page of it (the menu button on a phone, the x where it was on a column).
           ['a tap on its handle', async (name, st) => {
@@ -103,18 +104,19 @@ export default async function menuclose(browser, url) {
           }
           if (walked < 56) throw new Error(`only ${walked} closings were walked`);
         });
-        await run.do(phone ? 'a phone\'s sheet has no x: the handle closes it, by a tap and by a drag down; a short drag springs back' : 'a wide screen\'s column closes by the x, and has no handle', async () => {
-          for (const st of STATES.filter(([, s]) => !s.arc)) {
+        await run.do(phone ? 'a phone\'s sheet has no x: the handle closes it, by a tap and by a drag down, and a short drag springs back; its menu, a panel from the side, closes by the x' : 'a wide screen\'s columns close by the x, and have no handle', async () => {
+          for (const st of STATES) {
             if (st[1].only && !(await page.evaluate(st[1].only))) continue;
-            for (const [how, go] of phone ? SHEET_WAYS : COLUMN_WAYS) {
+            const rises = risesOn(st);       // M3: only the sheet of a character on a phone rises from the bottom; every other state is a panel from a side, with an x
+            for (const [how, go] of rises ? SHEET_WAYS : COLUMN_WAYS) {
               await enter(st);
-              if (phone ? await shown(page, '#drawer-close') : await shown(page, '#drawer-handle')) throw new Error(`${st[0]}: ${phone ? 'a phone\'s sheet shows an x' : 'a column shows a handle'}`);
+              if (rises ? await shown(page, '#drawer-close') : await shown(page, '#drawer-handle')) throw new Error(`${st[0]}: ${rises ? 'a phone\'s sheet shows an x' : 'a panel from the side shows a handle'}`);
               await go(st[0]);
               await closed(`${st[0]}, ${how}`);
             }
           }
           if (phone) {
-            await enter(STATES[1]);
+            await enter(STATES[4]);
             await page.evaluate(async () => { const h = document.getElementById('drawer-handle'), r = h.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 20;
               const fire = (t, d) => h.dispatchEvent(new PointerEvent(t, { pointerId: 9, clientX: x, clientY: y + d, bubbles: true, isPrimary: true }));
               fire('pointerdown', 0); for (const d of [8, 16, 24]) { fire('pointermove', d); await new Promise((ok) => setTimeout(ok, 120)); } fire('pointerup', 24); });
@@ -129,7 +131,7 @@ export default async function menuclose(browser, url) {
           await motion('slide');
           const home = (await die()).map(Math.round).join();
           for (const st of [STATES[0], STATES[1], STATES[9], STATES[4]]) {
-            for (const [how, go] of [...WAYS, ...(st[1].arc ? [] : phone ? SHEET_WAYS : COLUMN_WAYS)]) {
+            for (const [how, go] of [...WAYS, ...(risesOn(st) ? SHEET_WAYS : COLUMN_WAYS)]) {
               await enter(st); await sleep(st[1].arc ? 650 : 850);
               if ((await die()).map(Math.round).join() !== home) throw new Error(`${st[0]}: the die moved`);
               await go(st[0], st[1]);

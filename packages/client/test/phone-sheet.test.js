@@ -120,3 +120,13 @@ test('the sheet is one list under filters: the list scrolls, a filter is 44 px, 
   assert.match(css, /button\.ap-flt\[aria-checked="true"\] \.ap-tick \{ visibility: visible; \}/);
   assert.doesNotMatch(css, /\.ap-bar\b|#ap-feats|data-fold/, 'the bars, tiles and feature chips are gone');
 });
+
+// docs/specs/menu.md, Decision 2 (M3): one who plays more than one character switches with the round symbols at the top of the sheet.
+test('the sheet has the symbols of my characters at its top: drawn from the menu\'s rows, only with more than one, and a tap picks that character', () => {
+  const html = readFileSync(join(here, '../index.html'), 'utf8'), ap = readFileSync(join(here, '../actionpanel.js'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(html, /<section id="sheet"[^>]*>\s*<!--[^>]*-->\s*<div id="c-chars" role="group" aria-label="Your characters" hidden><\/div>/, 'the first thing in the sheet');
+  assert.match(ap, /box\.hidden = all\.length < 2;/, 'with one character there is nothing to switch to');
+  assert.match(ap, /data-char="\$\{esc\(c\.id\)\}" aria-pressed="\$\{c\.sel \? 'true' : 'false'\}" aria-label="\$\{esc\(c\.name\)\}"/, 'each is a button with the character\'s name');
+  assert.match(ap, /const b = ev\.target\.closest\('\[data-char\]'\); if \(b\) ctx\.pickChar\?\.\(b\.dataset\.char\);/);
+  assert.match(app, /const sheetChars = \(\) => \[\.\.\.\$\('party'\)\.querySelectorAll\('\.pr\[data-id\]'\)\]\.filter\(\(b\) => !b\.querySelector\('\.pr-pre'\)\)/, 'the rows the list has, less a character nobody has taken yet');
+});
