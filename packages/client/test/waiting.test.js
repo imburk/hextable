@@ -64,7 +64,7 @@ test('a turn shows its timer once it has gone long; the viewer\'s own turn says 
   const mine = (e) => e.id === cur.id;
   assert.deepEqual(W.slowTurnWords(s, 50000, mine), { text: `Your turn, ${cur.name} · 0:50`, nudge: false });
   const n = W.slowTurnWords(s, W.NUDGE_MS, mine);
-  assert.equal(n.nudge, true); assert.match(n.text, /your sheet has End turn$/); assert.doesNotMatch(n.text, /tap End turn/);
+  assert.equal(n.nudge, true); assert.match(n.text, /End turn is beside the die$/); assert.doesNotMatch(n.text, /tap End turn/);
   s.prompt = { waiting: true };
   assert.equal(W.slowTurnWords(s, 99999, nobody), null, 'a question is waiting: that is what the line says');
   delete s.prompt; s.encounter = null;

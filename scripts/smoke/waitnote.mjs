@@ -57,7 +57,7 @@ async function solo(browser, url, label, opts) {
         if (why.hidden || !why.inside || why.text !== 'Counts up so the table can see who is thinking. Nothing happens when it gets long.') throw new Error(`the first showing does not say what the timer is: ${JSON.stringify(why)}`);
         await shot(page, `waitnote-${tag}-why`);
         await page.evaluate(() => { window.__skew = 100000; });
-        await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && / · your sheet has End turn$/.test(document.getElementById('wait-note').textContent) && !/tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
+        await wait(page, () => document.getElementById('wait-note').classList.contains('nudge') && / · End turn is beside the die$/.test(document.getElementById('wait-note').textContent) && !/tap End turn/.test(document.getElementById('wait-note').textContent), null, 4000);
         if (!(await inside(page, '#wait-note'))) throw new Error('the nudge is off the screen');
         if (!(await page.evaluate(() => document.body.classList.contains('turn-nudge')))) throw new Error('End turn is not pointed at');
         await shot(page, `waitnote-${tag}-nudge`);

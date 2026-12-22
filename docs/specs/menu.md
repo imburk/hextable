@@ -366,6 +366,8 @@ Each of these was the designer's call. Say the word and it changes.
   moved round the arc and along the strip); Enter opens a row; on a page Left or Backspace goes back to the list. M4 has the rest.
 - After a fold each handle brings back its own panel. The die opening the sheet forgets a folded page of the menu (one memory).
 - The aim bar stands under the top row (the menu button and the chip) at every size: 22 px lower in a fight than under the strip.
-- Left for M4, whose files they are: the long-turn note still says "your sheet has End turn" (`waiting.js`); Setup still shows
-  "Words under the symbols" and "Arrange the symbols" (the first does nothing now); the first-turn hint still says only that the
-  die opens the sheet (`hints.js`, pinned by its test).
+- The long-turn note ends "End turn is beside the die" (it said "your sheet has End turn"); a tap on it still opens the sheet.
+- F1 and F2 (#2062) were merged in. F2 stands whole (the say box by its button with a mouse). F1's `notePlace` and its test went
+  with the note it placed: M2 has no `#link-dot` and no `#link-note`, and the connection is a line of the menu.
+- Left for M4, whose files they are: Setup still shows "Words under the symbols" and "Arrange the symbols" (the first does nothing
+  now); the first-turn hint still says only that the die opens the sheet (`hints.js`, pinned by its test).
