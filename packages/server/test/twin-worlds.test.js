@@ -8098,3 +8098,34 @@ const handsFallTwin = (kind) => {
 test("hands: a creature the party does not know of that falls Unconscious and drops its weapon changes nothing a player is sent (alive)", () => { handsFallTwin("alive"); });
 test("hands: one that fell and is dead changes nothing a player is sent", () => { handsFallTwin("dead"); });
 test("hands: one that fell and was taken off the map with its weapon lying changes nothing a player is sent", () => { handsFallTwin("gone"); });
+
+// ---- KT50 (#2053): the DM's Undo of a step the players were sent nothing of ----
+// A player is told of an Undo only if they were sent events of the step it takes back. Here a creature the party does not know of is moved by the DM and the move undone (and done again, and undone): the
+// players are sent the same bytes as where there is no creature and no step. The control, in both worlds: the undone move of a hero is told to them.
+const undoneUnseen = (kind) => {
+  let happened = false;
+  const r = twin({
+    setup(w) { w.state.entities.fighter.owner = w.ids.Pat; w.state.entities.cleric.owner = w.ids.Sam; w.must({ type: "setting", key: "autoEngage", value: false }); },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "move", actor: "fighter", to: { q: w.state.entities.fighter.pos.q + 1, r: w.state.entities.fighter.pos.r } }) },
+      { by: "dm", send: { t: "undo" } },
+      (w) => {
+        const g = byName(w, "Ghost");
+        if (!g) return;
+        const was = w.raw.dm.length;
+        if (kind === "dead") w.must({ type: "harm", actor: g.id, amount: 500 });
+        else w.must({ type: "move", actor: g.id, to: { q: g.pos.q + 1, r: g.pos.r } });
+        for (const t of ["undo", "redo", "undo"]) w.say("dm", { t });
+        happened = w.raw.dm.slice(was).flatMap((m) => m.events ?? []).some((e) => e.type === "undone");
+      },
+    ],
+  }, { hide: (w) => w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -6 }, name: "Ghost", hidden: true }), plain: (w) => burn(w, { q: 9, r: -6 }) });
+  assert.ok(happened, "the DM took the hidden creature's step back");
+  for (const who of ["Pat", "Sam"]) {
+    const told = r.hidden.raw[who].flatMap((m) => m.events ?? []).filter((e) => e.type === "undone");
+    assert.equal(told.length, 1, `${who} is told of the hero's step and of no other`);
+    assert.match(told[0].label, /moved$/);
+  }
+};
+test("undo (twin): the DM's move of a creature the party does not know of, undone, is sent to the players the same as no creature there", () => { undoneUnseen("alive"); });
+test("undo (twin): the DM's damage to a creature the party does not know of, undone, is sent to the players the same as no creature there", () => { undoneUnseen("dead"); });

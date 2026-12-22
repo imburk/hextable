@@ -111,8 +111,18 @@ export function noticeToast(ev, line, { map = null, items = [] } = {}) {
   if (items.some((it) => it?.ev?.type === 'moved')) return null;
   return { text, ms: 4500 };
 }
+// An undo or redo as the log and the toast say it (KT50). The DM reads the step's label; a player is told the DM took it back, `ev.label` being the line they may be told, or 'the last step' where
+// there is none (rules history.js `UNDO_PLAIN`).
+export function undoWords(ev, dm) {
+  const back = ev.type === 'undone';
+  if (dm) return `${back ? 'Taken back' : 'Done again'}: ${ev.label}.`;
+  if (ev.label === 'the last step') return back ? 'The DM took back the last step.' : 'The DM did the last step again.';
+  return `${back ? 'The DM took back' : 'The DM did again'}: ${ev.label}.`;
+}
+// For a player the undo is the last thing that happened to them, whatever creature it was about: the last-thing line (lastline.js) reads it as an event of a creature of theirs.
+export const lastLineEvent = (ev, dm) => (!dm && ev?.type === 'undone' ? { type: 'std', id: '' } : ev);
 // A fall is told on every screen that was sent it (the log, a toast), and stays as the last line on each of them, not only the faller's: for a fall the last-thing line (lastline.js) counts every creature as the viewer's.
-export const lastLineOwns = (ev, owns) => (ev?.type === 'fell' ? () => true : owns);
+export const lastLineOwns = (ev, owns) => (ev?.type === 'fell' || ev?.type === 'undone' ? () => true : owns);
 // A player's line at ground the DM has not shown names nobody who can change that: it says to ask.
 export const askTheDm = (words) => (typeof words === 'string' && words ? `${words.replace(/\.$/, '')}; ask the DM.` : words);
 // The log's kind of an event: combat, explore, loot, talk or dm. Where it stands (inside a fight or not) refines combat and explore.
