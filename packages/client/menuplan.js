@@ -63,10 +63,16 @@ export function menuPlan(S, { dm = false, plays = () => false, fight = !!S?.enco
 // `close` while the sheet is out; `sheet` otherwise, when this person has a creature to show (the one up that they run, the one selected, the first they play);
 // and `menu` only when there is no such creature (a player who has not picked one yet: the menu holds "Pick who you play").
 //   wait: an action waits for its confirm; folded: the place that folded away (a path) or null; sheetOut: the sheet is out now; has: there is a creature to show.
-export function dieHome({ wait = false, folded = null, sheetOut = false, has = true } = {}) {
+// The fan of symbols round the die is a setting, off unless turned on ("Decided for the owner", 1). With it on, `confirm`, `close` and `back` stand as above, the fan that is out is put away
+// (`close`), and a turn this person runs still pulls out the sheet; at any other time the die answers as it did before the fan went: it closes a page of the menu that is out, brings back a page
+// that folded (`menu`), and otherwise fans the places out (`arc`). A player who has still to pick a character gets the menu, where the pick is.
+//   fan: the setting; turn: the creature up is one this person runs; fanOut: the fan is out; menuOut: a page of the menu is out; pick: "Pick who you play" is up.
+export function dieHome({ wait = false, folded = null, sheetOut = false, has = true, fan = false, turn = false, fanOut = false, menuOut = false, pick = false } = {}) {
   if (wait) return 'confirm';
-  if (sheetOut) return 'close';
-  if (Array.isArray(folded) && folded[0] === 'sheet') return 'back';
+  if (sheetOut || fanOut) return 'close';
+  const gone = Array.isArray(folded) && folded.length ? folded[0] : null;
+  if (gone === 'sheet') return 'back';
+  if (fan && !turn) return menuOut ? 'close' : gone || pick ? 'menu' : 'arc';
   return has ? 'sheet' : 'menu';
 }
 // The same for the menu button (Decision 5): it closes the menu while a page of it is out, brings back a page that folded (not the sheet: that is the die's), and otherwise opens the list.

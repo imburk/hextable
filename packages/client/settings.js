@@ -124,6 +124,8 @@ export function initSettings(ctx) {
   // The words under the symbols of the arc and the strip (Decision 4c): after 3 seconds on the arc, or always (then the strip shows them too).
   $('set-labels').value = drawer.labels; $('set-labels').onchange = (ev) => drawer.setLabels(ev.target.value);
   $('set-side').value = drawer.side; $('set-side').onchange = (ev) => drawer.setSide(ev.target.value);
+  // The fan of symbols round the die (docs/specs/menu.md, "Decided for the owner", 1): off unless this device turns it on; drawer.js keeps it (`hextable.dieFan`).
+  $('set-die-fan').checked = drawer.fan; $('set-die-fan').onchange = (ev) => drawer.setFan(ev.target.checked);
   // The camera buttons on the map (docs/specs/one-token-menu.md question 8): off by default; the map turns and zooms by touch, keys and wheel.
   const camOn = prefs.get('hextable.camButtons') === true;
   document.body.dataset.cam = camOn ? 'on' : 'off'; $('set-cam').checked = camOn;
@@ -170,7 +172,7 @@ export function initSettings(ctx) {
       // Characters and packs: the DM's tools for them are screens of DM tools; a player has their own character and asks the DM for the rest.
       $('set-sec-chars').hidden = !S; $('set-chars-dm').hidden = !dm; $('set-chars-pl').hidden = dm;
       $('set-chars-note').textContent = dm ? 'Who plays whom, adding a character, levelling up and the packs this table uses are DM tools.' : 'Your character\'s page has its sheet. Adding a character, levelling up and the table\'s packs are the DM\'s: ask the DM.';
-      $('set-token').value = drawer.token; $('set-motion').value = drawer.motion; $('set-labels').value = drawer.labels; $('set-side').value = drawer.side; $('set-theme').value = ctx.themeId();
+      $('set-token').value = drawer.token; $('set-motion').value = drawer.motion; $('set-labels').value = drawer.labels; $('set-side').value = drawer.side; $('set-die-fan').checked = drawer.fan; $('set-theme').value = ctx.themeId();
       if (!S) return;
       const lines = rulesLines(S.settings), sig = JSON.stringify([lines, dm]);
       if (sig === last) return;

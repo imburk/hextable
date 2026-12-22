@@ -312,8 +312,8 @@ menus or none.
 
 ## Risks
 
-- **The fan was the owner's own idea**, and he says he loves it. The mockup shows the screen without it so he can judge; putting it
-  back is a setting away if he misses it (question 1).
+- **The fan was the owner's own idea**, and he says he loves it. The mockup shows the screen without it so he can judge; it is
+  kept as a setting, off (question 1).
 - **End turn beside the die can be pressed by a thumb that meant the die.** 12 px between them, the side away from the chips, and the
   DM's Undo. If it happens at a real table, the answer is a second tap when the Action is unused (question 2), not moving it away.
 - **M2 touches about thirty smoke passes.** The helpers in `lib.mjs` keep their names, so most of them change by a line or not at
@@ -327,6 +327,11 @@ Each of these was the designer's call. Say the word and it changes.
 
 1. **The fan of symbols round the die goes altogether.** Why: two ways into the same pages was half of the muddle, and a list with
    names needs no learning. The other choice: keep it as a setting, off.
+   **The owner chose the other one** (22 December 2026: "b for now"). The fan is kept as a setting of this device, **off unless
+   turned on**: Setup, The menu, "A tap on the die fans symbols round it" (`hextable.dieFan`). Off, everything in this spec stands.
+   On, the die still confirms, puts the sheet away, brings it back after a fold and pulls it out on a turn I run; at any other time a
+   tap fans the symbols round it (`menuarc.js`), and a second tap puts them away. The menu button works as it does with the setting
+   off. A player who has still to pick a character gets the menu, where the pick is.
 2. **End turn ends the turn at the first tap**, as it does today. Why: it always has, and a second tap every turn is a tax on every
    player to save a rare slip. The other choice: "Action unused: tap again" when the Action has not been spent.
 3. **The menu and the sheet are never both out, even on a wide screen.** Why: one overlay at a time is his own rule, and a DM with
@@ -369,8 +374,8 @@ Each of these was the designer's call. Say the word and it changes.
 - The long-turn note ends "End turn is beside the die" (it said "your sheet has End turn"); a tap on it still opens the sheet.
 - F1 and F2 (#2062) were merged in. F2 stands whole (the say box by its button with a mouse). F1's `notePlace` and its test went
   with the note it placed: M2 has no `#link-dot` and no `#link-note`, and the connection is a line of the menu.
-- Left for M4, whose files they are: Setup still shows "Words under the symbols" and "Arrange the symbols" (the first does nothing
-  now); the first-turn hint still says only that the die opens the sheet (`hints.js`, pinned by its test).
+- Left for M4, whose files they are: Setup still shows "Words under the symbols" and "Arrange the symbols" (the first does
+  something only with the fan turned on); the first-turn hint still says only that the die opens the sheet (`hints.js`, pinned by its test).
 
 **M3 (#2063), on the same branch.**
 
@@ -383,5 +388,10 @@ Each of these was the designer's call. Say the word and it changes.
 - The sheet's column on the right runs to its foot, as the left one did, unless the die is in that corner; Say, Undo and Redo keep to
   the room between the die and the column and wrap upward (under about 1010 px wide the last stands over the column's edge). On a
   phone on its side the chips in the top right corner stand beside the column.
+**The fan as a setting (the owner's answer to question 1).** `menuarc.js` and its test are back as they were; `dieHome` answers
+`arc` only with the setting on. The fan brings the symbols only: "Waiting for you", "Pick who you play" and the note about the
+health ring stay where this spec has them (the list, and the menu button's badge), and holding a symbol does not open Arrange. The
+page has no `#menu-arc` until the fan is first out, and none after the setting is turned off.
+
 - With more than one character the sheet has their round symbols in its head, before its name (`#c-chars`): the rows the menu's
   list has. A tap switches the sheet to that character. In the head they take no line from the filters.

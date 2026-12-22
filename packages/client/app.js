@@ -3380,7 +3380,7 @@ function pickChar(id) {
   R.focus(x.id);
   D.open('sheet'); refresh();
 }
-const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), plan: () => planNow(),
+const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(),
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
 const openPanel = (id) => D.open(id);

@@ -96,11 +96,12 @@ test('the page lights the ring, shows End turn beside the die and picks the die\
   assert.match(app, /if \(turnHomeNow\(\) === 'sheet' && openTurnSheet\(\)\) return true;/, 'and the die\'s sheet is the creature up');
   assert.match(app, /dieSheet: \(\) => dieSheet\(\)/, 'the die takes it');
   assert.match(drawer, /if \(tokenOf\(\)\?\.wait && dieHome\(\{ wait: true \}\) === 'confirm' && confirm\(\)\) return;/, 'the confirm comes first');
-  assert.match(drawer, /const what = dieHome\(\{ folded, sheetOut: sheetOutNow\(\), has: hasChar\(\) \}\);/, 'then the sheet: away, back, or out');
+  assert.match(drawer, /const what = dieHome\(\{ folded, sheetOut: sheetOutNow\(\), has: hasChar\(\), fan, turn: fan && myTurn\(\),/, 'then the sheet: away, back, or out (and the fan, where the setting has it)');
+  assert.match(app, /myTurn: \(\) => turnHomeNow\(\) === 'sheet'/, 'a turn I run is the sheet with the fan on too');
   assert.match(drawer, /token\.addEventListener\('click', dieTap\)/);
   assert.match(app, /\$\('turn-end'\)\.onclick = \(\) => \{ const now = endNow\(\); if \(now && turnHomeNow\(\) === 'sheet'\) endOrSkip\(now\.id\); \};/);
   assert.match(html, /<button type="button" id="turn-end" hidden>End turn<\/button>/, 'one button, two words');
-  assert.doesNotMatch(html, /id="c-end"|id="order"|id="menu-arc"|id="menu-strip"|id="link-dot"/, 'the old ways are out of the page (M2)');
+  assert.doesNotMatch(html, /id="c-end"|id="order"|id="menu-arc"|id="menu-strip"|id="link-dot"/, 'the old ways are out of the page (M2; the fan is made only when its setting is on)');
   assert.doesNotMatch(app, /btn-end|turnline|c-end/, 'the turn line, its End turn and the sheet\'s End turn are gone');
   assert.match(app, /endTurn: \{ can: \(\) => !!S && !!endNow\(\), run: \(\) => endOrSkip\(endNow\(\)\.id\) \}/, 'key N ends or skips the turn through the same function');
 });

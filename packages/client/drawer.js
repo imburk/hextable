@@ -6,9 +6,11 @@
 // bottom below 900 px and a column on the right from 900 px; any other page is a panel from the left, a column 420 px wide from 900 px and the width of the screen less 44 px below it.
 // A tap on the dimmed map or Escape closes it. It is a view over the page, not over the game: it reads the state it is given, to hide itself under a question and to say
 // whose turn it is, and it changes nothing in it. The pages are the old drawer's panels with their ids; the rows are the old first level's, with theirs.
+// The fan of symbols round the die (one-token-menu.md, Decision 4c) is a setting of this device, off unless turned on (menu.md, "Decided for the owner", 1). With it on, a tap on the
+// die that has no job of the moment (nothing to confirm, no sheet to put away or bring back, not my turn) fans the places out round it; menuarc.js works out where.
 //
 //   const D = initDrawer({ prefs, state, isDM, selected, change, token, charName, pickChar, dieSheet });
-//   D.open('sheet'); D.open('settings'); D.open(); D.close(); D.toggle(); D.back();   D.sync(S);   (S is null before a table is joined)
+//   D.open('sheet'); D.open('settings'); D.open(); D.close(); D.toggle(); D.back();   D.sync(S);   D.setFan(true);   (S is null before a table is joined)
 //
 // A place is a path: [] is the list, ['turns'] a page, ['sheet'] the sheet.
 // A page with sections (M10: Setup, Log and chat, DM tools; a panel marked `data-acc`) is one accordion (accordion.js): ['dm', 'creatures'] is
@@ -19,14 +21,16 @@
 //
 // Preferences it keeps (client only, through `prefs`): hextable.drawerSide ('left' | 'right': the side the menu comes from; the sheet's column is on the other one),
 // hextable.menuMotion ('slide' | 'appear'), hextable.menuToken ('center' | 'left' | 'right': where the die sits; it sits there
-// whatever is open), hextable.menuLabels (kept from the strip of symbols; nothing reads it now),
+// whatever is open), hextable.dieFan (true: the fan of symbols round the die, menuarc.js), hextable.menuLabels ('3s' | 'always': the words under the fan's symbols),
 // hextable.menuOrder and hextable.menuHidden (M9, Arrange: the order of the rows and which are hidden; menuorder.js).
 // Where the menu is open is in memory only, and a closed menu opens on its list.
 import { mapTap } from './passtap.js';
 import { current } from './shared/engine.js';
 import { symbol, placeSymbol } from './symbols.js';
 import { dieHome, menuHome, panelShape } from './menuplan.js';
+import { arcLayout, arcShape } from './menuarc.js';
 import { dieName } from './confirm.js';
+import { dwellTimer } from './scrolltip.js';
 import { mountAccordion } from './accordion.js';
 import { GROUPS, FIXED, normalOrder, normalHidden, moveTo, moveBy, canMove, setHidden, rank, shows, slotOf } from './menuorder.js';
 import { esc } from './esc.js';
@@ -51,7 +55,7 @@ const COLUMNS = `${WIDE}, (orientation: landscape) and (max-height: 500px)`;    
 const FLICK = 0.5, SWIPE = 60;                 // px per ms, px: how far or fast a drag on the handle must go to close
 const SLIDE_MS = 720;                          // the longest slide (Decision 6, round 2); a panel stays drawn this long after it leaves
 
-export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, dieSheet = () => false, hasChar = () => true, plan = () => null, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
+export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, dieSheet = () => false, hasChar = () => true, myTurn = () => false, plan = () => null, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
   const el = $('drawer'), scrim = $('drawer-scrim'), token = $('btn-menu'), menuBtn = $('menu-open'), title = $('drawer-title'), live = $('drawer-live');
   const rootList = $('menu-root'), body = $('drawer-body');
   const mqWide = matchMedia(WIDE), mqCols = matchMedia(COLUMNS);
@@ -66,6 +70,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   let folded = null;                // the place the menu was at when a prompt or a card folded it away (Decision 2): one tap on the token puts it back there; nothing else does
   let changedAt = -Infinity;          // #1812: when the menu last opened or closed, or its sheet went up or down (performance.now()); app.js sends no guessed attack just after
   let drawerUp = false;               // the panel is up: the list, a page of the menu, or the sheet
+  let fan = prefs.get('hextable.dieFan') === true;       // the setting: a tap on the die fans the symbols round it
+  let fanned = false;                 // the fan is out (the menu is open at no page, and the panel stays down)
+  let arcEl = null, arc = null, arcUp = false, labelsUp = false;       // the fan's own elements (made at the first fan, gone with the setting), its symbols grown out, their words up
   let shownLeaf = null;               // the screen whose panel is drawn: it stays drawn while the sheet slides it away
   let shapeKey = '';                  // the shape the panel last had (its shape, its side, its kind): a change of it while the panel is out is not slid
   let shownKey = '';                  // that screen and the screen inside it, 'dm/creatures': what a kept scroll belongs to
@@ -76,6 +83,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   const still = () => reduced() || motion === 'appear';       // no movement at all (Decision 6)
   const wide = () => mqWide.matches;
   const columns = () => mqCols.matches;
+  // The fan's words come up after 3 s with no choice (the same wait as the scroll card's, scrolltip.js), or at once when the setting says Always.
+  const dwell = dwellTimer({ hold: () => { labelsUp = true; arcEl?.classList.add('labels'); } });
   // The rows of the list get their symbols (a name is never alone a picture: the symbol stands before the words).
   for (const b of rootList.querySelectorAll('.menu-row[data-go], .menu-row[data-menu-open]')) {
     const k = b.dataset.go ? placeSymbol(b.dataset.go) : 'help', i = document.createElement('span'), c = document.createElement('span');
@@ -156,7 +165,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     wasTurn = !!t?.turn;
     // Its name is what it does (menu.md, Decision 2): "Your character", or the character's name; what it shows is its description, read after the name ("Wren. Your turn. Wren, 6 of 8 Hit Points.").
     // #750: while an action waits the die is the confirm button, and its spoken name says what waits ("Confirm Fire Bolt").
-    const name = t?.wait ? dieName(t.wait) : 'Your character';
+    const name = t?.wait ? dieName(t.wait) : fan && !t?.turn ? 'Places' : 'Your character';
     if (token.getAttribute('aria-label') !== name) token.setAttribute('aria-label', name);
     const says = t?.says ?? '';
     if ($('token-says').textContent !== says) $('token-says').textContent = says;
@@ -210,6 +219,47 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (menuBtn.getAttribute('aria-label') !== name) menuBtn.setAttribute('aria-label', name);
     const n = Number($('menu-badge').textContent) || 0, link = $('menu-link'), says = [!$('menu-badge').hidden && n ? `${n} waiting for you` : '', link && !link.hidden ? link.dataset.says ?? '' : ''].filter(Boolean).join('. ');
     if ($('menu-says').textContent !== says) $('menu-says').textContent = says;
+  }
+
+  // The fan: the places as round buttons on rings round the die (menuarc.js works out where). The words are in each button from the start, for a screen reader; on the screen they
+  // come up after 3 s. With more places than slots the last slot is More, which opens the list. The page has no element of it until it is first fanned.
+  function mountArc() {
+    if (arcEl) return;
+    arcEl = document.createElement('div'); arcEl.id = 'menu-arc'; arcEl.hidden = true;
+    arc = document.createElement('nav'); arc.id = 'arc'; arc.setAttribute('aria-label', 'Places');
+    arcEl.append(arc); document.body.append(arcEl);
+    arcEl.addEventListener('click', (ev) => { const place = ev.target.closest('[data-place]'); if (place) choose(place.dataset.place); });
+    arc.addEventListener('contextmenu', (ev) => { if (ev.target.closest('.arc-b')) ev.preventDefault(); });
+  }
+  function dropArc() { arcEl?.remove(); arcEl = arc = null; arcUp = false; labelsUp = false; dwell.reset(); }
+  function paintArc(list, on) {
+    if (!on) { if (arcEl) { arcUp = false; labelsUp = false; dwell.reset(); arcEl.classList.remove('out', 'labels'); arcEl.hidden = true; arc.dataset.sig = ''; arc.textContent = ''; } return; }      // a closed fan holds no words (#1737): its buttons were for the places as they were
+    mountArc();
+    const k = currentK(), t = pageRect(token), cx = t.left + t.width / 2, cy = t.top + t.height / 2;
+    // #1848: the buttons are zoomed about the die (style.css), so the places are worked out in the buttons' own pixels: the screen's room divided by k
+    const shape = arcShape({ w: innerWidth / k, h: innerHeight / k, x: cx / k });
+    const lay = arcLayout(list.length, shape, (innerWidth / 2 - 30) / k);
+    const items = lay.more ? [...list.slice(0, lay.slots.length - 1), { key: 'more', name: 'More', sum: 'Every place', badge: list.slice(lay.slots.length - 1).reduce((n, p) => n + p.badge, 0), mark: symbol('more') }] : list;
+    const html = items.map((p, i) => `<button type="button" class="arc-b${p.char ? ' char' : ''}" data-place="${esc(p.key)}"${p.current ? ' aria-current="page"' : ''} style="--x:${lay.slots[i].x}px;--y:${lay.slots[i].y}px;--i:${i}"><span class="ab-mark" aria-hidden="true">${p.mark}</span><span class="ab-label${p.pre ? ' pre' : ''}">${p.pre ? `<span class="sr-only">${esc(p.pre)} </span>` : ''}${esc(p.name)}</span>${p.sum ? `<span class="sr-only">, ${esc(p.sum)}</span>` : ''}${p.badge ? `<b class="ab-badge">${p.badge}<span class="sr-only"> waiting</span></b>` : ''}</button>`).join('');
+    if (arc.dataset.sig !== html) {
+      const at = document.activeElement?.closest?.('#arc [data-place]')?.dataset.place;
+      arc.dataset.sig = html; arc.innerHTML = html;
+      if (at) arc.querySelector(`[data-place="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+    }
+    arcEl.style.setProperty('--tx', `${cx}px`); arcEl.style.setProperty('--ty', `${cy}px`);
+    arcEl.dataset.shape = shape;
+    arcEl.hidden = false;
+    if (!arcUp) {
+      arcUp = true; labelsUp = false;
+      void arcEl.offsetWidth; arcEl.classList.add('out');           // the symbols grow out of the die from where it is
+      dwell.reset(); dwell.hover();
+    }
+    arcEl.classList.toggle('labels', labels === 'always' || labelsUp);
+  }
+  // A symbol of the fan: a character is the app's to select and open; More is the list; anything else is its page.
+  function choose(key) {
+    if (key.startsWith('c:')) pickChar(key.slice(2));
+    else go(key === 'more' ? [] : land(valid([key], reach())));
   }
 
   // Arrange (Decision 4c; M9): each place a row with a six-dot handle to drag it within its group, ▲ and ▼ for keys and switches, and an eye to hide it from
@@ -301,7 +351,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const was = shownKey ? scroller().scrollTop : 0;                 // read before anything is redrawn: a section that shuts forgets its scroll
     path = valid(path, ok);
     // Before a table there is no die and no menu button; the lobby's links open Setup or About, and the list behind them (Back) holds those two rows, so one can be reached from the other.
-    const open = isOpen && !held, leaf = leafOf(path), sub = subOf(path), up = isOpen, menuOut = open && leaf !== 'sheet';
+    if (!fan || !S || path.length || !isOpen) fanned = false;
+    const open = isOpen && !held, leaf = leafOf(path), sub = subOf(path), up = isOpen && !fanned, fanOn = open && fanned, menuOut = open && !fanOn && leaf !== 'sheet';
+    document.body.classList.toggle('fan-out', fanOn);
     // The shape is the page's (menu.md, Decision 3 and 5; M3). The sheet: a sheet from the bottom on a phone, a column on a wide screen, on the side away from the menu's. Any other page: a panel
     // from the menu's side (the left unless Setup says the right): a column on a wide screen, the width of the screen less 44 px on a phone. While closed the panel keeps the shape of the place it
     // was at, so it slides away the way it came. A change of shape is made at once, out or away: the panel does not fly across the screen.
@@ -367,6 +419,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     $('drawer-handle').hidden = shape === 'columns';
     const list = places();
     paintList(); markRows(list);
+    paintArc(list.filter((p) => shows(hiddenPl, p.key, 'arc') && p.key !== 'about'), fanOn);       // About is a row of the list; on the fan it is in Setup, as it was
     paintArrange(list, open && leaf === 'settings' && sub === 'arrange');
 
     // The heading is the screen's own name; a screen under another has a way back that names it ("‹ DM tools" over "Creatures").
@@ -393,7 +446,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
 
     // The die does not move for the menu (round 6, R25): the sheet and the column keep their bottom strip empty for it (drawer.css).
     // Each handle says whether its own panel is out.
-    token.setAttribute('aria-expanded', String(open && leaf === 'sheet'));
+    token.setAttribute('aria-expanded', String(open && (leaf === 'sheet' || fanOn)));
     paintMenuBtn(S, menuOut);
     el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');      // it always covers the map
     scrim.hidden = !open;              // the dimmed map is the clear zone: one tap on it closes everything and does nothing else
@@ -422,23 +475,23 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   });
   const rescroll = () => { if (wantScroll != null) { if (wantScroll && !scroller().scrollTop) scroller().scrollTop = wantScroll; wantScroll = null; } };
   // Where the focus goes when a place opens: its heading.
-  const focusHere = () => title.focus({ preventScroll: true });
+  const focusHere = () => (fanned ? arc.querySelector('.arc-b') ?? token : title).focus({ preventScroll: true });
   // Go to a place. `focus`: where the focus goes (the heading by default; null leaves it).
   function go(next, { focus = 'title' } = {}) {
     const fresh = isFlat(next[0]) && next[1] && !under(next[0], next[1]) && !openSet(next[0]).has(next[1]);
-    path = next;
+    path = next; fanned = false;
     paint();
     if (fresh && !noReveal) reveal(next[0], next[1]);
     if (focus === 'title') focusHere();
     change('tab'); rescroll();
   }
-  function open(which = null, from = null, quiet = false) {
+  function open(which = null, from = null, quiet = false, asFan = false) {
     if (held) return;               // a question waits for this person: it is above the menu (Decision 2), and the menu does not wait under it to come back
     folded = null;
     const wasOpen = isOpen;
     const want = which == null ? (wasOpen ? path : []) : land(pathOf(which));
     const changed = want.join('/') !== path.join('/');
-    path = want;
+    path = want; fanned = asFan;
     if (which != null && isFlat(want[0]) && want[1] && !under(want[0], want[1])) { const s = secEl(want[0], want[1]); if (s) { openSet(want[0]).add(want[1]); revealAfter = [want[0], want[1]]; } }
     if (!wasOpen) {
       opener = from ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : token);
@@ -452,7 +505,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   }
   function close(returnFocus = true) {
     if (!isOpen) return;
-    isOpen = false; changedAt = performance.now();
+    isOpen = false; fanned = false; changedAt = performance.now();
     paint();
     const to = opener && document.contains(opener) && !opener.hidden ? opener : token;
     opener = null;
@@ -463,7 +516,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   // found the list hundreds of pixels above the pane. What already waited when the fold came (#2050b: a to-do card or a join request lit while a question folded the menu) does not count, and that tap returns to the folded place.
   const waitN = () => (!$('menu-waiting') || $('menu-waiting').hidden ? 0 : Number($('menu-waiting').dataset.count) || 0);
   let foldedN = 0;                  // what waited when the menu was folded
-  const menuOutNow = () => isOpen && !held && leafOf(path) !== 'sheet', sheetOutNow = () => isOpen && !held && leafOf(path) === 'sheet';
+  const menuOutNow = () => isOpen && !held && !fanned && leafOf(path) !== 'sheet', sheetOutNow = () => isOpen && !held && leafOf(path) === 'sheet';
+  const fannedNow = () => isOpen && !held && fanned;
   // The menu button (menu.md, Decision 5; menuplan.js `menuHome`): it closes the menu while a page of it is out, brings back a page that folded, and otherwise opens the list (the sheet, if it is out, gives way: one overlay at a time).
   function menuTap(from = menuBtn) {
     const what = menuHome({ folded, menuOut: menuOutNow() });
@@ -475,11 +529,13 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   // The die (menu.md, Decision 2; menuplan.js `dieHome`): it confirms what waits (#750); it puts the sheet away while it is out; it brings the sheet back after it folded for an aim;
   // otherwise it pulls out the sheet of my character (`dieSheet()` selects the creature and opens it; on a turn this person runs that is the creature up, looked at too).
   // With nobody to show (a player who has not picked a character) it opens the menu, where "Pick who you play" is.
+  // With the fan turned on (`setFan`), a die with no job of the moment (nothing to confirm, no sheet to put away or bring back, not my turn) fans the places out round it, and a second tap puts them away.
   function dieTap() {
     if (tokenOf()?.wait && dieHome({ wait: true }) === 'confirm' && confirm()) return;
-    const what = dieHome({ folded, sheetOut: sheetOutNow(), has: hasChar() });
+    const what = dieHome({ folded, sheetOut: sheetOutNow(), has: hasChar(), fan, turn: fan && myTurn(), fanOut: fannedNow(), menuOut: menuOutNow(), pick: !$('menu-pick').hidden });
     if (what === 'close') return close();
     if (what === 'back') return open(folded, token);
+    if (what === 'arc') return open([], token, false, true);
     if (what === 'sheet' && dieSheet()) return;
     if (!menuOutNow()) menuTap(token);
   }
@@ -555,7 +611,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   const seen = (b) => !b.hidden && b.getClientRects().length > 0;
   addEventListener('keydown', (ev) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName) || ev.target.isContentEditable;
-    const box = el;
+    const onArc = fannedNow(), box = onArc ? arcEl : el;
     if (ev.key === 'Escape' && isOpen && !held) {
       if ($('rp') && !$('rp').hidden) return;
       ev.preventDefault(); ev.stopImmediatePropagation(); close(); return;
@@ -567,6 +623,13 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       if (ev.shiftKey && (ev.target === first || ev.target === title)) { ev.preventDefault(); last.focus(); }
       else if (!ev.shiftKey && ev.target === last) { ev.preventDefault(); first.focus(); }
       return;
+    }
+    // Round the fan the arrow keys move in order and Enter opens; behind it they do not walk the party.
+    if (onArc && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey && box.contains(ev.target) && /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|Backspace)$/.test(ev.key)) {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      const all = [...arc.querySelectorAll('.arc-b')], i = all.indexOf(ev.target.closest('.arc-b')), d = /^(ArrowRight|ArrowDown)$/.test(ev.key) ? 1 : -1;
+      const next = ev.key === 'Home' ? all[0] : ev.key === 'End' ? all.at(-1) : ev.key === 'Backspace' ? null : all[Math.max(0, Math.min(all.length - 1, i + d))];
+      next?.focus({ preventScroll: true }); return;
     }
     const onFilter = /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(ev.key) && !!ev.target.closest?.('#ap-rail');       // the sheet's filters move by their own arrows (actionpanel.js)
     if (isOpen && !held && !typing && !onFilter && !ev.ctrlKey && !ev.metaKey && !ev.altKey && box.contains(ev.target)) {
@@ -632,6 +695,11 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (!LABELS.includes(l)) return;
     labels = l; prefs.set('hextable.menuLabels', l); paint(); change('labels');
   }
+  function setFan(on) {
+    fan = !!on; prefs.set('hextable.dieFan', fan);
+    if (!fan) { if (fanned) close(false); dropArc(); }
+    paint(); change('fan');
+  }
   function setToken(t) {
     if (!TOKENS.includes(t)) return;
     tokenAt = t; prefs.set('hextable.menuToken', t); paint(); change('token');
@@ -662,6 +730,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
 
   return {
     open, close, toggle, back, sync, reset, paint, fold,
+    get fan() { return fan; }, setFan,
+    get fanned() { return fannedNow(); },
     get folded() { return folded ? [...folded] : null; },
     get isOpen() { return isOpen && !held; },
     get changedAt() { return changedAt; },
@@ -673,8 +743,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     get token() { return tokenAt; }, setToken,
     get labels() { return labels; }, setLabels,
     get order() { return [...order]; }, get hiddenPlaces() { return [...hiddenPl]; },
-    get arc() { return isOpen && !held && !path.length; },      // the list is up (the name is the arc's, which the list replaced: smoke passes and app.js read it)
-    get list() { return isOpen && !held && !path.length; }, get sheetOut() { return sheetOutNow(); }, get menuOut() { return menuOutNow(); },
+    get arc() { return isOpen && !held && !fanned && !path.length; },      // the list is up (the name is the arc's, which the list replaced: smoke passes and app.js read it; `fanned` is the fan)
+    get list() { return isOpen && !held && !fanned && !path.length; }, get sheetOut() { return sheetOutNow(); }, get menuOut() { return menuOutNow(); },
     menuTap, dieTap,
     get wide() { return wide(); },
     get columns() { return columns(); },

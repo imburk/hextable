@@ -134,6 +134,22 @@ test('the die: confirm first, then the sheet away, back or out; the menu only wh
   assert.equal(dieHome({ has: false }), 'menu', 'a player with no character yet: the menu holds "Pick who you play"');
 });
 
+test('the die with the fan turned on: confirm, away, back and my turn as before; at any other time it fans, or answers as the menu was', () => {
+  const on = (o) => dieHome({ fan: true, ...o });
+  assert.equal(on({ wait: true }), 'confirm');
+  assert.equal(on({ sheetOut: true }), 'close');
+  assert.equal(on({ fanOut: true, turn: true }), 'close', 'a second tap puts the fan away');
+  assert.equal(on({ folded: ['sheet'] }), 'back');
+  assert.equal(on({ turn: true }), 'sheet', 'a turn I run is the sheet');
+  assert.equal(on({}), 'arc', 'out of a fight and off my turn: the fan');
+  assert.equal(on({ has: false }), 'arc', 'a DM with nothing selected too');
+  assert.equal(on({ folded: [] }), 'arc', 'a fan that folded under a question fans again');
+  assert.equal(on({ pick: true, has: false }), 'menu', 'a player still to pick a character: the list holds the pick');
+  assert.equal(on({ menuOut: true }), 'close', 'a page of the menu that is out is closed by the die, as it was with the fan');
+  assert.equal(on({ folded: ['dm', 'map'] }), 'menu', 'and a page that folded comes back');
+  assert.equal(dieHome({ turn: false }), 'sheet', 'off by default');
+});
+
 test('the menu button: the same corner opens and closes; it brings back a page that folded, never the sheet', () => {
   assert.equal(menuHome({}), 'open');
   assert.equal(menuHome({ menuOut: true, folded: ['dm'] }), 'close');
@@ -148,7 +164,7 @@ test('the page: the menu button and the chip are in the top left, the badge is o
   assert.match(html, /<div id="menu-levels">\s*<!--[^>]*-->\s*<nav id="menu-root" class="menu-level"/, 'the list is a level of the panel');
   assert.match(html, /<p id="link-line" role="status" hidden><\/p>\s*<\/nav>/, 'the connection line is the foot of the list');
   assert.doesNotMatch(html, /id="(menu-arc|arc|menu-strip|strip-prev|strip-next|order|c-end|link-dot|link-note)"/);
-  assert.doesNotMatch(drawer, /menuarc|arcLayout|paintArc|paintStrip/);
+  assert.doesNotMatch(drawer, /paintStrip/);       // the strip is gone; the fan round the die is a setting (settings.test.js), and the page has no element of it until it is fanned
   assert.match(drawer, /menuBtn\.addEventListener\('click', \(\) => menuTap\(menuBtn\)\)/);
   assert.match(app, /\$\('turn-chip'\)\.onclick = \(ev\) => D\.open\('turns', ev\.currentTarget\);/, 'a tap on the chip opens the menu at Turns');
   assert.match(app, /mountDot\(\{ transport: \(\) => T, line: \$\('link-line'\), mark: \$\('menu-link'\) \}\)/);

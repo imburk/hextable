@@ -170,6 +170,26 @@ body.drawer-over #drawer { z-index: 12; } body.drawer-over #drawer-scrim { z-ind
 #drawer-body h2 { margin: 0 0 8px; }
 #dm h2 { display: none; }
 
+/* the fan of symbols round the die (one-token-menu.md, Decision 4c; a setting, off unless turned on: menu.md): 52 px round buttons on rings; the die is above it and does not move */
+#menu-arc { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+#menu-arc[hidden] { display: none; }
+#arc { position: absolute; left: var(--tx, 50%); top: var(--ty, 100%); width: 0; height: 0; }
+.arc-b { position: absolute; left: var(--x); top: var(--y); width: 52px; height: 52px; min-width: 0; min-height: 0; margin: -26px 0 0 -26px; padding: 0; border-radius: 50%; display: grid; place-items: center; pointer-events: auto;
+  background: var(--panel-solid, var(--panel)); border: 1px solid var(--line); color: var(--accent); box-shadow: 0 3px 8px #0008; touch-action: manipulation;
+  transform: translate(calc(-1 * var(--x)), calc(-1 * var(--y))) scale(.3); opacity: 0; transition: transform .5s cubic-bezier(.2, .7, .3, 1) calc(var(--i) * 25ms), opacity .25s ease calc(var(--i) * 25ms); }
+#menu-arc.out .arc-b { transform: none; opacity: 1; }
+.arc-b .ab-mark { display: grid; place-items: center; } .arc-b .sym { width: 28px; height: 28px; display: block; }
+.arc-b.char { border: 0; background: none; } .arc-b .pr-sig { width: 52px; height: 52px; box-shadow: 0 0 0 1px var(--line); } .arc-b .pr-sig b { width: 40px; height: 40px; font-size: 18px; }
+.arc-b[aria-current="page"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 3px 8px #0008; }
+.arc-b:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.ab-label { position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); max-width: 84px; padding: 1px 6px; border-radius: 8px; background: var(--panel-solid, var(--panel)); border: 1px solid var(--line); color: var(--ink);
+  font: 600 11px/1.25 var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; transition: opacity .2s ease; z-index: 1; }
+#menu-arc.labels .ab-label { opacity: 1; }
+.ab-label.pre { max-width: 120px; }      /* #1907: a name to play as is shown whole */
+.ab-badge { position: absolute; top: -4px; right: -4px; display: inline-block; background: var(--bad); color: #fff; border-radius: 10px; min-width: 20px; height: 20px; padding: 0 5px; font: 700 12px/20px var(--body); text-align: center; }
+body.fan-out :is(#chips, #hp-note, #turn-end) { visibility: hidden; }      /* the symbols take the room beside the die while the fan is out */
+body[data-menu-motion="appear"] :is(.arc-b, .ab-label) { transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .arc-b, .ab-label { transition: none; } }
 /* M10, one accordion for every page with sections (Decision 4d, R21, R27; accordion.js): Setup, Log and chat, DM tools. A bar is a button: the title, a line about
    the section, a chevron. With none open the bars are a list, each with its line. With one open the page is pinned: it fills the screen, the bars before the
    open section stay at its top and those after it at its bottom (44 px each, the title only), and only the open section scrolls. A character's page is pinned

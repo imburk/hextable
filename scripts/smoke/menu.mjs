@@ -1,4 +1,4 @@
-import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, passTo, calm, sleep, playSolo, chipPick, tapAt } from './lib.mjs';
+import { scenario, wait, state, open, closeMenu, menuStill, openMenu, openTab, waitShown, passTo, calm, sleep, playSolo, chipPick, tapAt } from './lib.mjs';
 
 // ---------- one menu for the table screen: stages M1 and M2 (docs/specs/menu.md; #2063) ----------
 // Solo, at 1280x800 with a mouse and at 390x844 with touch:
@@ -15,6 +15,8 @@ import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, 
 //   8. The phone's menu comes from the left, the full height, and leaves 44 px of dimmed map that closes it. The computer's menu is a column on the left.
 //   9. The sheet rises from the bottom on a phone and is a column on the right on a computer, where Party (and Fly) stand clear of it. The two are never both out. With more than one
 //      character the sheet has their round symbols at its top, and a tap on one switches the sheet to it.
+//  10. The fan of symbols round the die, a setting, off unless turned on (solo, all four): turned on in Setup, a tap on the die out of a fight fans the symbols, each whole on the screen and clear of the die;
+//      the menu button still opens the list; a second tap on the die puts the fan away; a symbol opens its page; on a turn I run the die is still the sheet. Turned off, the page has no element of it.
 //   7. The connection is a line at the foot of the list. A link that is lost marks the player's menu button with its shape and its word, and the mark goes when the link is back.
 const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
@@ -137,6 +139,42 @@ async function solo(browser, url, label, opts, large = false) {
         await waitShown(page, '#drawer', false);
       });
 
+      await run.do('the fan turned on in Setup: a tap on the die fans the symbols; the menu button still works; turned off, it is gone', async () => {
+        const turnFan = async (on) => {
+          await openMenu(page, 'settings/menu'); await waitShown(page, '#set-die-fan');
+          if ((await page.isChecked('#set-die-fan')) === on) throw new Error(`the box was already ${on ? 'ticked' : 'unticked'}`);
+          await press(page, touch, '#set-die-fan');
+          await wait(page, (v) => window.hextable.drawer.fan === v, on);
+          await closeMenu(page);
+        };
+        const fan = async () => {
+          await press(page, touch, '#btn-menu');
+          await wait(page, () => window.hextable.drawer.fanned && [...document.querySelectorAll('#arc .arc-b')].length > 0 && [...document.querySelectorAll('#arc .arc-b')].every((b) => getComputedStyle(b).opacity === '1' && !b.getAnimations().length));
+        };
+        const gone = () => wait(page, () => !window.hextable.drawer.fanned && !window.hextable.drawer.isOpen && !document.getElementById('menu-arc')?.getClientRects().length);
+        await turnFan(true);
+        await fan();
+        const at = await page.evaluate(() => { const die = document.getElementById('btn-menu').getBoundingClientRect(); return { panel: !document.getElementById('drawer').hidden && !!document.getElementById('drawer').classList.contains('open'),
+          list: [...document.querySelectorAll('#arc .arc-b')].map((b) => { const r = b.getBoundingClientRect(), mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return { key: b.dataset.place, w: r.width, h: r.height, on: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, clear: r.right <= die.left || r.left >= die.right || r.bottom <= die.top || r.top >= die.bottom, top: mid?.closest('.arc-b') === b }; }) }; });
+        const keys = at.list.map((b) => b.key), bad = at.list.filter((b) => b.w < 43.5 || b.h < 43.5 || !b.on || !b.clear || !b.top);
+        if (at.panel || bad.length) throw new Error(`the fan: ${JSON.stringify({ panel: at.panel, bad })}`);
+        for (const want of [`c:${hero}`, 'turns', 'dice', 'log', 'settings', 'dm']) if (!keys.includes(want)) throw new Error(`no symbol for ${want} in ${keys.join(', ')}`);
+        await noSideways(page, 'solo, the fan'); await shot(page, `menu-${tag}-fan`);
+        await press(page, touch, '#btn-menu'); await gone();                                   // a second tap puts it away
+        await fan(); await openList(page, touch);                                              // the menu button still works, over the fan
+        if (await page.evaluate(() => window.hextable.drawer.fanned || !!document.getElementById('menu-arc').getClientRects().length)) throw new Error('the fan stayed out under the list');
+        await closeMenu(page);
+        await fan(); await press(page, touch, '#arc .arc-b[data-place="dice"]');
+        await wait(page, () => window.hextable.drawer.path[0] === 'dice' && !window.hextable.drawer.fanned);
+        await waitShown(page, '#dicepanel'); await menuStill(page); await closeMenu(page);
+        await turnFan(false);
+        await oldGone(page, 'solo, the fan turned off');
+        await press(page, touch, '#btn-menu');
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
+        await menuStill(page); await closeMenu(page);
+      });
+
       await run.do('a fight on a hero\'s turn: the chip says the round and "Your turn", End turn stands beside the die and clear of it and of the chips', async () => {
         await page.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
         await wait(page, () => !!window.hextable.state.encounter);
@@ -179,6 +217,15 @@ async function solo(browser, url, label, opts, large = false) {
         const say = await page.evaluate(() => ({ home: window.hextable.home, end: !document.getElementById('turn-end').hidden, lit: document.getElementById('btn-menu').classList.contains('turn') }));
         if ((say.home === 'sheet') !== say.end || say.end !== say.lit) throw new Error(`End turn, the ring and the rule disagree: ${JSON.stringify(say)}`);
         await closeMenu(page); await noSideways(page, 'solo, after End turn');
+      });
+
+      await run.do('with the fan on, the die on a turn I run is still the sheet, and End turn stands beside it', async () => {
+        await passTo(page, hero); await calm(page); await closeMenu(page);
+        await page.evaluate(() => window.hextable.drawer.setFan(true));
+        await wait(page, () => document.getElementById('btn-menu').classList.contains('turn') && !document.getElementById('turn-end').hidden);
+        await press(page, touch, '#btn-menu');
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && !window.hextable.drawer.fanned);
+        await menuStill(page); await closeMenu(page);
       });
     } finally { await ctx.close(); }
   });

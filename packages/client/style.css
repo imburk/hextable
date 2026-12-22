@@ -565,7 +565,7 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
    `transform` in page pixels, so each label's parts are scaled instead, below), the dice's canvas or the pings. Large and TV only: Normal has no `data-ui` and no zoom rule applies.
    A root is never inside another (test/uiscale.test.js and the smoke pass `tvsize` check it). A length in a zoomed root's own style is multiplied, vh and vw too (drawer.css divides them by --ui). */
 body[data-ui="large"] { --ui: 1.25; } body[data-ui="tv"] { --ui: 1.5; }
-body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #topbar, #turn-end,
+body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #topbar, #turn-end, #arc .arc-b,
   #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser,
   #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, #splash-card,
   .spellcard, .scrolltip) { zoom: var(--ui); }
