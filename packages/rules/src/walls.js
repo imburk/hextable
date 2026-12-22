@@ -154,3 +154,151 @@ export function clipWall(w, centres, reach = reachOf(HEX), box = 0) {
   const whole = merged.length === 1 && merged[0][0] === 0 && merged[0][1] === 1;
   return merged.map(([t0, t1], i) => ({ id: whole ? w.id : `${w.id}~${i}`, level: w.level, kind: w.kind, a: [ax + dx * t0, ay + dy * t0], b: [ax + dx * t1, ay + dy * t1] }));
 }
+
+// ---------- straight walls (docs/specs/buildings-look.md, Decision 1, stage B1) ----------
+// Hexes only. A wall traced along hex sides between two strips of cells (rows, or either of the other two axes) is a zigzag; the straight line half way between
+// the two strips crosses exactly the same lines between neighbouring centres, each at the middle of the side that blocked it, and a corner's projection onto it
+// is at least 1.25 ft from the next of those lines. So a run of such sides is one straight segment, and barriers() answers every neighbour pair as before.
+// Lines from a cell's corner (sight.js: cover, and seeing) are not centre to centre, and may answer differently beside a straightened wall.
+const SIDE_X = 2.5, SIDE_Y = 2.5 / Math.sqrt(3);                  // hex corners lie on a lattice of these steps, in feet
+const HALF = 1.25;                                                // half of what one side covers along its axis
+const MIN_SIDES = 4;                                              // a wall square across a row turns too often to have four sides on one axis: it stays as it is
+const SNAP = 1.2;                                                 // how far a run's end may slide to meet another run: short of the 1.25 ft where the next line between centres is
+const AXES = [[0.5, Math.sqrt(3) / 2], [1, 0], [-0.5, Math.sqrt(3) / 2]];      // the direction of a strip of constant q, r and -q-r
+const dot = (p, q) => p[0] * q[0] + p[1] * q[1];
+const tidy = (v) => Math.round(v * 1e4) / 1e4 + 0;
+// The lattice corner at a point, or null.
+function cornerAt([x, y]) {
+  const X = Math.round(x / SIDE_X), Y = Math.round(y / SIDE_Y);
+  return Math.hypot(x - X * SIDE_X, y - Y * SIDE_Y) <= 0.05 && Y % 3 !== 0 && (X + Y) % 2 === 0 ? [X, Y] : null;
+}
+// The segment from a to b, if it is exactly one hex side.
+function hexSide(a, b) {
+  const p = cornerAt(a), q = cornerAt(b);
+  if (!p || !q) return null;
+  const dx = Math.abs(p[0] - q[0]), dy = Math.abs(p[1] - q[1]);
+  if (!((dx === 1 && dy === 1) || (dx === 0 && dy === 2))) return null;
+  const ends = [p, q].sort((m, n) => m[0] - n[0] || m[1] - n[1]);
+  return { key: ends.join('|'), corners: ends.map(([X, Y]) => [X * SIDE_X, Y * SIDE_Y]) };
+}
+
+// The walls with every zigzag of MIN_SIDES or more hex sides along one hex axis made straight. Returns { walls, objects, merged }: the new wall list (a straight
+// segment keeps the id of its first wall; short pieces keep it joined to what it met), the objects, where a door standing on a
+// run keeps its `edge` and gains a straight `seg`, and the ids of the walls that went into runs. Nothing given is changed; what is not in a run is returned as it
+// was: a wall that is not one hex side, one with anything but id, level, a, b and kind (a spell's panel, one with Hit Points), and a side under two kinds or a door.
+export function straightRuns(walls, objects = []) {
+  const sides = new Map(), lines = new Map();
+  const add = (level, a, b, field, item) => {
+    const s = hexSide(a, b);
+    if (!s) return;
+    const id = `${level}|${s.key}`;
+    let side = sides.get(id);
+    if (!side) {
+      sides.set(id, side = { level, corners: s.corners, walls: [], doors: [] });
+      const [p, q] = s.corners, mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      const k = SIDE_X / Math.hypot(q[0] - p[0], q[1] - p[1]), n = [-(q[1] - p[1]) * k, (q[0] - p[0]) * k];
+      const cube = (h) => [h.q, h.r, -h.q - h.r];
+      const one = cube(HEX.cell(mid[0] + n[0], mid[1] + n[1])), two = cube(HEX.cell(mid[0] - n[0], mid[1] - n[1]));
+      AXES.forEach((dir, axis) => {
+        if (one[axis] === two[axis]) return;                      // a side lies on two of the three zigzags through it
+        const key = `${level}|${axis}|${Math.min(one[axis], two[axis])}`, normal = [-dir[1], dir[0]];
+        if (!lines.has(key)) lines.set(key, { dir, normal, off: dot(normal, mid), at: new Map() });
+        lines.get(key).at.set(Math.round(dot(dir, mid) / HALF), side);      // neighbours on a zigzag are 2 apart
+      });
+    }
+    side[field].push(item);
+  };
+  for (const w of walls) if (Object.hasOwn(WALL_KINDS, w.kind) && Object.keys(w).every((f) => ['id', 'level', 'a', 'b', 'kind'].includes(f))) add(w.level, w.a, w.b, 'walls', w);
+  for (const o of objects) if (Number.isInteger(o.edge) && !o.seg) add(o.level, ...HEX.edgeSegment(o.at, o.edge), 'doors', o);
+
+  // The longest run first, so that a side two zigzags share at a corner goes with the longer.
+  const free = (s) => !s.run && (s.doors.length ? !s.walls.length : s.walls.length > 0 && s.walls.every((w) => w.kind === s.walls[0].kind));
+  const ordered = [...lines].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, l]) => ({ ...l, ts: [...l.at.keys()].sort((a, b) => a - b) }));
+  const runs = [];
+  for (;;) {
+    let best = null;
+    for (const line of ordered) {
+      let ts = [];
+      for (const t of line.ts) {
+        if (!free(line.at.get(t))) { ts = []; continue; }
+        if (ts.length && t - ts.at(-1) !== 2) ts = [];
+        ts.push(t);
+        if (ts.length >= MIN_SIDES && ts.length > (best?.ts.length ?? 0)) best = { line, ts: [...ts] };
+      }
+    }
+    if (!best) break;
+    const { line, ts } = best;
+    const run = { ...line, sides: ts.map((t) => line.at.get(t)), from: ts[0] * HALF - HALF };
+    run.ends = [run.from, run.from + 2 * HALF * ts.length];
+    for (const s of run.sides) s.run = run;
+    runs.push(run);
+  }
+  const point = (run, u) => [tidy(run.dir[0] * u + run.normal[0] * run.off), tidy(run.dir[1] * u + run.normal[1] * run.off)];
+  const onto = (run, p) => point(run, dot(run.dir, p));
+
+  // Where runs meet each other or anything else: slide the ends together, or else add short pieces near the corner, which cross no line between centres.
+  const corners = new Map();
+  for (const run of runs) {
+    const n = run.sides.length;
+    for (let i = 0; i <= n; i++) {
+      const u = run.from + 2 * HALF * i, on = run.sides.slice(Math.max(0, i - 1), i + 1);
+      const c = on[0].corners.find((p) => Math.abs(dot(run.dir, p) - u) < 0.01);
+      const key = `${on[0].level}|${cornerAt(c)}`;
+      if (!corners.has(key)) corners.set(key, { level: on[0].level, c, at: [] });
+      corners.get(key).at.push({ run, u, end: i === 0 ? 0 : i === n ? 1 : null, side: on[0] });
+    }
+  }
+  const taken = new Set([...sides.values()].filter((s) => s.run).flatMap((s) => [...s.walls, ...s.doors]));
+  const others = [
+    ...walls.filter((w) => !taken.has(w)).map((w) => ({ level: w.level, kind: w.kind, seg: [w.a, w.b] })),
+    ...objects.filter((o) => !taken.has(o) && objectSegment(o)).map((o) => ({ level: o.level, seg: objectSegment(o) })),
+  ];
+  const joins = new Map();
+  const join = (level, a, b, kind = 'wall') => joins.set(`${level}|${a}|${b}`, { level, a, b, kind });
+  for (const { level, c, at } of corners.values()) {
+    const touching = others.filter((o) => o.level === level && distToSegment(c, o.seg) <= 0.05);
+    const to = at.map((x) => point(x.run, x.u));
+    if (!touching.length && to.every((p) => Math.hypot(p[0] - to[0][0], p[1] - to[0][1]) < 0.01)) continue;      // one run, or runs on one line
+    if (!touching.length && at.length === 2 && at.some((x) => x.end !== null)) {
+      const [a, b] = at.map((x) => x.run), det = a.normal[0] * b.normal[1] - a.normal[1] * b.normal[0];
+      if (Math.abs(det) > 1e-6) {
+        const X = [(a.off * b.normal[1] - b.off * a.normal[1]) / det, (a.normal[0] * b.off - b.normal[0] * a.off) / det];
+        const ends = at.filter((x) => x.end !== null);
+        if (ends.every((x) => !x.side.doors.length && Math.abs(dot(x.run.dir, X) - x.u) < SNAP)) {
+          for (const x of ends) x.run.ends[x.end] = dot(x.run.dir, X);
+          continue;
+        }
+      }
+    }
+    // Two runs and nothing else: one piece from line to line. Both its ends are within 0.73 ft of the corner, and no line between centres comes within 1.4 ft of one.
+    if (!touching.length && at.length === 2) join(level, to[0], to[1], at[0].side.walls[0]?.kind);
+    else for (const [i, x] of at.entries()) join(level, [tidy(c[0]), tidy(c[1])], to[i], touching.find((o) => o.kind)?.kind ?? x.side.walls[0]?.kind);
+  }
+
+  const pieces = new Map(), doors = new Map();
+  for (const run of runs) {
+    const n = run.sides.length, u = (i) => (i === 0 ? run.ends[0] : i === n ? run.ends[1] : run.from + 2 * HALF * i);
+    for (let i = 0, j; i < n; i = j) {
+      const side = run.sides[i], kind = side.walls[0]?.kind;
+      j = i + 1;
+      if (!kind) {
+        for (const d of side.doors) {
+          const [a, b] = HEX.edgeSegment(d.at, d.edge).map((p) => onto(run, p));
+          doors.set(d, { ...d, seg: { a, b } });
+        }
+        continue;
+      }
+      while (j < n && run.sides[j].walls[0]?.kind === kind) j++;
+      const first = side.walls[0];
+      pieces.set(first, { id: first.id, level: first.level, a: point(run, u(i)), b: point(run, u(j)), kind });
+    }
+  }
+  const used = new Set([...walls, ...objects].map((x) => x.id));
+  let next = 0;
+  const freshId = () => { do next++; while (used.has(`j${next}`)); return `j${next}`; };
+  return {
+    walls: [...walls.flatMap((w) => (pieces.has(w) ? [pieces.get(w)] : taken.has(w) ? [] : [w])), ...[...joins.values()].map((s) => ({ id: freshId(), ...s }))],
+    objects: objects.map((o) => doors.get(o) ?? o),
+    merged: walls.filter((w) => taken.has(w)).map((w) => w.id),
+  };
+}
