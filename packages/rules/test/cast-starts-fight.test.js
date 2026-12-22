@@ -117,3 +117,41 @@ test("a foe nobody hurt, outside the arena, does not hold a fight open", () => {
   must(s, { type: "harm", actor: named(s, "Armor 1").id, amount: 500 });
   assert.equal(s.encounter, null);
 });
+
+test("a hiding foe the cast catches is not hurt for free: the spell is cast and the fight starts with it, near or far", () => {
+  for (const q of [5, 14]) {
+    const s = table({ foes: [["Armor 1", q, 0]] });
+    named(s, "Armor 1").hiding = { total: 30 };
+    const r = fireball(s, q, 0), a = named(s, "Armor 1");
+    assert.ok(types(r).includes("cast"));
+    assert.ok(a.hp < a.maxHp, "burnt");
+    assert.ok(s.encounter, "a fight");
+    assert.ok(a.dead || inOrder(s, a.id), "with it");
+  }
+});
+
+test("a creature the DM hid beyond the arena's usual reach, not caught, stays out of a fight whose arena is widened", () => {
+  const s = table({ foes: [["Armor 1", 22, 0]] });
+  must(s, { type: "spawn", monster: "animated-armor", at: { q: -8, r: -8 }, name: "Ambusher", hidden: true });
+  const amb = named(s, "Ambusher").id;
+  fireball(s, 22, 0);
+  assert.ok(inOrder(s, named(s, "Armor 1").id));
+  assert.ok(!inOrder(s, amb) && named(s, "Ambusher").hidden, "left as it was");
+});
+
+test("a pack or a guardian laid beside a foe starts the fight first; laid away from every foe it is cast", () => {
+  for (const [spell, level] of [["conjure-animals", 3], ["guardian-of-faith", 4]]) {
+    for (const strikeFirst of [undefined, "all"]) {
+      const s = table({ strikeFirst, foes: [["Armor 1", 6, 0]] });
+      const w = s.entities.wizard; w.spells.push(spell); w.slots = { ...w.slots, [level]: 1 };
+      const r = must(s, { type: "cast", actor: "wizard", spell, slot: level, hex: { q: 4, r: 0 } });
+      assert.ok(s.encounter && inOrder(s, named(s, "Armor 1").id), `${spell}: a fight with the foe beside it`);
+      assert.equal(types(r).includes("cast"), strikeFirst === "all", spell);
+      assert.equal(w.slots[level] ?? s.entities.wizard.slots[level], strikeFirst === "all" ? 0 : 1);
+    }
+    const s = table({ foes: [["Armor 1", 30, 0]] });
+    const w = s.entities.wizard; w.spells.push(spell); w.slots = { ...w.slots, [level]: 1 };
+    const r = must(s, { type: "cast", actor: "wizard", spell, slot: level, hex: { q: 4, r: 0 } });
+    assert.ok(types(r).includes("cast") && !s.encounter, `${spell}: cast, no fight`);
+  }
+});

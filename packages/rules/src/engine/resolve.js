@@ -648,9 +648,15 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const arena = {}, G = gridOf(s.map);
   for (const h of G.range(center, radius)) if (hasColumn(s.map, h)) arena[col(h)] = 1;    // a fight locks whole columns, every level
   catchUp(s, arena, walked, ev);                         // those walking with the party are with it
+  // A cast that starts a fight holds what it caught, however far (`opts.caught`, castFight; #2057): the arena is widened to them. Beyond its usual reach only they and the party are in the
+  // fight: whatever else stands in the widened part (a creature the DM hid, say) is left as it was, so that the players are sent nothing of it.
+  const usual = radius, caught = opts?.caught ?? [];
+  radius = caught.reduce((r, t) => Math.max(r, G.dist(center, t.pos)), radius);
+  if (radius > usual) for (const h of G.range(center, radius)) if (hasColumn(s.map, h)) arena[col(h)] = 1;
+  const holds = (e) => !!arena[col(e.pos)] && (radius === usual || e.side === 'party' || G.dist(center, e.pos) <= usual || caught.includes(e));
   // Whatever is somewhere the party has not seen stays out of it until that place is revealed. The creature is asked, not its position (`unseenCreature`, as `concealed` asks: #1449, DEBT T209): a foe in
   // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out. Whether it flies is read from the state (`aloft`, #1513, DEBT T210): one under the Fly spell or on a mount that flies is in the air there too.
-  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
+  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => holds(e) && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
   // The DM's own call (`opts.dm`, dm.js) is the DM saying that a fight begins here. The creatures of the arena that stand where the party has not been shown, and that the DM has not hidden (one hidden is
@@ -688,7 +694,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   endRest(s, ev);                                        // a fight ends an open Short Rest (#1238), and the log says so (#1587)
   s.encounter = {
     id: nextFight(s), center, radius, arena, round: 1, turn: -1, budget: null, flags: {},
-    knew: Object.values(s.entities).filter((e) => e.side === 'foe' && !e.hidden && arena[col(e.pos)] && !unseenCreature(s.map, e, (c) => aloft(s, c))).map((e) => e.id),      // the foes the party knew of at the call (#2024): the only ones a won fight is held open for
+    knew: Object.values(s.entities).filter((e) => e.side === 'foe' && !e.hidden && holds(e) && !unseenCreature(s.map, e, (c) => aloft(s, c))).map((e) => e.id),      // the foes the party knew of at the call (#2024): the only ones a won fight is held open for
     order: null, where: fightPlace(s, center, who), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
   };
   // Each rolls, in the order the creatures are kept, but a companion whose turn is its master's and whose master
@@ -718,11 +724,11 @@ function between(s, e, t) {
   const G = gridOf(s.map), a = G.toWorld(e.pos), b = G.toWorld(t.pos), d = apart(s, e, t);
   return { center: G.fromWorld((a.x + b.x) / 2, (a.z + b.z) / 2), radius: Math.max(ARENA_RADIUS, Math.ceil(d / 2) + 1) };
 }
-// The fight a cast or an act starts (#2057): round the actor, or between it and `target`, and wide enough to hold every creature of `caught`, however far. The caller names only
-// creatures the actor's side knows of, so where the fight is placed says nothing of any other.
+// The fight a cast or an act starts (#2057): round the actor, or between it and `target`, as any fight it starts, and holding every creature of `caught` as well, however far (startEncounter,
+// `opts.caught`). The caller names only creatures the fight may be placed by: what the actor's side knows of, or what the act has caught.
 export function castFight(s, e, caught, ev, { target = null, opts = null } = {}) {
-  const G = gridOf(s.map), at = target ? between(s, e, target) : { center: e.pos, radius: ARENA_RADIUS };
-  startEncounter(s, at.center, ev, caught.reduce((r, t) => Math.max(r, G.dist(at.center, t.pos)), at.radius), null, opts);
+  const at = target ? between(s, e, target) : { center: e.pos, radius: ARENA_RADIUS };
+  startEncounter(s, at.center, ev, at.radius, null, { ...opts, caught });
 }
 
 // ---------- Strike first (the table rule `strikeFirst`; docs/specs/table-ui.md, E23 as amended by #585) ----------
