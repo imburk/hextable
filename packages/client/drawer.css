@@ -306,8 +306,14 @@ body[data-menu-shape="columns"] #drawer-head { cursor: grab; touch-action: pan-y
 body[data-menu-shape="columns"] #menu-levels { overflow: hidden; }
 /* the column ends above the token's strip (it does not move for it: round 6, R25) */
 body[data-menu-shape="columns"] #menu-levels { margin-bottom: 84px; }
-/* #2020 T3: a character's page on the left takes the column to its foot (the column is at most 45vw and the die stands in the middle, clear of it), so the rail of filters fits, one button to a line. On the right the Undo, Redo and chat buttons stand there, and the room stays. */
-body[data-menu-shape="columns"][data-drawer="left"] #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; }
+/* #2020 T3: a character's page on the left may take the column to its foot, so the rail of filters fits one button to a line, only where nothing stands at its foot: on a tall screen with the die in the
+   middle or on the right. With the die at the bottom left (Setup's "The menu token sits") the column ends above it, as it does on the right (Undo, Redo and chat stand there). On a short screen the die is
+   in the corner whatever the setting and the chips are at the top: the list takes the column to its foot and the rail alone ends above the die. */
+@media (min-height: 501px) { body[data-menu-shape="columns"][data-drawer="left"]:not([data-token="left"]) #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; } }
+@media (max-height: 500px) {
+  body[data-menu-shape="columns"][data-drawer="left"] #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; }
+  body[data-menu-shape="columns"][data-drawer="left"] #sheet.pin #ap-rail { margin-bottom: 68px; }
+}
 body[data-menu-shape="columns"].drawer-pretable #menu-levels { margin-bottom: 0; }
 body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 .set-rules { margin: 0 0 8px; padding-left: 18px; font-size: 14px; display: grid; gap: 4px; }

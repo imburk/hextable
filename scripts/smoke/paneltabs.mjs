@@ -267,6 +267,7 @@ async function tabs(browser, url, label, opts) {
         for (const g of ['attacks', 'move', 'defend', 'features', 'spells']) if (await shown(page, `#ap-${g}`)) throw new Error(`${g} is shown on another's turn`);
         const secs = await page.$$eval('#ap-body .ap-sec:not([hidden])', (l) => l.map((x) => x.dataset.sec));
         if (secs.some((x) => !['reactions', 'items', 'companions', 'sheet'].includes(x))) throw new Error(`the sections on another's turn: ${secs}`);
+        if (!secs.some((x) => x !== 'sheet') && !(await page.$eval('#ap-empty', (e) => !e.hidden && /\S/.test(e.textContent)))) throw new Error('an empty page does not say why');
       });
 
       await run.do('the DM selects a monster on its turn: its actions are under Attacks, and a tap arms or sends', async () => {
