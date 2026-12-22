@@ -166,6 +166,7 @@ async function solo(browser, url, label, opts) {
         await chooseFilter(page, 'all'); await waitShown(page, '#ap-rest'); await chooseFilter(page, 'explore'); await waitShown(page, '#ap-rest', false);
         if ((await checked()).length !== 1) throw new Error(`${await checked()} chosen at once`);
         if (JSON.stringify(await places()) !== JSON.stringify(before)) throw new Error('a filter moved');
+        await page.locator('#ap-explore details.ap-more > summary').scrollIntoViewIfNeeded();   // so the click itself has nothing to scroll
         const sc = await page.evaluate(() => document.getElementById('ap-list').scrollTop);
         await page.click('#ap-explore details.ap-more > summary');
         await wait(page, () => document.querySelector('#ap-explore details.ap-more')?.open);
