@@ -2,7 +2,7 @@
 // stops there; that hex taken, on the nearest free hex beside the pit; with none, it stays and the DM is told. The Hidden Pit has no save and is as it was.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply } from "../src/engine.js";
+import { apply, current } from "../src/engine.js";
 import * as H from "../src/hex.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { newMap } from "../src/map.js";
@@ -27,6 +27,15 @@ function world({ objects = [pit()], level = tiles() } = {}) {
   let n = 0;
   for (const id of Object.keys(s.entities)) ok(apply(s, { type: "place", actor: id, to: id === "fighter" ? { q: -2, r: 0 } : { q: -6, r: n++ } }, DM));
   return s;
+}
+// A spell cast outside a fight starts one: cast it on the caster's turn, then end the fight (the area outlasts it).
+function castInFight(s, a) {
+  const p = s.entities[a.actor].pos, foe = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 6 } }, DM)).events[0].id;
+  ok(apply(s, { type: "startEncounter", center: p, radius: 14 }, DM));
+  for (let i = 0; i < 20 && current(s) !== a.actor; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  ok(apply(s, a, DM));
+  ok(apply(s, { type: "endEncounter" }, DM));
+  delete s.entities[foe];
 }
 const walk = (s, to = { q: 1, r: 0 }, who = "fighter", ctx = PAT) => ok(apply(s, { type: "move", actor: who, to }, ctx));
 
@@ -91,6 +100,46 @@ test("a follower that leaps clear stops there and stops following", () => {
   assert.equal(of(r, "note").filter((e) => e.why === "leaptClear" && e.id === ally).length, 1);
   assert.ok(!s.entities[ally].follow);
   assert.deepEqual(at(s.entities[ally]), [-2, 0, 0]);
+});
+
+// (-2,0) to the pit at (1,0), past an ally on (0,0), which is where it would leap back to.
+function past(extra) {
+  const s = world({ objects: [pit(), ...extra] });
+  const ally = Object.keys(s.entities).find((id) => id !== "fighter");
+  s.entities[ally].pos = { q: 0, r: 0, z: 0 };
+  return s;
+}
+
+test("a solid thing beside the pit is no place to leap to", () => {
+  const free = past([]);
+  walk(free);
+  const first = { q: free.entities.fighter.pos.q, r: free.entities.fighter.pos.r };      // where it goes with nothing in the way
+  for (const [def, state] of [["statue", "standing"], ["chest", "closed"], ["crate", "standing"]]) {
+    const s = past([{ id: "thing", def, level: "ground", at: first, state }]);
+    const r = walk(s);
+    assert.equal(of(r, "note").filter((e) => e.why === "leaptClear").length, 1, def);
+    assert.notDeepEqual([s.entities.fighter.pos.q, s.entities.fighter.pos.r], [first.q, first.r], `not on the ${def}`);
+    assert.equal(H.dist(s.entities.fighter.pos, { q: 1, r: 0 }), 1);
+  }
+});
+
+test("put into a lasting area, it goes off on it as on any creature forced there (Spike Growth on a step, Moonbeam on entering)", () => {
+  const free = past([]);
+  walk(free);
+  const to = { q: free.entities.fighter.pos.q, r: free.entities.fighter.pos.r };
+  for (const [spell, radius, type] of [["spike-growth", 4, "damage"], ["moonbeam", 1, "save"]]) {
+    const s = past([]), w = s.entities.wizard;
+    w.spells.push(spell);
+    w.slots = { ...w.slots, 2: 1 };
+    w.slotsMax = { ...w.slotsMax, 2: 1 };
+    // An area that holds the place it will be put and no hex it walks to the lid.
+    const centre = H.range(to, radius).find((c) => H.dist(c, to) === radius && [-2, -1, 0, 1].every((q) => H.dist(c, { q, r: 0 }) > radius));
+    castInFight(s, { type: "cast", actor: "wizard", spell, hex: centre });
+    const r = walk(s);
+    assert.deepEqual([s.entities.fighter.pos.q, s.entities.fighter.pos.r], [to.q, to.r], spell);
+    const seen = r.events.slice(r.events.findIndex((e) => e.why === "leaptClear"));
+    assert.ok(seen.some((e) => e.type === type && (e.id === "fighter" || e.target === "fighter")), `${spell} goes off on it`);
+  }
 });
 
 test("Undo puts it all back", () => {

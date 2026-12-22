@@ -61,21 +61,26 @@ const openPit = (s, G, p) => s.map.objects.some((x) => G.dist(p, x.at) === 0 && 
 function leapClear(s, e, o, prev, ev) {
   const G = gridOf(s.map), lid = e.pos, rider = riderOf(s, e), B = barriers(s.map);
   const others = (p) => living(s).filter((x) => x.id !== e.id && x !== rider && overlapAt(x, x.pos, e, p, G));
-  const free = (p) => !roomAt(s, e, p) && (!!ground(s.map, p) || aloft(s, e)) && !footprint(e, p, G).some((f) => openPit(s, G, { ...f, z: p.z })) && !others(p).some((x) => knownTo(s, e, x));
+  const filled = (f) => B.solid(ground(s.map, f)?.level.id, f);                    // a statue, a chest: `roomAt` does not ask, a walk does
+  const free = (p) => !roomAt(s, e, p) && (!!ground(s.map, p) || aloft(s, e)) && !footprint(e, p, G).some((f) => filled({ ...f, z: p.z }) || openPit(s, G, { ...f, z: p.z })) && !others(p).some((x) => knownTo(s, e, x));
   const beside = () => G.range(o.at, 1).filter((h) => G.dist(h, o.at) === 1).map((h) => landing(s.map, h, lid.z))
-    .filter((p) => p && Math.abs(p.z - lid.z) <= STEP_MAX && !B.blocked(ground(s.map, p)?.level.id, o.at, p) && free(p))
+    .filter((p) => p && Math.abs(p.z - lid.z) <= STEP_MAX && TILES[ground(s.map, p)?.tile.t]?.cost !== Infinity && !B.blocked(ground(s.map, p)?.level.id, o.at, p) && free(p))
     .sort((a, b) => G.dist(a, prev) - G.dist(b, prev))[0];
   const to = free(prev) ? prev : beside();
   if (!to) {
     ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${e.name} saved against ${objectName(o)} and leaps clear, but there is no free hex for it beside the pit. The engine left it where it is, over the open pit, with no fall. The DM places ${e.name}.` });
     return false;
   }
+  const zonesBefore = snapshot(s);
   e.pos = { ...to };
   carry(s, e);
   ev.push({ type: 'note', id: e.id, why: 'leaptClear', text: `${seenName(e)} leaps clear of the pit.` });
   for (const x of rider ? [e, rider] : [e]) ev.push({ type: 'moved', id: x.id, path: [{ ...to }] });
   if (others(to).length) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${e.name} leapt clear into the space of ${others(to).map((x) => x.name).join(' and ')}, which the party does not know of, so the engine put it there as the party could not tell. The DM settles who ends up where.` });
   lookAround(s, ev, rider ? [e, rider] : [e]);
+  // The walk ends here, so what a lasting area does to a creature forced a step is done now (as a push does it).
+  stepped(s, ev, KIT, e);
+  entered(s, ev, KIT, zonesBefore);
   return true;
 }
 // A creature has just stepped from `prev` to where it stands now: whatever that sets off, goes
