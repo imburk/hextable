@@ -216,7 +216,7 @@ export default async function seating(browser, url) {
         await b.locator('#chat-open').tap();
         await waitShown(b, '#qchat');
         const got = await b.evaluate(() => { const f = document.getElementById('qchat').getBoundingClientRect(), t = document.getElementById('qchat-text'); return { focus: document.activeElement === t, as: document.getElementById('qchat-as').value, l: f.left, r: f.right, top: f.top, vw: innerWidth, h: t.getBoundingClientRect().height }; });
-        if (!got.focus || got.as !== mineId || got.l < 0 || got.r > got.vw || got.h < 44) throw new Error(`the chat field: ${JSON.stringify(got)}`);
+        if (!got.focus || got.as !== mineId || got.l < 0 || got.r > got.vw || got.top > 80 || got.h < 44) throw new Error(`the chat field: ${JSON.stringify(got)}`);
         await shot(b, 'chat-open-phone');
         await b.keyboard.type('Hello from Bo'); await b.keyboard.press('Enter');
         await waitShown(b, '#qchat', false);
@@ -249,6 +249,9 @@ export default async function seating(browser, url) {
         if ((await dm.evaluate(() => document.getElementById('qchat-text').value)) !== '') throw new Error('the T key was typed into the field');
         const dmShape = await dm.evaluate(() => { const r = document.getElementById('qchat').getBoundingClientRect(), c = document.getElementById('chat-open').getBoundingClientRect(); return { r: r.right, l: r.left, vw: innerWidth, chat: [c.width, c.height] }; });
         if (dmShape.l < 0 || dmShape.r > dmShape.vw) throw new Error(`the field is off the screen: ${JSON.stringify(dmShape)}`);
+        // #2062: with a mouse the box is just above its button, whole on the screen, and the button is lit.
+        const near = await dm.evaluate(() => { const r = document.getElementById('qchat').getBoundingClientRect(), b = document.getElementById('chat-open'), c = b.getBoundingClientRect(); return { gap: c.top - r.bottom, t: r.top, b: r.bottom, vh: innerHeight, lit: b.getAttribute('aria-expanded') === 'true' }; });
+        if (near.gap < 0 || near.gap > 80 || near.t < 0 || near.b > near.vh || !near.lit) throw new Error(`the field is not by its button: ${JSON.stringify(near)}`);
         await shot(dm, 'chat-open-wide');
         await dm.keyboard.type('The door creaks open.'); await dm.keyboard.press('Enter');
         await waitShown(dm, '#qchat', false);

@@ -19,6 +19,15 @@ export function dotHTML(state, { who = '', text = '' } = {}) {
 // Beside a name: the dot, and a word when it is not good, so the state never rests on colour alone.
 export const rowDotHTML = (state, who, text) => dotHTML(state, { who, text }) + (state === 'good' ? '' : `<span class="ld-word" aria-hidden="true">${WORDS[state] ?? 'Lost'}</span>`);
 
+// Where the open note's top goes: under the button when it fits there, else above it (#2062: the dot sits beside the die, at the bottom),
+// and never past the top margin. `btn` (the button's rect), `noteH`, `viewH` and `edge` are page pixels; the answer is in the note's own
+// pixels (its zoom `k` multiplies it again).
+export function notePlace({ btn, noteH, viewH, k = 1, edge = { t: 0, b: 0 } }) {
+  const under = btn.bottom + 6;
+  const top = under + noteH <= viewH - edge.b ? under : Math.max(edge.t + 8, btn.top - 6 - noteH);
+  return top / k;
+}
+
 // ctx: { transport(): the current transport or null, solo or online }. Returns { render() }: call it whenever the link changes.
 export function mountDot({ transport, parent, before }) {
   const btn = document.createElement('button');
@@ -30,10 +39,11 @@ export function mountDot({ transport, parent, before }) {
   const place = () => {
     // In page pixels; the note's own style is in its own pixels (its zoom multiplies them again), so each length is divided by the zoom (#1852).
     const k = currentK(), e = edgeNow(), r = pageRect(btn), w = Math.min(280 * k, innerWidth - e.l - e.r - 24);
-    note.style.width = `${w / k}px`; note.style.top = `${(r.bottom + 6) / k}px`;
+    note.style.width = `${w / k}px`;       // the width first: the height depends on it
+    note.style.top = `${notePlace({ btn: r, noteH: pageRect(note).height, viewH: innerHeight, k, edge: e })}px`;
     note.style.left = `${Math.max(12 + e.l, Math.min(r.right - w, innerWidth - e.r - w - 12)) / k}px`;
   };
-  const show = (on) => { open = on; note.hidden = !on; btn.setAttribute('aria-expanded', String(on)); if (on) { render(); place(); } };
+  const show = (on) => { open = on; note.hidden = !on; btn.setAttribute('aria-expanded', String(on)); if (on) render(); };
   function render() {
     const T = transport(), l = T && !T.solo ? T.link : null;
     btn.hidden = !l?.known;
@@ -46,6 +56,7 @@ export function mountDot({ transport, parent, before }) {
     // The DM's own words about it do not change what a player sees of the DM's connection; a player is told the DM's too.
     const dm = [...(T.links ?? [])].find(([id]) => id !== T.you?.userId && T.you?.role !== 'dm');
     if (dm) note.insertAdjacentHTML('beforeend', `<span class="ld-dm">The DM's connection: ${esc(dm[1].state)}</span>`);
+    if (open) place();       // after the words: an open note above the button grows upwards
   }
   btn.onclick = () => show(!open);
   document.addEventListener('pointerdown', (ev) => { if (open && !ev.target.closest('#link-dot, #link-note')) show(false); });

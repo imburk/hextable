@@ -536,11 +536,12 @@ aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), a
 /* a finder's results with the keyboard up (#1735, spawnfind.js keepAboveKeyboard): the room from the list's top to the bottom of what is seen; it scrolls by itself */
 .kb-room.kb-room { max-height: var(--kb-room); overflow-y: auto; overscroll-behavior: contain; }
 
-/* One tap to talk (#1816): the button sits in the chips beside the die; the bar it opens is at the top of the screen, where a phone's keyboard does not cover it. */
+/* One tap to talk (#1816): the button sits in the chips beside the die; the bar it opens is at the top of the screen on touch, where a phone's keyboard does not cover it, and just above the row beside the die with a mouse (#2062). */
 #chat-open { color: var(--ink); }
-#chat-open[aria-expanded="true"] { border-color: var(--accent); }
+#chat-open[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #qchat { position: fixed; z-index: 8; top: max(8px, var(--safe-t)); left: calc(8px + var(--safe-l)); right: calc(8px + var(--safe-r)); max-width: 560px; margin: 0 auto; display: flex; gap: 6px; align-items: center; padding: 6px; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 4px 20px #0006; }
 #qchat[hidden] { display: none; }
+@media (hover: hover) and (pointer: fine) { #qchat { top: auto; bottom: var(--dock-h); } }
 #qchat select { flex: 0 1 38%; min-width: 0; min-height: 44px; }
 #qchat input { flex: 1 1 auto; min-width: 0; min-height: 44px; font-size: 16px; }       /* 16px: a phone does not zoom the page when the field is focused */
 #qchat button { min-width: 44px; min-height: 44px; }

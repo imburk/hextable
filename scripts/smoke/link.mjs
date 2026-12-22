@@ -10,6 +10,11 @@ const rowDot = (page, id) => page.evaluate((i) => { const d = document.querySele
 const waitRow = (page, id, want, timeout = 15000) => wait(page, ([i, w]) => { const d = document.querySelector(`#tr-list li[data-id="${i}"] .tr-link .ld`); return !!d && d.classList.contains(`ld-${w}`); }, [id, want], timeout);
 // Screenshots for a person to look at: written where SMOKE_SHOTS says (the workflow uploads them on failure), else nowhere.
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }) : null);
+// The open note is whole on the screen (#2062): the dot is beside the die, so the note has no room under it.
+const noteWhole = async (page) => {
+  const bad = await page.evaluate(() => { const r = document.getElementById('link-note').getBoundingClientRect(); return r.width && r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight ? null : { l: r.left, t: r.top, r: r.right, b: r.bottom, vw: innerWidth, vh: innerHeight }; });
+  if (bad) throw new Error(`the open note is not whole on the screen: ${JSON.stringify(bad)}`);
+};
 // Does the dot keep clear of the order strip, the note over the die (#2020: the turn line is gone), the menu token and the DM's undo and redo chips?
 const overlaps = (page) => page.evaluate(() => {
   const r = (s) => document.querySelector(s)?.getBoundingClientRect(), dot = r('#link-dot');
@@ -79,9 +84,16 @@ async function link(browser, url) {
         await waitShown(phone, '#link-note');
         const said = await phone.locator('#link-note').textContent();
         if (!/Connected/.test(said)) throw new Error(`the note says "${said}"`);
+        await noteWhole(phone);
         await shot(phone, 'link-good-note');
         await phone.tap('#link-dot');
         await waitShown(phone, '#link-note', false);
+        await host.click('#link-dot');       // and at 1280x800
+        await waitShown(host, '#link-note');
+        await noteWhole(host);
+        await shot(host, 'link-good-note-wide');
+        await host.click('#link-dot');
+        await waitShown(host, '#link-note', false);
       });
 
       // While the phone is cut off the browser logs each failed reconnect as a console error. Those are
