@@ -31,8 +31,17 @@ export function featureWords(name, far, ids) {
   return ids === null || ids.length ? `${name}: tap a creature within ${far} ft` : `${name}: nobody within ${far} ft`;
 }
 
-// A spell or feature that waits for the die says so once on a device (the weapon attack does not: it goes on the tap itself).
-export const DIE_HELP = 'The die is the confirm: choose your target, then tap the d20 to cast. A weapon attack goes on the tap itself.';
+// A spell or feature that waits for the die says so once on a device. A weapon attack has no die: on a phone the first tap on the foe says which attack at whom and the same foe tapped again sends it, and a mouse click sends at once.
+export const DIE_HELP = 'The die is the confirm: choose your target, then tap the d20 to cast. A weapon attack needs no die: tap the foe, then tap it again on a phone.';
+
+// #2049 (dress rehearsal KT50, finding 5): does the sheet fold away when a spell is armed? Where the menu stands over the map (`columns` false: a phone upright) and the spell is aimed on the map (`aimed`), and the only thing it asks of the
+// sheet is the slot (`groups`, as confirm.js has them: each with `options`, one `on`) at the lowest one that can cast it (the answer it has by itself). Any other choice (a pick, a light, a shape, a second group) keeps the sheet up to be
+// made, and so does a slot already moved off the lowest: the sheet is where that is changed and read, and the die brings it back over the aim. Pure.
+export function foldAnswered({ groups, aimed, columns }) {
+  if (columns || !aimed || !Array.isArray(groups) || groups.length !== 1 || groups[0]?.id !== 'slot') return false;
+  const first = (groups[0].options ?? []).find((o) => o && !o.why);
+  return !!first?.on;
+}
 
 // A move that leaves the reach of foes who may take an Opportunity Attack: the question, answered by tapping the same hex again.
 export function provokeWords(names) {
