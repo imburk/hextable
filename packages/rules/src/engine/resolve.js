@@ -711,8 +711,18 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
 
 // Start a fight big enough to hold both the attacker and a distant target.
 export function engage(s, e, t, ev, walked = null, opts = null) {
+  const at = between(s, e, t);
+  startEncounter(s, at.center, ev, at.radius, walked, opts);
+}
+function between(s, e, t) {
   const G = gridOf(s.map), a = G.toWorld(e.pos), b = G.toWorld(t.pos), d = apart(s, e, t);
-  startEncounter(s, G.fromWorld((a.x + b.x) / 2, (a.z + b.z) / 2), ev, Math.max(ARENA_RADIUS, Math.ceil(d / 2) + 1), walked, opts);
+  return { center: G.fromWorld((a.x + b.x) / 2, (a.z + b.z) / 2), radius: Math.max(ARENA_RADIUS, Math.ceil(d / 2) + 1) };
+}
+// The fight a cast or an act starts (#2057): round the actor, or between it and `target`, and wide enough to hold every creature of `caught`, however far. The caller names only
+// creatures the actor's side knows of, so where the fight is placed says nothing of any other.
+export function castFight(s, e, caught, ev, { target = null, opts = null } = {}) {
+  const G = gridOf(s.map), at = target ? between(s, e, target) : { center: e.pos, radius: ARENA_RADIUS };
+  startEncounter(s, at.center, ev, caught.reduce((r, t) => Math.max(r, G.dist(at.center, t.pos)), at.radius), null, opts);
 }
 
 // ---------- Strike first (the table rule `strikeFirst`; docs/specs/table-ui.md, E23 as amended by #585) ----------
@@ -730,7 +740,7 @@ export function engage(s, e, t, ev, walked = null, opts = null) {
 //     `target` (the first creature it was aimed at), where they stand now. If nobody is left to fight there, no fight
 //     starts (startEncounter refuses before it changes anything, and that refusal is caught).
 //   - `owed` (casting.js, CAST_TAKES_FIRST_ACTION): what the actor's first turn goes without.
-export function thenFight(s, e, ev, lands, { area = false, target = null, owed = null } = {}) {
+export function thenFight(s, e, ev, lands, { area = false, target = null, owed = null, caught = [] } = {}) {
   // Unknown when the act began, until the party is told of it during the act (found by a party creature's senses, or
   // revealed by being caught in it); a creature that gives itself away by its own attack roll or spell is not told of
   // until the fight starts. Or still unknown at the end, as E23 had it. The actor is never "caught" by its own act (a
@@ -746,7 +756,7 @@ export function thenFight(s, e, ev, lands, { area = false, target = null, owed =
   const keep = new Set(living(s).filter((o) => o.reactionUsed && !lands.used.has(o.id)).map((o) => o.id));
   const opts = { keep, ...(owed ? { owed } : {}) };
   try {
-    if (area || !target) startEncounter(s, e.pos, ev, undefined, null, opts); else engage(s, e, target, ev, null, opts);
+    castFight(s, e, caught, ev, { target: area ? null : target, opts });
   } catch (err) {
     // "Nobody is close enough to fight here." is refused before anything changed, and is taken as "no fight". Dice `roll` will not throw are refused part way (a turn-start
     // step of the first creature's turn, after the fight has begun), so that refusal goes on up and `apply` puts the whole action back (#1407, review).
@@ -1153,6 +1163,8 @@ export function damage(s, t, amount, dtype, ev, o = {}) {
   if (!o.raw) bondHolds(s, ev, t);                         // a Warding Bond whose caster is down or too far away ends before it gives Resistance
   const landed = [];
   const r = hurt(s, t, amount, dtype, ev, o, landed);
+  // A foe hurt in a fight whose order it is not in (it stands beyond the arena, say) is still a foe of that fight: it holds a won fight open while it stands (#2057; encounter.js `standingOut`).
+  if (!o.raw && s.encounter && t.side === 'foe' && landed.some((p) => p.amount > 0) && !inFight(s, t.id) && !s.encounter.hurt?.includes(t.id)) (s.encounter.hurt ??= []).push(t.id);
   if (!o.raw && landed.length) share(s, t, landed, ev, o.chain);
   return r;
 }
