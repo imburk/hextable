@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as H from "../src/hex.js";
-import { BACKDROP_PARTS, BACKDROP_SKIES, lintMap, migrateMap, newMap } from "../src/map.js";
+import { BACKDROP_PARTS, BACKDROP_SIDES, BACKDROP_SKIES, lintMap, migrateMap, newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
 
@@ -70,4 +70,15 @@ test("a player's copy is their own, and a backdrop changed on the same map is se
   assert.equal(view(s, PLAYERS[0]).map.backdrop.sky, "day");
   delete s.map.backdrop;
   assert.equal("backdrop" in view(s, PLAYERS[0]).map, false);
+});
+
+test("the drop may name the sides it is on (B6), compass points of the map; a bad list is refused with a sentence", () => {
+  assert.deepEqual(BACKDROP_SIDES, ["n", "ne", "e", "se", "s", "sw", "w", "nw"]);
+  for (const open of [["n"], ["e", "se", "s"], BACKDROP_SIDES])
+    assert.deepEqual(lintMap(field({ backdrop: { ...CLIFF, drop: { to: -60, face: "cliff", open } } })), [], JSON.stringify(open));
+  const bad = (open) => assert.deepEqual(lintMap(field({ backdrop: { drop: { to: -60, face: "cliff", open } } })),
+    [`The backdrop's drop has open ${JSON.stringify(open).slice(0, 40)}; it is a list of different sides from n, ne, e, se, s, sw, w, nw.`], JSON.stringify(open));
+  for (const open of [[], "n", ["north"], ["n", "n"], [1], null]) bad(open);
+  assert.deepEqual(lintMap(field({ backdrop: { land: { z: 0, kind: "grass", open: ["n"] } } })), ['The backdrop\'s land has "open", which is not z or kind.']);
+  assert.deepEqual(lintMap(field({ backdrop: { drop: { to: 0, face: "cliff", tint: 1 } } })), ['The backdrop\'s drop has "tint", which is not to, face or open.']);
 });

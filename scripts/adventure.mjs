@@ -5,6 +5,7 @@
 //   npm run adventure -- lint  <folder | zip | json file>
 //   npm run adventure -- read  <folder | zip | json file>
 //   npm run adventure -- unpack <zip | json file> <folder>   (the folder must not exist or be empty)
+//   npm run adventure -- straighten <folder | zip | json file> [-o <file>]   (docs/specs/buildings-look.md, B2: a folder's maps/*.json are rewritten; a zip or JSON form is written to -o)
 //
 // Node's standard library, the rules package and the wrapper the game itself reads zips with (packages/client/modulezip.js, over
 // the vendored zip.js). The folder is the unpacked form of the spec ("Build notes: A7"): `adventure.json`, `maps/*.json`,
@@ -14,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COVER_REACH, straightenMap } from '../packages/rules/src/map.js';
 import {
   ADVENTURE_FORMAT, ADVENTURE_V, SRD_ATTRIBUTION, canonical, lintAdventure, pictureType, readAdventureJson, refusal,
 } from '../packages/rules/src/adventure.js';
@@ -207,7 +209,26 @@ function parseArgs(argv) {
   return { cmd, opts, files };
 }
 
-const USAGE = 'Usage: npm run adventure -- build <folder> [--lean] [--json] [-o <file>]\n       npm run adventure -- lint <folder|zip|json>\n       npm run adventure -- read <folder|zip|json>\n       npm run adventure -- unpack <zip|json> <folder>';
+const USAGE = 'Usage: npm run adventure -- build <folder> [--lean] [--json] [-o <file>]\n       npm run adventure -- lint <folder|zip|json>\n       npm run adventure -- read <folder|zip|json>\n       npm run adventure -- unpack <zip|json> <folder>\n       npm run adventure -- straighten <folder|zip|json> [-o <file>]';
+
+// B2 (docs/specs/buildings-look.md, Decision 1): what straightening one map did, in a sentence. Barriers never change (straightenMap checks every step);
+// cover may, and the number is said.
+export function straightenLine(where, r) {
+  if (!r.merged.length) return `${where}: no zigzag run of walls along a hex axis; nothing changed.`;
+  return `${where}: ${r.before} walls are ${r.after} now (${r.merged.length} went into straight runs). Every step between neighbouring cells is blocked as before. `
+    + `Cover: ${r.changed} of ${r.pairs} pairs of cells within ${COVER_REACH} of a changed wall have other cover now.`;
+}
+
+// Straightens every map of a read module. Returns { maps: { id: result }, lines, problems }.
+function straightenAll(m) {
+  const out = { maps: {}, lines: [], problems: [] };
+  for (const [id, map] of Object.entries(isRec(m.data.maps) ? m.data.maps : {})) {
+    const r = straightenMap(map);
+    if (!r.same) { out.problems.push(`maps/${id}: Straightening would change which steps are blocked, so the map is left as it was.`); continue; }
+    out.maps[id] = r; out.lines.push(straightenLine(`maps/${id}`, r));
+  }
+  return out;
+}
 
 /** Runs one command. Returns { code, stdout: [lines], stderr: [lines] }. */
 export async function run(argv) {
@@ -215,8 +236,9 @@ export async function run(argv) {
   const fail = (lines, code = 1) => { res.code = code; res.stderr.push(...lines); return res; };
   const { cmd, opts, files, error } = parseArgs(argv);
   if (error) return fail([error, USAGE], 2);
-  if (!['build', 'lint', 'read', 'unpack'].includes(cmd) || files.length !== (cmd === 'unpack' ? 2 : 1)) return fail([USAGE], 2);
-  if (cmd !== 'build' && (opts.lean || opts.json || opts.out)) return fail(['Only build takes --lean, --json and -o.', USAGE], 2);
+  if (!['build', 'lint', 'read', 'unpack', 'straighten'].includes(cmd) || files.length !== (cmd === 'unpack' ? 2 : 1)) return fail([USAGE], 2);
+  if (cmd !== 'build' && (opts.lean || opts.json || (opts.out && cmd !== 'straighten'))) return fail(['Only build takes --lean, --json and -o (and straighten takes -o).', USAGE], 2);
+  if (cmd === 'straighten') return straighten(files[0], opts, res, fail);
   if (cmd === 'unpack') {
     const dest = resolve(files[1]);
     if (existsSync(dest) && (!statSync(dest).isDirectory() || readdirSync(dest).length)) return fail([`${files[1]}: The folder exists and is not empty; unpack into a new or empty folder.`]);
@@ -252,6 +274,43 @@ export async function run(argv) {
   res.stdout.push(`Wrote ${out}`, `Hash: ${hashOf(m)}`);
   if (opts.lean && Object.keys(m.pictures).length) res.stdout.push(`Lean: ${Object.keys(m.pictures).length} picture(s) left out.`);
   res.stdout.push(...unplaced(lint));
+  return res;
+}
+
+// `straighten`: a folder's map files are rewritten in place (only those that changed; a map written inside adventure.json is said and left), and the folder must
+// still lint. A zip or the JSON form is written, straightened, to -o (it is never written over).
+async function straighten(path, opts, res, fail) {
+  const isDir = existsSync(path) && statSync(path).isDirectory();
+  if (!isDir && !opts.out) return fail([`${path}: A zip or JSON form is not written over; say where the straightened module goes with -o <file>.`], 2);
+  if (isDir && opts.out) return fail([`${path}: A folder's map files are straightened where they are; -o is for a zip or JSON form.`], 2);
+  const m = await load(path);
+  if (m.problems.length) return fail(refusal({ problems: m.problems }));
+  const before = check(m);
+  if (!before.ok) return fail(refusal(before));
+  const done = straightenAll(m);
+  if (done.problems.length) return fail(done.problems);
+  const changed = Object.entries(done.maps).filter(([, r]) => r.merged.length);
+  for (const [id, r] of changed) m.data.maps[id] = r.map;
+  const after = check(m);
+  if (!after.ok) return fail(['The straightened module would not lint, so nothing was written.', ...refusal(after)]);
+  res.stdout.push(...done.lines);
+  if (!changed.length) return res;
+  if (isDir) {
+    for (const [id, r] of changed) {
+      const file = join(path, 'maps', `${id}.json`);
+      if (!existsSync(file)) { res.stdout.push(`maps/${id}: written inside adventure.json, so it is left as it was; move it to maps/${id}.json to straighten it here.`); continue; }
+      const indent = /^\{\r?\n( +|\t)"/.exec(readFileSync(file, 'utf8'))?.[1] ?? 2;
+      writeFileSync(file, JSON.stringify(r.map, null, indent) + '\n');
+      res.stdout.push(`Wrote ${file}`);
+    }
+    return res;
+  }
+  const out = resolve(opts.out);
+  if (existsSync(out)) return fail([`${opts.out}: The file exists; straighten writes a new one.`]);
+  const lean = m.found ? Object.fromEntries(Object.entries(m.pictures ?? {}).filter(([id]) => m.found.includes(id))) : m.pictures;
+  if (/\.json$/i.test(out)) writeFileSync(out, JSON.stringify(toJsonForm({ manifest: m.manifest, data: m.data, pictures: lean }), null, 2) + '\n');
+  else writeFileSync(out, await writeModuleZip({ manifest: m.manifest, data: m.data, pictures: lean }));
+  res.stdout.push(`Wrote ${out}`, `Hash: ${hashOf(m)}`);
   return res;
 }
 

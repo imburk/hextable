@@ -4,7 +4,8 @@ import { col, gridOf } from './grid.js';
 import { TILES, WATER_DEPTH, depthOk } from './content/terrain.js';
 import { CONTENT } from './content/index.js';
 import { CREATURE_TYPES, OBJECT_SIZES } from './content/schema.js';
-import { WALL_KINDS } from './walls.js';
+import { WALL_KINDS, barriers, straightRuns } from './walls.js';
+import { coverOf } from './sight.js';
 import { AMBIENT } from './content/lights.js';
 
 // Format 2 (docs/specs/square-grid.md, Decision 3): the map says which grid it is drawn on, `grid`
@@ -28,10 +29,13 @@ export const sigilKey = (s) => String(s).trim().replace(/\s+/g, ' ').toLowerCase
 // player sent the map is sent it. Each part is optional; a part that is there has both its fields, a height in feet and a choice.
 export const BACKDROP_PARTS = {
   land: { height: 'z', choice: 'kind', of: ['grass', 'rock', 'sand'] },
-  drop: { height: 'to', choice: 'face', of: ['cliff', 'slope'] },
+  drop: { height: 'to', choice: 'face', of: ['cliff', 'slope'], list: 'open' },
   water: { height: 'z', choice: 'kind', of: ['sea', 'lake'] },
 };
 export const BACKDROP_SKIES = ['day', 'clock'];
+// Which sides of the map end in the drop (B6): `drop.open`, compass points seen from the middle of the map's ground, north the top of the map (less y).
+// Each names the eighth of the turn round it. Left out, the land ends in the drop on every side; given, the land on the other sides runs on past the view.
+export const BACKDROP_SIDES = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 
 export const newMap = (over = {}) => ({
   format: MAP_FORMAT, id: 'map', name: 'Untitled map', grid: 'hex', cellFeet: 5,
@@ -147,10 +151,12 @@ function backdropProblems(bd) {
       continue;
     }
     if (!Object.hasOwn(BACKDROP_PARTS, name)) { bad.push(`The backdrop has ${said(name)}, which is not one of ${[...Object.keys(BACKDROP_PARTS), 'sky'].join(', ')}.`); continue; }
-    const { height, choice, of } = BACKDROP_PARTS[name];
+    const { height, choice, of, list } = BACKDROP_PARTS[name];
     if (!record(part)) { bad.push(`The backdrop's ${name} is not a record.`); continue; }
-    const other = Object.keys(part).find((k) => k !== height && k !== choice);
-    if (other !== undefined) bad.push(`The backdrop's ${name} has ${said(other)}, which is not ${height} or ${choice}.`);
+    const other = Object.keys(part).find((k) => k !== height && k !== choice && k !== list);
+    if (other !== undefined) bad.push(`The backdrop's ${name} has ${said(other)}, which is not ${[height, choice, list].filter(Boolean).join(' or ').replace(/ or (?=.* or )/, ', ')}.`);
+    if (list && part[list] !== undefined && !(Array.isArray(part[list]) && part[list].length && part[list].length <= BACKDROP_SIDES.length && part[list].every((x) => BACKDROP_SIDES.includes(x)) && new Set(part[list]).size === part[list].length))
+      bad.push(`The backdrop's ${name} has ${list} ${said(part[list])}; it is a list of different sides from ${BACKDROP_SIDES.join(', ')}.`);
     if (!num(part[height]) || Math.abs(part[height]) > 100000) bad.push(`The backdrop's ${name} needs a height "${height}" in feet, within 100,000.`);
     if (!of.includes(part[choice])) bad.push(`The backdrop's ${name} has ${choice} ${said(part[choice])}; it can be ${of.join(', ')}.`);
   }
@@ -731,3 +737,55 @@ export function applyMapDelta(prepared, delta) {
   return root.doc;
 }
 
+
+// B2 (docs/specs/buildings-look.md, Decision 1): the map tool "Straighten walls" (the editor's button, `adventure.mjs straighten`). The map with every zigzag run of
+// hex sides along a hex axis made one straight wall (walls.js `straightRuns`), on one level (`level`) or every level, and what it changed:
+//   { map, level, before, after, merged, same, pairs, changed }: the walls on those levels before and after, the ids that went into runs, whether `barriers`
+//   answers every step between neighbouring cells with a tile the same (move and sight, both ways: it must, and the tool refuses the result otherwise), and of
+//   the pairs of tiled cells within COVER_REACH of each other with one of them by a changed wall, how many `coverOf` answers differently (it may: sight.js
+//   reads lines to a cell's corners, which can graze a zigzag's corner and miss the straight line, or the other way).
+// Hex maps only; a square map is returned as it is. Pure: the document given is not changed.
+export const COVER_REACH = 3;
+export function straightenMap(doc, { level = null } = {}) {
+  const G = gridOf(doc), levels = doc.levels.filter((l) => level === null || l.id === level).map((l) => l.id), on = new Set(levels);
+  const mine = (x) => on.has(x.level);
+  const none = { map: doc, level, before: doc.walls.filter(mine).length, after: doc.walls.filter(mine).length, merged: [], same: true, pairs: 0, changed: 0 };
+  if (G.kind !== 'hex' || !levels.length) return none;
+  const r = straightRuns(doc.walls.filter(mine), doc.objects.filter(mine));
+  if (!r.merged.length) return none;
+  const firstAt = doc.walls.findIndex(mine), walls = doc.walls.filter((w) => !mine(w));
+  walls.splice(firstAt < 0 ? walls.length : doc.walls.slice(0, firstAt).filter((w) => !mine(w)).length, 0, ...r.walls);
+  const byId = new Map(r.objects.map((o) => [o.id, o]));
+  const map = { ...doc, walls, objects: doc.objects.map((o) => byId.get(o.id) ?? o) };
+  const was = barriers(doc), now = barriers(map);
+  let same = true;
+  const near = new Map(levels.map((l) => [l, new Set()]));
+  const key = (w) => `${w.level}|${w.kind}|${w.a}|${w.b}`, keep = new Set(map.walls.filter(mine).map(key));
+  const old = new Set(doc.walls.filter(mine).map(key));
+  for (const w of [...doc.walls.filter(mine).filter((x) => !keep.has(key(x))), ...map.walls.filter(mine).filter((x) => !old.has(key(x)))]) {
+    const n = Math.max(1, Math.ceil(Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) / 2.5));
+    for (let i = 0; i <= n; i++) { const c = G.cell(w.a[0] + ((w.b[0] - w.a[0]) * i) / n, w.a[1] + ((w.b[1] - w.a[1]) * i) / n); for (const h of [c, ...G.neighbors(c)]) near.get(w.level).add(col(h)); }
+  }
+  const sOld = { map: doc, settings: {}, entities: {} }, sNew = { map, settings: {}, entities: {} };
+  let pairs = 0, changed = 0;
+  for (const l of doc.levels.filter((x) => on.has(x.id))) {
+    for (const k of Object.keys(l.tiles)) {
+      const [q, r0] = k.split(',').map(Number), h = { q, r: r0 };
+      for (const n of G.neighbors(h)) for (const what of ['move', 'sight']) if (was.blocked(l.id, h, n, what) !== now.blocked(l.id, h, n, what)) same = false;
+    }
+    const seen = new Set();
+    for (const k of near.get(l.id)) {
+      if (!l.tiles[k]) continue;
+      const [q, r0] = k.split(',').map(Number), a = { q, r: r0, z: l.z + (l.tiles[k].h ?? 0) };
+      for (const b0 of G.range(a, COVER_REACH)) {
+        const kb = col(b0), pk = k < kb ? `${k}|${kb}` : `${kb}|${k}`;
+        if (kb === k || !l.tiles[kb] || seen.has(pk)) continue;
+        seen.add(pk);
+        const b = { pos: { q: b0.q, r: b0.r, z: l.z + (l.tiles[kb].h ?? 0) }, size: 'medium' };
+        pairs++;
+        if (coverOf(sOld, a, b) !== coverOf(sNew, a, b)) changed++;
+      }
+    }
+  }
+  return { map, level, before: doc.walls.filter(mine).length, after: map.walls.filter(mine).length, merged: r.merged, same, pairs, changed };
+}
