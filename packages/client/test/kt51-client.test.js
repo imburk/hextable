@@ -15,6 +15,9 @@ const imp = (f) => import(pathToFileURL(join(tmp, f)));
 const { tapAgainCasts, wallFriendWords } = await imp('castaims.js');
 const { aimedWords } = await imp('tablecontrols.js');
 const { HEX, SQUARE } = await imp('shared/grid.js');
+const { routedUses } = await imp('objectstate.js');
+const { farUseRows } = await imp('objectuse.js');
+const { newGame } = await imp('shared/scenario.js');
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const app = read('app.js');
@@ -46,4 +49,31 @@ test('the rests have their own row on DM tools\' first screen, out of a fight (a
   assert.match(app, /restsBox\.lastChild\.append\(\$\('dm-rest'\), \$\('dm-short-rest'\), \$\('dm-rest-all'\), \$\('dm-rest-all-dying'\)\)/);
   assert.match(app, /\$\('dm-table'\)\.before\(restsBox\)/);
   assert.match(app, /if \(r\) r\.hidden = !!enc;/);
+});
+
+// A hero on the ground with a lever three hexes east, and the same lever on a cellar level under it.
+function cellar() {
+  const s = newGame(7), e = Object.values(s.entities).find((x) => x.kind === 'pc'), ground = s.map.levels[0];
+  const at = { q: e.pos.q + 3, r: e.pos.r }, under = { q: e.pos.q + 4, r: e.pos.r }, z = ground.z - 30;
+  delete ground.tiles[`${under.q},${under.r}`];       // open above the cellar lever, so the straight look reaches it
+  s.map.levels.push({ id: 'cellar', name: 'Cellar', z, tiles: { [`${under.q},${under.r}`]: { t: 'stone', h: 0 } } });
+  s.map.objects = [{ id: 'lever', def: 'lever', level: ground.id, at, state: 'up' }, { id: 'deep', def: 'lever', level: 'cellar', at: under, state: 'up' }];
+  s.encounter = null;
+  return { s, e };
+}
+
+test('a Use row for a thing on another level is offered only with a way to it, and says that way\'s feet', () => {
+  const { s, e } = cellar(), rows = farUseRows(s, e);
+  assert.ok(rows.some((r) => r.walk.object === 'deep'), 'the straight look finds the cellar lever');
+  assert.deepEqual(routedUses(s, e, rows, () => new Map()).map((r) => r.walk.object), ['lever']);
+  const there = { q: e.pos.q + 3, r: e.pos.r, z: s.map.levels[1].z };       // beside the cellar lever
+  const way = () => new Map([['x', { cost: 55, canStop: true, h: there }]]);
+  s.map.levels[1].tiles[`${there.q},${there.r}`] = { t: 'stone', h: 0 };
+  const got = routedUses(s, e, rows, way).find((r) => r.walk.object === 'deep');
+  assert.match(got.sub, /, 55 ft: walk and pull/);
+});
+
+test('the action panel routes its far Use rows (actionpanel.js)', () => {
+  const panel = read('actionpanel.js');
+  assert.equal(panel.match(/routedUses\(S, e, farUseRows\(S, e\)/g).length, 2);
 });

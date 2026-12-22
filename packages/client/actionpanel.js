@@ -10,7 +10,7 @@
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
 import { farUseRows, objectUses } from './objectuse.js';
-import { blockerFor } from './objectstate.js';
+import { blockerFor, routedUses } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked } from './shared/imbue.js';
@@ -896,7 +896,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter(healsRow)), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
-    case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...farUseRows(S, e), ...items().uses.filter((r) => !healsRow(r))];       // #1918: and what is in sight but out of reach, greyed
+    case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...routedUses(S, e, farUseRows(S, e)), ...items().uses.filter((r) => !healsRow(r))];       // #1918: and what is in sight but out of reach, greyed
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
@@ -1037,7 +1037,7 @@ export function groupsFor(S, e, ctx, o = {}) {
 // #2033: the nearest door or lid in sight that is out of reach, as the Use list lists it ("walk and open"), a tile of Explore: a player who looks for the door first looks there. None while one is in reach (its own row is first already).
 export function farDoorRows(S, e) {
   if (usesFor(S, e).some((u) => u.verb === 'open')) return [];
-  const far = farUseRows(S, e).find((r) => r.walk?.verb === 'open');
+  const far = routedUses(S, e, farUseRows(S, e).filter((r) => r.walk?.verb === 'open'))[0];
   return far ? [{ ...far, grid: true }] : [];
 }
 // #2033: a walk the engine refused with "Can't get there" because a door stands in the way: the door the hero could use (it may be out of reach: its card walks there first), where to put that card (`at`, page pixels through
