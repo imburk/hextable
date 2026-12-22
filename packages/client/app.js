@@ -3218,7 +3218,7 @@ function endOrSkip(id) {
   if (!playedByOther(e)) { if (endTurn(id) && D.isOpen && !D.columns && D.tab === 'sheet') foldMenu(); return; }
   if (skippedBy()) { if (!askedWords()) toast('What was playing is skipped. Tap again to skip the turn.', true, 3200); return; }       // the beats are playing: the tap only skips them, and the question is kept as it was (#2050: and says so)
   // #1809: another player's turn: the DM skips it, after one more tap (the same pattern as a move that asks first)
-  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; refresh(); if (!D.isOpen || D.tab !== 'turns') toast(`Skip ${shownName(S, e)}'s turn? Press N again, or tap Skip turn again.`, true, 3200);       // the row of Turns says it when it is in view
+  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; refresh(); if (!D.isOpen || D.path[0] !== 'turns') toast(`Skip ${shownName(S, e)}'s turn? Press N again, or tap Skip turn again.`, true, 3200);       // the row of Turns says it when it is in view
     setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) refresh(); } }, SKIP_ASK_MS + 50); return; }
   // #2050: the ask is cleared only when the skip went out. `act` drops an action while beats play or the link is down (and says why only for a waiting question or the link): a dropped skip keeps its ask and says why.
   if (act({ type: 'endTurn', actor: id, skip: true })) { skipAsk = null; return; }
@@ -3384,9 +3384,10 @@ const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), c
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
 const openPanel = (id) => D.open(id);
-// #1839: the menu was shut by keys (Escape, M) with an aim armed: the focus came back to the token button, where Enter would press the button and V, C and Enter would not be the map's.
+// #1839: the menu was shut by keys (Escape, M) with an aim armed: the focus came back to the handle that opened it (the die or the menu button), where Enter would press the button and V, C and Enter would not be the map's.
 // A person using the keyboard (the focus is visible) has it put on the page; a mouse or a finger keeps what it has.
-function keyboardToMap() { const a = document.activeElement; if (mode.kind === 'move' || a?.id !== 'btn-menu') return; try { if (a.matches(':focus-visible')) a.blur(); } catch { /* no :focus-visible: the focus stays */ } }
+function keyboardToMap() { const a = document.activeElement; if (mode.kind === 'move' || (a?.id !== 'btn-menu' && a?.id !== 'menu-open')) return;       // either handle: the die, or the menu button (key M opens the menu from it)
+  try { if (a.matches(':focus-visible')) a.blur(); } catch { /* no :focus-visible: the focus stays */ } }
 foldMenu = () => { if (D.isOpen) D.close(false); };
 columnsNow = () => D.columns;
 foldSheet = () => D.fold();

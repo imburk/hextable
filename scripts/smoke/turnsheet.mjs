@@ -228,7 +228,7 @@ async function byItself(browser, url, label, opts) {
         await page.check('#set-turnsheet');
         await closeMenu(page);
         await passTo(page, 'fighter'); await calm(page);
-        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-name').textContent === window.hextable.state.entities.fighter.name && !document.getElementById('c-end').hidden);
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-name').textContent === window.hextable.state.entities.fighter.name && !document.getElementById('turn-end').hidden);
         await shot(page, `turnsheet-${tag}-byitself`);
       });
     } finally { await ctx.close(); }
