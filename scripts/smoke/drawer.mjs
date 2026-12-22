@@ -615,7 +615,7 @@ async function drawerPass(browser, url, label, opts) {
         if ((await page.$eval('#tr-title', (e) => e.textContent)) !== 'Round 1') throw new Error('the round');
         if ((await page.$eval('#tab-turns .mr-name', (e) => e.textContent.trim())) !== 'Turns' || (await page.textContent('#drawer-title')) !== 'Turns') throw new Error('the place is not called Turns in a fight');
         if ((await page.$eval('#tab-turns .mr-sym', (e) => e.dataset.sym)) !== 'turns') throw new Error('in a fight Turns does not wear the crossed swords');
-        if (!/^Round 1 · .+'s turn$/.test(await page.$eval('#sum-turns', (e) => e.textContent.trim()))) throw new Error('the place does not say whose turn it is');
+        if (!/^Round 1 · \S.*$/.test(await page.$eval('#sum-turns', (e) => e.textContent.trim()))) throw new Error(`the row of Turns does not say the round and who is up: ${await page.$eval('#sum-turns', (e) => e.textContent.trim())}`);       // menu.md, Decision 5: "Round 2 · Skeleton 2" (the chip's words, not "<name>'s turn")
         await page.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/drawer-turns-${phone ? 'phone' : 'wide'}.png` : '/dev/null' }).catch(() => {});
       });
       await run.do('a tap on a row selects that creature, and on a phone closes the drawer; the turn chip opens it again', async () => {
