@@ -16,7 +16,7 @@ async function pass(browser, url, label, opts, touch) {
       let id;
       await run.do('open solo play, turn on rolled Hit Points in the DM tab, add a level 1 fighter', async () => {
         await open(page, url); await playSolo(page); await closePanels(page);
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await page.selectOption('#dm-hp-method', 'rolled');
         await wait(page, () => window.hextable.state.settings.hpMethod === 'rolled');
         const h = await page.$eval('#dm-hp-method', (e) => Math.round(e.getBoundingClientRect().height));
@@ -30,7 +30,7 @@ async function pass(browser, url, label, opts, touch) {
         if (hp !== 12) throw new Error(`level 1 is ${hp}, not the die's maximum plus Constitution`);
       });
       await run.do('the level-up screen says the game rolls, and the button says so', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await wait(page, () => !document.getElementById('qb-levelup')?.disabled);
         await tap('#qb-levelup'); await waitShown(page, '#qb');
         const save = await page.$eval('#qb-save', (e) => e.textContent);
@@ -63,7 +63,7 @@ async function pass(browser, url, label, opts, touch) {
       const toastText = () => page.evaluate(() => document.getElementById('toast')?.textContent ?? '');
       const hpIds = () => page.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.sheet?.name === 'Pending').map((e) => e.id));
       await run.do('edit: a character with levels not rolled yet gets Roll hit points; a refused roll leaves the button alive; a roll goes through and closes the screen', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await page.selectOption('#dm-hp-method', 'fixed'); await wait(page, () => window.hextable.state.settings.hpMethod === 'fixed');
         await page.evaluate((sheet) => window.hextable.act({ type: 'setSheet', sheet: { ...sheet, name: 'Pending', level: 3, subclass: 'champion' } }), SHEET);
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.sheet?.name === 'Pending'));
@@ -86,7 +86,7 @@ async function pass(browser, url, label, opts, touch) {
         await wait(page, () => document.getElementById('qb')?.hidden !== false, null, 6000).catch(() => { throw new Error('the screen did not close after the roll'); });
       });
       await run.do('add above level 1 at a rolled table: the label says so, the Hit points section is there, and saving rolls every level after the first', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await tap('#qb-add'); await waitShown(page, '#qb');
         await page.fill('#qb-name', 'Added'); await page.selectOption('#qb-class', 'fighter'); await page.selectOption('#qb-levelsel', '3'); await fighterBasics(page);
         await wait(page, () => document.querySelector('#qb-save') && !document.querySelector('#qb-save').disabled && document.querySelectorAll('#qb-problems li').length === 0).catch(async () => { throw new Error(`Save is not ready: ${await page.evaluate(() => [...document.querySelectorAll('#qb-problems li, #qb-save-why')].map((e) => e.textContent).join(' | '))}`); });
@@ -99,7 +99,7 @@ async function pass(browser, url, label, opts, touch) {
         if (r !== 2) throw new Error(`the new character has ${r} rolls`);
       });
       await run.do('a fixed table: no Hit points section, the plain labels, no roll button', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await page.selectOption('#dm-hp-method', 'fixed'); await wait(page, () => window.hextable.state.settings.hpMethod === 'fixed');
         if (await page.isVisible('#dm-hp-low')) throw new Error('the low-roll choice is shown at a fixed table');
         await tap('#qb-add'); await waitShown(page, '#qb');

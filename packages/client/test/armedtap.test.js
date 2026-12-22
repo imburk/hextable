@@ -58,7 +58,7 @@ test('the app: the tag asks the rule, a tap on no creature leaves a spell, a fea
   assert.match(a, /if \(tapped && tapped\.id !== selId && tapped\.side === 'party'\) \{ setMode\(MOVE\); return act\(\{ type: 'follow'/);
   assert.match(a, /function select\(id\) \{ if \(id !== selId\) \{ keepAim\(\);/);
   assert.doesNotMatch(a, /turn-go|turn-text|turn-quick/, 'the turn line is gone (#2020): the die and the lit chip bring the lost aim back through `goToActive`');
-  assert.match(a, /\$\('order'\)\.onclick = \(ev\) => \{[\s\S]*openTurnSheet\(\)\) return;/);
+  assert.match(a, /if \(turnHomeNow\(\) === 'sheet' && openTurnSheet\(\)\) return true;/, 'the die, on a turn this person runs (menu.md: the lit chip of the strip is gone)');
   assert.match(a, /if \(!isDM\(\) && !\(mine\(e\) && plays\(e\)\)\) return false;/);
   assert.match(a, /const l = lostAimNow\(e\); lostAim = null;/);
   assert.match(a, /setMode\(\{ \.\.\.m, \.\.\.\(Array\.isArray\(m\.picked\) \? \{ picked: \[\] \} : \{\}\) \}\)/);

@@ -50,7 +50,7 @@ async function solo(browser, url, label, opts) {
       await run.do('an unconfirmed tap runs out and the game stays', async () => {
         await page.evaluate((m) => window.hextable.act({ type: 'chronicle', title: m }), MARK);
         await waitShown(page, '#drawer', false);
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await page.click('#dm-new');
         await sleep(6400);       // twoTap stays armed ARM_MS (6 s since #1389)
         if (/again/i.test(await text(page, '#dm-new'))) throw new Error('the button stayed armed');
