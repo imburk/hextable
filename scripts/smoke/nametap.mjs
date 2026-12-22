@@ -38,7 +38,7 @@ const mark = (page) => page.evaluate(() => window.hextable.state.timeline.length
 const rawAt = (page, x, y) => page.evaluate(([x, y]) => {
   const I = window.hextable.R.inner ?? window.hextable.R; let got = null; const old = I.onTap; I.onTap = (h) => { got = h; };
   try { I.tapAt(x, y, 'touch'); } finally { I.onTap = old; }
-  return { map: document.elementFromPoint(x, y)?.id === 'gl', id: got?.id ?? null, none: !!got?.none, hex: got?.hex ?? null, named: (got?.named ?? []).map((n) => n.id) };
+  return { map: document.elementFromPoint(x, y)?.id === 'gl', id: got?.id ?? null, none: !!got?.none, hex: got?.hex ?? null, named: (got?.named ?? []).map((n) => n.id), far: got?.far ?? null, labels: got?.named ?? [] };       // `far`, `labels`: which label the point is inside of (`exact`), for a failure's message
 }, [x, y]);
 const centre = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
@@ -106,11 +106,13 @@ async function run1(browser, url, label, opts) {
       });
       await run.do('the same with the bar: a tap on the gnoll\'s Hit Point bar chooses the gnoll', async () => {
         await disarm(page); await arm(page, 'spell:magic-missile', nameA);
+        await viewStill(page);       // `lower` returns at once where the name is already clear of the bar, with the view perhaps still moving, and the bar is only a few pixels tall
         const bar = await boxOf(page, nameA, 'bar'); if (!bar) throw new Error('the gnoll has no bar drawn');
         const p = centre(bar), raw = await rawAt(page, p.x, p.y);
         if (!raw.map || raw.id === ids.a || !raw.named.includes(ids.a)) throw new Error(`the scenario cannot show the rule: ${JSON.stringify(raw)}`);
+        await page.evaluate(() => { const I = window.hextable.R.inner ?? window.hextable.R, old = I.onTap; I.onTap = (h) => { I.onTap = old; window.__barTap = { at: h.at, id: h.id ?? null, far: h.far ?? null, labels: h.named ?? [] }; return old(h); }; });       // what the real tap met, for the message
         await tapAt(page, touch, p.x, p.y);
-        await wait(page, (a) => (window.hextable.mode.picked ?? []).includes(a), ids.a, 5000).catch(async () => { throw new Error(`the bar did not choose the gnoll: raw ${JSON.stringify(raw)}, picked ${JSON.stringify(await picked(page))}`); });
+        await wait(page, (a) => (window.hextable.mode.picked ?? []).includes(a), ids.a, 5000).catch(async () => { throw new Error(`the bar did not choose the gnoll: raw ${JSON.stringify(raw)}, tap ${JSON.stringify(await page.evaluate(() => window.__barTap ?? null))}, point ${JSON.stringify(p)}, bar now ${JSON.stringify(await boxOf(page, nameA, 'bar'))}, picked ${JSON.stringify(await picked(page))}`); });
       });
       await run.do('a tap on the gnoll\'s name where the bugbear\'s body is drawn behind it chooses the gnoll, the nearer', async () => {
         await disarm(page); await arm(page, 'spell:magic-missile', nameA);

@@ -107,7 +107,10 @@ export default async function castaims(browser, url) {
           await panelTab(page, 'spells');
           await page.click('#ap-spells [data-row="spell:fog-cloud"]');
           await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'fog-cloud');
-          // the sheet stays up at its slot choices; the aim is marked on the renderer's own tap, which does not close it
+          // #2049: on a phone the sheet folds for an area whose only choice is the slot, at the lowest one (the die brings it back, before the spot is marked: a marked aim's die casts); the aim is marked on the renderer's own tap, which does not close it
+          if (!(await page.evaluate(() => window.hextable.drawer.isOpen))) {
+            await page.click('#btn-menu'); await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
+          }
           const spot = await state(page, (S, i) => { const p = S.entities[i].pos; return { q: p.q, r: p.r + 5, z: p.z }; }, mira);
           await page.evaluate((h) => window.hextable.R.onTap({ hex: h }), spot);
           await wait(page, () => window.hextable.mode.aim);
