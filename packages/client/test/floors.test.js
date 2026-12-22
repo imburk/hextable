@@ -14,7 +14,7 @@ writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const F = await import(pathToFileURL(join(tmp, 'floors.js')).href);
 const { newMap } = await import(pathToFileURL(join(tmp, 'shared/map.js')).href);
-const { center } = await import(pathToFileURL(join(tmp, 'shared/walls.js')).href);
+const { center } = await import(pathToFileURL(join(tmp, 'shared/walls.js')).href), HEXW = await import(pathToFileURL(join(tmp, 'shared/walls.js')).href);
 
 const mk = (tiles, walls = [], extra = {}) => {
   const m = newMap();
@@ -372,4 +372,28 @@ test('levelOfPos: the level a creature stands on, in words, with its height when
   assert.deepEqual(F.levelOfPos(m, { q: 1, r: 0, z: 20 }), { id: 'tower', z: 20, words: 'Tower (+20 ft)' });
   assert.equal(F.levelOfPos(m, { q: 9, r: 9, z: 0 }), null, 'over no floor: no level');
   assert.equal(F.levelOfPos(m, null), null);
+});
+
+test('B3: walls are runs; a zigzag along hex sides is one run with no post at its joints, a corner has one', () => {
+  // A room of two rows traced along hex sides: its north and south walls are zigzags along a row, its ends turn corners.
+  const tiles = block(0, 5, 0, 1), walls = [], seen = new Set();
+  const dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+  for (const k of Object.keys(tiles)) {
+    const [q, r] = k.split(',').map(Number);
+    dirs.forEach(([dq, dr], d) => {
+      const nk = `${q + dq},${r + dr}`, id = [k, nk].sort().join('|');
+      if (tiles[nk] || seen.has(id)) return;
+      seen.add(id);
+      walls.push({ q, r, d });
+    });
+  }
+  const { edgeSegment } = HEXW;
+  const m = mk(tiles, walls.map(({ q, r, d }) => { const [a, b] = edgeSegment({ q, r }, d); return { a, b }; }));
+  const lv = F.buildFloors(m).levels[0];
+  assert.ok(lv.walls.length >= 20 && lv.runs.length <= 8, `${lv.walls.length} hex sides are ${lv.runs.length} runs`);
+  assert.ok(lv.posts.length <= lv.runs.length, `posts only where runs meet (${lv.posts.length})`);
+  const long = lv.runs.reduce((x, y) => (y.keys.length > x.keys.length ? y : x));
+  assert.ok(long.keys.length >= 10, 'a long side is one run');
+  assert.equal(lv.walls.filter((f) => long.keys.includes(f.key)).flatMap((f) => f.join).filter((t) => t === null).length, 2, 'every inner joint of it is mitred; only its two ends are not');
+  assert.equal(new Set(lv.patches.map((p) => p.room)).size, 1, 'one room');
 });
