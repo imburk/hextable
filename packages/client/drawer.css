@@ -264,6 +264,7 @@ body[data-menu-shape="sheet"] .menu-level > .menu-list { padding-bottom: 12px; }
 /* a column: from 900 px (or a phone on its side) the panel comes from the side; the map beside it is the clear zone.
    While a page of the menu is out its \00d7 stands at the head's left: the corner the menu button opened it from (menu.md, Decision 5). */
 body[data-menu-shape="columns"][data-drawer="left"].menu-out #drawer-close { order: -1; }
+body[data-menu-shape="columns"] #drawer-head { background: var(--panel-solid, var(--panel)); }       /* the column covers the menu button and the turn chip: nothing of them shows through its head */
 body[data-menu-shape="columns"] #drawer { top: 0; bottom: 0; width: min(420px, calc(45vw / var(--ui))); min-width: min(340px, calc(100vw / var(--ui))); max-width: calc(100vw / var(--ui)); transition: transform var(--menu-out) cubic-bezier(.4, 0, 1, 1); }
 body[data-menu-shape="columns"] #drawer.open { transition: transform var(--menu-col) cubic-bezier(.16, .84, .3, 1); }
 body[data-menu-shape="columns"][data-drawer="left"] #drawer { left: 0; right: auto; border-left: 0; transform: translateX(-100%); padding: var(--safe-t) 0 0 var(--safe-l); }

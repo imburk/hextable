@@ -621,6 +621,10 @@ body.in-scene #lastline { display: none; }
 #turn-chip.mine { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; } #turn-chip.mine :is(.tc-round, .tc-rest) { color: inherit; } #turn-chip.mine .tc-dot { display: block; }
 @media (max-height: 500px) { #topbar { right: calc(8px + var(--safe-r) + 40%); } }       /* a phone on its side: the chips are in the top right corner */
 body.in-scene #turn-chip { display: none; }
+/* The link is lost: the offline bar lies across the top (it takes no tap), and the menu button, which then carries the mark and its word, stands under it and not behind it. The bar is one line, or two on a phone. */
+body.offline #topbar { top: calc(max(8px, var(--safe-t)) + 36px); }
+@media (max-width: 640px) { body.offline #topbar { top: calc(max(8px, var(--safe-t)) + 54px); } }
+#tr-list button.sure { outline: 2px solid currentColor; outline-offset: -3px; font-weight: 700; }       /* Skip turn asked once (menu.md, Decision 3): "Tap again to skip" */
 /* End turn (menu.md, Decision 3): one filled button beside the die, on the side away from the chips, 12 px from it; above the die when the die is in a corner. Only on a turn this person runs; the same place
    whether the sheet is out or in. It is not the bar come back: nothing else may be added to it. */
 #turn-end { position: fixed; z-index: 6; bottom: calc(max(16px, var(--safe-b)) + 10px); right: calc(50% + 44px); min-width: 96px; min-height: 44px; padding: 0 14px; white-space: nowrap; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; touch-action: manipulation; }
@@ -629,9 +633,20 @@ body[data-token="left"] #turn-end { right: auto; left: calc(16px + var(--safe-l)
 body[data-token="right"] #turn-end { right: calc(16px + var(--safe-r)); bottom: calc(max(16px, var(--safe-b)) + 76px); }
 @media (max-height: 500px) { body[data-token] #turn-end { right: auto; left: calc(4px + var(--safe-l)); bottom: calc(max(8px, var(--safe-b)) + 68px); } }
 body.drawer-pretable #turn-end, body:has(#dice-tray) #turn-end, body.in-scene #turn-end { visibility: hidden; }
+/* End turn above a die in a corner stands over the foot of a panel that comes from that side: the panel's page ends above it while it shows (the die's own strip is 84 px, drawer.css). On a short screen the
+   die is in the bottom left whatever the setting, and it is the rail of filters that ends above the die there. */
+@media (min-height: 501px) {
+  body.end-on[data-menu-shape="sheet"]:is([data-token="left"], [data-token="right"]) #menu-levels,
+  body.end-on[data-menu-shape="columns"]:is([data-token="left"][data-drawer="left"], [data-token="right"][data-drawer="right"]) #menu-levels { margin-bottom: 140px; }
+}
+@media (max-height: 500px) {
+  body.end-on[data-menu-shape="columns"][data-drawer="left"] #menu-levels:not(:has(#sheet.pin:not([hidden]))) { margin-bottom: 124px; }
+  body.end-on[data-menu-shape="columns"][data-drawer="left"] #sheet.pin #ap-rail { margin-bottom: 124px; }
+}
 body.turn-nudge #turn-end { outline: 1px solid var(--muted); outline-offset: 2px; }       /* the long-turn nudge: End turn is the thing outlined */
 body.end-on:not([data-token="left"], [data-token="right"]) #hp-note { bottom: calc(max(16px, var(--safe-b)) + 62px); }       /* the health note stands where End turn is: above it while End turn shows */
-body.menu-on #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px); }       /* just under the menu button and the turn chip */
+body.menu-on #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px); }
+body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54px); }       /* just under the menu button and the turn chip */
 @media (prefers-contrast: more) { #menu-open, #turn-chip { border-width: 2px; } }
 /* The Reactions summary (#1954): one line to a reaction and a Change button. */
 .rx-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }

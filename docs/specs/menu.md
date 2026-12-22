@@ -1,8 +1,8 @@
 # Spec: one menu for the table screen
 
-Status: draft by an agent (#2060), 22 December 2026; not yet reviewed by the owner. Nothing is built. A design job: this spec and a
-picture, [`mockups/menu.html`](mockups/menu.html) (open the file in a browser; nothing in it runs the game). No code is written by
-this spec.
+Status: draft by an agent (#2060), 22 December 2026; not yet reviewed by the owner. Stages M1 and M2 are built (#2063; see "Build
+notes" at the end); M3, M4 and the two small fixes F1 and F2 are not. The picture is [`mockups/menu.html`](mockups/menu.html) (open the
+file in a browser; nothing in it runs the game).
 
 Where this spec and [`turn-from-sheet.md`](turn-from-sheet.md), [`one-token-menu.md`](one-token-menu.md),
 [`table-ui.md`](table-ui.md) or [`player-screen.md`](player-screen.md) differ, this one wins. What it replaces in each is listed
@@ -343,3 +343,29 @@ Each of these was the designer's call. Say the word and it changes.
 9. **The connection is not on the map while it is good.** Why: a green dot that is always green is furniture.
 10. **The DM skips a player's turn from that player's row of Turns**, not from the sheet. Why: the button is already there; it
     gains the second tap.
+
+## Build notes
+
+**M1 and M2 (#2063), built together.** What was settled in the building, and what was left:
+
+- `menuplan.js` holds the pure parts: `menuPlan` (the rows and the connection line), `turnChip` (the chip's words, made from
+  `screenTurnLine`), `dieHome` and `menuHome` (where each handle goes). The die has a fourth answer, `menu`, only when there is no
+  creature to show (a player who has not picked a character): the menu is where "Pick who you play" is.
+- The one panel still has one shape at each size until M3: a sheet from the bottom on a phone, a column on the left on a computer,
+  for the menu and for the sheet. So on a phone the menu button stays above the sheet and is itself the x while the menu is out; on
+  a computer the column covers the button and its own x stands at the head's left, where the button was (with Setup's "menu on the
+  right" the x is on the right column). While the sheet is out on a computer the column covers the menu button and the chip, until
+  M3 moves the sheet to the right; key M and the sheet's own x still work.
+- The rows keep the order Arrange has (`menuorder.js`, M4's file): the characters come before Turns, not after it as Decision 5's
+  table has it. About is a row at a table again, and Help and feedback opens that section of Setup. The second lines of Dice ("the
+  last roll") and of Log and chat ("the last line") are not filled yet.
+- The level "More" (`#menu-table`) is left in the page, empty and never opened: M2 does not name it among the parts that go.
+  `orderChips`, `chipsSig`, `chipLabel` and `orderHTML` stay in `tracker.js` as the pure account of the order (tests outside this
+  stage pin them); `keepInView` went with the strip.
+- Keys: M puts the focus on the first row of the list, and on the list Left and Right move between rows as Up and Down do (they
+  moved round the arc and along the strip); Enter opens a row; on a page Left or Backspace goes back to the list. M4 has the rest.
+- After a fold each handle brings back its own panel. The die opening the sheet forgets a folded page of the menu (one memory).
+- The aim bar stands under the top row (the menu button and the chip) at every size: 22 px lower in a fight than under the strip.
+- Left for M4, whose files they are: the long-turn note still says "your sheet has End turn" (`waiting.js`); Setup still shows
+  "Words under the symbols" and "Arrange the symbols" (the first does nothing now); the first-turn hint still says only that the
+  die opens the sheet (`hints.js`, pinned by its test).
