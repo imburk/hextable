@@ -93,7 +93,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent } from './logview.js';
 import { weaponName as heldName } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
@@ -983,8 +983,7 @@ function words(ev) {
     // Hit Points rolled at a rolled table (hitpoints.js): told to everyone, each die shown.
     case 'hpRolled': return [`${ev.name} rolls Hit Points: ${(ev.levels ?? []).map((l) => `${l.className} ${l.level}: ${l.dice.map((d) => (d.drop ? `${d.value} (rolled again)` : d.low ? `${d.value} (fixed value instead)` : d.value)).join(' then ')} of d${l.die} = ${l.hp}`).join('; ')}. +${ev.total} in all.`];
     case 'hpRerolled': return [`${ev.name} rolls Hit Points again for ${ev.levels[0].className} ${ev.levels[0].level}: ${ev.from}, then ${ev.levels[0].value} (${ev.levels[0].hp} Hit Points).`];
-    case 'undone': return [`Taken back: ${ev.label}.`, 'head'];
-    case 'redone': return [`Done again: ${ev.label}.`, 'head'];
+    case 'undone': case 'redone': return [undoWords(ev, T.solo || isDM()), 'head'];
     // The transcript of a scene, one line each, until the scene screen is built.
     // #1830: narration (Read aloud) is the words alone; the DM's typed line, "As the DM", reads "DM: ..." (logview.js `sayWords`).
     case 'say': return sayWords(ev);
@@ -1043,7 +1042,8 @@ function beat(ev, ctx) {
   WAIT.beat(ev);
   const line = describe(ev);
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
-  if (T.solo || !isDM()) { LL.feed(LLS, ev, line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
+  if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(line[0], true, 4500);      // KT50: a phone is told that the DM took a step back
+  if (T.solo || !isDM()) { LL.feed(LLS, lastLineEvent(ev, T.solo || isDM()), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
   { const nt = noticeToast(ev, line, { map: S.map, items: ctx?.update?.items }); if (nt && (T.solo || !isDM() || ev.type === 'skipped')) toast(nt.text, true, nt.ms); }      // #2041: a room the DM showed, a turn the DM skipped: told on the phones, not only in the log (the DM who did the first needs no toast; the second is public)

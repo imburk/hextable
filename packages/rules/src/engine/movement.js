@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, ownerOf, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { toldName, inPit, climbingGear, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, knownMap, sentLanding, barredWay, keepUpWhy, perilAlong, lookAround, flownWay, moveOptions, SHORTCUTS, columnCache, footingCeiling, standing, STRANDED, knownTo, roomAt, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { effectsOf, endEffect, movedSave } from '../durations.js';
@@ -50,13 +50,42 @@ function oneNote(ev, from, e, z) {
     if (fell || seen.has(m.pit)) ev.splice(i, 1); else seen.add(m.pit);
   }
 }
+// A trigger whose save leads to a fall (`save`, then `onFail: [{ fall }]`: the Pit trap's lid, "must leap clear or fall in").
+const leapable = (t) => t.on === 'enter' && !!t.effects?.some((x) => x.save && x.onFail?.some((y) => y.fall !== undefined));
+const LEAPT = 'leapt';
+// An open pit or hole at `p`: nowhere to leap to. A covered lid is not one (nothing of it shows).
+const openPit = (s, G, p) => s.map.objects.some((x) => G.dist(p, x.at) === 0 && Math.abs(objectZ(s, x) - p.z) <= STEP_MAX && (x.sunk
+  || (!objectDef(x).states[x.state]?.hidden && !!objectDef(x).triggers?.some((t) => t.from.includes(x.state) && t.effects?.some((y) => y.fall !== undefined)))));
+// A creature that made that save leaps clear (KT50): back to the hex it stepped onto the lid `o` from; that hex taken, to the nearest free hex beside the pit that is no open pit or hole and has no wall
+// between; with none it stays, and the DM is told. A creature its side does not know of takes no hex from it (the DM is told it is shared). Returns true if it left the lid.
+function leapClear(s, e, o, prev, ev) {
+  const G = gridOf(s.map), lid = e.pos, rider = riderOf(s, e), B = barriers(s.map);
+  const others = (p) => living(s).filter((x) => x.id !== e.id && x !== rider && overlapAt(x, x.pos, e, p, G));
+  const free = (p) => !roomAt(s, e, p) && (!!ground(s.map, p) || aloft(s, e)) && !footprint(e, p, G).some((f) => openPit(s, G, { ...f, z: p.z })) && !others(p).some((x) => knownTo(s, e, x));
+  const beside = () => G.range(o.at, 1).filter((h) => G.dist(h, o.at) === 1).map((h) => landing(s.map, h, lid.z))
+    .filter((p) => p && Math.abs(p.z - lid.z) <= STEP_MAX && !B.blocked(ground(s.map, p)?.level.id, o.at, p) && free(p))
+    .sort((a, b) => G.dist(a, prev) - G.dist(b, prev))[0];
+  const to = free(prev) ? prev : beside();
+  if (!to) {
+    ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${e.name} saved against ${objectName(o)} and leaps clear, but there is no free hex for it beside the pit. The engine left it where it is, over the open pit, with no fall. The DM places ${e.name}.` });
+    return false;
+  }
+  e.pos = { ...to };
+  carry(s, e);
+  ev.push({ type: 'note', id: e.id, why: 'leaptClear', text: `${seenName(e)} leaps clear of the pit.` });
+  for (const x of rider ? [e, rider] : [e]) ev.push({ type: 'moved', id: x.id, path: [{ ...to }] });
+  if (others(to).length) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${e.name} leapt clear into the space of ${others(to).map((x) => x.name).join(' and ')}, which the party does not know of, so the engine put it there as the party could not tell. The DM settles who ends up where.` });
+  lookAround(s, ev, rider ? [e, rider] : [e]);
+  return true;
+}
 // A creature has just stepped from `prev` to where it stands now: whatever that sets off, goes
-// off. Returns true if something did, which ends the creature's movement there.
+// off. Returns true if something did, which ends the creature's movement there; `LEAPT` if it also leapt clear of a pit, so that it is no longer on the hex it stepped to.
 function trip(s, e, prev, ev, before) {
   let fired = false;
   const G = gridOf(s.map), far = measure(s, G);                       // how far a trigger reaches: as range is measured
   if (!standing(s, e) || e.bond?.thing) return false;            // nothing on the floor notices what is not on it, nor a thing that is no creature (the Mage Hand: C10)
   const from = ev.length, z0 = e.pos.z ?? 0;
+  let cleared = null;                                            // the lid it saved against
   for (const o of [...s.map.objects]) {
     if (!s.map.objects.includes(o)) continue;                      // a glyph that went off took its other cells off the map
     const def = objectDef(o);
@@ -82,9 +111,13 @@ function trip(s, e, prev, ev, before) {
     if (!t) continue;
     // Stepping down into a pit that is already dug (a climb down its wall, the only way a foot gets to its bottom): the creature goes over the edge and falls in, as it does onto a closed lid, rather than arriving unhurt.
     if (o.sunk && t.effects && (prev.z ?? 0) - (e.pos.z ?? 0) > STEP_MAX) e.pos = { q: e.pos.q, r: e.pos.r, z: prev.z };
+    const at = ev.length;
     if (goOff(s, o, t, e, ev, before)) fired = true;
+    if (leapable(t) && ev.slice(at).some((x) => x.type === 'save' && x.id === e.id && x.success)) cleared ??= o;
   }
   oneNote(ev, from, e, z0);
+  // Nothing else on the step dropped it: it leaps once everything on that hex has gone off.
+  if (cleared && up(e) && (e.pos.z ?? 0) >= z0 && !ev.slice(from).some((x) => x.type === 'fell' && x.id === e.id) && leapClear(s, e, cleared, prev, ev)) return LEAPT;
   return fired;
 }
 // A trigger of a trap goes off for `e` (#1523): the table is told, the object goes to the state the trigger names, and its steps run from the object on the creature, on everyone within its `area`, or on the creature and
@@ -344,7 +377,10 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     for (const fx of staleCharges(s, e, step)) if (!ev.some((x) => x.type === 'manual' && x.name === fx.name && x.actor === e.id)) ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${fx.name}: ${e.name}'s step was charged on the Line as the players were last shown it, not the Line from its hiding caster now. The DM judges the cost by hand.` });
     shellCatch(s, ev, e, was, flush);
     lookAround(s, ev, rider ? [e, rider] : [e], flush, passedBy(reach));
-    if (trip(s, e, was, ev, flush) || !up(e)) break;                    // a trap ends the walk where it was sprung
+    const sprung = trip(s, e, was, ev, flush);
+    // One that leapt clear did not end its walk on the lid: the cells walked end where it is now, and `lid` keeps the one it had reached.
+    if (sprung === LEAPT) { walked.lid = walked.pop(); if (key(walked.at(-1)) !== key(e.pos)) walked.push(e.pos); }
+    if (sprung || !up(e)) break;                                         // a trap ends the walk where it was sprung
     // Each 5 feet walked within a zone that works on steps (Spike Growth) costs what it says; a creature that is off the ground touches none (a walker with a Fly Speed does: zones.js `stepped`).
     stepped(s, ev, KIT, e, flush);
     // So does a zone it walks into (Web, Moonbeam), for it or its rider; one that moves with it may catch others.
@@ -466,7 +502,10 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
   // A follower that fell 10 feet or more (the falls that roll damage; a shorter drop, or a slowed one, is judged by feet alone) out of the column stops following (#1283, DEBT W95): the fall is not stored, so once it has stood nothing would
   // tell it fell, and it would climb back to the leader. The SRD says nothing of following; it follows again only when told to. The
   // ones behind it still key on its place this walk (`moved`), and the event tells the DM and its controller.
-  const lost = (f) => { if (f.follow && ev.some((e) => e.type === 'fell' && e.id === f.id && e.feet >= 10)) unfollow(s, f, ev, 'fell'); };
+  const lost = (f) => {
+    if (f.follow && ev.some((e) => e.type === 'fell' && e.id === f.id && e.feet >= 10)) unfollow(s, f, ev, 'fell');
+    else if (f.follow && ev.some((e) => e.type === 'note' && e.why === 'leaptClear' && e.id === f.id)) unfollow(s, f, ev, 'it leapt clear of a pit');      // its move stops there (KT50)
+  };
   const fell = cap ? [] : formation(s, leader, walked, pending, ev);
   if (fell === 'fight') return;                          // it walked into a fight: the rest were brought up when it started
   for (const f of fell) { pending.splice(pending.indexOf(f), 1); moved.add(f.id); front = f; lost(f); }
@@ -916,7 +955,7 @@ function moveOn(s, a, ctx, ev, own) {
     if (given !== null && (node.cost > given)) fail(`Too far. ${e.name} has ${given} ft of movement left from its command.`);
     const had = !!s.encounter, walked = walk(s, e, reach, tk, ev, fighting, bud ?? undefined, e.side === 'party' ? unseen : null, lockstep(s, e, ev, fighting));
     if (!walked) return;                                 // something caught the eye before a step was taken: the walk waits
-    if (given !== null) e.bond.commanded.move = Math.max(0, given - (reach.get(key(walked[walked.length - 1]))?.cost ?? node.cost));
+    if (given !== null) e.bond.commanded.move = Math.max(0, given - (reach.get(key(walked.lid ?? walked[walked.length - 1]))?.cost ?? node.cost));
     if (lurker) bumped(s, lurker, e, ev);
     // Whoever follows it comes after, unless a fight broke out on the way: then they were brought up when it did.
     // Those following its rider too: the rider walked the same way.
@@ -1018,7 +1057,7 @@ function leapOn(s, a, ctx, ev) {
   const walked = walk(s, e, reach, key(stop), ev, fighting, bud ?? undefined, e.side === 'party' ? unseen : null);
   if (!walked) return;                                                // something caught the eye before it set off
   const landed = key(e.pos) === key(stop);
-  if (landed && fighting && bud) {
+  if ((landed || (walked.lid && key(walked.lid) === key(stop))) && fighting && bud) {      // one that leapt clear of a pit on landing leapt all the same
     flags[`leapm:${e.id}`] = usedFeet(s, e, bud);                      // the walking before the next leap counts from here
     if (cost.spell) flags[`leaps:${e.id}`] = true;
   }

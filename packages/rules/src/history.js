@@ -12,6 +12,8 @@
 //   h.rewind(state, 'fight' | 'rest') -> { state, label, shown } or null      (one undoable step)
 //   h.pins()       -> { fight, rest }: whether each can be gone back to
 //
+// `shown` is what every player is told was taken back: the step's line, or `UNDO_PLAIN` where they were sent events of it and the line cannot be quoted, or null where they were sent nothing of it.
+//
 // Each step is kept as a reverse patch: the changes that turn the state after an action back into
 // the state before it, down to the dice seed, the clock, the order of keys and the timeline entries
 // the action added. Undoing gives back exactly the JSON the game had, so the same action taken
@@ -23,6 +25,8 @@ import { learnShops } from './shopids.js';
 import { RESISTANCE } from './reactions.js';
 
 export const UNDO_LIMIT = 30;
+// What players are told was taken back where the step's line cannot be quoted to them (KT50; the client words it, logview.js `undoWords`).
+export const UNDO_PLAIN = 'the last step';
 export const UNDO_BYTES = 8 * 1024 * 1024;       // per game, both lists together
 
 // Lobby changes are who sits where, not the game: they are never undone.
@@ -189,6 +193,7 @@ function flip(state, step) {
     back.unshift({ at: i, remove: insert.length, insert: removed });      // undone in the opposite order
   }
   const undo = { label: step.label, shown: step.shown, ops: changes(state, before.tree), tl: back.length === 1 ? back[0] : back };
+  if (step.h) undo.h = 1;      // players were sent events of the step, and its line cannot be quoted to them
   if (step.q) undo.q = 1;      // the step still says it left a question waiting, whichever way it is taken
   undo.bytes = JSON.stringify(undo).length;
   return undo;
@@ -204,7 +209,7 @@ const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === nu
     && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && offerShape(o) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to)) && (!('by' in o.k) || (Array.isArray(o.k.by) && o.k.by.every((e) => isObj(e) && Number.isInteger(e.n) && typeof e.k === 'string' && Number.isInteger(e.d))))))
     && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
-const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; if (s.q === 1) step.q = 1; step.bytes = JSON.stringify(step).length; return step; };
+const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; if (s.q === 1) step.q = 1; if (s.h === 1) step.h = 1; step.bytes = JSON.stringify(step).length; return step; };
 
 // Pins (docs/specs/table-ui.md, Decision 1): a whole copy of the state, as mark() takes it, from just
 // before a fight began and from just after the last rest, so the DM can go back further than the undo
@@ -253,12 +258,13 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     other.push(flip(state, s));
     adopt(state);
     trim();
-    return { state, label: s.label, shown: s.shown };
+    // An undo is told to players who were sent anything of the step, in plain words where its line cannot be; a redo as ever.
+    return { state, label: s.label, shown: s.shown ?? (list === undos && s.h ? UNDO_PLAIN : null) };
   };
   // A pin's tray says who made each of its cards too: a card made outside since the history last read the tray is marked so.
   const pinTree = (m) => { stampTray(m.tree.todo); return m; };
   const pushStep = (m, after, label, dropped = [], asks = false) => {
-    const { label: text, shown } = typeof label === 'string' ? { label, shown: label } : label;
+    const { label: text, shown, heard } = typeof label === 'string' ? { label, shown: label } : label;
     const added = (after.timeline?.length ?? 0) + dropped.length - m.tl;     // as it was before anything was dropped
     const last = { at: m.tl, remove: Math.max(0, added), insert: [] };
     // Undoing runs the action backwards: first the dropped entries go back where they were (lowest
@@ -266,6 +272,7 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
     const tl = dropped.length ? [...dropped.map((d) => ({ at: d.i, remove: 0, insert: [d.e] })), last] : last;
     const s = { label: text, shown: shown ?? null, ops: changes(after, m.tree), tl };
     if (asks) s.q = 1;
+    if (heard && !shown) s.h = 1;
     s.bytes = JSON.stringify(s).length;
     undos.push(s); redos = [];
     trim();
@@ -300,8 +307,11 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
       if (out && (asked || !waiting) && state.pending && lastAsk() >= 0) {
         // Back to before the action, through the steps made while the question waited that left it alone (a note of the DM's; they come back one at a time with Redo, as every step does).
         // They are passed only where a step that asked lies below them: with the front of the chain trimmed away, the Undo stops on the question as it always did, and leaves them.
-        while (state.pending && lastAsk() >= 0) { const to = lastAsk(); while (undos.length > to) out = step(undos, redos, state); }
-        out = { ...out, label: out.label.replace(/ \(waiting for .*'s reaction\)$/, '') };      // the action is undone whole: it is not "waiting" any more
+        // The players' line is that of the newest step of the chain that has one (the step that asked has none of its own: the answer's says what happened).
+        const lines = [out.shown];
+        while (state.pending && lastAsk() >= 0) { const to = lastAsk(); while (undos.length > to) { out = step(undos, redos, state); lines.push(out.shown); } }
+        const shown = lines.find((x) => x && x !== UNDO_PLAIN) ?? lines.find(Boolean) ?? null;
+        out = { ...out, shown, label: out.label.replace(/ \(waiting for .*'s reaction\)$/, '') };      // the action is undone whole: it is not "waiting" any more
       }
       return out;
     },
@@ -443,9 +453,9 @@ function describeStepOf(action, events, before, after) {
     const inner = describeStep(p.action, events, { tree: { ...prior, pending: undefined } }, after);
     // Legendary Resistance (docs/specs/legendary.md, Decision 9): the DM's record says what was answered; players are told nothing of it, only what the action did.
     if (p.ask?.trigger === 'save' && p.ask.options?.some((o) => o.reaction === RESISTANCE)) {
-      return { label: `${inner.label} (${real(p.ask.reactor)}'s Legendary Resistance ${action.take === RESISTANCE ? 'spent' : 'declined'})`, shown: inner.shown };
+      return { ...inner, label: `${inner.label} (${real(p.ask.reactor)}'s Legendary Resistance ${action.take === RESISTANCE ? 'spent' : 'declined'})` };
     }
-    return { label: `${inner.label} (after ${real(p.ask.reactor)}'s reaction)`, shown: inner.shown && `${inner.shown}, after a reaction` };
+    return { ...inner, label: `${inner.label} (after ${real(p.ask.reactor)}'s reaction)`, shown: inner.shown && `${inner.shown}, after a reaction` };
   }
   const text = phrase(real), shown = phrase(seen);
   return finish({ label: typeof text === 'string' ? text : text.label, shown: typeof shown === 'string' ? shown : shown.shown });
@@ -642,11 +652,16 @@ function describeStepOf(action, events, before, after) {
   // Heard by some player: by any, or by the one who runs a homebrew creature the step is about (an event stamped `hb`, engine.js), who
   // is told what no other player is.
   const runners = [...new Set(events.flatMap((e) => (e.hb ? Object.values(e.hb) : [])).filter((u) => typeof u === 'string'))];
-  const heard = [{ role: 'player' }, ...runners.map((userId) => ({ role: 'player', userId }))].some((v) => viewEvents(events, after, v).length > 0);
-  const { label: text, shown } = typeof label === 'string' ? { label, shown: label } : label;
+  const sent = [{ role: 'player' }, ...runners.map((userId) => ({ role: 'player', userId }))].map((v) => viewEvents(events, after, v));
+  const heard = sent.some((v) => v.length > 0);
+  const { label: text, shown: line } = typeof label === 'string' ? { label, shown: label } : label;
+  // A fall of the creature that acted is part of the line players are told was taken back (KT50), with the distance they were sent.
+  const fell = sent[0].find((e) => e.type === 'fell' && e.id === a.actor);
+  const shown = line && fell ? `${line} and fell ${fell.feet} ft` : line;
+  const told = (words) => ({ shown: words, ...(heard && !words ? { heard: true } : {}) });      // `heard` without words: an Undo says `UNDO_PLAIN`
   // An action that stopped to ask about a reaction did nothing yet: players are told nothing of it.
   const asked = events.find((e) => e.type === 'reactionAsked');
-  if (asked) return { label: `${text} (waiting for ${real(asked.id)}'s reaction)`, shown: null };
-  return { label: text, shown: known && heard ? shown : null };
+  if (asked) return { label: `${text} (waiting for ${real(asked.id)}'s reaction)`, ...told(null) };
+  return { label: text, ...told(known && heard ? shown ?? null : null) };
   }
 }
