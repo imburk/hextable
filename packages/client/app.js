@@ -1704,7 +1704,8 @@ let turnTold = (() => { try { return prefs.get('hextable.turnTold') === true; } 
 function turnSheet() {
   if (T?.readOnly || turnHomeNow() !== 'sheet') return;
   if (prefs.get('hextable.sheetOnTurn') === true) {
-    if (mode === MOVE && !questionUp() && (!D.isOpen || D.path.join('/') === 'sheet')) openTurnSheet();
+    const turn = bannerKey;       // after the refresh that called this has finished: opening selects the creature up, which refreshes again
+    setTimeout(() => { if (turn === bannerKey && mode === MOVE && !questionUp() && turnHomeNow() === 'sheet' && (!D.isOpen || D.path.join('/') === 'sheet')) openTurnSheet(); });
   } else if (!turnTold) { turnTold = true; try { prefs.set('hextable.turnTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(TURN_HELP, true, 6000); }
 }
 // What the token shows of the selected character (drawer.js draws it): the health arc, the lit ring on a turn of mine, the flat bar when down, grey when dead or offline; and its spoken name.
