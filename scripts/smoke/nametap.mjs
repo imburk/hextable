@@ -28,7 +28,8 @@ const arm = async (page, row, name) => {
   const spell = row.startsWith('spell:');
   await page.evaluate(() => window.hextable.select(Object.values(window.hextable.state.entities).find((e) => e.name === 'Ria').id)); await panelTab(page, spell ? 'spells' : 'attacks');
   await page.click(`#ap-${spell ? 'spells' : 'attacks'} [data-row="${row}"]`); await wait(page, (k) => window.hextable.mode.kind === k, spell ? 'spell' : 'attack');
-  await closePanels(page); if (name) await lower(page, name);
+  // The view is framed again for the bar over the map and moves for some frames after: it is waited for before the name is looked for and again before anything reads where things are drawn, or a point read is stale by the time it is tapped.
+  await closePanels(page); await viewStill(page); if (name) { await lower(page, name); await viewStill(page); }
 };
 const disarm = async (page) => { const c = await page.$('#hint-cancel'); if (c && (await c.isVisible())) await c.click(); await wait(page, () => window.hextable.mode.kind === 'move'); };
 const picked = (page) => page.evaluate(() => window.hextable.mode.picked ?? []);
