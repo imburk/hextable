@@ -45,9 +45,9 @@ async function tokenKept(page) {
   await closeMenu(page); const before = await at();
   await openChar(page); const during = await at();
   if (before !== during) throw new Error(`the token moved for the menu: ${before} then ${during}`);
-  const over = await page.evaluate(() => { const t = document.getElementById('btn-menu'), r = t.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const d = document.getElementById('drawer').getBoundingClientRect(); const lv = document.querySelector('#menu-levels').getBoundingClientRect(); return { onTop: !!e && (t === e || t.contains(e)), levelsBottom: lv.bottom, tokenTop: r.top, wide: innerWidth >= 900, drawerRight: d.right, tokenLeft: r.left, tokenRight: r.right }; });
+  const over = await page.evaluate(() => { const t = document.getElementById('btn-menu'), r = t.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const d = document.getElementById('drawer').getBoundingClientRect(); const lv = document.querySelector('#menu-levels').getBoundingClientRect(); return { onTop: !!e && (t === e || t.contains(e)), levelsBottom: lv.bottom, tokenTop: r.top, wide: innerWidth >= 900, drawerRight: d.right, drawerLeft: d.left, tokenLeft: r.left, tokenRight: r.right }; });
   if (!over.onTop) throw new Error('something is over the token with the menu open');
-  if (over.levelsBottom > over.tokenTop + 1 && !(over.wide && over.drawerRight < over.tokenLeft)) throw new Error(`the menu runs under the token: ${JSON.stringify(over)}`);
+  if (over.levelsBottom > over.tokenTop + 1 && !(over.wide && (over.drawerRight < over.tokenLeft || over.drawerLeft > over.tokenRight))) throw new Error(`the menu runs under the token: ${JSON.stringify(over)}`);
 }
 
 // End turns until it is `id`'s turn.
