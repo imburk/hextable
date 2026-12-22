@@ -97,3 +97,11 @@ test('an attack armed with a weapon that is gone is put down, said, not read fro
 test('a toast never takes the tap meant for the map under it', () => {
   assert.match(readFileSync(new URL('../style.css', import.meta.url), 'utf8'), /#toast \{[^}]*pointer-events: none/);
 });
+
+test('the first turn I run says once on a device what the die does; with the setting on, the sheet opens instead (#2020)', () => {
+  assert.equal(W.TURN_HELP, 'Your turn: the die opens your sheet.');
+  assert.match(app, /turnHomeNow\(\) !== 'sheet'\) return;/, 'by the die\'s own rule');
+  assert.match(app, /prefs\.get\('hextable\.sheetOnTurn'\) === true/);
+  assert.match(app, /else if \(!turnTold\) \{ turnTold = true; try \{ prefs\.set\('hextable\.turnTold', true\)/);
+  assert.match(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), /<input type="checkbox" id="set-turnsheet"> Open my sheet when my turn starts/, 'off by default: not checked in the page');
+});

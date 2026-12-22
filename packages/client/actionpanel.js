@@ -47,6 +47,7 @@ import { leapState } from './leapui.js';
 import { wallRows } from './hitwall.js';
 import { strikeRows, holdRows, heldText, howHeldEnds } from './grapple.js';
 import { esc } from './esc.js';
+import { radioStep } from './keys.js';
 
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -1412,6 +1413,16 @@ export function initActionPanel(ctx) {
     ctx.render();
   }
   rail.addEventListener('click', (ev) => { const b = ev.target.closest('[data-filter]'); if (b) choose(b.dataset.filter); });
+  // A filter chosen by a key takes the focus, and its row (or the rail) scrolls to show it.
+  const chooseByKey = (id) => { choose(id); fbtn[id].focus({ preventScroll: true }); fbtn[id].scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+  // The arrow keys move within the filters and choose as they go (a radio group); the drawer leaves those keys to them (drawer.js).
+  rail.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    const id = radioStep(filterIds, ev.target.closest?.('[data-filter]')?.dataset.filter, ev.key);
+    if (!id) return;
+    ev.preventDefault(); ev.stopPropagation();
+    chooseByKey(id);
+  });
   showEl.addEventListener('click', (ev) => { if (!ev.target.closest('[data-showall]')) return; choose('all'); fbtn.all.focus({ preventScroll: true }); });
 
   // A tap on a row does what the same button of the bar did.
@@ -1684,8 +1695,7 @@ export function initActionPanel(ctx) {
     const id = tabAt(filterIds, i);
     if (!id) return;       // a digit past the last filter does nothing, and the browser keeps the key
     ev.preventDefault();
-    choose(id);
-    fbtn[id].focus({ preventScroll: true });       // focus goes into the filters: Tab goes on from there
+    chooseByKey(id);       // focus goes into the filters: Tab goes on from there
   });
   return {
     // Events of an update: a `noticed` or `triggered` one moves Search up for the next two updates.
@@ -1754,6 +1764,7 @@ export function initActionPanel(ctx) {
         b.hidden = !f;
         if (!f) { b.setAttribute('aria-checked', 'false'); continue; }
         b.setAttribute('aria-checked', String(f.on)); b.classList.toggle('dim', f.dim);
+        b.tabIndex = f.on ? 0 : -1;       // Tab goes into the filters once, at the chosen one; the arrows move among them
         b.setAttribute('aria-label', `${f.label}${f.sub ? `, ${f.sub}` : ''}${f.dim ? ', nothing now' : ''}`);
         const sub = b.querySelector('.ap-fs'), html = f.sub ? `<span class="ap-dot" aria-hidden="true">${f.state === 'ready' ? '\u25cf' : '\u25cb'}</span> ${esc(f.sub)}` : '';
         sub.hidden = !f.sub; setHtml(sub, html);

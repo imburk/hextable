@@ -17,7 +17,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
@@ -1688,13 +1688,24 @@ function turnStarts() {
   if (key === bannerKey) return;
   const first = bannerKey === undefined;
   bannerKey = key;
-  if (first || !now || !plays(now) || !up(now)) return;
+  if (first || !now || !up(now)) return;
+  turnSheet();
+  if (!plays(now)) return;
   const b = $('turn-banner');
   b.textContent = `Your turn, ${shownName(S, now)}`; b.hidden = false; b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, 1600);
   // A player looking at a character's page is moved to the character whose turn it is; the arc, Turns and every other screen are left alone (someone watching the
   // order keeps it), and a closed menu stays closed (question 3).
   if (!isDM() && D.isOpen && D.path.join('/') === 'sheet') { if (selId !== now.id) select(now.id); D.open('sheet', null, true); }
+}
+// A turn I run starts (turn-from-sheet.md, Decision 3; the die's own rule, `turnHomeNow`): with Setup's "Open my sheet when my turn starts" on, its sheet opens, unless something else holds the screen
+// (another page of the menu, a question, an aim). With it off, the first such turn on a device says what the die does.
+let turnTold = (() => { try { return prefs.get('hextable.turnTold') === true; } catch { return false; } })();
+function turnSheet() {
+  if (T?.readOnly || turnHomeNow() !== 'sheet') return;
+  if (prefs.get('hextable.sheetOnTurn') === true) {
+    if (mode === MOVE && !questionUp() && (!D.isOpen || D.path.join('/') === 'sheet')) openTurnSheet();
+  } else if (!turnTold) { turnTold = true; try { prefs.set('hextable.turnTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(TURN_HELP, true, 6000); }
 }
 // What the token shows of the selected character (drawer.js draws it): the health arc, the lit ring on a turn of mine, the flat bar when down, grey when dead or offline; and its spoken name.
 let hpSeen = null, hpTimer = null;
