@@ -43,5 +43,6 @@ Last checked against the code: 2026-11-20 (tested by `packages/rules/test/guides
 | [DM desks](dm-desks.md) | A DM identity kept on the server (desk key in the browser, pairing codes, `owner` on each table) so a DM can come back to their tables from any device; reseat codes for players | Draft; step 1 (the desks store) built |
 | [Hands](hands.md) | What a built character holds in each hand; drawing and stowing weapons in a fight at the SRD's cost (the Attack action's change, the free interaction, Utilize); what an attack needs of the hands; dropped weapons; the Light extra attack (R10) | Draft; nothing built (R10a to R10h) |
 | [A turn from the sheet](turn-from-sheet.md) | The turn bar above the die removed on every seat; a turn run from the character sheet: one order of sections, filters by time and by kind at the side (a row each on a phone), the creatures the DM runs | Draft (#2020); T1a built (the bar's jobs have their new homes, the bar still stands); T1b, T2 to T4 not built |
+| [How a building looks](buildings-look.md) | Straight walls along the hex axes, one cut-away rule by room, grounds round a map (land, cliff, sea, sky) and their cost on a phone | Draft (#2061); nothing built (B1 to B6) |
 
 Still to write: the rest of prompts (reactions and decisions made after a roll), persistent world and the AI DM interface.
