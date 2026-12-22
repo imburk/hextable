@@ -11,6 +11,10 @@ export const windOf = (dx, dz) => (!dx && !dz ? '' : WINDS[((Math.round(Math.ata
 // Whether the hint has a friend to warn about: a spell that harms, aimed as a plain shape (not a creature picked from those caught, not a shaped wall or cubes), with someone caught who is no foe of the caster.
 export const warnsFriends = (sp) => !!sp?.harmful && !!sp.area && !sp.area.choose && !sp.area.placed && !(sp.area.count > 1) && sp.area.shape !== 'emanation';
 export const friendsIn = (caught, e, hostile) => caught.filter((x) => !hostile(x, e));
+// #2058: a second tap on an aimed area casts it, except when the area harms and a friend is in it: then only the die casts.
+export const tapAgainCasts = (harmful, caught, e, hostile) => !(harmful && friendsIn(caught, e, hostile).length);
+// A wall's line with a friend in it: the second tap does not cast, so it is not offered.
+export const wallFriendWords = (hit) => `${hit}. Tap another space to turn or move it. Only the die casts with a friend in it`;
 
 // How far from a foe a spot can still catch it, in hexes: a Sphere's (or Cylinder's) radius, a Cube set at a spot by its side; two for the rest (a Cone, a Line or a Cube from Self is aimed by direction, so the spots beside a foe stand for the ways to it).
 export const aimReach = (area, range) => {
