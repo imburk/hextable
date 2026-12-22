@@ -47,7 +47,7 @@ import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
-import { warnsFriends, friendsIn, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
+import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
@@ -1556,7 +1556,8 @@ function actionAim(e, hl) {
   const caught = aimed ? areaTargets(S, e, def, mode.aim) ?? [] : [];
   const how = aimHow(p.area, p.range), far = reachAim(e, hl, def.name, p.area, p.range);
   if (far) return { hint: far, go: false };
-  return { hint: aimed ? `${def.name} catches ${caught.length ? caught.map((x) => x.name).join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map))}` : ''}` : `${def.name}: ${how}`, go: aimed && hl.area.length > 0 };
+  mode.tapCasts = tapAgainCasts(true, caught, e, hostile);       // #2058
+  return { hint: aimed ? `${def.name} catches ${caught.length ? caught.map((x) => x.name).join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${def.name}: ${how}`, go: aimed && hl.area.length > 0 };
 }
 
 // A feature's area being aimed (a mode of Breath Weapon: Cone or Line; T121 (1)): the area lit where the pointer or the last tap is, the names it catches, and the die waiting once it is marked.
@@ -1566,8 +1567,9 @@ function featureAim(e, hl) {
   hl.area = aimed ? areaHexes(S, e, { area: mode.area }, mode.aim).map(cellKey) : [];
   let caught = [];
   if (aimed) try { caught = aimArea(S, e, mode.name, mode.area, 0, mode.aim).targets; } catch { caught = []; }
+  mode.tapCasts = tapAgainCasts(true, caught, e, hostile);       // #2058
   const how = aimHow(mode.area, 0);
-  return { hint: aimed ? `${mode.name} catches ${caught.length ? caught.map((x) => x.name).join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map))}` : ''}` : `${mode.name}: ${how}`, go: aimed && hl.area.length > 0 };
+  return { hint: aimed ? `${mode.name} catches ${caught.length ? caught.map((x) => x.name).join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${mode.name}: ${how}`, go: aimed && hl.area.length > 0 };
 }
 
 // The column and the plane as highlights, and the one line of words under them (the aim bar's text).
@@ -2039,7 +2041,8 @@ function refresh() {
           if (mode.aim && !hl.area.length) hl.area = [cellKey(mode.aim)];       // nothing can be laid out there: the spot itself is shown refused
           if (why) hl.areaBad = true;
           const caught = why ? [] : Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
-          hint = why ? `${sp.name}: ${why}` : gridWords(moveWords(m, { aimed: !!mode.aim, names: caught.map((x) => name(x.id)), tail: mode.pinned ? aimedWords(gridOf(S.map)) : '' }), gridOf(S.map));
+          mode.tapCasts = tapAgainCasts(sp.harmful, caught, e, hostile);       // #2058
+          hint = why ? `${sp.name}: ${why}` : gridWords(moveWords(m, { aimed: !!mode.aim, names: caught.map((x) => name(x.id)), tail: mode.pinned ? aimedWords(gridOf(S.map), mode.tapCasts) : '' }), gridOf(S.map));
           go = !!mode.aim && !why;
         }
         else if (isObjectAim(sp)) {
@@ -2092,10 +2095,12 @@ function refresh() {
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
           const caught = cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : areaCaught(aimArea, S, e, sp, mode.aim ?? undefined, wall ? wallToward(mode) : undefined);
           const how = aimHow(sp.area, sp.range);
+          mode.tapCasts = !!sp.area.choose || tapAgainCasts(sp.harmful, caught, e, hostile);       // #2058: a pick among those caught leaves the friends out
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
           if (sp.area.choose && aimed) mode.picked = caught.filter((x) => hostile(x, e) === sp.harmful).slice(0, spellMost(e, sp)).map((x) => x.id);
           const named = sp.area.choose ? (mode.picked ?? []).map(name) : caught.map((x) => x.name);
-          hint = cubes ? cubeWords(sp.name, (mode.cubes ?? []).length, cubeMost(sp), caught.map((x) => x.name), { why: cubeSt.why, loose: cubeSt.loose }) : path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map))}` : ''}` : `${sp.name}: ${how}`;
+          hint = cubes ? cubeWords(sp.name, (mode.cubes ?? []).length, cubeMost(sp), caught.map((x) => x.name), { why: cubeSt.why, loose: cubeSt.loose }) : path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map), mode.tapCasts)}` : ''}` : `${sp.name}: ${how}`;
+          if (wall && !mode.tapCasts) hint = wallFriendWords(hint.split('. ')[0]);
           go = aimed && hexes.length > 0 && !((path || ring) && shapeWhy) && !(cubes && cubeSt.bad);
           if (cubes && cubeSt.bad) hl.areaBad = true;
           if (path && shapeWhy) hl.areaBad = true;
@@ -2388,6 +2393,7 @@ function renderOverride() {
   { const t = dmoTorch(); t.disabled = !e; t.textContent = e?.light ? 'Put out the light' : 'Give a torch'; }      // #2010: the light of the selected creature, beside Condition (the same `setLight` as the Map screen's button)
   $('dmo-skip').disabled = !cur; $('dmo-skip').textContent = cur ? `Skip ${shownName(S, cur)}'s turn` : 'Skip turn';
   $('dmo-window').hidden = !enc?.between;
+  { const r = $('dm-rests'); if (r) r.hidden = !!enc; }       // #2058: no rest in a fight
 }
 const dmoTorch = () => $('dm-override').querySelector('[data-dmo="torch"]');      // no id: menusections.test.js lists the ids that may stand above the list of DM screens
 const overridePick = () => { const e = S?.entities[selId]; if (!e) toast('Choose a creature first.'); return e; };
@@ -2649,6 +2655,7 @@ function pastWords(e, at) {
   return w ? pastWays(w) : askTheDm(pastEdge(unsentBeside(onLevelShown(S, e, null), e).map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })), { at }));       // #2035; #2041: and who to ask: no way between: the same words for a room, rock or nothing, said of what the player was sent alone
 }
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
+// #2058: unless the area harms and a friend is in it (`mode.tapCasts`, set with the hint): then only the die casts.
 // A spot out of reach is shown but never cast (the hint says how far it is, and Cast is hidden). A second tap straight after the first is a double tap and waits.
 let pinnedAt = 0;
 // #947 (wallaim.js): what Wall of Stone is being laid as. `preview` takes the direction a mouse hovers over; the cast takes only the one tapped.
@@ -2728,7 +2735,7 @@ function aimTap(hex) {
   }
   if (mode.kind === 'spell' && isWall(aimOf()) && !isRing(aimOf(), mode)) {
     const next = wallTap(mode.pinned ? mode : { aim: null }, hex);       // a mouse's hover has set `aim` before the tap: only a tapped spot counts
-    if (next.cast && Date.now() - pinnedAt > 400 && waitFor) return confirmDie();
+    if (next.cast && Date.now() - pinnedAt > 400 && waitFor && mode.tapCasts !== false) return confirmDie();
     if (next.cast) return;       // a double tap straight after the last waits
     pinnedAt = Date.now(); mode.aim = next.aim; mode.toward = next.toward; mode.hoverTo = null; mode.pinned = true;
     return refresh();
@@ -2743,7 +2750,7 @@ function aimTap(hex) {
     }
   }
   const same = mode.pinned && mode.aim && cellKey(mode.aim) === cellKey(hex);
-  if (same && Date.now() - pinnedAt > 400 && waitFor) return confirmDie();
+  if (same && Date.now() - pinnedAt > 400 && waitFor && mode.tapCasts !== false) return confirmDie();       // #2058: not with a friend in it
   if (!same) pinnedAt = Date.now();
   mode.aim = hex; mode.pinned = true;
   refresh();
@@ -3468,6 +3475,11 @@ const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => 
 const LC = initLevelCard({ state: () => S, isDM, userId: () => T?.you?.userId, levelUp: (id) => QE.levelUp(id) });
 const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S, chip: $('sr-chip'), isDM, after: (box) => CLS.restRows(box) });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-short-rest').addEventListener('click', () => foldMenu());       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
+// #2058: the rests have a row of their own on DM tools' first screen, out of a fight, not under Add monsters. The same buttons, moved (the page's own list of what stands above the screens is unchanged).
+const restsBox = Object.assign(document.createElement('section'), { id: 'dm-rests', hidden: true });
+restsBox.append(Object.assign(document.createElement('h3'), { textContent: 'Rest' }), Object.assign(document.createElement('div'), { className: 'row' }));
+restsBox.lastChild.append($('dm-rest'), $('dm-short-rest'), $('dm-rest-all'), $('dm-rest-all-dying'));
+$('dm-table').before(restsBox);
 $('dm-rest').onclick = () => act({ type: 'rest' });
 $('dm-refresh-party').onclick = () => { refreshAsk = { party: true, at: Date.now() }; act({ type: 'refresh' }); };
 $('dm-rest-all').onclick = () => act({ type: 'rest', ids: Object.values(S.entities).filter((e) => !e.dead).map((e) => e.id) });

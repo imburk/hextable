@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
+import { gridOf } from "../src/grid.js";
 import * as H from "../src/hex.js";
-import { EDITS, ENTRY_KINDS, lintMap, migrateMap, newMap } from "../src/map.js";
+import { EDITS, ENTRY_KINDS, lintMap, mapWarnings, migrateMap, newMap } from "../src/map.js";
 import { migrate } from "../src/migrate.js";
 import { view } from "../src/view.js";
 import { newGame } from "../src/scenario.js";
@@ -249,4 +250,34 @@ test("a delta that names what the map lacks, or is not a delta, is refused whole
   const out = applyMapDelta(m, { ops: [{ op: "set", path: ["__proto__"], value: { polluted: true } }] });
   assert.equal(({}).polluted, undefined);
   assert.equal(Object.hasOwn(out, "__proto__"), true);
+});
+
+// ---------- advice: a door with no floor beside it (#2067; docs/specs/buildings-look.md, Decision 4) ----------
+const NO_FLOOR = "A door opens onto no floor on its level; wall the far side or give it a floor.";
+const door = (over) => ({ id: "d1", def: "door-wooden", level: "ground", at: { q: 0, r: 0 }, state: "closed", edge: 0, ...over });
+
+test("mapWarnings tells of a door that opens onto no floor on its level, on a side or a traced line", () => {
+  const warn = (o) => mapWarnings(field({ objects: [o] }));
+  // Floor on both sides.
+  assert.deepEqual(warn(door()), []);
+  // The loft is a disc of radius 1: a door on its rim opens onto air, though the ground is under it.
+  const rim = door({ level: "loft", at: { q: 1, r: 0 } });
+  assert.deepEqual(warn(rim), [`${NO_FLOOR} (Object "d1".)`]);
+  assert.deepEqual(lintMap(field({ objects: [rim] })), [], "advice, not a problem: the map still loads");
+  // A traced door on the same side, and one in the middle of the floor.
+  const seg = ([a, b]) => ({ a, b });
+  const { edge, ...traced } = door({ level: "loft", at: { q: 1, r: 0 } });
+  assert.equal(warn({ ...traced, seg: seg(gridOf({}).edgeSegment({ q: 1, r: 0 }, edge)) }).length, 1);
+  assert.deepEqual(warn({ ...traced, at: { q: 0, r: 0 }, seg: seg(gridOf({}).edgeSegment({ q: 0, r: 0 }, edge)) }), []);
+  // Not a door, or a door that stands on no line: nothing to say.
+  assert.deepEqual(warn({ id: "c", def: "chest", level: "loft", at: { q: 1, r: 0 }, state: "closed" }), []);
+  assert.deepEqual(warn(traced), []);
+});
+
+test("mapWarnings tells of a door on a map with no entries, and reads a broken document without throwing", () => {
+  const { entries, ...plain } = field({ starts: [{ q: -4, r: 0 }], objects: [door({ at: { q: 5, r: 0 } })] });
+  assert.equal(mapWarnings(plain).length, 1);
+  for (const o of [null, door({ edge: 9 }), door({ at: null }), door({ edge: undefined, seg: { a: 1 } }), door({ level: "none" }), door({ def: "toString" })])
+    assert.deepEqual(mapWarnings({ ...plain, objects: [o] }), []);
+  assert.deepEqual(mapWarnings({ objects: [door()] }), []);
 });

@@ -86,10 +86,12 @@ for (const grid of GRIDS) {
     // 'all': a player's cast at a foe lands, then the fight starts; autoEngage plays no part.
     const p = K.table(grid, { autoEngage: false, strikeFirst: "all" }), rp = ok(apply(p, { type: "cast", actor: "wizard", spell: "fire-bolt", target: "mage" }, U3));
     assert.ok(at(rp, "cast") >= 0 && at(rp, "cast") < at(rp, "encounterStart"), "a player's cast at a foe: cast, then the fight");
-    // A harmful cast at nobody of another side (a foe at a foe): the fight starts, nothing is cast.
+    // A harmful cast at nobody of another side (a foe at a foe) catches no foe: no fight starts and it is cast (#2057).
     for (const sf of ["casts", "all"]) {
       const q = K.table(grid, { strikeFirst: sf }), rq = ok(apply(q, { type: "cast", actor: "mage", spell: "fire-bolt", target: "priest" }, DM));
-      assert.equal(at(rq, "cast"), -1, sf);
+      assert.ok(at(rq, "cast") >= 0, sf);
+      assert.equal(at(rq, "encounterStart"), -1, sf);
+      assert.equal(q.encounter, null, sf);
     }
   });
 

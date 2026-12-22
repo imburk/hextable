@@ -1576,9 +1576,15 @@
     ],
     "tests": [
       "packages/rules/test/levitate.test.js",
-      "packages/rules/test/sight-views.test.js"
+      "packages/rules/test/sight-views.test.js",
+      "packages/rules/test/sight-floors.test.js",
+      "packages/rules/test/sight-rock.test.js",
+      "packages/server/test/twin-sight-floors.test.js",
+      "packages/server/test/twin-sight-rock.test.js",
+      "packages/rules/test/e23-replay.test.js",
+      "packages/rules/test/companions-brain-replay.test.js"
     ],
     "smoke": [],
-    "why": "#2047: a floor stops sight between levels; levitate.test.js casts at a creature standing on a roof from the ground (a creature on its own floor must stay seen), and the preflight did not pick it (V130, PR #2045 CI)."
+    "why": "#2047: a floor stops sight between levels; levitate.test.js casts at a creature standing on a roof from the ground (a creature on its own floor must stay seen), and the preflight did not pick it (V130, PR #2045 CI). #2056: the rock of a level and a wall's foot stop it too; the hole, the rim, the loft and the roof (sight-floors), the rock and the wall (sight-rock) and their twins are what a change to either rule trips, and the replays pinned to main are what one level's sight must leave byte for byte."
   }
 ]

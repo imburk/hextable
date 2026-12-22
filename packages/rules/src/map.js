@@ -24,6 +24,15 @@ export const ENTRY_KINDS = ['gate', 'dock', 'circle', 'landing', 'near', 'far', 
 export const SIGIL_MAX = 40;
 export const sigilKey = (s) => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
 
+// What stands round a map, for drawing only (docs/specs/buildings-look.md, Decision 3): no rule reads `backdrop`, and every
+// player sent the map is sent it. Each part is optional; a part that is there has both its fields, a height in feet and a choice.
+export const BACKDROP_PARTS = {
+  land: { height: 'z', choice: 'kind', of: ['grass', 'rock', 'sand'] },
+  drop: { height: 'to', choice: 'face', of: ['cliff', 'slope'] },
+  water: { height: 'z', choice: 'kind', of: ['sea', 'lake'] },
+};
+export const BACKDROP_SKIES = ['day', 'clock'];
+
 export const newMap = (over = {}) => ({
   format: MAP_FORMAT, id: 'map', name: 'Untitled map', grid: 'hex', cellFeet: 5,
   levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: {} }],
@@ -127,16 +136,41 @@ function tileProblem(t, k, id, nested) {
   return null;
 }
 
-// What is wrong with a map document, as a list of sentences. Empty means it can be played.
-// Later parts of the spec (walls, objects, regions) add their own checks through `extra`.
+// What is wrong with a map's backdrop, as a list of sentences. A value is quoted as JSON and cut short: it came from a file.
+function backdropProblems(bd) {
+  const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), said = (v) => String(JSON.stringify(v)).slice(0, 40);
+  if (!record(bd)) return ['The backdrop is not a record.'];
+  const bad = [];
+  for (const [name, part] of Object.entries(bd)) {
+    if (name === 'sky') {
+      if (!BACKDROP_SKIES.includes(part)) bad.push(`The backdrop's sky is ${said(part)}; it can be ${BACKDROP_SKIES.join(' or ')}.`);
+      continue;
+    }
+    if (!Object.hasOwn(BACKDROP_PARTS, name)) { bad.push(`The backdrop has ${said(name)}, which is not one of ${[...Object.keys(BACKDROP_PARTS), 'sky'].join(', ')}.`); continue; }
+    const { height, choice, of } = BACKDROP_PARTS[name];
+    if (!record(part)) { bad.push(`The backdrop's ${name} is not a record.`); continue; }
+    const other = Object.keys(part).find((k) => k !== height && k !== choice);
+    if (other !== undefined) bad.push(`The backdrop's ${name} has ${said(other)}, which is not ${height} or ${choice}.`);
+    if (!num(part[height]) || Math.abs(part[height]) > 100000) bad.push(`The backdrop's ${name} needs a height "${height}" in feet, within 100,000.`);
+    if (!of.includes(part[choice])) bad.push(`The backdrop's ${name} has ${choice} ${said(part[choice])}; it can be ${of.join(', ')}.`);
+  }
+  return bad;
+}
+
 // What is odd about a map but does not stop it loading (old maps must load): a circle entry whose starts are not all within 5 feet
-// of its circle's object, where a creature through a portal would be set down (docs/specs/rules-expansion.md, C4 decision 7).
-// Plain sentences, [] when nothing is. Reads the document and changes nothing.
+// of its circle's object, where a creature through a portal would be set down (docs/specs/rules-expansion.md, C4 decision 7), and
+// a door with no floor on one side of it on its level (docs/specs/buildings-look.md, Decision 4): it is drawn into the open air.
+// Plain sentences, [] when nothing is. Reads the document and changes nothing; the document may be one `lintMap` refuses.
 export function mapWarnings(doc) {
-  const out = [];
-  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.entries) || !Array.isArray(doc.starts) || !Array.isArray(doc.objects)) return out;
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.objects)) return [];
   let G;
-  try { G = gridOf(doc); } catch { return out; }
+  try { G = gridOf(doc); } catch { return []; }
+  return [...circleWarnings(doc, G), ...doorWarnings(doc, G)];
+}
+
+function circleWarnings(doc, G) {
+  const out = [];
+  if (!Array.isArray(doc.entries) || !Array.isArray(doc.starts)) return out;
   const feet = Number.isFinite(doc.cellFeet) ? doc.cellFeet : 5;
   for (const en of doc.entries) {
     if (!en || en.kind !== 'circle') continue;
@@ -148,6 +182,33 @@ export function mapWarnings(doc) {
   return out;
 }
 
+// The two cells beside a door: across its side (`edge`, which a door with a traced line too keeps), else on each side of the middle
+// of its line, 1.5 feet out. An object that is no door, or stands on no line, has none.
+function doorSides(o, G) {
+  if (Number.isInteger(o.edge)) {
+    const d = G.DIRS[o.edge];
+    return d && Number.isInteger(o.at?.q) && Number.isInteger(o.at?.r) ? [o.at, { q: o.at.q + d[0], r: o.at.r + d[1] }] : [];
+  }
+  const a = o.seg?.a, b = o.seg?.b;
+  if (!Array.isArray(a) || !Array.isArray(b) || ![a[0], a[1], b[0], b[1]].every(num)) return [];
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+  if (!len) return [];
+  return [1.5, -1.5].map((s) => G.cell((a[0] + b[0]) / 2 - (dy / len) * s, (a[1] + b[1]) / 2 + (dx / len) * s));
+}
+
+function doorWarnings(doc, G) {
+  const out = [];
+  if (!Array.isArray(doc.levels)) return out;
+  for (const o of doc.objects) {
+    if (!o || !Object.hasOwn(CONTENT.objects, o.def) || CONTENT.objects[o.def].kind !== 'door') continue;
+    const tiles = doc.levels.find((l) => l?.id === o.level)?.tiles;
+    if (tiles && doorSides(o, G).some((h) => !Object.hasOwn(tiles, col(h)))) out.push(`A door opens onto no floor on its level; wall the far side or give it a floor. (Object "${o.id}".)`);
+  }
+  return out;
+}
+
+// What is wrong with a map document, as a list of sentences. Empty means it can be played.
+// Later parts of the spec (walls, objects, regions) add their own checks through `extra`.
 export function lintMap(doc, extra = []) {
   const bad = [];
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return ['It is not a map document.'];
@@ -186,6 +247,7 @@ export function lintMap(doc, extra = []) {
   else if (doc.entries?.length > MAP_LIMITS.entries) bad.push(`It has more than ${MAP_LIMITS.entries} entries.`);
   if (doc.areas !== undefined && !Array.isArray(doc.areas)) bad.push('"areas" must be a list.');
   else if (doc.areas?.length > MAP_LIMITS.areas) bad.push(`It has more than ${MAP_LIMITS.areas} shop areas.`);
+  if (doc.backdrop !== undefined) bad.push(...backdropProblems(doc.backdrop));
   for (const st of Array.isArray(doc.starts) ? doc.starts : []) {
     if (!st || !Number.isInteger(st.q) || !Number.isInteger(st.r)) bad.push(`A start is not a ${G.word.one}.`);
     else if (st.level !== undefined && !ids.has(st.level)) bad.push(`The start at ${st.q},${st.r} is on a level that does not exist: "${st.level}".`);

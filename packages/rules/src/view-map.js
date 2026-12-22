@@ -139,7 +139,8 @@ function shownMap(state) {
   const sig = `${rule}|${pv.n}|${barriers(map).sig}|${map.regions.map((r) => `${r.id}:${r.revealed ? 1 : 0}:${r.hexes.length}`).join()}|${map.levels.map((l) => `${Object.keys(l.tiles).length}:${l.name}:${l.z}:${l.image ? JSON.stringify(l.image) : ''}`).join()}` +
     (mem ? `|${[...mem.tiles.values()].reduce((a, x) => a + x.size, 0)}|${JSON.stringify(mem.objects)}|${JSON.stringify(mem.at)}` : '') +
     `|${map.objects.filter(isPile).map((o) => `${o.id}:${JSON.stringify(o.contents ?? null)}`).join()}` +      // what lies on a pile (E17)
-    `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${outlineColour(state, o)}`).join()}`;      // an outline (Faerie Fire) comes and goes without the party's sight changing
+    `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${outlineColour(state, o)}`).join()}` +      // an outline (Faerie Fire) comes and goes without the party's sight changing
+    (map.backdrop ? `|${JSON.stringify(map.backdrop)}` : '');
   const had = mapCache.get(map);
   if (had?.sig === sig) return had;
   const stateOf = (o) => (rule === 'rooms' || pv.objects.has(o.id) ? o.state : mem.objects[o.id]);       // undefined: not known
@@ -155,6 +156,8 @@ function shownMap(state) {
   const hiddenNow = (o) => { const st = stateOf(o) ?? o.state; return !!stateDef(o, st)?.hidden && ['move', 'sight'].every((w) => stateDef(o, st).blocks.includes(w)); };
   const doc = {
     format: map.format, id: map.id, name: map.name, grid: map.grid, cellFeet: map.cellFeet, levels,
+    // What is drawn round the map (#2067): presentation only, sent whole as the name is (`lintMap` closes its keys).
+    ...(map.backdrop && { backdrop: structuredClone(map.backdrop) }),
     // An undiscovered door is sent as the wall it passes for. Walls are sorted and renumbered so
     // that nothing about a wall's name or place in the list says which one is not a wall.
     walls: [...map.walls, ...map.objects.filter((o) => objectSegment(o, G) && hiddenNow(o))

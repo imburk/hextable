@@ -13,6 +13,8 @@ recorded under "What the engine must add": a hostile cast at a party member
 lands before the fight starts (E23), and spell kinds are tagged by hand (E12,
 amended; a schema amendment).
 
+Superseded in part by [`menu.md`](menu.md) (#2060): the way into the drawer is a menu button in the top left and a list of named places; its pages stand; where the two differ, that spec wins.
+
 Covers what the player and the DM touch around the map: the slide-out drawer,
 the combat tracker, the context action panel, what happens when a fight is
 lost or won, the log, and where preferences and table settings live. It says

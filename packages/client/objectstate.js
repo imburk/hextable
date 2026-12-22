@@ -3,7 +3,8 @@
 // `setObject` (engine/dm.js); the engine is the one that refuses, and its words come back through `refused()`. Pure helpers first (tested in test/objectstate.test.js), then the screen.
 // Also here: `blockerFor`, what a hero's refused tap on a place behind a closed way can be told (the engine's own refusal there is only "Can't get there.").
 import { gridOf, key as cellKey, parse as cellParse } from './shared/grid.js';
-import { objectName } from './shared/engine.js';
+import { objectName, moveOptions } from './shared/engine.js';
+import { reachPlan } from './objectuse.js';
 import { objectDef, objectHexes, objectSegment, objectBlocks, crosses, barriers } from './shared/walls.js';
 import { objectAt } from './objectaim.js';
 import { regionAt, under } from './shared/space.js';
@@ -124,6 +125,23 @@ export function blockerWords(b, near) {
   if (!b.verbs.length) return `${the}. Only the DM can change that.`;
   const names = b.verbs.map((v) => v.name.toLowerCase()).join(' or ');
   return near ? `${the}. Use it: ${names}, from the Use list. Or ask the DM.` : `${the}. Go next to it to ${names} it, or ask the DM.`;
+}
+
+// #2058 (KT51, finding 7): a Use row for a thing out of reach is offered only if the thing is on the hero's own level, or there is a way to it (`reachPlan`: the walk its press would make); the feet it says are then that
+// walk's, not the straight line through the floor. `rows` are objectuse.js `farUseRows`; reads only the viewer's own state.
+export function routedUses(S, e, rows, options = () => moveOptions(S, e)) {
+  const mine = S?.map?.levels?.length > 1 && e?.pos ? under(S.map, e.pos)?.level.id : null;
+  if (!mine) return rows;
+  let opts = null;
+  const plans = new Map();
+  return rows.flatMap((r) => {
+    const o = S.map.objects?.find((x) => x.id === r.walk?.object);
+    if (!o?.level || o.level === mine) return [r];
+    if (!plans.has(o.id)) plans.set(o.id, reachPlan(S, e, o.id, (opts ??= options())));
+    const p = plans.get(o.id);
+    if (p.kind === 'here') return [r];
+    return p.kind === 'walk' ? [{ ...r, sub: r.sub.replace(/, \d+ ft:/, `, ${Math.round(p.cost)} ft:`) }] : [];
+  });
 }
 
 // Does this `use` action of an object make a check (so a dice tray waits for it)? The definition's verbs are its `use` list.
