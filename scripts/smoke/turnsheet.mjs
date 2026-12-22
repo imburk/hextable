@@ -1,4 +1,4 @@
-import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, passTo, calm, sleep, playSolo, endTurnUi, chipPick, panelTab } from './lib.mjs';
+import { scenario, wait, state, open, closeMenu, menuStill, openMenu, openTab, waitShown, passTo, calm, sleep, playSolo, endTurnUi, chipPick, panelTab } from './lib.mjs';
 
 // ---------- a turn is run from the sheet: stage T1a (docs/specs/turn-from-sheet.md; #2020) ----------
 // T1b: the bar above the die is gone from the page on every seat (no #turnline, no quick actions, no Go to active, no End turn but the sheet's), and nothing but the note sits between the die and the map.
@@ -200,8 +200,8 @@ async function byItself(browser, url, label, opts) {
         if (at.open || at.told !== 'true' || at.ticked) throw new Error(`with the setting off: ${JSON.stringify(at)}`);
       });
       await run.do('ticked in Setup, the next turn of mine opens that creature\'s sheet by itself', async () => {
-        await page.evaluate(() => window.hextable.drawer.open('settings'));
-        const box = page.locator('#set-turnsheet'); await box.scrollIntoViewIfNeeded(); await box.check();
+        await openMenu(page, 'settings/menu');
+        await page.check('#set-turnsheet');
         await closeMenu(page);
         await passTo(page, 'fighter'); await calm(page);
         await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-name').textContent === window.hextable.state.entities.fighter.name && !document.getElementById('c-end').hidden);
