@@ -41,6 +41,14 @@ const unclose = (s, was, r) => {
     return false;
   });
 };
+// #2057: a cast that starts the fight and is not made now says so (a `note` for a party caster; for a monster a `manual` for the DM alone, and its card on the DM's to-do tray). So that the recording still checks everything
+// else byte for byte, those words are taken out (of the results, and of the record the state keeps), and the to-do tray is put back as it was before that action.
+const unsaid = (s, r, todo) => {
+  const said = (e) => /was not cast: Initiative comes first/.test(e.text ?? "");
+  if (!r.ok || !Array.isArray(r.events) || !r.events.some(said)) return;
+  r.events = r.events.filter((e) => !said(e));
+  if (todo) s.todo = todo; else delete s.todo;
+};
 // #1890: a column keeps to the cells the column has stood on (`march`, movement.js; follow-trail.test.js), so in two of these scripts a follower's way is not the one main took. Main's is put back before hashing, so that
 // every other event and the state at the end, the last result included, are still compared byte for byte: `STEPS` is, for each script, what to put back and where it is wanted (the first time it is, and no other).
 //   hex: the wizard, a follower already within KEEP_UP of the rogue, main stepped onto a cell nobody had stood on, (-6,2), beside the rogue's place; it now stays where it stood. Main's step is made again, as the last of the walk's moves.
@@ -65,10 +73,12 @@ const STEPS = {
 let putBack = null;
 const apply = (s, a, ctx) => {
   s.fightSeq = s.seq;
+  const todo = structuredClone(s.todo);
   const was = Object.fromEntries(Object.values(s.entities).map((e) => [e.id, { ...e.pos }]));
   const r = E.apply(s, a, ctx);
   if (putBack && r.ok && putBack(s, r)) putBack = null;
   unclose(s, was, r);
+  unsaid(s, r, todo);
   if (r.ok && s.fightSeq === s.seq + 1) s.seq++;
   return r;
 };
@@ -110,7 +120,7 @@ for (const sf of ["off", "casts"]) for (const sc of scenarios(kit(M), sf)) {
     const made = sc.make;
     sc.make = () => { const s = made(); putBack = fix ?? null; return s; };
     putBack = null;
-    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":35,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(/,"knew":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\}/g, '}')));
+    const got = run(M, sc).map((x) => sha(unlockstep(x).split(RITUAL_NOW).join(RITUAL_MAIN).replace(/^\{"version":35,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(/,"trail":\[[^\]]*\]/g, '').replace(/,"knew":\[[^\]]*\]/g, '').replace(',"packs":[]', '').replace(',"campaign":{"order":[],"current":null,"modules":{}}', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\{"t":\d+,[^{}]*was not cast: Initiative comes first[^{}]*\}/g, '').replace(/,\}/g, '}')));
     assert.equal(got.length, REC[sc.name].length, "as many results");
     got.forEach((h, i) => assert.equal(h, REC[sc.name][i], `result ${i} of ${got.length} (the last is the state)`));
   });
