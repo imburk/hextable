@@ -230,6 +230,7 @@ async function squares(browser, url, label, opts) {
         const east = await aim(3, 0);
         if (east.want.length < 5 || east.want.join() !== east.got.join()) throw new Error(`the engine's cone is ${east.want}, the lit squares ${east.got}`);
         const [cq, cr] = east.want[east.want.length >> 1].split(',').map(Number);
+        await wait(page, () => document.getElementById('toast').hidden, null, 10000);       // the die's one-time tip stands over the middle of a phone's map for 6 s, where the pixels are read
         const lit = await mid(cq, cr, 'a cone square'), pl = await pixel(page, lit.x, lit.y);
         const off = await mid(w.q - 3, w.r - 3, 'a square outside the cone'), pn = await pixel(page, off.x, off.y);
         if (warm(pl) < warm(pn) + 12) throw new Error(`a cone square reads ${pl.map(Math.round)} and one outside ${pn.map(Math.round)} on screen: the cone is not painted`);
