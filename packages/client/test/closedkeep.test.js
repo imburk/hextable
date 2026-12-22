@@ -75,7 +75,9 @@ test('nobody inside: every level is drawn, closed; a hero under the roof opens i
   const two = keep(); for (const l of two.levels) for (const k of Object.keys(l.tiles)) if (!k.startsWith('-')) l.tiles[`${+k.split(',')[0] + 20},${k.split(',')[1]}`] = { ...l.tiles[k] };
   const bl2 = F.buildings(two), here = B.keepOf({ state: game(two, { hero: party(1, 1, 0) }), bl: bl2 });
   assert.equal(bl2.count, 2);
-  assert.deepEqual([...here.open].sort(), [0, 1], 'one ceiling serves the map: a creature in one building opens both');
+  assert.deepEqual([...here.open].sort(), [0], 'only the building a creature is in opens (buildings-look.md, B4); the other stays closed');
+  const tB = B.buildTerrain({ map: two, enc: null, sight: null, theme, ceiling: here.ceiling }), tShut = B.buildTerrain({ map: two, enc: null, sight: null, theme, ceiling: here.ceiling, closed: (k) => bl2.at(k) === 1 });
+  assert.ok(tShut.terrain.count > tB.terrain.count, 'and the closed one keeps a lid where the ceiling lifts its floor above away');
   const valley = newMap(); valley.levels[0].tiles['0,0'] = { t: 'grass' };
   assert.equal(B.keepOf({ state: game(valley, {}), bl: F.buildings(valley), appCeiling: 9 }).ceiling, 9, 'a map with no building is drawn as before');
 });

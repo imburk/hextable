@@ -1052,7 +1052,7 @@ export class ThreeRenderer {
   #clearPictures() { for (const m of this.picMeshes) { this.scene.remove(m); m.geometry.dispose(); this.receivers.delete(m.material); m.material.dispose(); } this.picMeshes = []; }
 
   #buildTerrain() {
-    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id), mist: this.grey });
+    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
     this.#clearPictures();
     for (const p of built.pictures) {                                      // a level's picture: a textured quad, lit by the hour and fogged like the rest
       const g = new THREE.BufferGeometry(), { x0, x1, z0, z1, y } = p;
@@ -1069,8 +1069,8 @@ export class ThreeRenderer {
     const e = buildEdge({ map: s.map, enc: s.encounter, theme: this.theme, ceiling: this.ceiling }); this.edge.set(e.b); this.edgeBase = e.base;
     this.#buildWalls(true);
   }
-  // B4 (buildings-look.md, Decision 2): the room the selected creature stands in, which the cut-away opens, and the building it is in, the one
-  // building whose walls are cut (outdoors, the buildings open as before follow the rule). Null with nobody selected: the rule by facing alone.
+  // B4 (buildings-look.md, Decision 2): the room the selected creature stands in, which the cut-away opens. Null with nobody selected: the rule by
+  // facing alone. Only the buildings keepOf opens (one someone is in) are cut at all.
   #lookKey() { const e = this.state?.entities[this.hl?.selected]; return e?.pos ? `${e.id}:${e.pos.q},${e.pos.r},${e.pos.z ?? 0}` : ''; }
   #cutLook() {
     const s = this.state, e = s?.entities[this.hl?.selected], look = e?.pos && this.floorData.length ? roomLook(s.map, this.floorData, e.pos) : null;
@@ -1079,7 +1079,7 @@ export class ThreeRenderer {
   #buildWalls(force = false) {
     const lk = this.#lookKey();
     if (force || lk !== this.cutLookKey) { this.cutLookKey = lk; const was = this.cutLook?.room; this.cutLook = this.#cutLook(); if (this.cutLook?.room !== was) this.cutState = null; }
-    const look = this.cutLook, open = (r) => r.building === null || r.building === undefined || (look ? r.building === look.building || (look.building === null && this.open.has(r.building)) : this.open.has(r.building));
+    const look = this.cutLook, open = (r) => r.building === null || r.building === undefined || this.open.has(r.building);       // a building nobody is in stays closed (keepOf)
     const cut = cutSetFor(this.theme, this.floorData, this.cam.yaw, open, look, this.cutState), sig = cut ? [...cut].sort().join() : '';
     this.cutState = cut?.state ?? null;
     this.cutYaw = this.cam.yaw;

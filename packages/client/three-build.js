@@ -459,7 +459,9 @@ export function litLook({ map, sight, entities, torch = WARM }) {
 }
 // `hasPicture(levelId)` says whether a level's picture has arrived. Returns the builders, the floors (for walls and the cut-away) and
 // the pictures to draw ({ asset, x0, x1, z0, z1, y }).
-export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null }) {
+// `closed(col)` (B4): whether a column is one of a building nobody is in. The ceiling lifts away what is above the creature looked at, but a closed building
+// keeps its lid: the first floor of its column above the ceiling is drawn as a flat roof at that height, where its walls (risen to the floor above) end.
+export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null, closed = null }) {
   const G = gridOf(map), b = new Builder(G), sb = new Builder(), gb = new Builder(G), sh = th.shadow ?? { a: 0.4 };
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
   const caves = th.floors === 'rooms' && th.caves ? new Set(caveLevels(map)) : new Set();
@@ -481,8 +483,12 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
     pictures.push({ asset, y: surfY(l.z), x0: ox * UNIT, x1: (ox + fw) * UNIT, z0: oy * UNIT, z1: (oy + fh) * UNIT });
   }
   let overgrown = 0;
+  const lid = shade(th.wall ?? [0.44, 0.42, 0.4], 0.68);
   for (const h of allTiles(map)) {
-    if (h.z > ceiling) continue;
+    if (h.z > ceiling) {
+      if (closed?.(cellCol(h)) && surfaces(map, h).find((sf) => sf.z > ceiling)?.z === h.z) { const w = G.toWorld(h); b.flatHex(w.x, w.z, surfY(h.z, h.tile) - 0.05, 0, 1.0, lid); }
+      continue;
+    }
     if (mist?.(h.level.id, cellCol(h))) {       // #2032: a part the viewer has not explored, in a building the cut-away opens: an even grey block, nothing of the floor
       const w = G.toWorld(h), y = surfY(h.z, h.tile), top = b.cellRing(w.x, w.z, 1.02, y + MIST_H), bot = b.cellRing(w.x, w.z, 1.02, y - SLAB), c = [...MIST, 1];       // #2034: low, the height the shown rooms' cut walls stand at, never to the roof
       b.flatHex(w.x, w.z, y + MIST_H, 0, 1.02, c);
@@ -635,7 +641,8 @@ export function keepOf({ state, bl, appCeiling = Infinity, selected = null, eyes
     if (b !== null) { open.add(b); top = Math.max(top, e.pos.z); } else if (col && e.side === 'party') courtyard = true;       // #2034: a hero in the yard of a keep is inside its outline: the building is open to him
   }
   if (courtyard && !open.size) for (let i = 0; i < bl.count; i++) open.add(i);
-  if (open.size) for (let i = 0; i < bl.count; i++) open.add(i);       // one ceiling is kept for the whole map (what the app asks), so once a creature is inside one building every one is opened, not left standing without its roof
+  // B4 (buildings-look.md, Decision 2): only a building someone is in opens; the others stay closed, their walls risen to the floor above and that floor drawn as
+  // their lid (buildTerrain's `closed`), though the one ceiling lifts what is above the creature looked at.
   const ceiling = !bl.count ? appCeiling : !open.size ? Infinity : appCeiling !== Infinity ? appCeiling : top + 9;
   const grey = eyes && open.size ? (levelId, key) => { const b = bl.at(key); return b !== null && open.has(b) && !exploredAt(state, levelId, key); } : null;
   return { open, ceiling, grey, sig: `${[...open].sort().join()}:${grey ? 'g' : ''}` };
@@ -773,11 +780,21 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   const faceOf = new Map(), runOf = new Map();
   for (const fl of floorData) { for (const f of fl.walls ?? []) faceOf.set(f.key, f); for (const r of fl.runs ?? []) runOf.set(r.id, r); }
   const cope = shade(col.wall, 0.78), merlon = shade(col.wall, 0.95);
+  // How a face is drawn: not at all (in the mist), low, or to a height. A face whose neighbour in its run is drawn otherwise closes its end there.
+  const drawnAs = (level, key, p, q) => {
+    const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    if (mist && wallInMist(map, G, mist, level, m)) return 'mist';
+    return !high(level) || cut.has(key) || (mist && wallInMist(map, G, mist, level, m, true)) ? 'low' : `${wallH(level, p, q).toFixed(3)}`;
+  };
+  const levelOfKey = new Map();
+  for (const fl of floorData) for (const f of fl.walls ?? []) levelOfKey.set(f.key, fl.id);
   const run = (kind, level, key, p, q, base = baseOf(level)) => {
-    if (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // inside a part nobody has explored: the grey block stands for it
-    const H = wallH(level, p, q), lowered = !high(level) || cut.has(key) || (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], true));       // #2034: the edge of an unexplored part stands as low as the mist beside it, so no wall of it hides a creature behind
+    const as = drawnAs(level, key, p, q);
+    if (as === 'mist') return;       // inside a part nobody has explored: the grey block stands for it
+    const H = wallH(level, p, q), lowered = as === 'low';       // #2034: the edge of an unexplored part stands as low as the mist beside it, so no wall of it hides a creature behind
     if (kind === 'window') return buildWindow(b, p, q, base, lowered ? LOW.window : H, { ...win, half, cap: high(level) ? capped(col.wall) : null });       // #2033 (the height of an uncut one is #2032's)
-    const f = faceOf.get(key), j = f?.join ?? [null, null], ext = j.map((t) => (t === null ? 0 : (half / UNIT) * Math.min(t, 2))), ends = j.map((t) => t === null), c = col[kind] ?? col.wall;
+    const f = faceOf.get(key), j = f?.join ?? [null, null], ext = j.map((t) => (t === null ? 0 : (half / UNIT) * Math.min(t, 2))), c = col[kind] ?? col.wall;
+    const ends = j.map((t, i) => { const o = t !== null && faceOf.get(f.next?.[i]); return t === null || !o || drawnAs(levelOfKey.get(o.key) ?? level, o.key, o.a, o.b) !== as; });
     // Merlons along the top at height `top`, on a building's outer wall or parapet with open air over it (a run's, or a rail's own).
     const crenel = (top, lip) => {
       const r = f && (f.run !== undefined ? runOf.get(f.run) : f), bld = f?.building ?? r?.building;
@@ -798,7 +815,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     if (hid(fl.id)) continue;
     for (const post of fl.posts) {
       if (mist && wallInMist(map, G, mist, fl.id, post.at)) continue;
-      const s = 0.26, up = post.keys.some((k) => !cut.has(k)), kind = post.kind === 'rail' ? 'rail' : post.kind === 'window' ? 'wall' : post.kind;
+      const s = 0.26, up = post.keys.some((k) => faceOf.get(k)?.kind !== 'rail' && !cut.has(k)),       /* a rail stands low and is never cut: a post where it meets walls follows the walls */ kind = post.kind === 'rail' ? 'rail' : post.kind === 'window' ? 'wall' : post.kind;
       if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? Math.max(WINDOW_TOP, wallH(fl.id, post.at, post.at) - 0.01) : wallH(fl.id, post.at, post.at) + 0.04, half, col[kind] ?? col.wall);
       else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[kind] ?? LOW.wall) + 0.04, half, col[kind] ?? col.wall, high(fl.id) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);       // #2033: a corner post of a window is wall
     }

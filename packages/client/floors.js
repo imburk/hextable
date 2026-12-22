@@ -379,7 +379,7 @@ function faces(map, level, patches) {
 // Rails stand low and are no run. { runs: [run], interior: Set of point keys where two faces of one run meet (no post stands there) }.
 //   run: { id, level, keys (the faces' keys), pts (the chain's points), a, b (its ends), mid, n (left normal of a to b), len,
 //          floor: { left, right }, rooms: { left: [room ids], right: [...] }, outer: floor on one side and none on the other, sky: nothing over it }
-//   Each face of a run gains `run` (the run's id) and `join`: [at a, at b], the tangent of half the turn to the next face of the run at that
+//   Each face of a run gains `run` (the run's id), `next` (the key of the face of the run met at each end, or null) and `join`: [at a, at b], the tangent of half the turn to the next face of the run at that
 //   end, or null where the run ends (the drawing lengthens a face by its half-width times that, so a zigzag closes with no post at its joints).
 export const RUN_BEND = 2.6;
 function runsOf(map, level, faces) {
@@ -435,6 +435,8 @@ function runsOf(map, level, faces) {
           return null;
         };
         f.join = [at(f.a), at(f.b)];
+        const by = (p) => (m > 0 && len2(sub2(own[m], p)) <= TOL ? members[m - 1].key : m < members.length - 1 && len2(sub2(own[m + 1], p)) <= TOL ? members[m + 1].key : null);
+        f.next = [by(f.a), by(f.b)];       // the face of the run met at each end (the drawing closes an end whose neighbour is drawn otherwise)
       });
       for (let m = 1; m < own.length - 1; m++) if (mitred(m)) interior.add(pkey(own[m]));
       run.outer = run.floor.left !== run.floor.right;
