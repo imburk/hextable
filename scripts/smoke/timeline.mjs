@@ -191,7 +191,7 @@ async function pacingTable(browser, url) {
         await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
         await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
-        const name = (await b.locator('.ab-label').textContent()).replace('Play as ', '').trim();
+        const name = (await b.locator('strong').textContent()).replace('Play as ', '').trim();
         id = await phone.evaluate((n) => Object.values(window.hextable.state.entities).find((e) => e.name === n).id, name);
         await b.click(); await closeMenu(phone);
         await wait(host, (i) => !!window.hextable.state.entities[i].owner, id);
@@ -411,7 +411,7 @@ async function skipQuestion(browser, url) {
         await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
         await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
-        const name = (await b.locator('.ab-label').textContent()).replace('Play as ', '').trim();
+        const name = (await b.locator('strong').textContent()).replace('Play as ', '').trim();
         const first = await phone.evaluate((n) => Object.values(window.hextable.state.entities).find((e) => e.name === n).id, name);
         await b.click(); await closeMenu(phone);
         await wait(host, (i) => !!window.hextable.state.entities[i].owner, first);
