@@ -334,7 +334,11 @@ async function turnByKeys(browser, url) {
         const ids = await filters(), at = ids.indexOf(want);
         if (at < 0 || at > 8) throw new Error(`the panel draws ${JSON.stringify(ids)}, no ${want} a digit reaches`);
         await page.keyboard.press(String(at + 1));
-        await wait(page, (id) => document.activeElement?.dataset?.filter === id && document.activeElement.getAttribute('aria-checked') === 'true', want, 4000);
+        const chosen = (id) => wait(page, (x) => document.activeElement?.dataset?.filter === x && document.activeElement.getAttribute('aria-checked') === 'true', id, 4000);
+        await chosen(want);
+        // #2020 T4: on the filters the arrows move and choose (a radio group); the drawer leaves them alone.
+        await page.keyboard.press('ArrowRight'); await chosen(ids[(at + 1) % ids.length]);
+        await page.keyboard.press('ArrowLeft'); await chosen(want);
       };
       let foe = null, fighter = 'fighter', ria = null;
       await run.do('a fight on the fighter\'s turn: two goblins, and a wizard beside one of them', async () => {

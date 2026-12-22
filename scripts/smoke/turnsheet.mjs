@@ -184,6 +184,33 @@ async function filters(browser, url, label, opts, large) {
   });
 }
 
+// T4: Setup's "Open my sheet when my turn starts" (off by default). Off, a turn of mine opens nothing and the die's hint is said once on the device; ticked, the sheet of the creature up opens by itself.
+async function byItself(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      const tag = opts.hasTouch ? 'phone' : 'wide';
+      await run.do('the setting is off: a turn of mine opens nothing, and the device has been told what the die does', async () => {
+        await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
+        await wait(page, () => !!window.hextable.state.encounter);
+        await passTo(page, 'cleric'); await calm(page); await sleep(300);
+        const at = await page.evaluate(() => ({ open: window.hextable.drawer.isOpen, told: localStorage.getItem('hextable.turnTold'), ticked: document.getElementById('set-turnsheet').checked }));
+        if (at.open || at.told !== 'true' || at.ticked) throw new Error(`with the setting off: ${JSON.stringify(at)}`);
+      });
+      await run.do('ticked in Setup, the next turn of mine opens that creature\'s sheet by itself', async () => {
+        await page.evaluate(() => window.hextable.drawer.open('settings'));
+        const box = page.locator('#set-turnsheet'); await box.scrollIntoViewIfNeeded(); await box.check();
+        await closeMenu(page);
+        await passTo(page, 'fighter'); await calm(page);
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-name').textContent === window.hextable.state.entities.fighter.name && !document.getElementById('c-end').hidden);
+        await shot(page, `turnsheet-${tag}-byitself`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 async function table(browser, url, label, dmOpts, plOpts) {
   await scenario(label, async (run) => {
     const touch = !!dmOpts.hasTouch, ptouch = !!plOpts.hasTouch, tag = touch ? 'phone' : 'wide';
@@ -271,6 +298,8 @@ async function table(browser, url, label, dmOpts, plOpts) {
 export default async function (browser, url) {
   await solo(browser, url, 'turnsheet: solo at 1280x800 with a mouse', DESK);
   await solo(browser, url, 'turnsheet: solo at 390x844 with touch', PHONE);
+  await byItself(browser, url, 'turnsheet: the sheet opens by itself, at 1280x800', DESK);
+  await byItself(browser, url, 'turnsheet: the sheet opens by itself, at 390x844 with touch', PHONE);
   for (const large of [false, true]) {
     await filters(browser, url, `turnsheet: the filters at 1280x800${large ? ', Large text' : ''}`, DESK, large);
     await filters(browser, url, `turnsheet: the filters at 390x844 with touch${large ? ', Large text' : ''}`, PHONE, large);
