@@ -778,16 +778,20 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const H = wallH(level, p, q), lowered = !high(level) || cut.has(key) || (mist && wallInMist(map, G, mist, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], true));       // #2034: the edge of an unexplored part stands as low as the mist beside it, so no wall of it hides a creature behind
     if (kind === 'window') return buildWindow(b, p, q, base, lowered ? LOW.window : H, { ...win, half, cap: high(level) ? capped(col.wall) : null });       // #2033 (the height of an uncut one is #2032's)
     const f = faceOf.get(key), j = f?.join ?? [null, null], ext = j.map((t) => (t === null ? 0 : (half / UNIT) * Math.min(t, 2))), ends = j.map((t) => t === null), c = col[kind] ?? col.wall;
-    if (lowered || kind === 'rail') return b.wall(p, q, base, LOW[kind] ?? LOW.wall, half, c, { cap: high(level) && kind !== 'rail' ? capped(c) : null, ext, ends });
+    // Merlons along the top at height `top`, on a building's outer wall or parapet with open air over it (a run's, or a rail's own).
+    const crenel = (top, lip) => {
+      const r = f && (f.run !== undefined ? runOf.get(f.run) : f), bld = f?.building ?? r?.building;
+      if (!th.battlements || !rise || !r?.outer || !r.sky || bld === null || bld === undefined || rise(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // `rise` is given only where the map has buildings
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.round(len / MERLON_EVERY)), at = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], w = Math.min(0.5, MERLON_LONG / len / 2);
+      for (let i = 0; i < n; i++) { const m = (i + 0.5) / n; b.wall(at(m - w), at(m + w), top, MERLON_H, lip, merlon); }
+    };
+    if (kind === 'rail') { b.wall(p, q, base, LOW.rail, half, c, { ext, ends }); return crenel(base + LOW.rail - 0.01, half + 0.01); }
+    if (lowered) return b.wall(p, q, base, LOW[kind] ?? LOW.wall, half, c, { cap: high(level) ? capped(c) : null, ext, ends });
     b.wall(p, q, base, H, half, c, { ext, ends });
     if (kind !== 'wall') return;
     const lip = half + 0.035, cext = j.map((t) => (t === null ? 0.035 / UNIT : (lip / UNIT) * Math.min(t, 2)));
     b.wall(p, q, base + H - 0.05, 0.09, lip, cope, { ext: cext, ends });       // the coping
-    const r = f && runOf.get(f.run);
-    if (th.battlements && r?.outer && r.sky && r.building !== null && r.building !== undefined && !rise?.(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) {
-      const len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.round(len / MERLON_EVERY)), at = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], w = Math.min(0.5, MERLON_LONG / len / 2);
-      for (let i = 0; i < n; i++) { const m = (i + 0.5) / n; b.wall(at(m - w), at(m + w), base + H + 0.04, MERLON_H, lip - 0.01, merlon); }
-    }
+    crenel(base + H + 0.04, lip - 0.01);
   };
   b.mark(null);
   for (const fl of floorData) {

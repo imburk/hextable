@@ -383,6 +383,11 @@ function faces(map, level, patches) {
 //   end, or null where the run ends (the drawing lengthens a face by its half-width times that, so a zigzag closes with no post at its joints).
 export const RUN_BEND = 2.6;
 function runsOf(map, level, faces) {
+  const G = gridOf(map), skyAt = (pt) => { const h = hexAt(pt[0], pt[1], G); return !map.levels.some((lv) => lv.z > level.z + ROOF_CLEAR && [h, ...G.neighbors(h)].some((c) => lv.tiles[cellCol(c)])); };
+  for (const f of faces) if (f.kind === 'rail') {       // a rail is no run, but a parapet: floor on one side, open air beyond and above
+    f.outer = f.floor.left !== f.floor.right;
+    f.sky = skyAt([f.mid[0] + f.n[0] * (f.floor.left ? -2 : 2), f.mid[1] + f.n[1] * (f.floor.left ? -2 : 2)]);
+  }
   const segs = faces.filter((f) => f.kind !== 'rail'), nodes = new Map();
   segs.forEach((f, i) => { for (const e of [0, 1]) { const p = e ? f.b : f.a, k = pkey(p); if (!nodes.has(k)) nodes.set(k, { p, at: [] }); nodes.get(k).at.push([i, e]); } });
   const used = new Set(), chains = [];
@@ -433,8 +438,7 @@ function runsOf(map, level, faces) {
       });
       for (let m = 1; m < own.length - 1; m++) if (mitred(m)) interior.add(pkey(own[m]));
       run.outer = run.floor.left !== run.floor.right;
-      const G = gridOf(map), side = run.floor.left ? -1 : 1, probe = [run.mid[0] + n[0] * side * 2, run.mid[1] + n[1] * side * 2], h = hexAt(probe[0], probe[1], G);
-      run.sky = !map.levels.some((lv) => lv.z > level.z + ROOF_CLEAR && [h, ...G.neighbors(h)].some((c) => lv.tiles[cellCol(c)]));
+      run.sky = skyAt([run.mid[0] + n[0] * (run.floor.left ? -2 : 2), run.mid[1] + n[1] * (run.floor.left ? -2 : 2)]);
       runs.push(run);
     }
   }
@@ -488,14 +492,18 @@ export function runCut(run, yaw, look = null) {
 // for the same room; null for none) unless the rule gives the other state all through HYSTERESIS either side of `yaw`, so a run changes only
 // once the camera has turned that far past where it would flip. `opened(run)` (#2032) says whether a run may be cut at all. Returns
 // { cut: Set of run ids, keys: Set of the faces' keys in them, state: the Map to pass as `prev` next time }.
-export const HYSTERESIS = (10 * Math.PI) / 180;
-export function cutRuns(runs, yaw, look = null, prev = null, opened = null) {
-  const cut = new Set(), keys = new Set(), state = new Map();
+// The rule is read at the camera's yaw rounded to CUT_STEP, so the runs that flip in one turn flip together at a few angles and the walls are
+// rebuilt a few times a turn, not at every run's own angle; the window is widened by half a step, so a run still changes only once the camera
+// is HYSTERESIS past its angle (and at most HYSTERESIS + CUT_STEP past it).
+export const HYSTERESIS = (10 * Math.PI) / 180, CUT_STEP = (10 * Math.PI) / 180;
+export function cutRuns(runs, yawIn, look = null, prev = null, opened = null) {
+  const cut = new Set(), keys = new Set(), state = new Map(), yaw = Math.round(yawIn / CUT_STEP) * CUT_STEP;
   for (const run of runs) {
     if (opened && !opened(run)) continue;
     let on = runCut(run, yaw, look);
     const was = prev?.get(run.id);
-    if (was !== undefined && was !== on && !(runCut(run, yaw - HYSTERESIS, look) === on && runCut(run, yaw + HYSTERESIS, look) === on)) on = was;
+    const h = HYSTERESIS + CUT_STEP / 2;
+    if (was !== undefined && was !== on && !(runCut(run, yaw - h, look) === on && runCut(run, yaw + h, look) === on)) on = was;
     state.set(run.id, on);
     if (on) { cut.add(run.id); for (const k of run.keys) keys.add(k); }
   }
