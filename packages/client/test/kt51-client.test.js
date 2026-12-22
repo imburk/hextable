@@ -77,3 +77,9 @@ test('the action panel routes its far Use rows (actionpanel.js)', () => {
   const panel = read('actionpanel.js');
   assert.equal(panel.match(/routedUses\(S, e, farUseRows\(S, e\)/g).length, 2);
 });
+
+test('under Light a hero below ground has the levels above his own cut (render-three.js)', () => {
+  const r = read('render-three.js');
+  assert.match(r, /const deep = top === null && s\.settings\?\.sight === 'light' && this\.appCeiling !== Infinity && s\.entities\[this\.hl\?\.selected\]\?\.pos\?\.z < 0;/);
+  assert.match(r, /if \(\(top !== null \|\| deep\) && !k\.open\.size\)/);
+});

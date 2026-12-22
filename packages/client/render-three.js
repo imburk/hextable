@@ -800,8 +800,10 @@ export class ThreeRenderer {
     let k = keepOf({ state: s, bl: this.bld, appCeiling: this.appCeiling, selected: this.hl?.selected, eyes: this.playersLook || s.barRule?.dm === false, yard: this.yard });       // a player's seat (the app says whose), or the DM looking as the players do
     // #2034: a player is sent the shell of a keep, not the rooms nor the roof over them, so a hero standing in a room of it stands under no roof the map sent. He is inside by the shell: the building is open, as if it were.
     const top = shellTop(s, this.hl?.selected, this.yard);
-    this.shellOpen = k.open.size > 0 || top !== null;
-    if (top !== null && !k.open.size) {
+    // #2058 (KT51, finding 6): under Light a hero below ground may be sent no floor above his own column, so he is inside no building the map shows and every level was drawn over him. The levels above his own are cut, as under Rooms.
+    const deep = top === null && s.settings?.sight === 'light' && this.appCeiling !== Infinity && s.entities[this.hl?.selected]?.pos?.z < 0;
+    this.shellOpen = k.open.size > 0 || top !== null || deep;
+    if ((top !== null || deep) && !k.open.size) {
       const open = new Set(); for (let i = 0; i < this.bld.count; i++) open.add(i);
       const eyes = this.playersLook || s.barRule?.dm === false, bl = this.bld;
       k = { open, ceiling: this.appCeiling !== Infinity ? this.appCeiling : top + 9, grey: eyes ? (levelId, key) => { const b = bl.at(key); return b !== null && !exploredAt(s, levelId, key); } : null, sig: `shell:${eyes ? 'g' : ''}` };
