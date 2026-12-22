@@ -17,6 +17,7 @@ import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';   
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
+import { buildGrounds, groundsSig, skyColours, sceneryMoves, sceneryMode, LAND_VS, LAND_FS, SEA_VS, SEA_FS, SKY_VS, SKY_FS } from './grounds.js';       // B6: the land, cliff, sea and sky of a map's backdrop
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders } from './three-build.js';
@@ -360,6 +361,13 @@ export class ThreeRenderer {
     window.addEventListener('hextable-lights', this.onLights);
     this.onModels = (ev) => this.setModelsMode(ev.detail);          // Setup's Models setting (settings.js)
     window.addEventListener('hextable-models', this.onModels);
+    // B6 (buildings-look.md, Decision 3): the backdrop's land, cliff, sea and sky (grounds.js), and whether the scenery moves (Setup's "Moving scenery").
+    this.u.horizon = V3(0.74, 0.83, 0.9); this.u.zenith = V3(0.25, 0.47, 0.76); this.u.sun = V3(1, 0.93, 0.8); this.u.time = { value: 0 }; this.u.cloud = { value: 1 };
+    this.u.invVP = { value: new THREE.Matrix4() }; this.u.eye = V3(0, 0, 0);
+    this.gr = { sig: '', data: null, meshes: [], land: [], sea: null, sky: null, t0: clock(), moving: false };
+    this.sceneryMode = sceneryMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.scenery')); } catch { return null; } })());
+    this.onScenery = (ev) => { if (['auto', 'on', 'off'].includes(ev.detail)) { this.sceneryMode = ev.detail; this.dirty = true; } };
+    window.addEventListener('hextable-scenery', this.onScenery);
     this.onUi = () => { this.room = null; for (const a of this.actors.values()) a.box = null; };          // the size of text and panels changed (uiscale.js): every label is measured again
     window.addEventListener('hextable-ui', this.onUi);
     this.frameTimes = []; this.drawCalls = 0; this.dead = false;
@@ -389,7 +397,7 @@ export class ThreeRenderer {
     const k = Math.hypot(n.x - w.x, n.z - w.z) / (Math.hypot(nf[0] - cf[0], nf[1] - cf[1]) || 1);       // drawing units in a foot
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
-  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
+  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; this.gr.sig = '\u0000'; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
 
   setState(state, events = [], opt = {}) {
     this.dirty = true;
@@ -405,6 +413,7 @@ export class ThreeRenderer {
     this.#syncDoors(events, snap, now);
     this.#syncVeils(events, snap, now);
     this.#keep(); this.#buildShell();
+    this.#syncGrounds();
     const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}`;
     this.#fetchPictures();
     if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
@@ -983,11 +992,11 @@ export class ThreeRenderer {
   zoom(f) { this.hand++; this.cam.distGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(ZOOM.max, this.cam.dist * f)); }
   stats() {
     const f = this.frameTimes, s = [...f].sort((a, b) => a - b);
-    return { frameMs: s.length ? s[s.length >> 1] : 0, quality: this.gov.step, pixelRatio: this.gov.ratio, drawCalls: this.drawCalls, shadows: this.sh.on, shadowMode: this.shMode, shadowCalls: this.sh.calls, shadowPasses: this.sh.passes, renders: this.renders, shadowSize: this.sh.on ? this.sh.size : 0 };
+    return { frameMs: s.length ? s[s.length >> 1] : 0, triangles: this.three.info.render.triangles, grounds: this.gr.data ? { tris: Math.round(this.gr.data.tris), moving: this.gr.moving, meshes: this.gr.meshes.length } : null, quality: this.gov.step, pixelRatio: this.gov.ratio, drawCalls: this.drawCalls, shadows: this.sh.on, shadowMode: this.shMode, shadowCalls: this.sh.calls, shadowPasses: this.sh.passes, renders: this.renders, shadowSize: this.sh.on ? this.sh.size : 0 };
   }
   dispose() {
     if (this.dead) return;
-    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
+    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-scenery', this.onScenery); this.#groundsFree(); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
     for (const g of this.ghosts) this.#dropGhost(g);
@@ -1052,6 +1061,58 @@ export class ThreeRenderer {
     }
   }
   #clearPictures() { for (const m of this.picMeshes) { this.scene.remove(m); m.geometry.dispose(); this.receivers.delete(m.material); m.material.dispose(); } this.picMeshes = []; }
+
+  // ---------- grounds (B6) ----------
+  // The backdrop's meshes, made again only when the backdrop or the outline of the map's ground changes (grounds.js `groundsSig`).
+  #syncGrounds() {
+    const map = this.state?.map, sig = groundsSig(map);
+    if (sig === this.gr.sig) return;
+    this.#groundsFree(); this.gr.sig = sig; this.dirty = true;
+    const t = this.theme?.tiles ?? {}, data = sig ? buildGrounds(map, { grass: t.grass, rock: t.rock }) : null;
+    this.gr.data = data;
+    if (!data) return;
+    const u = this.u, mesh = (geom, mat, order) => { const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; this.scene.add(m); this.gr.meshes.push(m); return m; };
+    const tris = (arr) => {
+      const g = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer(arr, 9);
+      g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); g.setAttribute('aCol', new THREE.InterleavedBufferAttribute(ib, 3, 6));
+      return g;
+    };
+    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: LAND_VS, fragmentShader: LAND_FS });
+    this.gr.land = [];
+    for (const arr of [data.land, data.fill, data.cliff]) if (arr.length) { const m = mesh(tris(arr), landMat, -2); m.layers.enable(1); this.gr.land.push(m); }       // the land and the cliff cast shadows into the map's sun as the walls do
+    if (data.sea) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(data.sea.pos, 3)); g.setAttribute('aShore', new THREE.BufferAttribute(data.sea.shore, 1)); g.setIndex(data.sea.index);
+      const lake = data.sea.kind === 'lake';
+      this.gr.sea = mesh(g, new THREE.ShaderMaterial({ uniforms: { uTime: u.time, uAmp: { value: lake ? 0.06 : 0.16 }, uFoam: { value: lake ? 0.35 : 1 }, uFog: u.fog, uCloud: u.cloud, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uGrade: u.grade, uEye: u.eye,
+        uDeep: { value: new THREE.Vector3(...(lake ? [0.05, 0.16, 0.17] : [0.02, 0.14, 0.22])) }, uShallow: { value: new THREE.Vector3(...(lake ? [0.12, 0.28, 0.25] : [0.07, 0.36, 0.4])) } }, vertexShader: SEA_VS, fragmentShader: SEA_FS }), -1);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    this.gr.sky = mesh(sg, new THREE.ShaderMaterial({ uniforms: { uInvVP: u.invVP, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uTime: u.time, uCloud: u.cloud }, vertexShader: SKY_VS, fragmentShader: SKY_FS, depthWrite: false, depthFunc: THREE.LessEqualDepth }), 999);
+  }
+  #groundsFree() {
+    const mats = new Set();
+    for (const m of this.gr.meshes) { this.scene.remove(m); m.geometry.dispose(); mats.add(m.material); }
+    for (const m of mats) m.dispose();
+    this.gr.meshes = []; this.gr.land = []; this.gr.sea = null; this.gr.sky = null; this.gr.data = null; this.gr.sig = '';
+  }
+  // Each frame: the sky's colours for the hour (they are the fog colour too, so the map and the sea fade into the horizon), the fog drawn out to the far plane, the
+  // land and cliff hidden while the view is under the land (a cellar), and the clock of the waves: it runs only while the scenery moves and the page is shown, and then
+  // the table is drawn at the idle rate (IDLE_MODEL_S) and no faster. Returns the sky colour to clear with, or null with no backdrop.
+  #groundsStep(lt, c) {
+    const d = this.gr.data;
+    if (!d) return null;
+    const col = skyColours(lt, d.sky), u = this.u;
+    u.horizon.value.set(...col.horizon); u.zenith.value.set(...col.zenith); u.sun.value.set(...col.sun);
+    const start = Math.min(c.dist + 30, 120); u.fog.value.set(start, Math.max(40, 196 - start));
+    const show = d.landZ === null || this.ceiling >= d.landZ;
+    for (const m of this.gr.land) if (m.visible !== show) { m.visible = show; this.dirty = true; }
+    const moving = sceneryMoves(this.sceneryMode, this.gov.level, this.reduced) && !document.hidden;
+    if (moving !== this.gr.moving) { this.gr.moving = moving; this.dirty = true; }
+    if (moving && this.now - this.drawnAt >= IDLE_MODEL_S) { u.time.value = this.now - this.gr.t0; this.dirty = true; }
+    return col.horizon;
+  }
 
   #buildTerrain() {
     const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
@@ -1349,9 +1410,11 @@ export class ThreeRenderer {
       td.now = Math.abs(g.sky - n.sky) < 0.0005 && n.light.every((v, i) => Math.abs(g.light[i] - v) < 0.0005) ? { light: g.light.slice(), sky: g.sky }       // arrived: the ease would never quite end
         : { light: n.light.map((v, i) => v + (g.light[i] - v) * k), sky: n.sky + (g.sky - n.sky) * k };
     }
-    const lt = td?.now ?? { light: [1, 1, 1], sky: 1 }, sky = th.sky.map((v, i) => v * lt.sky * (0.5 + 0.5 * lt.light[i]));
+    const lt = td?.now ?? { light: [1, 1, 1], sky: 1 }, sky = this.#groundsStep(lt, c) ?? th.sky.map((v, i) => v * lt.sky * (0.5 + 0.5 * lt.light[i]));
     this.three.setClearColor(new THREE.Color().setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace), 1);
-    this.u.sky.value.set(...sky); this.u.grade.value.set(...lt.light); this.u.fog.value.set(c.dist + th.fog[0] * 0.5, th.fog[1]);
+    this.u.sky.value.set(...sky); this.u.grade.value.set(...lt.light);
+    if (!this.gr.data) this.u.fog.value.set(c.dist + th.fog[0] * 0.5, th.fog[1]);
+    if (this.gr.sky) { this.u.invVP.value.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).invert(); this.u.eye.value.copy(this.camera.position); }
     const sig = [c.x, c.y, c.z, c.yaw, c.pitch, c.dist, this.inset, this.canvas.width, this.canvas.height, ...sky, ...lt.light, th.fog[1], this.sh.on, !!this.state].join();
     if (sig !== this.sig) { this.sig = sig; this.dirty = true; }       // the camera, the picture's size, the light of the hour, the shadow setting
     if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
