@@ -99,7 +99,7 @@ export default async function cancelaim(browser, url) {
         await waitShown(phone, '#lobby', false); await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
         await wait(phone, (n) => Object.values(window.hextable.state.entities).some((e) => e.name === n), name);
-        await openMenu(phone, []); await phone.locator(`#arc .arc-b:has-text("${name}")`).first().click(); await closeMenu(phone);
+        await openMenu(phone, []); await phone.locator(`#menu-root #party .pr:has-text("${name}")`).first().click(); await closeMenu(phone);
         await wait(phone, (n) => Object.values(window.hextable.state.entities).some((e) => e.name === n && e.owner), name);
         await chip(phone, name);
       });

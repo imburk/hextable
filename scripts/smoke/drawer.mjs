@@ -116,60 +116,47 @@ async function drawerPass(browser, url, label, opts) {
         if (r.vh - r.b > 24 || r.vh - r.b < 8) throw new Error(`the token is not at the bottom edge: ${JSON.stringify(r)}`);
         if (await page.$('#dock, #ap-tabs')) throw new Error('the dock is still in the page (M4 took it away)');
         for (const gone of ['#top', '#status']) if (await page.$(gone)) throw new Error(`${gone} is still on the page (M3 took it away)`);
-        // #1954: the order strip is back, in a fight only (player-screen.md, Decision 2): outside a fight it is hidden.
-        if (await page.$eval('#order', (o) => !o.hidden || o.getClientRects().length > 0)) throw new Error('the order strip is showing outside a fight');
+        // docs/specs/menu.md: the order strip, the arc, the strip of symbols and the sheet's End turn are out of the page; the menu button is in the top left; outside a fight there is no turn chip and no End turn.
+        for (const gone of ['#order', '#menu-arc', '#menu-strip', '#c-end', '#link-dot']) if (await page.$(gone)) throw new Error(`${gone} is still on the page (menu.md, M2)`);
+        const mb = await rectOf(page, '#menu-open');
+        if (mb.w < 44 || mb.h < 44 || mb.l > 40 || mb.t > 40) throw new Error(`the menu button is not 44 px in the top left: ${JSON.stringify(mb)}`);
+        if (await shown(page, '#turn-chip') || await shown(page, '#turn-end')) throw new Error('the turn chip or End turn is showing outside a fight');
         const who = await page.evaluate(() => { const b = document.getElementById('btn-menu'), q = b.getBoundingClientRect(); return { hit: document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('#btn-menu') !== null, name: b.getAttribute('aria-label'), face: getComputedStyle(b.querySelector('.tk-face')).fill }; });
         if (!who.hit) throw new Error('something covers the token');
-        if (who.name !== 'Menu') throw new Error(`the token is called ${who.name}`);
+        if (who.name !== 'Your character') throw new Error(`the die is called ${who.name}`);
         if (!/^rgb\(201, 154, 62\)$/.test(who.face)) throw new Error(`the Classic die is not brass: ${who.face}`);
         if (await shown(page, '#menu-badge')) throw new Error('a badge shows with nothing waiting');
       });
-      await run.do('a tap on the token fans the places out in an arc round it: a symbol for each character, then Party, Dice, Log and chat, Setup, DM tools', async () => {
-        await page.click('#btn-menu'); await waitShown(page, '#menu-arc');
-        await wait(page, () => document.getElementById('menu-arc').classList.contains('out'));
+      await run.do('the menu button opens a list of names: a row for each character, then Party, Dice, Log and chat, Setup, DM tools, About, Help and feedback', async () => {
+        await page.click('#menu-open'); await waitShown(page, '#menu-root');
+        await wait(page, () => window.hextable.drawer.arc);
         await sleep(800);
-        if (await shown(page, '#drawer')) throw new Error('a screen is up with only the arc asked for');
-        if ((await page.getAttribute('#btn-menu', 'aria-expanded')) !== 'true') throw new Error('aria-expanded');
-        if ((await page.evaluate(() => document.getElementById('drawer').dataset.path)) !== '') throw new Error('it did not open on the arc');
-        const syms = await page.$$eval('#arc .arc-b', (b) => b.map((x) => { const r = x.getBoundingClientRect(); return { name: x.querySelector('.ab-label').textContent, char: x.classList.contains('char'), spoken: x.textContent.replace(/\s+/g, ' ').trim(), w: r.width, h: r.height, l: r.left, t: r.top, r: r.right, b: r.bottom, svg: !!x.querySelector('svg, .pr-sig') }; }));
+        if ((await page.getAttribute('#menu-open', 'aria-expanded')) !== 'true' || (await page.getAttribute('#btn-menu', 'aria-expanded')) !== 'false') throw new Error('aria-expanded: the menu button says its panel is out, the die does not');
+        if ((await page.evaluate(() => document.getElementById('drawer').dataset.path)) !== '') throw new Error('it did not open on the list');
+        if ((await page.textContent('#drawer-title')) !== 'Menu') throw new Error(`the list is headed ${await page.textContent('#drawer-title')}`);
+        const syms = (await page.$$eval('#menu-root .pr, #menu-root .menu-row', (b) => b.filter((x) => !x.hidden && x.getClientRects().length).map((x) => { const r = x.getBoundingClientRect(), n = x.querySelector('strong, .mr-name'), q = n.getBoundingClientRect(); return { name: n.textContent.trim(), words: q.width > 20 && q.height > 8, char: x.classList.contains('pr'), spoken: x.textContent.replace(/\s+/g, ' ').trim(), w: r.width, h: r.height, l: r.left, t: r.top, r: r.right, b: r.bottom, svg: !!x.querySelector('svg, .pr-sig') }; }))).sort((a, b) => a.t - b.t);
         const names = syms.filter((x) => !x.char).map((x) => x.name);
-        if (names.join() !== 'Party,Dice,Log and chat,Setup,DM tools') throw new Error(`the places: ${names}`);      // solo, the player is the DM too
+        if (names.join() !== 'Party,Dice,Log and chat,Setup,DM tools,About,Help and feedback') throw new Error(`the rows: ${names}`);      // solo, the player is the DM too
         const chars = syms.filter((x) => x.char);
-        if (chars.length !== 4 || syms.findIndex((x) => !x.char) !== 4) throw new Error(`the characters are not the first four symbols: ${JSON.stringify(syms.map((x) => x.name))}`);
-        if (chars.some((c) => !/\d+ \/ \d+ HP|Your turn|Down|Play as/.test(c.spoken))) throw new Error(`a character's symbol does not say its state: ${JSON.stringify(chars.map((c) => c.spoken))}`);
-        const vp = page.viewportSize(), tok = await rectOf(page, '#btn-menu');
+        if (chars.length !== 4 || syms.findIndex((x) => !x.char) !== 4) throw new Error(`the characters are not the first four rows: ${JSON.stringify(syms.map((x) => x.name))}`);
+        if (chars.some((c) => !/\d+ \/ \d+ HP|Your turn|Down|Play as/.test(c.spoken))) throw new Error(`a character's row does not say its state: ${JSON.stringify(chars.map((c) => c.spoken))}`);
+        const vp = page.viewportSize();
         for (const x of syms) {
-          if (x.w < 44 || x.h < 44) throw new Error(`${x.name} is ${x.w} x ${x.h}`);
-          if (!x.svg || !x.name) throw new Error(`${x.name || 'a symbol'} has no drawing or no words`);
-          if (x.l < 0 || x.t < 0 || x.r > vp.width || x.b > vp.height) throw new Error(`${x.name} is off the screen: ${JSON.stringify(x)}`);
-          if (x.l < tok.r && x.r > tok.l && x.t < tok.b && x.b > tok.t) throw new Error(`${x.name} is on the die`);
+          if (x.h < 44 || x.w < 200) throw new Error(`${x.name} is ${x.w} x ${x.h}`);
+          if (!x.svg || !x.name || !x.words) throw new Error(`${x.name || 'a row'} has no drawing or no words on the screen`);
+          if (x.l < 0 || x.r > vp.width) throw new Error(`${x.name} is off the screen: ${JSON.stringify(x)}`);
         }
-        for (let i = 0; i < syms.length; i++) for (let j = 0; j < i; j++) if (Math.hypot((syms[i].l + syms[i].r - syms[j].l - syms[j].r) / 2, (syms[i].t + syms[i].b - syms[j].t - syms[j].b) / 2) < 50) throw new Error(`${syms[i].name} and ${syms[j].name} touch`);
+        for (let i = 1; i < syms.length; i++) if (syms[i].t < syms[i - 1].b - 1) throw new Error(`${syms[i].name} and ${syms[i - 1].name} overlap`);
+        if (!(await page.evaluate(() => { const q = document.getElementById('btn-menu').getBoundingClientRect(); return document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('#btn-menu') !== null; }))) throw new Error('the list covers the die');
         if (await page.$('#drawer-tabs')) throw new Error('the old tab strip is still there');
-        // The note about the health ring, once on a device: one line and Got it.
-        if (!(await shown(page, '#ring-note')) || !/health/.test(await page.textContent('#ring-note-text'))) throw new Error('no note about the health ring the first time');
-        await page.click('#ring-ok'); await waitShown(page, '#ring-note', false);
-        if ((await page.evaluate(() => localStorage.getItem('hextable.seen.ring'))) !== 'true') throw new Error('the note was not put away for good');
-        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-arc-${phone ? 'phone' : 'wide'}.png` }).catch(() => {});
+        if (await page.$('#ring-note, #arc')) throw new Error('a part of the arc is still in the page');
+        if (await shown(page, '#link-line')) throw new Error('a solo table shows a connection line');
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-list-${phone ? 'phone' : 'wide'}.png` }).catch(() => {});
       });
-      await run.do('the words come up under the symbols after 3 seconds, and at once when Setup says Always (then the strip shows them too)', async () => {
-        await closeMenu(page); await openArc(page);
-        const up = () => page.evaluate(() => getComputedStyle(document.querySelector('#arc .ab-label')).opacity === '1');
-        await sleep(600);
-        if (await up()) throw new Error('the words are up before 3 seconds');
-        await wait(page, () => document.getElementById('menu-arc').classList.contains('labels') && getComputedStyle(document.querySelector('#arc .ab-label')).opacity === '1', null, 6000).catch(() => { throw new Error('the words did not come up after 3 seconds'); });
-        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-arc-labels-${phone ? 'phone' : 'wide'}.png` }).catch(() => {});
-        await openMenu(page, 'settings/menu'); await page.selectOption('#set-labels', 'always');
-        if ((await page.evaluate(() => localStorage.getItem('hextable.menuLabels'))) !== '"always"') throw new Error('Always was not stored');
-        if (!(await page.evaluate(() => { const n = document.querySelector('#tab-settings .mr-name').getBoundingClientRect(); return n.width > 20 && n.height > 8; }))) throw new Error('under Always the strip shows no words');
-        await closeMenu(page); await page.click('#btn-menu'); await waitShown(page, '#menu-arc');
-        await wait(page, () => getComputedStyle(document.querySelector('#arc .ab-label')).opacity === '1', null, 1500).catch(() => { throw new Error('under Always the words are not there from the start'); });
-        await openMenu(page, 'settings/menu'); await page.selectOption('#set-labels', '3s'); await closeMenu(page);
-      });
-      await run.do('a symbol opens its screen as a dialog: a sheet from the bottom on a phone with a handle and no x, a column from the side on a wide screen', async () => {
+      await run.do('a row opens its page in the same panel, a dialog: a sheet from the bottom on a phone with a handle and no x, a column from the side on a wide screen', async () => {
         await openArc(page);
-        await page.click('#arc [data-place="turns"]'); await waitShown(page, '#drawer'); await waitShown(page, '#tracker');
-        await waitShown(page, '#menu-arc', false);
+        await page.click('#menu-root [data-go="turns"]'); await waitShown(page, '#drawer'); await waitShown(page, '#tracker');
+        await waitShown(page, '#menu-root', false);
         await sleep(900);
         const r = await rectOf(page, '#drawer');
         if (phone) {
@@ -178,44 +165,32 @@ async function drawerPass(browser, url, label, opts) {
         } else if (r.l > 2 || r.w < 340 || r.w > 580) throw new Error(`a wide menu comes from the left, one column: ${JSON.stringify(r)}`);
         if ((await page.getAttribute('#drawer', 'role')) !== 'dialog') throw new Error('the menu is not a dialog over the map');
         if (phone) {
-          const small = await page.evaluate(() => [...document.querySelectorAll('#menu-root .menu-row:not([hidden]), #menu-root .pr, #drawer-handle')].filter((b) => b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44).map((b) => b.id || b.dataset.id));
+          const small = await page.evaluate(() => [...document.querySelectorAll('#drawer-back, #drawer-handle')].filter((b) => b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44).map((b) => b.id || b.dataset.id));
           if (small.length) throw new Error(`targets under 44 px: ${small}`);
           if (await shown(page, '#drawer-close')) throw new Error('a phone sheet has an x');
           if (!(await shown(page, '#drawer-handle'))) throw new Error('a phone sheet has no handle');
         } else if (!(await shown(page, '#drawer-close'))) throw new Error('a wide menu has no x');
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-screen-${phone ? 'phone' : 'wide'}.png` }).catch(() => {});
       });
-      await run.do('every screen is headed by its own name; the strip across its top marks the place and goes to the others; a section keeps the page\'s name, and a screen inside a screen has a way back that names it', async () => {
+      await run.do('every page is headed by its own name and has a way back to the list; the list marks the place it was left at; a section keeps the page\'s name, and a screen inside a screen has a way back that names it', async () => {
         const rows = await page.evaluate(() => document.querySelectorAll('#tr-list li[data-id]').length);
         if (rows < 4) throw new Error(`${rows} rows`);
         if ((await page.$eval('#drawer-title', (e) => e.tagName + e.textContent)) !== 'H2Party') throw new Error(`the heading: ${await page.textContent('#drawer-title')}`);
         if ((await page.evaluate(() => document.activeElement?.id)) !== 'drawer-title') throw new Error('focus did not move to the heading of the screen');
-        if (/Menu/.test(await page.$eval('#drawer-head', (e) => e.textContent))) throw new Error('a screen is headed "Menu"');
+        if ((await page.textContent('#drawer-title')) === 'Menu' || (await page.getAttribute('#drawer-back', 'aria-label')) !== 'Back to Menu' || !(await shown(page, '#drawer-back'))) throw new Error(`a page is headed "Menu", or has no way back to the list: ${await page.$eval('#drawer-head', (e) => e.textContent)}`);
         const cur = () => page.$$eval('#menu-root [aria-current="page"]', (x) => x.map((b) => b.id || b.dataset.id));
-        if ((await cur()).join() !== 'tab-turns') throw new Error(`the strip marks ${await cur()}`);
+        if ((await cur()).join() !== 'tab-turns') throw new Error(`the list marks ${await cur()}`);
         const strip = await page.$$eval('#menu-root .pr, #menu-root .menu-row:not([hidden])', (x) => x.map((b) => b.querySelector('strong, .mr-name').textContent.trim()));
-        if (strip.slice(4).join() !== 'Party,Dice,Log and chat,Setup,DM tools' || strip.length !== 9) throw new Error(`the strip: ${strip}`);
-        // Another place, from the strip: the screen swaps where it is, and the heading is that screen's name.
+        if (strip.slice(4).join() !== 'Party,Dice,Log and chat,Setup,DM tools,About,Help and feedback' || strip.length !== 11) throw new Error(`the list: ${strip}`);
+        // Back to the list and another row: the page swaps where it is, and the heading is that page's name.
+        await page.click('#drawer-back'); await wait(page, () => window.hextable.drawer.arc);
+        if ((await page.evaluate(() => document.activeElement?.id)) !== 'tab-turns') throw new Error('back to the list did not leave the focus on the row it came from');
         await openMenu(page, 'settings');
         if ((await page.textContent('#drawer-title')) !== 'Setup' || (await cur()).join() !== 'tab-settings') throw new Error(`Setup: heading ${await page.textContent('#drawer-title')}, strip ${await cur()}`);
         await waitShown(page, '#tracker', false);
         await openMenu(page, 'sheet');
         const who = await state(page, (S) => S.entities[document.querySelector('#party .pr.sel').dataset.id].name);
         if ((await page.textContent('#drawer-title')) !== who) throw new Error(`a character's page is headed ${await page.textContent('#drawer-title')}, not ${who}`);
-        // The strip scrolls sideways when the places do not fit, with an arrow only at an end that has more.
-        if (phone) {
-          const ends = () => page.evaluate(() => ({ prev: !document.getElementById('strip-prev').hidden, next: !document.getElementById('strip-next').hidden, left: document.getElementById('menu-root').scrollLeft }));
-          await page.evaluate(() => { document.getElementById('menu-root').scrollLeft = 0; }); await sleep(200);
-          let e = await ends();
-          if (e.prev || !e.next) throw new Error(`at its start the strip shows ${JSON.stringify(e)}`);
-          const box = await rectOf(page, '#strip-next');
-          if (box.w < 32 || box.h < 44) throw new Error(`the strip's arrow is ${box.w} x ${box.h}`);
-          await page.click('#strip-next'); await sleep(700);
-          e = await ends();
-          if (!e.prev || e.left < 100) throw new Error(`a tap on the arrow moved the strip to ${JSON.stringify(e)}`);
-          const top = await page.evaluate(() => document.getElementById('drawer-body').scrollTop);
-          if (top !== 0) throw new Error('moving the strip scrolled the screen');
-        }
         // M10: a page with sections keeps its own name while a section is open; the section's bar says it is open, and Left shuts it with the focus on its bar.
         await openMenu(page, 'dm/creatures');
         // #1735: the Creatures screen is short bars with none open (it was one list of about 390 controls). #2021: Place selected, Hide and Remove lead it (the Selected creature block), and a tap on a bar opens its section in place without shutting another.
@@ -226,7 +201,7 @@ async function drawerPass(browser, url, label, opts) {
           if (g.give !== 'true' || !g.sec || !g.spawn) throw new Error(`a section opens in place and the others stay: ${JSON.stringify(g)}`);
           await page.click('#dm-fold-give'); await wait(page, () => document.getElementById('dm-fold-give').getAttribute('aria-expanded') === 'false' && document.getElementById('dm-fold-creatures').getAttribute('aria-expanded') === 'true'); }
         if ((await page.textContent('#drawer-title')) !== 'DM tools') throw new Error(`the heading with a section open: ${await page.textContent('#drawer-title')}`);
-        if (await shown(page, '#drawer-back')) throw new Error('a section of a page is not a screen under it: there is no way back to show');
+        if ((await page.getAttribute('#drawer-back', 'aria-label')) !== 'Back to Menu') throw new Error('a section of a page is not a screen under it: the way back is the list\'s, not the section\'s');
         if ((await page.getAttribute('#acc-bar-dm-creatures', 'aria-expanded')) !== 'true' || !(await shown(page, '#dm-spawn'))) throw new Error('Creatures is not open');
         await page.focus('#acc-bar-dm-creatures'); await page.keyboard.press('ArrowLeft'); await wait(page, () => document.getElementById('drawer').dataset.path === 'dm');
         if ((await page.evaluate(() => document.activeElement?.id)) !== 'acc-bar-dm-creatures') throw new Error('shutting a section did not leave the focus on its bar');
@@ -238,19 +213,18 @@ async function drawerPass(browser, url, label, opts) {
         if ((await page.evaluate(() => document.activeElement?.dataset.sec)) !== 'all') throw new Error('back did not leave focus on the row that was chosen');
         if ((await page.textContent('#drawer-title')) !== 'DM tools') throw new Error('the heading after going back');
       });
-      if (phone) await run.do('on a phone the sheet runs to the bottom edge, its screen ends above the token, and the strip is its first row', async () => {
+      if (phone) await run.do('on a phone the sheet runs to the bottom edge, its screen ends above the token, with nothing of the old strip above its head', async () => {
         const d = await rectOf(page, '#drawer'), t = await rectOf(page, '#btn-menu');
         if (d.vh - d.b > 1) throw new Error(`the sheet stops ${d.vh - d.b} px short of the bottom`);
         const lv = await page.evaluate(() => document.getElementById('menu-levels').getBoundingClientRect().bottom);
         if (lv > t.t + 1) throw new Error(`the screen (${lv}) runs under the token (${t.t})`);
-        const hit = await page.evaluate(() => { const s = document.getElementById('menu-root'); s.scrollLeft = 0; const r = s.querySelector('#party button').getBoundingClientRect(); return document.elementFromPoint(r.left + 24, r.top + 24)?.closest('#party') !== null && r.top < document.getElementById('drawer-head').getBoundingClientRect().top; });
-        if (!hit) throw new Error('the characters\' symbols are not reachable at the top of the sheet');
+        if (await page.evaluate(() => { const h = document.getElementById('drawer-head').getBoundingClientRect(), d = document.getElementById('drawer-handle').getBoundingClientRect(); return h.top > d.bottom + 2; })) throw new Error('something stands between the handle and the head of the sheet');
       });
-      await run.do('the token stays exactly where it is while the arc fans out, a screen opens, the place changes, and it closes', async () => {
+      await run.do('the die stays exactly where it is while the list comes out, a page opens, the place changes, and it closes', async () => {
         const at = () => page.evaluate(() => { const r = document.getElementById('btn-menu').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(); });
         await closeMenu(page); await sleep(200);
         const home = await at(); const seen = [];
-        await page.click('#btn-menu'); await waitShown(page, '#menu-arc');
+        await page.click('#menu-open'); await waitShown(page, '#menu-root');
         for (let i = 0; i < 6; i++) { seen.push(await at()); await sleep(150); }       // mid-slide too
         for (const where of ['sheet', 'turns', 'table/settings', 'dice']) { await openMenu(page, where); seen.push(await at()); }
         await closeMenu(page);
@@ -258,28 +232,30 @@ async function drawerPass(browser, url, label, opts) {
         const moved = seen.filter((x) => x !== home);
         if (moved.length) throw new Error(`the token moved: home ${home}, then ${[...new Set(moved)].join(' | ')}`);
       });
-      await run.do('the token and Escape fold the arc; the token, Escape and the handle or x close a screen; focus returns to the token', async () => {
+      await run.do('the corner that opened the menu and Escape close the list; Escape and the handle or x close a page; the die puts the sheet away; focus returns to the handle that opened the panel', async () => {
         const focus = () => page.evaluate(() => document.activeElement?.id);
-        await page.click('#btn-menu'); await waitShown(page, '#menu-arc');
-        await page.click('#btn-menu'); await waitShown(page, '#menu-arc', false);
-        if ((await focus()) !== 'btn-menu') throw new Error('focus did not return to the token (token, arc)');
-        if ((await page.getAttribute('#btn-menu', 'aria-expanded')) !== 'false') throw new Error('aria-expanded after closing');
-        await page.click('#btn-menu'); await waitShown(page, '#menu-arc');
-        await page.keyboard.press('Escape'); await waitShown(page, '#menu-arc', false);
-        if ((await focus()) !== 'btn-menu') throw new Error('focus did not return to the token (Escape, arc)');
-        await openMenu(page, 'turns');
-        await page.click('#btn-menu'); await waitShown(page, '#drawer', false);
-        if ((await focus()) !== 'btn-menu') throw new Error('focus did not return to the token (token, screen)');
-        if (await shown(page, '#menu-arc')) throw new Error('closing a screen by the die left the arc up');
+        await page.click('#menu-open'); await waitShown(page, '#menu-root');
+        await page.click(phone ? '#menu-open' : '#drawer-close'); await waitShown(page, '#drawer', false);       // a phone's button is the x; a column's x stands where the button was
+        if ((await focus()) !== 'menu-open') throw new Error(`focus did not return to the menu button (the corner, list): ${await focus()}`);
+        if ((await page.getAttribute('#menu-open', 'aria-expanded')) !== 'false') throw new Error('aria-expanded after closing');
+        await page.click('#menu-open'); await waitShown(page, '#menu-root');
+        await page.keyboard.press('Escape'); await waitShown(page, '#drawer', false);
+        if ((await focus()) !== 'menu-open') throw new Error('focus did not return to the menu button (Escape, list)');
         await openMenu(page, 'turns');
         await page.keyboard.press('Escape'); await waitShown(page, '#drawer', false);
-        if ((await focus()) !== 'btn-menu') throw new Error('focus did not return to the token (Escape, screen)');
+        if ((await focus()) !== 'menu-open') throw new Error('focus did not return to the menu button (Escape, page)');
         await openMenu(page, 'turns');
         await page.click(phone ? '#drawer-handle' : '#drawer-close'); await waitShown(page, '#drawer', false);
-        if ((await focus()) !== 'btn-menu') throw new Error('focus did not return to the token (handle or x)');
+        if ((await focus()) !== 'menu-open') throw new Error('focus did not return to the menu button (handle or x)');
+        // The die is the sheet's handle: it pulls it out and puts it away, and the focus comes back to it.
+        await page.click('#btn-menu'); await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && window.hextable.drawer.path[0] === 'sheet');
+        if ((await page.getAttribute('#btn-menu', 'aria-expanded')) !== 'true' || (await page.getAttribute('#menu-open', 'aria-expanded')) !== 'false') throw new Error('aria-expanded with the sheet out');
+        if (await shown(page, '#drawer-back')) throw new Error('the sheet has a way back to the list');
+        await page.click('#btn-menu'); await waitShown(page, '#drawer', false);
+        if ((await focus()) !== 'btn-menu') throw new Error('focus did not return to the die (die, sheet)');
         if (!phone) {
-          await page.keyboard.press('m'); await waitShown(page, '#menu-arc');
-          await page.keyboard.press('m'); await waitShown(page, '#menu-arc', false);
+          await page.keyboard.press('m'); await waitShown(page, '#menu-root');
+          await page.keyboard.press('m'); await waitShown(page, '#drawer', false);
         }
       });
       await run.do('one tap on the map closes every level, and that tap does nothing else', async () => {
@@ -291,14 +267,14 @@ async function drawerPass(browser, url, label, opts) {
         await tapAt(page, touch, clear[0], clear[1]);
         await waitShown(page, '#drawer', false);
         if ((await state(page, (S) => JSON.stringify(Object.values(S.entities).map((e) => e.pos)))) !== pos) throw new Error('the tap moved somebody');
-        if ((await page.evaluate(() => document.activeElement?.id)) !== 'btn-menu') throw new Error('focus did not return to the token (the map)');
-        // A closed menu opens on its arc, and one tap on the map folds that too and does nothing else.
-        await page.click('#btn-menu'); await waitShown(page, '#menu-arc'); await sleep(700);
-        if ((await page.evaluate(() => document.getElementById('drawer').dataset.path)) !== '') throw new Error('a closed menu did not open on the arc');
-        if ((await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, clear)) !== 'drawer-scrim') throw new Error('with the arc out the map is not the clear zone');
+        if ((await page.evaluate(() => document.activeElement?.id)) !== 'menu-open') throw new Error('focus did not return to the menu button (the map)');
+        // A closed menu opens on its list, and one tap on the map closes that too and does nothing else.
+        await page.click('#menu-open'); await waitShown(page, '#menu-root'); await sleep(700);
+        if ((await page.evaluate(() => document.getElementById('drawer').dataset.path)) !== '') throw new Error('a closed menu did not open on the list');
+        if ((await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, clear)) !== 'drawer-scrim') throw new Error('with the list out the map is not the clear zone');
         await tapAt(page, touch, clear[0], clear[1]);
-        await waitShown(page, '#menu-arc', false);
-        if ((await state(page, (S) => JSON.stringify(Object.values(S.entities).map((e) => e.pos)))) !== pos) throw new Error('the tap that folded the arc moved somebody');
+        await waitShown(page, '#drawer', false);
+        if ((await state(page, (S) => JSON.stringify(Object.values(S.entities).map((e) => e.pos)))) !== pos) throw new Error('the tap that closed the list moved somebody');
         if (await page.evaluate(() => window.hextable.drawer.isOpen)) throw new Error('the menu is still open');
       });
       await run.do('a drag down on the handle (a sheet) or away from the side on the header (columns) closes it', async () => {
@@ -308,37 +284,42 @@ async function drawerPass(browser, url, label, opts) {
           fire('pointerdown', 0); fire('pointermove', 30); fire('pointermove', 90); fire('pointerup', 90); }, phone);
         await waitShown(page, '#drawer', false);
       });
-      await run.do('Tab stays inside the arc, and inside an open screen', async () => {
+      await run.do('Tab stays inside the list, and inside an open page', async () => {
         await openArc(page);
         for (let i = 0; i < 30; i++) await page.keyboard.press('Tab');
-        if (!(await page.evaluate(() => !!document.activeElement?.closest('#menu-arc')))) throw new Error(`focus left the arc: ${await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName)}`);
-        await page.keyboard.press('Escape'); await waitShown(page, '#menu-arc', false);
+        if (!(await page.evaluate(() => !!document.activeElement?.closest('#drawer')))) throw new Error(`focus left the list: ${await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName)}`);
+        await page.keyboard.press('Escape'); await waitShown(page, '#drawer', false);
         await openMenu(page, 'turns');
         for (let i = 0; i < 30; i++) await page.keyboard.press('Tab');
         if (!(await page.evaluate(() => !!document.activeElement?.closest('#drawer')))) throw new Error('focus left the menu');
         await page.keyboard.press('Escape'); await waitShown(page, '#drawer', false);
       });
-      await run.do('keys: M opens the arc with the focus on its first symbol, arrows move round it in order, Enter opens; on a screen arrows move along the strip, and Left or Backspace goes back', async () => {
+      await run.do('keys: M opens the list with the focus on its first row, the arrow keys move between its rows, Enter opens one, and Left or Backspace on a page goes back to the list', async () => {
         await page.evaluate(() => document.getElementById('gl').focus?.());
-        await page.keyboard.press('m'); await waitShown(page, '#menu-arc'); await sleep(700);
-        const at = () => page.evaluate(() => { const a = document.activeElement; return a?.dataset.place ?? a?.dataset.go ?? a?.id ?? ''; });
-        const order = await page.$$eval('#arc .arc-b', (x) => x.map((b) => b.dataset.place));
-        if ((await at()) !== order[0]) throw new Error(`the focus starts on ${await at()}, not the first symbol`);
+        await page.keyboard.press('m'); await waitShown(page, '#menu-root'); await sleep(700);
+        const at = () => page.evaluate(() => { const a = document.activeElement; return a?.dataset.id ? `c:${a.dataset.id}` : a?.dataset.go ?? a?.id ?? ''; });
+        const order = await page.$$eval('#menu-root .pr, #menu-root .menu-row', (x) => x.filter((b) => !b.hidden && b.getClientRects().length).sort((p, q) => p.getBoundingClientRect().top - q.getBoundingClientRect().top).map((b) => (b.dataset.id ? `c:${b.dataset.id}` : b.dataset.go ?? b.id)));
+        if ((await at()) !== order[0]) throw new Error(`the focus starts on ${await at()}, not the first row`);
         await page.evaluate(() => { window.__leaked = []; addEventListener('keydown', (e) => window.__leaked.push(e.key)); });
-        await page.keyboard.press('ArrowRight'); if ((await at()) !== order[1]) throw new Error(`ArrowRight reached ${await at()}`);
-        await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); if ((await at()) !== order[0]) throw new Error(`ArrowLeft reached ${await at()}`);
+        await page.keyboard.press('ArrowDown'); if ((await at()) !== order[1]) throw new Error(`ArrowDown reached ${await at()}`);
+        await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp'); if ((await at()) !== order[0]) throw new Error(`ArrowUp reached ${await at()}`);
+        await page.focus('#drawer-title'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowDown'); if ((await at()) !== order[0]) throw new Error(`ArrowDown from the heading reached ${await at()}`);
         await page.keyboard.press('End'); if ((await at()) !== order.at(-1)) throw new Error(`End reached ${await at()}`);
         await page.keyboard.press('Home'); if ((await at()) !== order[0]) throw new Error(`Home reached ${await at()}`);
+        await page.keyboard.press('ArrowRight'); if ((await at()) !== order[1]) throw new Error(`ArrowRight on the list reached ${await at()}`);
+        await page.keyboard.press('ArrowLeft'); if ((await at()) !== order[0]) throw new Error(`ArrowLeft on the list reached ${await at()}`);
         await page.keyboard.press('Backspace');
-        if ((await page.evaluate(() => window.__leaked.length)) !== 0) throw new Error(`a key on the arc reached the game: ${await page.evaluate(() => window.__leaked.join())}`);      // an arrow would walk the party or turn the camera
-        for (let i = 0; i < order.indexOf('settings'); i++) await page.keyboard.press('ArrowRight');
-        if ((await at()) !== 'settings') throw new Error(`walking round reached ${await at()}`);
+        if ((await page.evaluate(() => window.__leaked.length)) !== 0) throw new Error(`a key on the list reached the game: ${await page.evaluate(() => window.__leaked.join())}`);      // an arrow would walk the party or turn the camera
+        for (let i = 0; i < order.indexOf('settings'); i++) await page.keyboard.press('ArrowDown');
+        if ((await at()) !== 'settings') throw new Error(`walking down reached ${await at()}`);
         await page.keyboard.press('Enter'); await wait(page, () => document.getElementById('drawer').dataset.path.split('/')[0] === 'settings');      // a page of sections remembers the one it had open
         if ((await at()) !== 'drawer-title') throw new Error('focus did not move to the heading');
-        // From the heading, Up reaches the place on the strip; Left and Right move along it; Enter opens; Down comes back to the heading.
-        await page.keyboard.press('ArrowUp'); if ((await at()) !== 'settings') throw new Error(`ArrowUp from the heading reached ${await at()}`);
-        await page.keyboard.press('ArrowRight'); if ((await at()) !== 'dm') throw new Error(`ArrowRight on the strip reached ${await at()}`);
-        await page.keyboard.press('Enter'); await wait(page, () => document.getElementById('drawer').dataset.path.split('/')[0] === 'dm');
+        // Left on a page goes back to the list, with the focus on the row it came from.
+        await page.evaluate(() => window.hextable.drawer.open([])); await page.focus('#tab-dice');
+        await page.keyboard.press('Enter'); await wait(page, () => document.getElementById('drawer').dataset.path === 'dice');
+        await page.keyboard.press('ArrowLeft'); await wait(page, () => window.hextable.drawer.arc);
+        if ((await at()) !== 'dice') throw new Error(`back to the list left the focus on ${await at()}`);
+        await page.focus('#tab-dm'); await page.keyboard.press('Enter'); await wait(page, () => document.getElementById('drawer').dataset.path.split('/')[0] === 'dm');
         await openMenu(page, 'dm/fight'); await page.click('#acc-bar-dm-fight'); await wait(page, () => document.getElementById('drawer').dataset.path === 'dm');      // every section shut: the bars are a list
         // In the list of bars Up and Down move between them, Right or Enter opens one, Left or Backspace shuts it with the focus on its bar.
         await page.focus('#acc-bar-dm-fight');
@@ -470,30 +451,27 @@ async function drawerPass(browser, url, label, opts) {
         const b = await rectOf(page, '#btn-menu');
         if (Math.abs((b.l + b.r) / 2 - b.vw / 2) > 2) throw new Error('the token did not come back to the centre');
       });
-      await run.do('the sheet slides and the arc grows by default; under "Just appear" or reduced motion nothing moves at all; changing place never slides', async () => {
-        // The rectangles of the menu and its screen (or of the arc's symbols) on every frame for a while after a tap.
+      await run.do('the panel slides by default; under "Just appear" or reduced motion nothing moves at all; changing place never slides', async () => {
+        // The rectangle of the panel on every frame for a while after a tap: `open` is the menu button, `level` a row of the list.
         const frames = (what) => page.evaluate(async (w) => {
           const d = document.getElementById('drawer'), seen = [];
           const q = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(','); };
-          const snap = () => seen.push(w === 'arc' ? [...document.querySelectorAll('#arc .arc-b')].map(q).join('|') || 'hidden' : d.hidden ? 'hidden' : `${q(d)}|${q(document.getElementById('drawer-body'))}|${q(document.getElementById('menu-root'))}`);
-          if (w === 'arc') document.getElementById('btn-menu').click(); else if (w === 'open') document.querySelector('#arc [data-place="turns"]').click(); else document.getElementById('tab-dice').click();
+          const snap = () => seen.push(d.hidden ? 'hidden' : q(d));
+          if (w === 'open') document.getElementById('menu-open').click(); else document.querySelector('#menu-root [data-go="dice"]').click();
           for (let i = 0; i < 14; i++) { snap(); await new Promise((r) => requestAnimationFrame(r)); }
           return seen;
         }, what);
         const moves = (seen) => new Set(seen.filter((s) => s !== 'hidden')).size;
-        let arc = await frames('arc'); await sleep(900);
-        if (moves(arc) < 3) throw new Error(`the arc did not grow out of the die: ${arc.slice(0, 3)}`);
         let seen = await frames('open'); await sleep(900);
-        if (moves(seen) < 3) throw new Error(`the sheet did not slide: ${seen.slice(0, 4)}`);
+        if (moves(seen) < 3) throw new Error(`the panel did not slide: ${seen.slice(0, 4)}`);
         let level = await frames('level'); await sleep(300);
         if (moves(level) !== 1) throw new Error(`changing place moved the menu (R20): ${[...new Set(level)]}`);
+        if ((await page.evaluate(() => document.getElementById('drawer').dataset.path)) !== 'dice') throw new Error('the row did not open its page');
         await closeMenu(page);
         await openMenu(page, 'settings/menu');
         await page.selectOption('#set-motion', 'appear');
         if ((await page.evaluate(() => localStorage.getItem('hextable.menuMotion'))) !== '"appear"') throw new Error('Just appear was not stored');
         await closeMenu(page);
-        arc = await frames('arc'); await sleep(200);
-        if (moves(arc) !== 1 || arc[0] === 'hidden') throw new Error(`under Just appear the arc moved or came late: ${[...new Set(arc)].slice(0, 3)}`);
         seen = await frames('open'); await sleep(200);
         if (moves(seen) !== 1 || seen[0] === 'hidden') throw new Error(`under Just appear the menu moved or came late: ${[...new Set(seen)]}`);
         level = await frames('level');
@@ -502,17 +480,15 @@ async function drawerPass(browser, url, label, opts) {
         if (await shown(page, '#drawer')) throw new Error('under Just appear the menu did not go at once');
         await openMenu(page, 'settings/menu'); await page.selectOption('#set-motion', 'slide'); await closeMenu(page);
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        arc = await frames('arc'); await sleep(200);
-        if (moves(arc) !== 1) throw new Error('under reduced motion the arc moved');
         seen = await frames('open'); await sleep(200);
         if (moves(seen) !== 1) throw new Error(`under reduced motion the menu moved: ${[...new Set(seen)]}`);
         await closeMenu(page);
         await page.emulateMedia({ reducedMotion: 'no-preference' });
       });
-      if (!phone) await run.do('a wide menu is one column with the strip across its top, clear of the token wherever it sits, and takes its side from Setup', async () => {
+      if (!phone) await run.do('a wide menu is one column, its head over its page, clear of the die wherever it sits, and takes its side from Setup', async () => {
         await openMenu(page, 'settings/menu'); await sleep(900);
-        const parts = await page.evaluate(() => ['menu-strip', 'drawer-head', 'drawer-body'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), r.width > 0]; }));
-        if (!parts.every((c, i) => c[2] && (!i || c[0] >= parts[i - 1][1] - 1))) throw new Error(`the strip, the heading and the screen are not one under the other: ${JSON.stringify(parts)}`);
+        const parts = await page.evaluate(() => ['drawer-head', 'drawer-body'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), r.width > 0]; }));
+        if (!parts.every((c, i) => c[2] && (!i || c[0] >= parts[i - 1][1] - 1))) throw new Error(`the heading and the screen are not one under the other: ${JSON.stringify(parts)}`);
         // The token does not move for the column (round 6): the column leaves its strip empty, so no screen runs under it.
         const under = () => page.evaluate(() => { const t = document.getElementById('btn-menu').getBoundingClientRect(), l = document.getElementById('menu-levels').getBoundingClientRect(); return l.left < t.right && l.right > t.left && l.bottom > t.top + 1; });
         const tb = await rectOf(page, '#btn-menu');
@@ -545,8 +521,8 @@ async function drawerPass(browser, url, label, opts) {
         await page.selectOption('#set-floors', 'rooms'); await page.selectOption('#set-theme', 'classic');
         await closeMenu(page);
       });
-      await run.do('M9, Arrange: a screen under Setup; a place moves by its arrows and by a drag on its six dots, within its group; the eye hides it from the arc and the strip; the characters and Setup cannot be hidden; holding a symbol of the arc opens it', async () => {
-        const strip = () => page.$$eval('#menu-root .pr, #menu-root .menu-row', (x) => x.filter((b) => !b.hidden && b.getClientRects().length).sort((p, q) => p.getBoundingClientRect().left - q.getBoundingClientRect().left).map((b) => b.dataset.go ?? 'c'));
+      await run.do('M9, Arrange: a screen under Setup; a place moves by its arrows and by a drag on its six dots, within its group; the eye hides it from the list; the characters and Setup cannot be hidden', async () => {
+        const strip = () => page.evaluate(() => { const a = document.getElementById('menu-root'), was = a.dataset.pos; a.dataset.pos = 'here'; const out = ((x) => x.filter((b) => !b.hidden && b.getClientRects().length).sort((p, q) => p.getBoundingClientRect().top - q.getBoundingClientRect().top).map((b) => b.dataset.go ?? (b.dataset.id ? 'c' : b.id)).filter((k) => !['about', 'tab-help'].includes(k)))([...a.querySelectorAll('.pr, .menu-row')]); a.dataset.pos = was; return out; });       // the rows of the list, top to bottom; with a page up the list is not on the screen, so it is laid out for the read and put back
         const rows = () => page.$$eval('#arrange .arr-row', (x) => x.map((r) => r.dataset.key));
         const stored = (k) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), k);
         await openMenu(page, 'settings/menu'); await page.click('#set-arrange'); await wait(page, () => document.getElementById('drawer').dataset.path === 'settings/arrange');
@@ -561,10 +537,10 @@ async function drawerPass(browser, url, label, opts) {
           const r = await page.$eval(`#arrange .arr-row[data-key="${k}"]`, (li) => ({ eye: !!li.querySelector('[data-eye]'), why: li.querySelector('.arr-why')?.textContent ?? '' }));
           if (r.eye || !/^Always shown: /.test(r.why)) throw new Error(`${k} can be hidden, or does not say why not: ${JSON.stringify(r)}`);
         }
-        // one step down: Turns goes under Dice, on the strip too, and it is stored; the focus stays on the arrow
+        // one step down: Turns goes under Dice, in the list too, and it is stored; the focus stays on the arrow
         await page.click('#arrange .arr-row[data-key="turns"] [data-move="1"]');
         if ((await rows()).join() !== 'chars,dice,turns,log,settings,dm') throw new Error(`after a step down: ${await rows()}`);
-        if ((await strip()).filter((k) => k !== 'c').join() !== 'dice,turns,log,settings,dm') throw new Error(`the strip after a step: ${await strip()}`);
+        if ((await strip()).filter((k) => k !== 'c').join() !== 'dice,turns,log,settings,dm') throw new Error(`the list after a step: ${await strip()}`);
         if ((await stored('hextable.menuOrder')).join() !== 'chars,dice,turns,log,settings,dm') throw new Error('the order was not stored');
         if (!(await page.evaluate(() => document.activeElement?.matches('.arr-row[data-key="turns"] [data-move="1"]')))) throw new Error('the focus left the arrow');
         // the ends of a group: the last of Play cannot go down into This game, nor Setup up into Play
@@ -575,27 +551,24 @@ async function drawerPass(browser, url, label, opts) {
           const fire = (t, y) => h.dispatchEvent(new PointerEvent(t, { pointerId: 5, clientX: x, clientY: y, bubbles: true, isPrimary: true }));
           fire('pointerdown', y0); for (let i = 1; i <= 6; i++) { fire('pointermove', y0 + (y1 - y0) * i / 6); await new Promise((ok) => setTimeout(ok, 20)); } fire('pointerup', y1); }, [g.l + g.w / 2, g.t + g.h / 2, top.t + 4]);
         if ((await rows()).join() !== 'log,chars,dice,turns,settings,dm') throw new Error(`after the drag: ${await rows()}`);
-        if ((await strip())[0] !== 'log' || (await stored('hextable.menuOrder'))[0] !== 'log') throw new Error(`the drag did not reach the strip or the store: ${await strip()}`);
-        // the eye: Dice leaves the strip and the arc and has a row still; DM tools leaves the arc only
+        if ((await strip())[0] !== 'log' || (await stored('hextable.menuOrder'))[0] !== 'log') throw new Error(`the drag did not reach the list or the store: ${await strip()}`);
+        // the eye: Dice leaves the list and has a row of Arrange still; DM tools is never taken from the list (the DM must not lose the way to the tools)
         await page.click('#arrange .arr-row[data-key="dice"] [data-eye]'); await page.click('#arrange .arr-row[data-key="dm"] [data-eye]');
         if ((await stored('hextable.menuHidden')).join() !== 'dice,dm') throw new Error('what is hidden was not stored');
-        if ((await strip()).includes('dice') || !(await strip()).includes('dm')) throw new Error(`the strip with Dice and DM tools hidden: ${await strip()}`);
+        if ((await strip()).includes('dice') || !(await strip()).includes('dm')) throw new Error(`the list with Dice and DM tools hidden: ${await strip()}`);
         if ((await page.getAttribute('#arrange .arr-row[data-key="dice"] [data-eye]', 'aria-pressed')) !== 'true') throw new Error('the eye does not say Dice is hidden');
         await closeMenu(page); await openArc(page);
-        const arc = await page.$$eval('#arc .arc-b', (x) => x.map((b) => b.dataset.place));
-        if (arc.includes('dice') || arc.includes('dm') || arc[0] !== 'log' || !arc.includes('settings') || !arc.some((k) => k.startsWith('c:'))) throw new Error(`the arc: ${arc}`);
-        // holding a symbol of the arc for half a second opens Arrange when it is let go; a quick tap still opens the place
-        await sleep(800);                                   // the symbols grow out of the die for half a second: press one where it has come to rest
-        const b = await rectOf(page, '#arc .arc-b[data-place="turns"]');
-        await page.mouse.move(b.l + b.w / 2, b.t + b.h / 2); await page.mouse.down(); await waitShown(page, '#arc .arc-b.held'); await page.mouse.up();
-        await wait(page, () => document.getElementById('drawer').dataset.path === 'settings/arrange');
+        const list = await strip();
+        if (list.includes('dice') || list[0] !== 'log' || !list.includes('settings') || !list.includes('c')) throw new Error(`the list: ${list}`);
+        if (await shown(page, '#tab-dice')) throw new Error('Dice is hidden in Arrange and its row is on the screen');
+        await openMenu(page, 'settings/menu'); await page.click('#set-arrange'); await wait(page, () => document.getElementById('drawer').dataset.path === 'settings/arrange');
         // back goes to Setup as it was, the focus on the way in
         await page.click('#drawer-back'); await wait(page, () => document.getElementById('drawer').dataset.path === 'settings/menu');
         if ((await page.evaluate(() => document.activeElement?.id)) !== 'set-arrange') throw new Error('back did not leave the focus on Arrange the symbols');
         // Reset order puts everything back and shows everything
         await page.click('#set-arrange'); await page.click('#arr-reset');
         if ((await rows()).join() !== 'chars,turns,dice,log,settings,dm' || (await stored('hextable.menuHidden')).length) throw new Error(`after Reset order: ${await rows()}`);
-        if ((await strip()).filter((k) => k !== 'c').join() !== 'turns,dice,log,settings,dm') throw new Error(`the strip after Reset order: ${await strip()}`);
+        if ((await strip()).filter((k) => k !== 'c').join() !== 'turns,dice,log,settings,dm') throw new Error(`the list after Reset order: ${await strip()}`);
         await closeMenu(page);
       });
       if (!phone) await run.do('the menu is a dialog that slides over the map, which does not move; a press on the map closes it', async () => {
@@ -611,15 +584,18 @@ async function drawerPass(browser, url, label, opts) {
         const c2 = await rectOf(page, '#gl');
         if (c2.w !== c2.vw) throw new Error('the canvas is not full width');
       });
-      await run.do('a reaction question folds the menu; after it the menu stays away until the die is tapped, which returns it to the same place (M2)', async () => {
+      await run.do('a reaction question folds the menu; after it the menu stays away until the menu button, which carries a back mark, is tapped: it returns to the same place; the die is the sheet\'s (menu.md, Decision 5)', async () => {
         await openMenu(page, 'turns');
         await page.evaluate(() => { const h = window.hextable; h.drawer.sync({ ...h.state, prompt: { waiting: true } }); });
         await waitShown(page, '#drawer', false);
         await page.evaluate(() => { const h = window.hextable; h.drawer.sync(h.state); });
         await sleep(700);
         if (await shown(page, '#drawer')) throw new Error('the menu came back by itself after the question');
-        await page.click('#btn-menu'); await waitShown(page, '#drawer');
+        const mark = await page.evaluate(() => ({ back: document.getElementById('menu-open').classList.contains('back'), shown: !document.getElementById('menu-back').hidden, name: document.getElementById('menu-open').getAttribute('aria-label'), folded: window.hextable.drawer.folded }));
+        if (!mark.back || !mark.shown || !/back to/i.test(mark.name) || mark.folded?.[0] !== 'turns') throw new Error(`the menu button does not say it brings the page back: ${JSON.stringify(mark)}`);
+        await page.click('#menu-open'); await waitShown(page, '#drawer');
         if ((await page.evaluate(() => document.getElementById('drawer').dataset.path)) !== 'turns') throw new Error('the menu did not come back where it was');
+        if (await page.evaluate(() => document.getElementById('menu-open').classList.contains('back'))) throw new Error('the back mark stayed after the page came back');
         await closeMenu(page);
       });
       await run.do('in a fight the tracker lists the turns in the engine\'s order, top to bottom, with initiative and the turn marked', async () => {
@@ -642,7 +618,7 @@ async function drawerPass(browser, url, label, opts) {
         if (!/^Round 1 · .+'s turn$/.test(await page.$eval('#sum-turns', (e) => e.textContent.trim()))) throw new Error('the place does not say whose turn it is');
         await page.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/drawer-turns-${phone ? 'phone' : 'wide'}.png` : '/dev/null' }).catch(() => {});
       });
-      await run.do('a tap on a row selects that creature, and on a phone closes the drawer; a chip of the order strip opens it again', async () => {
+      await run.do('a tap on a row selects that creature, and on a phone closes the drawer; the turn chip opens it again', async () => {
         const id = await state(page, (S) => S.encounter.order.at(-1).id);
         if (phone) await page.tap(`#tr-list li[data-id="${id}"] .tr-main`); else await page.click(`#tr-list li[data-id="${id}"] .tr-main`);
         await wait(page, (i) => window.hextable.state && document.querySelector('#c-name')?.textContent === window.hextable.state.entities[i].name, id);
@@ -650,7 +626,7 @@ async function drawerPass(browser, url, label, opts) {
         else { await closeMenu(page); }
         // The fight starts at a foe with the party far off, so "The party has fallen" can be up by now (it comes when the beats are still): put it aside, it is not what this step is about.
         if (await shown(page, '#df .df-card')) { await page.click('#df [data-df="aside"]'); await waitShown(page, '#df .df-card', false); }
-        await page.click('#order .ord:not(.now)'); await waitShown(page, '#drawer'); await waitShown(page, '#tracker');       // #2020: the strip took the turn line's place: a chip that is not lit opens Turns
+        await page.click('#turn-chip'); await waitShown(page, '#drawer'); await waitShown(page, '#tracker');       // menu.md, Decision 4: the turn chip took the strip's place: a tap on it opens Turns
         await closeMenu(page);
       });
       // #1963, kept for the sheet (#2020, T1b: the quick bar is gone): two forms of one weapon (Javelin, Javelin (thrown)) are told apart by a name that is whole, on a row a thumb high; the Attack section is where the quick bar's chips went.
@@ -670,16 +646,16 @@ async function drawerPass(browser, url, label, opts) {
         await page.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/drawer-quick-${phone ? 'phone' : 'wide'}.png` : '/dev/null' }).catch(() => {});
       });
       await run.do('an order made in Arrange survives a reload', async () => {
-        // The fight is over before the reload: on a hero's turn the die is that hero's sheet (#2020), and this step is about the arc the die opens at any other time.
+        // The fight is over before the reload (as it was when this step read the arc).
         if (await page.evaluate(() => !!window.hextable.state.encounter)) { await page.evaluate(() => window.hextable.act({ type: 'endEncounter' })); await wait(page, () => !window.hextable.state.encounter, null, 8000); }
         await page.evaluate(() => window.hextable.drawer.open('settings/arrange'));
         await page.click('#arrange .arr-row[data-key="settings"] [data-move="1"]'); await page.click('#arrange .arr-row[data-key="chars"] [data-move="1"]');
         await page.reload(); await waitShown(page, '#lobby'); await playSolo(page); await sleep(400);
         const order = await page.evaluate(() => window.hextable.drawer.order.join());
         if (order !== 'turns,chars,dice,log,dm,settings') throw new Error(`after a reload the order is ${order}`);
-        await page.click('#btn-menu'); await waitShown(page, '#menu-arc');
-        const arc = await page.$$eval('#arc .arc-b', (x) => x.map((b) => (b.dataset.place.startsWith('c:') ? 'c' : b.dataset.place)));
-        if (arc[0] !== 'turns' || arc[1] !== 'c' || arc.at(-1) !== 'settings') throw new Error(`the arc after a reload: ${arc}`);
+        await page.click('#menu-open'); await waitShown(page, '#menu-root');
+        const arc = await page.$$eval('#menu-root .pr, #menu-root .menu-row', (x) => x.filter((b) => !b.hidden && b.getClientRects().length).sort((p, q) => p.getBoundingClientRect().top - q.getBoundingClientRect().top).map((b) => (b.dataset.id ? 'c' : b.dataset.go ?? b.id)).filter((k) => !['about', 'tab-help'].includes(k)));
+        if (arc[0] !== 'turns' || arc[1] !== 'c' || arc.at(-1) !== 'settings') throw new Error(`the list after a reload: ${arc}`);
         await page.keyboard.press('Escape');
         await page.evaluate(() => { localStorage.removeItem('hextable.menuOrder'); localStorage.removeItem('hextable.menuHidden'); });
       });
@@ -706,7 +682,7 @@ async function drawerTable(browser, url) {
         await openMenu(host, 'dm'); await host.click('#dm-table button:has-text("Let in")');
         await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
-        await openMenu(phone, []); const b = phone.locator('#arc .arc-b:has-text("Play as")').first();
+        await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
         await b.click(); await closeMenu(phone);
         await wait(phone, () => Object.values(window.hextable.state.entities).some((e) => e.owner));
       });
@@ -779,23 +755,24 @@ async function drawerLandscape(browser, url) {
         if (t.t < 0 || t.b > 390 || t.l < 0 || t.r > 844 || t.w < 44 || t.h < 44) throw new Error(`the token is at ${JSON.stringify(t)}`);
         if (await page.$('#dock')) throw new Error('the dock is still in the page');
       });
-      await run.do('the arc opens in the corner: every symbol is on the screen, at least 44 px, and none is under the token; a symbol opens its screen', async () => {
-        await page.tap('#btn-menu'); await waitShown(page, '#menu-arc');
+      await run.do('the menu button opens the list in a column: every row is on the screen sideways, at least 44 px, and the column does not run under the die; a row opens its page', async () => {
+        const mb = await boxOf('#menu-open');
+        if (mb.w < 44 || mb.h < 44 || mb.l < 0 || mb.t < 0) throw new Error(`the menu button is at ${JSON.stringify(mb)}`);
+        await page.tap('#menu-open'); await waitShown(page, '#menu-root');
         await sleep(1200);
-        const syms = await page.$$eval('#arc .arc-b', (x) => x.map((e) => { const r = e.getBoundingClientRect(); return { k: e.dataset.place, t: r.top, b: r.bottom, l: r.left, r: r.right, h: r.height, w: r.width }; }));
-        if (syms.length < 5) throw new Error(`symbols: ${JSON.stringify(syms)}`);
+        const syms = await page.$$eval('#menu-root .pr, #menu-root .menu-row', (x) => x.filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { k: e.dataset.go || e.dataset.id || e.id, t: r.top, b: r.bottom, l: r.left, r: r.right, h: r.height, w: r.width }; }));
+        if (syms.length < 7) throw new Error(`rows: ${JSON.stringify(syms)}`);
         const tok = await boxOf('#btn-menu');
         for (const r of syms) {
-          if (r.h < 44 || r.w < 44) throw new Error(`symbol ${r.k} is ${r.w} x ${r.h}`);
-          if (r.l < 0 || r.t < 0 || r.r > 844 || r.b > 390) throw new Error(`symbol ${r.k} is off the screen: ${JSON.stringify(r)}`);
-          if (r.l < tok.r && r.r > tok.l && r.b > tok.t && r.t < tok.b) throw new Error(`symbol ${r.k} is under the token: ${JSON.stringify([r, tok])}`);
+          if (r.h < 44 || r.w < 44) throw new Error(`row ${r.k} is ${r.w} x ${r.h}`);
+          if (r.l < 0 || r.r > 844) throw new Error(`row ${r.k} is off the screen: ${JSON.stringify(r)}`);
         }
-        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-arc-landscape.png` }).catch(() => {});
-        await page.tap('#arc [data-place="turns"]'); await waitShown(page, '#drawer'); await sleep(1200);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/menu-list-landscape.png` }).catch(() => {});
+        await page.tap('#menu-root [data-go="turns"]'); await waitShown(page, '#tracker'); await sleep(1200);
         const dr = await boxOf('#drawer');
         if (dr.h < 300) throw new Error(`the menu is only ${dr.h} high`);
-        const rows = await page.$$eval('#menu-root .menu-row:not([hidden]), #menu-root .pr', (x) => x.map((e) => { const r = e.getBoundingClientRect(); return { k: e.dataset.go || e.dataset.id, h: r.height, w: r.width }; }));
-        for (const r of rows) if (r.h < 44 || r.w < 44) throw new Error(`the strip's ${r.k} is ${r.w} x ${r.h}`);
+        const back = await boxOf('#drawer-back');
+        if (back.h < 44 || back.w < 44) throw new Error(`the way back to the list is ${back.w} x ${back.h}`);
         const lv = await boxOf('#menu-levels');
         if (lv.l < tok.r && lv.r > tok.l && lv.b > tok.t + 1) throw new Error(`the screen runs under the token: ${JSON.stringify([lv, tok])}`);
       });

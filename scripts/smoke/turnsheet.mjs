@@ -3,23 +3,22 @@ import { scenario, wait, state, open, placeBeside, closeMenu, menuStill, openMen
 // ---------- a turn is run from the sheet: stage T1a (docs/specs/turn-from-sheet.md; #2020) ----------
 // T1b: the bar above the die is gone from the page on every seat (no #turnline, no quick actions, no Go to active, no End turn but the sheet's), and nothing but the note sits between the die and the map.
 // Solo, at 1280x800 with a mouse and at 390x844 with touch:
-//   1. On a hero's turn the die's ring is lit and a tap on it opens that hero's sheet, whose End turn (`#c-end`, 44 px) ends the turn.
-//   2. The strip along the top says the round at its start.
-//   2b. A weapon armed and no target chosen: the sheet is folded, and a tap on the die opens the arc (it is not a silent no-op); the aim stays armed.
-//   3. With the monsters' AI off a foe's turn is the DM's: the ring is lit, and the lit chip opens the foe's sheet. With the AI on the die is the arc as before.
+//   1. On a hero's turn the die's ring is lit and a tap on it opens that hero's sheet; End turn stands beside the die (`#turn-end`, 44 px; docs/specs/menu.md, Decision 3: it was the sheet's `#c-end`) and ends the turn.
+//   2. The turn chip beside the menu button says the round (the order strip said it).
+//   2b. A weapon armed and no target chosen: a tap on the die brings the sheet (it is not a silent no-op); the aim stays armed.
+//   3. With the monsters' AI off a foe's turn is the DM's: the ring is lit, and the die opens the foe's sheet (the lit chip of the strip did). With the AI on it is not a turn the DM runs.
 // A hosted table, a DM and a player (the DM at 1280x800 and the player on a phone, then the other way round):
-//   4. The player's die opens the sheet of the hero up and its End turn ends the turn.
-//   4b. The player's own lit chip opens the player's sheet too. At 390 px every pass has no sideways scroll (`noSideways`).
-//   5. The DM's strip says the round and, under the player's hero, the player's name; on that hero's turn the die is the arc and the lit chip opens its sheet, where End turn's place says
-//      "Skip <hero>'s turn", asks once more, and then sends endTurn with skip.
+//   4. The player's die opens the sheet of the hero up and End turn beside the die ends the turn. At 390 px every pass has no sideways scroll (`noSideways`).
+//   5. The DM's chip says the round and, beside the player's hero, the player's name; on that hero's turn the DM has no End turn, and Skip turn on that hero's row of Turns
+//      asks once more, and then sends endTurn with skip.
 // T3 (solo, both sizes, then again at Large text): every filter is at least 44 px and clear of the die, whole on the screen or reached by its own row's scroll; exactly one is checked; Bonus Action
 // shows the line of words and only rows that cost one; the list is the only thing that scrolls up and down; no filter moves when the Action is spent.
 const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
 const press = (page, touch, sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
-const sheetUp = (page) => page.evaluate(() => { const d = window.hextable.drawer, b = document.getElementById('c-end'); return d.isOpen && d.tab === 'sheet' && !b.hidden && b.getClientRects().length > 0; });
+const sheetUp = (page) => page.evaluate(() => { const d = window.hextable.drawer, b = document.getElementById('turn-end'); return d.isOpen && d.tab === 'sheet' && d.path[0] === 'sheet' && !b.hidden && b.getClientRects().length > 0 && !document.getElementById('c-end'); });
 const endBox = async (page) => { await menuStill(page); return endBoxNow(page); };
-const endBoxNow = (page) => page.evaluate(() => { const b = document.getElementById('c-end'), r = b.getBoundingClientRect(); return { text: b.textContent, h: r.height, w: r.width, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; });
+const endBoxNow = (page) => page.evaluate(() => { const b = document.getElementById('turn-end'), r = b.getBoundingClientRect(); return { text: b.textContent, h: r.height, w: r.width, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; });
 // T1b: the bar is out of the page, and what stands over the die, just above it, is the map, the note or the last line (never a bar).
 const noBar = (page, who) => page.evaluate((w) => {
   const gone = ['turnline', 'turn-quick', 'turn-text', 'turn-go', 'btn-end', 'set-quick'].filter((i) => document.getElementById(i));
@@ -32,7 +31,7 @@ const noBar = (page, who) => page.evaluate((w) => {
 // #2020 review: nothing makes the page scroll sideways (390 px is the design size).
 const noSideways = (page, who) => page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth })).then((r) => { if (r.sw > r.iw) throw new Error(`the page scrolls sideways (${who}): scrollWidth ${r.sw} > ${r.iw}`); });
 const turnOf = (page) => page.evaluate(() => { const E = window.hextable.state.encounter; return E ? `${E.round}/${E.turn}/${E.order[E.turn]?.id}` : ''; });
-const roundText = (page) => page.evaluate(() => { const r = document.querySelector('#order .ord-round'); return r ? { text: r.textContent, first: r === document.getElementById('order').firstElementChild, left: r.getBoundingClientRect().left } : null; });
+const roundText = (page) => page.evaluate(() => { const c = document.getElementById('turn-chip'), r = c.querySelector('.tc-round'); return c.hidden ? null : { text: r.textContent.replace(/ \u00b7$/, ''), first: r === c.querySelector('span:not(.tc-dot)'), all: c.dataset.text, left: c.getBoundingClientRect().left, strip: !!document.getElementById('order') }; });
 
 async function solo(browser, url, label, opts) {
   await scenario(label, async (run) => {
@@ -41,7 +40,7 @@ async function solo(browser, url, label, opts) {
     try {
       const page = await ctx.newPage(); run.watch(page);
       let hero, foe;
-      await run.do('a fight begins on a hero\'s turn: the ring is lit, the strip says the round, and the die is the hero\'s sheet', async () => {
+      await run.do('a fight begins on a hero\'s turn: the ring is lit, the chip says the round, End turn stands beside the die, and the die is the hero\'s sheet', async () => {
         await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
         hero = await state(page, (S) => Object.values(S.entities).find((e) => e.kind === 'pc').id);
         await page.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
@@ -52,10 +51,10 @@ async function solo(browser, url, label, opts) {
         if ((await page.evaluate(() => window.hextable.home)) !== 'sheet') throw new Error('the ring is lit and the die is not the sheet');
         await noBar(page, 'solo'); await shot(page, `turnsheet-${tag}-nobar`);
         const r = await roundText(page);
-        if (!r || !/^Round \d+$/.test(r.text) || !r.first) throw new Error(`the strip does not start with the round: ${JSON.stringify(r)}`);
+        if (!r || !/^Round \d+$/.test(r.text) || !r.first || r.strip || !/^Round \d+ \u00b7 Your turn: /.test(r.all)) throw new Error(`the chip does not start with the round, or the strip is back: ${JSON.stringify(r)}`);
         await press(page, touch, '#btn-menu');
         await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
-        if (!(await sheetUp(page))) throw new Error('the die did not open a sheet with End turn');
+        if (!(await sheetUp(page))) throw new Error('the die did not open the sheet, or End turn is not beside the die');
         if ((await page.evaluate(() => window.hextable.state.entities && document.getElementById('c-name').textContent)) !== (await state(page, (S, h) => S.entities[h].name, hero))) throw new Error('the sheet is not the hero\'s');
         const b = await endBox(page);
         if (b.text !== 'End turn' || b.h < 43 || !b.inView) throw new Error(`End turn is not whole and a thumb high: ${JSON.stringify(b)}`);
@@ -64,7 +63,7 @@ async function solo(browser, url, label, opts) {
       });
 
       // #2020 review: an aim armed from the sheet with no target chosen folds it; the die must not be a dead tap then (it opened the arc before), and the aim is not put away by it.
-      await run.do('a weapon armed with no target chosen: the die opens the arc and does not do nothing', async () => {
+      await run.do('a weapon armed with no target chosen: the die brings the sheet and does not do nothing; the aim stays armed', async () => {
         await panelTab(page, 'attacks');
         const row = page.locator('#ap-attacks [data-row^="atk:"]:not([aria-disabled="true"])').first();
         await (touch ? row.tap() : row.click());
@@ -72,28 +71,31 @@ async function solo(browser, url, label, opts) {
         await wait(page, () => !window.hextable.drawer.isOpen);
         await press(page, touch, '#btn-menu');
         await wait(page, () => window.hextable.drawer.isOpen);
-        const at = await page.evaluate(() => ({ tab: window.hextable.drawer.tab, kind: window.hextable.mode.kind }));
-        if (at.tab === 'sheet') throw new Error(`with an aim armed the die opened the sheet: ${JSON.stringify(at)}`);
-        await closeMenu(page);
+        const at = await page.evaluate(() => ({ tab: window.hextable.drawer.tab, path: window.hextable.drawer.path.join('/'), kind: window.hextable.mode.kind }));
+        if (at.path !== 'sheet' || at.kind !== 'attack') throw new Error(`with an aim armed the die did not bring the sheet, or put the aim away: ${JSON.stringify(at)}`);
+        await page.evaluate(() => window.hextable.drawer.close(false));
+        await wait(page, () => !window.hextable.drawer.isOpen);
         await press(page, touch, '#hint-cancel');
         await wait(page, () => window.hextable.mode.kind === 'move');
         await calm(page);
       });
 
-      await run.do('the sheet\'s End turn ends the turn', async () => {
+      await run.do('End turn beside the die ends the turn', async () => {
         const was = await turnOf(page);
         await endTurnUi(page, touch);
         await wait(page, (t) => { const E = window.hextable.state.encounter; return !E || `${E.round}/${E.turn}/${E.order[E.turn]?.id}` !== t; }, was);
       });
 
-      await run.do('the die at another turn is the arc as before, and a tap on it closes the sheet that is up', async () => {
+      await run.do('a foe the AI plays is not a turn this person runs: the ring is not lit by it and no End turn stands beside the die', async () => {
         await page.evaluate(() => { document.getElementById('dm-auto').checked = true; document.getElementById('dm-auto').dispatchEvent(new Event('change')); });
         const home = await page.evaluate(() => window.hextable.home), cur = await state(page, (S) => S.entities[S.encounter.order[S.encounter.turn].id].side);
         if (cur === 'foe' && home !== 'arc') throw new Error(`a foe the AI plays: the die is ${home}`);
+        const both = await page.evaluate(() => ({ home: window.hextable.home, end: !document.getElementById('turn-end').hidden }));
+        if ((both.home === 'sheet') !== both.end) throw new Error(`End turn beside the die and the rule disagree: ${JSON.stringify(both)}`);
         await calm(page, 30000);
       });
 
-      await run.do('with the AI off a foe\'s turn is the DM\'s: the ring is lit and the lit chip opens the foe\'s sheet', async () => {
+      await run.do('with the AI off a foe\'s turn is the DM\'s: the ring is lit and the die opens the foe\'s sheet', async () => {
         await closeMenu(page);
         await page.evaluate(() => { const c = document.getElementById('dm-auto'); c.checked = false; c.dispatchEvent(new Event('change')); });
         await passTo(page, foe, { timeout: 30000 }); await calm(page, 30000);
@@ -101,10 +103,10 @@ async function solo(browser, url, label, opts) {
         if ((await page.evaluate(() => window.hextable.home)) !== 'sheet') throw new Error('a foe the DM plays by hand: the die is not its sheet');
         await closeMenu(page);
         await page.evaluate((h) => window.hextable.select(h), hero);
-        await press(page, touch, '#order .ord.now');
+        await press(page, touch, '#btn-menu');
         await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
         const at = await state(page, (S) => S.encounter.order[S.encounter.turn].id), shown = await page.evaluate(() => window.hextable.state.entities && document.getElementById('c-name').textContent);
-        if (!(await sheetUp(page)) || shown !== (await state(page, (S, i) => S.entities[i].name, at))) throw new Error(`the lit chip did not open the sheet of ${at}: ${shown}`);
+        if (!(await sheetUp(page)) || shown !== (await state(page, (S, i) => S.entities[i].name, at))) throw new Error(`the die did not open the sheet of ${at}: ${shown}`);
         await shot(page, `turnsheet-${tag}-foe`);
         await endTurnUi(page, touch);
         await wait(page, (c) => { const E = window.hextable.state.encounter; return !E || E.order[E.turn]?.id !== c; }, at);
@@ -262,14 +264,14 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(dm, () => !!window.hextable.state.encounter);
       });
 
-      await run.do('on the player\'s turn the player\'s die is the hero\'s sheet and its End turn ends the turn', async () => {
+      await run.do('on the player\'s turn the player\'s die is the hero\'s sheet and End turn stands beside the die', async () => {
         await passTo(dm, hero, { also: [pl] }); await calm(dm); await calm(pl); await closeMenu(pl);
         await wait(pl, () => document.getElementById('btn-menu').classList.contains('turn'));
         if ((await pl.evaluate(() => window.hextable.home)) !== 'sheet') throw new Error('the player\'s die is not the sheet');
         await noBar(pl, 'player'); await shot(pl, `turnsheet-${ptouch ? 'phone' : 'wide'}-player-nobar`);
         await press(pl, ptouch, '#btn-menu');
         await wait(pl, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
-        if (!(await sheetUp(pl))) throw new Error('no End turn on the player\'s sheet');
+        if (!(await sheetUp(pl))) throw new Error('the player\'s die did not open the sheet, or End turn is not beside the die');
         const b = await endBox(pl);
         if (b.text !== 'End turn' || b.h < 43 || !b.inView) throw new Error(`the player's End turn: ${JSON.stringify(b)}`);
         await shot(pl, `turnsheet-${ptouch ? 'phone' : 'wide'}-player`);
@@ -278,38 +280,46 @@ async function table(browser, url, label, dmOpts, plOpts) {
       });
 
       // #2020 review: a player's own lit chip is their sheet, as the die is (the DM's lit chip is covered below).
-      await run.do('the player\'s own lit chip opens the hero\'s sheet', async () => {
-        await press(pl, ptouch, '#order .ord.now');
-        await wait(pl, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
-        if (!(await sheetUp(pl))) throw new Error('the player\'s lit chip did not open the sheet with End turn');
+      await run.do('the player\'s chip says "Your turn" and opens Turns; the die brings the sheet back', async () => {
+        const c = await roundText(pl);
+        if (!c || !/^Round \d+ \u00b7 Your turn: /.test(c.all)) throw new Error(`the player's chip: ${JSON.stringify(c)}`);
+        await press(pl, ptouch, '#turn-chip');
+        await wait(pl, () => window.hextable.drawer.isOpen && window.hextable.drawer.path[0] === 'turns');
+        await press(pl, ptouch, '#btn-menu');
+        await wait(pl, () => window.hextable.drawer.isOpen && window.hextable.drawer.path[0] === 'sheet');
+        if (!(await sheetUp(pl))) throw new Error('the die did not bring the sheet over Turns');
         await closeMenu(pl);
       });
 
-      await run.do('the DM\'s strip says the round and the player\'s name under the hero; the DM\'s die is the arc on that turn', async () => {
+      await run.do('the DM\'s chip says the round and the player\'s name beside the hero; on that turn the DM\'s ring is not lit and no End turn stands beside the DM\'s die', async () => {
         await calm(dm); await noBar(dm, 'DM');
         const r = await roundText(dm);
-        if (!r || !/^Round \d+$/.test(r.text)) throw new Error(`the DM's strip has no round: ${JSON.stringify(r)}`);
-        const by = await dm.evaluate((h) => [...document.querySelectorAll('#order .ord')].map((c) => c.querySelector('.ord-by')?.textContent ?? ''), hero);
-        if (by.filter((x) => x === 'Cal').length !== 1) throw new Error(`the DM's strip does not name Cal once: ${JSON.stringify(by)}`);
-        if ((await dm.evaluate(() => window.hextable.home)) !== 'arc') throw new Error('on another player\'s turn the DM\'s die is not the arc');
-        if (await dm.evaluate(() => document.getElementById('btn-menu').classList.contains('turn'))) throw new Error('the DM\'s ring is lit on a player\'s turn');
+        if (!r || !/^Round \d+$/.test(r.text) || r.strip) throw new Error(`the DM's chip has no round, or the strip is back: ${JSON.stringify(r)}`);
+        if (!/^Round \d+ \u00b7 .+ \(Cal\)$/.test(r.all)) throw new Error(`the DM's chip does not name Cal: ${JSON.stringify(r)}`);
+        if ((await dm.evaluate(() => window.hextable.home)) !== 'arc') throw new Error('on another player\'s turn the turn is said to be the DM\'s');
+        if (await dm.evaluate(() => document.getElementById('btn-menu').classList.contains('turn') || !document.getElementById('turn-end').hidden)) throw new Error('the DM\'s ring is lit, or End turn stands beside the DM\'s die, on a player\'s turn');
         await shot(dm, `turnsheet-${tag}-dmstrip`);
         if (touch) await noSideways(dm, 'DM');
       });
 
-      await run.do('the lit chip opens the hero\'s sheet, where Skip asks once more and then skips', async () => {
-        await press(dm, touch, '#order .ord.now');
-        await wait(dm, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
-        if (!(await sheetUp(dm))) throw new Error('the lit chip did not open a sheet with the end button');
-        const b = await endBox(dm);
-        if (!/^Skip .+'s turn$/.test(b.text) || b.h < 43 || !b.inView) throw new Error(`Skip is not whole and a thumb high: ${JSON.stringify(b)}`);
+      await run.do('the chip opens Turns, where Skip turn on the hero\'s row asks once more and then skips', async () => {
+        const skip = `#tr-list li[data-id="${hero}"] button[data-do="skip"]`;
+        await press(dm, touch, '#turn-chip');
+        await wait(dm, () => window.hextable.drawer.isOpen && window.hextable.drawer.path[0] === 'turns');
+        await waitShown(dm, '#tracker'); await menuStill(dm);
+        await dm.evaluate(() => { const e = document.getElementById('tr-edit'); if (e && e.getClientRects().length && e.getAttribute('aria-pressed') !== 'true') e.click(); });      // on a phone the DM's buttons fold away until Edit
+        await waitShown(dm, skip);
+        await dm.locator(skip).scrollIntoViewIfNeeded();
+        const b = await dm.evaluate((sel) => { const e = document.querySelector(sel), r = e.getBoundingClientRect(); return { text: e.textContent, h: r.height, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; }, skip);
+        if (b.text !== 'Skip turn' || b.h < 43 || !b.inView) throw new Error(`Skip is not whole and a thumb high: ${JSON.stringify(b)}`);
+        await dm.waitForFunction(() => !window.hextable.timeline.busy());
         const turn = await turnOf(dm), n = sent.length;
-        await press(dm, touch, '#c-end');
-        await wait(dm, () => /Tap again$/.test(document.getElementById('c-end').textContent));
+        await press(dm, touch, skip);
+        await wait(dm, (sel) => /^Tap again to skip$/.test(document.querySelector(sel)?.textContent ?? ''), skip);
         await sleep(300);
         if ((await turnOf(dm)) !== turn || sent.slice(n).some((a) => a.type === 'endTurn')) throw new Error('the first tap ended the turn');
         await shot(dm, `turnsheet-${tag}-skip`);
-        await press(dm, touch, '#c-end');
+        await press(dm, touch, skip);
         await wait(dm, (t) => { const E = window.hextable.state.encounter; return !E || `${E.round}/${E.turn}/${E.order[E.turn]?.id}` !== t; }, turn);
         if (!sent.slice(n).some((a) => a.type === 'endTurn' && a.skip === true && a.actor === hero)) throw new Error(`no endTurn with skip was sent: ${JSON.stringify(sent.slice(n))}`);
       });

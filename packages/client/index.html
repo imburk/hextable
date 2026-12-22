@@ -139,6 +139,11 @@
     <!-- The connection (Decision 5): a line of words at the foot of the list, at a table with a server. linkdot.js writes it; nothing pops up. -->
     <p id="link-line" role="status" hidden></p>
   </nav>
+  <!-- More (one-token-menu.md, Decision 4c): the list of every place, for a table with more places than the arc had slots. The arc is gone and the first level is that list now
+       (docs/specs/menu.md, Decision 5), so nothing opens this level; menu.md's M2 does not name it among the parts that go, and it is left, empty, for the stage that takes Arrange over the list. -->
+  <nav id="menu-table" class="menu-level" aria-label="Every place" data-pos="over" hidden>
+    <ul id="more-list" class="menu-list"></ul>
+  </nav>
 <div id="drawer-body" class="menu-level">
     <section id="tracker" class="tabpanel" role="region" aria-labelledby="drawer-title" hidden></section>
     <section id="sheet" class="tabpanel" role="region" aria-labelledby="drawer-title" hidden>

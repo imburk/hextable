@@ -19,11 +19,18 @@ export default async function menushift(browser, url) {
         const before = await look();
         if (!before.eye) throw new Error('could not read the camera');
         const same = (what, now) => { if (JSON.stringify([now.client, now.rect, now.eye]) !== JSON.stringify([before.client, before.rect, before.eye])) throw new Error(`${what}: the map moved: ${JSON.stringify(before)} -> ${JSON.stringify(now)}`); };
-        await run.do('the arc leaves the map where it was', async () => {
-          await page.click('#btn-menu'); await waitShown(page, '#menu-arc'); await sleep(900);
-          same('the arc', await look());
+        await run.do('the list leaves the map where it was', async () => {
+          await page.click('#menu-open'); await waitShown(page, '#menu-root'); await sleep(900);
+          same('the list', await look());
           await closeMenu(page); await sleep(400);
-          same('after the arc', await look());
+          same('after the list', await look());
+        });
+        // docs/specs/menu.md, Decision 2: the die pulls out the selected character's sheet, out of a fight too, and the map stays where it was.
+        await run.do('the sheet, pulled out by the die, leaves the map where it was', async () => {
+          await page.click('#btn-menu'); await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet'); await sleep(900);
+          same('the sheet', await look());
+          await page.click('#btn-menu'); await waitShown(page, '#drawer', false); await sleep(500);
+          same('after the sheet', await look());
         });
         for (const path of ['turns', 'dice', 'log', 'settings']) {
           await run.do(`the ${path} screen slides over the map`, async () => {

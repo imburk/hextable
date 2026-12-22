@@ -223,7 +223,7 @@ async function solo(browser, url, label, opts) {
         await walkTo(page, 'fighter');
         const me = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
         await page.evaluate((i) => window.hextable.select(i), me);
-        await waitTab(page, 'all'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#c-end');
+        await waitTab(page, 'all'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#turn-end');
         // #2020: End turn is the sheet's
         const bars = await sections(page);
         if (bars[0] !== 'attacks' || !bars.includes('move')) throw new Error(`Attack first and Move: ${bars}`);
@@ -400,7 +400,7 @@ async function table(browser, url) {
           await wait(host, () => window.hextable.waiting === 0, null, 15000);
           await sleep(100);
         }
-        await waitTab(phone, 'all'); await waitShown(phone, '#c-end'); await waitShown(phone, '#ap-attacks');
+        await waitTab(phone, 'all'); await waitShown(phone, '#turn-end'); await waitShown(phone, '#ap-attacks');
         await clear(phone, true, true);
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }

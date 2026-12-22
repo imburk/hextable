@@ -78,6 +78,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   for (const b of rootList.querySelectorAll('.menu-row[data-go], .menu-row[data-menu-open]')) {
     const k = b.dataset.go ? placeSymbol(b.dataset.go) : 'help', i = document.createElement('span'), c = document.createElement('span');
     i.className = 'mr-sym'; i.setAttribute('aria-hidden', 'true'); i.dataset.sym = k ?? ''; i.innerHTML = symbol(k);
+    if (b.dataset.go) b.dataset.place = b.dataset.go;       // the place a row opens, by the name the arc's symbols had (a character's row is `c:<id>`, app.js): what finds a row by its place still does
     c.className = 'mr-chev'; c.setAttribute('aria-hidden', 'true'); c.textContent = '\u203a';
     b.prepend(i); b.append(c);
   }
@@ -531,8 +532,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (tap) tapMap(tap.x, tap.y, tap.type);
   });
 
-  // ---- keys: m toggles (not while typing); Escape closes whatever is out. In a list Up and Down move between rows and Right or Enter opens one; Left or Backspace
-  // goes back a level (a page of the menu to the list). Tab stays inside while it covers the map ----
+  // ---- keys: m toggles (not while typing); Escape closes whatever is out. In a list Up and Down move between rows and Right or Enter opens one (on the menu's own list Left and
+  // Right move too, and Enter opens); Left or Backspace goes back a level (a page of the menu to the list). Tab stays inside while it covers the map ----
   const seen = (b) => !b.hidden && b.getClientRects().length > 0;
   addEventListener('keydown', (ev) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName) || ev.target.isContentEditable;
@@ -555,20 +556,23 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       const onList = !leafOf(path);
       const row = ev.target.closest?.('#menu-root .menu-row, #menu-root .pr, #drawer-body .menu-row, #drawer-body .acc-bar');
       if (onList && ev.target === title && ev.key === 'ArrowDown') { const first = listRows().find(seen); if (first) { eat(); first.focus({ preventScroll: true }); return; } }      // from the heading, Down reaches the list
-      if (row && /^(ArrowUp|ArrowDown|Home|End)$/.test(ev.key)) {
+      // On the list itself Left and Right move between the rows as Up and Down do (they moved round the arc and along the strip, and the list has no level to go back to or sideways); Enter opens a row.
+      const inList = !!row && rootList.contains(row);
+      if (row && (/^(ArrowUp|ArrowDown|Home|End)$/.test(ev.key) || (inList && /^(ArrowLeft|ArrowRight)$/.test(ev.key)))) {
         const acc = row.closest('.tabpanel.acc');             // a page's bars, and the row under them, are one list for the arrow keys
         const rows = (rootList.contains(row) ? listRows() : [...(acc ? acc.querySelectorAll(':scope > .acc-sec > .acc-h > .acc-bar, :scope > .acc-all .menu-row') : row.closest('ul').querySelectorAll('.menu-row'))]).filter(seen);
-        const i = rows.indexOf(row), next = ev.key === 'Home' ? rows[0] : ev.key === 'End' ? rows.at(-1) : rows[Math.max(0, Math.min(rows.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)))];
-        eat(); next?.focus({ preventScroll: true }); return;
+        const i = rows.indexOf(row), next = ev.key === 'Home' ? rows[0] : ev.key === 'End' ? rows.at(-1) : rows[Math.max(0, Math.min(rows.length - 1, i + (/^(ArrowDown|ArrowRight)$/.test(ev.key) ? 1 : -1)))];
+        eat(); next?.focus({ preventScroll: true }); if (inList) next?.scrollIntoView?.({ block: 'nearest' }); return;
       }
-      if (onList && /^(ArrowUp|ArrowDown)$/.test(ev.key)) { eat(); return; }      // behind the list the arrow keys walk the party: not while it is up
+      if (onList && !row && /^(ArrowUp|ArrowDown|ArrowRight)$/.test(ev.key)) { eat(); return; }      // behind the list the arrow keys walk the party: not while it is up
       if (row && ev.key === 'ArrowRight') { eat(); if (row.getAttribute('aria-expanded') !== 'true') row.click(); return; }
       if ((ev.key === 'ArrowLeft' || ev.key === 'Backspace') && row?.classList.contains('acc-bar') && isFlat(leafOf(path)) && row.getAttribute('aria-expanded') === 'true') { eat(); row.click(); return; }      // flat: Left shuts the section whose bar has the focus
       if ((ev.key === 'ArrowLeft' || ev.key === 'Backspace') && back()) { eat(); return; }
       // With no level to go back to, the key must still not reach the game (ArrowLeft walks the party or turns the camera behind the menu).
       if ((ev.key === 'ArrowLeft' || ev.key === 'Backspace')) { eat(); return; }
     }
-    if (!typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === 'm' && $('lobby').hidden) { ev.preventDefault(); toggle(); }
+    // M: the menu, by the keys. The focus goes to the first row of the list (as it went to the first symbol of the arc), so the arrow keys and Enter are at once the list's.
+    if (!typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === 'm' && $('lobby').hidden) { ev.preventDefault(); toggle(); if (isOpen && !held && !leafOf(path)) listRows().find(seen)?.focus({ preventScroll: true }); }
   }, true);
 
   // ---- a drag on the handle (a sheet: down) or on the header (columns: toward the edge they came from) closes it; a tap on the handle does too ----

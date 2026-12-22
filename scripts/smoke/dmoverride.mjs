@@ -14,11 +14,10 @@ async function solo(browser, url, label, opts) {
     const touch = !!opts.hasTouch, tag = touch ? 'phone' : 'wide', ctx = await browser.newContext(opts);
     try {
       const page = await ctx.newPage(); run.watch(page);
-      await run.do('two taps reach the block: the die, then DM tools; it is on screen, with every control at least 44 px', async () => {
+      await run.do('two taps reach the block: the menu button, then DM tools; it is on screen, with every control at least 44 px', async () => {
         await open(page, url); await playSolo(page); await closeMenu(page);
-        await press(page, touch, '#btn-menu'); await waitShown(page, '#menu-arc');
-        await page.waitForFunction(() => document.getElementById('menu-arc').classList.contains('out'), null, { timeout: 5000 });
-        await press(page, touch, '#arc [data-place="dm"]');
+        await press(page, touch, '#menu-open'); await waitShown(page, '#menu-root'); await menuStill(page);
+        await press(page, touch, '#menu-root [data-go="dm"]');
         await waitShown(page, '#dm-override'); await menuStill(page);
         for (const id of ['dmo-who', 'dmo-amt', 'dmo-heal', 'dmo-dmg', 'dmo-full', 'dmo-move', 'dmo-skip', 'dmo-undo']) {
           const b = await box(page, id);
@@ -64,9 +63,8 @@ async function solo(browser, url, label, opts) {
       });
       await run.do('Skip turn is off outside a fight; in one it names the creature and ends its turn', async () => {
         await open(page, url); await playSolo(page); await closeMenu(page);
-        await press(page, touch, '#btn-menu'); await waitShown(page, '#menu-arc');
-        await page.waitForFunction(() => document.getElementById('menu-arc').classList.contains('out'), null, { timeout: 5000 });
-        await press(page, touch, '#arc [data-place="dm"]'); await waitShown(page, '#dm-override'); await menuStill(page);
+        await press(page, touch, '#menu-open'); await waitShown(page, '#menu-root'); await menuStill(page);
+        await press(page, touch, '#menu-root [data-go="dm"]'); await waitShown(page, '#dm-override'); await menuStill(page);
         if (!(await page.locator('#dmo-skip').isDisabled())) throw new Error('Skip turn is enabled with no fight');
         await page.evaluate(() => { const h = window.hextable; h.act({ type: 'setting', key: 'autoEngage', value: false }); });
         await page.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }); });

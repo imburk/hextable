@@ -142,7 +142,7 @@ test('the page: the menu button and the chip are in the top left, the badge is o
   assert.match(html, /<div id="topbar" hidden>\s*<button type="button" id="menu-open"[^>]*aria-controls="drawer"[^>]*>[\s\S]*?<b id="menu-badge" hidden><\/b><\/button>\s*<button type="button" id="turn-chip" hidden>/);
   assert.match(html, /<div id="menu-levels">\s*<!--[^>]*-->\s*<nav id="menu-root" class="menu-level"/, 'the list is a level of the panel');
   assert.match(html, /<p id="link-line" role="status" hidden><\/p>\s*<\/nav>/, 'the connection line is the foot of the list');
-  assert.doesNotMatch(html, /id="(menu-arc|arc|menu-strip|strip-prev|strip-next|order|c-end|link-dot|link-note|more-list)"/);
+  assert.doesNotMatch(html, /id="(menu-arc|arc|menu-strip|strip-prev|strip-next|order|c-end|link-dot|link-note)"/);
   assert.doesNotMatch(drawer, /menuarc|arcLayout|paintArc|paintStrip/);
   assert.match(drawer, /menuBtn\.addEventListener\('click', \(\) => menuTap\(menuBtn\)\)/);
   assert.match(app, /\$\('turn-chip'\)\.onclick = \(ev\) => D\.open\('turns', ev\.currentTarget\);/, 'a tap on the chip opens the menu at Turns');

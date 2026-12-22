@@ -53,7 +53,7 @@ async function table(browser, url) {
       });
 
       await run.do('both act: the player takes a character and moves it, the DM changes another and the player sees it', async () => {
-        await openMenu(pl, []); const b = pl.locator('#arc .arc-b:has-text("Play as")').first();
+        await openMenu(pl, []); const b = pl.locator('#menu-root #party .pr:has-text("Play as")').first();
         name = (await b.locator('.ab-label').textContent()).replace('Play as ', '').trim();
         id = await pl.evaluate((n) => Object.values(window.hextable.state.entities).find((e) => e.name === n).id, name);
         await b.click(); await closeMenu(pl);

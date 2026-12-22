@@ -21,7 +21,7 @@ async function geometry(page, vw, vh) {
   const b = await rect(page, '#new-version');
   if (!b) throw new Error('no banner');
   if (b.l < 8 || b.t < 0 || b.r > vw - 8 || b.b > vh) throw new Error(`banner leaves the screen or the frame: ${JSON.stringify(b)}`);
-  for (const sel of ['#order', '#wait-note', '#chips', '#readonly-bar', '#dock', '#ap-body']) if (overlap(b, await rect(page, sel))) throw new Error(`banner covers ${sel}`);
+  for (const sel of ['#menu-open', '#turn-chip', '#turn-end', '#wait-note', '#chips', '#readonly-bar', '#dock', '#ap-body']) if (overlap(b, await rect(page, sel))) throw new Error(`banner covers ${sel}`);
   for (const sel of ['#new-version-reload', '#new-version-later']) { const r = await rect(page, sel); if (r.r - r.l < 44 || r.b - r.t < 44) throw new Error(`${sel} is under 44px`); }
 }
 

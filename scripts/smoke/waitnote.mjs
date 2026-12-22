@@ -64,12 +64,12 @@ async function solo(browser, url, label, opts) {
         // Quiet: the long-turn note has no pulse and no glow.
         const loud = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('wait-note')); return { animation: c.animationName, glow: c.boxShadow }; });
         if (loud.animation !== 'none' || loud.glow !== 'none') throw new Error(`the timer pulses or glows: ${JSON.stringify(loud)}`);
-        // #2020 (T1b): the nudge says where End turn is, and a tap on it opens the sheet, where End turn is the thing outlined.
+        // #2020 (T1b): the nudge says where End turn is, and a tap on it opens the sheet, and End turn (beside the die since menu.md) is the thing outlined.
         if (await page.evaluate(() => document.getElementById('wait-note').disabled)) throw new Error('the nudge is not a button');
         await (opts.hasTouch ? page.locator('#wait-note').tap() : page.click('#wait-note'));
-        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-end').getClientRects().length > 0, null, 5000);
-        const mark = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('c-end')); return { style: c.outlineStyle, width: c.outlineWidth }; });
-        if (mark.style === 'none' || parseFloat(mark.width) < 1) throw new Error(`End turn is not outlined on the sheet: ${JSON.stringify(mark)}`);
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('turn-end').getClientRects().length > 0, null, 5000);
+        const mark = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('turn-end')); return { style: c.outlineStyle, width: c.outlineWidth }; });
+        if (mark.style === 'none' || parseFloat(mark.width) < 1) throw new Error(`End turn, beside the die, is not outlined: ${JSON.stringify(mark)}`);
         await shot(page, `waitnote-${tag}-nudge-sheet`);
         await closeMenu(page);
         // #2020 review of T1b: with an aim armed (no target chosen) the sheet stays shut for the die, but the nudge is a live button: its tap puts the aim down and opens the sheet, End turn outlined.
@@ -84,9 +84,9 @@ async function solo(browser, url, label, opts) {
           await wait(page, () => window.hextable.mode.kind === 'move', null, 4000);
         } else {
           await page.click('#wait-note', { timeout: 8000 });
-          await wait(page, () => window.hextable.mode.kind === 'move' && window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-end').getClientRects().length > 0, null, 5000)
+          await wait(page, () => window.hextable.mode.kind === 'move' && window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('turn-end').getClientRects().length > 0, null, 5000)
             .catch(async () => { throw new Error(`the nudge's tap with an aim armed: ${JSON.stringify(await page.evaluate(() => ({ mode: window.hextable.mode.kind, open: window.hextable.drawer.isOpen, tab: window.hextable.drawer.tab })))}`); });
-          const mark2 = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('c-end')); return { style: c.outlineStyle, width: c.outlineWidth }; });
+          const mark2 = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('turn-end')); return { style: c.outlineStyle, width: c.outlineWidth }; });
           if (mark2.style === 'none' || parseFloat(mark2.width) < 1) throw new Error(`End turn is not outlined after the nudge cancelled an aim: ${JSON.stringify(mark2)}`);
         }
         await closeMenu(page);

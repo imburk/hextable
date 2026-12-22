@@ -98,9 +98,9 @@ async function tabs(browser, url, label, opts) {
         await tap('#btn-menu');
         await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
         await panelTab(page, 'attacks');
-        const look = () => page.evaluate(() => ({ rows: [...document.querySelectorAll('#ap-attacks [data-row]')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.row, h: r.height, l: r.left, r: r.right }; }), vw: innerWidth, end: !document.getElementById('c-end').hidden }));
+        const look = () => page.evaluate(() => ({ rows: [...document.querySelectorAll('#ap-attacks [data-row]')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.row, h: r.height, l: r.left, r: r.right }; }), vw: innerWidth, end: !document.getElementById('turn-end').hidden }));
         const q = await look(), sword = q.rows.find((r) => r.id === 'atk:longsword');
-        if (!sword || q.rows.some((r) => r.h < 44 || r.l < 0 || r.r > q.vw) || !q.end) throw new Error(`the Attack rows do not fit, have no longsword, or End turn is gone from the sheet: ${JSON.stringify(q)}`);
+        if (!sword || q.rows.some((r) => r.h < 44 || r.l < 0 || r.r > q.vw) || !q.end) throw new Error(`the Attack rows do not fit, have no longsword, or End turn is not beside the die: ${JSON.stringify(q)}`);
         await tap('#ap-attacks [data-row="atk:longsword"]');
         await wait(page, () => window.hextable.mode.kind === 'attack' && window.hextable.mode.id === 'longsword');
         await waitShown(page, '#drawer', false);

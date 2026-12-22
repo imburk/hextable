@@ -7,7 +7,7 @@ import { sleep, scenario, wait, calm, state, open, playSolo, settle, closeMenu, 
 // big as the size says; the buttons a turn uses are at least 44 px; a label is as big as the size says and the camera's clear part of the map is inside the margin; then a turn is played
 // (arm an attack, tap the goblin, end the turn) and there is no page error. Second pass (#1852): a spell card and a scroll tip opened at the screen's right and bottom edges, the companions chooser, the legendary
 // bar and the handout viewer shown, stay whole on the screen, inside the margin and as big as the size says. With SMOKE_SHOTS=<dir> a picture of each is kept. Settings offers the sizes of the screen: three from 600 px wide, two below.
-const ROOTS = '#hint, #join, #cam, #cam-fly, #cam-party, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b, #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser, #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, .spellcard, .scrolltip, #link-note';
+const ROOTS = '#hint, #join, #cam, #cam-fly, #cam-party, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #topbar, #turn-end, #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser, #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, .spellcard, .scrolltip';
 const BIG = { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
 // Which boxes are laid over the map now: their page rectangles, and which of them overlap.
@@ -149,11 +149,12 @@ async function tvPass(browser, url, label, opts, want) {
         await tapGuarded(page, touch, foe);
         await wait(page, (n) => window.hextable.state.timeline.length > n, tl, 8000);
         await calm(page);
-        // #2020 (T1b): End turn is the sheet's: the die opens it, and the button is at least 44 px at the size asked.
-        await (touch ? page.locator('#btn-menu').tap() : page.locator('#btn-menu').click());
-        await page.locator('#c-end:not([hidden])').waitFor({ state: 'visible', timeout: 8000 }); await menuStill(page);
-        const end = await page.evaluate(() => { const r = document.getElementById('c-end').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; });
-        if (Math.min(end.w, end.h) < 44 || !end.inView) throw new Error(`End turn on the sheet is under 44 px or off the screen: ${JSON.stringify(end)}`);
+        // docs/specs/menu.md, Decision 3: End turn stands beside the die (it was the sheet's, #2020 T1b), at least 44 px at the size asked and clear of the die; the menu button and the turn chip are 44 px too.
+        await page.locator('#turn-end:not([hidden])').waitFor({ state: 'visible', timeout: 8000 }); await menuStill(page);
+        const end = await page.evaluate(() => { const q = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: Math.round(r.width), h: Math.round(r.height), inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; }; return { end: q('turn-end'), die: q('btn-menu'), open: q('menu-open'), chip: q('turn-chip') }; });
+        if (Math.min(end.end.w, end.end.h) < 44 || !end.end.inView) throw new Error(`End turn beside the die is under 44 px or off the screen: ${JSON.stringify(end)}`);
+        if (end.end.r > end.die.l && end.end.l < end.die.r && end.end.b > end.die.t && end.end.t < end.die.b) throw new Error(`End turn overlaps the die: ${JSON.stringify(end)}`);
+        if (Math.min(end.open.w, end.open.h) < 44 || !end.open.inView || end.chip.h < 44 || !end.chip.inView || end.chip.l < end.open.r) throw new Error(`the menu button or the turn chip is under 44 px, off the screen, or they overlap: ${JSON.stringify(end)}`);
         await endTurnUi(page, touch);
         await wait(page, (i) => { const S = window.hextable.state; return !S.encounter || S.encounter.order[S.encounter.turn]?.id !== i; }, hero, 20000);
       });
