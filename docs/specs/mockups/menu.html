@@ -75,6 +75,7 @@ body.wide #qchat { top: auto; bottom: 92px; left: calc(50% + 44px); right: auto;
 .panel .scroll { overflow: auto; flex: 1; padding: 8px; }
 /* the menu: from the left edge. A column on a computer; on a phone the full height, the width less 44 px */
 #menu { top: 0; bottom: 0; left: 0; width: min(420px, calc(100% - 44px)); border-width: 0 1px 0 0; }
+body:not(.wide) #menu { padding-bottom: 92px; }       /* a phone: the connection line stands above the die's line */
 #menu header { flex-direction: row; } #menu header .x { order: -1; min-width: 44px; font-size: 20px; padding: 0; }
 .row { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; min-height: 52px; margin-bottom: 6px; background: var(--panel-2); }
 .row .n { font-weight: 600; } .row small { display: block; color: var(--muted); font-weight: 400; } .row .go { color: var(--muted); }
