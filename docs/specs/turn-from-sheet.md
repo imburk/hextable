@@ -1,7 +1,6 @@
 # Spec: a turn is run from the character sheet
 
-Status: draft by an agent (#2020), 21 December 2026; not yet reviewed by the owner. T1a is built (the bar's jobs have their new homes and the bar
-still stands); T1b, T2, T3 and T4 are not. A design job: no code is written by this spec.
+Status: draft by an agent (#2020), 21 December 2026; not yet reviewed by the owner. T1a, T1b, T2, T3 and T4 are built ("Build notes" at the end).
 
 Where this spec and [`one-token-menu.md`](one-token-menu.md), [`table-ui.md`](table-ui.md) or [`player-screen.md`](player-screen.md)
 differ, this one wins. What it replaces is listed under "What this replaces".
@@ -327,3 +326,14 @@ the bar gone and its jobs not yet moved.
    pick one filter … the others you can switch between them").
 4. **On a computer, should the sheet stay open beside the map through my turn?** Default: no. It folds for an aim and the die
    brings it back, the same as a phone; a menu that stays was taken out on his word (#888).
+
+## Build notes (T4)
+
+- **Keys.** The digits choose the filters drawn, in order (1 to 9). On a filter, the arrow keys, Home and End move and choose (`radioStep`, `keys.js`); Tab goes into the filters once,
+  at the chosen one. The drawer leaves those keys to the filters (`drawer.js`), and the walk keys never see them.
+- **The setting.** Setup, "Open my sheet when my turn starts", off, kept on the device (`hextable.sheetOnTurn`). "My turn" is the die's own rule (`turnHome`): a hero I play, or for the
+  DM a creature run by hand. It does not open over another page of the menu, a question or an aim, nor on joining a table in the middle of a turn.
+- **The hint.** "Your turn: the die opens your sheet." once on a device (`hextable.turnTold`), at the first such turn, when the setting is off.
+- **A phone on its side** (500 px high or less, the column shape): two filters on a line, so All and the four times show without a scroll, and the rail ends above the die, which takes
+  the bottom-left corner there. The kinds are reached by the rail's own scroll. The list keeps the full height, about 210 px at 844 x 390.
+- **TV and Large** need no rule of their own: the drawer is zoomed, and at Large on a computer the rail scrolls by itself.

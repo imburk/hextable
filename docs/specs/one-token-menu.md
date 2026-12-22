@@ -1,5 +1,7 @@
 # Spec: one token, one menu, a clean screen; dice that stay, say whose, and can be thrown
 
+Superseded in part by [`turn-from-sheet.md`](turn-from-sheet.md) (#2020): a turn is run from the character sheet, with no turn bar; where the two differ, that spec wins.
+
 Status: draft by an agent, revised after the owner tried the mockup (round 2, 19 November
 2026: "Owner's feedback, round 2" below). Issue #527. A design job:
 this spec and a clickable picture, [`mockups/one-token-menu.html`](mockups/one-token-menu.html)
