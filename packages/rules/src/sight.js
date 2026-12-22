@@ -20,17 +20,26 @@ function crossAt(p, q, a, b) {
 }
 // Is the straight line from point p at height zp to point q at height zq stopped by anything in
 // the lists named? A wall stops it if the line is below the wall's top where they meet.
-function stopped(map, B, p, zp, q, zq, lists) {
+// `deep` (a line of sight between two levels, #2056): a wall stands on the rock under it, so it stops the line under its foot too, down to the floor of the level next below (`footOf`).
+function stopped(map, B, p, zp, q, zq, lists, deep = false) {
   for (const l of map.levels) {
-    if (Math.max(zp, zq) + EYE < l.z || Math.min(zp, zq) + EYE >= l.z + WALL_HEIGHT) continue;
+    const foot = deep ? footOf(map, l) : l.z;
+    if (Math.max(zp, zq) + EYE < foot || Math.min(zp, zq) + EYE >= l.z + WALL_HEIGHT) continue;
     for (const what of lists) for (const [a, b] of B.segments(l.id, what)) {
       const t = crossAt(p, q, a, b);
       if (t === null) continue;
       const z = zp + EYE + t * (zq - zp);
-      if (z >= l.z && z < l.z + WALL_HEIGHT) return true;
+      if (z >= foot && z < l.z + WALL_HEIGHT) return true;
     }
   }
   return false;
+}
+// How far down the rock under a level's walls goes: to the floor of the level next below it, or without end under the lowest. (Not to the top of that level's walls only: the eye is at the middle of its
+// hex over its own floor, and a line steeply down from it to the hex beside it is under such a foot before it is past the wall.)
+function footOf(map, l) {
+  let foot = -Infinity;
+  for (const m of map.levels) if (m.z < l.z && m.z > foot) foot = m.z;
+  return foot;
 }
 // ---------- floors on the way between two levels (#2047) ----------
 // A line of sight between two levels is stopped by a floor it passes through, in any column along it (`floorBetween` reads only the column of the lower end). A floor is a level's tile at its height,
@@ -41,6 +50,32 @@ function stopped(map, B, p, zp, q, zq, lists) {
 const SAMPLE = FT / 2;                                     // how far apart the line is looked at for the columns it crosses: a hex is 5 feet across
 const floorOf = (sf) => (sf.tile.t === 'water' && Number.isFinite(sf.tile.depth) ? sf.z - sf.tile.depth : sf.z);
 const crossLevels = (map, a, b) => map.levels.length > 1 && under(map, a)?.level !== under(map, b)?.level;
+// ---------- the rock of a level (#2056) ----------
+// A level's height is solid wherever the level has no tile: the rock its rooms are cut in, the ground beside a cellar. A line between two levels that crosses that height in such a column is stopped, unless
+// the map says the column is open there:
+//   - open to the sky: the column has a floor under that height and none over it (a hole in a yard over a cellar, the edge of a loft or a roof, the foot of a cliff);
+//   - a stair: the floor next under that height in the column is a step, a tile raised from its own level (`h` above 0), as the steps of a stair up to this level are;
+//   - a way the map names: an object in the column that joins two places (`to`: a ladder, a well's) or that drops (`fall`: a pit), or the place one leads to.
+// A column with no tile at all is no opening (nothing is there to see into: it is the rock, or what lies beyond the map), nor is one with a floor over that height and no stair or way in it (a room of a
+// lower level with no tile of this level over it, under a floor higher up: its ceiling is rock).
+// And a wall stands on rock (`stopped`, `deep`): a line between two levels that passes under the foot of a wall is stopped by it, down to the floor of the level next below. That is what tells
+// the edge of a cellar (walled: rock beyond it) from the rim of a hole or the edge of a roof (not walled: air), where the tiles alone are the same.
+const ways = new WeakMap();
+function waysOf(map) {
+  const sig = barriers(map).sig;
+  let had = ways.get(map);
+  if (had?.sig === sig && had.n === (map.objects?.length ?? 0)) return had.at;
+  const at = new Set();
+  for (const o of map.objects ?? []) if (o.at && (o.to || Number.isInteger(o.fall))) { at.add(col(o.at)); if (o.to) at.add(col(o.to)); }
+  ways.set(map, had = { sig, n: map.objects?.length ?? 0, at });
+  return at;
+}
+function opening(map, sfs, z, k) {
+  let last = null, roofed = false;
+  for (const sf of sfs) { if (sf.z > z) { roofed = true; break; } last = sf; }       // lowest first: `last` is the floor next under that height
+  if (!last) return roofed ? waysOf(map).has(k) : false;
+  return !roofed || (last.tile.h ?? 0) > 0 || waysOf(map).has(k);
+}
 // Does a floor lie across the straight line from point p (at height za, the eye) to point q (at zb)? `a` is the eye's position. The eye's own floor is not crossed where the line leaves the eye's column,
 // but the line that went down through it there (the eye is at the middle of its hex, over its own floor) is under the ground of the columns it then runs through: a floor of such a column (at or below the
 // eye, no lower than where the line left the eye's column) is across it. So a line down to a cellar under the yard is stopped by the yard, and one down a hole beside the eye, whose column holds no such floor, is not.
@@ -56,7 +91,8 @@ function floorOnLine(map, G, p, za, q, zb, a, b, stands) {
     if (!clip) return false;
     const z0 = za + EYE + clip[0] * (zb - za), z1 = za + EYE + clip[1] * (zb - za), lo = Math.min(z0, z1), hi = Math.max(z0, z1);
     if (k === ka) under = lo;
-    for (const sf of surfaces(map, h)) {
+    const sfs = surfaces(map, h);
+    for (const sf of sfs) {
       const f = floorOf(sf);
       if (k === ka && sf.z <= a.z) continue;
       // The floor a creature stands on is not between it and an eye at its own hex or the next (`stands`: a creature on a roof is seen from the ground at the roof's foot); further out, a line that is under that floor, or
@@ -64,6 +100,12 @@ function floorOnLine(map, G, p, za, q, zb, a, b, stands) {
       if (stands && sf.z === b.z) { if (G.dist(h, b) > 1 && f >= lo) return true; continue; }
       if (f >= lo && f <= hi) return true;
       if (k !== ka && f > hi && sf.z <= a.z && f >= under) return true;
+    }
+    // The rock of a level (#2056): where the line crosses a level's own height in a column that level has no tile in, or runs under that height having gone down through it in the eye's column, it is in
+    // the rock beside that level's rooms, unless the map says the column is open there (`opening`).
+    for (const l of map.levels) {
+      if (l.tiles[k]) continue;
+      if ((lo < l.z && l.z <= hi) || (k !== ka && hi < l.z && l.z <= a.z && l.z >= under)) { if (!opening(map, sfs, l.z, k)) return true; }
     }
     return false;
   };
@@ -98,9 +140,9 @@ export function sightline(map, a, b, what = 'both', floors = true, stands = fals
     const between = floors === true && what === 'sight' && crossLevels(map, a, b);       // two levels: a floor on the way stops the line (above)
     // A corner counts if it is reached and is on the target's own side of any wall that cuts through its hex.
     for (const k2 of G.corners(b, CORNER)) {
-      if (!stopped(map, B, p, a.z, k2, b.z, [what]) && !stopped(map, B, c, b.z, k2, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, k2, b.z, a, b, stands))) corners++;
+      if (!stopped(map, B, p, a.z, k2, b.z, [what], between) && !stopped(map, B, c, b.z, k2, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, k2, b.z, a, b, stands))) corners++;
     }
-    v = { centre: !stopped(map, B, p, a.z, c, b.z, [what]) && !(between && floorOnLine(map, G, p, a.z, c, b.z, a, b, stands)), corners, low: what === 'both' && stopped(map, B, p, a.z, c, b.z, ['low']) };
+    v = { centre: !stopped(map, B, p, a.z, c, b.z, [what], between) && !(between && floorOnLine(map, G, p, a.z, c, b.z, a, b, stands)), corners, low: what === 'both' && stopped(map, B, p, a.z, c, b.z, ['low']) };
   }
   had.at.set(k, v);
   return v;
