@@ -304,15 +304,17 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const open = isOpen && !held, leaf = leafOf(path), sub = subOf(path), up = isOpen, menuOut = open && leaf !== 'sheet';
     // The shape is the page's (menu.md, Decision 3 and 5; M3). The sheet: a sheet from the bottom on a phone, a column on a wide screen, on the side away from the menu's. Any other page: a panel
     // from the menu's side (the left unless Setup says the right): a column on a wide screen, the width of the screen less 44 px on a phone. While closed the panel keeps the shape of the place it
-    // was at, so it slides away the way it came. A change of shape while it is out (the die pressed over the list) is made at once: the panel does not fly across the screen.
+    // was at, so it slides away the way it came. A change of shape is made at once, out or away: the panel does not fly across the screen.
     const { kind, shape, at } = panelShape({ leaf, cols, side });
     const shapeNow = `${shape}/${at}/${cols}`;
-    if (drawerUp && isOpen && shapeKey && shapeNow !== shapeKey) { el.style.transition = 'none'; requestAnimationFrame(() => requestAnimationFrame(() => { if (!drag) el.style.transition = ''; })); }
+    const reshaped = !!shapeKey && shapeNow !== shapeKey;
+    if (reshaped) el.style.transition = 'none';
     shapeKey = shapeNow;
     document.body.dataset.drawer = at;
     document.body.dataset.menuShape = shape;
     document.body.dataset.menuKind = kind;
     document.body.dataset.menuWide = cols ? 'yes' : 'no';
+    if (reshaped) { void el.offsetWidth; if (!drag) el.style.transition = ''; }       // the panel is at its new place (out, or away at its new edge) before anything slides: it then comes out from the edge that is its own
     document.body.dataset.menuMotion = still() ? 'appear' : 'slide';
     document.body.dataset.menuLabels = labels;
     document.body.dataset.token = tokenAt;
