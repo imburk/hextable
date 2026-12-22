@@ -414,7 +414,7 @@ async function drawerPass(browser, url, label, opts) {
           if (!(await page.evaluate((s0) => document.getElementById('acc-bar-dm-' + s0).getAttribute('aria-expanded') === 'true', first[0]))) throw new Error('dm: shutting one section shut another');
           // the page keeps its one scroll while a section opens or shuts, and a page remembers the scroll when another place is looked at
           await page.evaluate(() => { document.getElementById('drawer-body').scrollTop = 90; });
-          await openMenu(page, 'turns'); await page.click('#tab-dm'); await wait(page, () => document.getElementById('drawer').dataset.path.split('/')[0] === 'dm');
+          await openMenu(page, 'turns'); await page.click('#drawer-back'); await waitShown(page, '#menu-root'); await page.click('#tab-dm'); await wait(page, () => document.getElementById('drawer').dataset.path.split('/')[0] === 'dm');
           const kept = await page.evaluate(() => document.getElementById('drawer-body').scrollTop);
           if (Math.abs(kept - 90) > 2) throw new Error(`the page's scroll was ${kept}, not 90, after coming back`);
           at = await dmState();

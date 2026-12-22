@@ -44,6 +44,11 @@ test('the list, top to bottom: a player out of a fight has Party, their characte
   assert.equal(p.foot, null, 'a table with no server has no connection line');
 });
 
+test('before a table the list is Setup, About, and Help and feedback: one can be reached from the other', () => {
+  assert.deepEqual(ids(menuPlan(null)), ['settings', 'about', 'help']);
+  assert.equal(menuPlan(null).chip, null);
+});
+
 test('Waiting for you and Pick who you play are rows only when there is something in them, and come first; the DM has DM tools with what waits', () => {
   const s = table();
   assert.deepEqual(ids(menuPlan(s, { plays: () => false, waiting: 2, pick: true })).slice(0, 3), ['waiting', 'pick', 'turns']);

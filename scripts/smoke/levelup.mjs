@@ -74,7 +74,7 @@ async function solo(browser, url, label, opts, touch) {
         await shot(page, `levelup-${tag}-4-sheet`);
         await tap('#sheet-body [data-levelup="rogue"]'); await waitShown(page, '#qb');
         await tap('#qb-cancel'); await waitShown(page, '#qb', false);
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await page.evaluate(() => window.hextable.select(Object.keys(window.hextable.state.entities).find((id) => window.hextable.state.entities[id].side === 'foe')));
         await wait(page, () => document.getElementById('qb-levelup')?.disabled);
         const why = await page.textContent('#qb-levelup-why');
@@ -100,7 +100,7 @@ async function solo(browser, url, label, opts, touch) {
         if (!/middle of a fight/.test(await page.textContent('#sheet-body .lu-why'))) throw new Error('the sheet does not say it waits');
         if (!(await page.$eval('#sheet-body .lu-go', (b) => b.disabled))) throw new Error('the sheet button is live in a fight');
         await shot(page, `levelup-${tag}-5-fight`);
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await wait(page, () => /middle of a fight/.test(document.getElementById('qb-levelup-why')?.textContent ?? ''));
       });
     } finally { await ctx.close(); }
@@ -245,7 +245,7 @@ export async function multiclass(browser, url, label, opts, touch) {
       const dmOpen = async (id, button) => {
         await closePanels(page);
         await page.evaluate((i) => window.hextable.select(i), id);
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await tap(button); await waitShown(page, '#qb');
       };
       let vex;

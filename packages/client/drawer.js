@@ -298,7 +298,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const S = state(), ok = reach(), cols = columns();
     const was = shownKey ? scroller().scrollTop : 0;                 // read before anything is redrawn: a section that shuts forgets its scroll
     path = valid(path, ok);
-    if (isOpen && !path.length && !S) path = ['settings'];           // no die and no menu button before a table, so no list: the menu is Setup and About
+    // Before a table there is no die and no menu button; the lobby's links open Setup or About, and the list behind them (Back) holds those two rows, so one can be reached from the other.
     const open = isOpen && !held, leaf = leafOf(path), sub = subOf(path), up = isOpen, menuOut = open && leaf !== 'sheet';
     document.body.dataset.drawer = side;
     document.body.dataset.menuShape = cols ? 'columns' : 'sheet';
@@ -334,7 +334,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       const rest = panel.querySelector(':scope > .acc-all'); if (rest) rest.hidden = flat ? all : !!at;
     }
     if ($('party').childElementCount) $('tab-sheet').hidden = true;      // the characters are places of their own (Decision 4b); the one Character place is for a table with none
-    $('tab-help').hidden = !S;                                           // Help and feedback: a section of Setup, and a row of the list at a table (menu.md, Decision 5)
+    $('tab-help').hidden = !ok.includes('settings');                     // Help and feedback: a section of Setup, and a row of the list (menu.md, Decision 5)
     summaries(S);
     // The badge: the menu button carries one (what waits is in the menu: menu.md, Decision 2), the sum of what waits. The app counts it (the lines of "Waiting for you" and the cards of the DM's to-do tray)
     // and says so on that box; before it has, the two old badges are the sum.
@@ -354,8 +354,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     // A page with sections keeps its own name while one is open; only "all on one page" is a screen under it, with a way back.
     const here = path.length ? subEl(leaf, sub)?.dataset.title ?? nameOfPlace(path[0]) : ROOT_TITLE;
     if (title.textContent !== here && here) title.textContent = here;
-    // A page of the menu goes back to the list; the sheet is the die's and has no list behind it; before a table there is no list.
-    const toList = !!S && !!leaf && leaf !== 'sheet' && !under(leaf, sub);
+    // A page of the menu goes back to the list (before a table too: Setup and About are its rows then); the sheet is the die's and has no list behind it.
+    const toList = !!leaf && leaf !== 'sheet' && !under(leaf, sub);
     const back = $('drawer-back'), up1 = under(leaf, sub) ? nameOfPlace(leaf) : toList ? ROOT_TITLE : '';
     back.hidden = !up1;
     if (back.dataset.to !== up1) { back.dataset.to = up1; back.textContent = up1 ? `\u2039 ${up1}` : '\u2039'; back.setAttribute('aria-label', up1 ? `Back to ${up1}` : 'Back'); }
@@ -474,9 +474,9 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     return true;
   }
   // One level back: an open section shuts (the focus stays on its bar, so a keyboard keeps its place); "all on one page" goes back to the bars; a page of the menu goes back to the list
-  // (the focus goes to its row). The sheet has no level behind it, and before a table there is no list.
+  // (the focus goes to its row). The sheet has no level behind it.
   function toList() {
-    const leaf = leafOf(path); if (!leaf || leaf === 'sheet' || !state()) return false;
+    const leaf = leafOf(path); if (!leaf || leaf === 'sheet') return false;
     go([], { focus: null });
     const row = $(TABS[leaf].button);
     (row && !row.hidden && row.getClientRects().length ? row : title).focus({ preventScroll: true });

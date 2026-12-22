@@ -37,7 +37,7 @@ export function turnChip(S, plays = () => false, { turn = {}, home = 'arc' } = {
 //   handouts: handouts not opened yet; dmWaiting: what waits in DM tools; turn, home: as `turnChip` takes them.
 // Also `chip` (the turn chip, null out of a fight) and `foot` (the connection line: { state, word, text } or null).
 export function menuPlan(S, { dm = false, plays = () => false, fight = !!S?.encounter, waiting = 0, pick = false, link = null, lastRoll = '', lastLine = '', handouts = 0, dmWaiting = 0, turn = {}, home = 'arc' } = {}) {
-  if (!S) return { rows: [{ id: 'settings', name: 'Setup', sum: '', badge: 0 }, { id: 'about', name: 'About', sum: '', badge: 0 }], chip: null, foot: null };
+  if (!S) return { rows: [{ id: 'settings', name: 'Setup', sum: '', badge: 0 }, { id: 'about', name: 'About', sum: '', badge: 0 }, { id: 'help', name: 'Help and feedback', sum: '', badge: 0 }], chip: null, foot: null };       // before a table: the lobby's links open Setup or About, and the list holds these
   const chip = fight ? turnChip(S, plays, { turn: { ...turn, dm }, home }) : null;
   const mine = Object.values(S.entities ?? {}).filter((e) => e.kind === 'pc' && plays(e));
   const hp = (e) => (typeof e.maxHp === 'number' ? `${e.hp} / ${e.maxHp} HP` : '');
