@@ -1,0 +1,150 @@
+// docs/specs/menu.md (stages M1 and M2): the menu as a list of names, the turn chip's words, and where the die and the menu button go. All pure (menuplan.js).
+// The page code is laid beside the rules as ./shared, as tracker.test.js does.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'menuplan-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const { menuPlan, turnChip, dieHome, menuHome, endTurnShown } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
+const { screenTurnLine, turnHome } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { lineHTML, markHTML } = await import(pathToFileURL(join(tmp, 'linkdot.js')));
+const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
+const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
+const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
+
+const DM = { role: 'dm', userId: 'dm' }, PAT = { role: 'player', userId: 'pat' };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+function table() {
+  const s = newGame(7);
+  ok(apply(s, { type: 'claim', entity: 'fighter', user: 'pat', userName: 'Pat' }, PAT));
+  return s;
+}
+function fight() {
+  const s = table(), foe = Object.values(s.entities).find((e) => e.side === 'foe');
+  ok(apply(s, { type: 'startEncounter', center: foe.pos, radius: 14 }, DM));
+  return s;
+}
+const turnOf = (s, id) => { const i = s.encounter.order.findIndex((o) => o.id === id); assert.ok(i >= 0, id); s.encounter.turn = i; return s; };
+const foeId = (s) => s.encounter.order.map((o) => o.id).find((id) => s.entities[id].side === 'foe');
+const pat = (e) => e.owner === 'pat';
+const ids = (p) => p.rows.map((r) => r.id);
+
+test('the list, top to bottom: a player out of a fight has Party, their character, Dice, Log and chat, Setup, About, Help; no DM tools, no chip', () => {
+  const p = menuPlan(table(), { plays: pat });
+  assert.deepEqual(ids(p), ['turns', 'c:fighter', 'dice', 'log', 'settings', 'about', 'help']);
+  assert.equal(p.rows[0].name, 'Party');
+  assert.match(p.rows[1].sum, /^\d+ \/ \d+ HP/, 'a character\'s second line starts with its Hit Points');
+  assert.equal(p.chip, null, 'no chip out of a fight');
+  assert.equal(p.foot, null, 'a table with no server has no connection line');
+});
+
+test('Waiting for you and Pick who you play are rows only when there is something in them, and come first; the DM has DM tools with what waits', () => {
+  const s = table();
+  assert.deepEqual(ids(menuPlan(s, { plays: () => false, waiting: 2, pick: true })).slice(0, 3), ['waiting', 'pick', 'turns']);
+  assert.equal(menuPlan(s, { plays: () => false, waiting: 2 }).rows[0].badge, 2);
+  const dm = menuPlan(s, { dm: true, dmWaiting: 2 }), row = dm.rows.find((r) => r.id === 'dm');
+  assert.ok(row, 'the DM has DM tools'); assert.equal(row.sum, 'Waiting (2)');
+  assert.ok(!ids(menuPlan(s, { plays: pat })).includes('dm'));
+  assert.equal(menuPlan(s, { plays: pat, handouts: 1 }).rows.find((r) => r.id === 'log').badge, 1, 'a new handout marks Log and chat');
+});
+
+test('in a fight the first row is Turns with the round and who is up, and the chip says the same', () => {
+  const s = fight(); turnOf(s, foeId(s));
+  const p = menuPlan(s, { plays: pat });
+  assert.equal(p.rows[0].name, 'Turns');
+  assert.match(p.rows[0].sum, /^Round 1 \u00b7 /);
+  assert.ok(p.chip && p.chip.text.startsWith(p.rows[0].sum), 'the row and the chip agree');
+});
+
+test('the chip: another creature\'s turn says the round, the name and how long until me; my turn is filled and says "Your turn: <name>"', () => {
+  const s = fight(), foe = foeId(s);
+  turnOf(s, foe);
+  const c = turnChip(s, pat, { turn: { youIn: true } });
+  assert.equal(c.round, 'Round 1'); assert.equal(c.who, s.entities[foe].name); assert.match(c.rest, /^you (next|in \d+)$/); assert.equal(c.mine, false);
+  assert.equal(c.text, `Round 1 \u00b7 ${s.entities[foe].name} \u00b7 ${c.rest}`);
+  assert.ok(screenTurnLine(s, pat, { youIn: true }).text.endsWith(c.rest), 'the wait is the turn line\'s own');
+  turnOf(s, 'fighter');
+  const m = turnChip(s, pat, { turn: { youIn: true }, home: 'sheet' });
+  assert.equal(m.text, `Round 1 \u00b7 Your turn: ${s.entities.fighter.name}`); assert.equal(m.mine, true); assert.equal(m.rest, '');
+});
+
+test('the DM\'s chip: a hero another player plays carries the player\'s name; a creature run by hand says "you run it" and is filled', () => {
+  const s = turnOf(fight(), 'fighter');
+  const dmPlays = (e) => e.side === 'party' && !e.owner;
+  const c = turnChip(s, dmPlays, { turn: { dm: true, youIn: false, player: (e) => (e.owner ? 'Pat' : null) }, home: turnHome(s, { plays: dmPlays, dm: true }) });
+  assert.equal(c.text, `Round 1 \u00b7 ${s.entities.fighter.name} (Pat)`); assert.equal(c.mine, false);
+  const foe = foeId(s); turnOf(s, foe);
+  const by = { plays: dmPlays, dm: true, auto: false, byAI: () => false };
+  assert.equal(turnHome(s, by), 'sheet');
+  const r = turnChip(s, dmPlays, { turn: { dm: true, youIn: false }, home: turnHome(s, by) });
+  assert.equal(r.text, `Round 1 \u00b7 ${s.entities[foe].name} \u00b7 you run it`); assert.equal(r.mine, true);
+  assert.equal(endTurnShown(s, by), true, 'End turn stands beside the die by the same rule');
+  assert.equal(endTurnShown(s, { ...by, auto: true, byAI: () => true }), false, 'not while the auto-play runs it');
+});
+
+// The valley as tracker.test.js makes it: the party sees by light, and a goblin that is invisible to them is in the fight.
+test('the chip tells a player nothing the turn line did not: an unseen creature\'s turn is "Something moves unseen", with no name', () => {
+  const s = newGame(7);
+  ok(apply(s, { type: 'claim', entity: 'fighter', user: 'pat', userName: 'pat' }, PAT));
+  ok(apply(s, { type: 'setting', key: 'sight', value: 'light' }, DM));
+  const foe = Object.values(s.entities).find((e) => e.side === 'foe');
+  const ghost = s.entities[ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: foe.pos.q + 1, r: foe.pos.r }, name: 'Secretgoblin' }, DM)).events[0].id];
+  ok(apply(s, { type: 'condition', actor: ghost.id, condition: 'invisible' }, DM));
+  ok(apply(s, { type: 'place', actor: 'fighter', to: { q: foe.pos.q - 1, r: foe.pos.r } }, DM));
+  ok(apply(s, { type: 'startEncounter', center: foe.pos }, DM));
+  for (let i = 0; i < 20 && current(s) !== ghost.id; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  assert.equal(current(s), ghost.id, 'the hidden case happened: the turn is the unseen goblin\'s');
+  const v = view(s, PAT), line = screenTurnLine(v, pat, { youIn: true }), c = turnChip(v, pat, { turn: { youIn: true } });
+  assert.match(line.text, /Something moves unseen$/);
+  assert.equal(c.text, line.text, 'the chip is the turn line\'s own words');
+  assert.equal(c.mine, false);
+  const all = JSON.stringify(menuPlan(v, { plays: pat }));
+  assert.ok(!all.includes('Secretgoblin') && !all.includes(ghost.id), 'the hidden creature is not named in the chip or anywhere in the list');
+  assert.ok(JSON.stringify(menuPlan(s, { dm: true })).includes('Secretgoblin'), 'the DM\'s chip names it (the guard is the view, not the plan)');
+});
+
+test('the connection is a line at the foot: the word and the sentence, and the DM\'s for a player; the mark on the menu button only when it is not good', () => {
+  const p = menuPlan(table(), { plays: pat, link: { state: 'good', text: 'Connected. Replies in about 48 ms', dm: 'good' } });
+  assert.deepEqual(p.foot, { state: 'good', word: 'Good', text: 'Connected. Replies in about 48 ms. The DM\'s connection: good' });
+  assert.match(lineHTML({ state: 'good', text: '48 ms' }, 'good'), /<b>Connection: Good<\/b><span>48 ms<\/span><span class="ld-dm">The DM's connection: good<\/span>/);
+  assert.equal(markHTML({ state: 'good', text: '' }), '', 'a good link puts nothing on the menu button');
+  assert.match(markHTML({ state: 'shaky', text: '' }), /ld-shaky[\s\S]*<span class="ld-word">Shaky<\/span>/, 'a shape and its word, not colour alone');
+  assert.match(markHTML({ state: 'lost', text: '' }), /ld-lost[\s\S]*<span class="ld-word">Lost<\/span>/);
+  const src = readFileSync(join(here, '../linkdot.js'), 'utf8');
+  assert.doesNotMatch(src, /link-dot|link-note|aria-haspopup/, 'no button beside the die, and nothing pops up');
+});
+
+test('the die: confirm first, then the sheet away, back or out; the menu only when there is nobody to show', () => {
+  assert.equal(dieHome({ wait: true, sheetOut: true, folded: ['sheet'] }), 'confirm');
+  assert.equal(dieHome({ sheetOut: true }), 'close', 'a tap on the die while the sheet is out puts it away');
+  assert.equal(dieHome({ folded: ['sheet'] }), 'back', 'the sheet that folded for an aim comes back by the die');
+  assert.equal(dieHome({ folded: ['dm', 'map'] }), 'sheet', 'a folded page of the menu is the menu button\'s to bring back, not the die\'s');
+  assert.equal(dieHome({}), 'sheet', 'in a fight and out of one, on my turn and off it');
+  assert.equal(dieHome({ has: false }), 'menu', 'a player with no character yet: the menu holds "Pick who you play"');
+});
+
+test('the menu button: the same corner opens and closes; it brings back a page that folded, never the sheet', () => {
+  assert.equal(menuHome({}), 'open');
+  assert.equal(menuHome({ menuOut: true, folded: ['dm'] }), 'close');
+  assert.equal(menuHome({ folded: ['dm', 'map'] }), 'back');
+  assert.equal(menuHome({ folded: ['sheet'] }), 'open', 'the sheet is the die\'s');
+  assert.equal(menuHome({ folded: [] }), 'open');
+});
+
+test('the page: the menu button and the chip are in the top left, the badge is on the menu button, and the first level is a list in the panel', () => {
+  const html = readFileSync(join(here, '../index.html'), 'utf8'), drawer = readFileSync(join(here, '../drawer.js'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(html, /<div id="topbar" hidden>\s*<button type="button" id="menu-open"[^>]*aria-controls="drawer"[^>]*>[\s\S]*?<b id="menu-badge" hidden><\/b><\/button>\s*<button type="button" id="turn-chip" hidden>/);
+  assert.match(html, /<div id="menu-levels">\s*<!--[^>]*-->\s*<nav id="menu-root" class="menu-level"/, 'the list is a level of the panel');
+  assert.match(html, /<p id="link-line" role="status" hidden><\/p>\s*<\/nav>/, 'the connection line is the foot of the list');
+  assert.doesNotMatch(html, /id="(menu-arc|arc|menu-strip|strip-prev|strip-next|order|c-end|link-dot|link-note|more-list)"/);
+  assert.doesNotMatch(drawer, /menuarc|arcLayout|paintArc|paintStrip/);
+  assert.match(drawer, /menuBtn\.addEventListener\('click', \(\) => menuTap\(menuBtn\)\)/);
+  assert.match(app, /\$\('turn-chip'\)\.onclick = \(ev\) => D\.open\('turns', ev\.currentTarget\);/, 'a tap on the chip opens the menu at Turns');
+  assert.match(app, /mountDot\(\{ transport: \(\) => T, line: \$\('link-line'\), mark: \$\('menu-link'\) \}\)/);
+});

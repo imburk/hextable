@@ -305,7 +305,7 @@ button.undo small { font-size: .78em; opacity: .8; overflow: hidden; text-overfl
 #pace-wait { min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 1.1rem; letter-spacing: 0.15em; cursor: pointer; }
 #pace-wait[hidden] { display: none; }
 @media (max-width: 480px) { #chips #pace-wait:not([hidden]) ~ #btn-redo { display: none; } }      /* #1873: the skip stands for the whole of the monsters' turns; on a phone it takes Redo's place (nothing can be redone once they have acted), so Undo and the log stay on the screen */
-body.playing #c-end { opacity: 0.5; }      /* the beats play: End turn waits (it was the turn line's, #2020) */
+body.playing #turn-end { opacity: 0.5; }      /* the beats play: End turn waits (it was the turn line's, #2020) */
 
 /* The tracker, a tab of the drawer (tracker.js). Rows run top to bottom in initiative order. */
 .tr-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -420,7 +420,7 @@ li.tr-ghost .tr-main { min-height: 44px; align-content: center; }
 #readonly-bar { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 61; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; max-width: calc(100% - 40px); box-sizing: border-box; padding: 6px 12px; background: var(--bad); color: #fff; border: 2px solid var(--ink); border-radius: var(--radius); font-weight: 700; font-size: 13px; text-align: center; } #readonly-bar[hidden] { display: none; }
 #readonly-bar button { min-height: 36px; background: var(--panel); color: var(--ink); border: 1px solid var(--ink); }
 /* Controls that change the game are out of a read-only window, not only refused when used. */
-body.readonly #tab-dm, body.readonly #dm, body.readonly #btn-undo, body.readonly #btn-redo, body.readonly #c-end, body.readonly #menu-new, body.readonly #dm-new, body.readonly #card, body.readonly #ap-how { display: none !important; }
+body.readonly #tab-dm, body.readonly #dm, body.readonly #btn-undo, body.readonly #btn-redo, body.readonly #turn-end, body.readonly #menu-new, body.readonly #dm-new, body.readonly #card, body.readonly #ap-how { display: none !important; }
 body.readonly #sheet button, body.readonly #sheet input, body.readonly #sheet select, body.readonly #sheet textarea { pointer-events: none; opacity: .5; }
 
 /* words for a screen reader only (the menu's live region, a slot count): they were used and never defined, so the turn announcement showed in a corner */
@@ -564,10 +564,10 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
    `transform` in page pixels, so each label's parts are scaled instead, below), the dice's canvas or the pings. Large and TV only: Normal has no `data-ui` and no zoom rule applies.
    A root is never inside another (test/uiscale.test.js and the smoke pass `tvsize` check it). A length in a zoomed root's own style is multiplied, vh and vw too (drawer.css divides them by --ui). */
 body[data-ui="large"] { --ui: 1.25; } body[data-ui="tv"] { --ui: 1.5; }
-body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #arc-above, #arc .arc-b,
+body:is([data-ui="large"], [data-ui="tv"]) :is(#hint, #join, #cam, #cam-fly, #cam-party, #turn-banner, #hp-note, #offline-bar, #chips, #btn-menu, #drawer, #topbar, #turn-end,
   #toast, #editor, #dice-tray, #qchat, #wait-note, #wait-why, #lg, #rp, #rp-wait, #cc, #cc-wait, #cc-chip, #df, #df-chip, .level-card, .rest-card, .host-card, .ap-ask, #cp, #cc-chooser,
   #fb-panel, #fm, #lead-asks, #new-version, .pm, #scene, #lobby, .panel, #strike-first-ask, #solo-busy, #readonly-bar, #gl-status, #splash-card,
-  .spellcard, .scrolltip, #link-note) { zoom: var(--ui); }
+  .spellcard, .scrolltip) { zoom: var(--ui); }
 /* The labels: the layer is placed by pixels from the camera, so a zoom on it would move every label. Each label keeps its place (its own `transform`, in page pixels) and its parts
    are scaled: the box of the label is then as big as it is drawn, which is what labels.js measures. */
 body:is([data-ui="large"], [data-ui="tv"]) .label:not(.col-label) > * { zoom: var(--ui); }
@@ -601,34 +601,38 @@ body.in-scene #lastline { display: none; }
 #reach-label[data-far="true"] { border-style: dashed; }
 .ap-legend { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
 
-/* The order strip (docs/specs/player-screen.md, Decision 2; #1954): 30 px at the top of the map in a fight, a chip to a turn. It scrolls sideways; app.js keeps the current turn, and my own next one when both fit, in view. */
-#order { position: fixed; z-index: 4; top: var(--safe-t); left: calc(var(--safe-l) + var(--inset-l, 0px)); right: calc(var(--safe-r) + var(--inset-r, 0px)); height: 30px; display: flex; align-items: stretch; gap: 4px; padding: 2px 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: #1d2622b8; border-bottom: 1px solid var(--line); -webkit-overflow-scrolling: touch; }
-#order::-webkit-scrollbar { display: none; }
-#order[hidden] { display: none; }
-#order .ord { flex: 0 0 auto; min-height: 0; min-width: 28px; max-width: 9.5em; padding: 0 8px; display: inline-flex; flex-direction: column; justify-content: center; align-items: center; line-height: 1.05; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); font-size: 12px; }
-#order .ord-n { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#order .ord-you { display: block; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
-#order .ord.you { border-color: var(--accent); }
-#order .ord.now { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
-#order .ord.now .ord-you { color: var(--accent-ink); }
-#order .ord.dead { opacity: .5; text-decoration: line-through; }
-#order .ord-held { display: block; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, var(--ink)); opacity: .85; }
-#order .ord.held { border-style: dashed; display: inline-grid; grid-template-columns: auto auto; column-gap: 4px; justify-content: center; align-content: center; justify-items: center; }
-#order .ord.held .ord-n { grid-column: 1 / 3; }
-#order .ord.held:not(.you) .ord-held { grid-column: 1 / 3; }
-#order .ord.now .ord-held { color: var(--accent-ink); }
-#order .ord.unseen { background: var(--panel-2); border-style: dashed; }
-#order .ord.unseen.now { background: var(--accent); border-style: solid; }
-/* #2020 (T1a): the round at the start of the strip, and a claimed hero's player under the name (the DM's strip). */
-#order .ord-round { flex: 0 0 auto; align-self: center; padding: 0 4px 0 2px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, var(--ink)); white-space: nowrap; }
-#order .ord-by { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--muted, var(--ink)); }
-#order .ord.now .ord-by { color: var(--accent-ink); }
-/* The sheet's End turn is the filled button while it is that creature's turn (it is shown only then); Skip for the DM on another player's turn wraps, as the turn line's does. */
-#c-end { min-height: 44px; padding: 4px 14px; white-space: nowrap; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
-#c-end[hidden] { display: none; }
-#c-end.skip { white-space: normal; max-width: 9.5em; line-height: 1.15; }
-body.order-on #hint { top: calc(var(--safe-t) + 30px + 4px); }       /* just under the strip: the question a tap on a name asks must not reach further down the map than it did */
-@media (prefers-contrast: more) { #order .ord { border-width: 2px; } }
+/* The top left (docs/specs/menu.md, Decisions 1, 4 and 5): the menu button on every seat at every size, and beside it through a fight the turn chip, one line. The row lets taps through beside its two buttons.
+   It is above the dimmed map (4) and under the panel (5, later in the page): a column covers it and shows its own \00d7 in the same corner; a phone's sheet leaves it free, and there the button itself is the \00d7. */
+#topbar { position: fixed; z-index: 5; top: max(8px, var(--safe-t)); left: calc(8px + var(--safe-l)); right: calc(8px + var(--safe-r)); display: flex; gap: 6px; align-items: center; pointer-events: none; }
+#topbar[hidden] { display: none; }
+#topbar > * { pointer-events: auto; }
+#menu-open { position: relative; flex: none; min-width: 44px; min-height: 44px; padding: 0 12px; display: inline-flex; gap: 8px; align-items: center; justify-content: center; background: var(--panel); font-weight: 600; }
+#menu-open .mo-lines { position: relative; box-sizing: border-box; width: 20px; height: 14px; border-block: 2px solid currentColor; } #menu-open .mo-lines::after { content: ''; position: absolute; left: 0; right: 0; top: 4px; border-top: 2px solid currentColor; }
+#menu-open .mo-x { display: none; width: 20px; font-size: 26px; line-height: 1; text-align: center; }
+#menu-open .mo-word { display: none; } @media (min-width: 900px) { #menu-open:not(.open) .mo-word { display: inline; } }
+#menu-open.open .mo-lines { display: none; } #menu-open.open .mo-x { display: block; }
+#menu-open.open { border-color: var(--accent); }
+#menu-back { color: var(--accent); font-size: 18px; line-height: 1; } #menu-back[hidden], #menu-link[hidden] { display: none; }
+#menu-link { display: inline-flex; align-items: center; }
+#turn-chip { flex: 0 1 auto; min-width: 0; min-height: 44px; padding: 0 12px; display: inline-flex; gap: 5px; align-items: center; background: var(--panel); white-space: nowrap; }
+#turn-chip[hidden] { display: none; }
+#turn-chip .tc-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #turn-chip :is(.tc-round, .tc-rest) { flex: none; color: var(--muted); }
+#turn-chip .tc-dot { display: none; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+#turn-chip.mine { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; } #turn-chip.mine :is(.tc-round, .tc-rest) { color: inherit; } #turn-chip.mine .tc-dot { display: block; }
+@media (max-height: 500px) { #topbar { right: calc(8px + var(--safe-r) + 40%); } }       /* a phone on its side: the chips are in the top right corner */
+body.in-scene #turn-chip { display: none; }
+/* End turn (menu.md, Decision 3): one filled button beside the die, on the side away from the chips, 12 px from it; above the die when the die is in a corner. Only on a turn this person runs; the same place
+   whether the sheet is out or in. It is not the bar come back: nothing else may be added to it. */
+#turn-end { position: fixed; z-index: 6; bottom: calc(max(16px, var(--safe-b)) + 10px); right: calc(50% + 44px); min-width: 96px; min-height: 44px; padding: 0 14px; white-space: nowrap; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; touch-action: manipulation; }
+#turn-end[hidden] { display: none; }
+body[data-token="left"] #turn-end { right: auto; left: calc(16px + var(--safe-l)); bottom: calc(max(16px, var(--safe-b)) + 76px); }
+body[data-token="right"] #turn-end { right: calc(16px + var(--safe-r)); bottom: calc(max(16px, var(--safe-b)) + 76px); }
+@media (max-height: 500px) { body[data-token] #turn-end { right: auto; left: calc(4px + var(--safe-l)); bottom: calc(max(8px, var(--safe-b)) + 68px); } }
+body.drawer-pretable #turn-end, body:has(#dice-tray) #turn-end, body.in-scene #turn-end { visibility: hidden; }
+body.turn-nudge #turn-end { outline: 1px solid var(--muted); outline-offset: 2px; }       /* the long-turn nudge: End turn is the thing outlined */
+body.end-on:not([data-token="left"], [data-token="right"]) #hp-note { bottom: calc(max(16px, var(--safe-b)) + 62px); }       /* the health note stands where End turn is: above it while End turn shows */
+body.menu-on #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px); }       /* just under the menu button and the turn chip */
+@media (prefers-contrast: more) { #menu-open, #turn-chip { border-width: 2px; } }
 /* The Reactions summary (#1954): one line to a reaction and a Change button. */
 .rx-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .rx-sum ul { list-style: none; margin: 0; padding: 0; } .rx-sum li { padding: 4px 0; } .rx-sum-done { text-align: right; margin-bottom: 6px; }

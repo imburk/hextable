@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { orderChips, orderHTML, chipsSig, keepInView, chipLabel } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { orderChips, orderHTML, chipsSig, chipLabel } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
@@ -93,28 +93,8 @@ test('a dead creature keeps its chip, struck, and says no You', () => {
   assert.match(orderHTML([c]), /class="ord dead"/);
 });
 
-test('narrow strip: the current turn is in view, and my next turn with it when both fit', () => {
-  // six chips of 60 px (gap included) and a room for three
-  const names = ['A', 'B', 'C', 'D', 'E', 'F'], w = names.map(() => 60);
-  const at = (now, you) => names.map((n, i) => chip(n, { now: i === now, you: i === you }));
-  assert.equal(keepInView(at(1, 2), w, 180), 1, 'current B, mine C next to it: starts at B');
-  assert.equal(keepInView(at(1, 3), w, 180), 1, 'mine D is the third chip: both fit');
-  assert.equal(keepInView(at(1, 4), w, 180), 1, 'mine E does not fit with B: the current turn wins');
-  assert.equal(keepInView(at(4, 1), w, 180), 3, 'mine is next round and B..E cannot fit: the current turn, with no gap at the right: D');
-  assert.equal(keepInView(at(2, 0), w, 180), 0, 'mine A (next round) and the current C fit together: starts at A');
-  assert.equal(keepInView(at(5, 4), w, 180), 3, 'the last turn: no empty room at the right');
-  assert.equal(keepInView(at(0, 1), w, 1000), 0, 'everything fits: no scroll');
-  assert.equal(keepInView(at(2, 2), w, 180), 2, 'my own turn is the current one');
-  assert.equal(keepInView(at(2, -1), w, 180), 2, 'none of mine: the current turn');
-  assert.equal(keepInView([], [], 100), 0);
-});
-
-test('a chip of mine that is dead is not my next turn', () => {
-  const names = ['A', 'B', 'C', 'D'], w = names.map(() => 60);
-  const chips = names.map((n, i) => chip(n, { now: i === 0, you: i === 1 || i === 3, dead: i === 1 }));
-  chips[1].you = false;       // orderChips never marks a dead creature
-  assert.equal(keepInView(chips, w, 120), 0, 'D does not fit with A: the current turn');
-});
+// The strip that drew these chips across the top of the map is gone (docs/specs/menu.md, Decision 4: Turns is the one tracker, and the turn chip says who is up), and with it `keepInView`, which chose where it
+// started. The chips themselves stay: they are the pure account of what a viewer may know of the order.
 
 // #2020 (T1a): the strip is on the DM's screen too.
 test('the DM\'s strip says the round and, under a hero another player plays, that player\'s name', () => {

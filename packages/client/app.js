@@ -53,10 +53,11 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, orderChips, chipsSig, orderHTML, keepInView, inTheFight, yourTurnId, turnTitle, turnHome, leaderIds, leadChange, takesLeadWords } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, leaderIds, leadChange, takesLeadWords } from './tracker.js';
 import { initWaiting, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
+import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
@@ -516,7 +517,7 @@ function mapCovers() {
   const box = (sel, edge, solid) => { const el = document.querySelector(sel); if (!el || el.hidden || !el.getClientRects().length) return null; const r = pageRect(el); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, edge, solid }; };
   // #1848: the margin the picture is cut by is a band the map does not show in, on each side that has one.
   const e = UI.edge, vw = innerWidth, vh = innerHeight, bands = [e.t && { top: 0, bottom: e.t, left: 0, right: vw, edge: 'top' }, e.b && { top: vh - e.b, bottom: vh, left: 0, right: vw, edge: 'bottom' }, e.l && { top: 0, bottom: vh, left: 0, right: e.l, edge: 'left' }, e.r && { top: 0, bottom: vh, left: vw - e.r, right: vw, edge: 'right' }];
-  return [...bands, box('#hint', undefined, true), box('#order', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
+  return [...bands, box('#hint', undefined, true), box('#menu-open', undefined, true), box('#turn-chip', undefined, true), box('#btn-menu', 'bottom'), box('#drawer')].filter(Boolean);
 }
 const clearMap = () => visibleRect({ vw: innerWidth, vh: innerHeight, covers: mapCovers() });
 const NT = initNextTarget({
@@ -1600,15 +1601,12 @@ function hintWords(offer, waits) {
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
 }
-// The words of a turn (tracker.js `screenTurnLine`) and of its End turn and Skip. The turn line itself is gone (#2020, T1b): the strip says whose turn it is, the sheet has End turn, the note over the die has the rest.
-let skipAsk = null;       // #1809: the DM's first tap on "Skip <hero>'s turn" (another player's): { id, at }; the second tap within SKIP_ASK_MS sends it
+// The words of a turn (tracker.js `screenTurnLine`) and of its End turn and Skip. The turn line itself is gone (#2020, T1b): the turn chip says whose turn it is, End turn is beside the die (menu.md), the note over the die has the rest.
+let skipAsk = null;       // #1809: the DM's first tap on Skip turn on the row of a hero another player plays (Turns), or key N on its turn: { id, at }; the second within SKIP_ASK_MS sends it
 const SKIP_ASK_MS = 6000;
-// The words of End turn / Skip for a creature whose turn it is: `{ text, skip }` (the sheet's `#c-end` and key N say the same).
-function endWordsOf(e) {
-  const their = playedByOther(e), asked = !!skipAsk && skipAsk.id === e.id && Date.now() - skipAsk.at < SKIP_ASK_MS;
-  return { skip: their, text: their ? (asked ? `Skip ${shownName(S, e)}'s turn? Tap again` : `Skip ${shownName(S, e)}'s turn`) : 'End turn' };
-}
-// #2020 (T1a): the turn line's words as the screen has them, before the wait adds whose turn it is; the note over the die says what the order strip does not (waiting.js `noteWords`).
+// The creature whose Skip was asked once and waits for its second tap (the row of Turns says "Tap again to skip"), or null.
+const skipAsked = () => (skipAsk && Date.now() - skipAsk.at < SKIP_ASK_MS ? skipAsk.id : null);
+// #2020 (T1a): the turn line's words as the screen has them, before the wait adds whose turn it is; the note over the die says what the turn chip does not (waiting.js `noteWords`).
 const rawTurnLine = () => screenTurnLine(S, plays, { dm: isDM(), youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) });
 const yoursNow = (o) => !isDM() && playsIt(S, S.entities[o.id], T.you.userId);
 function noteSaid() {
@@ -1616,50 +1614,69 @@ function noteSaid() {
   const tl = rawTurnLine(), why = tl ? turnLineWhy(S, tl, yoursNow) : '';
   return noteWords(S, tl, why);
 }
-// Where the die goes now (turn-from-sheet.md, Decision 3): the sheet of the creature up when this person runs it, else the arc. `byAI`: the engine's own answer for what the auto-play plays.
+// Whether the turn that is up is one this person runs (turn-from-sheet.md, Decision 3; menu.md, Decision 3): `sheet` then (the die's ring is lit, End turn stands beside it, the die's sheet is that creature's), else `arc`
+// (the old name for "not mine": the die is then the sheet of my own character). `byAI`: the engine's own answer for what the auto-play plays.
 const turnHomeNow = () => (S && T ? turnHome(S, { plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) }) : 'arc');
 // The die on a turn I run: the creature up is selected and looked at, and its Character screen opens. An aim that selecting another creature lost is armed again as it was (`goToActive`), and the
-// sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die and the lit chip fall through (the arc, Turns) rather than doing nothing. Returns whether the sheet opened.
-// `cancel`: the long-turn nudge's tap (a live button that must do something): the armed aim is put down and the sheet opens, with End turn outlined (waiting.css `body.turn-nudge #c-end`).
+// sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die falls through (`dieSheet`) rather than doing nothing. Returns whether the sheet opened.
+// `cancel`: the long-turn nudge's tap (a live button that must do something): the armed aim is put down and the sheet opens, with End turn outlined (style.css `body.turn-nudge #turn-end`).
 function openTurnSheet({ cancel = false } = {}) {
   const e = S?.encounter && S.entities[current(S)]; if (!e || !goToActive()) return false;
   if (mode.kind !== 'move') {
-    if (!cancel) return false;       // an aim is armed (no target chosen yet): the sheet stays shut and the die falls through to the arc, as it did before #2020
+    if (!cancel) return false;       // an aim is armed (no target chosen yet): this does not open the sheet
     setMode(MOVE);
   }
   D.open('sheet');
   return true;
 }
-// The order strip (#1954; player-screen.md, Decision 2): a chip to a turn at the top of the map, in a fight, for a player and for a solo table (the DM's desk keeps its tracker). It starts where the current turn
-// and my own next one are both in view (tracker.js `keepInView`); it is set again when the order or the turn changes, not on each refresh, so a finger that scrolled it is left alone.
-let orderSig = '';
+// The die's creature (docs/specs/menu.md, Decision 2): "my character" is the creature I run that is up (`openTurnSheet`), or else the one selected, or else the first I play. For the DM it is the creature run by
+// hand that is up, or else whatever creature is selected (a monster's sheet is its stat block and its rows). Null when there is none: a player who has not picked a character, a DM with nothing selected.
+function dieChar() {
+  if (!S || !T) return null;
+  const sel = S.entities[selId];
+  if (sel && mine(sel)) return sel;
+  const all = Object.values(S.entities);
+  return all.find((x) => x.kind === 'pc' && !x.dead && plays(x)) ?? all.find((x) => x.kind === 'pc' && plays(x)) ?? (isDM() ? null : all.find((x) => mine(x)) ?? null);
+}
+// The die pulls out that creature's sheet. Returns whether it did (false: nobody to show, and the die opens the menu, where "Pick who you play" is).
+function dieSheet() {
+  if (turnHomeNow() === 'sheet' && openTurnSheet()) return true;
+  const e = dieChar(); if (!e) return false;
+  if (e.id !== selId) select(e.id);
+  D.open('sheet', $('btn-menu'));
+  return true;
+}
+// The rows of the menu's list and the turn chip's words (menuplan.js), from what this person was sent and what the app knows of the table.
+function planNow() {
+  if (!S || !T) return menuPlan(null);
+  const l = !T.solo && T.link?.known ? T.link : null, dmLink = l && !isDM() ? [...(T.links ?? [])].find(([id]) => id !== T.you?.userId) : null;
+  return menuPlan(S, { dm: isDM(), plays, waiting: Number($('menu-waiting').dataset.count) || 0, pick: !$('menu-pick').hidden, link: l ? { state: l.state, text: l.text, dm: dmLink ? dmLink[1].state : '' } : null,
+    handouts: $('ho-badge').hidden ? 0 : Number($('ho-badge').textContent) || 0, dmWaiting: $('dm-badge').hidden ? 0 : Number($('dm-badge').textContent) || 0,
+    turn: { youIn: !isDM() || !!T?.solo, player: (e) => (playedByOther(e) ? playerName(e) || ' ' : null) }, home: turnHomeNow() });
+}
+// The turn chip and End turn (docs/specs/menu.md, Decisions 3 and 4). The chip stands right of the menu button through a fight: one line that says the round and who is up, and a tap on it opens Turns
+// (the one tracker). It shows only what the turn line showed (`screenTurnLine`): a turn nobody is sent is still "Something moves unseen". End turn stands beside the die only on a turn this person runs:
+// the rule that lights the die's ring (`turnHomeNow`). Whose turn it is is also said (`#order-live`, a live region: the turn line it replaced was one).
+let turnChipSig = '';
 function orderSaid(text) { const live = $('order-live'); if (live && live.textContent !== text) live.textContent = text; }       // #order-live: role=status, aria-live=polite
-function snapOrder(chips) {
-  const box = $('order'), kids = [...box.children].filter((k) => k.classList.contains('ord')); if (!kids.length) return;
-  const cs = getComputedStyle(box), pad = parseFloat(cs.paddingLeft) || 0, gap = parseFloat(cs.columnGap) || 0;
-  const lead = box.querySelector('.ord-round'), room = box.clientWidth - 2 * pad + gap;
-  const start = keepInView(chips, kids.map((k) => k.offsetWidth + gap), room - (lead ? lead.offsetWidth + gap : 0));       // the round stands before the first chip
-  box.scrollLeft = start === 0 ? 0 : kids[start].offsetLeft - pad;
+function showTurn() {
+  const chip = $('turn-chip'), end = $('turn-end'), on = !!S?.encounter && !!T;
+  document.body.classList.toggle('menu-on', !!S && !!T);
+  const c = on ? planNow().chip : null;
+  chip.hidden = !c;
+  orderSaid(on ? rawTurnLine()?.text ?? '' : '');
+  if (!c) turnChipSig = '';
+  else if (c.text !== turnChipSig || chip.classList.contains('mine') !== c.mine) {
+    turnChipSig = c.text; chip.dataset.text = c.text; chip.classList.toggle('mine', c.mine);
+    chip.querySelector('.tc-round').textContent = c.round ? `${c.round}${c.who || c.rest ? ' \u00b7' : ''}` : '';
+    chip.querySelector('.tc-who').textContent = c.who;
+    chip.querySelector('.tc-rest').textContent = c.rest ? `\u00b7 ${c.rest}` : '';
+    chip.setAttribute('aria-label', `${c.label}. Open Turns`); chip.title = c.text;
+  }
+  const ends = !!S && !!T && !T.readOnly && turnHomeNow() === 'sheet';
+  end.hidden = !ends; document.body.classList.toggle('end-on', ends);
 }
-function showOrder() {
-  const box = $('order'), on = !!S?.encounter;       // #2020: on the DM's screen too (the tracker keeps its place in the menu)
-  box.hidden = !on; document.body.classList.toggle('order-on', on);
-  if (!on) { orderSig = ''; orderSaid(''); return; }
-  orderSaid(rawTurnLine()?.text ?? '');       // the strip is drawn for the eye: whose turn it is is also said (the turn line it replaced was a live region)
-  const chips = orderChips(S, plays, { player: orderPlayer }), round = S.encounter.round, sig = `${round}~${chipsSig(chips)}`;
-  if (sig === orderSig) return;
-  orderSig = sig; box.innerHTML = orderHTML(chips, { round }); snapOrder(chips);
-}
-// The name under a hero's chip on the DM's strip: the person who plays it (a hero another player plays; nothing for a creature the DM plays).
-const orderPlayer = (e) => (isDM() && playedByOther(e) ? playerName(e) : null);
-// A chip opens Turns, as the turn line did; the lit one is the creature up: for a person who may end or skip its turn it is that creature's sheet (Go to active and Back to <hero> are this tap).
-$('order').onclick = (ev) => {
-  const c = ev.target.closest('.ord'); if (!c) return;
-  const now = S?.encounter && !S.encounter.between ? S.entities[current(S)] : null;
-  if (c.classList.contains('now') && now && mine(now) && !T?.readOnly && openTurnSheet()) return;
-  D.open('turns', c);
-};
-if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (S?.encounter && !$('order').hidden) snapOrder(orderChips(S, plays, { player: orderPlayer })); }).observe($('order'));
+$('turn-chip').onclick = (ev) => D.open('turns', ev.currentTarget);
 // Go to active (#1802): select the creature up and frame it as a tap on it in Turns does (its level is the one shown, as the selected creature's always is). Nothing if it is gone.
 function goToActive() {
   if (!S?.encounter) return false;
@@ -1699,7 +1716,7 @@ function turnStarts() {
   const b = $('turn-banner');
   b.textContent = `Your turn, ${shownName(S, now)}`; b.hidden = false; b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, 1600);
-  // A player looking at a character's page is moved to the character whose turn it is; the arc, Turns and every other screen are left alone (someone watching the
+  // A player looking at a character's page is moved to the character whose turn it is; the menu's list, Turns and every other page are left alone (someone watching the
   // order keeps it), and a closed menu stays closed (question 3).
   if (!isDM() && D.isOpen && D.path.join('/') === 'sheet') { if (selId !== now.id) select(now.id); D.open('sheet', null, true); }
 }
@@ -1720,8 +1737,7 @@ function tokenState() {
   const e = S.entities[selId], known = !!e?.abil && typeof e.maxHp === 'number' && (mine(e) || e.side === 'party');
   const turn = turnHomeNow() === 'sheet';       // #2020: the ring is lit exactly when the die is this turn's sheet
   const frac = known ? Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp))) : null;
-  const n = Number($('menu-waiting').dataset.count) || 0;
-  const words = [turn ? 'Your turn' : '', known ? (e.dead ? `${shownName(S, e)} has died` : `${shownName(S, e)}, ${e.hp} of ${e.maxHp} Hit Points`) : '', n ? `${n} waiting for you` : '', waitFor ? (waitFor.most && !waitFor.n ? 'No target yet: tap one, then the die' : 'Tap to confirm') : '', isOffline() ? 'The link to the table is lost' : ''].filter(Boolean);
+  const words = [turn ? 'Your turn' : '', known ? (e.dead ? `${shownName(S, e)} has died` : `${shownName(S, e)}, ${e.hp} of ${e.maxHp} Hit Points`) : '', waitFor ? (waitFor.most && !waitFor.n ? 'No target yet: tap one, then the die' : 'Tap to confirm') : '', isOffline() ? 'The link to the table is lost' : ''].filter(Boolean);
   return { wait: waitFor?.name ?? null, hp: frac, low: known && e.hp <= e.maxHp / 2, down: known && !e.dead && e.hp <= 0, dead: known && !!e.dead, turn, offline: isOffline(), says: words.length ? `${words.join('. ')}.` : '' };
 }
 // The health label: "Wren 3 / 8 HP" beside the token for 3 s whenever the selected character's Hit Points change.
@@ -1766,7 +1782,7 @@ function renderWaiting() {
 // again after they close it until one of those happens. `pickSeen` is the free characters they have been shown since they last had none.
 const pickSeen = new Set();
 // #1722: the menu this opens is the pick's own. `pickMenu` is the count of menu closes when it was opened (-1: not open for the pick); once the player has a
-// character the pick is gone, and a menu still standing on its first level (the arc and its dimmed map, with nothing in it to read) is folded away. A menu the
+// character the pick is gone, and a menu still standing on its first level (the list, opened for the pick) is folded away. A menu the
 // player closed, or went into a screen of, in the meantime is left as they have it.
 let pickMenu = -1;
 // #1816: the list does not re-lay itself under a tap. While the menu stands open, a character another player takes keeps its row, greyed, with who took it; a row
@@ -1807,7 +1823,7 @@ function renderPick() {
   if (hasChar || !S) offerForget();
   const rows = pickList(free, !!S && !T.solo && !isDM() && !hasChar);
   box.hidden = !rows && !bring;
-  // #1737: a section that is not shown says nothing either, so no read of the page (the arc is in it) still says "Pick who you play" to a player who has a hero.
+  // #1737: a section that is not shown says nothing either, so no read of the page still says "Pick who you play" to a player who has a hero.
   for (const [id, words] of [['pick-title', 'Pick who you play'], ['pick-note', 'Or ask the DM to give you one']]) { const w = box.hidden ? '' : words; if ($(id).textContent !== w) $(id).textContent = w; }
   bringHtml(bring);
   if (hasChar) pickToastGone();       // the pick has succeeded: its "Tap again" is no longer true
@@ -1888,13 +1904,13 @@ function refresh() {
   document.body.classList.toggle('join-up', !!out.length);
   if (!out.length) document.body.style.removeProperty('--join-top');
   if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = w.yes; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); joinTop(); }
-  showOrder(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
+  showTurn(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
   { const n = leaveNote(); if ($('set-leave-note').textContent !== n) $('set-leave-note').textContent = n; }
   showUndo();
 
-  // The characters (Decision 4b): one place for each creature this person controls, the first symbols of the strip and the arc (drawer.js draws both from these buttons), in turn order
+  // The characters (Decision 4b): one place for each creature this person controls, rows of the menu's list (menu.md, Decision 5: a tap pulls out that sheet), in turn order
   // (in a fight) or in the party's order; a companion comes after its master. A tap opens that creature's Character screen and selects it. A player with one character sees one.
   {
     const party = $('party');
@@ -1902,7 +1918,7 @@ function refresh() {
     // A player's rows are their character and its companions ("Brenna's wolf"); the DM picks a companion on the map or in the tracker.
     const mineRows = Object.values(S.entities).filter((x) => (x.kind === 'pc' || (x.bond && !isDM() && !x.dead)) && (mine(x) || (x.kind === 'pc' && !isDM() && !hasChar && !x.owner)));
     const rank = (x) => (enc ? S.encounter.order.findIndex((o) => o.id === x.id) : 0);
-    const masters = mineRows.filter((x) => !x.bond).sort((p, q) => (enc ? (rank(p) < 0 ? 99 : rank(p)) - (rank(q) < 0 ? 99 : rank(q)) : 0));      // M8: a symbol keeps its place on the strip and the arc when another character is selected
+    const masters = mineRows.filter((x) => !x.bond).sort((p, q) => (enc ? (rank(p) < 0 ? 99 : rank(p)) - (rank(q) < 0 ? 99 : rank(q)) : 0));      // M8: a row keeps its place in the list when another character is selected
     const list = [];
     const push = (x, under) => {
       list.push({ x, under });
@@ -3195,19 +3211,20 @@ R.onHover = (hex, hit, how) => {
 
 // ---------- controls ----------
 const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
-// End turn, or for the DM on another player's turn Skip (#1809), which asks once more: the sheet's `#c-end` and key N (#2020: the turn line is gone).
-// #2040: a phone's sheet covers the map, so once its own End turn is sent it folds away (the die brings it back); a wide screen's column stays.
+// End turn, or for the DM on another player's turn Skip (#1809), which asks once more: End turn beside the die (`#turn-end`, menu.md Decision 3), Skip turn on that hero's row of Turns, and key N.
+// #2040: a phone's sheet covers the map, so once End turn is sent it folds away (the die brings it back); a wide screen's column stays.
 function endOrSkip(id) {
   const e = S.entities[id];
   if (!playedByOther(e)) { if (endTurn(id) && D.isOpen && !D.columns && D.tab === 'sheet') foldMenu(); return; }
   if (skippedBy()) { if (!askedWords()) toast('What was playing is skipped. Tap again to skip the turn.', true, 3200); return; }       // the beats are playing: the tap only skips them, and the question is kept as it was (#2050: and says so)
   // #1809: another player's turn: the DM skips it, after one more tap (the same pattern as a move that asks first)
-  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; refresh(); setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) refresh(); } }, SKIP_ASK_MS + 50); return; }
+  if (!(skipAsk && skipAsk.id === id && Date.now() - skipAsk.at < SKIP_ASK_MS)) { skipAsk = { id, at: Date.now() }; refresh(); if (!D.isOpen || D.tab !== 'turns') toast(`Skip ${shownName(S, e)}'s turn? Press N again, or tap Skip turn again.`, true, 3200);       // the row of Turns says it when it is in view
+    setTimeout(() => { if (skipAsk && Date.now() - skipAsk.at >= SKIP_ASK_MS) { skipAsk = null; if (S) refresh(); } }, SKIP_ASK_MS + 50); return; }
   // #2050: the ask is cleared only when the skip went out. `act` drops an action while beats play or the link is down (and says why only for a waiting question or the link): a dropped skip keeps its ask and says why.
   if (act({ type: 'endTurn', actor: id, skip: true })) { skipAsk = null; return; }
   if (!isOffline() && !askedWords()) toast(`Not skipped: the table was still playing. Tap again to skip ${shownName(S, e)}'s turn.`, true, 3200);       // the ask stays as it was (it ends by itself at SKIP_ASK_MS)
 }
-$('c-end').onclick = () => endOrSkip(selId);       // the sheet's End turn (Self-Restoration with a choice asks first, in `endTurn`); Skip for the DM on another player's turn
+$('turn-end').onclick = () => { const now = endNow(); if (now && turnHomeNow() === 'sheet') endOrSkip(now.id); };       // End turn beside the die: the creature up, which this person runs (Self-Restoration with a choice asks first, in `endTurn`)
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
@@ -3327,8 +3344,8 @@ function partyTap(asked, hex) {
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
 $('cam-l').onclick = () => R.rotate(-Math.PI / 6); $('cam-r').onclick = () => R.rotate(Math.PI / 6);
 $('cam-in').onclick = () => R.zoom(0.8); $('cam-out').onclick = () => R.zoom(1.25);
-// The connection dot (linkdot.js, issue #246): the top bar's own at a table, and the DM's view of each player's in the tracker.
-const DOT = mountDot({ transport: () => T, parent: $('chips'), before: $('btn-undo') });
+// The connection (linkdot.js, issue #246; menu.md, Decision 5): a line at the foot of the menu at a table, a mark on the menu button when it is not good, and the DM's view of each player's in the tracker.
+const DOT = mountDot({ transport: () => T, line: $('link-line'), mark: $('menu-link') });
 const seatBackAt = new Map(), seatWas = new Map();      // #2031: when each seat's socket last came back (the lobby said it was offline, then online); and what the lobby last said of it
 let dmBackAt = 0;                                       // when the DM's own socket last came back
 const linkOf = (e) => {
@@ -3340,7 +3357,10 @@ const linkOf = (e) => {
   return { ...seen, who: m?.name };
 };
 const tracker = createTracker({ root: $('tracker'), state: () => S, isDM, mine, act, toast, link: linkOf,
-  pick: (id) => { select(id); R.focus(id); refresh(); if (!D.wide) D.close(); },      // on a phone the map is what was asked for
+  // A tap on a row's name picks that creature and looks at it; on the row that is up it is Go to active (#1802: an aim that selecting another creature lost is armed again), which the lit chip of the strip was.
+  pick: (id) => { if (!(S?.encounter && !S.encounter.between && id === current(S) && goToActive())) { select(id); R.focus(id); refresh(); } if (!D.wide) D.close(); },      // on a phone the map is what was asked for
+  // Skip turn on a row (menu.md, Decision 3): a hero another player plays asks for a second tap (#1809, `endOrSkip`); the DM's own creature is skipped at once, as before.
+  skip: (id) => { const e = S?.entities[id]; if (!e) return; if (playedByOther(e)) endOrSkip(id); else act({ type: 'endTurn', actor: id, skip: true }); }, skipAsked: () => skipAsked(),
   openSheet: (id) => { select(id); D.open('sheet'); refresh(); } });
 // The drawer holds every panel (drawer.js); what it shows is rendered here once its tab is the one open.
 // The feedback button (feedback.js): a report is built only from what was shown or sent here.
@@ -3352,7 +3372,7 @@ const calmNow = () => !S?.encounter;
 setInterval(() => NV.calm(calmNow()), 1000);      // a solo table's state is one object changed in place, and its update waits for the beats: the state itself is looked at too
 const FB = initFeedback({ onBuild: () => renderAbout(), look: () => ({ S, T, selId, themeId, mine, renderer: rendererKind(location.search, prefs.get('hextable.renderer')) }) });
 
-// A character's symbol, on the arc or on the strip, opens that creature's Character screen and selects it (the one already selected keeps what it has armed).
+// A character's row in the menu opens that creature's Character screen and selects it (the one already selected keeps what it has armed).
 function pickChar(id) {
   const x = S?.entities[id]; if (!x) return;
   if (x.kind === 'pc' && !isDM() && !x.owner && !Object.values(S.entities).some((y) => y.owner === T.you.userId)) act({ type: 'claim', entity: x.id, user: T.you.userId, userName: T.you.name });
@@ -3360,7 +3380,7 @@ function pickChar(id) {
   R.focus(x.id);
   D.open('sheet'); refresh();
 }
-const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, home: () => turnHomeNow(), lookHome: () => openTurnSheet(),
+const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), plan: () => planNow(),
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
   change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
 const openPanel = (id) => D.open(id);
@@ -3575,7 +3595,7 @@ function reallyLeave() {
   TL.skip(); WAIT.fresh(); MODELS.away(); T.leave?.(); T = null; S = null; PK.clear(); SC.fresh(); RP.fresh(); LG.fresh(); DF.fresh(); CC.fresh(); LC.reset(); $('scene').hidden = true; document.body.classList.remove('in-scene'); selId = null; clearTimeout(aiTimer);
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
-  $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('order').hidden = true; document.body.classList.remove('order-on'); orderSig = '';
+  $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
   D.sync(null);
   lobbyBusy(false); showLobby('You left the table.');
 }
@@ -3697,10 +3717,10 @@ function takeMark() {       // exactly a tap on the marked creature: the same fu
 }
 // The marked creature waits for its Enter: the keys chose it and it has not been taken yet.
 const markWaits = () => !!keyMark && !keyMark.taken && KEYED.confirmTarget.can();
-// Key N: End turn (or Skip, for the DM on another player's turn) for the creature up, when it is the viewer's to end: what the sheet's `#c-end` shows (#2020, T1b: the turn line's button is gone).
+// Key N: End turn (or Skip, for the DM on another player's turn, which asks once more) for the creature up, when it is the viewer's to end.
 const endNow = () => { const now = S?.encounter && !S.encounter.between ? S.entities[current(S)] : null; return now && mine(now) && !T.readOnly ? now : null; };
 const KEYED = {
-  endTurn: { can: () => !!S && !!endNow(), run: () => endOrSkip(endNow().id) },       // the sheet's End turn: its questions (Self-Restoration, skipping another's turn) and refusals
+  endTurn: { can: () => !!S && !!endNow(), run: () => endOrSkip(endNow().id) },       // End turn's own questions (Self-Restoration, skipping another's turn) and refusals
   targetNext: { can: litNow, run: () => pickMark(1) },
   targetPrev: { can: litNow, run: () => pickMark(-1) },
   confirmTarget: { can: () => litNow() && !!keyMark && walkPool().includes(keyMark.id) && !!S.entities[keyMark.id]?.pos, run: takeMark },
@@ -3835,7 +3855,7 @@ $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[d
 const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); };
 const AP = initActionPanel({ userId: () => T?.you?.userId ?? null, comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
   castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); AP.openGroup('sheet'); showSkills(null, $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
-  budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }), endWords: (e) => endWordsOf(e),
+  budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }),
   openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem,
   fly: (e, delta) => { const row = flyRow(e), next = row ? stepRow(flyH(e), row, Math.sign(delta)) : null; if (next) flyPick = makePick(S, e, next.z); refresh(); },

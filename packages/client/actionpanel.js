@@ -1,5 +1,5 @@
 // (Stage M4 of docs/specs/one-token-menu.md moved this panel into the Character screen of the menu and took the dock away: the tabs became the action groups, `groupsFor` below.)
-// The action panel (docs/specs/table-ui.md, Decision 6, task T3): the card at the foot of the screen. Its head (name, Sheet, End turn),
+// The action panel (docs/specs/table-ui.md, Decision 6, task T3): the card at the foot of the screen. Its head (name, Sheet; End turn left it for the die's side, menu.md),
 // Hit Point bar and status line (with a small card on how each condition or lasting effect ends), and tabs chosen by what the
 // table is doing, `panelContext(S, e)`. Built here: Explore (outside a fight, ranked by `rankExplore`), Attacks, Spells, Bonus, Move,
 // Features, Items (gear, a Use row for each use of an item, Give... and Drop, what lies on the ground in reach, the light), Reactions (on another's turn) and Down.
@@ -1686,8 +1686,7 @@ export function initActionPanel(ctx) {
       if (noHealth) $('c-hp-text').textContent = '';
       $('c-ac').textContent = showNumbers ? `AC ${acShown(S, e, ctx.isDM()).ac}` : '';
       setHtml($('c-level'), showNumbers && e.kind === 'pc' ? levelUpChip(S, e, { dm: ctx.isDM(), me: ctx.userId?.() ?? null }) : '');      // XP reached the next level: Level up (the DM), or why not (#672)
-      $('c-end').hidden = !(my && enc && cur === e.id);      // the same rule as key N and the engine's `endTurn` (app.js `endNow`)
-      { const w = ctx.endWords?.(e) ?? { text: 'End turn', skip: false }; if ($('c-end').textContent !== w.text) $('c-end').textContent = w.text; $('c-end').classList.toggle('skip', w.skip); }       // #2020: the DM on another player's turn sees Skip, which asks once more
+      // End turn is not on the sheet (docs/specs/menu.md, Decision 3): it is one button beside the die (`#turn-end`, app.js), in the same place whether the sheet is out or in.
       // A companion's player may hand its turns to the engine's companion brain (companions.md, Decision 9): { type: 'companion', actor, auto }.
       let letIt = $('btn-let');
       if (!letIt) {
