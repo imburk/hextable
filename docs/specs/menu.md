@@ -14,14 +14,14 @@ the die gone, the sheet's one order and its filters): those stay as built, excep
 Isaac's notes of 22 December 2026, after wandering Cliff Keep on the live site (hextable-ops `notes/isaac-notes-2026-12-22.md`,
 items 5 to 10):
 
-5. He does not like End turn plastered over the top of the character sheet on his turn; hiding the sheet should take an effort: a
-   pull-out (hamburger or a slide-out icon).
-6. "I love the die menu but is it me just holding onto what I consider a clever idea? Perhaps that's the icon in the top left that
-   pulls out the standard menu?"
-7. The connection button next to it: its text falls off the bottom of the screen.
-8. Clicking the dialogue opens it at the top of the screen.
-9. The combat tracker across the top of the screen: he prefers the one in the pull-out.
-10. "Perhaps my overall menu needs some work, thoughts?"
+> 5. He does not like End turn plastered over the top of the character sheet on his turn; hiding the sheet should take an effort: a
+>    pull-out (hamburger or a slide-out icon).
+> 6. "I love the die menu but is it me just holding onto what I consider a clever idea? Perhaps that's the icon in the top left that
+>    pulls out the standard menu?"
+> 7. The connection button next to it: its text falls off the bottom of the screen.
+> 8. Clicking the dialogue opens it at the top of the screen.
+> 9. The combat tracker across the top of the screen: he prefers the one in the pull-out.
+> 10. "Perhaps my overall menu needs some work, thoughts?"
 
 ## The answers, in short
 
