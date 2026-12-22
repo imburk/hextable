@@ -16,6 +16,7 @@ import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
+import { buildGrounds, groundCut, groundsSig, swellAt } from './grounds.js';       // B6 (buildings-look.md): the land, the cliff, the water and the sky round a map
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
@@ -31,6 +32,8 @@ const smooth = (p) => p * p * (3 - 2 * p);
 const accel = (p) => p * p;
 const tweenAt = (tw, now) => { const p = Math.max(0, Math.min(1, (now - tw.t0) / tw.dur)); return { v: tw.from + (tw.to - tw.from) * (tw.ease ?? smooth)(p), done: p >= 1 }; };
 const clock = () => performance.now() / 1000;
+// B6: "Moving scenery" (the swell on a backdrop's water): on unless the device has `hextable.scenery` = off or asks for reduced motion.
+const sceneryOn = () => { try { return globalThis.localStorage?.getItem('hextable.scenery') !== 'off' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch { return true; } };
 const IDLE_MODEL_S = 1 / 15;       // the longest a table with a model on it goes undrawn: its idle breathing plays at this rate when nothing else moves (#1400)
 const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
@@ -321,6 +324,8 @@ export class ThreeRenderer {
     this.images = new Map(); this.picMeshes = []; this.onPicture = null; this.assetUrl = null;
     this.bars = []; this.barZ = 0; this.pins = []; this.pinZ = 0;
     const o = (order, extra) => ({ flat: true, lit: 0, blend: true, order, ...extra });
+    // B6: the grounds round the map (grounds.js). `land` takes the shadows the floors take; `swell` is the one thing on the table that moves by itself, and only at the idle rate.
+    this.land = new Piece(this, { recv: true }); this.sea = new Piece(this); this.swell = new Piece(this, { blend: true }); this.groundsKey = ''; this.groundsSky = null; this.swellAt = 0; this.scenery = sceneryOn();
     this.terrain = new Piece(this, { recv: true, lights: true }); this.wallMesh = new Piece(this, { cast: true }); this.doorMesh = new Piece(this, { cast: true });
     this.grid = new Piece(this, o(10, { offset: true })); this.shadows = new Piece(this, o(11, { offset: true })); this.overlay = new Piece(this, o(13));
     this.mist = new Piece(this, o(12)); this.mistKey = '';       // a lasting spell's terrain (fog, Grease, Darkness, Silence): built when `mistSig` changes, not every update (three-build.js, `buildMist`)
@@ -389,7 +394,7 @@ export class ThreeRenderer {
     const k = Math.hypot(n.x - w.x, n.z - w.z) / (Math.hypot(nf[0] - cf[0], nf[1] - cf[1]) || 1);       // drawing units in a foot
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
-  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
+  setTheme(theme) { this.dirty = true; this.theme = theme; this.themeN = (this.themeN ?? 0) + 1; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; this.mistKey = ''; this.shellKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
 
   setState(state, events = [], opt = {}) {
     this.dirty = true;
@@ -994,7 +999,7 @@ export class ThreeRenderer {
     for (const v of this.veils.values()) v.piece.free();
     for (const f of this.floaters) f.el.remove();
     for (const el of this.traceEls) el.remove();
-    for (const p of [this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.shell, this.placeLight, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
+    for (const p of [this.land, this.sea, this.swell, this.trace, this.terrain, this.wallMesh, this.grid, this.overlay, this.reachLine, this.mist, this.shadows, this.edge, this.flash, this.doorMesh, this.blobGeom, this.shell, this.placeLight, this.sinkFx?.piece, ...this.desk.values()]) p?.free();
     this.#clearPictures();
     for (const r of this.images.values()) r.tex?.dispose();
     this.actors.clear(); this.floaters = []; this.state = null;
@@ -1051,10 +1056,22 @@ export class ThreeRenderer {
       if (tries < 3) setTimeout(() => this.state && !this.dead && this.#fetchPictures(), RETRY_MS + 100);
     }
   }
+  // B6: the grounds are built again only when the backdrop, the theme or the level in view changes (a cut under the ground is another block of land).
+  #buildGrounds() {
+    const s = this.state, key = `${groundsSig(s.map, this.ceiling)}|${this.themeN ?? 0}`;
+    if (key === this.groundsKey) return;
+    this.groundsKey = key;
+    const g = buildGrounds({ map: s.map, theme: this.theme, ceiling: this.ceiling });
+    this.land.set(g.land); this.sea.set(g.sea); this.swell.set(g.swell); this.groundsSky = g.sky; this.groundsCut = g.cut;
+    const far = g.cut ? 700 : 200;                                         // the sea runs to the fog: the lens sees further when there is one
+    if (this.camera.far !== far) { this.camera.far = far; this.camera.updateProjectionMatrix(); }
+  }
+  setScenery(on) { this.scenery = !!on; this.dirty = true; }
   #clearPictures() { for (const m of this.picMeshes) { this.scene.remove(m); m.geometry.dispose(); this.receivers.delete(m.material); m.material.dispose(); } this.picMeshes = []; }
 
   #buildTerrain() {
-    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
+    this.landFloor = groundCut(this.state.map, this.ceiling)?.top ?? -Infinity;       // B6: what lies under the land's cut is not drawn
+    const s = this.state, built = buildTerrain({ floor: this.landFloor, map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
     this.#clearPictures();
     for (const p of built.pictures) {                                      // a level's picture: a textured quad, lit by the hour and fogged like the rest
       const g = new THREE.BufferGeometry(), { x0, x1, z0, z1, y } = p;
@@ -1068,6 +1085,7 @@ export class ThreeRenderer {
     this.overgrown = built.overgrown;                                      // how many overgrown tiles the map drew (the smoke pass reads it)
     this.floorData = built.floorData; markBuildings(this.floorData, this.bld); this.#measureBoard(built.terrain.d);
     this.terrain.set(built.terrain); this.grid.set(built.grid); this.shadows.set(built.shadows);
+    this.#buildGrounds();
     const e = buildEdge({ map: s.map, enc: s.encounter, theme: this.theme, ceiling: this.ceiling }); this.edge.set(e.b); this.edgeBase = e.base;
     this.#buildWalls(true);
   }
@@ -1087,7 +1105,7 @@ export class ThreeRenderer {
     this.cutYaw = this.cam.yaw;
     if (!force && sig === this.cutSig) return;
     this.cutSig = sig; this.wallsDirty = false;
-    const { b, doorInfo } = buildWalls({ map: this.state.map, theme: this.theme, ceiling: this.ceiling, floorData: this.floorData, cut, doors: this.doors, mist: this.grey, rise: this.bld?.count ? (lv, pt) => riseOf(this.state.map, this.bld, this.open, lv, pt) : null });
+    const { b, doorInfo } = buildWalls({ floor: this.landFloor ?? -Infinity, map: this.state.map, theme: this.theme, ceiling: this.ceiling, floorData: this.floorData, cut, doors: this.doors, mist: this.grey, rise: this.bld?.count ? (lv, pt) => riseOf(this.state.map, this.bld, this.open, lv, pt) : null });
     this.doorInfo = doorInfo; this.wallMarks = b.marks;       // #2023: what each run of triangles is, for the pointer
     this.wallMesh.set(b);
   }
@@ -1349,9 +1367,9 @@ export class ThreeRenderer {
       td.now = Math.abs(g.sky - n.sky) < 0.0005 && n.light.every((v, i) => Math.abs(g.light[i] - v) < 0.0005) ? { light: g.light.slice(), sky: g.sky }       // arrived: the ease would never quite end
         : { light: n.light.map((v, i) => v + (g.light[i] - v) * k), sky: n.sky + (g.sky - n.sky) * k };
     }
-    const lt = td?.now ?? { light: [1, 1, 1], sky: 1 }, sky = th.sky.map((v, i) => v * lt.sky * (0.5 + 0.5 * lt.light[i]));
+    const lt = td?.now ?? { light: [1, 1, 1], sky: 1 }, sky = (this.groundsSky ?? th.sky).map((v, i) => v * lt.sky * (0.5 + 0.5 * lt.light[i]));
     this.three.setClearColor(new THREE.Color().setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace), 1);
-    this.u.sky.value.set(...sky); this.u.grade.value.set(...lt.light); this.u.fog.value.set(c.dist + th.fog[0] * 0.5, th.fog[1]);
+    this.u.sky.value.set(...sky); this.u.grade.value.set(...lt.light); this.u.fog.value.set(c.dist + th.fog[0] * (this.groundsSky ? 1.6 : 0.5), th.fog[1] * (this.groundsSky ? 4.5 : 1));       // B6: under a sky the haze is a horizon's, further off and slower than the fog a void is hidden in
     const sig = [c.x, c.y, c.z, c.yaw, c.pitch, c.dist, this.inset, this.canvas.width, this.canvas.height, ...sky, ...lt.light, th.fog[1], this.sh.on, !!this.state].join();
     if (sig !== this.sig) { this.sig = sig; this.dirty = true; }       // the camera, the picture's size, the light of the hour, the shadow setting
     if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
@@ -1465,7 +1483,12 @@ export class ThreeRenderer {
       sk.piece.place(edgeM(Math.max(0.001, sink), sk.base)); sk.piece.tint(1, 1, 1, (1 - p * p) * pulse);
     }
     for (const v of this.veils.values()) v.piece.tint(1, 1, 1, v.alpha);
-    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace, this.shell]) p.place(ident);
+    for (const p of [this.terrain, this.wallMesh, this.doorMesh, this.grid, this.shadows, this.overlay, this.reachLine, this.mist, this.trace, this.shell, this.land, this.sea]) p.place(ident);
+    // B6: the swell drifts and breathes, moved no oftener than a model's idle clip is drawn, and not at all while the page is hidden or "Moving scenery" is off.
+    if (this.swell.n && (!this.swell.m || (this.scenery && !document.hidden && this.now - this.swellAt >= IDLE_MODEL_S))) {
+      this.swellAt = this.now; const w = this.scenery ? swellAt(this.anim) : { dx: 0, dz: 0, a: 0.8 };
+      this.swell.place([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, w.dx, 0, w.dz, 1]); this.swell.tint(1, 1, 1, w.a);
+    }
     for (const v of this.veils.values()) v.piece.place(ident);
     this.#placeDesk();
   }

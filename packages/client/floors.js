@@ -26,6 +26,7 @@ import { WALL_KINDS, objectSegment } from './shared/walls.js';
 const S3 = Math.sqrt(3);
 export const UNIT = S3 / FT;                       // drawing units per foot (the renderer's scale)
 export const HEX_RADIUS = FT / S3;                 // centre to corner, feet
+export const FILL_REACH = 2;                       // how many pieces a floor is carried over from its own cell to fill up to a wall
 export const LIP = 0.25;                           // how wide the kerb along a floor's edge is, feet
 const TOL = 0.03;                                  // feet: points closer than this are the same point
 const JOIN = 0.25;                                 // feet: a traced wall that stops this short of another still meets it
@@ -245,13 +246,16 @@ function floorOfLevel(map, level, cave = false) {
     }
   }
   // 2. A piece with no floor of its own takes the floor it reaches without crossing a wall (the longest shared border first).
+  // A floor is handed on at most FILL_REACH times from the piece that holds its tile's centre. Without the limit a floor that reaches the open air at a
+  // gate ran on round the outside of a straight wall, from one sliver of a cell beyond the wall to the next, and the whole building stood on a saw of its own floor.
+  for (const p of pieces) p.far = p.owner ? 0 : Infinity;
   for (let moved = true; moved;) {
     moved = false;
     for (const p of pieces) {
       if (p.owner) continue;
       let best = null;
-      for (const c of contacts.get(p)) if (!c.wall && c.other.owner && (!best || c.len > best.len)) best = c;
-      if (best) { p.owner = best.other.owner; moved = true; }
+      for (const c of contacts.get(p)) if (!c.wall && c.other.owner && c.other.far < FILL_REACH && (!best || c.other.far < best.other.far || (c.other.far === best.other.far && c.len > best.len))) best = c;
+      if (best) { p.owner = best.other.owner; p.far = best.other.far + 1; moved = true; }
     }
   }
   const live = pieces.filter((p) => p.owner);

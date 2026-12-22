@@ -203,7 +203,7 @@ export const placeIn = placeInRegion;
 // The map document's own fields (map.js: lintMap, its edit operations, migrateMap; the stock maps): a closed list at every level, so
 // a map cannot carry what no map has (hostile case 11), and heights and points within a range a map can stand in.
 const MAP_KEYS = {
-  map: ['format', 'id', 'name', 'grid', 'cellFeet', 'levels', 'walls', 'objects', 'regions', 'starts', 'entries', 'areas', 'seen', 'holding'],
+  map: ['format', 'id', 'name', 'grid', 'cellFeet', 'levels', 'walls', 'objects', 'regions', 'starts', 'entries', 'areas', 'seen', 'holding', 'backdrop'],
   level: ['id', 'name', 'z', 'tiles', 'image', 'light'], tile: ['t', 'h', 'lift', 'depth'],
   wall: ['id', 'level', 'a', 'b', 'kind'],
   // `contents` is a pile's loot (a pile the DM placed); `by` and `left` are a pile's play record, which a module never holds.

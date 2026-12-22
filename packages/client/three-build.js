@@ -461,9 +461,10 @@ export function litLook({ map, sight, entities, torch = WARM }) {
 // the pictures to draw ({ asset, x0, x1, z0, z1, y }).
 // `closed(col)` (B4): whether a column is one of a building nobody is in. The ceiling lifts away what is above the creature looked at, but a closed building
 // keeps its lid: the first floor of its column above the ceiling is drawn as a flat roof at that height, where its walls (risen to the floor above) end.
-export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null, closed = null }) {
+// `floor` (feet, B6): the height the land round the map is cut at (grounds.js `groundCut`); a level under it lies inside the land and is not drawn.
+export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null, closed = null, floor = -Infinity }) {
   const G = gridOf(map), b = new Builder(G), sb = new Builder(), gb = new Builder(G), sh = th.shadow ?? { a: 0.4 };
-  const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
+  const hid = (levelId) => { const z = map.levels.find((l) => l.id === levelId)?.z ?? 0; return z > ceiling || z < floor; };
   const caves = th.floors === 'rooms' && th.caves ? new Set(caveLevels(map)) : new Set();
   const rooms = th.floors === 'rooms' ? new Set([...map.levels.filter((l) => map.walls.some((w) => w.level === l.id) || map.regions.some((r) => r.level === l.id)).map((l) => l.id), ...caves]) : new Set();
   const now = new Map(Object.entries(sight?.now ?? {}).map(([l, cols]) => [l, new Set(cols)]));
@@ -485,6 +486,7 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
   let overgrown = 0;
   const lid = shade(th.wall ?? [0.44, 0.42, 0.4], 0.68);
   for (const h of allTiles(map)) {
+    if (h.level.z < floor) continue;
     if (h.z > ceiling) {
       if (closed?.(cellCol(h)) && surfaces(map, h).find((sf) => sf.z > ceiling)?.z === h.z) { const w = G.toWorld(h); b.flatHex(w.x, w.z, surfY(h.z, h.tile) - 0.05, 0, 1.0, lid); }
       continue;
@@ -764,10 +766,10 @@ export const riseOf = (f, h) => { const g = Math.min(RAISED_GRILLE, h), y = f * 
 // ({ v: 0 shut .. 1 open, tw }). Returns the builder and the info a swinging door is drawn from.
 // A theme's battlements (B3): a merlon about every MERLON_EVERY feet of an outer wall, MERLON_LONG feet long and MERLON_H drawing units high.
 export const MERLON_EVERY = 3, MERLON_LONG = 1.5, MERLON_H = 0.45;
-export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
+export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null, floor = -Infinity }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map();
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
-  const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
+  const hid = (levelId) => { const z = map.levels.find((l) => l.id === levelId)?.z ?? 0; return z > ceiling || z < floor; };
   const col = { wall: th.wall ?? [0.44, 0.42, 0.4], window: th.wallWindow ?? [0.55, 0.62, 0.68], curtain: th.curtain ?? [0.38, 0.3, 0.45] };
   const LOW = { wall: 1.15, window: 1.15, rail: 0.5, curtain: 1.15 };
   const win = { wall: col.wall, glass: col.window, frame: th.windowFrame ?? shade(col.wall, 0.5), leaf: th.windowStyle === 'shutters' ? (th.door ?? [0.5, 0.33, 0.17]) : null };

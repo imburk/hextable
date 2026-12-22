@@ -32,6 +32,8 @@ export const BACKDROP_PARTS = {
   water: { height: 'z', choice: 'kind', of: ['sea', 'lake'] },
 };
 export const BACKDROP_SKIES = ['day', 'clock'];
+// `coast` is the outline of the land in feet, as walls are: a list of points round it. Without one the land runs to the edge of the view on every side.
+export const BACKDROP_COAST_MAX = 256;
 
 export const newMap = (over = {}) => ({
   format: MAP_FORMAT, id: 'map', name: 'Untitled map', grid: 'hex', cellFeet: 5,
@@ -146,7 +148,12 @@ function backdropProblems(bd) {
       if (!BACKDROP_SKIES.includes(part)) bad.push(`The backdrop's sky is ${said(part)}; it can be ${BACKDROP_SKIES.join(' or ')}.`);
       continue;
     }
-    if (!Object.hasOwn(BACKDROP_PARTS, name)) { bad.push(`The backdrop has ${said(name)}, which is not one of ${[...Object.keys(BACKDROP_PARTS), 'sky'].join(', ')}.`); continue; }
+    if (name === 'coast') {
+      const pair = (p) => Array.isArray(p) && p.length === 2 && p.every((n) => num(n) && Math.abs(n) <= 100000);
+      if (!Array.isArray(part) || part.length < 3 || part.length > BACKDROP_COAST_MAX || !part.every(pair)) bad.push(`The backdrop's coast is a list of 3 to ${BACKDROP_COAST_MAX} points, each two numbers of feet within 100,000.`);
+      continue;
+    }
+    if (!Object.hasOwn(BACKDROP_PARTS, name)) { bad.push(`The backdrop has ${said(name)}, which is not one of ${[...Object.keys(BACKDROP_PARTS), 'sky', 'coast'].join(', ')}.`); continue; }
     const { height, choice, of } = BACKDROP_PARTS[name];
     if (!record(part)) { bad.push(`The backdrop's ${name} is not a record.`); continue; }
     const other = Object.keys(part).find((k) => k !== height && k !== choice);

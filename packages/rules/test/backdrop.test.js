@@ -22,8 +22,8 @@ test("a map with a backdrop, any part of one, or none lints", () => {
 test("lintMap refuses a bad backdrop with a sentence", () => {
   const bad = (backdrop, sentence) => assert.deepEqual(lintMap(field({ backdrop })), [sentence], JSON.stringify(backdrop));
   for (const b of [null, "sea", 3, []]) bad(b, "The backdrop is not a record.");
-  bad({ moon: 1 }, 'The backdrop has "moon", which is not one of land, drop, water, sky.');
-  bad(JSON.parse('{"__proto__": {}}'), 'The backdrop has "__proto__", which is not one of land, drop, water, sky.');
+  bad({ moon: 1 }, 'The backdrop has "moon", which is not one of land, drop, water, sky, coast.');
+  bad(JSON.parse('{"__proto__": {}}'), 'The backdrop has "__proto__", which is not one of land, drop, water, sky, coast.');
   bad({ sky: "night" }, 'The backdrop\'s sky is "night"; it can be day or clock.');
   bad({ sky: { toString: null, valueOf: null } }, 'The backdrop\'s sky is {"toString":null,"valueOf":null}; it can be day or clock.');
   bad({ land: "grass" }, "The backdrop's land is not a record.");
