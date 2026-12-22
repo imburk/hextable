@@ -10,7 +10,8 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf, col as cellCol } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords } from './labels.js';       // #1945: labelMarks, leaderIds: the lead mark
+import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, TIER } from './labels.js';
+import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
 import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';       // #1881: namesUnder
@@ -957,6 +958,34 @@ export class ThreeRenderer {
     const C = this.C ?? this.#camera(), u = (a) => { const l = Math.hypot(a[0], a[2]) || 1; return [a[0] / l, a[2] / l]; };
     return { right: u(C.r), up: u(C.f) };
   }
+  // #2022 (adventure-places.md, Decision 5): the DM's marks of a module's places, as `marksFor` (adventurepanel.js) gives them: [{ key, level, q, r, symbols, words, faint, lit }]. Each is a button over the map, placed each
+  // frame at its cell like a creature's label, 44 px to the finger: a tap is `onPlaceMark(key)` and never reaches the map; a mouse over it or a press of 400 ms is `onMarkHover(mark, how, point)` ('hover',
+  // 'press', 'clear'). `small`: a fight is on, an action is armed or the editor is open: drawn small, and they take no taps. Never drawn in the players' look; a mark of a level lifted away is not drawn.
+  setPlaceMarks(marks = [], { small = false } = {}) {
+    const list = this.playersLook ? [] : marks, sig = JSON.stringify([list, small]);
+    if (sig === this.markSig) return;
+    this.markSig = sig;
+    for (const m of this.markEls ?? []) m.el.remove();
+    this.markEls = list.map((m) => {
+      const el = document.createElement('button');
+      el.type = 'button'; el.className = `place-mark${m.faint ? ' faint' : ''}${m.lit ? ' lit' : ''}${small ? ' small' : ''}`; el.dataset.key = m.key; el.setAttribute('aria-label', m.words);
+      el.innerHTML = `<span class="pm-in">${m.symbols.map((x) => `<span class="pm-s">${symbol(MARK_SYMBOLS[x.kind])}${x.n > 1 ? `<small>${x.n}</small>` : ''}</span>`).join('')}</span>`;
+      if (small) { el.tabIndex = -1; el.setAttribute('aria-hidden', 'true'); }
+      else {
+        let timer = 0, pressed = false;
+        const at = () => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 8 }; };
+        el.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') this.onMarkHover?.(m, 'hover', at()); });
+        el.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') this.onMarkHover?.(null, 'clear'); });
+        el.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); pressed = false; clearTimeout(timer); if (ev.pointerType !== 'mouse') timer = setTimeout(() => { pressed = true; this.onMarkHover?.(m, 'press', at()); }, 400); });
+        for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => clearTimeout(timer));
+        el.addEventListener('contextmenu', (ev) => ev.preventDefault());
+        el.addEventListener('click', (ev) => { ev.stopPropagation(); if (pressed) { pressed = false; return; } this.onPlaceMark?.(m.key); });
+      }
+      this.labels.append(el);
+      return { m, el, box: null, at: null };
+    });
+    this.dirty = true;
+  }
   setPins(points, levelZ = 0) { this.pins = points.map((p) => [...p]); this.pinZ = levelZ; if (this.state) this.#buildOverlay(); }
   setBars(bars, levelZ = 0) { this.bars = bars; this.barZ = levelZ; if (this.state) this.#buildOverlay(); }
   screenPoint(x, y, feet = 0) { return this.C ? this.#project(this.C, x * UNIT, surfY(feet), y * UNIT) : null; }
@@ -989,6 +1018,7 @@ export class ThreeRenderer {
     if (this.dead) return;
     this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-models', this.onModels); window.removeEventListener('hextable-ui', this.onUi); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.xray.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
+    for (const m of this.markEls ?? []) m.el.remove();
     this.models?.dispose(); this.tbl?.models?.dispose(); this.models = null; this.tbl = null;
     for (const g of this.ghosts) this.#dropGhost(g);
     for (const v of this.veils.values()) v.piece.free();
@@ -1503,7 +1533,22 @@ export class ThreeRenderer {
       const x0 = a.at.x + a.dx - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
       items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
     }
+    // #2022: the marks of a module's places, at their cell (not on a level lifted away, nor off the screen), judged with the names: a mark gives way to every one of them.
+    const marks = this.markEls ?? [];
+    for (const k of marks) {
+      const lv = this.state.map.levels.find((l) => l.id === k.m.level), w = lv && lv.z <= this.ceiling ? stand(this.state.map, { q: k.m.q, r: k.m.r, z: lv.z }) : null, p = w && this.#project(C, w.x, w.y + 0.15, w.z);
+      k.at = p && p.x > -40 && p.x < this.canvas.clientWidth + 40 && p.y > -40 && p.y < this.canvas.clientHeight + 40 ? p : null;
+      if (!k.at) continue;
+      if (!k.box) { const r = k.el.querySelector('.pm-in')?.getBoundingClientRect(); k.box = r && r.width ? { w: r.width, h: r.height } : null; }
+      const bw = k.box?.w ?? 30, bh = k.box?.h ?? 26;
+      items.push({ id: `mark:${k.m.key}`, mark: true, tier: TIER.mark, dist: 0, name: { x: k.at.x - bw / 2, y: k.at.y - bh, w: bw, h: bh } });
+    }
     const keep = keepNames(items), drawnBy = new Map(items.map((it) => [it.id, it]));
+    for (const k of marks) {
+      const on = !!k.at && keep.marks.has(`mark:${k.m.key}`);
+      k.el.style.display = on ? '' : 'none';
+      if (on) k.el.style.transform = `translate(${Math.round(k.at.x)}px, ${Math.round(k.at.y)}px) translate(-50%, -100%)`;
+    }
     for (const [id, a] of this.actors) {
       if (!a.at) { a.boxes = null; continue; }
       const nameless = !keep.names.has(id), pillless = !keep.pills.has(id);
@@ -1613,7 +1658,7 @@ export class ThreeRenderer {
     tag ??= thingInCell(s.map, hit?.hex, this.G);
     const text = tag && thingName(s.map, tag); if (!text) return null;
     const r = this.canvas.getBoundingClientRect();
-    return { text, x: r.left + px, y: r.top + py };
+    return { text, x: r.left + px, y: r.top + py, tag };       // #2022: the tag, so the app can add what a module places in a thing's cell
   }
   // What a pointer at a pixel reports to the app's hover: the cell and the pick, with `thing` on the pick where something names itself (a pick of nothing is then { thing } alone).
   #hovered(p) {

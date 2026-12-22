@@ -15,7 +15,9 @@ export const STICK = 0.85;
 
 // Importance, lowest first: the creature the keys marked, the one whose turn it is, the selected one, those an armed action lit,
 // the others (by distance to the eye), the dead last.
-export const TIER = { marked: 0, turn: 1, selected: 2, lit: 3, rest: 4, dead: 5 };
+export const TIER = { marked: 0, turn: 1, selected: 2, lit: 3, rest: 4, dead: 5, mark: 6 };
+// #2022 (adventure-places.md, Decision 5): a module's mark on the DM's map is an item `{ id, mark: true, name }` (`name` its drawn box). It ranks below every name and pill: it is drawn only where it
+// meets no kept name, no drawn pill and nothing a label never takes away (its words, button, bar), and it takes nothing from any label. `keepNames` answers the marks kept in `marks`.
 export function tierOf(id, hl = {}, dead = false) {
   const s = String(id), is = (x) => x !== null && x !== undefined && String(x) === s, has = (l) => Array.isArray(l) && l.some(is);
   if (is(hl.marked)) return TIER.marked;
@@ -37,7 +39,8 @@ export const meets = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w
 // the more important the higher): a kept name is drawn over the labels that lost theirs, so a bar behind it takes nothing away, and over the less important kept ones.
 // A label with no name rectangle always keeps its name. The turn's, the selected and the armed action's names (tier lit or better) win over every part.
 // #1978: the lead mark is among the `parts`, so a pill (below) and a name that is not a lit one give way to it.
-export function keepNames(items, { margin = MARGIN, stick = STICK } = {}) {
+export function keepNames(all0, { margin = MARGIN, stick = STICK } = {}) {
+  const items = all0.filter((it) => !it.mark), placeMarks = all0.filter((it) => it.mark);
   const eff = (it) => it.dist * (it.named ? stick : 1);
   const order = [...items].sort((a, b) => a.tier - b.tier || eff(a) - eff(b) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
   const hit = (r, list, pad) => list.some((q) => meets(r, q, pad));
@@ -62,7 +65,9 @@ export function keepNames(items, { margin = MARGIN, stick = STICK } = {}) {
     const pad = it.followed ? 0 : margin;
     if (!it.follow || (!drawn.some((r) => r !== it.name && meets(it.follow, r, pad)) && !items.some((o) => o !== it && hit(it.follow, all(o), pad)) && !plates.some((o) => o !== it && meets(it.follow, o.pill, pad)))) follows.add(it.id);
   }
-  return { names, pills, follows, z };
+  const marks = new Set();
+  for (const m of placeMarks) if (m.name && !drawn.some((r) => meets(m.name, r)) && !plates.some((o) => meets(m.name, o.pill)) && !items.some((o) => hit(m.name, all(o), 0))) marks.add(m.id);
+  return { names, pills, follows, z, marks };
 }
 
 // A name whole on the screen (#1858). A label is centred on its creature, so one near the edge hangs over it ("ed Flying Sword 3"). `shiftIn` is how far to move

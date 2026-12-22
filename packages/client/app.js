@@ -133,6 +133,7 @@ import { escStrict as esc } from './esc.js';
 const $ = (id) => document.getElementById(id);
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 const MOVE = { kind: 'move' };
+let placeMarksOf = () => [];       // #2022 (adventure-places.md, P4): the marks of the module's places on the map in play, the Adventure box's (set once it is made)
 // #750: the d20 confirms. `waitFor` is what waits for a confirm right now ({ name, most, n }: most and n only when targets are being chosen), set by refresh() and read by the die
 // (tokenState), the note at the top and the Enter key. `confirming` is when a confirm was sent (its answer is the next update, or an error); `aimRefusal` is the engine's reason for a refusal.
 // `lastTap` is the last tap on a creature while its targets are chosen, for the double-tap that takes one off.
@@ -2222,6 +2223,7 @@ function refresh() {
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'); b.hidden = !st?.has; b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
   R.setCeiling(ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
+  placeMarks();
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
     if (mode.kind === 'party' && (why || !S.entities[mode.id])) { mode = MOVE; refresh(); return; }
     b.hidden = ED.on || !!S.encounter || !lead; b.classList.toggle('off', !!why); b.setAttribute('aria-pressed', String(mode.kind === 'party'));
@@ -3152,6 +3154,8 @@ function reachLabel() {
 }
 function thingHover(hit, how) {
   const t = how === 'clear' ? null : hit?.thing ? { ...hit.thing, press: how === 'press' } : null;
+  // #2022: a thing in the cell a module places something in says so to the DM ("Chest · A torn ledger page is found here").
+  if (t?.tag?.k === 'object' && S && isDM()) { const o = S.map.objects?.find((x) => x.id === t.tag.id), f = o?.at ? ADV.foundAt(o.level, o.at.q, o.at.r) : null; if (f) t.text = `${t.text} \u00b7 ${f}`; }
   clearTimeout(thingTimer);
   if (t?.press) thingTimer = setTimeout(() => { thingNow = null; reachLabel(); }, 5000);       // a finger has lifted: the name stays a while, then goes
   const same = (thingNow?.text ?? null) === (t?.text ?? null) && thingNow?.x === t?.x && thingNow?.y === t?.y;
@@ -3792,7 +3796,13 @@ function chatSend() {
   $('qchat').addEventListener('focusout', (ev) => { if (!$('qchat').contains(ev.relatedTarget) && !$('qchat-text').value.trim()) setTimeout(() => { if (!$('qchat').contains(document.activeElement)) chatOpen(false); }, 0); });
   for (const sel of [$('say-as'), $('qchat-as')]) sel.addEventListener('change', () => { prefs.set(SAY_KEY, sel.value); syncSay(); });
 }
-const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id) });      // the DM's module panel (adventurepanel.js, A6)
+const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => placeMarks() });      // the DM's module panel (adventurepanel.js, A6)
+placeMarksOf = () => ADV.marks();
+// #2022 (adventure-places.md, Decision 5): the marks of the module's places, for the DM alone (the renderer draws none in the players' look). Small and taking no taps in a fight, while an action is armed or the editor is open.
+function placeMarks() { R.setPlaceMarks(S && isDM() ? placeMarksOf() : [], { small: !!S?.encounter || mode !== MOVE || ED.on }); }
+// A tap on a mark opens the Adventure box at that place; a mouse over it, or a press, names what is there in the #2023 box.
+R.onPlaceMark = (key) => { if (!isDM()) return; $('adv-chip').hidden = true; D.open('dm/scenes'); requestAnimationFrame(() => requestAnimationFrame(() => ADV.openPlace(key))); };
+R.onMarkHover = (m, how, at) => { thingHover(m && at ? { thing: { text: m.words, x: at.x, y: at.y } } : null, m ? how : 'clear'); };
 // #2055: Show on the map. Nothing is sent: only this screen's view changes. Where the menu is a column (900 px) it stays and the place is put in the part of the map it leaves;
 // where it covers the map it closes, and the chip by the die brings the box back at the row.
 function showPlace(spot, id) {

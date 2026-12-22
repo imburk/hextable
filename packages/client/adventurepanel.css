@@ -40,3 +40,23 @@ body.join-up .ap-ask { bottom: calc((var(--join-top, 0px) + 8px) / var(--ui, 1))
 /* Where an item is (docs/specs/adventure-places.md, Decision 4): the second line of its row, and the chip by the die that brings the box back after Show on the map closed it. */
 .ap .ap-where { margin: 2px 0 4px; }
 #chips #adv-chip { padding: 2px 12px; border-color: var(--accent); font-weight: 600; font-size: .85rem; line-height: 1.15; max-width: 10.5em; white-space: normal; }
+/* #2022 (adventure-places.md, P3): Places, a heading for each place in the order the party meets it. A folded heading is one line, cut with an ellipsis at any text size; the place the party
+   is in is open and marked, the next ahead says Next, a place whose fights, scenes and handouts are all used has a tick. */
+.ap-places { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 6px; }
+.ap-place { border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.ap-place.ap-here { border-color: var(--accent); }
+.ap-place.ap-done:not(.ap-here) { opacity: .75; }
+.ap-place > .ap-ph { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; padding: 4px 10px; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.ap-place > .ap-ph .ap-pl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-place > .ap-ph .ap-chip { flex: 0 0 auto; white-space: nowrap; }
+.ap-place.ap-here > .ap-ph .ap-pl { font-weight: 700; }
+.ap-place > .ap-list { margin: 0 8px 8px; }
+.ap-nextchip { color: var(--warn, #e0b341); border-color: var(--warn, #e0b341); }
+.ap-tick { flex: 0 0 auto; color: var(--accent); font-weight: 700; }
+/* The switch "Marks on the map" (P4), in the head of the box, a thumb high. */
+.ap .ap-switch { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.ap .ap-switch input { width: 22px; height: 22px; flex: 0 0 auto; }
+/* What the arrival card names besides a fight: a handout found here with Show to…, a scene here with Open. */
+.ap-ask .ap-found { border-top: 1px solid var(--line); padding-top: 6px; margin-bottom: 6px; }
+.ap-ask .ap-found p { font-weight: 400; }
+.ap-ask select { min-height: 44px; max-width: 100%; }

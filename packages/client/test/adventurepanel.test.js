@@ -363,16 +363,18 @@ test('the prompt: not while a fight is on, not for what the DM was told at once,
 
 // ---------- #1814: the parts of a module's page, and the foes a fight began without ----------
 
-test('the parts: the one open is the DM\'s pick if the module has it, else Here on the module\'s map, else Encounters; a tap on the open one never folds it', () => {
-  const all = ['here', 'encounters', 'scenes', 'handouts', 'npcs'];
-  assert.equal(P.partOpen(all, undefined, true), 'here');
-  assert.equal(P.partOpen(all, undefined, false), 'encounters', 'the party is not on its map: Here has nothing to say');
+test('the parts: the one open is the DM\'s pick if the module has it, else Places on the module\'s map, else Encounters; a tap on the open one never folds it', () => {
+  const all = ['places', 'encounters', 'scenes', 'handouts', 'npcs'];
+  assert.equal(P.PART_ORDER[0], 'places', '#2022 (P3): Places is the first part, in the place of Here');
+  assert.ok(!P.PART_ORDER.includes('here'));
+  assert.equal(P.partOpen(all, undefined, true), 'places');
+  assert.equal(P.partOpen(all, undefined, false), 'encounters', 'the party is not on its map: Places is not opened first');
   assert.equal(P.partOpen(all, 'scenes', true), 'scenes');
-  assert.equal(P.partOpen(all, 'maps', true), 'here', 'a part the module has not (Maps was picked of another module) falls back');
+  assert.equal(P.partOpen(all, 'maps', true), 'places', 'a part the module has not (Maps was picked of another module) falls back');
   assert.equal(P.partOpen(['npcs'], undefined, true), 'npcs');
-  assert.equal(P.partOpen([], 'here', true), null);
-  assert.deepEqual(P.tapPart('here', 'encounters'), { part: 'encounters', redraw: true, scroll: true });
-  assert.deepEqual(P.tapPart('here', 'here'), { part: 'here', redraw: false, scroll: true }, 'the open part is scrolled to, and stays open');
+  assert.equal(P.partOpen([], 'places', true), null);
+  assert.deepEqual(P.tapPart('places', 'encounters'), { part: 'encounters', redraw: true, scroll: true });
+  assert.deepEqual(P.tapPart('places', 'places'), { part: 'places', redraw: false, scroll: true }, 'the open part is scrolled to, and stays open');
   for (const k of P.PART_ORDER) assert.ok(P.tapPart(k, k).part === k, `${k} stays open when tapped`);
 });
 
@@ -498,4 +500,77 @@ test('a handout the box makes holds the title, the text, the picture and where i
   const s = game(), ledger = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'handouts')[0];
   assert.ok(ledger.at && ledger.found);
   assert.deepEqual(Object.keys(P.handoutSteps('flooded-mill', { ...ledger, asset: 'a-1' }, s.handouts, null).make.handout).sort(), ['asset', 'from', 'text', 'title']);
+});
+
+// ---------- #2022 (docs/specs/adventure-places.md, P3): the Places part ----------
+const { byPlace } = await import(pathToFileURL(join(tmp, 'shared/adventure.js')));
+const placesOf = (s, m = mod) => { const rec = s.campaign.modules['flooded-mill']; return P.placeRows(byPlace(m, rec, P.placeOpts(s, 'flooded-mill', rec)), s, 'flooded-mill', rec); };
+const heads = (rows) => rows.map((r) => [r.name, r.stand, r.done, r.next]);
+
+test('Places: the headings come in the route (the map\'s room order), numbered, each folded to one line that says how it stands and what it holds', () => {
+  const s = game(), rows = placesOf(s);
+  assert.deepEqual(rows.map((r) => r.key), ['mill/yard', 'mill/cellar', 'mill/loft']);
+  assert.deepEqual(rows.map((r) => r.n), [1, 2, 3]);
+  const [yard, cellar, loft] = rows;
+  assert.equal(yard.stand, 'here', 'the party begins in the yard');
+  assert.equal(cellar.line, '2. Cellar \u00b7 ahead \u00b7 1 note, 1 fight, 1 handout');
+  assert.equal(loft.line, '3. Grain loft \u00b7 ahead \u00b7 1 note, 1 fight');
+  assert.ok(cellar.next && !loft.next, 'the first place ahead is Next');
+  assert.ok(yard.done, 'the gate scene was opened at Begin: the yard is ticked');
+  // with a route the order follows it, and the rooms it leaves out come after in the map's order
+  const routed = structuredClone(mod); routed.data.route = [{ map: 'mill', region: 'loft' }];
+  assert.deepEqual(placesOf(s, routed).map((r) => r.key), ['mill/loft', 'mill/yard', 'mill/cellar']);
+});
+
+test('Places through a walk: yard, cellar, loft; a fight done, a handout shown, a scene opened', () => {
+  let s = game();
+  const rec = () => s.campaign.modules['flooded-mill'];
+  withParty(s, 'cellar');
+  let rows = placesOf(s);
+  assert.deepEqual(heads(rows), [['Mill yard', 'behind', true, false], ['Cellar', 'here', false, false], ['Grain loft', 'ahead', false, true]], 'the yard is shown and left: behind; the cellar is here; the loft is next');
+  s.map.regions.find((r) => r.id === 'yard').revealed = false;
+  assert.equal(placesOf(s)[0].stand, 'ahead', 'a room not shown to the players is ahead');
+  s.map.regions.find((r) => r.id === 'yard').revealed = true;
+  s.map.regions.find((r) => r.id === 'cellar').revealed = true;
+  // the ledger shown to the table, the rats done: the cellar is ticked once the party has gone on
+  s = send(s, P.handoutSteps('flooded-mill', P.itemsOf(mod, rec(), 'handouts')[0], s.handouts, null).make);
+  assert.equal(P.standing(s, 'flooded-mill', byPlace(mod, rec(), P.placeOpts(s, 'flooded-mill', rec()))[1]).used, 0, 'made, not shown: not used');
+  s = send(s, { type: 'showHandout', handout: s.handouts[0].id, to: 'all' });
+  P.encounterState(s, 'flooded-mill', 'cellar-rats').ids.forEach((id) => { s.entities[id].dead = true; });
+  withParty(s, 'loft');
+  rows = placesOf(s);
+  assert.deepEqual(heads(rows), [['Mill yard', 'behind', true, false], ['Cellar', 'behind', true, false], ['Grain loft', 'here', false, false]]);
+  // a scene opened makes its place used: the gate scene's id is in the record's `opened`
+  assert.ok(P.itemUsed(s, 'flooded-mill', rec(), { section: 'scenes', id: 'gate' }));
+  assert.ok(!P.itemUsed(s, 'flooded-mill', { ...rec(), opened: [] }, { section: 'scenes', id: 'gate' }));
+  assert.ok(!P.itemUsed(s, 'flooded-mill', rec(), { section: 'notes', id: 'n-cellar' }), 'a note is never used');
+});
+
+test('Places of a module with no places at all: one heading, No place given, and the parts by kind as before', () => {
+  const s = game(), bare = structuredClone(mod);
+  bare.data.notes = []; bare.data.encounters = [];
+  for (const h of bare.data.handouts) { delete h.at; delete h.found; }
+  for (const sc of bare.data.scenes) delete sc.at;
+  bare.data.start = { ...bare.data.start, scene: undefined };
+  const rows = placesOf(s, bare);
+  assert.deepEqual(rows.map((r) => [r.kind, r.name, r.n, r.stand, r.line]), [['none', 'No place given', null, null, 'No place given \u00b7 1 scene, 1 handout']]);
+  assert.ok(P.PART_ORDER.includes('handouts') && P.PART_ORDER.includes('scenes'), 'the parts by kind stay');
+});
+
+test('on arrival: the card names what is found in the room the party walked into and is not used yet; a fight of the room is entering\'s, under the same place', () => {
+  let s = game();
+  const rec = () => s.campaign.modules['flooded-mill'], mods = () => [{ alias: 'flooded-mill', mod, rec: rec() }];
+  assert.deepEqual(P.arrivals(s, mods()), [], 'in the yard: the gate scene is opened already');
+  withParty(s, 'cellar');
+  const a = P.arrivals(s, mods());
+  assert.deepEqual(a.map((x) => [x.key, x.place, x.placeKey, x.found.map((f) => [f.section, f.id, f.title])]), [['flooded-mill/at/cellar', 'Cellar', 'flooded-mill/cellar', [['handouts', 'ledger', P.itemsOf(mod, rec(), 'handouts')[0].title]]]]);
+  const fight = P.entering(s, mods());
+  assert.equal(fight[0].placeKey, 'flooded-mill/cellar', 'the staged rats are the same place: one card');
+  const step = P.askStep(new Set(), [...fight, ...a]);
+  assert.equal(step.show.length, 2);
+  assert.deepEqual(P.askStep(step.asked, [...fight, ...a]).show, [], 'asked once for the entry');
+  assert.deepEqual(P.askStep(new Set(), a, { fight: true }).show, [], 'never while a fight is on');
+  s = send(s, P.handoutSteps('flooded-mill', P.itemsOf(mod, rec(), 'handouts')[0], s.handouts, null).make);
+  s = send(s, { type: 'showHandout', handout: s.handouts[0].id, to: 'all' });
+  assert.deepEqual(P.arrivals(s, mods()), [], 'shown: nothing is left to name');
 });
