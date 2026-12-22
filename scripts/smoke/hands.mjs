@@ -128,8 +128,7 @@ async function hands(browser, url, label, opts) {
       await run.do('the log says who stowed what; the sheet says what is in hand', async () => {
         const text = await logText();
         if (!/Hal stows their Dagger/.test(text)) throw new Error(`the log: ${text.slice(-300)}`);
-        await panelTab(page, 'attacks');
-        await click('#ap-bar-sheet');
+        await panelTab(page, 'sheet');       // the Sheet section is the end of the list under All
         await waitShown(page, '#sheet-hands');
         const t = await page.textContent('#sheet-hands');
         if (!/In hand: Longsword\./.test(t)) throw new Error(`the sheet: ${t}`);

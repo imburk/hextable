@@ -1,4 +1,4 @@
-import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, passTo, calm, sleep, playSolo, endTurnUi, chipPick, panelTab } from './lib.mjs';
+import { scenario, wait, state, open, placeBeside, closeMenu, menuStill, openMenu, openTab, waitShown, passTo, calm, sleep, playSolo, endTurnUi, chipPick, panelTab } from './lib.mjs';
 
 // ---------- a turn is run from the sheet: stage T1a (docs/specs/turn-from-sheet.md; #2020) ----------
 // T1b: the bar above the die is gone from the page on every seat (no #turnline, no quick actions, no Go to active, no End turn but the sheet's), and nothing but the note sits between the die and the map.
@@ -12,6 +12,8 @@ import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, 
 //   4b. The player's own lit chip opens the player's sheet too. At 390 px every pass has no sideways scroll (`noSideways`).
 //   5. The DM's strip says the round and, under the player's hero, the player's name; on that hero's turn the die is the arc and the lit chip opens its sheet, where End turn's place says
 //      "Skip <hero>'s turn", asks once more, and then sends endTurn with skip.
+// T3 (solo, both sizes, then again at Large text): every filter is at least 44 px and clear of the die, whole on the screen or reached by its own row's scroll; exactly one is checked; Bonus Action
+// shows the line of words and only rows that cost one; the list is the only thing that scrolls up and down; no filter moves when the Action is spent.
 const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
 const press = (page, touch, sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
@@ -111,6 +113,126 @@ async function solo(browser, url, label, opts) {
   });
 }
 
+// #2020 T3: what the filters and the list are like now. A filter off the edge of its row is scrolled to first (the row's own scroll), then has to be whole and not under the die.
+const filtersNow = (page) => page.evaluate(() => {
+  const rail = document.getElementById('ap-rail'), list = document.getElementById('ap-list'), die = document.getElementById('btn-menu').getBoundingClientRect();
+  const all = [...rail.querySelectorAll('[data-filter]')].filter((b) => !b.hidden);
+  const bad = [];
+  for (const b of all) {
+    b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = b.getBoundingClientRect(), mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const whole = r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
+    const underDie = r.left < die.right && r.right > die.left && r.top < die.bottom && r.bottom > die.top;
+    if (!whole || underDie || r.height < 43.5 || r.width < 43.5 || !(mid === b || b.contains(mid) || mid?.closest('.ap-fwrap') === b.closest('.ap-fwrap'))) bad.push({ f: b.dataset.filter, whole, underDie, w: r.width, h: r.height });
+  }
+  for (const row of rail.querySelectorAll('.ap-fr')) row.scrollLeft = 0;
+  rail.scrollTop = 0;
+  const scrolls = (el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+  const others = [...document.querySelectorAll('#drawer, #drawer *')].filter((el) => el !== list && !el.contains(list) && !list.contains(el) && el.getClientRects().length && scrolls(el)).map((el) => el.id || el.className);
+  const outer = [document.getElementById('sheet'), document.getElementById('drawer-body')].filter(scrolls).map((el) => el.id);
+  return { n: all.length, checked: all.filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.dataset.filter), bad, others, outer, list: Math.round(list.clientHeight) };
+});
+const places = (page) => page.evaluate(() => [...document.querySelectorAll('#ap-rail [data-filter]:not([hidden])')].map((b) => `${b.dataset.filter}@${b.offsetLeft},${b.offsetTop},${b.offsetWidth}`).join(' '));
+async function filters(browser, url, label, opts, large, token) {
+  await scenario(label, async (run) => {
+    const land = opts.viewport.height <= 500, tag = `${land ? 'landscape' : opts.hasTouch ? 'phone' : 'wide'}${large ? '-large' : ''}${token ? `-token-${token}` : ''}`, touch = !!opts.hasTouch;
+    // Where a computer's screen is too short for one filter to a line (Large text, the die at the bottom left, a phone on its side) the rail scrolls by itself (its own scroll), and nothing else does.
+    const odd = (others) => others.filter((i) => !(((large && !touch) || token === 'left' || land) && i === 'ap-rail')).length > 0;
+    const ctx = await browser.newContext(opts);
+    try {
+      if (large) await ctx.addInitScript(() => { try { localStorage.setItem('hextable.uiSize', '"large"'); } catch { /* storage unavailable */ } });
+      if (token) await ctx.addInitScript((t) => { try { localStorage.setItem('hextable.menuToken', JSON.stringify(t)); } catch { /* storage unavailable */ } }, token);
+      const page = await ctx.newPage(); run.watch(page);
+      let hero;
+      await run.do('the cleric\'s turn: the filters are 44 px and clear of the die, one is checked, and only the list scrolls up and down', async () => {
+        await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
+        if (large && (await page.evaluate(() => document.body.dataset.ui)) !== 'large') throw new Error('Large text is not on');
+        hero = await state(page, (S) => Object.values(S.entities).find((e) => e.kind === 'pc' && e.id === 'cleric')?.id);
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
+        await wait(page, () => !!window.hextable.state.encounter);
+        await passTo(page, hero); await calm(page); await closeMenu(page);
+        await press(page, touch, '#btn-menu');
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
+        await menuStill(page);
+        const f = await filtersNow(page);
+        if (f.checked.join() !== 'all' || f.bad.length || odd(f.others) || f.outer.length || f.list < 100) throw new Error(`the filters: ${JSON.stringify(f)}`);
+        if (token && (await page.evaluate(() => document.body.dataset.token)) !== token) throw new Error('the die is not where it was asked');
+        await noSideways(page, tag);
+        await shot(page, `turnsheet-${tag}-all`);
+      });
+      await run.do('Bonus Action: it alone is checked, the line says so, and every row costs a Bonus Action; Show all comes back', async () => {
+        const unchosen = await places(page);
+        await press(page, touch, '#ap-rail [data-filter="bonus"]');
+        await wait(page, () => document.querySelector('#ap-rail [data-filter="bonus"]').getAttribute('aria-checked') === 'true');
+        if ((await places(page)) !== unchosen) throw new Error(`choosing a filter moved one: ${unchosen} / ${await places(page)}`);
+        const at = await page.evaluate(() => ({ line: document.querySelector('#ap-show span').textContent, chips: [...document.querySelectorAll('#ap-list [data-row]')].filter((r) => r.getClientRects().length).map((r) => r.querySelector('.ap-chip')?.textContent ?? '') }));
+        const f = await filtersNow(page);
+        if (f.checked.join() !== 'bonus' || f.bad.length || odd(f.others) || f.outer.length) throw new Error(`under Bonus: ${JSON.stringify(f)}`);
+        if (!/^Showing: Bonus Action \(\d+\)$/.test(at.line) || !at.chips.length || at.chips.some((c) => !/Bonus/.test(c))) throw new Error(`under Bonus: ${JSON.stringify(at)}`);
+        await shot(page, `turnsheet-${tag}-bonus`);
+        await press(page, touch, '#ap-rail [data-filter="bonus"]');       // the chosen one: nothing changes
+        if ((await filtersNow(page)).checked.join() !== 'bonus') throw new Error('a second tap on the chosen filter changed it');
+        await press(page, touch, '#ap-show [data-showall]');
+        await wait(page, () => document.querySelector('#ap-rail [data-filter="all"]').getAttribute('aria-checked') === 'true' && document.getElementById('ap-show').hidden);
+      });
+      await run.do('an action is spent: Action says so and no filter has moved', async () => {
+        const was = await places(page);
+        await page.evaluate((h) => window.hextable.act({ type: 'dodge', actor: h }), hero);
+        await wait(page, () => /spent/.test(document.querySelector('#ap-rail [data-filter="action"]')?.textContent ?? ''));
+        await menuStill(page);
+        const now = await places(page);
+        if (now !== was) throw new Error(`a filter moved: ${was} / ${now}`);
+        await shot(page, `turnsheet-${tag}-spent`);
+      });
+      await run.do('a move and an attack are made: the second lines change and no filter has moved or changed its width', async () => {
+        await page.evaluate((h) => window.hextable.act({ type: 'endTurn', actor: h }), hero);
+        await passTo(page, hero, { timeout: 30000 }); await calm(page, 30000);
+        if (!(await page.evaluate(() => window.hextable.drawer.isOpen))) { await press(page, touch, '#btn-menu'); await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet'); }
+        await page.evaluate((h) => window.hextable.select(h), hero); await menuStill(page);
+        const was = await places(page), feet = () => page.evaluate(() => document.querySelector('#ap-rail [data-filter="move"] .ap-fs').textContent);
+        const before = await feet();
+        await page.evaluate((h) => { const x = window.hextable, at = x.state.entities[h].pos, left = x.state.encounter.budget.move; for (const [q, r] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]]) { if (x.state.encounter.budget.move < left) break; x.act({ type: 'move', actor: h, to: { q: at.q + q, r: at.r + r, z: at.z } }); } }, hero);
+        await wait(page, (t) => document.querySelector('#ap-rail [data-filter="move"] .ap-fs').textContent !== t, before);
+        await calm(page, 30000); await menuStill(page);
+        if ((await places(page)) !== was) throw new Error(`a move moved a filter: ${was} / ${await places(page)}`);
+        const foe = await state(page, (S) => S.encounter.order.map((o) => o.id).find((i) => S.entities[i].side === 'foe' && S.entities[i].hp > 0));
+        await placeBeside(page, hero, foe);
+        await page.evaluate(([h, f]) => window.hextable.act({ type: 'attack', actor: h, target: f, attack: window.hextable.state.entities[h].attacks[0].id }), [hero, foe]);
+        await wait(page, () => /spent/.test(document.querySelector('#ap-rail [data-filter="action"]').textContent));
+        await calm(page, 30000); await menuStill(page);
+        if ((await places(page)) !== was) throw new Error(`an attack moved a filter: ${was} / ${await places(page)}`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
+// T4: Setup's "Open my sheet when my turn starts" (off by default). Off, a turn of mine opens nothing and the die's hint is said once on the device; ticked, the sheet of the creature up opens by itself.
+async function byItself(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      const tag = opts.hasTouch ? 'phone' : 'wide';
+      await run.do('the setting is off: a turn of mine opens nothing, and the device has been told what the die does', async () => {
+        await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
+        await wait(page, () => !!window.hextable.state.encounter);
+        await passTo(page, 'cleric'); await calm(page); await sleep(300);
+        const at = await page.evaluate(() => ({ open: window.hextable.drawer.isOpen, told: localStorage.getItem('hextable.turnTold'), ticked: document.getElementById('set-turnsheet').checked }));
+        if (at.open || at.told !== 'true' || at.ticked) throw new Error(`with the setting off: ${JSON.stringify(at)}`);
+      });
+      await run.do('ticked in Setup, the next turn of mine opens that creature\'s sheet by itself', async () => {
+        await openMenu(page, 'settings/menu');
+        await page.check('#set-turnsheet');
+        await closeMenu(page);
+        await passTo(page, 'fighter'); await calm(page);
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-name').textContent === window.hextable.state.entities.fighter.name && !document.getElementById('c-end').hidden);
+        await shot(page, `turnsheet-${tag}-byitself`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 async function table(browser, url, label, dmOpts, plOpts) {
   await scenario(label, async (run) => {
     const touch = !!dmOpts.hasTouch, ptouch = !!plOpts.hasTouch, tag = touch ? 'phone' : 'wide';
@@ -198,6 +320,14 @@ async function table(browser, url, label, dmOpts, plOpts) {
 export default async function (browser, url) {
   await solo(browser, url, 'turnsheet: solo at 1280x800 with a mouse', DESK);
   await solo(browser, url, 'turnsheet: solo at 390x844 with touch', PHONE);
+  await byItself(browser, url, 'turnsheet: the sheet opens by itself, at 1280x800', DESK);
+  await byItself(browser, url, 'turnsheet: the sheet opens by itself, at 390x844 with touch', PHONE);
+  for (const large of [false, true]) {
+    await filters(browser, url, `turnsheet: the filters at 1280x800${large ? ', Large text' : ''}`, DESK, large);
+    await filters(browser, url, `turnsheet: the filters at 390x844 with touch${large ? ', Large text' : ''}`, PHONE, large);
+  }
+  await filters(browser, url, 'turnsheet: the filters at 1280x800 with the die at the bottom left', DESK, false, 'left');
+  await filters(browser, url, 'turnsheet: the filters on a phone on its side, 844x390', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, false);
   await table(browser, url, 'turnsheet: the DM and a player, the DM at 1280x800 and the player on a phone', DESK, PHONE);
   await table(browser, url, 'turnsheet: the DM and a player, the DM on a phone and the player at 1280x800', PHONE, DESK);
 }

@@ -17,7 +17,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
@@ -1375,7 +1375,7 @@ function chosen(sp, holder = null) {
   return { choice: mode.choice };
 }
 // #750 part 2 (docs/specs/one-token-menu.md "Build notes: the d20 confirms, part 2"): what an armed spell waits to be told is shown on the character's sheet, no longer in a menu in the hint bar.
-// `choicesFor()` is { key, name, groups: [{ id: 'slot' | 'pick', label, options }] } (confirm.js says what an option is), or null. actionpanel.js draws it at the top of the open section.
+// `choicesFor()` is { key, name, groups: [{ id: 'slot' | 'pick', label, options }] } (confirm.js says what an option is), or null. actionpanel.js draws it at the top of the sheet's list.
 // A tap on an option comes back as `choose(group, value)`; one that cannot be used says why (a toast) and changes nothing.
 const skipOf = (sp) => ({ fx }) => fx.source === selId && fx.spell === sp.id;
 const pickLabel = (sp) => (weaponSpell(sp) ? `Which weapon does ${sp.name} attack with?` : imbueOf(sp) ? `Which weapon does ${sp.name} change?` : sp.def.choice?.of === 'side' ? `Which side of ${sp.name} burns those within 10 feet?` : `Which ${(sp.def.choice?.of ?? 'one').replace(/([A-Z])/g, ' $1').toLowerCase()} for ${sp.name}?`);
@@ -1688,13 +1688,25 @@ function turnStarts() {
   if (key === bannerKey) return;
   const first = bannerKey === undefined;
   bannerKey = key;
-  if (first || !now || !plays(now) || !up(now)) return;
+  if (first || !now || !up(now)) return;
+  turnSheet();
+  if (!plays(now)) return;
   const b = $('turn-banner');
   b.textContent = `Your turn, ${shownName(S, now)}`; b.hidden = false; b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, 1600);
   // A player looking at a character's page is moved to the character whose turn it is; the arc, Turns and every other screen are left alone (someone watching the
   // order keeps it), and a closed menu stays closed (question 3).
   if (!isDM() && D.isOpen && D.path.join('/') === 'sheet') { if (selId !== now.id) select(now.id); D.open('sheet', null, true); }
+}
+// A turn I run starts (turn-from-sheet.md, Decision 3; the die's own rule, `turnHomeNow`): with Setup's "Open my sheet when my turn starts" on, its sheet opens, unless something else holds the screen
+// (another page of the menu, a question, an aim). With it off, the first such turn on a device says what the die does.
+let turnTold = (() => { try { return prefs.get('hextable.turnTold') === true; } catch { return false; } })();
+function turnSheet() {
+  if (T?.readOnly || turnHomeNow() !== 'sheet') return;
+  if (prefs.get('hextable.sheetOnTurn') === true) {
+    const turn = bannerKey;       // after the refresh that called this has finished: opening selects the creature up, which refreshes again
+    setTimeout(() => { if (turn === bannerKey && mode === MOVE && !questionUp() && turnHomeNow() === 'sheet' && (!D.isOpen || D.path.join('/') === 'sheet')) openTurnSheet(); });
+  } else if (!turnTold) { turnTold = true; try { prefs.set('hextable.turnTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(TURN_HELP, true, 6000); }
 }
 // What the token shows of the selected character (drawer.js draws it): the health arc, the lit ring on a turn of mine, the flat bar when down, grey when dead or offline; and its spoken name.
 let hpSeen = null, hpTimer = null;
@@ -3792,12 +3804,12 @@ const CLS = initClasses({ act, state: () => S, mine, isDM, toast,
   armAttack: (m) => setMode({ kind: 'attack', ...m }),
   castSpell: (e, id) => { const sp = SPELLS[id]; if (isSummon(id)) { foldMenu(); CP.openChooser(e, id); } else if (castsUnaimed(sp)) selfCast(e, id); else setMode({ kind: 'spell', id, aim: null, keep: !!sp.area, picked: [] }); } });
 
-// The action panel (actionpanel.js): the card's head and status, and the tabs with a row for everything a creature can do.
+// The action panel (actionpanel.js): the card's head and status, the filters, and the one list with a row for everything a creature can do.
 $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[data-levelup]'); if (b && !b.disabled) QE.levelUp(b.dataset.levelup); });
 // The Items tab arms a spell from an item that is aimed (a Light with an object in reach is one: `needsAim` in actionpanel.js `itemRows`, #1562); the hint bar asks where it shines as it does for the spell itself.
 const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); };
 const AP = initActionPanel({ userId: () => T?.you?.userId ?? null, comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
-  castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); showSkills($('ap-bar-sheet'), $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
+  castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); AP.openGroup('sheet'); showSkills(null, $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
   budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }), endWords: (e) => endWordsOf(e),
   openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem,

@@ -304,8 +304,8 @@ async function turnByKeys(browser, url) {
       const focusOn = () => page.evaluate(() => { const a = document.activeElement; return { id: a?.id ?? '', tag: a?.tagName ?? '', inDrawer: !!a?.closest?.('#drawer'), button: !!a?.closest?.('button, a[href], [role="tab"]') }; });
       const onPage = async (why) => { const f = await focusOn(); if (f.inDrawer || f.button) throw new Error(`${why}: the focus is on ${JSON.stringify(f)}, not on the page`); };
       const turnOf = (p) => p.evaluate(() => { const E = window.hextable.state.encounter; return E ? E.order[E.turn].id : null; });
-      // The bars of the panel in the order they are drawn, the same order the digits choose.
-      const bars = () => page.evaluate(() => [...document.querySelectorAll('#ap-body .ap-sec:not([hidden]) .ap-bar')].filter((b) => b.id !== 'ap-bar-cost').sort((a, b) => (+a.closest('.ap-sec').style.order || 0) - (+b.closest('.ap-sec').style.order || 0)).map((b) => b.id));
+      // The filters of the sheet in the order they are drawn, the same order the digits choose.
+      const filters = () => page.evaluate(() => [...document.querySelectorAll('#ap-rail [data-filter]:not([hidden])')].map((b) => b.dataset.filter));
       // Tab until the focus is on the row (the keyboard's way to a row); never a click.
       const tabTo = async (match) => {
         for (let n = 0; n < 60; n++) {
@@ -314,8 +314,8 @@ async function turnByKeys(browser, url) {
         }
         throw new Error(`Tab never reached a row matching ${match}: ${JSON.stringify(await focusOn())}`);
       };
-      // Open the Character screen by keys and choose the bar `want` by its digit.
-      const chooseBar = async (want, who) => {
+      // Open the Character screen by keys and choose the filter `want` by its digit.
+      const chooseFilterByKey = async (want, who) => {
         const nm = () => page.evaluate(() => document.getElementById('c-name').textContent);
         const n0 = await nm();
         await page.keyboard.press('m');
@@ -331,10 +331,14 @@ async function turnByKeys(browser, url) {
         if (places.at(-1) !== `c:${who}`) throw new Error(`the arrow keys never reached c:${who}: ${JSON.stringify(places)}`);
         await page.keyboard.press('Enter');
         await wait(page, () => !!document.getElementById('ap-body')?.getClientRects().length, null, 6000);
-        const ids = await bars(), at = ids.indexOf(`ap-bar-${want}`);
-        if (at < 0) throw new Error(`the panel draws ${JSON.stringify(ids)}, no ${want}: ${await page.evaluate(() => { const S = window.hextable.state, E = S.encounter, n = document.getElementById('c-name').textContent; return JSON.stringify({ cur: E?.order[E.turn]?.id, name: n, situation: document.getElementById('card').dataset.situation, budget: E?.budget, empty: document.getElementById('ap-empty')?.textContent, bars: [...document.querySelectorAll('#ap-body .ap-bar')].map((b) => b.id + (b.closest('.ap-sec').hidden ? '(hidden)' : '') + ':' + b.querySelector('.ap-tip')?.textContent) }); })}`);
+        const ids = await filters(), at = ids.indexOf(want);
+        if (at < 0 || at > 8) throw new Error(`the panel draws ${JSON.stringify(ids)}, no ${want} a digit reaches`);
         await page.keyboard.press(String(at + 1));
-        await wait(page, (id) => document.activeElement?.id === id && document.activeElement.getAttribute('aria-expanded') === 'true', `ap-bar-${want}`, 4000);
+        const chosen = (id) => wait(page, (x) => document.activeElement?.dataset?.filter === x && document.activeElement.getAttribute('aria-checked') === 'true', id, 4000);
+        await chosen(want);
+        // #2020 T4: on the filters the arrows move and choose (a radio group); the drawer leaves them alone.
+        await page.keyboard.press('ArrowRight'); await chosen(ids[(at + 1) % ids.length]);
+        await page.keyboard.press('ArrowLeft'); await chosen(want);
       };
       let foe = null, fighter = 'fighter', ria = null;
       await run.do('a fight on the fighter\'s turn: two goblins, and a wizard beside one of them', async () => {
@@ -397,10 +401,10 @@ async function turnByKeys(browser, url) {
         console.log(`    (the card showed ${was} before the setup selected the fighter)`);
       });
 
-      await run.do('keys only: M, Enter, the digit of Attacks, Tab to the weapon, Enter arms it, and the focus is on the page', async () => {
-        await chooseBar('attacks', fighter);
-        await page.keyboard.press('9');       // a digit past the last tab does nothing
-        if ((await focusOn()).id !== 'ap-bar-attacks') throw new Error('9 moved the focus');
+      await run.do('keys only: M, Enter, the digit of the Attack filter, Tab to the weapon, Enter arms it, and the focus is on the page', async () => {
+        await chooseFilterByKey('attack', fighter);
+        await page.keyboard.press('0');       // no filter has this digit: nothing moves
+        if ((await page.evaluate(() => document.activeElement?.dataset?.filter)) !== 'attack') throw new Error('0 moved the focus');
         await tabTo('^atk:');
         await page.keyboard.press('Enter');
         await wait(page, () => window.hextable.mode.kind === 'attack', null, 4000);
@@ -449,7 +453,7 @@ async function turnByKeys(browser, url) {
         await wait(page, (i) => { const E = window.hextable.state.encounter; return E?.order[E.turn]?.id === i; }, ria, 20000);
         await calm(page);
         await page.evaluate((i) => window.hextable.select(i), ria); await calm(page);
-        await chooseBar('spells', ria);
+        await chooseFilterByKey('cast', ria);
         await tabTo('^spell:magic-missile$');
         await page.keyboard.press('Enter');
         await wait(page, () => window.hextable.mode.kind === 'spell', null, 4000);

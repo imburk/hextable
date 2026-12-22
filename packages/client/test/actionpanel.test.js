@@ -13,7 +13,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
-const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, healsRow, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { panelContext, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, healsRow, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows, sheetPlan } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { skillBonus } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { findWords, findRow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
@@ -40,28 +40,19 @@ function fight() {
   return s;
 }
 
-test('exploring: Explore first, then Spells, Features, Items; the shell draws Explore, Spells, Features and Items', () => {
+test('exploring: Explore, Spells, Features and Items', () => {
   const s = newGame(7), c = panelContext(s, s.entities.cleric);
-  assert.equal(c.situation, 'explore'); assert.equal(c.default, 'explore');
+  assert.equal(c.situation, 'explore');
   assert.deepEqual(c.tabs.map((t) => t.id), ['explore', 'spells', 'features', 'items']);
-  assert.deepEqual(visibleTabs(c).map((t) => t.id), ['explore', 'spells', 'features', 'items']);
-  assert.deepEqual(visibleTabs(c, { spells: false, features: false, items: false }).map((t) => t.id), ['explore'], 'a tab with nothing in it is not drawn');
-  assert.equal(defaultTab(c, visibleTabs(c)), 'explore');
-  assert.equal(defaultTab(c, visibleTabs(c), { pref: 'remember', last: { explore: 'spells' } }), 'spells');
 });
 
-test('in a fight: on your turn Attacks (Spells with no attack), on another\'s Reactions', () => {
+test('in a fight: what your turn has, and what another\'s has', () => {
   const s = fight(), cur = s.entities[current(s)];
   const mine = panelContext(s, cur, { dm: true });
   assert.equal(mine.situation, 'turn'); assert.deepEqual(mine.tabs.map((t) => t.id), ['attacks', 'spells', 'bonus', 'move', 'features', 'items']);
-  assert.equal(mine.default, cur.attacks?.length || cur.actions?.length ? 'attacks' : 'spells');
-  assert.deepEqual(visibleTabs(mine).map((t) => t.id), ['attacks', 'spells', 'bonus', 'move', 'features', 'items']);
-  assert.deepEqual(visibleTabs(mine, { spells: false, attacks: false, features: false, items: false }).map((t) => t.id), ['bonus', 'move']);
-  assert.equal(defaultTab(mine, visibleTabs(mine, { attacks: false })), 'spells', 'no attack: the spells are the default');
   const waiting = Object.values(s.entities).find((e) => e.kind === 'pc' && e.id !== cur.id && s.encounter.order.some((o) => o.id === e.id));
   const c = panelContext(s, waiting, { dm: true });
   assert.equal(c.situation, 'wait'); assert.deepEqual(c.tabs.map((t) => t.id), ['reactions', 'spells', 'features', 'items']);
-  assert.deepEqual(visibleTabs(c).map((t) => t.id), ['reactions', 'spells', 'features', 'items']);
 });
 
 test('Reactions is greyed with a reason when there is none to take, active and pulsing with a question waiting', () => {
@@ -69,11 +60,9 @@ test('Reactions is greyed with a reason when there is none to take, active and p
   pc.reactionUsed = true;
   let r = panelContext(s, pc, { dm: true }).tabs[0];
   assert.equal(r.ok, false); assert.match(r.why, /Reaction used this round/);
-  assert.equal(defaultTab(panelContext(s, pc), visibleTabs(panelContext(s, pc)), { last: { wait: 'spells' } }), 'spells');     // not available: the last tab used
   s.prompt = { n: 1, reactor: pc.id, trigger: 'hit', options: [] };
   r = panelContext(s, pc, { dm: false }).tabs[0];
   assert.equal(r.pending, true);
-  assert.equal(defaultTab(panelContext(s, pc), visibleTabs(panelContext(s, pc))), 'reactions');
   s.prompt = { waiting: true };
   assert.equal(reactionState(s, pc).pending, false);        // another player's question is not ours
   s.prompt = null; pc.reactionUsed = false;
@@ -84,10 +73,9 @@ test('a creature that is down has one tab; a creature that is not yours has none
   const s = newGame(7), e = s.entities.rogue;
   e.hp = 0;
   assert.deepEqual(panelContext(s, e).tabs.map((t) => t.id), ['down']);
-  assert.deepEqual(visibleTabs(panelContext(s, e)).map((t) => t.id), ['down']);
   e.hp = 5;
   assert.equal(panelContext(s, e, { mine: false }).situation, 'watch');
-  assert.deepEqual(visibleTabs(panelContext(s, e, { mine: false })), []);
+  assert.deepEqual(panelContext(s, e, { mine: false }).tabs, []);
 });
 
 test('Explore: a door that can be opened comes first; Search is in the top four where only a Search finds things', () => {
@@ -208,6 +196,9 @@ test('Attacks: a monster lists its actions, Multiattack, recharge and uses a day
   assert.match(attackRows(s, spent)[0].sub, /recharge 5–6/);
 });
 
+// The turn's budget is on the sheet's filters (#2020 T3), no longer in the status line.
+const onFilters = (s, e, budget = { ...s.encounter.budget }) => Object.fromEntries(AP.sheetPlan(s, e, groupsFor(s, e, panelContext(s, e, { mine: true, dm: false }), {}), { budget }).filters.map((f) => [f.id, f.sub]));
+
 test('Haste (#1066): with only the extra action left, Dash, Disengage and an attack are offered; Dodge and Search are not; the status shows the extra action', () => {
   const s = newGame(7), e = inFightAs(s, 'fighter');
   s.effects.push({ id: 'fxh', name: 'Haste', spell: 'haste', source: e.id, conc: true, lasts: '1 minute', until: null, parts: [{ target: e.id, extra: ['attack', 'dash', 'disengage', 'hide', 'utilize'] }] });
@@ -217,7 +208,7 @@ test('Haste (#1066): with only the extra action left, Dash, Disengage and an att
   for (const id of ['dash', 'disengage']) assert.equal(rows.find((r) => r.id === id).why, '');
   for (const id of ['dodge', 'search']) assert.match(rows.find((r) => r.id === id).why, /already used an action/);
   assert.equal(attackRows(s, e).find((r) => r.id.startsWith('atk:')).why, '');
-  assert.match(statusHtml(s, e, { mine: true, full: true, budget: { ...s.encounter.budget } }), /Extra action/);
+  assert.equal(onFilters(s, e).action, 'ready', 'the extra action is an action to use');
   ok(apply(s, { type: 'dash', actor: e.id }, DM));
   assert.match(moveRows(s, e).find((r) => r.id === 'dash').why, /already used an action/);
 });
@@ -304,7 +295,8 @@ test('movement left is shown in whole feet, rounded down, on a square map only; 
   const s = newGame(7, { grid: 'square' }), e = inFightAs(s, 'fighter');
   s.encounter.budget.move = 30 - 5 * Math.SQRT2;
   assert.equal(moveBudget(s, e).left, 22);
-  assert.match(statusHtml(s, e, { mine: true, full: true, budget: { ...s.encounter.budget, attacksLeft: 0 } }), /Move 22 ft/);
+  assert.equal(onFilters(s, e, { ...s.encounter.budget, attacksLeft: 0 }).move, '22 ft left');
+  assert.doesNotMatch(statusHtml(s, e, { full: true }), /Move|Action|data-cost/, 'the status line holds no time chips');
 });
 
 // ---------- the Spells tab (T4b) ----------
@@ -403,7 +395,8 @@ test('items: a hand-typed creature has its kit as names only, no Use rows; the t
   assert.ok(it.also.includes('Longsword') && it.any, 'kit names are listed');
   assert.equal(itemRows(s, s.entities.m1).any, false, 'a monster carries nothing: no tab');
   assert.equal(itemRows(s, s.entities.m1).light, null);
-  assert.deepEqual(visibleTabs(panelContext(s, s.entities.m1, { mine: true }), { items: itemRows(s, s.entities.m1).any }).map((t) => t.id).includes('items'), false);
+  const m1 = s.entities.m1;
+  assert.equal(sheetPlan(s, m1, groupsFor(s, m1, panelContext(s, m1, { mine: true }), { dm: true })).filters.some((f) => f.id === 'item'), false, 'no Item filter');
 });
 
 test('items: a Use row per use of an item with the engine\'s reason, charges as left/max and the cost; ungreyed rows first', () => {
@@ -865,56 +858,6 @@ test('reactions: the familiarDamaged trigger has words in the sheet and the prom
   assert.equal(row().now, 'ask'); assert.equal(row().dflt, 'ask');
 });
 
-// ---------- #678: a caster with no weapon worth using opens its turn on Spells ----------
-{
-  const AB = { str: 12, dex: 14, con: 14, int: 16, wis: 14, cha: 16 };
-  const sheetOf = (o) => ({ name: 'Cas', level: 5, abilities: AB, skills: ['arcana', 'perception'], ...o });
-  const turnTab = (sheet, tweak) => {
-    const s = hero(sheetOf(sheet)); const e = inFightAs(s, 'hero'); tweak?.(s, e);
-    const c = panelContext(s, e, { dm: true });
-    return { s, e, c, tab: defaultTab(c, visibleTabs(c)) };
-  };
-  test('678: a wizard (no weapon, slots and cantrips) opens on Spells', () => {
-    const { e, tab } = turnTab({ class: 'wizard', spells: ['fire-bolt', 'mage-hand', 'magic-missile', 'shield'] });
-    assert.equal(opensOnSpells(newGame(7), e), true); assert.equal(tab, 'spells');
-  });
-  test('678: a wizard with only a dagger or a quarterstaff still opens on Spells', () => {
-    assert.equal(turnTab({ class: 'wizard', weapons: ['dagger', 'quarterstaff'], spells: ['fire-bolt', 'magic-missile'] }).tab, 'spells');
-  });
-  test('678: a fighter opens on Attacks', () => {
-    assert.equal(turnTab({ class: 'fighter', weapons: ['longsword'] }).tab, 'attacks');
-  });
-  test('678: a paladin with a greatsword (has spells and slots) opens on Attacks', () => {
-    const { e, tab } = turnTab({ class: 'paladin', weapons: ['greatsword'], spells: ['bless', 'cure-wounds'] });
-    assert.ok(e.spells?.length && Object.keys(e.slotsMax ?? {}).length, 'the paladin does cast'); assert.equal(tab, 'attacks');
-  });
-  test('678: a cleric with a mace and spells opens on Attacks', () => {
-    const { e, tab } = turnTab({ class: 'cleric', abilities: { ...AB, str: 14 }, weapons: ['mace'], spells: ['guidance', 'sacred-flame', 'bless', 'cure-wounds'] });
-    assert.ok(e.spells?.length); assert.equal(tab, 'attacks');
-  });
-  test('678: a sorcerer out of slots but with an attack cantrip opens on Spells; with no such cantrip, on Attacks', () => {
-    const out = (s, e) => { for (const l of Object.keys(e.slots ?? {})) e.slots[l] = 0; };
-    const r = turnTab({ class: 'sorcerer', spells: ['fire-bolt', 'light', 'magic-missile', 'shield'] }, out);
-    assert.ok(r.e.spells.some((id) => SPELLS[id]?.level === 0 && (SPELLS[id].roll === 'attack' || /^save:/.test(SPELLS[id].roll ?? ''))), 'has an attack or save cantrip');
-    assert.equal(r.tab, 'spells');
-    assert.equal(turnTab({ class: 'sorcerer', spells: ['fire-bolt', 'light', 'magic-missile', 'shield'] }, (s, e) => { out(s, e); e.spells = e.spells.filter((id) => SPELLS[id]?.level > 0); }).tab, 'attacks', 'nothing left to cast: Attacks');
-  });
-  test('678: a druid in Wild Shape opens on Attacks', () => {
-    const s = hero(sheetOf({ class: 'druid', level: 6, weapons: [], spells: ['produce-flame', 'thorn-whip', 'entangle'] })), e0 = s.entities.hero;
-    assert.equal(opensOnSpells(s, e0), true, 'in its own shape a druid with no weapon opens on Spells');
-    ok(apply(s, { type: 'feature', actor: 'hero', feature: 'wild-shape', form: 'wolf' }, DM));
-    const e = inFightAs(s, 'hero'); assert.ok(e.form, 'it is a wolf');
-    const c = panelContext(s, e, { dm: true });
-    assert.equal(defaultTab(c, visibleTabs(c)), 'attacks');
-  });
-  test('678: a tab the player picked is kept; only the default changes', () => {
-    const { c } = turnTab({ class: 'wizard', spells: ['fire-bolt', 'mage-hand', 'magic-missile', 'shield'] });
-    assert.equal(defaultTab(c, visibleTabs(c)), 'spells');
-    assert.equal(defaultTab(c, visibleTabs(c), { pref: 'remember', last: { turn: 'attacks' } }), 'attacks', 'a remembered choice beats the default');
-    assert.ok(visibleTabs(c).some((t) => t.id === 'attacks'), 'Attacks stays one tap away');
-  });
-}
-
 test('Features: a built Fighter\'s Second Wind is greyed at full Hit Points, with the words, and live once she is hurt (#672)', () => {
   const s = newGame(7), e = s.entities.fighter;
   const row = () => panelFeatureRows(s, e).find((r) => r.id === 'feat:second-wind');
@@ -1075,6 +1018,8 @@ test('a creature merged with stone is offered Step out and its spells on itself,
   if (first !== 'wizard') {
     assert.match(stepOutRow(s, e).why, /isn't .*'s turn/);
     assert.equal(apply(s, stepOutRow(s, e).send, P).ok, false, 'the engine refuses it too');
+    const plan = sheetPlan(s, e, groupsFor(s, e, panelContext(s, e, { mine: true }), {}));
+    assert.deepEqual(plan.sections.find((x) => x.id === 'stone')?.rows.map((r) => r.id), ['unmeld'], 'the one list keeps the greyed Step out');
     s.encounter.turn = s.encounter.order.findIndex((o) => (o.id ?? o) === 'wizard');
   }
   assert.equal(current(s), 'wizard');
@@ -1383,9 +1328,9 @@ test('a held foe on its commanded turn: the mark makes it the player\'s, rows dr
   assert.match(hide.sub, /^Stealth · DC 15$/);
   assert.match(search.sub, /^(?:\S.* )?Perception · /);
   assert.ok(rows.every((r) => !/ {2}/.test(r.sub ?? '')), 'no doubled space');
-  const html = statusHtml(v, rec, { mine: true, full: false, budget: { ...v.encounter.budget, attacksLeft: 0 } });
-  assert.match(html, /Move 30 ft/);
-  assert.match(html, /Action/);
+  const on = onFilters(v, rec, { ...v.encounter.budget, attacksLeft: 0 });
+  assert.equal(on.move, '30 ft left');
+  assert.equal(on.action, 'ready');
 });
 
 // #1712: the same foe with Spellcasting (a Mage), as the caster's player is sent it on the commanded turn: its spell lines and the features it can use, with their uses left, and the numbers its casts use, no ability scores. The Spells group
@@ -1545,29 +1490,6 @@ test('Reactions out of a fight: last among the free bars, shown for a creature w
 
 const AP = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 // ---------- #1994: the open group on a phone, a touch heal that cannot reach anyone hurt, a caster with no weapon ----------
-test('1994: on a phone a pinned page folds the bars after the open group into one row; a wide screen and a page with nothing open keep the plan of 6', async () => {
-  const { foldPlan } = await import(pathToFileURL(join(tmp, 'actionpanel.js'))), { gridPlan } = await import(pathToFileURL(join(tmp, 'accordion.js')));
-  const ids = ['attacks', 'spells', 'heal', 'move', 'defend', 'reactions', 'items', 'sheet'];
-  const wide = foldPlan(ids, 'heal', false);
-  assert.deepEqual(wide, { plan: gridPlan(ids, 'heal'), cols: 6, fold: false }, 'a wide screen is as it was');
-  assert.deepEqual(wide.plan.rows, ['bar', 'open', 'bar', 'bar'], 'three bars to a row there: three rows around the open one');
-  const phone = foldPlan(ids, 'heal', true);
-  assert.equal(phone.fold, true); assert.equal(phone.cols, 60);
-  assert.deepEqual(phone.plan.rows, ['bar', 'open', 'bar'], 'five after the open one: 3+2 became 5 in a row below');
-  const five = foldPlan(['attacks', 'spells', 'heal', 'move', 'defend', 'reactions', 'sheet'], 'heal', true).plan;
-  assert.deepEqual(five.rows, ['bar', 'open', 'bar'], 'four after: one row');
-  assert.deepEqual(['move', 'defend', 'reactions', 'sheet'].map((id) => five.span[id]), [15, 15, 15, 15], '60 columns shared by four');
-  assert.deepEqual(['attacks', 'spells'].map((id) => five.span[id]), [30, 30]);
-  assert.equal(five.span.heal, 60);
-  const none = foldPlan(ids, '', true);
-  assert.deepEqual(none, { plan: gridPlan(ids, ''), cols: 6, fold: false }, 'nothing open: nothing pinned, nothing folded');
-  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
-    const list = ['a', ...Array.from({ length: n }, (_, i) => `b${i}`)], p = foldPlan(list, 'a', true).plan;
-    assert.equal(p.rows.length, 1 + Math.ceil(n / 5), `${n} bars after: rows of at most five`);
-    for (const id of list.slice(1)) assert.ok(Number.isInteger(p.span[id]) && p.span[id] >= 10, `${n}: whole columns, at least a sixth of the width`);
-  }
-});
-
 test('1994: in the Heal group a touch healing spell is greyed when the only one hurt is out of reach, as Stabilise is; Healing Word, a hurt caster, a friend beside the caster and a party with nobody hurt change nothing', () => {
   const s = fight(), e = s.entities.cleric, pal = s.entities.rogue;
   e.pos = { q: 0, r: 0, z: 0 }; for (const x of Object.values(s.entities)) if (x.id !== e.id && x.side === 'party') x.pos = { q: 20 + (x.id.length), r: 20, z: 0 };
@@ -1619,4 +1541,29 @@ test('1999: the Heal group lists what can be used now first and the greyed rows 
     assert.ok(!rows[0].why && rows[1].why, label);
     if (fight) assert.equal(groupsFor(s, who, panelContext(s, who, { mine: true }), {}).groups.find((x) => x.id === 'heal').offered[0].id, 'stabilize:near');
   }
+});
+
+// #2020 review: under All an attack cantrip is on the page once, under Attack; a pin or the finder takes it to Cast, and the Cast filter has it either way. A sheet with no filters says the Reaction.
+test('Cast finds and pins an attack cantrip: once under All, and under both the Attack and the Cast filter; the finder counts every spell', () => {
+  const s = newGame(7), w = s.entities.wizard;
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 14 }, DM));
+  s.encounter.turn = s.encounter.order.findIndex((o) => o.id === w.id);
+  const G = groupsFor(s, w, panelContext(s, w, { dm: true }), { dm: true }), bolt = (plan, id) => !!plan.sections.find((x) => x.id === id)?.rows.some((r) => r.spell === 'fire-bolt');
+  const plain = sheetPlan(s, w, G);
+  assert.ok(bolt(plain, 'attacks') && !bolt(plain, 'spells'), 'once, under Attack');
+  for (const extra of [{ find: 'fire' }, { pins: ['fire-bolt'] }]) {
+    const p = sheetPlan(s, w, G, extra);
+    assert.ok(bolt(p, 'spells') && !bolt(p, 'attacks'), `${JSON.stringify(extra)}: under Cast, once`);
+  }
+  assert.ok(bolt(sheetPlan(s, w, G, { filter: 'cast' }), 'spells') && bolt(sheetPlan(s, w, G, { filter: 'attack' }), 'attacks'));
+  assert.ok(plain.sections.find((x) => x.id === 'spells').of > plain.sections.find((x) => x.id === 'spells').rows.length, 'the finder counts the cantrips too');
+});
+
+test('the status line says the Reaction only where no filter does', () => {
+  const s = newGame(7), e = s.entities.fighter;
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 14 }, DM));
+  assert.match(statusHtml(s, e, { full: true, reaction: true }), /Reaction ready/);
+  e.reactionUsed = true;
+  assert.match(statusHtml(s, e, { full: true, reaction: true }), /Reaction spent/);
+  assert.doesNotMatch(statusHtml(s, e, { full: true }), /Reaction/);
 });

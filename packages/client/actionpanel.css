@@ -27,10 +27,9 @@
 
 
 @media (min-width: 900px) {
-  :is(#ap-explore, #ap-attacks, #ap-spells, #ap-heal, #ap-move, #ap-defend, #ap-use, #ap-features, #ap-companions, #ap-rest, #ap-cost, #ap-items) .ap-list { grid-template-columns: 1fr; }
+  :is(#ap-explore, #ap-attacks, #ap-spells, #ap-move, #ap-defend, #ap-use, #ap-features, #ap-companions, #ap-rest, #ap-items) .ap-list { grid-template-columns: 1fr; }
 }
 
-#ap-body, .ap-pane, .ap-sec { min-width: 0; }
 /* Exploring (docs/specs/player-screen.md, Decision 6; #1957): the four verbs are one row of four on a phone and on a computer, each at least 44 px tall, the label over a short line. They never move. */
 .ap-verbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .ap-row.ap-verb { min-height: 64px; padding: 6px 3px; text-align: center; justify-items: center; align-content: center; }
@@ -97,54 +96,70 @@ button.ap-fchip[aria-pressed="true"] { background: var(--accent); color: var(--a
 .ap-pick button small.ap-why { display: block; font-size: 11px; }
 .ap-pick button.off { border-style: dashed; opacity: .7; }
 
-/* The groups of the Character screen: a bar for each (a button: the title, a tip, a chevron); one open at a time (Decision 4d). Nothing scrolls by itself: the screen keeps its scroll. */
+/* The Character screen (docs/specs/turn-from-sheet.md, Decisions 4 and 5; #2020 T3): the filters and one list under plain headings, never folded. Nothing scrolls by itself. */
 #card { margin-top: 10px; }
-#ap-body { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; align-content: start; }
-#ap-body > * { grid-column: 1 / -1; }
+#ap-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 #ap-body[hidden], .ap-sec[hidden] { display: none; }
+#ap-list { min-width: 0; }
 #ap-empty { margin: 0; padding: 8px 2px; color: var(--muted); }
+#ap-empty[hidden], #ap-why[hidden] { display: none; }
 .ap-down { padding: 6px 2px; }
-.ap-sec { display: block; }
-.ap-h { margin: 0; font-size: inherit; }
-.ap-bar { width: 100%; min-height: 52px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; text-align: left; padding: 6px 12px; }
-.ap-bar .ap-bt { font-weight: 700; }
-.ap-bar .ap-tip { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
-.ap-bar .ap-chev { grid-column: 3; color: var(--muted); font-size: 20px; line-height: 1; transition: transform .15s; }
-.ap-bar[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.ap-bar[aria-expanded="true"] .ap-tip, .ap-bar[aria-expanded="true"] .ap-chev { color: inherit; }
-.ap-bar[aria-expanded="true"] .ap-chev { transform: rotate(90deg); }
-.ap-bar.off .ap-bt { opacity: .6; } .ap-bar.off { border-style: dashed; }
-/* with one open, the other bars show their titles only: more room for the open one */
-#ap-body[data-open-any] .ap-bar[aria-expanded="false"] .ap-tip { display: none; }
-#ap-body[data-open-any] .ap-bar[aria-expanded="false"] { min-height: 44px; }
-.ap-likely { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 4px 12px; text-align: left; border-style: dashed; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ap-likely[hidden] { display: none; }
-.ap-pane { padding-top: 6px; }
-/* the turn bar: four buttons in the status block */
-#c-res button.pip { min-height: 44px; padding: 2px 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 12px; }
-#c-res button.pip.spent { opacity: .4; text-decoration: line-through; }
-#c-res button.pip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); opacity: 1; text-decoration: none; }
+.ap-sec { display: block; min-width: 0; margin-top: 10px; }
+.ap-h { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: 1px solid var(--line); }
+.ap-pane { min-width: 0; }
+.ap-pane > .ap-list:first-child { margin-top: 0; }
 
-/* M10, one accordion (Decision 4d, R27): while a section is open the page is pinned. The status block goes compact (the name, Hit Points and Armor Class on one
-   line, then the turn bar); the open section's pane is what scrolls; every other bar stays on the screen, above or below it, as a title, up to three side by side
-   (accordion.js works out the rows). If a screen is too short for the bars and 164 px of the open section, the bars scroll with it rather than squeeze it. */
+/* The filters: one radio group in two parts. The chosen one is filled with the accent colour, has a tick (its room is kept, so no button moves) and is the checked radio; "ready" and "spent" are a
+   small second line with a filled or an empty dot, so a chosen, spent filter reads as both. On a phone each part is a row that scrolls sideways, with a fade and a chevron where there is more. */
+#ap-rail { flex: none; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#ap-rail[hidden], .ap-fwrap[hidden] { display: none; }
+.ap-fwrap { position: relative; min-width: 0; }
+.ap-fr { display: flex; gap: 4px; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
+.ap-fr::-webkit-scrollbar { display: none; }
+.ap-fwrap:has(> .more-l)::before, .ap-fwrap:has(> .more-r)::after { position: absolute; top: 0; bottom: 0; width: 26px; display: flex; align-items: center; font-size: 22px; font-weight: 700; pointer-events: none; }
+.ap-fwrap:has(> .more-l)::before { content: '\2039'; left: 0; justify-content: flex-start; background: linear-gradient(to left, transparent, var(--panel-solid) 70%); }
+.ap-fwrap:has(> .more-r)::after { content: '\203a'; right: 0; justify-content: flex-end; background: linear-gradient(to right, transparent, var(--panel-solid) 70%); }
+.ap-fh { display: none; }
+button.ap-flt { flex: 1 0 auto; min-width: 44px; min-height: 44px; padding: 2px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; font-size: 13px; line-height: 1.15; white-space: nowrap; }
+button.ap-flt[hidden] { display: none; }
+/* A button never moves under a thumb (Decision 5): on a phone no width follows its words, so a second line that grows ("1 attack left") or the chosen one's bold shifts no neighbour. The first row is five shares of its width; a kind has a width of its own. */
+body[data-menu-shape="sheet"] .ap-fr[data-part="time"] { display: grid; grid-template-columns: minmax(44px, .8fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.45fr) minmax(44px, .75fr); }
+body[data-menu-shape="sheet"] button.ap-flt:not([aria-checked="true"]) .ap-tick { display: none; }      /* widths do not follow the words here, so the tick takes room only where it shows: "Reaction" stays whole at Large text */
+body[data-menu-shape="sheet"] .ap-fr[data-part="time"] > button.ap-flt { min-width: 0; }
+body[data-menu-shape="sheet"] .ap-fr[data-part="kind"] > button.ap-flt { flex: 0 0 70px; }
+body[data-menu-shape="sheet"] .ap-fr button.ap-flt[data-filter="move"] { flex-basis: 80px; } body[data-menu-shape="sheet"] .ap-fr button.ap-flt:is([data-filter="feature"], [data-filter="explore"]) { flex-basis: 78px; } body[data-menu-shape="sheet"] .ap-fr button.ap-flt[data-filter="companion"] { flex-basis: 96px; }
+button.ap-flt .ap-fl, button.ap-flt .ap-fs:not([hidden]) { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-tick { visibility: hidden; font-size: 11px; }
+.ap-fs { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; } .ap-fs[hidden] { display: none; }
+.ap-dot { font-size: 9px; }
+button.ap-flt.dim { border-style: dashed; } button.ap-flt.dim .ap-fl { opacity: .55; }
+button.ap-flt[aria-checked="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+button.ap-flt[aria-checked="true"] .ap-tick { visibility: visible; }
+button.ap-flt[aria-checked="true"] .ap-fs { color: inherit; } button.ap-flt[aria-checked="true"] .ap-fl { opacity: 1; }
+.ap-showing { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; }
+.ap-showing[hidden] { display: none; }
+.ap-showing button { min-height: 44px; min-width: 44px; padding: 2px 12px; flex: none; }
+
+/* In the column shape (900 px and wider) the filters are a rail down the left, 112 px, one button to a line under two small headings; the list is to its right. */
+body[data-menu-shape="columns"] #ap-body { flex-direction: row; gap: 8px; }
+body[data-menu-shape="columns"] #ap-rail { width: 112px; gap: 2px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+body[data-menu-shape="columns"] .ap-fr { flex-direction: column; gap: 2px; padding: 1px; overflow: visible; }
+body[data-menu-shape="columns"] .ap-fh { display: block; margin: 2px 0 0; line-height: 1.2; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+body[data-menu-shape="columns"] button.ap-flt { flex: none; width: 100%; }
+/* #2020 T4: a phone on its side. The die stands in the bottom-left corner over the column and the rail ends above it (drawer.css); two filters stand on a line so All and the four times show without a scroll; the list keeps the full height. */
+@media (max-height: 500px) {
+  body[data-menu-shape="columns"] #ap-rail { width: 152px; }
+  body[data-menu-shape="columns"] .ap-fr { flex-direction: row; flex-wrap: wrap; }
+  body[data-menu-shape="columns"] .ap-fh { flex: 1 0 100%; }
+  body[data-menu-shape="columns"] button.ap-flt { flex: 1 0 calc(50% - 4px); width: auto; }
+}
+body[data-menu-shape="columns"] #ap-list { flex: 1 1 0; }
+
+/* While a creature is up on the page it is pinned (M10, #2020 T3): the head and the filters stay, and the list is what scrolls up and down. The status block is compact: the name, Hit Points and
+   Armor Class on one line, then the status line. A screen too short for the head, the filters and 120 px of list scrolls the page instead. */
 #sheet.pin > #card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; margin-top: 6px; }
-#sheet.pin #ap-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: stretch; }
-#sheet.pin .ap-sec.open { display: flex; flex-direction: column; min-height: 0; }
-#sheet.pin .ap-sec.open > .ap-pane { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
-#sheet.pin .ap-sec.open > .ap-h { flex: none; }
-#sheet.pin .ap-likely { display: none; }
-#sheet.pin .ap-bar { min-height: 44px; }
-#sheet.pin .ap-bar[aria-expanded="false"] { grid-template-columns: minmax(0, 1fr); padding: 4px 6px; text-align: center; font-size: 13px; }
-#sheet.pin .ap-bar[aria-expanded="false"] .ap-bt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#sheet.pin .ap-bar[aria-expanded="false"] :is(.ap-tip, .ap-chev) { display: none; }
-/* #1994: on a phone the other groups' bars share one row (foldPlan in actionpanel.js: up to five across): the open group keeps the height. A label may take two lines; 44 px stays the tile's height. */
-/* The folded page has 60 columns of no width of their own (foldPlan), and 59 gaps of 6 px between them are 354 px: wider than a phone's sheet at Large text (282 px), so the open group ran off it (a Features row 442 px in a 390 px screen).
-   No gap between columns, then; the bars that share a row keep their 6 px as 3 px of margin each side. */
-#sheet.pin #ap-body[data-fold] { column-gap: 0; }
-#sheet.pin #ap-body[data-fold] > .ap-sec:not(.open) { margin-inline: 3px; }
-#sheet.pin #ap-body[data-fold] .ap-bar[aria-expanded="false"] { padding: 2px 3px; font-size: 12px; line-height: 1.1; }
-#sheet.pin #ap-body[data-fold] .ap-bar[aria-expanded="false"] .ap-bt { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+#sheet.pin #ap-body { flex: 1 1 0; min-height: 120px; }
+#sheet.pin #ap-list { flex: 1 1 0; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
 #sheet.pin #status-block { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; }
 #sheet.pin #status-block > * { grid-column: 1 / -1; margin-top: 0; }
 #sheet.pin #card-head { grid-column: 1; min-height: 44px; min-width: 0; }
@@ -152,7 +167,7 @@ button.ap-fchip[aria-pressed="true"] { background: var(--accent); color: var(--a
 #sheet.pin #c-sub { display: none; }
 #sheet.pin #c-hp { grid-column: 2; grid-row: 1; gap: 8px; white-space: nowrap; }
 #sheet.pin #c-hp .bar { display: none; }
-/* #1815: the status line wraps while a section is open (it scrolled sideways under #1751, and a phone could not see or end every lasting effect). It is at most three rows high and scrolls
+/* #1815: the status line wraps (it scrolled sideways under #1751, and a phone could not see or end every lasting effect). It is at most three rows high and scrolls
    up and down past that, so every pill is reachable and nothing moves sideways; slot counts take their short form on a narrow screen (L1 4/4). */
 #sheet.pin #c-res { flex-wrap: wrap; max-height: calc(3 * 44px + 2 * 6px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 #sheet.pin #c-res > span, #sheet.pin #c-res > button.pill { align-self: center; }
@@ -160,6 +175,7 @@ button.ap-fchip[aria-pressed="true"] { background: var(--accent); color: var(--a
 #c-res .sl-short { display: none; }
 @media (max-width: 480px) { #c-res .sl-long { display: none; } #c-res .sl-short { display: inline; } }
 #sheet.pin #c-level:not(:empty) { font-size: 13px; }
+#c-res:empty { display: none; }
 #ap-sheet > #sheet-body { padding-top: 2px; }
 
 /* #750 part 2: the choices an armed action waits for, at the top of the open section. A choice that can be used has a bold accent border; the one the die will use is filled and has a tick;
@@ -197,15 +213,6 @@ body:is(.drawer-open, .menu-arc, .df-open, .cc-open) #rest-chip { display: none;
 #fissure-bar { display: inline-flex; gap: 8px; } #fissure-bar[hidden] { display: none; }
 #fissure-bar button:disabled { opacity: .4; }
 @media (pointer: coarse) { #hint #fissure-bar button { min-height: 44px; } }
-
-/* #1863: the class features' chips: on the Character screen a strip of up to two buttons and "+N more" over the groups, one row of 44 px (T3 of #2020 takes it away). Colour comes from the tokens; the uses left are a small second line. */
-#ap-feats { display: flex; gap: 6px; margin: 0 0 6px; min-width: 0; flex: none; }
-#ap-feats[hidden] { display: none; }
-#ap-feats .ap-fc { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 2px 8px; display: grid; align-content: center; justify-items: center; gap: 0; background: var(--panel-2); font-weight: 700; font-size: 14px; line-height: 1.15; }
-#ap-feats .ap-fc .ap-fc-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ap-feats .ap-fc small { font-size: 11px; font-weight: 600; color: var(--muted); }
-#ap-feats .ap-fc.armed { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); } #ap-feats .ap-fc.armed small { color: inherit; }
-#ap-feats .ap-fc-more { flex: 0 1 auto; border-style: dashed; background: transparent; font-weight: 600; }
 
 /* The Hands row (handsrow.js, docs/specs/hands.md, Decision 11): a chip for each hand, one line on a phone, and what a tap on a chip offers under it. 44 px for a thumb. */
 .ap-hands { display: flex; align-items: stretch; gap: 6px; margin: 0 0 6px; }

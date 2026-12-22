@@ -133,6 +133,10 @@ export function initSettings(ctx) {
   $('set-turntimer').checked = prefs.get('hextable.turnTimer') !== false;
   $('set-turntimer').onchange = (ev) => prefs.set('hextable.turnTimer', ev.target.checked);
 
+  // #2020 (turn-from-sheet.md, Decision 3): my sheet opens by itself when a turn I run starts (app.js `turnStarts`). Off by default: on a phone it covers the map.
+  $('set-turnsheet').checked = prefs.get('hextable.sheetOnTurn') === true;
+  $('set-turnsheet').onchange = (ev) => prefs.set('hextable.sheetOnTurn', ev.target.checked);
+
   // The keys (docs/specs/keyboard.md): a preset for this device, and the list of what each key does. Nothing is sent to the table.
   const kd = document.createElement('div');
   kd.innerHTML = `<label class="assign">Keys <select id="set-keys">${Object.entries(PRESETS).map(([id, p]) => `<option value="${esc(id)}">${esc(p.name)}</option>`).join('')}</select></label>`

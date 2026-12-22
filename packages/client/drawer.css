@@ -57,7 +57,7 @@ body[data-token="right"] #hp-note { right: calc(16px + var(--safe-r)); bottom: c
 /* offline: a bar across the top; it takes no tap (the connection dot may be under it) */
 #offline-bar { position: fixed; z-index: 8; top: max(0px, var(--safe-t)); left: 0; right: 0; pointer-events: none; padding: 8px 14px; background: var(--bad); color: #fff; font-size: 14px; text-align: center; }
 #offline-bar[hidden] { display: none; }
-body.offline #ap-body :is(.ap-row, .ap-bar), body.offline #c-res button, body.offline #c-end { opacity: .45; }
+body.offline #ap-body .ap-row, body.offline #c-res button, body.offline #c-end { opacity: .45; }
 #offline-why[hidden], #dead-line[hidden] { display: none; }
 #offline-why, #dead-line { margin: 8px 0 0; }
 #dead-line { padding: 8px 10px; border: 1px solid var(--bad); border-radius: var(--radius); }
@@ -224,7 +224,7 @@ body[data-menu-motion="appear"] :is(.arc-b, .ab-label) { transition: none !impor
 .acc-body > section { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 .acc-body > section:first-child, .acc-body > .sec-screen > section:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .acc-body > :first-child { margin-top: 0; }
-body[data-menu-motion="appear"] .acc-chev, body[data-menu-motion="appear"] .ap-chev { transition: none; }
+body[data-menu-motion="appear"] .acc-chev { transition: none; }
 @media (prefers-reduced-motion: reduce) { .acc-chev { transition: none; } }
 /* pinned: the screen does not scroll, the page fills it, and the open section takes what the bars leave (never under 164 px: a shorter screen scrolls the page instead) */
 #drawer-body:has(> .tabpanel.pin:not([hidden])) { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 8px; }
@@ -306,6 +306,14 @@ body[data-menu-shape="columns"] #drawer-head { cursor: grab; touch-action: pan-y
 body[data-menu-shape="columns"] #menu-levels { overflow: hidden; }
 /* the column ends above the token's strip (it does not move for it: round 6, R25) */
 body[data-menu-shape="columns"] #menu-levels { margin-bottom: 84px; }
+/* #2020 T3: a character's page on the left may take the column to its foot, so the rail of filters fits one button to a line, only where nothing stands at its foot: on a tall screen with the die in the
+   middle or on the right. With the die at the bottom left (Setup's "The menu token sits") the column ends above it, as it does on the right (Undo, Redo and chat stand there). On a short screen the die is
+   in the corner whatever the setting and the chips are at the top: the list takes the column to its foot and the rail alone ends above the die. */
+@media (min-height: 501px) { body[data-menu-shape="columns"][data-drawer="left"]:not([data-token="left"]) #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; } }
+@media (max-height: 500px) {
+  body[data-menu-shape="columns"][data-drawer="left"] #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; }
+  body[data-menu-shape="columns"][data-drawer="left"] #sheet.pin #ap-rail { margin-bottom: 68px; }
+}
 body[data-menu-shape="columns"].drawer-pretable #menu-levels { margin-bottom: 0; }
 body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 .set-rules { margin: 0 0 8px; padding-left: 18px; font-size: 14px; display: grid; gap: 4px; }
