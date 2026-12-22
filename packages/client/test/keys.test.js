@@ -2,7 +2,7 @@
 // and squares at every 15 degrees of yaw, when keys are left alone, and the walker's one step at a time.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIONS, PRESETS, FIXED, WALK_LOOK, PACE, actionOf, keyLabel, keyList, presetOf, presetId, stepFor, viewAngle, yawFacing, leaveAlone, createWalker } from '../keys.js';
+import { ACTIONS, PRESETS, FIXED, WALK_LOOK, PACE, actionOf, keyLabel, keyList, presetOf, presetId, stepFor, viewAngle, yawFacing, leaveAlone, createWalker, radioStep } from '../keys.js';
 import { HEX, SQUARE } from '../../rules/src/grid.js';
 
 const deg = (d) => (d * Math.PI) / 180;
@@ -298,4 +298,15 @@ test('#1816: T opens the chat bar in every preset, once, and the keys list says 
   assert.equal(ACTIONS.chat.kind, 'press');
   const row = keyList(presetOf('default')).find((r) => /Say something/.test(r.words));
   assert.deepEqual(row?.keys, ['T']);
+});
+
+test('the filters of the sheet are a radio group: arrows go one on or back round the ends, Home and End to them, any other key nowhere (#2020)', () => {
+  const ids = ['all', 'action', 'bonus', 'attack'];
+  assert.deepEqual(['ArrowRight', 'ArrowDown'].map((k) => radioStep(ids, 'action', k)), ['bonus', 'bonus']);
+  assert.deepEqual(['ArrowLeft', 'ArrowUp'].map((k) => radioStep(ids, 'action', k)), ['all', 'all']);
+  assert.equal(radioStep(ids, 'attack', 'ArrowRight'), 'all');
+  assert.equal(radioStep(ids, 'all', 'ArrowLeft'), 'attack');
+  assert.equal(radioStep(ids, 'bonus', 'Home'), 'all'); assert.equal(radioStep(ids, 'bonus', 'End'), 'attack');
+  assert.equal(radioStep(ids, 'bonus', 'Enter'), null); assert.equal(radioStep(ids, undefined, 'ArrowRight'), null);
+  assert.ok(keyList(presetOf('default')).some((l) => /filter/.test(l.words) && l.keys.includes('1 to 9')));
 });

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
-import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, closePanels, panelTab, paneOf, openMenu, openChar, settle, tapAt, onCanvas, chip, endTurnUi } from './lib.mjs';
+import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, closePanels, panelTab, paneOf, openMenu, openChar, settle, tapAt, onCanvas, chip, endTurnUi, chooseFilter } from './lib.mjs';
 
-// ---------- the action groups: Attack, Heal, Move, Defend, Features and the turn bar's Bonus Action (docs/specs/table-ui.md, Decision 6, task T4a; M4 of docs/specs/one-token-menu.md) ----------
+// ---------- the sheet's sections and filters: Attack, Heal, Move, Defend, Features and the Bonus Action filter (docs/specs/table-ui.md, Decision 6, task T4a; M4 of docs/specs/one-token-menu.md) ----------
 // In a fight only what can be used now is shown (R29): a greyed row is not drawn, so where this pass used to read a greyed row's reason it now checks the row is gone (and, out of a fight,
 // the other pass, actionpanel, keeps the greyed rows with their reasons).
 // Solo as the DM at 1280x800 and at 390x844 with touch. Exploring: Second Wind is in Heal. In a fight: the fighter's
@@ -16,18 +16,18 @@ const turnOf = async (page, id) => {
   if ((await cur(page)) !== id) throw new Error(`it never became ${id}'s turn`);
 };
 const select = async (page, id) => { await page.evaluate((i) => window.hextable.select(i), id); await wait(page, (i) => !document.querySelector('#card').hidden && document.querySelector('#c-name').textContent === window.hextable.state.entities[i].name, id, 20000); };
-// No row of the open pane is cut through the middle by the pane's bottom edge with no way to bring it into view. M10: the open section's pane scrolls between the
-// pinned bars, so a row at its fold may be cut; then the pane must be one that scrolls far enough to show that row whole.
+// No row of a section is cut through the middle by the list's bottom edge with no way to bring it into view (#2020 T3: the list is the one thing that scrolls).
 const whole = async (page, pane) => {
-  const cut = await page.$eval(pane, (el) => { const b = el.getBoundingClientRect(), scrolls = /auto|scroll/.test(getComputedStyle(el).overflowY), room = el.scrollHeight - el.clientHeight - el.scrollTop;
-    return [...el.querySelectorAll('.ap-row')].filter((r) => { const q = r.getBoundingClientRect(); return q.height && q.top < b.bottom - 1 && q.bottom > b.bottom + 1 && !(scrolls && room >= q.bottom - b.bottom - 1); }).map((r) => r.dataset.row); });
+  const cut = await page.$eval('#ap-list', (el, sel) => { const b = el.getBoundingClientRect(), scrolls = /auto|scroll/.test(getComputedStyle(el).overflowY), room = el.scrollHeight - el.clientHeight - el.scrollTop;
+    return [...el.querySelectorAll(`${sel} .ap-row`)].filter((r) => { const q = r.getBoundingClientRect(); return q.height && q.top < b.bottom - 1 && q.bottom > b.bottom + 1 && !(scrolls && room >= q.bottom - b.bottom - 1); }).map((r) => r.dataset.row); }, pane);
   if (cut.length) throw new Error(`rows cut through the middle at the bottom of ${pane}, out of reach: ${cut}`);
 };
 // Every greyed row of the pane writes its reason on screen, where it can be read (not only in a title).
 const reasons = (page, pane) => page.$$eval(`${pane} [aria-disabled="true"]`, (rows) => rows.map((r) => { const w = r.querySelector('.ap-why'); const q = w?.getBoundingClientRect(); return { row: r.dataset.row, why: w?.textContent.trim() ?? '', seen: !!q && q.width > 0 && q.height > 0 }; }));
 const visit = async (page, tab) => { await panelTab(page, tab); await whole(page, paneOf(tab)); };
-const sec = (page, id) => wait(page, (t) => document.querySelector('#ap-body .ap-bar[aria-expanded="true"]')?.dataset.sec === t, id, 20000).catch(async (err) => {
-  const at = await page.evaluate(() => ({ sel: document.getElementById('c-name')?.textContent, open: document.querySelector('#ap-body .ap-bar[aria-expanded="true"]')?.dataset.sec ?? null, bars: [...document.querySelectorAll('#ap-body .ap-sec:not([hidden])')].map((x) => `${x.dataset.sec}:${x.querySelector('.ap-tip').textContent}`), empty: document.getElementById('ap-empty')?.textContent, path: document.getElementById('drawer').dataset.path }));
+// The list under All with the section `id` first.
+const sec = (page, id) => wait(page, (t) => document.getElementById('card')?.dataset.filter === 'all' && document.querySelector('#ap-body .ap-sec:not([hidden])')?.dataset.sec === t, id, 20000).catch(async (err) => {
+  const at = await page.evaluate(() => ({ sel: document.getElementById('c-name')?.textContent, filter: document.getElementById('card')?.dataset.filter, sections: [...document.querySelectorAll('#ap-body .ap-sec:not([hidden])')].map((s) => s.dataset.sec) }));
   throw new Error(`${err.message.split('\n')[0]} (the page: ${JSON.stringify(at)})`);
 });
 const gone = async (page, row) => { if (await page.$(`#ap-body .ap-sec:not([hidden]) [data-row="${row}"]`)) throw new Error(`${row} is still offered`); };
@@ -50,15 +50,15 @@ async function tabs(browser, url, label, opts) {
         await page.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'fighter', hp: 3 }));
         await wait(page, () => window.hextable.state.entities.fighter.hp === 3);
         await panelTab(page, 'heal');
-        await waitShown(page, '#ap-heal [data-row="feat:second-wind"]');
-        if ((await page.getAttribute('#ap-heal [data-row="feat:second-wind"]', 'aria-disabled')) !== 'false') throw new Error('Second Wind is greyed with hit points missing');
+        await waitShown(page, '#ap-features [data-row="feat:second-wind"]');
+        if ((await page.getAttribute('#ap-features [data-row="feat:second-wind"]', 'aria-disabled')) !== 'false') throw new Error('Second Wind is greyed with hit points missing');
         if (await shown(page, '#ap-explore [data-row="heal:second-wind"]')) throw new Error('the old shortcut is still in Explore');
         await page.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'fighter', hp: 12 }));
         await wait(page, () => window.hextable.state.entities.fighter.hp === 12);
-        await wait(page, () => /full Hit Points/.test(document.querySelector('#ap-heal [data-row="feat:second-wind"]')?.textContent ?? ''));
+        await wait(page, () => /full Hit Points/.test(document.querySelector('#ap-features [data-row="feat:second-wind"]')?.textContent ?? ''));
       });
 
-      await run.do('a fight, the fighter\'s turn: Attack opens first with her longsword as a row, and no row is greyed', async () => {
+      await run.do('a fight, the fighter\'s turn: All, with Attack first and her longsword as a row, and no row is greyed', async () => {
         // The flying sword goes on a hex the engine takes it on, near (2, -2) and inside the arena: the map is random per game, and a tree or water there refuses the spawn
         // ("A creature can't stand there."), which left no sword and this step waiting for it (#418). The sword must exist, or the step fails with the game's words.
         fly = await spawnNear(page, 'animated-flying-sword', { near: { q: 2, r: -2 }, min: 0, radius: 4, within: { center: { q: 0, r: 0 }, radius: 8 } });
@@ -112,7 +112,7 @@ async function tabs(browser, url, label, opts) {
         await closePanels(page);
       });
 
-      await run.do('Move and Defend: the speed left is on the turn bar, Dash spends the action, and then what needs the action is not shown at all', async () => {
+      await run.do('Move and Defend: the speed left is on the Move filter, Dash spends the action, and then what needs the action is not shown at all', async () => {
         await visit(page, 'move');
         for (const id of ['dash', 'disengage']) if (!(await page.$(`#ap-move [data-row="${id}"]`))) throw new Error(`no ${id} row in Move`);
         if (!/Speed left 30 ft/.test(await text(page, '#ap-move .ap-speed'))) throw new Error(`no speed meter: ${await text(page, '#ap-move')}`);
@@ -121,8 +121,9 @@ async function tabs(browser, url, label, opts) {
         await panelTab(page, 'move');
         await tap('#ap-move [data-row="dash"]');
         await wait(page, () => window.hextable.state.encounter.budget.dashes === 1 && window.hextable.state.encounter.budget.action === 0); await idle(page);
-        await wait(page, () => /Move 60 ft/.test(document.querySelector('#c-res')?.textContent ?? ''));
-        for (const g of ['attacks', 'defend']) if (await page.$(`#ap-body .ap-sec:not([hidden]) #ap-bar-${g}`)) throw new Error(`${g} is shown with the action spent`);
+        await wait(page, () => /60 ft left/.test(document.querySelector('#ap-rail [data-filter="move"]')?.textContent ?? ''));
+        await chooseFilter(page, 'all');
+        for (const g of ['attacks', 'defend']) if (await page.$(`#ap-body .ap-sec[data-sec="${g}"]:not([hidden])`)) throw new Error(`${g} is shown with the action spent`);
         // Move may stay for a leap (#813, #821): it needs movement, not the action; nothing else is left in it.
         const left = await page.$$eval('#ap-body .ap-sec:not([hidden]) [data-row]', (l) => l.map((x) => x.dataset.row).filter((id) => ['dash', 'disengage', 'leap', 'leap-jump', 'fly', 'fly-up', 'fly-down', 'fly-to'].includes(id)));
         if (left.some((id) => id !== 'leap' && id !== 'leap-jump')) throw new Error(`move rows with the action spent: ${left.join(', ')}`);
@@ -136,36 +137,36 @@ async function tabs(browser, url, label, opts) {
         if ((await state(page, (S) => S.timeline.length)) !== n) throw new Error('a refused action sent something');
       });
 
-      await run.do('Bonus Action (the turn bar): Second Wind is there with its pips, tapping it heals; then no Bonus Action is left and the screen says why', async () => {
+      await run.do('the Bonus Action filter: Second Wind is there with its pips, tapping it heals; then no Bonus Action is left and the list says why', async () => {
         await page.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'fighter', hp: 4 }));
         await wait(page, () => window.hextable.state.entities.fighter.hp === 4);
         await openChar(page);
-        if (await shown(page, '#ap-bar-features')) throw new Error('Second Wind is in Features as well as Heal');
+        await chooseFilter(page, 'all');
+        if ((await page.$$('#ap-list [data-row="feat:second-wind"]')).length !== 1) throw new Error('Second Wind is not on the page exactly once');
         await visit(page, 'heal');
-        const t = await text(page, '#ap-heal [data-row="feat:second-wind"]');
+        const t = await text(page, '#ap-features [data-row="feat:second-wind"]');
         if (!/2 \/ 2/.test(t) || !/Back on a Long Rest \(1 back on a Short Rest\)/.test(t) || !/Bonus/.test(t)) throw new Error(`pips or recharge text missing: ${t}`);
         await visit(page, 'bonus');
         await waitShown(page, '#ap-cost [data-row="feat:second-wind"]');
         if ((await page.getAttribute('#ap-cost [data-row="feat:second-wind"]', 'aria-disabled')) !== 'false') throw new Error('Second Wind is greyed with hit points missing and a Bonus Action to spend');
-        if (!/Costs your Bonus Action/.test(await text(page, '#ap-bar-cost'))) throw new Error('the screen does not say what it holds');
+        if (!/Showing: Bonus Action \(\d+\)/.test(await text(page, '#ap-show'))) throw new Error(`the list does not say what it holds: ${await text(page, '#ap-show')}`);
         const left = await state(page, (S) => S.entities.fighter.uses['second-wind']);
         await tap('#ap-cost [data-row="feat:second-wind"]');
         await wait(page, (n) => window.hextable.state.entities.fighter.uses['second-wind'] === n - 1 && window.hextable.state.entities.fighter.hp > 4, left); await idle(page);
-        await wait(page, () => /No Bonus Action/.test(document.querySelector('#ap-cost')?.textContent ?? ''));
-        if (await page.$('#ap-cost [data-row]')) throw new Error('rows that cannot be used are shown on the Bonus Action screen');
+        await wait(page, () => { const w = document.getElementById('ap-why'); return !w.hidden && /Bonus Action/.test(w.textContent); });
+        if (await page.$('#ap-cost [data-row]')) throw new Error('rows that cannot be used are shown under Bonus Action');
         await gone(page, 'feat:second-wind');
-        await wait(page, () => document.querySelector('#c-res [data-cost="bonus"]')?.classList.contains('spent'));
-        await whole(page, '#ap-cost');
+        await wait(page, () => /spent/.test(document.querySelector('#ap-rail [data-filter="bonus"]')?.textContent ?? ''));
       });
 
-      await run.do('a rogue with nothing that costs a Bonus Action: the Bonus Action screen says so', async () => {
+      await run.do('a rogue with nothing that costs a Bonus Action: the list under Bonus Action says so', async () => {
         await turnOf(page, 'rogue'); await select(page, 'rogue');
         await visit(page, 'bonus');
-        if (!/Nothing you can do now costs your Bonus Action/.test(await text(page, '#ap-cost'))) throw new Error(`the screen says: ${await text(page, '#ap-cost')}`);
+        if (!/Nothing .+ can do now costs a Bonus Action/.test(await text(page, '#ap-why'))) throw new Error(`the list says: ${await text(page, '#ap-why')}`);
         await visit(page, 'move'); await visit(page, 'attacks');
       });
 
-      await run.do('a cleric: Healing Word is on the Bonus Action screen and in Heal, Cast holds her spells, arming a spell works from any', async () => {
+      await run.do('a cleric: Healing Word is under Bonus Action and under Heal, Cast holds her spells, arming a spell works from any', async () => {
         await turnOf(page, 'cleric'); await select(page, 'cleric');
         await visit(page, 'bonus');
         await waitShown(page, '#ap-cost [data-row="spell:healing-word"]');
@@ -173,10 +174,10 @@ async function tabs(browser, url, label, opts) {
         await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'healing-word');
         await waitShown(page, '#hint'); await page.click('#hint-cancel');
         await wait(page, () => window.hextable.mode.kind === 'move');
-        await visit(page, 'heal'); await waitShown(page, '#ap-heal [data-row="spell:healing-word"]');
+        await visit(page, 'heal'); await waitShown(page, '#ap-spells [data-row="spell:healing-word"]');
         await panelTab(page, 'spells');
         if (!/Sacred Flame/.test(await text(page, '#ap-spells'))) throw new Error('the spell tab does not list her spells');
-        if (!/^Cast/.test(await text(page, '#ap-bar-spells'))) throw new Error('the spells group is not labelled Cast');
+        if (!/^Cast/.test(await text(page, '#ap-h-spells'))) throw new Error('the spells section is not headed Cast');
         if (await page.$('#ap-tabs, #ap-all, #actions, #dock')) throw new Error('the old tabs or the dock are still in the page');
       });
 
@@ -259,14 +260,14 @@ async function tabs(browser, url, label, opts) {
         if (!round1 || ids.join() !== round1.join()) throw new Error(`round 1 was ${round1}, round 2 is ${ids}`);
       });
 
-      await run.do('on another\'s turn nothing that needs your turn is shown: no Features, Attack or Move, and Reactions comes first', async () => {
+      await run.do('on another\'s turn nothing that needs your turn is shown: no Features, Attack, Move, Defend or Cast', async () => {
         await select(page, 'fighter');
         await openChar(page);
-        await wait(page, () => !document.querySelector('#ap-body .ap-sec:not([hidden]) #ap-bar-attacks') && !document.querySelector('#ap-body .ap-sec:not([hidden]) #ap-bar-features'));
-        for (const g of ['attacks', 'move', 'defend', 'features', 'heal', 'spells']) if (await shown(page, `#ap-bar-${g}`)) throw new Error(`${g} is shown on another's turn`);
-        const first = await page.$$eval('#ap-body .ap-sec:not([hidden])', (l) => l.sort((a, b) => a.style.order - b.style.order).map((x) => x.dataset.sec));
-        if (first.length && first[0] !== 'reactions' && first[0] !== 'items') throw new Error(`the groups on another's turn: ${first}`);
-        if (!first.length && !/\S/.test(await page.$eval('#ap-empty', (e) => e.textContent))) throw new Error('an empty page does not say why');
+        await wait(page, () => !document.querySelector('#ap-body .ap-sec[data-sec="attacks"]:not([hidden])') && !document.querySelector('#ap-body .ap-sec[data-sec="features"]:not([hidden])'));
+        for (const g of ['attacks', 'move', 'defend', 'features', 'spells']) if (await shown(page, `#ap-${g}`)) throw new Error(`${g} is shown on another's turn`);
+        const secs = await page.$$eval('#ap-body .ap-sec:not([hidden])', (l) => l.map((x) => x.dataset.sec));
+        if (secs.some((x) => !['reactions', 'items', 'companions', 'sheet'].includes(x))) throw new Error(`the sections on another's turn: ${secs}`);
+        if (!secs.some((x) => x !== 'sheet') && !(await page.$eval('#ap-empty', (e) => !e.hidden && /\S/.test(e.textContent)))) throw new Error('an empty page does not say why');
       });
 
       await run.do('the DM selects a monster on its turn: its actions are under Attacks, and a tap arms or sends', async () => {

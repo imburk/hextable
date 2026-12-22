@@ -374,6 +374,10 @@
    {
     "id": "gate",
     "title": "At the mill gate",
+    "at": {
+     "map": "mill",
+     "region": "yard"
+    },
     "image": "a-gate",
     "present": [
      "miller"
@@ -387,7 +391,12 @@
     "id": "ledger",
     "title": "A torn ledger page",
     "text": "Paid: one sack of coin, to the small folk, for the loft.",
-    "asset": "a-ledger"
+    "asset": "a-ledger",
+    "at": {
+     "map": "mill",
+     "region": "cellar"
+    },
+    "found": "Wedged under the cellar ladder, just above the water; a Search finds it."
    }
   ],
   "notes": [

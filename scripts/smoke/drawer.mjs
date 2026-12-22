@@ -439,22 +439,22 @@ async function drawerPass(browser, url, label, opts) {
           at = await dmState();
           if (at.open.join() !== [first[0], first[2]].join()) throw new Error(`dm: coming back found ${at.open} open`);
         }
-        // The character's page: the sheet is its last section; with a section open the status block is compact and every other bar is still on the screen.
+        // The character's page: one list with filters beside it, the sheet its last section; the status block is compact and every filter is above the token (#2020 T3).
         await openMenu(page, 'sheet');
-        const ch = await page.evaluate(() => {
-          const pg = document.getElementById('sheet'), tok = document.getElementById('btn-menu').getBoundingClientRect(), body = document.getElementById('drawer-body').getBoundingClientRect();
-          const bars = [...pg.querySelectorAll('.ap-sec:not([hidden]) .ap-bar')].map((b) => { const r = b.getBoundingClientRect(); return { sec: b.dataset.sec, top: r.top, bottom: r.bottom, h: r.height, w: r.width, open: b.getAttribute('aria-expanded') === 'true' }; });
-          const pane = pg.querySelector('.ap-sec.open > .ap-pane'), r = pane?.getBoundingClientRect();
-          return { pin: pg.classList.contains('pin'), bars, pane: r ? [r.top, r.bottom, r.height] : null, id: pane?.id, tok: tok.top, body: [body.top, body.bottom], sub: getComputedStyle(document.getElementById('c-sub')).display, name: document.getElementById('c-name').getBoundingClientRect().bottom > body.top, sheetIn: !!document.querySelector('#ap-sheet > #sheet-body') };
+        const look = () => page.evaluate(() => {
+          const pg = document.getElementById('sheet'), tok = document.getElementById('btn-menu').getBoundingClientRect(), body = document.getElementById('drawer-body').getBoundingClientRect(), list = document.getElementById('ap-list').getBoundingClientRect();
+          const filters = [...pg.querySelectorAll('#ap-rail [data-filter]:not([hidden])')].map((b) => { const r = b.getBoundingClientRect(); return { f: b.dataset.filter, top: Math.round(r.top), bottom: r.bottom, h: r.height, w: r.width, on: b.getAttribute('aria-checked') === 'true' }; });
+          return { pin: pg.classList.contains('pin'), filters, list: [Math.round(list.top), list.height], tok: tok.top, body: [body.top, body.bottom], sub: getComputedStyle(document.getElementById('c-sub')).display, name: document.getElementById('c-name').getBoundingClientRect().bottom > body.top, sheetIn: !!document.querySelector('#ap-sheet > #sheet-body') };
         });
-        if (!ch.pin || ch.id !== 'ap-sheet' || !ch.sheetIn || ch.bars.filter((b) => b.open).map((b) => b.sec).join() !== 'sheet') throw new Error(`the Sheet section is not the open one: ${JSON.stringify(ch)}`);
-        if (ch.pane[2] < 120) throw new Error(`the open section of the character's page shows ${ch.pane[2]} px`);
-        if (ch.bars.some((b) => b.h < 44 || b.w < 44 || b.top < ch.body[0] - 1 || b.bottom > ch.tok + 1)) throw new Error(`a bar of the character's page is small, off the screen or under the token: ${JSON.stringify(ch.bars)}`);
+        const ch = await look();
+        if (!ch.pin || !ch.sheetIn || ch.filters.filter((b) => b.on).map((b) => b.f).join() !== 'all') throw new Error(`the page is not All with the sheet in it: ${JSON.stringify(ch)}`);
+        if (ch.list[1] < 120) throw new Error(`the list of the character's page shows ${ch.list[1]} px`);
+        if (ch.filters.some((b) => b.h < 43.5 || b.w < 43.5 || b.top < ch.body[0] - 1 || b.bottom > ch.tok + 1)) throw new Error(`a filter of the character's page is small, off the screen or under the token: ${JSON.stringify(ch.filters)}`);
         if (ch.sub !== 'none' || !ch.name) throw new Error('the status block is not compact with the name still shown');
-        // #1751: a second tap on the open bar leaves it open: the page stays pinned and nothing moves (it shut the section, and the whole page jumped)
-        await page.click('#ap-bar-sheet'); await sleep(250);
-        const again = await page.evaluate(() => ({ pin: document.getElementById('sheet').classList.contains('pin'), open: document.getElementById('ap-bar-sheet').getAttribute('aria-expanded'), pane: Math.round(document.querySelector('.ap-sec.open > .ap-pane')?.getBoundingClientRect().top ?? -1) }));
-        if (!again.pin || again.open !== 'true' || again.pane !== Math.round(ch.pane[0])) throw new Error(`a second tap on the open Sheet bar changed the page: ${JSON.stringify(again)} (was pane top ${ch.pane[0]})`);
+        // #1751: a tap on the chosen filter changes nothing
+        await page.click('#ap-rail [data-filter="all"]'); await sleep(250);
+        const again = await look();
+        if (!again.pin || again.filters.filter((b) => b.on).map((b) => b.f).join() !== 'all' || again.list[0] !== ch.list[0]) throw new Error(`a second tap on the chosen filter changed the page: ${JSON.stringify(again)}`);
         await closeMenu(page);
       });
       await run.do('the token sits at the bottom centre, right or left as chosen, and keeps its place', async () => {

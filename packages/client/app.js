@@ -17,7 +17,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit } from './armedtap.js';       // #1897
@@ -93,7 +93,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent } from './logview.js';
 import { weaponName as heldName } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
@@ -656,6 +656,9 @@ function liftAsk() { const t = $('toast'); if (moveAsk?.say && !t.hidden && t.te
 // Nobody is selected: said, and every question armed for the one before is put away (the DM tools' Creature list, "Nobody").
 function deselect() { liftAsk(); moveAsk = null; friendAsk = null; selId = null; mode = MOVE; toast('Nobody is selected.', true); }
 // #1731: whoever is selected, a confirm armed for another creature is put away: the move that asked first, and the DM's Remove that is waiting for its Yes.
+// #2055 (docs/specs/adventure-places.md, Decision 4): the level Show on the map lifted the floors to, `{ z, sel, from }`, until another creature is selected, the map changes, the view is called back or the party acts.
+let placeLook = null;
+const lookZ = () => { if (placeLook && (placeLook.sel !== selId || placeLook.from !== S?.map.from)) placeLook = null; return placeLook?.z ?? null; };
 // #1897: the aim of the hero whose turn it is, when the selection leaves that hero: the die (its ring is lit on that hero's turn) brings the selection back and arms it again, on the same turn only.
 let lostAim = null;       // { id, mode, stamp }
 // #1900: the engine's refusal for a spell that needs a creature the caster can see, with what would do (sightwords.js)
@@ -992,8 +995,7 @@ function words(ev) {
     // Hit Points rolled at a rolled table (hitpoints.js): told to everyone, each die shown.
     case 'hpRolled': return [`${ev.name} rolls Hit Points: ${(ev.levels ?? []).map((l) => `${l.className} ${l.level}: ${l.dice.map((d) => (d.drop ? `${d.value} (rolled again)` : d.low ? `${d.value} (fixed value instead)` : d.value)).join(' then ')} of d${l.die} = ${l.hp}`).join('; ')}. +${ev.total} in all.`];
     case 'hpRerolled': return [`${ev.name} rolls Hit Points again for ${ev.levels[0].className} ${ev.levels[0].level}: ${ev.from}, then ${ev.levels[0].value} (${ev.levels[0].hp} Hit Points).`];
-    case 'undone': return [`Taken back: ${ev.label}.`, 'head'];
-    case 'redone': return [`Done again: ${ev.label}.`, 'head'];
+    case 'undone': case 'redone': return [undoWords(ev, T.solo || isDM()), 'head'];
     // The transcript of a scene, one line each, until the scene screen is built.
     // #1830: narration (Read aloud) is the words alone; the DM's typed line, "As the DM", reads "DM: ..." (logview.js `sayWords`).
     case 'say': return sayWords(ev);
@@ -1052,7 +1054,8 @@ function beat(ev, ctx) {
   WAIT.beat(ev);
   const line = describe(ev);
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
-  if (T.solo || !isDM()) { LL.feed(LLS, ev, line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
+  if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(line[0], true, 4500);      // KT50: a phone is told that the DM took a step back
+  if (T.solo || !isDM()) { LL.feed(LLS, lastLineEvent(ev, T.solo || isDM()), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
   { const nt = noticeToast(ev, line, { map: S.map, items: ctx?.update?.items }); if (nt && (T.solo || !isDM() || ev.type === 'skipped')) toast(nt.text, true, nt.ms); }      // #2041: a room the DM showed, a turn the DM skipped: told on the phones, not only in the log (the DM who did the first needs no toast; the second is public)
@@ -1117,6 +1120,7 @@ function onUpdate(state, events, fresh) {
   ASKS.feed(events, fresh); ASKS.sync();
   SC.events(events);
   AP.updated(events);
+  if (first || (events ?? []).some((ev) => S.entities[ev.actor ?? ev.id]?.side === 'party')) { placeLook = null; $('adv-chip').hidden = true; }      // #2055: the party's next action plays
   // #1255: a Hit Die spent at an open Short Rest says what it rolled, whoever's it was (the creature's player, or the DM in solo).
   for (const ev of events) {
     const asked = ev.type === 'heal' && Array.isArray(ev.dice) && Date.now() - (dieAsked.get(ev.target) ?? 0) < 8000, t = asked ? S.entities[ev.target] : null;
@@ -1375,7 +1379,7 @@ function chosen(sp, holder = null) {
   return { choice: mode.choice };
 }
 // #750 part 2 (docs/specs/one-token-menu.md "Build notes: the d20 confirms, part 2"): what an armed spell waits to be told is shown on the character's sheet, no longer in a menu in the hint bar.
-// `choicesFor()` is { key, name, groups: [{ id: 'slot' | 'pick', label, options }] } (confirm.js says what an option is), or null. actionpanel.js draws it at the top of the open section.
+// `choicesFor()` is { key, name, groups: [{ id: 'slot' | 'pick', label, options }] } (confirm.js says what an option is), or null. actionpanel.js draws it at the top of the sheet's list.
 // A tap on an option comes back as `choose(group, value)`; one that cannot be used says why (a toast) and changes nothing.
 const skipOf = (sp) => ({ fx }) => fx.source === selId && fx.spell === sp.id;
 const pickLabel = (sp) => (weaponSpell(sp) ? `Which weapon does ${sp.name} attack with?` : imbueOf(sp) ? `Which weapon does ${sp.name} change?` : sp.def.choice?.of === 'side' ? `Which side of ${sp.name} burns those within 10 feet?` : `Which ${(sp.def.choice?.of ?? 'one').replace(/([A-Z])/g, ' $1').toLowerCase()} for ${sp.name}?`);
@@ -1662,6 +1666,7 @@ function goToActive() {
   const e = S.entities[current(S)]; if (!e) return false;
   if (!isDM() && !(mine(e) && plays(e))) return false;
   if (e.id !== selId) select(e.id);
+  placeLook = null;
   const l = lostAimNow(e); lostAim = null;
   if (l && mode === MOVE && !S.encounter.between) { const m = l.mode; setMode({ ...m, ...(Array.isArray(m.picked) ? { picked: [] } : {}) }); }       // #1897: the attack still to be made is armed again, with nothing chosen yet
   refresh(); R.focus(e.id, reducedMotion());
@@ -1688,13 +1693,25 @@ function turnStarts() {
   if (key === bannerKey) return;
   const first = bannerKey === undefined;
   bannerKey = key;
-  if (first || !now || !plays(now) || !up(now)) return;
+  if (first || !now || !up(now)) return;
+  turnSheet();
+  if (!plays(now)) return;
   const b = $('turn-banner');
   b.textContent = `Your turn, ${shownName(S, now)}`; b.hidden = false; b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, 1600);
   // A player looking at a character's page is moved to the character whose turn it is; the arc, Turns and every other screen are left alone (someone watching the
   // order keeps it), and a closed menu stays closed (question 3).
   if (!isDM() && D.isOpen && D.path.join('/') === 'sheet') { if (selId !== now.id) select(now.id); D.open('sheet', null, true); }
+}
+// A turn I run starts (turn-from-sheet.md, Decision 3; the die's own rule, `turnHomeNow`): with Setup's "Open my sheet when my turn starts" on, its sheet opens, unless something else holds the screen
+// (another page of the menu, a question, an aim). With it off, the first such turn on a device says what the die does.
+let turnTold = (() => { try { return prefs.get('hextable.turnTold') === true; } catch { return false; } })();
+function turnSheet() {
+  if (T?.readOnly || turnHomeNow() !== 'sheet') return;
+  if (prefs.get('hextable.sheetOnTurn') === true) {
+    const turn = bannerKey;       // after the refresh that called this has finished: opening selects the creature up, which refreshes again
+    setTimeout(() => { if (turn === bannerKey && mode === MOVE && !questionUp() && turnHomeNow() === 'sheet' && (!D.isOpen || D.path.join('/') === 'sheet')) openTurnSheet(); });
+  } else if (!turnTold) { turnTold = true; try { prefs.set('hextable.turnTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(TURN_HELP, true, 6000); }
 }
 // What the token shows of the selected character (drawer.js draws it): the health arc, the lit ring on a turn of mine, the flat bar when down, grey when dead or offline; and its spoken name.
 let hpSeen = null, hpTimer = null;
@@ -2199,7 +2216,7 @@ function refresh() {
   hintWords(offer, waits);
   { const fe = S.entities[selId], st = fe && mine(fe) && !ED.on ? flyState(S, fe) : null, b = $('cam-fly'); b.hidden = !st?.has; b.setAttribute('aria-pressed', String(mode.kind === 'fly')); b.classList.toggle('off', !!st && !st.can); }
   openChoices();
-  R.setCeiling(ED.on ? ED.ceiling() : S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);     // floors above whoever is selected are lifted out of the way
+  R.setCeiling(ED.on ? ED.ceiling() : lookZ() ?? (S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));     // floors above whoever is selected (or the place Show on the map looks at) are lifted out of the way
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
     if (mode.kind === 'party' && (why || !S.entities[mode.id])) { mode = MOVE; refresh(); return; }
     b.hidden = ED.on || !!S.encounter || !lead; b.classList.toggle('off', !!why); b.setAttribute('aria-pressed', String(mode.kind === 'party'));
@@ -3345,7 +3362,7 @@ function pickChar(id) {
 }
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, home: () => turnHomeNow(), lookHome: () => openTurnSheet(),
   passTap: () => !!choicesNow && D.tab === 'sheet', tapMap: (x, y, type) => R.tapAt(x, y, type),
-  change: (why) => { if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
+  change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); } });
 const openPanel = (id) => D.open(id);
 // #1839: the menu was shut by keys (Escape, M) with an aim armed: the focus came back to the token button, where Enter would press the button and V, C and Enter would not be the map's.
 // A person using the keyboard (the focus is visible) has it put on the page; a mouse or a finger keeps what it has.
@@ -3696,7 +3713,7 @@ const PRESS = {
   chat: () => { if (chatOk()) chatOpen(true); },
   // A flyer's height: the first press opens the column, each press after moves the pick one block; Home the ground, End the top.
   heightUp: () => flyKey(1), heightDown: () => flyKey(-1), heightGround: () => flyKey('ground'), heightTop: () => flyKey('top'),
-  recentre() { if (!S?.entities[selId]) return; const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
+  recentre() { if (!S?.entities[selId]) return; placeLook = null; refresh(); const rm = reducedMotion(); R.focus(selId, rm); if (lastDir[selId] !== undefined) R.face(lastDir[selId], rm); KB.resume(); },
 };
 addEventListener('keyup', (ev) => { if (ev.key === 'Shift') KB.shift(false); const a = actionOf({ code: ev.code }, keyMap()); if (a) KB.up(a); });
 addEventListener('blur', () => KB.release());
@@ -3763,7 +3780,27 @@ function chatSend() {
   $('qchat').addEventListener('focusout', (ev) => { if (!$('qchat').contains(ev.relatedTarget) && !$('qchat-text').value.trim()) setTimeout(() => { if (!$('qchat').contains(document.activeElement)) chatOpen(false); }, 0); });
   for (const sel of [$('say-as'), $('qchat-as')]) sel.addEventListener('change', () => { prefs.set(SAY_KEY, sel.value); syncSay(); });
 }
-const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, focus: (id) => { if (S?.entities[id]) { select(id); R.focus(id); closeDM?.(); } } });      // the DM's module panel (adventurepanel.js, A6)
+const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id) });      // the DM's module panel (adventurepanel.js, A6)
+// #2055: Show on the map. Nothing is sent: only this screen's view changes. Where the menu is a column (900 px) it stays and the place is put in the part of the map it leaves;
+// where it covers the map it closes, and the chip by the die brings the box back at the row.
+function showPlace(spot, id) {
+  const lv = S?.map.levels.find((l) => l.id === spot.level);
+  if (!lv) return;
+  if (id && S.entities[id]) select(id);
+  placeLook = { z: lv.z + 9, sel: selId, from: S.map.from };
+  turnFramed = null;
+  if (document.body.classList.contains('in-scene')) document.getElementById('sc-map')?.click();       // an open scene covers the map: its own Map button (the scene goes on)
+  const beside = D.wide;
+  if (!beside) D.close();
+  refresh();
+  R.lookAt({ level: spot.level, q: spot.q, r: spot.r }, spot.hexes, beside ? clearMap() : null);
+  $('adv-chip').hidden = beside;
+}
+$('adv-chip').onclick = () => {
+  $('adv-chip').hidden = true;
+  D.open('dm/scenes');
+  requestAnimationFrame(() => requestAnimationFrame(() => ADV.back()));       // after the menu's own scroll to the section
+};
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
 const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); } });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),
@@ -3792,12 +3829,12 @@ const CLS = initClasses({ act, state: () => S, mine, isDM, toast,
   armAttack: (m) => setMode({ kind: 'attack', ...m }),
   castSpell: (e, id) => { const sp = SPELLS[id]; if (isSummon(id)) { foldMenu(); CP.openChooser(e, id); } else if (castsUnaimed(sp)) selfCast(e, id); else setMode({ kind: 'spell', id, aim: null, keep: !!sp.area, picked: [] }); } });
 
-// The action panel (actionpanel.js): the card's head and status, and the tabs with a row for everything a creature can do.
+// The action panel (actionpanel.js): the card's head and status, the filters, and the one list with a row for everything a creature can do.
 $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[data-levelup]'); if (b && !b.disabled) QE.levelUp(b.dataset.levelup); });
 // The Items tab arms a spell from an item that is aimed (a Light with an object in reach is one: `needsAim` in actionpanel.js `itemRows`, #1562); the hint bar asks where it shines as it does for the spell itself.
 const armItem = (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); };
 const AP = initActionPanel({ userId: () => T?.you?.userId ?? null, comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
-  castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); showSkills($('ap-bar-sheet'), $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
+  castSpell: startSpell, again: startAgain, openSheet: () => { D.open('sheet'); AP.openGroup('sheet'); showSkills(null, $('sheet-body')); }, lead: (e) => lead(e), formation: (e) => formationFor(e), walkUse: (e, w) => UC.go(e, w.object, w.verb), shortRest: () => $('dm-short-rest').click(), hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
   budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }), endWords: (e) => endWordsOf(e),
   openFeature: (e, id, o) => { foldMenu(); CLS.openFeature(e, id, o); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem,

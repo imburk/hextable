@@ -121,7 +121,8 @@ export default async function speciesplay(browser, url) {
           await tap('#ap-how [data-end]');
           await wait(page, (f) => !window.hextable.state.effects.some((x) => x.feature === f), DF, 10000);
           await wait(page, () => !document.querySelector('#c-res [data-how^="fx:"]'), null, 8000);
-          if (!(await shown(page, '#c-res'))) throw new Error('the status line is gone');
+          // The line has no time chips now (the filters carry the budget, #2020), so with nothing left to say it is empty; the head it stands in stays.
+          if (!(await shown(page, '#c-name')) || (await page.$('#c-res [data-how^="fx:"]'))) throw new Error('the head of the sheet is gone, or the pill is back');
         });
 
         // The Features tab and the pill both sit behind the character screen; the pill is in the status line of the card.

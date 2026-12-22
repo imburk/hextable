@@ -55,8 +55,8 @@ async function solo(browser, url, label, opts) {
         if ((await state(page, (S) => S.encounter.order[S.encounter.turn].id)) !== foe) throw new Error('its turn did not come');
         await page.evaluate((f) => window.hextable.select(f), foe);
         await openMenu(page, 'sheet');
-        await waitShown(page, '#ap-bar-move', true, 8000);
-        if (await shown(page, '#ap-bar-attacks')) throw new Error('a creature that can not attack has an Attack group');
+        await waitShown(page, '#ap-move', true, 8000);
+        if (await shown(page, '#ap-attacks')) throw new Error('a creature that can not attack has an Attack section');
         await shot(page, `companions-turn-${tag}`);
         await closeMenu(page);
       });

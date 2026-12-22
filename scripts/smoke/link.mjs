@@ -111,7 +111,7 @@ async function link(browser, url) {
         if (!/\boffline\b/.test(tk.cls) || tk.x === 'none' || !/^Menu\. .*The link to the table is lost/.test(tk.label) || !tk.hit) throw new Error(`the token: ${JSON.stringify(tk)}`);
         await openMenu(phone, 'sheet'); await waitShown(phone, '#offline-why');
         if ((await phone.textContent('#offline-why')) !== 'Nothing you do is sent until the table is back.') throw new Error('the character\'s page does not say why');
-        const dim = await phone.evaluate(() => [...document.querySelectorAll('#ap-body .ap-bar')].map((b) => Number(getComputedStyle(b).opacity)));
+        const dim = await phone.evaluate(() => [...document.querySelectorAll('#ap-body .ap-row')].map((b) => Number(getComputedStyle(b).opacity)));
         if (!dim.length || dim.some((o) => o > 0.5)) throw new Error(`the rows are not greyed: ${dim}`);
         await phone.evaluate(() => window.hextable.act({ type: 'search', actor: Object.values(window.hextable.state.entities).find((e) => e.owner)?.id }));
         await wait(phone, () => /Nothing you do is sent until the table is back\./.test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden);

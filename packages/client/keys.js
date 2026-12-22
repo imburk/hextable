@@ -46,7 +46,8 @@ export const FIXED = [
   { words: 'Look around without moving (hold, with the walk keys)', keys: ['Shift'], codes: ['ShiftLeft', 'ShiftRight'] },
   { words: 'Undo, redo (the DM)', keys: ['Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+Y'], codes: [] },
   { words: 'Cancel what is armed, or close the menu', keys: ['Escape'], codes: ['Escape'] },
-  { words: 'Choose an action tab', keys: ['1 to 9'], codes: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'] },
+  { words: 'Choose a filter of the sheet', keys: ['1 to 9'], codes: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'] },
+  { words: 'On a filter of the sheet: the next or the one before', keys: ['Right, Down', 'Left, Up', 'Home, End'], codes: [] },      // the filters are a radio group (radioStep)
   { words: 'Open or close the menu', keys: ['M'], codes: ['KeyM'] },
   { words: 'In the menu: move between rows, open one, go back a level', keys: ['Up, Down', 'Right, Enter', 'Left, Backspace'], codes: [] },      // the menu's own: with it open and a row focused, the arrow keys are its, not the walk keys
   { words: 'Move the focus', keys: ['Tab', 'Shift+Tab'], codes: ['Tab'] },
@@ -99,6 +100,17 @@ export function keyLabel(code) {
 export function keyList(preset) {
   const own = Object.keys(ACTIONS).filter((a) => preset.keys[a]?.length).map((a) => ({ words: ACTIONS[a].words, keys: preset.keys[a].map(keyLabel) }));
   return [...own, ...FIXED.map((f) => ({ words: f.words, keys: f.keys }))];
+}
+
+// The filters of the sheet are a radio group (docs/specs/turn-from-sheet.md, Decision 5): the filter an arrow, Home or End goes to from `from` among `ids` (those drawn, in drawn order), round
+// the ends; null for any other key, or when `from` is not one of them.
+export function radioStep(ids, from, key) {
+  const i = ids.indexOf(from);
+  if (i < 0) return null;
+  if (key === 'Home') return ids[0];
+  if (key === 'End') return ids[ids.length - 1];
+  const d = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 0;
+  return d ? ids[(i + d + ids.length) % ids.length] : null;
 }
 
 // ---------- which space a key chooses ----------

@@ -112,9 +112,11 @@ test('edgeClasses: a sideways row says which edge has more', () => {
   const d = el(800, 360, 440); edgeClasses(d); assert.deepEqual([...d.classList.on], ['more-l']);
 });
 
-// #2020 review of T1b: the folded page is 60 columns of no width of their own; 59 gaps of 6 px are 354 px, wider than a phone's sheet at Large text (282 px), so the open group (a Features row: 442 px in a 390 px screen) ran off it.
-test('the folded page has no gap between its 60 columns, and the bars that share a row keep their space as margin', () => {
+// #2020 T3: the list is the only thing that scrolls up and down; a filter is at least 44 px and the chosen one is filled and ticked, not a colour alone.
+test('the sheet is one list under filters: the list scrolls, a filter is 44 px, the chosen one has a tick', () => {
   const css = readFileSync(join(here, '../actionpanel.css'), 'utf8');
-  assert.match(css, /#sheet\.pin #ap-body\[data-fold\] \{ column-gap: 0; \}/);
-  assert.match(css, /#sheet\.pin #ap-body\[data-fold\] > \.ap-sec:not\(\.open\) \{ margin-inline: 3px; \}/);
+  assert.match(css, /#sheet\.pin #ap-list \{[^}]*overflow-y: auto/);
+  assert.match(css, /button\.ap-flt \{[^}]*min-width: 44px; min-height: 44px;/);
+  assert.match(css, /button\.ap-flt\[aria-checked="true"\] \.ap-tick \{ visibility: visible; \}/);
+  assert.doesNotMatch(css, /\.ap-bar\b|#ap-feats|data-fold/, 'the bars, tiles and feature chips are gone');
 });

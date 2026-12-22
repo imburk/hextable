@@ -8,7 +8,7 @@
 //             Chosen by `?renderer=none` in the address or the device preference `hextable.renderer`.
 
 // Methods, then properties, of the interface. Properties are read or set from outside; callbacks are set by the app.
-export const METHODS = ['setState', 'settle', 'setTheme', 'setCeiling', 'setHighlights', 'focus', 'rotate', 'face', 'tilt', 'pan', 'zoom', 'floater', 'planeHex', 'tapAt', 'hitAt', 'tileHex', 'planePoint', 'screenOf', 'bodyOf', 'frame', 'screenPoint', 'screenAxes', 'cameraAngles', 'zonesAt', 'hasPicture', 'setPins', 'setBars', 'setModelPack', 'setModelSheet', 'stats', 'dispose'];
+export const METHODS = ['setState', 'settle', 'setTheme', 'setCeiling', 'setHighlights', 'focus', 'lookAt', 'rotate', 'face', 'tilt', 'pan', 'zoom', 'floater', 'planeHex', 'tapAt', 'hitAt', 'tileHex', 'planePoint', 'screenOf', 'bodyOf', 'frame', 'screenPoint', 'screenAxes', 'cameraAngles', 'zonesAt', 'hasPicture', 'setPins', 'setBars', 'setModelPack', 'setModelSheet', 'stats', 'dispose'];
 export const PROPS = ['inset', 'onTap', 'onHover', 'onPoint', 'onDrag', 'onPicture', 'assetUrl'];
 // onTap(hit) is called with { hex, id, along?, under?, pointer, at } (`under`, #1823: the creatures whose drawn bodies are under the finger, nearest first). A tap that lands only on a floor the ceiling lifts out of the drawing (#1711) is reported
 // as { hidden: true, hex (the lifted floor's column and level), id: null }: the app says the floor is hidden and does nothing else with it. A tap that meets nothing drawn at all (past the edge of the map)
@@ -39,6 +39,7 @@ export class EmptyRenderer {
   setCeiling(feet) { this.ceiling = feet; }
   setHighlights(hl) { this.hl = hl; }
   focus() { return false; }
+  lookAt() { return false; }
   rotate() {}
   face() {}
   tilt() {}
@@ -117,6 +118,7 @@ export class LazyThree {
   setModelPack(...a) { if (this.inner) return this.inner.setModelPack(...a); this.kept.setModelPack = a; return Promise.resolve(); }       // the DM's own models for this table (modelstore.js)
   setModelSheet(...a) { if (this.inner) this.inner.setModelSheet(...a); else this.kept.setModelSheet = a; }       // a hosted table's sheet of models, given by the table (the `models` frame)
   focus(...a) { if (this.inner) return this.inner.focus(...a); this.moves.push(['focus', a]); return false; }
+  lookAt(...a) { if (this.inner) return this.inner.lookAt(...a); this.moves.push(['lookAt', a]); return false; }
   rotate(...a) { if (this.inner) this.inner.rotate(...a); else this.moves.push(['rotate', a]); }
   face(...a) { if (this.inner) this.inner.face(...a); else this.moves.push(['face', a]); }
   tilt(...a) { if (this.inner) this.inner.tilt(...a); else this.moves.push(['tilt', a]); }

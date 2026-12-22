@@ -605,7 +605,8 @@ token.addEventListener('click', () => { if (tokenOf()?.wait && confirm()) return
       else if (!ev.shiftKey && ev.target === last) { ev.preventDefault(); first.focus(); }
       return;
     }
-    if (isOpen && !held && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey && box.contains(ev.target)) {
+    const onFilter = /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(ev.key) && !!ev.target.closest?.('#ap-rail');       // the sheet's filters move by their own arrows (actionpanel.js)
+    if (isOpen && !held && !typing && !onFilter && !ev.ctrlKey && !ev.metaKey && !ev.altKey && box.contains(ev.target)) {
       const eat = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
       const symb = ev.target.closest?.('#arc .arc-b, #menu-root .menu-row, #menu-root .pr');
       if (symb && /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(ev.key) && (onArc || /^(ArrowLeft|ArrowRight|Home|End)$/.test(ev.key))) {      // round the arc, or along the strip

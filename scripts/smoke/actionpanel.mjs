@@ -1,21 +1,24 @@
-import { placeBeside, spawnNear, sleep, scenario, wait, state, shown, waitShown, onCanvas, closeMenu, openTab, open, chip, chipPick, openMenu, openChar, panelTab, openGroup, menuStill, tapAt, playSolo } from './lib.mjs';
+import { placeBeside, spawnNear, sleep, scenario, wait, state, shown, waitShown, onCanvas, closeMenu, openTab, open, chip, chipPick, openMenu, openChar, panelTab, openGroup, menuStill, tapAt, playSolo, chooseFilter, filterOf } from './lib.mjs';
 // ---------- the action panel (docs/specs/table-ui.md, Decision 6, task T3; moved into the Character screen by M4 of docs/specs/one-token-menu.md) ----------
-// Solo as the DM at 1280x800 and at 390x844 with touch: the groups of the Character screen (Explore first with the ranking and the DM's rests in Rest), the Features group
-// (a greyed row says why on screen), a pill that says how it ends, one group open at a time, a follow armed (the menu folds for the map), a fight (Reactions on another's turn, the
+// Solo as the DM at 1280x800 and at 390x844 with touch: the one list of the Character screen (Explore first with the ranking and the DM's rests in Rest) and its filters, the Features section
+// (a greyed row says why on screen), a pill that says how it ends, one filter chosen at a time, a follow armed (the menu folds for the map), a fight (Reactions on another's turn, the
 // question waiting, nothing covering the token or the turn line, the dock gone). Then a table: a DM and a phone player, who gets no "Lead the party" and sees Reactions on another's turn.
 // The groups' own rows (Attack, Bonus, Move, Features) are driven by SMOKE_ONLY=paneltabs.
 const go = (page, url) => open(page, url);
 const tabOf = (page) => openGroup(page);
 const rows = (page) => page.$$eval('#ap-explore [data-row]', (b) => b.map((x) => x.dataset.row));
 const pick = async (page, name) => { await chip(page, `${name}`); await wait(page, () => !document.querySelector('#card').hidden); };
-// The menu on the selected character's screen, and the group `id` open there.
+// The menu on the selected character's screen, and the filter chosen there ('all', or the one that holds the old group `id`).
 const waitTab = async (page, id) => {
   await openChar(page);
-  await wait(page, (t) => document.querySelector('#ap-body .ap-bar[aria-expanded="true"]')?.dataset.sec === t, id).catch(async (err) => {
-    const at = await page.evaluate(() => ({ sel: document.getElementById('c-name')?.textContent, bars: [...document.querySelectorAll('#ap-body .ap-sec:not([hidden]) .ap-bar')].map((b) => `${b.dataset.sec}:${b.getAttribute('aria-expanded')}`), empty: document.getElementById('ap-empty')?.textContent, mode: window.hextable.mode.kind }));
+  const want = id === 'all' ? 'all' : filterOf(id);
+  await wait(page, (f) => document.getElementById('card')?.dataset.filter === f, want).catch(async (err) => {
+    const at = await page.evaluate(() => ({ sel: document.getElementById('c-name')?.textContent, filter: document.getElementById('card')?.dataset.filter }));
     throw new Error(`${err.message.split('\n')[0]} (the page: ${JSON.stringify(at)})`);
   });
 };
+// The sections of the list that are drawn, in order.
+const sections = (page) => page.$$eval('#ap-body .ap-sec:not([hidden])', (l) => l.map((x) => x.dataset.sec));
 
 // The dock is gone (M4): with the menu closed nothing but the map, the note over the die (the turn line is gone, #2020) and the token is on the screen, the action rows are not drawn, a point in the free band
 // above the note is the canvas, and neither the note nor the token is under anything. With the menu open the sheet stops short of the token and the token is on top.
@@ -68,9 +71,9 @@ async function solo(browser, url, label, opts) {
         await go(page, url);
         await page.click('#lobby-solo'); await wait(page, () => window.hextable?.state?.entities);
         await pick(page, 'Brenna');
-        await waitTab(page, 'explore');
+        await waitTab(page, 'all');
         await waitShown(page, '#ap-explore');
-        if (await shown(page, '#ap-spells')) throw new Error('the Cast group is open in front of Explore');
+        if ((await sections(page))[0] !== 'explore') throw new Error(`Explore is not the first section: ${await sections(page)}`);
         const r = await rows(page);
         // Decision 6 (#1957): Search, Hide, Follow and Lead are the first four, in that order, in one row, each at least 44 px tall and on the screen without scrolling.
         if (JSON.stringify(r.slice(0, 4)) !== JSON.stringify(['search', 'hide', 'follow', 'lead'])) throw new Error(`the four verbs are not first: ${r}`);
@@ -81,8 +84,7 @@ async function solo(browser, url, label, opts) {
         const inH = await page.evaluate(() => innerHeight);
         if (vb.some((b) => b.bottom > inH)) throw new Error(`the verbs are below the screen (${inH}): ${JSON.stringify(vb)}`);
         for (const no of ['shortRest', 'longRest']) if (r.includes(no)) throw new Error(`${no} is in Explore: the rests are the Rest group`);
-        await page.click('#ap-bar-rest'); await waitShown(page, '#ap-rest [data-row="shortRest"]'); await waitShown(page, '#ap-rest [data-row="longRest"]');
-        await page.click('#ap-bar-explore'); await waitShown(page, '#ap-explore');
+        await waitShown(page, '#ap-rest [data-row="shortRest"]'); await waitShown(page, '#ap-rest [data-row="longRest"]');
         const grid = await page.$$eval('#ap-explore .ap-grid [data-row]', (b) => b.length);
         // Study is a tile where a player looks (#1550): four tiles, or five when Search is the fourth, the last then as wide as the grid.
         if (grid < 1 || grid > 5) throw new Error(`${grid} large buttons under the verbs, not one to five`);
@@ -91,7 +93,7 @@ async function solo(browser, url, label, opts) {
           const w = await page.$$eval('#ap-explore .ap-grid', (g) => { const r = g[0].getBoundingClientRect(), l = g[0].lastElementChild.getBoundingClientRect(); return [Math.round(r.width), Math.round(l.width)]; });
           if (Math.abs(w[0] - w[1]) > 2) throw new Error(`the fifth tile is ${w[1]} px in a grid of ${w[0]}`);
         }
-        const small = await page.$$eval('#ap-explore [data-row], #ap-body .ap-bar, #c-res button', (bs) => bs.filter((b) => b.getBoundingClientRect().width && b.getBoundingClientRect().height < 44).map((b) => b.textContent.trim()));
+        const small = await page.$$eval('#ap-explore [data-row], #ap-rail .ap-flt, #c-res button', (bs) => bs.filter((b) => b.getBoundingClientRect().width && b.getBoundingClientRect().height < 44).map((b) => b.textContent.trim()));
         if (small.length) throw new Error(`targets under 44 px: ${small}`);
         await tokenKept(page); await clear(page, touch, false); await shot('explore');
       });
@@ -128,11 +130,11 @@ async function solo(browser, url, label, opts) {
         await closeMenu(page);
       });
 
-      await run.do('the Heal group has a row for Second Wind with its pips and the reason it is greyed written on screen, Explore comes back', async () => {
-        await panelTab(page, 'heal'); await waitTab(page, 'heal'); await waitShown(page, '#ap-heal'); await waitShown(page, '#ap-explore', false);
-        await waitShown(page, '#ap-heal [data-row="feat:secondWind"], #ap-heal [data-row="feat:second-wind"]');
-        if (await shown(page, '#ap-features')) throw new Error('Second Wind is in Features too: a row is in the group that is for it');
-        const sw = await page.$eval('#ap-heal [data-row^="feat:"]', (b) => ({ t: b.textContent.replace(/\s+/g, ' '), off: b.getAttribute('aria-disabled'), why: b.querySelector('.ap-why')?.getBoundingClientRect().height }));
+      await run.do('the Heal filter has a row for Second Wind with its pips and the reason it is greyed written on screen, Explore comes back', async () => {
+        await panelTab(page, 'heal'); await waitTab(page, 'heal'); await waitShown(page, '#ap-explore', false);
+        await waitShown(page, '#ap-features [data-row="feat:secondWind"], #ap-features [data-row="feat:second-wind"]');
+        if ((await page.$$('#ap-list [data-row="feat:second-wind"]')).length > 1) throw new Error('Second Wind is on the page twice');
+        const sw = await page.$eval('#ap-features [data-row^="feat:"]', (b) => ({ t: b.textContent.replace(/\s+/g, ' '), off: b.getAttribute('aria-disabled'), why: b.querySelector('.ap-why')?.getBoundingClientRect().height }));
         if (!/Second Wind/.test(sw.t) || !/\d \/ \d/.test(sw.t) || !/Back on a/.test(sw.t)) throw new Error(`no pips or recharge text: ${sw.t}`);
         if (sw.off !== 'true' || !sw.why || !/full Hit Points/.test(sw.t)) throw new Error(`a greyed row does not say why on screen: ${JSON.stringify(sw)}`);
         await clear(page, touch, false);
@@ -153,28 +155,24 @@ async function solo(browser, url, label, opts) {
         await page.evaluate(() => window.hextable.act({ type: 'condition', actor: 'fighter', condition: 'poisoned', on: false }));
       });
 
-      await run.do('the groups are bars: one open at a time, with one open the others show their titles only; a second tap on the open one leaves it open (#1751)', async () => {
+      await run.do('one filter is chosen at a time; a tap on the chosen one changes nothing (#1751); More opens without the list moving by itself', async () => {
         await panelTab(page, 'explore');
-        const bars = () => page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (bs) => bs.map((b) => [b.dataset.sec, b.getAttribute('aria-expanded'), Math.round(b.getBoundingClientRect().top)]));
-        const before = await bars();
-        if (before.length < 3) throw new Error(`too few bars: ${JSON.stringify(before)}`);
-        await page.click('#ap-bar-explore'); await sleep(250);                // a second tap: the section stays open and nothing on the page moves
-        const after = await bars();
-        if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`a second tap changed the bars: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
-        if (!(await page.$eval('#ap-explore', (e) => !e.hidden && e.getClientRects().length > 0))) throw new Error('a second tap on the open bar shut the section');
-        if (!(await page.evaluate(() => document.activeElement?.id === 'ap-bar-explore'))) throw new Error('the tapped bar lost the focus');
-        await page.click('#ap-bar-rest'); await waitShown(page, '#ap-rest');
-        await page.click('#ap-bar-explore'); await waitShown(page, '#ap-explore'); await waitShown(page, '#ap-rest', false);
-        const open = await page.$$eval('#ap-body .ap-bar[aria-expanded="true"]', (b) => b.length);
-        if (open !== 1) throw new Error(`${open} groups open at once`);
-        const hidden = await page.$$eval('#ap-body .ap-bar[aria-expanded="false"]', (bs) => bs.filter((b) => b.offsetParent && getComputedStyle(b.querySelector('.ap-tip')).display !== 'none').map((b) => b.dataset.sec));
-        if (hidden.length) throw new Error(`with one open these bars still show a tip: ${hidden}`);
-        const sc = await page.evaluate(() => document.getElementById('drawer-body').scrollTop);
+        const checked = () => page.$$eval('#ap-rail [data-filter][aria-checked="true"]', (b) => b.map((x) => x.dataset.filter));
+        const places = () => page.$$eval('#ap-rail [data-filter]:not([hidden])', (b) => b.map((x) => [x.dataset.filter, x.offsetTop, x.offsetLeft]));
+        if ((await checked()).join() !== 'explore') throw new Error(`checked: ${await checked()}`);
+        const before = await places();
+        await page.click('#ap-rail [data-filter="explore"]'); await sleep(250);                // a second tap: the filter stays chosen
+        if ((await checked()).join() !== 'explore' || !(await shown(page, '#ap-explore'))) throw new Error('a second tap on the chosen filter changed the page');
+        await chooseFilter(page, 'all'); await waitShown(page, '#ap-rest'); await chooseFilter(page, 'explore'); await waitShown(page, '#ap-rest', false);
+        if ((await checked()).length !== 1) throw new Error(`${await checked()} chosen at once`);
+        if (JSON.stringify(await places()) !== JSON.stringify(before)) throw new Error('a filter moved');
+        await page.locator('#ap-explore details.ap-more > summary').scrollIntoViewIfNeeded();   // so the click itself has nothing to scroll
+        const sc = await page.evaluate(() => document.getElementById('ap-list').scrollTop);
         await page.click('#ap-explore details.ap-more > summary');
         await wait(page, () => document.querySelector('#ap-explore details.ap-more')?.open);
-        if ((await page.evaluate(() => document.getElementById('drawer-body').scrollTop)) !== sc) throw new Error('opening More scrolled the screen by itself');
+        if ((await page.evaluate(() => document.getElementById('ap-list').scrollTop)) !== sc) throw new Error('opening More scrolled the list by itself');
         await page.click('#ap-explore details.ap-more > summary'); await wait(page, () => !document.querySelector('#ap-explore details.ap-more')?.open);
-        await tokenKept(page); await shot('bars');
+        await tokenKept(page); await shot('filters');
       });
 
       await run.do('Follow armed: the menu folds for the map (it is aimed there), the hint is up; Cancel puts it down and the menu stays closed', async () => {
@@ -189,7 +187,7 @@ async function solo(browser, url, label, opts) {
         if (await shown(page, '#drawer')) throw new Error('the menu reopened by itself');
       });
 
-      await run.do('in a fight, on another\'s turn: Reactions is the tab, with the standing instructions', async () => {
+      await run.do('in a fight, on another\'s turn: Reactions is on the list, with the standing instructions', async () => {
         await page.evaluate(() => { document.getElementById('dm-auto').checked = false; window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }); });
         await wait(page, () => !!window.hextable.state.encounter && window.hextable.waiting === 0, null, 15000);
         await closeMenu(page);
@@ -197,12 +195,12 @@ async function solo(browser, url, label, opts) {
         await page.evaluate((i) => window.hextable.select(i), other);
         // Reactions is shown only when there is a Reaction to use (R29): this creature's group, or one line of reasons
         await openChar(page);
-        await wait(page, () => !document.getElementById('ap-empty').hidden || document.querySelector('#ap-bar-reactions')?.offsetParent);
-        const has = await shown(page, '#ap-bar-reactions');
-        const bars = await page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (b) => b.map((x) => x.dataset.sec));
+        await wait(page, () => !document.getElementById('ap-empty').hidden || document.querySelector('#ap-reactions')?.offsetParent);
+        const has = await shown(page, '#ap-reactions');
+        const bars = await sections(page);
         for (const no of ['attacks', 'move', 'defend', 'spells']) if (bars.includes(no)) throw new Error(`on another's turn the page offers ${no}: ${bars}`);
         if (has) {
-          await waitTab(page, 'reactions'); await waitShown(page, '#ap-reactions'); await waitShown(page, '#ap-spells', false);
+          await waitTab(page, 'all'); await waitShown(page, '#ap-reactions'); await waitShown(page, '#ap-spells', false);
           await waitShown(page, '#ap-reactions [data-rx-sum]');       // #1954: the summary first; Change opens the selects in place
           await page.click('#ap-reactions [data-rx-change="open"]');
           await waitShown(page, '#ap-reactions .rx select');
@@ -211,43 +209,40 @@ async function solo(browser, url, label, opts) {
         await clear(page, touch, true); await shot('reactions');
       });
 
-      await run.do('a question waiting puts the question on the Reactions bar while the question itself is still the modal #rp', async () => {
+      await run.do('a question waiting is said in the Reactions section while the question itself is still the modal #rp', async () => {
         const who = await state(page, (S) => S.encounter.order.map((o) => o.id).find((i) => S.entities[i].kind === 'pc' && i !== S.encounter.order[S.encounter.turn].id));
         await page.evaluate((i) => { const h = window.hextable; h.state.pending = { n: 1, action: {}, ctx: {}, answers: {}, ask: { reactor: i, trigger: 'leave', options: [{ reaction: 'opportunity-attack', name: 'Opportunity Attack' }] } }; h.select(i); }, who);
         await waitShown(page, '#rp .rp-card');
-        await wait(page, () => /A question is waiting/.test(document.querySelector('#ap-bar-reactions')?.textContent ?? ''));
-        const t = await page.$eval('#ap-reactions', (e) => e.textContent);
-        if (!/A question is waiting/.test(t)) throw new Error(`the group does not say it: ${t}`);
+        await wait(page, () => /A question is waiting/.test(document.querySelector('#ap-reactions')?.textContent ?? ''));
         await page.evaluate(() => { const h = window.hextable; h.state.pending = null; h.select(h.state.encounter.order[h.state.encounter.turn].id); });
         await wait(page, () => document.querySelector('#rp').hidden);
       });
 
-      await run.do('on its own turn the Character screen opens on Attack with End turn; Move and the Bonus Action are there', async () => {
+      await run.do('on its own turn the Character screen opens on All, Attack first, with End turn; Move and the Bonus Action filter are there', async () => {
         // walk the order to the fighter's turn (the wizard's opens on Cast, #678, checked below)
         await walkTo(page, 'fighter');
         const me = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
         await page.evaluate((i) => window.hextable.select(i), me);
-        await waitTab(page, 'attacks'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#c-end');
+        await waitTab(page, 'all'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#c-end');
         // #2020: End turn is the sheet's
-        await waitShown(page, '#ap-spells', false);
-        const bars = await page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (b) => b.map((x) => x.dataset.sec));
-        for (const want of ['attacks', 'move']) if (!bars.includes(want)) throw new Error(`no ${want} group in ${bars}`);
-        if (!(await page.$('#c-res [data-cost="bonus"]'))) throw new Error('the turn bar has no Bonus Action button');
+        const bars = await sections(page);
+        if (bars[0] !== 'attacks' || !bars.includes('move')) throw new Error(`Attack first and Move: ${bars}`);
+        if (!(await shown(page, '#ap-rail [data-filter="bonus"]'))) throw new Error('there is no Bonus Action filter');
         const un = await page.$$eval('#ap-body .ap-sec:not([hidden]) [data-row].off, #ap-body .ap-sec:not([hidden]) [data-row][aria-disabled="true"]', (b) => b.map((x) => x.dataset.row));
         if (un.length) throw new Error(`in a fight the page shows rows that cannot be used: ${un}`);
         await clear(page, touch, true); await shot('turn');
       });
 
-      await run.do('on the wizard\'s turn (a dagger, cantrips and slots) the Character screen opens on Spells, Attack is one tap away; a group opened stays', async () => {
+      await run.do('on the wizard\'s turn the Character screen is on All with Attack and Cast; a filter chosen stays during the turn', async () => {
         await walkTo(page, 'wizard');
         await page.evaluate(() => window.hextable.select('wizard'));
-        await waitTab(page, 'spells'); await waitShown(page, '#ap-spells');
-        const bars = await page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (b) => b.map((x) => x.dataset.sec));
-        if (!bars.includes('attacks')) throw new Error(`no attacks group in ${bars}`);
-        await page.click('#ap-bar-attacks'); await waitTab(page, 'attacks'); await waitShown(page, '#ap-attacks');
+        await waitTab(page, 'all'); await waitShown(page, '#ap-spells');
+        const bars = await sections(page);
+        if (!bars.includes('attacks') || !bars.includes('spells')) throw new Error(`no attacks or cast section in ${bars}`);
+        await chooseFilter(page, 'attack'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#ap-spells', false);
         await page.evaluate(() => window.hextable.select('wizard'));
         await page.waitForTimeout(300);
-        if ((await page.$eval('#ap-body .ap-bar[aria-expanded="true"]', (b) => b.dataset.sec)) !== 'attacks') throw new Error('the group the player opened was taken back');
+        await waitTab(page, 'attacks');
         await shot('wizard');
       });
       await run.do('the DM ends Heat Metal on one creature from its pill ("End on Goblin"); the spell goes on, and a player has no such control (#1369)', async () => {
@@ -288,7 +283,7 @@ async function solo(browser, url, label, opts) {
   });
 }
 
-// #1893: out of a fight the Reactions bar is on the Character screen; Shield is set to Always from it, at the text size `size` ('normal' or 'large'). Its own scenario so that Large text costs one short run.
+// #1893: out of a fight Reactions is a section of the Character screen's list; Shield is set to Always from it, at the text size `size` ('normal' or 'large'). Its own scenario so that Large text costs one short run.
 async function freeReactions(browser, url, label, opts, size) {
   await scenario(label, async (run) => {
     const phone = opts.viewport.width <= 600;
@@ -301,7 +296,7 @@ async function freeReactions(browser, url, label, opts, size) {
       await open(page, url); await playSolo(page);
       // #1893: out of a fight, where a player sets these up, the Reactions bar is on the Character screen (last of the free bars): Shield to Always in the open menu, a tap on the bar and a choice, no scroll of the sheet,
       // and the answer is still there when a fight starts. A hero with nothing else is as before: Opportunity Attack is a reaction for any creature that can strike, so the bar is for every attacker.
-      await run.do('out of a fight Shield is set to Always from the Reactions bar: the bar is last, the choice is on screen without scrolling the sheet, and it holds when a fight starts (#1893)', async () => {
+      await run.do('out of a fight Shield is set to Always from the Reaction filter: Reactions is after the things to do, the choice is on screen without scrolling the sheet, and it holds when a fight starts (#1893)', async () => {
         await page.evaluate(() => { const h = window.hextable; document.getElementById('dm-auto').checked = false; h.act({ type: 'setting', key: 'autoEngage', value: false }); if (h.state.encounter) h.act({ type: 'endEncounter' }); });      // free play again, and no fight starts by itself while the step runs
         await wait(page, () => !window.hextable.state.encounter && window.hextable.waiting === 0, null, 15000);
         await page.evaluate(async () => {
@@ -314,11 +309,11 @@ async function freeReactions(browser, url, label, opts, size) {
         if (await state(page, (S) => !!S.encounter)) throw new Error('a fight is on: the step is for free play');
         await page.evaluate((i) => window.hextable.select(i), ria);
         await openChar(page);                                                                        // tap 1: the menu
-        await waitShown(page, '#ap-bar-reactions');
-        const order = await page.$$eval('#ap-body .ap-sec:not([hidden]) .ap-bar', (b) => b.map((x) => { const r = x.getBoundingClientRect(); return [x.dataset.sec, Math.round(r.top), Math.round(r.left)]; }).sort((p, q) => p[1] - q[1] || p[2] - q[2]).map((x) => x[0]));      // as drawn: the open section is pinned, the bars after it are below it
-        if (order[0] !== 'explore' || order[order.length - 1] !== 'sheet' || order[order.length - 2] !== 'reactions') throw new Error(`Reactions is not the last bar before the sheet: ${order}`);
+        await waitShown(page, '#ap-rail [data-filter="reaction"]');
+        const order = await sections(page);
+        if (order[0] !== 'explore' || order[order.length - 1] !== 'sheet' || order.indexOf('reactions') < order.indexOf('features')) throw new Error(`Reactions is not in its place in the list: ${order}`);
         const sc0 = await page.evaluate(() => document.getElementById('drawer-body').scrollTop);
-        await page.click('#ap-bar-reactions');                                                       // tap 2: the bar
+        await chooseFilter(page, 'reaction');                                                        // tap 2: the filter
         await waitShown(page, '#ap-reactions [data-rx-sum]');                                       // #1954: the summary; tap 3: Change
         await page.click('#ap-reactions [data-rx-change="open"]');
         await waitShown(page, '#ap-reactions select[data-rx-set="shield"]');
@@ -374,7 +369,7 @@ async function table(browser, url) {
         }, null, 10000);
       });
       await run.do('the player\'s Explore has Follow and Search, Lead the party (formations, #304) and no rests', async () => {
-        await waitTab(phone, 'explore');
+        await waitTab(phone, 'all');
         const r = await rows(phone);
         if (!r.includes('follow') || !r.includes('search')) throw new Error(`rows ${r}`);
         if (!r.includes('lead')) throw new Error(`a player is not offered lead: ${r}`);
@@ -382,7 +377,7 @@ async function table(browser, url) {
         await clear(phone, true, false);
         await host.evaluate(() => { const h = window.hextable; const e = Object.values(h.state.entities).find((x) => x.owner); h.select(e.id); });
         await pick(host, (await host.evaluate(() => Object.values(window.hextable.state.entities).find((x) => x.owner).name)));
-        await waitTab(host, 'explore');
+        await waitTab(host, 'all');
         if (!(await rows(host)).includes('lead')) throw new Error('the DM is not offered Lead the party');
       });
       await run.do('in a fight the player is on another\'s turn: Reactions, and nothing covers the chips or the strip', async () => {
@@ -394,7 +389,7 @@ async function table(browser, url) {
           await host.evaluate(() => { const S = window.hextable.state; window.hextable.act({ type: 'endTurn', actor: S.encounter.order[S.encounter.turn].id }); });
           await wait(host, () => window.hextable.waiting === 0, null, 15000);
         }
-        await waitTab(phone, 'reactions'); await waitShown(phone, '#ap-reactions');
+        await waitTab(phone, 'all'); await waitShown(phone, '#ap-reactions');
         await clear(phone, true, true);
       });
       await run.do('on its turn the phone is given Attacks and End turn', async () => {
@@ -405,7 +400,7 @@ async function table(browser, url) {
           await wait(host, () => window.hextable.waiting === 0, null, 15000);
           await sleep(100);
         }
-        await waitTab(phone, 'attacks'); await waitShown(phone, '#c-end'); await waitShown(phone, '#ap-attacks');
+        await waitTab(phone, 'all'); await waitShown(phone, '#c-end'); await waitShown(phone, '#ap-attacks');
         await clear(phone, true, true);
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }

@@ -71,7 +71,7 @@ async function upcast(browser, url, label, opts) {
       await run.do('armed: the sheet offers level 1 and 2 at the top of the Cast section, level 1 is chosen, and the choices are thumb-sized on touch (#750 part 2)', async () => {
         await arm();
         const v = await view();
-        if (!v.shown || v.old || v.pane !== 'ap-spells' || v.first !== 'ap-choices' || v.value !== '1' || v.options.join() !== '1,2' || !/of 3|up to 3/.test(v.hint)) throw new Error(`menu: ${JSON.stringify(v)}`);
+        if (!v.shown || v.old || v.pane !== 'ap-list' || v.first !== 'ap-choices' || v.value !== '1' || v.options.join() !== '1,2' || !/of 3|up to 3/.test(v.hint)) throw new Error(`menu: ${JSON.stringify(v)}`);
         if (touch && v.h < 44) throw new Error(`the choices are ${v.h}px high on touch`);
         await shot('1-menu');
       });

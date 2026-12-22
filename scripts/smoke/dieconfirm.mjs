@@ -133,7 +133,7 @@ async function run1(browser, url, label, opts) {
         await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'magic-missile');
         await waitShown(page, '#ap-choices');
         const v = await choiceView(page, 'slot');
-        if (v.old || !v.inDrawer || v.pane !== 'ap-spells' || v.first !== 'ap-choices' || v.all.map((o) => o.v).join() !== '1,2,3' || v.usable.join() !== '2,3' || v.on !== '2') throw new Error(`the levels on the sheet: ${JSON.stringify(v)}`);
+        if (v.old || !v.inDrawer || v.pane !== 'ap-list' || v.first !== 'ap-choices' || v.all.map((o) => o.v).join() !== '1,2,3' || v.usable.join() !== '2,3' || v.on !== '2') throw new Error(`the levels on the sheet: ${JSON.stringify(v)}`);
         const spent = v.all[0];
         if (!spent.off || spent.why !== 'No level 1 spell slot left.' || !spent.label.includes(spent.why)) throw new Error(`the spent level says: ${JSON.stringify(spent)}`);
         if (touch && v.minH < 44) throw new Error(`the choices are ${v.minH}px high on touch`);

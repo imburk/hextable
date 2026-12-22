@@ -26,6 +26,8 @@ function refused(u, words, opts) {
 }
 const edit = (f) => { const u = fresh(); f(u.manifest, u.data); return u; };
 const str = (n, c = "x") => c.repeat(n);
+// Takes the places off the example's handout and scene (#2054), for a test that swaps its map's rooms out, as it takes its notes off.
+const unplace = (d) => { for (const x of [...d.handouts, ...d.scenes]) delete x.at; };
 
 // ---------- the worked example ----------
 test("the worked example (lean, no store) lints clean, with the XP of the SRD's own example", () => {
@@ -33,6 +35,7 @@ test("the worked example (lean, no store) lints clean, with the XP of the SRD's 
   assert.deepEqual(r.missing, ["a-ledger"]);                          // lean for one picture: reported, not refused
   assert.deepEqual(r.unused, []);
   assert.deepEqual(r.unsupported, []);
+  assert.deepEqual(r.unplaced, []);                                   // its ledger page and its gate scene are placed (adventure-places.test.js)
   assert.equal(r.encounters["cellar-rats"].xp, 150);
   assert.equal(r.encounters["loft-goblins"].xp, 200);
 });
@@ -319,7 +322,7 @@ test("300 pictures pass and 301 fail; 5 MB a picture passes and 5 MB + 1 fails; 
 
 // ---------- the section caps ----------
 const caps = [
-  ["maps", L.maps, (u, n) => { const base = u.data.maps.mill; u.data.maps = {}; for (let i = 0; i < n; i++) u.data.maps[`m${i}`] = structuredClone(base); u.data.start.map = "m0"; u.data.encounters = []; u.data.start.stage = []; u.data.notes = []; }, /^maps: has 61 maps/],
+  ["maps", L.maps, (u, n) => { const base = u.data.maps.mill; u.data.maps = {}; for (let i = 0; i < n; i++) u.data.maps[`m${i}`] = structuredClone(base); u.data.start.map = "m0"; u.data.encounters = []; u.data.start.stage = []; u.data.notes = []; unplace(u.data); }, /^maps: has 61 maps/],
   ["encounters", L.encounters, (u, n) => { u.data.encounters = Array.from({ length: n }, (_, i) => ({ id: `e${i}`, name: "E", map: "mill", creatures: [{ monster: "giant-rat", at: { region: "yard" } }] })); u.data.start.stage = []; }, /^encounters: has 201 encounters/],
   ["npcs", L.npcs, (u, n) => { u.data.npcs = Array.from({ length: n }, (_, i) => ({ id: `n${i}`, name: "N" })); u.data.scenes[0].present = []; }, /^npcs: has 201 NPCs/],
   ["scenes", L.scenes, (u, n) => { u.data.scenes = Array.from({ length: n }, (_, i) => ({ id: `s${i}`, title: "S" })); u.data.start.scene = "s0"; u.data.npcs[0].scenes = []; }, /^scenes: has 101 scenes/],
@@ -349,7 +352,7 @@ test("a map passes at 1 MB as JSON and fails one byte past", () => {
 function bigYard(d) {                      // one level of 40 x 30 grass with the whole of it a region
   d.maps.mill.levels[0].tiles = Object.fromEntries(Array.from({ length: 40 }, (_, q) => Array.from({ length: 30 }, (__, r) => [`${q},${r}`, { t: "grass" }])).flat());
   d.maps.mill.regions = [{ id: "yard", name: "Yard", level: "ground", hexes: Object.keys(d.maps.mill.levels[0].tiles) }];
-  d.maps.mill.objects = []; d.maps.mill.levels.pop(); d.start.light = {}; d.notes = []; d.start.scene = "gate";
+  d.maps.mill.objects = []; d.maps.mill.levels.pop(); d.start.light = {}; d.notes = []; d.start.scene = "gate"; unplace(d);
 }
 test("creatures: 40 in an encounter pass and 41 fail; 1,000 in all pass and 1,001 fail", () => {
   const rats = (n) => ({ id: "swarm", name: "Swarm", map: "mill", creatures: [{ monster: "giant-rat", count: n, at: { region: "yard" } }] });
@@ -542,7 +545,7 @@ function hugeYard(d, side = 140) {            // 140 x 140 = 19,600 cells of gra
   const tiles = {};
   for (let q = 0; q < side; q++) for (let r = 0; r < side; r++) tiles[`${q},${r}`] = { t: "grass" };
   Object.assign(d.maps.mill, { levels: [{ id: "ground", name: "Ground", z: 0, tiles }], objects: [], regions: [{ id: "yard", name: "Yard", level: "ground", hexes: Object.keys(tiles) }] });
-  d.start.light = {}; d.notes = []; d.start.stage = [];
+  d.start.light = {}; d.notes = []; d.start.stage = []; unplace(d);
 }
 test("placing on a 19,600-cell region is quick, and stops once the module is over its creature total", () => {
   const lines = (n) => Array.from({ length: n }, () => ({ monster: "giant-rat", at: { region: "yard" } }));
@@ -657,7 +660,7 @@ test("every stock map, wrapped as the module's map, lints clean", () => {
     const u = fresh(), map = structuredClone(entry.map);
     u.manifest.needs.grid = "both";
     Object.assign(u.data, { maps: { stock: map }, encounters: [], notes: [], start: { map: "stock" } });
-    u.data.scenes[0].present = []; u.data.npcs = []; u.data.start.scene = "gate";
+    u.data.scenes[0].present = []; u.data.npcs = []; u.data.start.scene = "gate"; unplace(u.data);
     const r = lint(u, { found: FOUND, limits: { dataBytes: 8 * L.mapBytes } });
     assert.deepEqual(r.problems, [], `${entry.id ?? entry.map.id}`);
   }

@@ -136,28 +136,41 @@ export async function open(page, url, { grid = 'hex' } = {}) {
   await page.goto(url);
   await waitShown(page, '#lobby', true, 15000);                         // a page just loaded in a cold context on a busy runner: the 5 s of the other waits ran out (#1485)
 }
-// The action groups (M4: the dock is gone; the rows are the groups of the Character screen, one section open at a time, docs/specs/one-token-menu.md Decision 4).
-// `panelTab(page, id)` opens the menu on the selected character's screen, opens the group that holds what the old tab `id` held, and waits until its rows are on screen.
-// The old tab names still work: explore, attacks, spells (and `all`), bonus (the turn bar's Bonus Action screen), move, features, items, reactions, down; the new groups are
-// heal, defend, use, companions and rest. The menu is left open: a row that arms an action folds it, any other leaves it, `closeMenu(page)` before a tap on the map.
+// The sheet's filters (#2020 T3: one list in one order, with filters beside it, docs/specs/turn-from-sheet.md). `panelTab(page, id)` opens the menu on the selected character's screen, chooses
+// the filter that holds what the old tab or group `id` held, and waits until its section is on screen. The old names still work: explore, attacks, spells (and `all`), heal, move, defend,
+// features, items, companions; `bonus` and `cost:<time>` are the time filters; `use`, `rest`, `reactions`, `down` and `stone` are read under All. The menu is left open: a row that arms an
+// action folds it, any other leaves it, `closeMenu(page)` before a tap on the map.
 const GROUP_OF = { all: 'spells', bonus: 'cost:bonus', inventory: 'items' };
 export const groupId = (id) => GROUP_OF[id] ?? id;
-export const paneOf = (id) => `#ap-${groupId(id).startsWith('cost:') ? 'cost' : groupId(id)}`;
+const FILTER_OF = { attacks: 'attack', spells: 'cast', heal: 'heal', move: 'move', defend: 'defend', items: 'item', features: 'feature', explore: 'explore', companions: 'companion' };
+export const filterOf = (id) => (groupId(id).startsWith('cost:') ? groupId(id).slice(5) : FILTER_OF[groupId(id)] ?? 'all');
+// The rows of a section are in `#ap-<group>`; under a filter that costs a time they are in `#ap-cost`; Heal's are spread over the sections of the list.
+export const paneOf = (id) => { const g = groupId(id); return g.startsWith('cost:') ? '#ap-cost' : g === 'heal' ? '#ap-secs' : `#ap-${g}`; };
 export async function panelTab(page, id) {
-  const g = groupId(id);
+  const g = groupId(id), f = filterOf(id);
   await openChar(page);
   if (g === 'down') return waitShown(page, '#ap-down', true, 8000);
-  const bar = g.startsWith('cost:') ? `#c-res [data-cost="${g.slice(5)}"]` : `#ap-bar-${g}`;
-  await waitShown(page, bar, true, 8000);
-  const open = () => page.evaluate(([b, g0]) => g0.startsWith('cost:') ? document.querySelector(b)?.getAttribute('aria-pressed') === 'true' : document.querySelector(b)?.getAttribute('aria-expanded') === 'true', [bar, g]);
-  if (!(await open())) await page.click(bar);
-  await page.waitForFunction(([b, g0]) => g0.startsWith('cost:') ? document.querySelector(b)?.getAttribute('aria-pressed') === 'true' : document.querySelector(b)?.getAttribute('aria-expanded') === 'true', [bar, g], { timeout: 8000 });
-  await waitShown(page, paneOf(id), true, 8000);
+  await chooseFilter(page, f);
+  if (g === 'sheet') await page.evaluate(() => { const l = document.getElementById('ap-list'), x = document.querySelector('#ap-body .ap-sec[data-sec="sheet"]'); if (l && x) l.scrollTop += x.getBoundingClientRect().top - l.getBoundingClientRect().top; });
+  if (g === 'heal') await waitShown(page, '#ap-list', true, 8000); else await waitShown(page, paneOf(id), true, 8000);
   await menuStill(page);
 }
-// Which group is open now (null when none): the bar with aria-expanded, or the turn bar's open segment as `cost:<kind>`.
-export const openGroup = (page) => page.evaluate(() => document.querySelector('#ap-body .ap-bar[aria-expanded="true"]:not(#ap-bar-cost)')?.dataset.sec ?? (document.querySelector('#c-res [aria-pressed="true"]')?.dataset.cost ? `cost:${document.querySelector('#c-res [aria-pressed="true"]').dataset.cost}` : null));
-// A row of an open group by its visible name: `#ap-<group> [data-row]` with that text. Greyed rows are rows too.
+// A tap on a filter (a creature with one filter has no rail: it is All).
+export async function chooseFilter(page, f) {
+  const btn = `#ap-rail [data-filter="${f}"]`;
+  if ((await openFilter(page)) === f) return;
+  await waitShown(page, btn, true, 8000);
+  await page.click(btn);
+  await page.waitForFunction((b) => document.querySelector(b)?.getAttribute('aria-checked') === 'true', btn, { timeout: 8000 });
+}
+export const openFilter = (page) => page.evaluate(() => document.getElementById('card')?.dataset.filter ?? null);
+// Which group is chosen, under its old name (null for All and when nothing is drawn): the filter, or `cost:<time>`.
+export const openGroup = async (page) => {
+  const f = await openFilter(page);
+  if (!f || f === 'all') return null;
+  return Object.keys(FILTER_OF).find((k) => FILTER_OF[k] === f) ?? `cost:${f}`;
+};
+// A row of a section by its visible name: `#ap-<group> [data-row]` with that text. Greyed rows are rows too.
 export const rowOf = (tab, text) => `${paneOf(tab)} [data-row]:has-text("${text}")`;
 export async function playSolo(page) {
   await page.click('#lobby-solo');
@@ -198,8 +211,8 @@ const PANEL = { sheet: 'sheet', turns: 'tracker', dice: 'dicepanel', log: 'log',
 // M10: Setup, Log and chat and DM tools are pages of sections, one accordion each, one section open at a time: 'settings/menu' is Setup with The menu open,
 // 'log/talk' the Say box and the private note, 'log/handouts' a player's handouts ('handouts' alone still means that). A pass that touches a control of
 // Setup names its section (display, dice, menu, chars, rules, help, leave). 'log' alone opens the log itself; 'settings' alone leaves Setup as it is.
-// 'sheet' opens the character's page with its Sheet section open (the sheet is the last section of that page); `panelTab` opens a group of it instead,
-// and `openChar` opens the page and touches no section.
+// 'sheet' opens the character's page under All with its Sheet section (the last of the list) scrolled into view; `panelTab` chooses a filter instead,
+// and `openChar` opens the page and touches nothing.
 const ACC = ['settings', 'log', 'dm'];
 export const menuPath = (p = []) => {
   const segs = (Array.isArray(p) ? p : String(p).split('/')).filter(Boolean).map((k) => ({ character: 'sheet', party: 'turns', root: '' })[k] ?? k).filter(Boolean);
@@ -272,11 +285,11 @@ const openMenuTo = async (page, want, { sheet = true } = {}) => {
     }
   }
   if (want[0] in PANEL) await waitShown(page, `#${PANEL[want[0]]}`);
-  // the sheet is the last section of a character's page: 'sheet' means the page with it open
-  if (want[0] === 'sheet' && sheet && (await page.$('#ap-bar-sheet'))) {
-    await waitShown(page, '#ap-bar-sheet', true, 8000);
-    if ((await page.getAttribute('#ap-bar-sheet', 'aria-expanded')) !== 'true') await page.click('#ap-bar-sheet');
-    await page.waitForFunction(() => document.getElementById('ap-bar-sheet')?.getAttribute('aria-expanded') === 'true', null, { timeout: 8000 });
+  // the sheet is the last section of a character's list: 'sheet' means the page under All, scrolled to it
+  if (want[0] === 'sheet' && sheet && (await page.$('#card:not([hidden])'))) {
+    await chooseFilter(page, 'all');
+    await waitShown(page, '#ap-sheet', true, 8000);
+    await page.evaluate(() => { const l = document.getElementById('ap-list'), s = document.querySelector('#ap-body .ap-sec[data-sec="sheet"]'); if (l && s) l.scrollTop += s.getBoundingClientRect().top - l.getBoundingClientRect().top; });      // the list alone scrolls
   }
   await menuStill(page);
 };

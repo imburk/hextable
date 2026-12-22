@@ -37,3 +37,6 @@ body.join-up .ap-ask { bottom: calc((var(--join-top, 0px) + 8px) / var(--ui, 1))
 .ap-tab small { opacity: .8; }
 .ap-part { min-height: calc(var(--ap-view, 0px) - var(--ap-row, 0px)); scroll-margin-top: var(--ap-row, 0px); padding-top: 4px; }
 .ap-wait { margin: 0 0 8px; }
+/* Where an item is (docs/specs/adventure-places.md, Decision 4): the second line of its row, and the chip by the die that brings the box back after Show on the map closed it. */
+.ap .ap-where { margin: 2px 0 4px; }
+#chips #adv-chip { padding: 2px 12px; border-color: var(--accent); font-weight: 600; font-size: .85rem; line-height: 1.15; max-width: 10.5em; white-space: normal; }

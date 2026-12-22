@@ -442,3 +442,60 @@ test('waiting: not the dead, not those outside the arena, not those in a room sh
   assert.equal(P.waitLine([one, two]), '3 wait unseen in 2. Barracks, 2 in 3. Cellar. They join when you show those rooms');
   assert.deepEqual(P.showSteps(one), [{ type: 'revealRegion', region: 'a', revealed: true }], 'a creature not hidden needs only the room');
 });
+
+// ---------- #2055: every row says where (docs/specs/adventure-places.md, Decision 4) ----------
+test('whereLine: a room, a cell in no room, a scene that hands it over, no place, a room gone; the `found` words follow', () => {
+  assert.equal(P.whereLine({ name: 'Cellar', levelName: 'Cellar level' }, {}), 'Cellar \u00b7 Cellar level');
+  assert.equal(P.whereLine({ name: 'Cellar', levelName: 'Cellar level' }, { found: 'Under the ladder.' }), 'Cellar \u00b7 Cellar level \u00b7 Under the ladder.');
+  assert.equal(P.whereLine({ scene: 'At the mill gate' }, {}), 'In the scene: At the mill gate');
+  assert.equal(P.whereLine(null, {}), 'No place given');
+  assert.equal(P.whereLine(null, { found: 'Oswin has it.' }), 'No place given \u00b7 Oswin has it.');
+  assert.equal(P.whereLine({ gone: true }, {}), 'Its room is not on the map now');
+});
+
+test('rowPlaces on the example: a room, a cell in a room and in none, a scene\'s handout, a room gone, a map not in play', () => {
+  const s = game(), rec = s.campaign.modules['flooded-mill'];
+  const line = (map, k, st = s) => { const w = P.rowPlaces(st, 'flooded-mill', map, rec).get(k); return w && { ...w, line: P.whereLine(w.place, P.itemsOf(map, rec, k.split('/')[0]).find((x) => x.id === k.split('/')[1])) }; };
+  const ledger = line(mod, 'handouts/ledger'), cellar = s.map.regions.find((r) => r.id === 'cellar'), level = s.map.levels.find((l) => l.id === cellar.level);
+  assert.match(ledger.line, new RegExp(`^${cellar.name} \u00b7 ${level.name} \u00b7 Wedged under the cellar ladder`));
+  assert.deepEqual([ledger.spot.map, ledger.spot.level, ledger.spot.hexes], ['mill', cellar.level, cellar.hexes], 'the room is lit');
+  assert.ok(cellar.hexes.includes(`${ledger.spot.q},${ledger.spot.r}`), 'the view goes to a cell of the room');
+  for (const k of ['notes/n-cellar', 'encounters/cellar-rats', 'encounters/loft-goblins', 'scenes/gate']) assert.ok(line(mod, k).spot, `${k} is placed`);
+  // a cell in a room: the room's name, the one cell lit
+  const [q, r] = cellar.hexes[0].split(',').map(Number), edited = structuredClone(mod);
+  edited.data.handouts[0].at = { map: 'mill', level: cellar.level, q, r };
+  const inRoom = line(edited, 'handouts/ledger');
+  assert.match(inRoom.line, new RegExp(`^${cellar.name} \u00b7 ${level.name}`));
+  assert.deepEqual(inRoom.spot.hexes, [`${q},${r}`]);
+  // a cell in none
+  const taken = new Set(s.map.regions.filter((x) => x.level === level.id).flatMap((x) => x.hexes));
+  const free = Object.keys(level.tiles).find((k) => !taken.has(k)) ?? '40,40', [fq, fr] = free.split(',').map(Number);
+  edited.data.handouts[0].at = { map: 'mill', level: level.id, q: fq, r: fr };
+  assert.match(line(edited, 'handouts/ledger').line, new RegExp(`^A spot at ${fq},${fr} \u00b7 ${level.name}`));
+  // handed over in a scene
+  delete edited.data.handouts[0].at; delete edited.data.handouts[0].found;
+  edited.data.scenes[0].handouts = ['ledger'];
+  const inScene = line(edited, 'handouts/ledger');
+  assert.equal(inScene.line, 'In the scene: At the mill gate');
+  assert.ok(inScene.spot, 'the scene is placed, so the row can show it');
+  delete edited.data.scenes[0].at;
+  assert.deepEqual(line(edited, 'handouts/ledger').spot, null, 'a scene away from the map shows nothing');
+  delete edited.data.scenes[0].handouts;
+  assert.equal(line(edited, 'handouts/ledger').line, 'No place given');
+  // the live map lost the room
+  const gone = structuredClone(s);
+  gone.map.regions = gone.map.regions.filter((x) => x.id !== 'cellar');
+  const lost = line(mod, 'handouts/ledger', gone);
+  assert.match(lost.line, /^Its room is not on the map now/);
+  assert.equal(lost.spot, null);
+  // a map that is not in play is read from the module
+  const away = structuredClone(gone);
+  away.map.from = 'elsewhere/x';
+  assert.equal(line(mod, 'handouts/ledger', away).spot.map, 'mill');
+});
+
+test('a handout the box makes holds the title, the text, the picture and where it is from: nothing of its place or how it is found', () => {
+  const s = game(), ledger = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'handouts')[0];
+  assert.ok(ledger.at && ledger.found);
+  assert.deepEqual(Object.keys(P.handoutSteps('flooded-mill', { ...ledger, asset: 'a-1' }, s.handouts, null).make.handout).sort(), ['asset', 'from', 'text', 'title']);
+});

@@ -10,12 +10,12 @@ const WIZ = (n, l) => [n, l];
 
 const look = (page) => page.evaluate(() => {
   const h = window.hextable, d = h.drawer, vis = (s) => { const e = document.querySelector(s); if (!e || e.hidden || !e.getClientRects().length) return false; const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
-  return { mode: h.mode.kind, open: d.isOpen, tab: d.tab, fold: document.body.classList.contains('aim-fold'), bars: vis('#ap-bar-spells'), spells: document.querySelector('#ap-bar-spells')?.getAttribute('aria-expanded') === 'true', cancel: vis('#hint-cancel') };
+  return { mode: h.mode.kind, open: d.isOpen, tab: d.tab, fold: document.body.classList.contains('aim-fold'), bars: vis('#ap-spells'), spells: document.getElementById('card')?.dataset.filter === 'cast', cancel: vis('#hint-cancel') };
 });
 async function ways(run, page, name, level) {
   const arm = async (id) => { await panelTab(page, 'spells'); await page.tap(`#ap-spells [data-row="spell:${id}"]`); await wait(page, (i) => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === i, id); await sleep(700); };
   const mark = async () => { const pt = await page.evaluate((n) => { const h = window.hextable, e = Object.values(h.state.entities).find((x) => x.name === n); return h.R.screenOf({ q: e.pos.q + 3, r: e.pos.r }); }, name); await tapAt(page, true, pt.x, pt.y); await sleep(500); };
-  const barsIn = () => wait(page, () => { const e = document.querySelector('#ap-bar-spells'); if (!e || e.hidden || !e.getClientRects().length) return false; const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }, null, 3000).catch(() => {});
+  const barsIn = () => wait(page, () => { const e = document.querySelector('#ap-spells'); if (!e || e.hidden || !e.getClientRects().length) return false; const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }, null, 3000).catch(() => {});
   const back = async (way) => {       // the sheet is open at Spells and one tap arms another spell
     await wait(page, () => window.hextable.mode.kind === 'move', null, 4000).catch(() => {}); await barsIn();
     const v = await look(page);

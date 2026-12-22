@@ -337,6 +337,8 @@ function castInFight(s, a) {
   delete s.entities[foe];                                                      // out of the way: it was only there for the fight
 }
 const GRIDS = [["hex", field, 0], ["square", squareField, 8]];
+// Where the cleric stands when the rogue, leaping clear of a pit on its own place, has ended on the cleric's (#2053).
+const SHIFTED = { hex: { q: 8, r: -1 }, square: { q: 14, r: 8 } };
 function walkOver(make, o, edit = () => {}, far = false) {
   const s = game(make(), [["fighter", o, o], ["rogue", o - 1, o], ["cleric", o - 2, o], ["wizard", o - 3, o]]);
   ok(apply(s, { type: "partyFollow", leader: "fighter", shape: "pairs" }, DM));
@@ -362,7 +364,15 @@ for (const [grid, make, o] of GRIDS) {
       // on the leader's own way, where the leader springs it first.)
       if (spot.r === o) continue;
       const hid = walkOver(make, o, trap("hidden"));
-      for (const x of PARTY) assert.deepEqual(at(hid.s, x), at(plain, x), `${x}, hidden pit at ${id}'s place`);
+      // #2053: a follower that saves leaps clear: it is left off its place, on the hex it came from, which may move those who come after it.
+      if (hid.r.events.some((e) => e.type === "note" && e.why === "leaptClear" && e.id === id)) {
+        const now = at(hid.s, id);
+        assert.notDeepEqual(now, spot);
+        for (const x of PARTY) if (x !== id) assert.deepEqual(at(hid.s, x), H.col(at(plain, x)) === H.col(now) ? SHIFTED[grid] : at(plain, x), `${x}, ${id} leapt clear`);      // the one whose place it took stands elsewhere
+        for (const x of followers) assert.equal(hid.s.entities[x].follow, x === id ? undefined : "fighter");
+        apartAll(hid.s);
+      }
+      else for (const x of PARTY) assert.deepEqual(at(hid.s, x), at(plain, x), `${x}, hidden pit at ${id}'s place`);
       assert.ok(hid.r.events.some((e) => e.type === "triggered" && e.id === id));
     }
   });

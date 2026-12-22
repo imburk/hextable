@@ -1,5 +1,7 @@
 # Spec: table UI
 
+Superseded in part by [`turn-from-sheet.md`](turn-from-sheet.md) (#2020): a turn is run from the character sheet, with no turn bar; where the two differ, that spec wins.
+
 Status: draft by an agent, to be reviewed by the design owner. Issue #181
 (the owner's notes after a play session in which the party was wiped); it
 absorbs #173 (menu with Settings and About). **Amended 15 November 2026** (#347)

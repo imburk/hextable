@@ -139,7 +139,7 @@ export default async function again(browser, url) {
           await closePanels(page);
           await chip(page, 'Fenn');
           await panelTab(page, 'cost:action');
-          const s = await page.evaluate((f) => ({ pip: document.querySelector('#c-res [data-cost="action"]')?.className ?? '', row: document.querySelector(`#ap-cost [data-row="again:${f}"]`)?.textContent ?? '', left: window.hextable.state.encounter.budget.action }), fxId);
+          const s = await page.evaluate((f) => ({ pip: document.querySelector('#ap-rail [data-filter="action"]')?.textContent ?? '', row: document.querySelector(`#ap-cost [data-row="again:${f}"]`)?.textContent ?? '', left: window.hextable.state.encounter.budget.action }), fxId);
           if (!/spent/.test(s.pip) || s.left !== 0 || (s.row && !/already used/.test(s.row))) throw new Error(`spent: ${JSON.stringify(s)}`);
           await shot('4-spent');
         });
@@ -221,7 +221,7 @@ export default async function again(browser, url) {
           await closePanels(page);
           await chip(page, 'Fenn');
           await panelTab(page, 'cost:bonus');
-          const s = await page.evaluate((f) => ({ pip: document.querySelector('#c-res [data-cost="bonus"]')?.className ?? '', row: document.querySelector(`#ap-cost [data-row="again:${f}"]`)?.textContent ?? '' }), heat);
+          const s = await page.evaluate((f) => ({ pip: document.querySelector('#ap-rail [data-filter="bonus"]')?.textContent ?? '', row: document.querySelector(`#ap-cost [data-row="again:${f}"]`)?.textContent ?? '' }), heat);
           if (!/spent/.test(s.pip) || (s.row && !/already used/.test(s.row))) throw new Error(`spent: ${JSON.stringify(s)}`);
         });
 

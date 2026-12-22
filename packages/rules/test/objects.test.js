@@ -81,9 +81,9 @@ test("a hidden pit is not sent to players, stops whoever steps on it, and drops 
   assert.deepEqual(view(failed.s, PAT).map.objects.map((o) => [o.id, o.state]), [["pit", "open"]]);
   // Leaping clear: no fall, but the pit is open now and the walk still ended there.
   const leapt = until(s0, walk, (r) => r.events.some((e) => e.type === "save" && e.success));
-  assert.deepEqual(types(leapt.r), ["moved", "triggered", "object", "save"]);
+  assert.deepEqual(types(leapt.r), ["moved", "triggered", "object", "save", "note", "moved"]);        // #2053: a success leaps back off the lid
   assert.equal(leapt.s.entities.fighter.hp, s0.entities.fighter.hp);
-  assert.deepEqual(leapt.s.entities.fighter.pos, { q: 1, r: 0, z: 0 });
+  assert.deepEqual(leapt.s.entities.fighter.pos, { q: 0, r: 0, z: 0 });                              // #2053: to the hex it stepped from, not left on the open pit
 });
 
 test("a trap that has been spotted is walked around, and monsters walk around their own", () => {

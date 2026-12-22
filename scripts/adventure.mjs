@@ -159,6 +159,9 @@ export async function load(path) {
 const check = (m) => lintAdventure({ manifest: m.manifest, data: m.data }, { found: m.found ?? Object.keys(m.pictures ?? {}) });
 const hashOf = (m) => 'sha256:' + sha256(canonical({ manifest: m.manifest, data: m.data }));
 
+// The handouts and scenes the author has not placed (the linter's `unplaced`): advice, printed wherever the folder is assembled, never a problem.
+const unplaced = (lint) => (lint.unplaced ?? []).map((u) => `${u.section}/${u.id}: no place given.`);
+
 /** The plain-words summary `read` prints. */
 export function summary(m, lint) {
   const mod = m.manifest.module ?? {};
@@ -186,6 +189,7 @@ export function summary(m, lint) {
     }
   }
   for (const u of lint.unsupported ?? []) out.push('', `${u.section}: ${u.sentence}`);
+  if (lint.unplaced?.length) out.push('', ...unplaced(lint));
   return out;
 }
 
@@ -227,6 +231,7 @@ export async function run(argv) {
     for (const id of lint.missing) res.stdout.push(`pictures/${id}: left out of this copy.`);
     for (const id of lint.unused) res.stdout.push(`pictures/${id}: no section uses this picture.`);
     for (const u of lint.unsupported) res.stdout.push(`${u.section}: ${u.sentence}`);
+    res.stdout.push(...unplaced(lint));
     return res;
   }
   if (cmd === 'unpack') {
@@ -246,6 +251,7 @@ export async function run(argv) {
   } catch (e) { return fail([`${basename(out)}: ${String(e.message).replace(/^modulezip: /, '')}`]); }
   res.stdout.push(`Wrote ${out}`, `Hash: ${hashOf(m)}`);
   if (opts.lean && Object.keys(m.pictures).length) res.stdout.push(`Lean: ${Object.keys(m.pictures).length} picture(s) left out.`);
+  res.stdout.push(...unplaced(lint));
   return res;
 }
 
