@@ -235,6 +235,13 @@ export default async function castaims(browser, url) {
           if (!/(is a friend|are friends)/.test(v.hint ?? '') || !/Tap the die to cast here/.test(v.hint) || !/Outlined: [a-z-]+, \d+ ft/.test(v.hint)) throw new Error(`the friend hint: ${JSON.stringify(v)}`);
           if (!(await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).hl.range.length > 0))) throw new Error('the spot that spares the friends is not outlined');
           await shot('9-cone-friend');
+          // #2058: a second tap on the aimed spot does not cast while a friend is in the cone: only the die does.
+          const sent = await state(page, (S) => S.timeline.length);
+          await sleep(600);
+          await page.evaluate(() => window.hextable.R.onTap({ hex: { q: -12, r: 3 } }));
+          await sleep(900);
+          if ((await state(page, (S) => S.timeline.length)) !== sent || !(await page.evaluate(() => window.hextable.mode.kind === 'spell' && !!window.hextable.mode.aim))) throw new Error('the second tap cast the cone through a friend');
+          if (/again to cast/.test((await view()).hint ?? '')) throw new Error('the hint offers a second tap with a friend in the cone');
           await page.keyboard.press('Escape'); await wait(page, () => window.hextable.mode.kind === 'move');
           const gone = await page.evaluate(async () => { const h = window.hextable, ids = Object.values(h.state.entities).filter((e) => ['Cora', 'Pip', 'Gorm'].includes(e.name)).map((e) => e.id); for (const id of ids) await h.act({ type: 'remove', actor: id }); return ids; });       // the meadow as the next step expects it
           await wait(page, (ids) => ids.every((i) => !window.hextable.state.entities[i]), gone, 15000);
