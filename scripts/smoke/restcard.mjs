@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, waitShown, shown, open, chip, chipPick, openMenu, panelTab, openChar, closeMenu } from './lib.mjs';
+import { sleep, scenario, wait, state, waitShown, shown, open, chip, chipPick, openMenu, panelTab, openChar, closeMenu, closePanels, menuStill } from './lib.mjs';
 
 // ---------- the rest card (#1225, N8 of the playability review) ----------
 // The DM's Short Rest from the d20 menu's Rest group (and the DM tools' button) opens a card of its own over the map, at the form where each hero's Hit Point Dice are
@@ -17,6 +17,14 @@ async function check(browser, url, label, opts) {
       await page.evaluate((id) => window.hextable.act({ type: 'setHp', actor: id, hp: 1 }), hero);
       await wait(page, (id) => window.hextable.state.entities[id].hp === 1, hero);
       const name = await state(page, (S, id) => S.entities[id].name, hero);
+      await run.do('#2058: Long rest and Short rest have their own row on DM tools\' first screen, no screen opened', async () => {
+        await page.evaluate(() => window.hextable.drawer.open('dm'));
+        await waitShown(page, '#dm-rests #dm-rest'); await waitShown(page, '#dm-rests #dm-short-rest'); await menuStill(page);
+        const g = await page.evaluate(() => { const r = document.getElementById('dm-rest').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; });
+        if (g.bottom > g.h || g.top < 0) throw new Error(`Long rest needs a scroll: ${JSON.stringify(g)}`);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-dmtools-${label0(opts)}.png` });
+        await closePanels(page);
+      });
       await run.do('Short rest in the Rest group opens the card at the form, with the menu folded', async () => {
         await chip(page, name); await wait(page, () => !document.querySelector('#card').hidden);
         await panelTab(page, 'rest');
