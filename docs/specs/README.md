@@ -20,6 +20,7 @@ Last checked against the code: 2026-11-20 (tested by `packages/rules/test/guides
 | [Renderer](renderer.md) | Rooms from the map, timeline, models, the renderer interface, Three.js | Draft; Three.js default and the old renderer removed (R14) |
 | [Table UI](table-ui.md) | Drawer, tracker, action panel, defeat, rewards, log by combat | Draft; largely built |
 | [One token, one menu](one-token-menu.md) | One token that opens one menu; supersedes the player's screen where they differ | Draft; amended 24 November (#750): the d20 confirms, tap-to-target, choices on the sheet |
+| [One menu for the table screen](menu.md) | Two handles: a menu button in the top left pulls out a list of named places, the die pulls out the sheet and confirms; End turn beside the die; one tracker, in the menu, and a turn chip; the arc, the strip of symbols and the order strip go | Draft (#2060); nothing built (F1, F2, M1 to M4) |
 | [The DM's to-do tray](dm-todo.md) | A card for each note the engine hands the DM, with tools and Done; "You run" cards; the caster's "waiting for the DM" | Built (#675) |
 | [Player's screen](player-screen.md) | The moments of a player at the table | Draft; superseded in part |
 | [Starting page](start-page.md) | Play and Tools, Carry on | Draft |

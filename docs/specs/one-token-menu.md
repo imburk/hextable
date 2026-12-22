@@ -6,6 +6,8 @@ this spec and a clickable picture, [`mockups/one-token-menu.html`](mockups/one-t
 (open the file in a browser; nothing in it runs the game). No code is written by this
 spec.
 
+Superseded in part by [`menu.md`](menu.md) (#2060): two handles in place of one token (a menu button in the top left, and the die for the sheet and the confirm), and no arc or strip of symbols; where the two differ, that spec wins.
+
 This spec **supersedes the direction of [`player-screen.md`](player-screen.md)** (#358)
 where the two differ. It keeps from it: the turn bar (Decision 1, now at the top of the
 character screen), aiming that locks and confirms at the thumb (Decision 4, P1 is built),

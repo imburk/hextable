@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: one menu for the table screen (#2060)</title>
+<!-- A picture to react to (docs/specs/menu.md). Nothing here runs the game: every number is made up and every control only
+     shows what it would do. Self-contained: no network, no fonts fetched (the game's font names come first, with fallbacks).
+     The page is the screen: open it at 1280 x 800 for the desktop DM and at 390 x 844 for the phone player (a window under
+     900 px wide is the phone shape and the player's seat unless the address says otherwise).
+     The address can set the picture, for screenshots:
+       #state=explore|fight|mine|menu|turns|sheet|say   seat=dm|player   bare (hides the mockup's own controls)
+     state: explore (no fight), fight (someone else's turn), mine (a turn I run), menu (the list), turns (the menu at Turns),
+     sheet (the sheet pulled out on a turn I run), say (the say box open). -->
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+[hidden] { display: none !important; }
+body { --bg: #1d2622; --panel: #26322dfa; --panel-2: #31403a; --ink: #efe9d8; --muted: #a9b3a6; --accent: #d7a84a; --accent-ink: #1d2622; --line: #4a5a52; --good: #7fc48a; --bad: #e0685a;
+  --display: 'Vollkorn SC', Georgia, serif; --body: 'Source Sans 3', 'Segoe UI', system-ui, sans-serif; --radius: 6px; --die: #c99a3e; --die-ink: #2a1d08; --die-edge: #f3d68a;
+  font: 15px/1.35 var(--body); color: var(--ink); background: #0d100f; }
+button { font: inherit; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); min-height: 44px; padding: 0 12px; cursor: pointer; }
+h2, h3 { font-family: var(--display); margin: 0; font-weight: 600; }
+
+/* ---------- the mockup's own controls (not part of the design) ---------- */
+#mock { position: fixed; z-index: 100; right: 6px; top: 50%; font: 12px/1.3 system-ui, sans-serif; color: #ddd; }
+#mock summary { cursor: pointer; background: #000c; border: 1px solid #555; border-radius: 6px; padding: 4px 8px; list-style: none; width: max-content; margin-left: auto; }
+#mock .box { background: #000e; border: 1px solid #555; padding: 8px; border-radius: 6px; display: grid; gap: 6px; width: 230px; }
+#mock .grp { display: flex; flex-wrap: wrap; gap: 4px; }
+#mock button { font: inherit; min-height: 0; color: #ddd; background: #222; border: 1px solid #555; border-radius: 4px; padding: 3px 7px; }
+#mock button.on { background: #ddd; color: #111; }
+body.bare #mock { display: none; }
+
+/* ---------- the map (a stand-in) ---------- */
+#map { position: fixed; inset: 0; background:
+  radial-gradient(circle at 30% 30%, #7a9a5c 0 6%, transparent 6.2%), radial-gradient(circle at 62% 58%, #557a4a 0 9%, transparent 9.2%),
+  radial-gradient(circle at 80% 22%, #77736a 0 5%, transparent 5.2%), radial-gradient(circle at 18% 72%, #3f6a8c 0 11%, transparent 11.2%),
+  repeating-linear-gradient(60deg, #0000 0 34px, #0001 34px 36px), repeating-linear-gradient(-60deg, #0000 0 34px, #0001 34px 36px), linear-gradient(#6f8f55, #4f7446); }
+.tok { position: absolute; width: 38px; height: 38px; border-radius: 50%; border: 3px solid #e6dcc0; display: grid; place-items: center; font-weight: 700; color: #fff; box-shadow: 0 3px 0 #0005; }
+.tok.foe { border-color: #8c2f2a; background: #5b5b55; } .tok.up { outline: 3px solid var(--accent); outline-offset: 3px; }
+body.dim #map::after { content: ''; position: absolute; inset: 0; background: #0a0e0c8c; }
+
+/* ---------- top left: the menu button and the turn chip ---------- */
+#top { position: fixed; z-index: 6; top: 8px; left: 8px; right: 8px; display: flex; gap: 6px; align-items: center; pointer-events: none; }
+#top > * { pointer-events: auto; }
+#menu-open { min-width: 44px; display: inline-flex; gap: 8px; align-items: center; justify-content: center; background: var(--panel); position: relative; font-weight: 600; }
+#menu-open .word { display: none; } body.wide #menu-open .word { display: inline; }
+#menu-open b { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 12px; display: grid; place-items: center; }
+.lines { width: 20px; height: 14px; border-block: 2px solid currentColor; position: relative; } .lines::after { content: ''; position: absolute; left: 0; right: 0; top: 4px; border-top: 2px solid currentColor; }
+#turn-chip { min-width: 0; flex: 0 1 auto; display: inline-flex; gap: 6px; align-items: center; background: var(--panel); white-space: nowrap; }
+#turn-chip .who { overflow: hidden; text-overflow: ellipsis; min-width: 0; } #turn-chip .rnd, #turn-chip .away { flex: none; color: var(--muted); }
+#turn-chip.mine { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; } #turn-chip.mine .rnd { color: inherit; }
+body[data-state=explore] #turn-chip, body[data-state=menu] #top, body[data-state=turns] #top { display: none; }
+
+/* ---------- the die's line: End turn, the die, Say and what comes and goes ---------- */
+#dierow { position: fixed; z-index: 7; bottom: 16px; left: 0; right: 0; display: grid; grid-template-columns: 1fr 64px 1fr; gap: 12px; align-items: center; pointer-events: none; }
+#dierow > * { pointer-events: auto; }
+#turn-end { justify-self: end; min-width: 96px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+#die { width: 64px; height: 64px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; }
+#die svg { display: block; width: 64px; height: 64px; overflow: visible; }
+#chips { display: flex; gap: 6px; } #chips button { min-width: 44px; padding: 0 8px; background: var(--panel); display: inline-grid; place-items: center; }
+#chips svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+body:not(.turn) #turn-end { visibility: hidden; } body:not(.turn) .tk-turn { display: none; } body:not(.dm) #undo { display: none; }
+#say[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- the say box: by its button with a mouse, at the top with touch ---------- */
+#qchat { position: fixed; z-index: 8; left: 8px; right: 8px; max-width: 560px; margin: 0 auto; display: flex; gap: 6px; padding: 6px; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 4px 20px #0006; top: 60px; }
+body.wide #qchat { top: auto; bottom: 92px; left: calc(50% + 44px); right: auto; width: 440px; margin: 0; }
+#qchat button { min-width: 44px; }
+#qchat span { flex: 1; min-height: 44px; display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); background: #0003; }
+
+/* ---------- the two pull-outs ---------- */
+.panel { position: fixed; z-index: 5; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; box-shadow: 0 0 30px #0008; }
+.panel header { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--line); min-height: 60px; } .panel header h2 { flex: 1; font-size: 20px; }
+.panel .scroll { overflow: auto; flex: 1; padding: 8px; }
+/* the menu: from the left edge. A column on a computer; on a phone the full height, the width less 44 px */
+#menu { top: 0; bottom: 0; left: 0; width: min(420px, calc(100% - 44px)); border-width: 0 1px 0 0; }
+#menu header { flex-direction: row; } #menu header .x { order: -1; min-width: 44px; font-size: 20px; padding: 0; }
+.row { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; min-height: 52px; margin-bottom: 6px; background: var(--panel-2); }
+.row .n { font-weight: 600; } .row small { display: block; color: var(--muted); font-weight: 400; } .row .go { color: var(--muted); }
+.row i { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 13px; border: 2px solid var(--good); }
+.row .bdg { background: var(--accent); color: var(--accent-ink); border-radius: 10px; padding: 0 7px; font-size: 12px; font-weight: 700; }
+.sec { font: 600 12px var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 12px 4px 6px; }
+#link { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; } #link b { color: var(--ink); }
+#link::before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--good); flex: none; }
+body:not(.dm) .dm-only, body:not(.dm) #menu-open b { display: none; } body.dm .pl-only { display: none; }
+/* Turns, a page of the menu: the one tracker */
+.tr { border: 1px solid var(--line); border-left: 4px solid var(--good); border-radius: var(--radius); padding: 8px; margin-bottom: 6px; display: grid; grid-template-columns: 26px 1fr; gap: 4px 8px; background: #0002; }
+.tr.foe { border-left-color: var(--bad); } .tr.now { background: var(--accent); color: var(--accent-ink); } .tr .init { font-weight: 700; } .tr .nm { font-weight: 700; }
+.tr .bar { height: 5px; width: 90px; border-radius: 3px; background: var(--good); display: inline-block; vertical-align: middle; margin-right: 6px; }
+.tr .btns { grid-column: 2; display: flex; gap: 6px; justify-content: flex-end; } .tr .btns button { min-width: 44px; padding: 0 10px; font-size: 13px; }
+/* the sheet: from the die. A bottom sheet on a phone, a column on the right on a computer */
+#sheet { left: 0; right: 0; bottom: 0; top: 104px; border-radius: 14px 14px 0 0; border-width: 1px 0 0; }
+body.wide #sheet { top: 0; left: auto; width: 420px; border-radius: 0; border-width: 0 0 0 1px; }
+#sheet .grip { width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: 8px auto 0; } body.wide #sheet .grip { display: none; }
+#sheet .head { padding: 8px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+#sheet .who { display: flex; gap: 8px; align-items: center; } #sheet .who i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 700; border: 3px solid var(--good); background: #6a4; }
+#sheet .who i.on { outline: 2px solid var(--accent); outline-offset: 2px; } #sheet .who h2 { margin-left: 6px; font-size: 20px; flex: 1; } #sheet .who .x { min-width: 44px; padding: 0; font-size: 20px; }
+.filters { display: flex; gap: 6px; padding: 8px 12px 0; overflow: hidden; } .filters button { padding: 0 10px; font-size: 14px; line-height: 1.1; }
+.filters button small { display: block; font-size: 11px; color: var(--muted); } .filters .on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.act { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; background: #0002; }
+.act small { display: block; color: var(--muted); } .act em { font-style: normal; font-size: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; height: max-content; }
+#sheet .scroll { padding-bottom: 96px; }
+.note { position: fixed; z-index: 4; left: 50%; transform: translateX(-50%); bottom: 96px; background: #000b; padding: 6px 12px; border-radius: 14px; font-size: 14px; white-space: nowrap; }
+</style>
+</head>
+<body data-state="mine">
+<details id="mock"><summary>Mockup controls</summary><div class="box">
+  <div class="grp" id="mk-state"></div><div class="grp" id="mk-seat"></div>
+  <span>The die pulls out the sheet. The corner pulls out the menu. The turn chip opens Turns.</span>
+</div></details>
+
+<div id="map">
+  <span class="tok up" style="left:46%;top:44%;background:#c8553d">B</span><span class="tok" style="left:38%;top:40%;background:#6a8fd0">T</span>
+  <span class="tok" style="left:42%;top:52%;background:#4f8a5b">P</span><span class="tok" style="left:54%;top:38%;background:#d9a441">O</span>
+  <span class="tok foe" style="left:60%;top:56%">G</span><span class="tok foe" style="left:66%;top:46%">S</span>
+</div>
+
+<div id="top">
+  <button type="button" id="menu-open" aria-label="Menu"><span class="lines"></span><span class="word">Menu</span><b class="dm-only" aria-label="2 waiting">2</b></button>
+  <button type="button" id="turn-chip" aria-label="Turns"><span class="rnd">Round 2</span><span class="who"></span><span class="away"></span></button>
+</div>
+
+<p class="note" id="note" hidden></p>
+
+<div id="dierow">
+  <button type="button" id="turn-end">End turn</button>
+  <button type="button" id="die" aria-label="My character">
+    <svg viewBox="0 0 68 68" aria-hidden="true"><circle cx="34" cy="34" r="31" fill="#1d2622" stroke="#7fc48a" stroke-width="4"/><circle class="tk-turn" cx="34" cy="34" r="36" fill="none" stroke="#d7a84a" stroke-width="3"/>
+      <g transform="translate(34 34)"><polygon points="0,-21 18,-10.5 18,10.5 0,21 -18,10.5 -18,-10.5" fill="#c99a3e" stroke="#f3d68a" stroke-width="1.5"/><polyline points="0,-21 -10,6 10,6 0,-21" fill="none" stroke="#f3d68a"/><text y="2" text-anchor="middle" font-size="10" font-weight="700" fill="#2a1d08">20</text></g></svg>
+  </button>
+  <div id="chips">
+    <button type="button" id="say" aria-label="Say something" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+    <button type="button" id="undo" aria-label="Undo (for 8 s after an action)"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2"/></svg></button>
+  </div>
+</div>
+
+<div id="qchat" hidden><span>Say something</span><button type="button">Send</button><button type="button" id="say-x" aria-label="Close">&times;</button></div>
+
+<aside id="menu" class="panel" hidden>
+  <div id="menu-list" style="display:contents">
+    <header><button type="button" class="x" data-go="back" aria-label="Close the menu">&times;</button><h2>Menu</h2></header>
+    <div class="scroll">
+      <button type="button" class="row dm-only"><span></span><span class="n">Waiting for you<small>Zaarth asks to join &middot; a note from the rules</small></span><span class="bdg">2</span></button>
+      <button type="button" class="row" data-go="turns"><span>&#9876;</span><span class="n">Turns<small id="sum-turns">Round 2</small></span><span class="go">&rsaquo;</span></button>
+      <p class="sec pl-only">My character</p><p class="sec dm-only">Creatures I run</p>
+      <button type="button" class="row" data-go="sheet"><i style="background:#c8553d">B</i><span class="n"><span class="pl-only">Brenna<small>12 / 12 HP &middot; Fighter 1 &middot; the die opens this</small></span><span class="dm-only">Skeleton 2<small>13 / 13 HP &middot; up now &middot; the die opens this</small></span></span><span class="go">&rsaquo;</span></button>
+      <p class="sec">The table</p>
+      <button type="button" class="row"><span>&#9856;</span><span class="n">Dice<small>Last roll: 17 to hit</small></span><span class="go">&rsaquo;</span></button>
+      <button type="button" class="row"><span>&#9993;</span><span class="n">Log and chat<small>Pip: &ldquo;I check the door&rdquo;</small></span><span class="go">&rsaquo;</span></button>
+      <button type="button" class="row"><span>&#9881;</span><span class="n">Setup<small>Text size, dice, keys, leave the table</small></span><span class="go">&rsaquo;</span></button>
+      <button type="button" class="row dm-only"><span>&#128295;</span><span class="n">DM tools<small>Creatures, the map, table rules, scenes, the table file</small></span><span class="go">&rsaquo;</span></button>
+      <button type="button" class="row"><span>?</span><span class="n">About, help and feedback</span><span class="go">&rsaquo;</span></button>
+    </div>
+    <div id="link"><span><b>Connection: Good</b> &middot; 48 ms<span class="pl-only"> &middot; the DM's: good</span></span></div>
+  </div>
+  <div id="menu-turns" style="display:contents" hidden>
+    <header><button type="button" class="x" data-go="back" aria-label="Close the menu">&times;</button><button type="button" data-go="menu" aria-label="Back" style="min-width:44px;padding:0">&lsaquo;</button><h2>Turns</h2></header>
+    <div class="scroll" id="tr-list"></div>
+  </div>
+</aside>
+
+<aside id="sheet" class="panel" hidden>
+  <div class="grip"></div>
+  <div class="head">
+    <div class="who" id="sheet-who"></div>
+    <div id="sheet-hp"></div>
+  </div>
+  <div class="filters"><button type="button" class="on">&#10003; All</button><button type="button">Action<small>&bull; ready</small></button><button type="button">Bonus<small>&bull; ready</small></button><button type="button">Reaction<small>&bull; ready</small></button><button type="button">Free</button></div>
+  <div class="filters"><button type="button">Attack</button><button type="button">Move<small>30 ft left</small></button><button type="button">Defend</button><button type="button">Item</button><button type="button">Feature</button></div>
+  <div class="scroll"><p class="sec">Attack</p><div id="acts"></div></div>
+</aside>
+
+<script>
+const $ = (id) => document.getElementById(id), B = document.body;
+const args = Object.fromEntries(location.hash.slice(1).split(/[&\s]+/).filter(Boolean).map((p) => { const [k, v] = p.split('='); return [k, v ?? true]; }));
+let state = args.state || 'mine', seat = args.seat || (innerWidth >= 900 ? 'dm' : 'player');
+if (args.bare) B.classList.add('bare');
+const STATES = ['explore', 'fight', 'mine', 'menu', 'turns', 'sheet', 'say'];
+let last = 'mine';                                   // what is under the menu or the say box
+const ACTS = { player: [['Longsword', '+5 to hit · 1d8+3 slashing · reach 5 ft'], ['Javelin (thrown)', '+5 to hit · 1d6+3 piercing · range 30/120 ft'], ['Unarmed Strike', '+5 to hit · 4 bludgeoning'], ['Grapple', 'Strength or Dexterity save, DC 13']],
+  dm: [['Shortsword', '+5 to hit · 1d6+3 piercing · reach 5 ft'], ['Shortbow', '+5 to hit · 1d6+3 piercing · range 80/320 ft']] };
+const ORDER = [['22', 'Skeleton 1', 'foe', '13 / 13'], ['19', 'Skeleton 2', 'foe', '13 / 13'], ['16', 'Brenna', '', '12 / 12'], ['14', 'Pip', '', '10 / 10'], ['11', 'Goblin Warrior 3', 'foe', '10 / 10'], ['9', 'Odessa', '', '10 / 10'], ['4', 'Tavin', '', '8 / 8']];
+function paint() {
+  const dm = seat === 'dm', base = ['menu', 'turns', 'say'].includes(state) ? last : state; if (base === state) last = state;
+  const turn = base === 'mine' || base === 'sheet', fight = base !== 'explore', up = dm ? (turn ? 'Skeleton 2' : 'Brenna') : (turn ? 'Brenna' : 'Goblin Warrior 3');
+  B.dataset.state = state; B.classList.toggle('wide', innerWidth >= 900); B.classList.toggle('dm', dm); B.classList.toggle('turn', turn);
+  B.classList.toggle('dim', innerWidth < 900 && (state === 'menu' || state === 'turns'));
+  $('turn-chip').hidden = !fight; $('turn-chip').classList.toggle('mine', turn);
+  $('turn-chip').querySelector('.who').textContent = turn ? (dm ? '\u25cf Skeleton 2 \u00b7 you run it' : '\u25cf Your turn: Brenna') : (dm ? 'Brenna (Jed)' : up);
+  $('turn-chip').querySelector('.away').textContent = turn || dm ? '' : '\u00b7 you in 2';
+  $('menu').hidden = !(state === 'menu' || state === 'turns'); $('menu-list').hidden = state !== 'menu'; $('menu-turns').hidden = state !== 'turns';
+  $('sum-turns').textContent = fight ? `Round 2 \u00b7 ${up}` : 'The party: 4, all well';
+  $('sheet').hidden = state !== 'sheet'; $('qchat').hidden = state !== 'say'; $('say').setAttribute('aria-expanded', String(state === 'say'));
+  $('note').hidden = !(state === 'fight' && !dm); $('note').textContent = 'Goblin Warrior 3 acts \u00b7 tap to skip';
+  $('sheet-who').innerHTML = (dm ? '<i class="on" style="background:#5b5b55;border-color:#e0685a">S</i><h2>Skeleton 2</h2>' : '<i class="on" style="background:#c8553d">B</i><i style="background:#8a6fd0;opacity:.7" title="Her familiar">o</i><h2>Brenna</h2>') + '<button type="button" class="x" data-go="back" aria-label="Put the sheet away">&times;</button>';
+  $('sheet-hp').innerHTML = dm ? '<b>13 / 13 HP</b> &nbsp; AC 14 &nbsp; <span style="color:var(--muted)">Undead &middot; Speed 30 ft</span>' : '<b>12 / 12 HP</b> &nbsp; AC 18 &nbsp; <span style="color:var(--muted)">Second Wind 2/2</span>';
+  $('acts').innerHTML = ACTS[dm ? 'dm' : 'player'].map(([n, t]) => `<div class="act"><span><b>${n}</b><small>${t}</small></span><em>Action</em></div>`).join('');
+  $('tr-list').innerHTML = `<p style="margin:2px 4px 8px"><b>Round 2</b> <span style="color:var(--muted)">&middot; ${up}'s turn</span></p>` + ORDER.map(([i, n, k, hp]) => `<div class="tr ${k}${n === up ? ' now' : ''}"><span class="init">${i}</span><span><span class="nm">${n === up ? '\u25b8 ' : ''}${n}</span><br><span class="bar"></span>${dm || !k ? hp : ''}</span>` +
+    (dm ? `<span class="btns"><button type="button">&minus;</button><button type="button">+</button>${n === up ? '<button type="button">Skip turn</button>' : ''}<button type="button" data-go="sheet">Sheet</button></span>` : '') + '</div>').join('');
+  $('mk-state').innerHTML = STATES.map((s) => `<button type="button" data-s="${s}" class="${s === state ? 'on' : ''}">${s}</button>`).join('');
+  $('mk-seat').innerHTML = ['dm', 'player'].map((s) => `<button type="button" data-seat="${s}" class="${s === seat ? 'on' : ''}">${s}</button>`).join('');
+}
+const go = (s) => { state = s; paint(); };
+$('menu-open').onclick = () => go('menu');
+$('turn-chip').onclick = () => go('turns');
+$('die').onclick = () => { if (state === 'sheet') go('mine'); else { last = 'mine'; go('sheet'); } };       // the die is the sheet's handle: out, and away again
+$('turn-end').onclick = () => { last = 'fight'; go('fight'); };
+$('say').onclick = () => go(state === 'say' ? last : 'say'); $('say-x').onclick = () => go(last);
+document.addEventListener('click', (ev) => {
+  const g = ev.target.closest('[data-go]')?.dataset.go, s = ev.target.closest('[data-s]')?.dataset.s, st = ev.target.closest('[data-seat]')?.dataset.seat;
+  if (g === 'back') go(state === 'sheet' ? 'mine' : last); else if (g === 'sheet') { last = 'mine'; go('sheet'); } else if (g) go(g);
+  if (s) { if (!['menu', 'turns', 'say'].includes(s)) last = s; go(s); }
+  if (st) { seat = st; paint(); }
+  if (ev.target.id === 'map' && (state === 'menu' || state === 'turns')) go(last);
+});
+addEventListener('resize', paint);
+if (['menu', 'turns', 'say'].includes(state)) last = args.under || 'mine';
+paint();
+</script>
+</body>
+</html>

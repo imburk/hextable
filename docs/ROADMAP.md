@@ -21,7 +21,7 @@ Milestones, in this order (the owner's priorities change them; check the issue b
 
 | # | Milestone | Done when |
 |---|---|---|
-| 1 | Table UI | The rest of [the spec](specs/table-ui.md) and the one-token menu ([spec](specs/one-token-menu.md)): equipping and attuning, multiclass level-up, teleport aiming, terrain drawing |
+| 1 | Table UI | The rest of [the spec](specs/table-ui.md) and the one-token menu ([spec](specs/one-token-menu.md)), as redrawn by [one menu for the table screen](specs/menu.md): equipping and attuning, multiclass level-up, teleport aiming, terrain drawing |
 | 2 | The class features the DM still runs | The 61 features left to the DM move to the engine where the vocabulary allows |
 | 3 | More of the SRD plays by the rules | Effect steps for the spells the DM applies by hand; monster spellcasting and legendary actions |
 | 4 | A real table | Play sessions with real groups on real phones, and fix what breaks |

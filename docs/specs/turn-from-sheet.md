@@ -6,6 +6,8 @@ still stands); T1b, T2, T3 and T4 are not. A design job: no code is written by t
 Where this spec and [`one-token-menu.md`](one-token-menu.md), [`table-ui.md`](table-ui.md) or [`player-screen.md`](player-screen.md)
 differ, this one wins. What it replaces is listed under "What this replaces".
 
+Superseded in part by [`menu.md`](menu.md) (#2060): End turn stands beside the die, not in the sheet's head, the order strip is a turn chip and the Turns page, and the die opens the sheet at all times; where the two differ, that spec wins.
+
 ## What the owner asked
 
 Isaac, talking through his Cliff Keep rehearsal of 20 December 2026 (clip 3 of the recording, Drive's transcript; hextable-ops
