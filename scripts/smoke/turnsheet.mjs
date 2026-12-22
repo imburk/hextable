@@ -12,6 +12,8 @@ import { scenario, wait, state, open, closeMenu, menuStill, openTab, waitShown, 
 //   4b. The player's own lit chip opens the player's sheet too. At 390 px every pass has no sideways scroll (`noSideways`).
 //   5. The DM's strip says the round and, under the player's hero, the player's name; on that hero's turn the die is the arc and the lit chip opens its sheet, where End turn's place says
 //      "Skip <hero>'s turn", asks once more, and then sends endTurn with skip.
+// T3 (solo, both sizes, then again at Large text): every filter is at least 44 px and clear of the die, whole on the screen or reached by its own row's scroll; exactly one is checked; Bonus Action
+// shows the line of words and only rows that cost one; the list is the only thing that scrolls up and down; no filter moves when the Action is spent.
 const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
 const press = (page, touch, sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
@@ -111,6 +113,77 @@ async function solo(browser, url, label, opts) {
   });
 }
 
+// #2020 T3: what the filters and the list are like now. A filter off the edge of its row is scrolled to first (the row's own scroll), then has to be whole and not under the die.
+const filtersNow = (page) => page.evaluate(() => {
+  const rail = document.getElementById('ap-rail'), list = document.getElementById('ap-list'), die = document.getElementById('btn-menu').getBoundingClientRect();
+  const all = [...rail.querySelectorAll('[data-filter]')].filter((b) => !b.hidden);
+  const bad = [];
+  for (const b of all) {
+    b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = b.getBoundingClientRect(), mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const whole = r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
+    const underDie = r.left < die.right && r.right > die.left && r.top < die.bottom && r.bottom > die.top;
+    if (!whole || underDie || r.height < 43.5 || r.width < 43.5 || !(mid === b || b.contains(mid) || mid?.closest('.ap-fwrap') === b.closest('.ap-fwrap'))) bad.push({ f: b.dataset.filter, whole, underDie, w: r.width, h: r.height });
+  }
+  for (const row of rail.querySelectorAll('.ap-fr')) row.scrollLeft = 0;
+  rail.scrollTop = 0;
+  const scrolls = (el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+  const others = [...document.querySelectorAll('#drawer, #drawer *')].filter((el) => el !== list && !el.contains(list) && !list.contains(el) && el.getClientRects().length && scrolls(el)).map((el) => el.id || el.className);
+  const outer = [document.getElementById('sheet'), document.getElementById('drawer-body')].filter(scrolls).map((el) => el.id);
+  return { n: all.length, checked: all.filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.dataset.filter), bad, others, outer, list: Math.round(list.clientHeight) };
+});
+const places = (page) => page.evaluate(() => [...document.querySelectorAll('#ap-rail [data-filter]:not([hidden])')].map((b) => `${b.dataset.filter}@${b.offsetLeft},${b.offsetTop}`).join(' '));
+async function filters(browser, url, label, opts, large) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, tag = `${touch ? 'phone' : 'wide'}${large ? '-large' : ''}`;
+    // At Large text a computer's screen is too short for one filter to a line: the rail then scrolls by itself (its own scroll), and nothing else does.
+    const odd = (others) => others.filter((i) => !(large && !touch && i === 'ap-rail')).length > 0;
+    const ctx = await browser.newContext(opts);
+    try {
+      if (large) await ctx.addInitScript(() => { try { localStorage.setItem('hextable.uiSize', '"large"'); } catch { /* storage unavailable */ } });
+      const page = await ctx.newPage(); run.watch(page);
+      let hero;
+      await run.do('the cleric\'s turn: the filters are 44 px and clear of the die, one is checked, and only the list scrolls up and down', async () => {
+        await open(page, url); await playSolo(page); await closeMenu(page); await calm(page);
+        if (large && (await page.evaluate(() => document.body.dataset.ui)) !== 'large') throw new Error('Large text is not on');
+        hero = await state(page, (S) => Object.values(S.entities).find((e) => e.kind === 'pc' && e.id === 'cleric')?.id);
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
+        await wait(page, () => !!window.hextable.state.encounter);
+        await passTo(page, hero); await calm(page); await closeMenu(page);
+        await press(page, touch, '#btn-menu');
+        await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
+        await menuStill(page);
+        const f = await filtersNow(page);
+        if (f.checked.join() !== 'all' || f.bad.length || odd(f.others) || f.outer.length || f.list < 100) throw new Error(`the filters: ${JSON.stringify(f)}`);
+        await noSideways(page, tag);
+        await shot(page, `turnsheet-${tag}-all`);
+      });
+      await run.do('Bonus Action: it alone is checked, the line says so, and every row costs a Bonus Action; Show all comes back', async () => {
+        await press(page, touch, '#ap-rail [data-filter="bonus"]');
+        await wait(page, () => document.querySelector('#ap-rail [data-filter="bonus"]').getAttribute('aria-checked') === 'true');
+        const at = await page.evaluate(() => ({ line: document.querySelector('#ap-show span').textContent, chips: [...document.querySelectorAll('#ap-list [data-row]')].filter((r) => r.getClientRects().length).map((r) => r.querySelector('.ap-chip')?.textContent ?? '') }));
+        const f = await filtersNow(page);
+        if (f.checked.join() !== 'bonus' || f.bad.length || odd(f.others) || f.outer.length) throw new Error(`under Bonus: ${JSON.stringify(f)}`);
+        if (!/^Showing: Bonus Action \(\d+\)$/.test(at.line) || !at.chips.length || at.chips.some((c) => !/Bonus/.test(c))) throw new Error(`under Bonus: ${JSON.stringify(at)}`);
+        await shot(page, `turnsheet-${tag}-bonus`);
+        await press(page, touch, '#ap-rail [data-filter="bonus"]');       // the chosen one: nothing changes
+        if ((await filtersNow(page)).checked.join() !== 'bonus') throw new Error('a second tap on the chosen filter changed it');
+        await press(page, touch, '#ap-show [data-showall]');
+        await wait(page, () => document.querySelector('#ap-rail [data-filter="all"]').getAttribute('aria-checked') === 'true' && document.getElementById('ap-show').hidden);
+      });
+      await run.do('an action is spent: Action says so and no filter has moved', async () => {
+        const was = await places(page);
+        await page.evaluate((h) => window.hextable.act({ type: 'dodge', actor: h }), hero);
+        await wait(page, () => /spent/.test(document.querySelector('#ap-rail [data-filter="action"]')?.textContent ?? ''));
+        await menuStill(page);
+        const now = await places(page);
+        if (now !== was) throw new Error(`a filter moved: ${was} / ${now}`);
+        await shot(page, `turnsheet-${tag}-spent`);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 async function table(browser, url, label, dmOpts, plOpts) {
   await scenario(label, async (run) => {
     const touch = !!dmOpts.hasTouch, ptouch = !!plOpts.hasTouch, tag = touch ? 'phone' : 'wide';
@@ -198,6 +271,10 @@ async function table(browser, url, label, dmOpts, plOpts) {
 export default async function (browser, url) {
   await solo(browser, url, 'turnsheet: solo at 1280x800 with a mouse', DESK);
   await solo(browser, url, 'turnsheet: solo at 390x844 with touch', PHONE);
+  for (const large of [false, true]) {
+    await filters(browser, url, `turnsheet: the filters at 1280x800${large ? ', Large text' : ''}`, DESK, large);
+    await filters(browser, url, `turnsheet: the filters at 390x844 with touch${large ? ', Large text' : ''}`, PHONE, large);
+  }
   await table(browser, url, 'turnsheet: the DM and a player, the DM at 1280x800 and the player on a phone', DESK, PHONE);
   await table(browser, url, 'turnsheet: the DM and a player, the DM on a phone and the player at 1280x800', PHONE, DESK);
 }

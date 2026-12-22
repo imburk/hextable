@@ -136,8 +136,8 @@ button.ap-flt[aria-checked="true"] .ap-fs { color: inherit; } button.ap-flt[aria
 /* In the column shape (900 px and wider) the filters are a rail down the left, 112 px, one button to a line under two small headings; the list is to its right. */
 body[data-menu-shape="columns"] #ap-body { flex-direction: row; gap: 8px; }
 body[data-menu-shape="columns"] #ap-rail { width: 112px; gap: 2px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
-body[data-menu-shape="columns"] .ap-fr { flex-direction: column; gap: 2px; overflow: visible; }
-body[data-menu-shape="columns"] .ap-fh { display: block; margin: 4px 0 0; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+body[data-menu-shape="columns"] .ap-fr { flex-direction: column; gap: 2px; padding: 1px; overflow: visible; }
+body[data-menu-shape="columns"] .ap-fh { display: block; margin: 2px 0 0; line-height: 1.2; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 body[data-menu-shape="columns"] button.ap-flt { flex: none; width: 100%; }
 body[data-menu-shape="columns"] #ap-list { flex: 1 1 0; }
 

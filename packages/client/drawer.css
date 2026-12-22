@@ -306,6 +306,8 @@ body[data-menu-shape="columns"] #drawer-head { cursor: grab; touch-action: pan-y
 body[data-menu-shape="columns"] #menu-levels { overflow: hidden; }
 /* the column ends above the token's strip (it does not move for it: round 6, R25) */
 body[data-menu-shape="columns"] #menu-levels { margin-bottom: 84px; }
+/* #2020 T3: a character's page on the left takes the column to its foot (the column is at most 45vw and the die stands in the middle, clear of it), so the rail of filters fits, one button to a line. On the right the Undo, Redo and chat buttons stand there, and the room stays. */
+body[data-menu-shape="columns"][data-drawer="left"] #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; }
 body[data-menu-shape="columns"].drawer-pretable #menu-levels { margin-bottom: 0; }
 body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
 .set-rules { margin: 0 0 8px; padding-left: 18px; font-size: 14px; display: grid; gap: 4px; }
