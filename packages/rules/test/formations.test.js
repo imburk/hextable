@@ -362,7 +362,9 @@ for (const [grid, make, o] of GRIDS) {
       // on the leader's own way, where the leader springs it first.)
       if (spot.r === o) continue;
       const hid = walkOver(make, o, trap("hidden"));
-      for (const x of PARTY) assert.deepEqual(at(hid.s, x), at(plain, x), `${x}, hidden pit at ${id}'s place`);
+      // #2053: a follower that saves leaps clear: it is left off its place, on the hex it came from, which may move those who come after it.
+      if (hid.r.events.some((e) => e.type === "note" && e.why === "leaptClear" && e.id === id)) { assert.notDeepEqual(at(hid.s, id), spot); apartAll(hid.s); }
+      else for (const x of PARTY) assert.deepEqual(at(hid.s, x), at(plain, x), `${x}, hidden pit at ${id}'s place`);
       assert.ok(hid.r.events.some((e) => e.type === "triggered" && e.id === id));
     }
   });
