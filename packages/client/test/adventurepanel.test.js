@@ -363,16 +363,18 @@ test('the prompt: not while a fight is on, not for what the DM was told at once,
 
 // ---------- #1814: the parts of a module's page, and the foes a fight began without ----------
 
-test('the parts: the one open is the DM\'s pick if the module has it, else Here on the module\'s map, else Encounters; a tap on the open one never folds it', () => {
-  const all = ['here', 'encounters', 'scenes', 'handouts', 'npcs'];
-  assert.equal(P.partOpen(all, undefined, true), 'here');
-  assert.equal(P.partOpen(all, undefined, false), 'encounters', 'the party is not on its map: Here has nothing to say');
+test('the parts: the one open is the DM\'s pick if the module has it, else Places on the module\'s map, else Encounters; a tap on the open one never folds it', () => {
+  const all = ['places', 'encounters', 'scenes', 'handouts', 'npcs'];
+  assert.equal(P.PART_ORDER[0], 'places', '#2022 (P3): Places is the first part, in the place of Here');
+  assert.ok(!P.PART_ORDER.includes('here'));
+  assert.equal(P.partOpen(all, undefined, true), 'places');
+  assert.equal(P.partOpen(all, undefined, false), 'encounters', 'the party is not on its map: Places is not opened first');
   assert.equal(P.partOpen(all, 'scenes', true), 'scenes');
-  assert.equal(P.partOpen(all, 'maps', true), 'here', 'a part the module has not (Maps was picked of another module) falls back');
+  assert.equal(P.partOpen(all, 'maps', true), 'places', 'a part the module has not (Maps was picked of another module) falls back');
   assert.equal(P.partOpen(['npcs'], undefined, true), 'npcs');
-  assert.equal(P.partOpen([], 'here', true), null);
-  assert.deepEqual(P.tapPart('here', 'encounters'), { part: 'encounters', redraw: true, scroll: true });
-  assert.deepEqual(P.tapPart('here', 'here'), { part: 'here', redraw: false, scroll: true }, 'the open part is scrolled to, and stays open');
+  assert.equal(P.partOpen([], 'places', true), null);
+  assert.deepEqual(P.tapPart('places', 'encounters'), { part: 'encounters', redraw: true, scroll: true });
+  assert.deepEqual(P.tapPart('places', 'places'), { part: 'places', redraw: false, scroll: true }, 'the open part is scrolled to, and stays open');
   for (const k of P.PART_ORDER) assert.ok(P.tapPart(k, k).part === k, `${k} stays open when tapped`);
 });
 
@@ -498,4 +500,170 @@ test('a handout the box makes holds the title, the text, the picture and where i
   const s = game(), ledger = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'handouts')[0];
   assert.ok(ledger.at && ledger.found);
   assert.deepEqual(Object.keys(P.handoutSteps('flooded-mill', { ...ledger, asset: 'a-1' }, s.handouts, null).make.handout).sort(), ['asset', 'from', 'text', 'title']);
+});
+
+// ---------- #2022 (docs/specs/adventure-places.md, P3): the Places part ----------
+const { byPlace } = await import(pathToFileURL(join(tmp, 'shared/adventure.js')));
+const placesOf = (s, m = mod) => { const rec = s.campaign.modules['flooded-mill']; return P.placeRows(byPlace(m, rec, P.placeOpts(s, 'flooded-mill', rec)), s, 'flooded-mill', rec); };
+const heads = (rows) => rows.map((r) => [r.name, r.stand, r.done, r.next]);
+
+test('Places: the headings come in the route (the map\'s room order), numbered, each folded to one line that says how it stands and what it holds', () => {
+  const s = game(), rows = placesOf(s);
+  assert.deepEqual(rows.map((r) => r.key), ['mill/yard', 'mill/cellar', 'mill/loft']);
+  assert.deepEqual(rows.map((r) => r.n), [1, 2, 3]);
+  const [yard, cellar, loft] = rows;
+  assert.equal(yard.stand, 'here', 'the party begins in the yard');
+  assert.equal(cellar.line, '2. Cellar \u00b7 ahead \u00b7 1 note, 1 fight, 1 handout');
+  assert.equal(loft.line, '3. Grain loft \u00b7 ahead \u00b7 1 note, 1 fight');
+  assert.ok(cellar.next && !loft.next, 'the first place ahead is Next');
+  assert.ok(yard.done, 'the gate scene was opened at Begin: the yard is ticked');
+  // a room the author numbered keeps his number alone: "9. The Reading Room", not "2. 9. The Reading Room"
+  const numbered = structuredClone(s); numbered.map.regions.find((r) => r.id === 'cellar').name = '9. The cellar'; numbered.map.regions.find((r) => r.id === 'loft').name = 'R2 Loft';
+  assert.deepEqual(placesOf(numbered).map((r) => r.line.split(' \u00b7 ')[0]), ['1. Mill yard', '9. The cellar', 'R2 Loft']);
+  // with a route the order follows it, and the rooms it leaves out come after in the map's order
+  const routed = structuredClone(mod); routed.data.route = [{ map: 'mill', region: 'loft' }];
+  assert.deepEqual(placesOf(s, routed).map((r) => r.key), ['mill/loft', 'mill/yard', 'mill/cellar']);
+});
+
+test('Places through a walk: yard, cellar, loft; a fight done, a handout shown, a scene opened', () => {
+  let s = game();
+  const rec = () => s.campaign.modules['flooded-mill'];
+  withParty(s, 'cellar');
+  let rows = placesOf(s);
+  assert.deepEqual(heads(rows), [['Mill yard', 'behind', true, false], ['Cellar', 'here', false, false], ['Grain loft', 'ahead', false, true]], 'the yard is shown and left: behind; the cellar is here; the loft is next');
+  s.map.regions.find((r) => r.id === 'yard').revealed = false;
+  assert.equal(placesOf(s)[0].stand, 'ahead', 'a room not shown to the players is ahead');
+  s.map.regions.find((r) => r.id === 'yard').revealed = true;
+  s.map.regions.find((r) => r.id === 'cellar').revealed = true;
+  // the ledger shown to the table, the rats done: the cellar is ticked once the party has gone on
+  s = send(s, P.handoutSteps('flooded-mill', P.itemsOf(mod, rec(), 'handouts')[0], s.handouts, null).make);
+  assert.equal(P.standing(s, 'flooded-mill', byPlace(mod, rec(), P.placeOpts(s, 'flooded-mill', rec()))[1]).used, 0, 'made, not shown: not used');
+  s = send(s, { type: 'showHandout', handout: s.handouts[0].id, to: 'all' });
+  P.encounterState(s, 'flooded-mill', 'cellar-rats').ids.forEach((id) => { s.entities[id].dead = true; });
+  withParty(s, 'loft');
+  rows = placesOf(s);
+  assert.deepEqual(heads(rows), [['Mill yard', 'behind', true, false], ['Cellar', 'behind', true, false], ['Grain loft', 'here', false, false]]);
+  // a scene opened makes its place used: the gate scene's id is in the record's `opened`
+  assert.ok(P.itemUsed(s, 'flooded-mill', rec(), { section: 'scenes', id: 'gate' }));
+  assert.ok(!P.itemUsed(s, 'flooded-mill', { ...rec(), opened: [] }, { section: 'scenes', id: 'gate' }));
+  assert.ok(!P.itemUsed(s, 'flooded-mill', rec(), { section: 'notes', id: 'n-cellar' }), 'a note is never used');
+});
+
+test('Places of a module with no places at all: one heading, No place given, and the parts by kind as before', () => {
+  const s = game(), bare = structuredClone(mod);
+  bare.data.notes = []; bare.data.encounters = [];
+  for (const h of bare.data.handouts) { delete h.at; delete h.found; }
+  for (const sc of bare.data.scenes) delete sc.at;
+  bare.data.start = { ...bare.data.start, scene: undefined };
+  const rows = placesOf(s, bare);
+  assert.deepEqual(rows.map((r) => [r.kind, r.name, r.n, r.stand, r.line]), [['none', 'No place given', null, null, 'No place given \u00b7 1 scene, 1 handout']]);
+  assert.ok(P.PART_ORDER.includes('handouts') && P.PART_ORDER.includes('scenes'), 'the parts by kind stay');
+});
+
+test('on arrival: the card names what is found in the room the party walked into and is not used yet; a fight of the room is entering\'s, under the same place', () => {
+  let s = game();
+  const rec = () => s.campaign.modules['flooded-mill'], mods = () => [{ alias: 'flooded-mill', mod, rec: rec() }];
+  assert.deepEqual(P.arrivals(s, mods()), [], 'in the yard: the gate scene is opened already');
+  withParty(s, 'cellar');
+  const a = P.arrivals(s, mods());
+  assert.deepEqual(a.map((x) => [x.key, x.place, x.placeKey, x.found.map((f) => [f.section, f.id, f.title])]), [['flooded-mill/at/cellar', 'Cellar', 'flooded-mill/cellar', [['handouts', 'ledger', P.itemsOf(mod, rec(), 'handouts')[0].title]]]]);
+  const fight = P.entering(s, mods());
+  assert.equal(fight[0].placeKey, 'flooded-mill/cellar', 'the staged rats are the same place: one card');
+  const step = P.askStep(new Set(), [...fight, ...a]);
+  assert.equal(step.show.length, 2);
+  assert.deepEqual(P.askStep(step.asked, [...fight, ...a]).show, [], 'asked once for the entry');
+  assert.deepEqual(P.askStep(new Set(), a, { fight: true }).show, [], 'never while a fight is on');
+  s = send(s, P.handoutSteps('flooded-mill', P.itemsOf(mod, rec(), 'handouts')[0], s.handouts, null).make);
+  s = send(s, { type: 'showHandout', handout: s.handouts[0].id, to: 'all' });
+  assert.deepEqual(P.arrivals(s, mods()), [], 'shown: nothing is left to name');
+});
+
+// ---------- #2022, after review: the page itself, in a page thin enough to draw the panel and its card in ----------
+// `innerHTML` is kept as the text written; the focus is what `hold` puts in the box; `tap` is a tap on a button of the card.
+function panelPage(t, { solo = false, game: s = game(), module = mod } = {}) {
+  const el = () => ({ innerHTML: '', hidden: false, dataset: {}, listeners: {}, offsetHeight: 0, style: { setProperty() {} }, setAttribute() {}, appendChild() {}, addEventListener(type, f) { this.listeners[type] = f; }, querySelector: () => null, querySelectorAll: () => [], contains: () => false, closest: () => null, getClientRects: () => [] });
+  const mount = el(), made = [], doc = { activeElement: null, body: el(), createElement: () => { const x = el(); made.push(x); return x; }, getElementById: () => null };
+  const had = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => { globalThis.document = had; });
+  mount.contains = (x) => !!x;
+  const page = { mount, s, sent: [] };
+  const AP = P.initAdventurePanel({ mount, state: () => page.s, isDM: () => true, act: (a) => { page.sent.push(a); page.s = send(page.s, a); }, transport: () => ({ solo }), monsters: () => CONTENT.monsters });
+  AP.copies.set('flooded-mill', { hash, manifest: module.manifest, data: module.data });
+  page.sync = () => AP.sync(page.s);
+  page.card = () => (made[0].hidden ? '' : made[0].innerHTML);
+  page.hold = (tagName, type) => { doc.activeElement = { tagName, type }; };
+  page.tap = (what, row) => made[0].listeners.click({ target: { closest: () => ({ dataset: { do: what }, closest: () => ({ dataset: row }) }) } });
+  page.headed = (region) => new RegExp(`<li class="(ap-place[^"]*)" data-place="mill/${region}"`).exec(mount.innerHTML)?.[1] ?? null;
+  page.sync();
+  return page;
+}
+
+test('the box is redrawn while the "Marks on the map" switch holds the focus; a text being typed is left alone', (t) => {
+  const page = panelPage(t);
+  assert.match(page.headed('yard'), /ap-here/);
+  page.hold('INPUT', 'checkbox');
+  withParty(page.s, 'cellar');
+  page.sync();
+  assert.match(page.headed('cellar'), /ap-here/, 'the party has moved and the box says so');
+  page.hold('INPUT', 'text');
+  withParty(page.s, 'loft');
+  page.sync();
+  assert.match(page.headed('cellar'), /ap-here/, 'not redrawn under a typing hand');
+});
+
+test('solo, a made handout is used: it leaves the arrival card, its button goes, and its place ticks; at a table it waits to be shown', (t) => {
+  for (const solo of [true, false]) {
+    const page = panelPage(t, { solo });
+    P.encounterState(page.s, 'flooded-mill', 'cellar-rats').ids.forEach((id) => { page.s.entities[id].dead = true; });
+    withParty(page.s, 'cellar');
+    page.sync();
+    assert.match(page.card(), /Found here/);
+    assert.match(page.mount.innerHTML, /data-do="handout"|class="ap-to"/);
+    page.tap('handout', { k: 'handouts/ledger', alias: 'flooded-mill' });
+    if (!solo) page.tap('handout', { k: 'handouts/ledger', alias: 'flooded-mill' });
+    assert.equal(page.s.handouts.length, 1, 'the handout is made');
+    page.sync();
+    withParty(page.s, 'loft');
+    page.sync();
+    withParty(page.s, 'cellar');
+    page.sync();
+    if (solo) {
+      assert.doesNotMatch(page.card(), /Found here/, 'not on the card at the next entry');
+      assert.doesNotMatch(page.mount.innerHTML, /data-do="handout"/, 'no button that does nothing');
+      assert.match(page.headed('cellar'), /ap-done/);
+    } else {
+      assert.match(page.card(), /Found here/);
+      assert.doesNotMatch(page.headed('cellar'), /ap-done/);
+    }
+  }
+  const s = send(game(), P.handoutSteps('flooded-mill', P.itemsOf(mod, game().campaign.modules['flooded-mill'], 'handouts')[0], [], null).make);
+  withParty(s, 'cellar');
+  const rec = s.campaign.modules['flooded-mill'];
+  const words = (solo) => P.marksFor(byPlace(mod, rec, P.placeOpts(s, 'flooded-mill', rec)), s, { alias: 'flooded-mill', mod, rec, solo }).find((m) => m.key === 'mill/cellar').words;
+  assert.match(words(true), /\(made\)/);
+  assert.match(words(false), /\(not shown\)/);
+});
+
+test('two fights staged in one room: the card names both and starts one fight with both', (t) => {
+  const both = structuredClone(mod), gobs = both.data.encounters.find((e) => e.id === 'loft-goblins');
+  gobs.region = 'cellar';
+  for (const c of gobs.creatures) delete c.at?.region;
+  let s = send(game(), fillStage(game(), { 'flooded-mill': mod }, { type: 'stage', encounter: 'flooded-mill/loft-goblins' }));
+  const page = panelPage(t, { game: s, module: both });
+  withParty(page.s, 'cellar');
+  page.sync();
+  const [rats, goblins] = ['cellar-rats', 'loft-goblins'].map((id) => both.data.encounters.find((e) => e.id === id).name);
+  assert.ok(page.card().includes(`${rats} and ${goblins} are staged here.`), page.card());
+  const ids = ['cellar-rats', 'loft-goblins'].flatMap((id) => P.encounterState(page.s, 'flooded-mill', id).ids);
+  const want = P.fightStep(P.fightPlan(page.s, ids, Object.values(page.s.entities).filter((e) => e.kind === 'pc').map((e) => e.id)));
+  page.tap('ask-fight', {});
+  assert.deepEqual(page.sent, [want]);
+});
+
+test('a retired module has no marks on the map', () => {
+  const s = game(), rec = s.campaign.modules['flooded-mill'];
+  const marks = (r) => P.marksFor(byPlace(mod, r, P.placeOpts(s, 'flooded-mill', r)), s, { alias: 'flooded-mill', mod, rec: r });
+  assert.ok(marks(rec).length);
+  assert.deepEqual(marks({ ...rec, status: 'retired' }), []);
 });

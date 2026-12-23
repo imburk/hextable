@@ -1,8 +1,8 @@
 # Spec: a module's handouts, scenes and encounters, tied to places on its map
 
 Status: draft by an agent, to be reviewed by the design owner. Issue #2022. P1 (the format, its checks and the order,
-#2054) and P2 (every row says where, Show on the map,
-#2055) are built; see "Build notes". P3 to P6 are not. It adds to [adventure modules](adventure-module.md) (Decisions 2, 3 and 8) and changes none of its rules.
+#2054), P2 (every row says where, Show on the map,
+#2055), P3 (the Places part) and P4 (the marks) are built; see "Build notes". P5 is the lead's, in the owner's repo; P6 is not built. It adds to [adventure modules](adventure-module.md) (Decisions 2, 3 and 8) and changes none of its rules.
 
 Style follows `adventure-module.md` and `turn-from-sheet.md`.
 
@@ -177,7 +177,7 @@ place stands, worked out on the DM's screen from the DM's own state:
 | **behind** | shown, and nobody of the party is in it | folded; ticked when every item in it is used |
 
 An item is used when: an encounter is `done` (`encounterState`), a handout has been shown to anyone (`state.handouts`,
-found by `from`), a scene has been opened (the record's `opened`). A note is never "used". The first place that is ahead
+found by `from`; solo, where there is nobody to show it to, has been made), a scene has been opened (the record's `opened`). A note is never "used". The first place that is ahead
 is marked **Next**.
 
 ### Decision 4: the desk
@@ -428,3 +428,35 @@ the rows of Here, Encounters, Scenes and Handouts, **Show on the map** and **Go 
   second tap: "Tap again: the party goes there".
 - **The chip** is in `#chips` beside the die; it also goes when the map or the table changes.
 
+### P3 and P4: the Places part and the marks (#2022, one branch)
+
+Built: `PART_ORDER` with `places` for `here`; `placeOpts`, `itemUsed`, `standing`, `placeRows`, `arrivals` and
+`marksFor` in `adventurepanel.js`; the renderer's `setPlaceMarks` (and `onPlaceMark`, `onMarkHover`); a mark in
+`keepNames` (`TIER.mark`, the answer's `marks`); the `note` and `scene` symbols and `MARK_SYMBOLS`; the switch. What was
+settled:
+
+- **How a place stands, where the table did not say.** A place on a map not in play is `behind` once the party has been
+  on that map (the record's `entered`), else `ahead`. A cell in no room that the party is not within 2 cells of is
+  `behind` once its fights, scenes and handouts are all used, else `ahead` (nothing in the state says a cell was shown).
+  `here` reads the region a member stands in by the level he stands on (`regionAt`), not by the column alone.
+- **Used and ticked.** A scene is used when its id is in the record's `opened`. A place is ticked when it holds at
+  least one fight, scene or handout and all of them are used; a place of notes alone is never ticked. A mark is faint
+  when its place is behind and ticked; lit when the party is there (then never faint).
+- **The folded line** is `2. Cellar · ahead · 1 note, 1 fight, 1 handout`; a room whose name starts with the author's own number (`9. The Reading Room`, `R2 The Memory Floor`, as Cliff Keep's) shows his number alone; the groups before and after the map are not
+  numbered and have no standing (`No place given · 1 scene, 1 handout`). A module with a single heading opens it.
+- **The heading's fold** is the DM's until the party changes place: then the folds of that module are forgotten and the
+  place the party is in is opened and scrolled to. The box opening is seen by a `ResizeObserver` on the box (it is drawn
+  inside DM tools, hidden while the menu is shut).
+- **The arrival card.** One card for a place: `entering`'s fight and `arrivals`' found lines share `placeKey`; Not yet
+  puts the whole place away for that entry. A handout shown from the card leaves the card (it is used); the fight stays.
+- **Marks.** Words are `Cellar: The cellar (note), Rats in the cellar (staged), A torn ledger page (not shown)`. A mark
+  is drawn only where it meets no kept name, no drawn pill and none of a label's parts or bars; it takes nothing from
+  any label. In the editor marks are drawn small and take no taps (Decision 5), not left out (the build list's word).
+  A cell place's `found` words are added to a thing in that cell under the pointer ("Chest · A torn ledger page is
+  found here"); a thing's `#2023` answer now carries its tag for this.
+- **A bug found on the way.** The solo box never had its module: `readStore` opened a database named by an unset
+  `alias`. It opens `hextable-modules`, the store `transport.js` keeps.
+- **The smoke pass** (`adventure`, both sizes): Places in route order with the yard open; the ledger shown to Pia from
+  the arrival card in the cellar, Cellar open and marked, its mark lit; three marks for the DM, a tap on one opens
+  Places there and moves nobody, the switch takes them away and brings them back, none in the players' look, none on
+  either player's page.

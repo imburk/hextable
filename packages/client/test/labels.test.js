@@ -202,3 +202,19 @@ test('shiftIn: the same input gives the same move, and a move is continuous as t
   let prev = shiftIn(-50, 80, 4, 386, 390);
   for (let x = -49; x <= 440; x++) { const d = shiftIn(x, 80, 4, 386, 390); assert.ok(Math.abs(d - prev) <= 2.5, `jump at ${x}`); prev = d; }
 });
+
+// #2022 (adventure-places.md, Decision 5): a module's mark on the DM's map ranks below every name and pill. It gives way to a name, a pill and a label's parts, and takes nothing from any of them.
+test('a place mark gives way to a name, a pill and a label\'s parts, and takes nothing away', () => {
+  const r = (x, y, w = 40, h = 14) => ({ x, y, w, h });
+  const goblin = { id: 'g', tier: TIER.rest, dist: 10, name: r(100, 100), pill: r(100, 118), parts: [r(100, 140, 20, 10)], bars: [] };
+  const over = { id: 'mark:a', mark: true, tier: TIER.mark, dist: 0, name: r(110, 104, 30, 20) };
+  const onPill = { id: 'mark:b', mark: true, tier: TIER.mark, dist: 0, name: r(105, 120, 30, 10) };
+  const onPart = { id: 'mark:c', mark: true, tier: TIER.mark, dist: 0, name: r(102, 141, 10, 6) };
+  const clear = { id: 'mark:d', mark: true, tier: TIER.mark, dist: 0, name: r(400, 400, 30, 20) };
+  const k = keepNames([goblin, over, onPill, onPart, clear]);
+  assert.ok(k.names.has('g') && k.pills.has('g'), 'the creature keeps its name and its pill');
+  assert.deepEqual([...k.marks], ['mark:d'], 'only the mark clear of every label is drawn');
+  assert.ok(!k.names.has('mark:a') && !k.z.has('mark:a'), 'a mark is no name');
+  assert.ok(TIER.mark > TIER.dead, 'below the dead too');
+  assert.deepEqual(keepNames([goblin]).names, k.names, 'the marks change nothing of the names');
+});

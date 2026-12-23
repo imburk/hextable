@@ -58,9 +58,18 @@ that no scene lists (`handouts/ledger: no place given.`). That is advice: the
 module is still accepted. Check the order too; a scene that happens away from the
 map simply has no `at`.
 
+At the table the DM's Adventure box opens on **Places**: a heading for each place in
+that order, the one the party is in open, the rest folded to one line, the first
+place ahead marked Next and a place whose fights, scenes and handouts are all used
+ticked. When the party walks into a room the card that asks about a staged fight
+also names what is found there. On the map the DM sees a mark at each place that
+holds something; a tap on it opens the box at that place.
+
 Where things are is the DM's alone: players are sent none of it. The DM's screen
-will show it, so a DM who shares that screen shows it too. A game older than these
-keys refuses a module that uses them, naming the key.
+shows it, marks and all, so a DM who shares that screen shows it too: the switch
+**Marks on the map**, in the head of the Adventure box, takes the marks away (it is
+kept on the device). A game older than these keys refuses a module that uses them,
+naming the key.
 
 ## Build, lint and read
 
