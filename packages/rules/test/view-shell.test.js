@@ -410,3 +410,27 @@ test("the outer shell: an explored cellar under the court and the ground round i
   assert.ok(plain.length > 0);
   assert.deepEqual(curtainOf(shellOf(s)), plain);
 });
+
+// #2092 (DEBT T420 b): in the open, an explored cellar under the west end of the keep (its tiles sent, nothing on the land over it) leaves the keep whole: the columns over the cellar are of the
+// footprint at the keep's height, and the keep's outer wall over them is the keep's, to its roof, never a court's 10 ft curtain. Without a backdrop, as before: a column the party has a tile of is no part of it.
+test("the outer shell: an explored cellar under the keep leaves its wall the keep's, to the roof, not a 10 ft curtain", () => {
+  const CELLAR = KEEP.filter((h) => h.q <= 1), cellarKeys = new Set(CELLAR.map(H.col));
+  const make = (backdrop, shown = true) => table({}, (s) => {
+    if (backdrop) s.map.backdrop = { land: { z: 0, kind: "grass" }, drop: { to: -60, face: "cliff" }, sky: "day" };
+    level("cellar", -20, CELLAR, { walls: "wall" })(s);
+    s.map.regions.find((r) => r.id === "cellar").revealed = shown;
+  });
+  const s = make(true), v = view(s, PAT).map, sh = v.shell;
+  assert.ok(v.levels.some((l) => l.id === "cellar" && CELLAR.every((h) => l.tiles[H.col(h)])), "the cellar is sent");
+  assert.ok(!v.levels.some((l) => l.id !== "cellar" && CELLAR.some((h) => l.tiles[H.col(h)])), "nothing on the land over it is sent");
+  assert.ok(CELLAR.every((h) => sh.tiles.some((t) => t.k === H.col(h) && t.top === 20 && t.base === 0 && t.b === 0)), "the columns over the cellar are the keep's, at its height");
+  assert.equal(curtainOf(sh).length, 0, "no curtain piece");
+  const west = HEX.DIRS.findIndex(([dq, dr]) => dq === -1 && dr === 0);
+  for (const h of CELLAR.filter((x) => x.q === 0 && x.r !== 1)) {
+    const n = { q: h.q + HEX.DIRS[west][0], r: h.r + HEX.DIRS[west][1] }, w = across(sh, h, n);
+    assert.ok(w.length === 1 && w[0].bld === 0 && w[0].z0 === 0 && w[0].z1 === 20, `the keep's wall west of ${H.col(h)}: ${JSON.stringify(w)}`);
+  }
+  assert.equal(json(make(true, false)), JSON.stringify(sh), "the same shell as with the cellar not explored");
+  const shut = shellOf(make(false));
+  assert.ok(!shut.tiles.some((t) => cellarKeys.has(t.k)), "without a backdrop the columns over the cellar are no part of the footprint");
+});

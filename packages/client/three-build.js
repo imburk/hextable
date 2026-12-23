@@ -854,6 +854,23 @@ export function shellWall(b, w, th, { low = false, lowH = 1.15 } = {}) {
   b.wall(w.a, w.b, base + H - 0.05, 0.09, lip, shade(stone, 0.86), { ext });       // the coping
   if (th.battlements) merlons(b, w.a, w.b, base + H + 0.04, lip - 0.01, shade(stone, 0.97));
 }
+// #2092 (look pass 4, item 3): the pieces of a wall from `p` to `q` (feet) by whether a floor stands over it along its length: `riseAt(point)` (floors.js `riseOf`: feet, or null
+// for a wall's own height) read at the middle of each RISE_STEP of a wall longer than two of them. A step with a floor over it rises to the height read at the wall's middle
+// (as the whole wall did before), or its own when the middle has none; a step with none is the wall's own height; steps alike are joined: [{ a, b, feet }]. One piece for a
+// short wall or one with a floor over all of it, so a keep's long wall under floors at several heights stands as one. Pure.
+export const RISE_STEP = 5;
+export function risePieces(p, q, riseAt) {
+  const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy), mid = riseAt([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]) ?? null;
+  if (len <= 2 * RISE_STEP) return [{ a: p, b: q, feet: mid }];
+  const n = Math.ceil(len / RISE_STEP), at = (t) => [p[0] + dx * t, p[1] + dy * t], out = [];
+  for (let i = 0; i < n; i++) {
+    const own = riseAt(at((i + 0.5) / n)) ?? null, feet = own === null ? null : mid ?? own, last = out[out.length - 1];
+    if (last && last.feet === feet) last.b = at((i + 1) / n);
+    else out.push({ a: i ? at(i / n) : p, b: at((i + 1) / n), feet });
+  }
+  out[out.length - 1].b = q;
+  return out;
+}
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map();
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
@@ -891,13 +908,28 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const c = outside ? stone : col[kind] ?? col.wall;
     const ends = j.map((t, i) => { const o = t !== null && faceOf.get(f.next?.[i]); return t === null || !o || drawnAs(levelOfKey.get(o.key) ?? level, o.key, o.a, o.b) !== as; });
     // Merlons along the top at height `top`, on a building's outer wall or parapet with open air over it (a run's, or a rail's own).
-    const crenel = (top, lip) => {
+    const crenel = (top, lip, pa = p, qa = q) => {
       const r = f && (f.run !== undefined ? runOf.get(f.run) : f), bld = f?.building ?? r?.building;
-      if (!th.battlements || !rise || !r?.outer || !r.sky || bld === null || bld === undefined || rise(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // `rise` is given only where the map has buildings
-      merlons(b, p, q, top, lip, outside ? merlonOut : merlon);
+      if (!th.battlements || !rise || !r?.outer || !r.sky || bld === null || bld === undefined || rise(level, [(pa[0] + qa[0]) / 2, (pa[1] + qa[1]) / 2])) return;       // `rise` is given only where the map has buildings
+      merlons(b, pa, qa, top, lip, outside ? merlonOut : merlon);
     };
     if (kind === 'rail') { b.wall(p, q, base, LOW.rail, half, c, { ext, ends }); return crenel(base + LOW.rail - 0.01, half + 0.01); }
     if (lowered) return b.wall(p, q, base, LOW[kind] ?? LOW.wall, half, c, { cap: high(level) ? capped(c) : null, ext, ends });
+    // #2092 (look pass 4, item 3): a long wall rises to the floor over it piece by piece (`risePieces`), not all of it to the height read at its middle: a sea cave's
+    // wall 100 ft long, whose middle is under a wing of the keep, stood 140 ft tall along all its length, out past the cliff over the sea (the sloped wedge east of the wing).
+    const parts = rise ? risePieces(p, q, (m) => rise(level, m)) : null;
+    if (parts && parts.length > 1) {
+      const lip = half + 0.035;
+      parts.forEach((pc, i) => {
+        const first = i === 0, last = i === parts.length - 1, Hp = pc.feet ? pc.feet * FT : FULL;
+        const e = [first ? ext[0] : 0, last ? ext[1] : 0], en = [first ? ends[0] : true, last ? ends[1] : true];
+        b.wall(pc.a, pc.b, base, Hp, half, c, { ext: e, ends: en });
+        if (kind !== 'wall') return;
+        b.wall(pc.a, pc.b, base + Hp - 0.05, 0.09, lip, outside ? copeOut : cope, { ext: [first && j[0] !== null ? (lip / UNIT) * Math.min(j[0], 2) : 0.035 / UNIT, last && j[1] !== null ? (lip / UNIT) * Math.min(j[1], 2) : 0.035 / UNIT], ends: en });
+        crenel(base + Hp + 0.04, lip - 0.01, pc.a, pc.b);
+      });
+      return;
+    }
     b.wall(p, q, base, H, half, c, { ext, ends });
     if (kind !== 'wall') return;
     const lip = half + 0.035, cext = j.map((t) => (t === null ? 0.035 / UNIT : (lip / UNIT) * Math.min(t, 2)));

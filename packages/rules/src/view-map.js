@@ -25,7 +25,8 @@ const mapCache = new WeakMap();
 //   walls  the outer walls: pieces of a wall (or of a door that is not sent as an object, never another kind of object) with the footprint on one side only and none of it on the other,
 //          { a, b: ends in feet, z0, z1: from the ground to `top`, kind: wall | window | curtain, bld }; over a door that is sent as an object the wall stands from the height of a door to `top`.
 // How it is held to that, by what is dropped and not by what is bent:
-//   - A column the party has a tile of (any level) is no part of the footprint, gives no roof and no height, and a building of which every column is such has no shell (floors not sent over ground all seen are a balcony). A column of the footprint is one nothing was sent of.
+//   - A column the party has a tile of (any level) is no part of the footprint, gives no roof and no height, and a building of which every column is such has no shell (floors not sent over ground all seen are a balcony). A column of the footprint is one nothing was sent of
+//     (in the open, #2092: or one sent only under the land).
 //   - The ground of a column is the lowest ground of the nearest sent columns (one pass outward from the sent ones, `near`; a sent column's ground is the lowest surface sent of it at or above z 0, else its highest: an explored cellar is no ground, nor is an explored upper room), so it depends on what was sent and on the grid alone. Every surface of the map lower than it is dropped, not
 //     moved up to it: a cellar, a vault or a pit is not a floor of the building, and a column with one is the column without it. A column is roofed when what is left spans more than ROOF_CLEAR.
 //   - The top of a building is that of its outer columns (a column with a neighbour that is not of it): what is seen from outside. A level over an inner column, between the floors or under the ground, is not told.
@@ -94,13 +95,17 @@ function shellOf(map, G, sentLevels, objectIds) {
   const sent = new Map();
   for (const l of sentLevels) for (const k in l.tiles) {
     const z = l.z + (l.tiles[k].h ?? 0), at = sent.get(k);
-    if (!at) sent.set(k, { z });
-    else if (at.z >= -EPS ? z >= -EPS && z < at.z : z >= -EPS || z > at.z) at.z = z;
+    if (!at) sent.set(k, { z, hi: z });
+    else { if (at.z >= -EPS ? z >= -EPS && z < at.z : z >= -EPS || z > at.z) at.z = z; if (z > at.hi) at.hi = z; }
   }
   if (!sent.size) return null;
+  // #2092 (DEBT T420 b): in the open, a column the party was sent tiles of only under the land (an explored cellar) is seen from outside as one nothing was sent of: what stands on the land over
+  // it is a column of the footprint like any other (its surfaces under its ground are dropped, so the cellar is never a floor of it), and the keep's wall over it is the keep's, to its top, not a
+  // court's 10 ft curtain. Its own tiles still give the ground of the columns round it (`near`), as before.
+  const under = (k) => wide && sent.get(k).hi < land - EPS;
   // The surfaces of the columns nothing was sent of, as the map has them.
   const all = new Map();
-  for (const l of map.levels) for (const k in l.tiles) { if (sent.has(k)) continue; let a = all.get(k); if (!a) all.set(k, a = []); a.push({ z: l.z + (l.tiles[k].h ?? 0), lz: l.z }); }
+  for (const l of map.levels) for (const k in l.tiles) { if (sent.has(k) && !under(k)) continue; let a = all.get(k); if (!a) all.set(k, a = []); a.push({ z: l.z + (l.tiles[k].h ?? 0), lz: l.z }); }
   // Only a column that might be roofed needs its ground: one pass outward from the sent columns (all the rings at once) gives each such column the lowest ground of the nearest columns that have one, to MAX_RINGS away.
   const need = new Set();
   let globalLo = Infinity;
