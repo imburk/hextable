@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, levelChanged, belowLand, underCover, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, levelChanged, belowLand, underCover, keepMiddle, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -584,4 +584,13 @@ test('zooming in from a first view farther back than the zoom goes is smooth, an
   zoom.call(r, 1.2); assert.equal(r.cam.dist, 80, 'out from the first view: it stays');
   zoom.call(r, 0.9); assert.ok(Math.abs(r.cam.dist - 72) < 1e-9, 'in from it: a step, not a jump to the farthest zoom');
   r.cam.dist = 40; zoom.call(r, 2); assert.equal(r.cam.dist, 48, 'from a usual view the farthest zoom holds as before');
+});
+
+test('a phone\'s first view of a backdrop looks at the middle of the keep: the shell a player is sent, else the levels over the land (#2077)', () => {
+  const lv = (id, z, keys) => ({ id, z, tiles: Object.fromEntries(keys.map((k) => [k, { t: 'stone' }])) });
+  const map = { grid: 'hex', backdrop: { land: { z: 0 } }, levels: [lv('ground', 0, ['0,0', '1,0', '2,0', '3,0']), lv('upper', 20, ['2,0'])] };
+  const dm = keepMiddle(map), pl = keepMiddle({ ...map, shell: { tiles: [{ k: '0,0' }, { k: '2,0' }] } });
+  assert.ok(dm && pl, 'both found');
+  assert.ok(pl[0] < dm[0], 'the shell\'s middle (between columns 0 and 2) lies west of the upper level\'s (column 2)');
+  assert.equal(keepMiddle({ ...map, levels: [map.levels[0]] }), null, 'no keep: none');
 });

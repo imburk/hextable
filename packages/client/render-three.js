@@ -277,6 +277,15 @@ export function underCover(map, pos) {
   if (map.levels?.some((l) => l.z - z > 5 && l.tiles[k])) return true;
   return !!map.shell?.tiles?.some((t) => t.k === k && t.top - z > 5);
 }
+// #2077 (look pass 3, item 3): the middle of the keep in drawing units, [x, z], for a phone's first view to look at: the mean of the columns of the outer shell a player
+// is sent, else of the columns of the levels over the land (the DM's map), else null.
+export function keepMiddle(map) {
+  const G = gridOf(map), land = map?.backdrop?.land?.z ?? 0, keys = map?.shell?.tiles?.length ? map.shell.tiles.map((t) => t.k) : [...new Set((map?.levels ?? []).filter((l) => l.z - land > 5).flatMap((l) => Object.keys(l.tiles)))];
+  if (!keys.length) return null;
+  let x = 0, z = 0;
+  for (const k of keys) { const [q, r] = k.split(',').map(Number), w = G.toWorld({ q, r }); x += w.x; z += w.z; }
+  return [x / keys.length, z / keys.length];
+}
 export const shellMistBase = (t, map) => (map?.backdrop?.land ? Math.max(t.base, map.backdrop.land.z ?? 0) : t.base);
 
 // The surfaces of a column a tap may land on: those at or below the ceiling, the test three-build.js uses to hide a level (a floor drawn away must not take the tap meant for the one beneath).
@@ -1142,8 +1151,8 @@ export class ThreeRenderer {
       this.gr.framed = map.id;
       const pc = Object.values(this.state.entities).find((e) => e.side === 'party' && e.pos), w = pc ? spot(map, pc, pc.pos) : { x: data.centre[0], z: data.centre[1] };
       // #2077 (look pass 3, item 3): a narrow screen (a phone held upright) looks straight at the headland and stands back until the keep is across the picture (grounds.js firstDist).
-      const aspect = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1), narrow = aspect < 0.8, yaw = GD.firstYaw(data, [w.x, w.z], GD.sunAt(this.state?.clock ?? 480, data.sky) ?? SUN, narrow);
-      Object.assign(this.cam, { yaw, yawGoal: null, pitch: 0.47, dist: GD.firstDist(data, [w.x, w.z], { yaw, pitch: 0.47, aspect, min: ZOOM.max }), distGoal: null });
+      const aspect = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1), narrow = aspect < 0.8 && !belowLand(pc?.pos, map), yaw = GD.firstYaw(narrow ? { ...data, centre: keepMiddle(map) ?? data.centre } : data, [w.x, w.z], GD.sunAt(this.state?.clock ?? 480, data.sky) ?? SUN, narrow);
+      Object.assign(this.cam, { yaw, yawGoal: null, pitch: 0.47, dist: narrow ? GD.firstDist(data, [w.x, w.z], { yaw, pitch: 0.47, aspect, min: ZOOM.max }) : ZOOM.max, distGoal: null });       // a hero in the cellars is looked at as before
     }
     const u = this.u, mesh = (geom, mat, order) => { const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; this.scene.add(m); this.gr.meshes.push(m); return m; };
     const tris = (arr) => {
