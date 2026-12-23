@@ -105,3 +105,13 @@ export function leadWords(name, nameless) {
   const w = full.length > 12 ? full.split(/\s+/)[0] : full, short = w.length > 12 ? `${w.slice(0, 11)}…` : w;
   return short ? `★ ${short} leads` : '★ Leading';
 }
+
+// #2084 (#2029 item 4, the 20 Dec rehearsal): a smite's damage and the weapon's came over one foe at the same moment and their numbers were drawn on each other, unread. A number that rises over a creature
+// waits until the one before it over the same creature has risen `FLOAT_GAP` seconds. `free` (a Map the page keeps) holds when each creature's next number may start; `now` and the answer are in seconds,
+// `base` the delay the number had already (the stagger of an update played at once). Answers the delay to give the number.
+export const FLOAT_GAP = 0.5;
+export function floatDelay(free, id, now, base = 0, gap = FLOAT_GAP) {
+  const at = Math.max(now + base, free.get(id) ?? -Infinity);
+  free.set(id, at + gap);
+  return at - now;
+}

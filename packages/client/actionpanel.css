@@ -35,6 +35,13 @@
 .ap-row.ap-verb { min-height: 64px; padding: 6px 3px; text-align: center; justify-items: center; align-content: center; }
 .ap-verb small { font-size: 11px; line-height: 1.2; }
 .ap-verb .ap-why { font-size: 11px; }
+/* #2084 (#2029 item 13, the 20 Dec rehearsal): Lead and Follow sat beside Search and Hide at the same size and read as more of the same. They stay in the row and in their places (the verbs never move), but are
+   the party's pair: narrower, a thumb high and no more, quieter (outlined, not filled), set apart from the finders by a wider gap. The finders keep the 64 px tile. */
+.ap-verbs { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.ap-row.ap-verb.ap-party { min-height: 44px; margin-left: 0; font-size: 13px; background: transparent; border: 1px dashed var(--line); }
+.ap-row.ap-verb.ap-party.armed { background: var(--accent); border-style: solid; }
+.ap-row.ap-verb.ap-party small { font-size: 10px; }
+.ap-verbs > .ap-party:nth-child(3) { margin-left: 8px; }
 /* Lead's second line: who leads and a button for what can be done about it (Change opens the formation, Take the lead leads). */
 .ap-lead2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 0; padding: 0 2px; font-size: 13px; }
 .ap-lead2 > span { min-width: 0; overflow-wrap: anywhere; }

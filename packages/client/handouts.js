@@ -21,7 +21,7 @@ export function initHandouts({ act, toast, transport, state, isDM, openPanel }) 
   // Fill every <img data-asset> under `root` from the store. A file that cannot be had says so.
   function pictures(root) {
     for (const img of root.querySelectorAll('img[data-asset]:not([src])')) {
-      T()?.assets?.url(img.dataset.asset).then((u) => { img.src = u; }, () => { img.replaceWith(Object.assign(document.createElement('p'), { className: 'note', textContent: 'The picture is not available.' })); });
+      T()?.assets?.url(img.dataset.asset).then((u) => { img.src = u; }, () => { img.parentElement?.classList.remove('ho-wait'); img.replaceWith(Object.assign(document.createElement('p'), { className: 'note', textContent: 'The picture is not available.' })); });
     }
   }
 
@@ -148,6 +148,10 @@ export function initHandouts({ act, toast, transport, state, isDM, openPanel }) 
     $('viewer-text').hidden = !h.text;
     $('viewer-zoom').hidden = !h.asset;
     V.hidden = false;
+    // #2084 (#2029 item 16): until the picture is drawn the stage says it is coming (handouts.css `.ho-wait`); one that cannot be had says so (`pictures`).
+    const img = stage.querySelector('img');
+    if (img) { stage.classList.add('ho-wait'); const done = () => stage.classList.remove('ho-wait'); img.addEventListener('load', done, { once: true }); img.addEventListener('error', done, { once: true }); }
+    else stage.classList.remove('ho-wait');
     pictures(stage);
     refresh();
   }

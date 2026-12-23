@@ -161,6 +161,49 @@ function shellOf(map, G, sentLevels, objectIds) {
     lowest.set(key, z);
     return z;
   };
+  // #2082 (DEBT T419 c): in the open, a court (a yard open to the sky, a pen, a garden) has a curtain wall that no building stands beside, seen from afar as a building's outer wall is.
+  // Which side of a wall is out is read from what players may know, never from a hidden tile or level: from beyond everything the map has, a flood across the line between neighbouring centres, stopped by a wall or
+  // a door (any door, shut or open, sent or not) of a level the party was sent a tile of that stands on the land (from the land to ROOF_CLEAR over it: `fence`), by the columns of a building and by the columns the party
+  // was sent a tile of on such a level (`onLand`: a gate passage they were shown is no way in for the flood; an explored cellar stops nothing). A piece of wall of such a level with a column the flood reached on one side and on the other a column it did not reach that is
+  // of no building and was sent no tile on the land (the court) is a curtain: it is sent from its level to WALL_FEET over it, as `bld: null`, when its level is the lowest of the fence across that stretch. A wall beside
+  // a column the party was sent a tile of on the land is sent as itself, not again as the shell. A level nobody was sent a tile of is no part of the curtain, so its walls can neither close a court nor open one.
+  // A wall with both sides shut in (the inside of a yard, a wall between pens in it, a room's) is never reached, so it is not told, nor is anything on the far side of the curtain: the yard's floor, a pit or a
+  // cellar under it, a door or a creature in it. A curtain with a gap in it (a gateway, no door) lets the flood in, and the yard is the outside: no wall of it is sent, rather than one too many.
+  const out = new Set(), onLand = new Set(), fenceIds = new Set(), fence = [], lowFence = new Map();
+  if (wide) {
+    const band = (lv) => lv !== undefined && lv >= land - EPS && lv <= land + ROOF_CLEAR + EPS;
+    for (const l of sentLevels) if (band(l.z)) { fenceIds.add(l.id); for (const k in l.tiles) onLand.add(k); }
+    fence.push(...across.filter((w) => fenceIds.has(w.level)));
+    const shut = new Set();
+    for (const w of fence) {
+      const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], n = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
+      const near = new Map();
+      for (let i = 0; i <= n; i++) { const c = G.cell(w.a[0] + (dx * i) / n, w.a[1] + (dy * i) / n); for (const h of [c, ...G.neighbors(c)]) near.set(col(h), h); }
+      for (const [k, h] of near) for (const nb of G.neighbors(h)) { const nk = col(nb); if (near.has(nk) && crosses(G.center(h), G.center(nb), w.a, w.b)) { shut.add(`${k}|${nk}`); shut.add(`${nk}|${k}`); } }
+    }
+    // The box: every column of the map, every wall's ends and the shell's footprint, two rings wider. A wider box changes nothing within it (no wall or building lies past it).
+    let q0 = Infinity, q1 = -Infinity, r0 = Infinity, r1 = -Infinity;
+    const grow = (h) => { if (h.q < q0) q0 = h.q; if (h.q > q1) q1 = h.q; if (h.r < r0) r0 = h.r; if (h.r > r1) r1 = h.r; };
+    for (const l of map.levels) for (const k in l.tiles) grow(parse(k));
+    for (const w of across) { grow(G.cell(...w.a)); grow(G.cell(...w.b)); }
+    for (const k of of.keys()) grow(parse(k));
+    q0 -= 2; q1 += 2; r0 -= 2; r1 += 2;
+    const todo = [];
+    for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) if (q === q0 || q === q1 || r === r0 || r === r1) { const k = col({ q, r }); if (!of.has(k) && !onLand.has(k) && !out.has(k)) { out.add(k); todo.push({ q, r }); } }
+    while (todo.length) {
+      const h = todo.pop(), k = col(h);
+      for (const nb of G.neighbors(h)) { const nk = col(nb); if (nb.q < q0 || nb.q > q1 || nb.r < r0 || nb.r > r1 || out.has(nk) || of.has(nk) || onLand.has(nk) || shut.has(`${k}|${nk}`)) continue; out.add(nk); todo.push(nb); }
+    }
+  }
+  const lowestFence = (inK, outK) => {
+    const key = `${inK}|${outK}`;
+    if (lowFence.has(key)) return lowFence.get(key);
+    const p = G.center(parse(inK)), q = G.center(parse(outK));
+    let z = Infinity;
+    for (const w of fence) { const wz = zOf.get(w.level); if (wz < z && crosses(p, q, w.a, w.b)) z = wz; }
+    lowFence.set(key, z);
+    return z;
+  };
   // `lift`: the wall stands from that far over the ground (over a door that is sent as an object).
   const consider = (level, a, b, kind, lift = 0) => {
     const lv = map.levels.find((l) => l.id === level), dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
@@ -179,6 +222,13 @@ function shellOf(map, G, sentLevels, objectIds) {
           const c = cols.get(col(at)), out = G.cell(mx - s * nx * SIDE, my - s * ny * SIDE);
           if (Math.abs(lv.z - lowestWall(col(at), col(out))) < EPS && f.base + lift < c.hi) hit = { bld, z0: f.base + lift, z1: c.hi };
         } else if (lv.tiles[col(at)] && Math.abs(lv.z - f.floor) < EPS && f.base + lift < f.top) hit = { bld, z0: f.base + lift, z1: f.top };
+      } else if (wide && b1 === null && b2 === null) {
+        // #2082: a curtain wall, with the outside on one side and a court on the other.
+        const k1 = col(G.cell(mx + nx * SIDE, my + ny * SIDE)), k2 = col(G.cell(mx - nx * SIDE, my - ny * SIDE));
+        if (out.has(k1) !== out.has(k2) && fenceIds.has(level) && lift < WALL_FEET) {
+          const [inK, outK] = out.has(k1) ? [k2, k1] : [k1, k2];
+          if (!onLand.has(inK) && Math.abs(lv.z - lowestFence(inK, outK)) < EPS) hit = { bld: null, z0: lv.z + lift, z1: lv.z + WALL_FEET };
+        }
       }
       if (hit && run && run.bld === hit.bld && run.z0 === hit.z0 && run.z1 === hit.z1 && run.kind === kind) run.b = [r2(a[0] + dx * ((i + 1) / n)), r2(a[1] + dy * ((i + 1) / n))];
       else { close(); if (hit) run = { a: [r2(a[0] + dx * (i / n)), r2(a[1] + dy * (i / n))], b: [r2(a[0] + dx * ((i + 1) / n)), r2(a[1] + dy * ((i + 1) / n))], z0: hit.z0, z1: hit.z1, kind, bld: hit.bld }; }
