@@ -240,7 +240,7 @@ test('stayWords: who stays, and why, in one line', () => {
 test('app.js: the walk says who stays, takes the tap\'s own space, and says of a place not shown that it is not', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  assert.match(src, /if \(mode\.kind === 'party'\) return partyTap\(asked, partySpot\(hit, raw0\), raw0\.at\);/);
+  assert.match(src, /if \(mode\.kind === 'party'\) return partyTap\(asked, hit === ghosted \? partySpot\(hit, raw0\) : hit\.hex, raw0\.at\);/);
   assert.match(src, /toast\(GM\.stayWords\(p\.stays, /);
   assert.ok(src.includes("if (raw.none && mode.kind === 'party') { const past = pastWords(S.entities[mode.id], raw0.at); if (past) return toast(past, true); }"));
 });

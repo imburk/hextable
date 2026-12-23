@@ -1643,5 +1643,17 @@
     ],
     "smoke": [],
     "why": "#2090: deathsave-roll.test.js reads app.js as text (the Death Save die's words, the toast to the hero's player, never summed into 'more rolls') and reads the engine's deathSave event, so preflight's import scan misses it"
+  },
+  {
+    "when": [
+      "packages/client/groupmove.js"
+    ],
+    "tests": [
+      "packages/client/test/groupmove.test.js"
+    ],
+    "smoke": [
+      "formation"
+    ],
+    "why": "#2090: the groupmove pass (under the smoke name `formation`) walks the valley's party with a tap at both sizes; who a walk takes along (`stayPut`, `plan`) is what it checks"
   }
 ]
