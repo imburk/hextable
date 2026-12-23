@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, levelChanged, belowLand, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, levelChanged, belowLand, walkEnd, restOf, underCover, keepMiddle, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -540,6 +540,28 @@ test('a change of level is 5 ft or more up or down; below the land is under the 
   assert.equal(belowLand({ q: 0, r: 0 }, {}), false);
 });
 
+// #2079 (KT53 finding 1): a walk that ends in a fall through a pit ends at the rim's height (its steps are drawn where they were taken); the figure is then put on the floor it fell to.
+test('a walk that ends where the creature is needs nothing; one that ends above it is brought down there once it is done, and that is where it rests', () => {
+  const rim = { x: 1, y: 0.6, z: 2 }, floor = { x: 1, y: -9.79, z: 2 };
+  assert.equal(walkEnd(rim, { ...rim }), null, 'a plain walk ends where the creature stands');
+  assert.equal(walkEnd(rim, { x: 1.005, y: 0.605, z: 2 }), null, 'a hair off is the same place');
+  assert.equal(walkEnd(undefined, floor), null, 'no walk');
+  assert.deepEqual(walkEnd(rim, floor), { ...floor, drop: true }, 'a fall through a pit to the cellar: down to its floor');
+  assert.deepEqual(walkEnd(floor, rim), { ...rim, drop: false }, 'put up (a stair, a lift): no drop is played');
+  assert.deepEqual(walkEnd(rim, { x: 2, y: -9.79, z: 2 }), { x: 2, y: -9.79, z: 2, drop: true }, 'nudged to a free space at the bottom');
+  const a = { x: 0, y: 0.6, z: 0, way: [{ x: 0.5, y: 0.6, z: 1 }, rim] };
+  assert.equal(restOf(a), rim, 'still walking, nowhere else to go: the last step');
+  a.land = walkEnd(rim, floor);
+  assert.equal(restOf(a).y, floor.y, 'what the camera looks at and where a tap finds it: the floor it fell to');
+  assert.equal(restOf({ x: 3, y: 1, z: 4, way: [] }).x, 3, 'standing: where it is');
+  const src = readFileSync(join(here, '..', 'render-three.js'), 'utf8');
+  const frame = src.slice(src.indexOf('#frame(dt) {'), src.indexOf('this.#ride(dt);', src.indexOf('#frame(dt) {')));
+  assert.ok(/if \(!a\.way\.length && a\.land\) \{[^\n]*a\.fall = \{ from: a\.y, to: l\.y[^\n]*else a\.y = l\.y; \}/.test(frame), 'the frame puts a figure whose walk is done where it landed, with the drop played for a fall');
+  const set = src.slice(src.indexOf('setState(state, events'), src.indexOf('#syncTrace() {'));
+  assert.ok(/if \(a\.way\.length\) \{ const land = walkEnd\(a\.way\[a\.way\.length - 1\], \{ x: w\.x, y: yy, z: w\.z \}\)/.test(set), 'every update says where a walking figure ends');
+  assert.ok(/bodyOf\(id, C = this\.C\) \{\n[^\n]*\n\s*const end = restOf\(a\)/.test(src), 'bodyOf is where it rests');
+});
+
 // #2072 (KT52 finding 2), the cellar look: the grey floor of slabs round a hero in the cellars was the open shell's mist, stood on the ground view-map.js worked out from
 // the cellar tiles sent (-30 ft); with a backdrop the shell is the buildings on the land, so its mist stands on the land and is cut with the levels over the hero.
 test('an open shell\'s mist stands on the land of a backdrop, never under it; with no backdrop on the shell\'s own ground', () => {
@@ -559,4 +581,38 @@ test('below the land the sky is not drawn, the clear and fog colour is the rock\
   assert.ok(/this\.gr\.sky\.visible !== show/.test(step), 'no sky inside the rock');
   assert.ok(/GD\.rockAround\(this\.state\.map, this\.ceiling\)/.test(src) && /rock: this\.#rock\(\)/.test(src), 'buildTerrain is given the rock');
   assert.ok(/:\$\{GD && state\.map\.backdrop \? 'rock' : ''\}`;/.test(src), 'the terrain is built again once grounds.js is loaded');
+});
+
+test('one cut-away rule: under cover is a floor or the shell\'s roof over the hero\'s own column, or the rock over him, under every sight rule (#2077)', () => {
+  const lv = (id, z, keys) => ({ id, z, tiles: Object.fromEntries(keys.map((k) => [k, { t: 'stone' }])) });
+  const map = { levels: [lv('ground', 0, ['0,0', '1,0', '2,0']), lv('upper', 20, ['1,0']), lv('cellar', -30, ['0,0', '5,0'])], shell: { tiles: [{ k: '2,0', base: 0, top: 30 }] } };
+  assert.equal(underCover(map, { q: 0, r: 0, z: 0 }), false, 'in the open: nothing over his column');
+  assert.equal(underCover(map, { q: 1, r: 0, z: 0 }), true, 'a floor 20 ft over his column');
+  assert.equal(underCover(map, { q: 1, r: 0, z: 20 }), false, 'on that floor: nothing over it');
+  assert.equal(underCover(map, { q: 1, r: 0, z: 17.5 }), false, 'a floor within 5 ft above is not cover (a step, a raised tile)');
+  assert.equal(underCover(map, { q: 2, r: 0, z: 0 }), true, 'under the outer shell\'s roof (a player is sent no room of it)');
+  assert.equal(underCover(map, { q: 0, r: 0, z: -30 }), true, 'in a cellar under the ground\'s floor');
+  assert.equal(underCover(map, { q: 5, r: 0, z: -30 }), true, 'below z 0 with no backdrop and no floor sent over him: the rock over a cellar, whatever the sight rule');
+  assert.equal(underCover({ ...map, backdrop: { land: { z: -40 } } }, { q: 5, r: 0, z: -30 }), false, 'over a backdrop\'s land that lies lower, nothing over him');
+  assert.equal(underCover(map, null), false, 'nobody looked at');
+  // The rule is the one test in #keep, with no sight rule or backdrop in it (#2058 had it only under Light, #2072 only on a backdrop map).
+  const src = readFileSync(join(client, 'render-three.js'), 'utf8');
+  assert.match(src, /const deep = top === null && this\.appCeiling !== Infinity && underCover\(/);
+  assert.doesNotMatch(src.slice(src.indexOf('#keep() {'), src.indexOf('setHighlights(hl)')), /settings\?\.sight/);
+});
+
+test('zooming in from a first view farther back than the zoom goes is smooth, and zooming out never goes past it (#2077)', () => {
+  const zoom = ThreeRenderer.prototype.zoom, r = { hand: 0, cam: { dist: 80, distGoal: null } };
+  zoom.call(r, 1.2); assert.equal(r.cam.dist, 80, 'out from the first view: it stays');
+  zoom.call(r, 0.9); assert.ok(Math.abs(r.cam.dist - 72) < 1e-9, 'in from it: a step, not a jump to the farthest zoom');
+  r.cam.dist = 40; zoom.call(r, 2); assert.equal(r.cam.dist, 48, 'from a usual view the farthest zoom holds as before');
+});
+
+test('a phone\'s first view of a backdrop looks at the middle of the keep: the shell a player is sent, else the levels over the land (#2077)', () => {
+  const lv = (id, z, keys) => ({ id, z, tiles: Object.fromEntries(keys.map((k) => [k, { t: 'stone' }])) });
+  const map = { grid: 'hex', backdrop: { land: { z: 0 } }, levels: [lv('ground', 0, ['0,0', '1,0', '2,0', '3,0']), lv('upper', 20, ['2,0'])] };
+  const dm = keepMiddle(map), pl = keepMiddle({ ...map, shell: { tiles: [{ k: '0,0' }, { k: '2,0' }] } });
+  assert.ok(dm && pl, 'both found');
+  assert.ok(pl[0] < dm[0], 'the shell\'s middle (between columns 0 and 2) lies west of the upper level\'s (column 2)');
+  assert.equal(keepMiddle({ ...map, levels: [map.levels[0]] }), null, 'no keep: none');
 });

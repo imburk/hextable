@@ -263,8 +263,34 @@ export function levelTag({ lvl, here, selected = false, phone = false }) {
 // #2072: whether a creature's place changed level (5 ft or more up or down: a fall, a stair, a place), for the view to follow it; and whether a place is below the land of the map (its backdrop's, else z 0).
 export const levelChanged = (was, is) => !!was && !!is && Math.abs((is.z ?? 0) - (was.z ?? 0)) >= 5;
 export const belowLand = (pos, map) => !!pos && (pos.z ?? 0) < (map?.backdrop?.land?.z ?? 0);
+// #2079 (KT53 finding 1): a walk's steps are drawn where each step was taken, so a walk that ends in a fall (onto the rim of a pit) ends at the old height while the creature is already on the floor below.
+// `walkEnd(end, w)`: where a creature still walking must be put once its walk is done (`end`, the walk's last step; `w`, its true place), or null when the walk ends there. `drop`: it comes down.
+// `restOf(a)`: where a figure will stand once it has done its walk (that place, else its last step, else where it is): what the camera looks at and where a tap finds it.
+export const walkEnd = (end, w, eps = 0.01) => (!end || !w || (Math.abs(end.x - w.x) <= eps && Math.abs(end.y - w.y) <= eps && Math.abs(end.z - w.z) <= eps) ? null : { x: w.x, y: w.y, z: w.z, drop: w.y < end.y - eps });
+export const restOf = (a) => a.land ?? (a.way.length ? a.way[a.way.length - 1] : a);
 // #2072 (KT52 finding 2): the ground an open shell's mist stands on. The outer shell (a map with a backdrop's land) is the buildings on the land: view-map.js shellOf never gives
 // one a ground under the land (review of #2072), and the mist stands on the land whatever base it is sent, never as a grey floor at a cellar's height round a hero down there.
+// #2077 (look pass 3, item 4): the one cut-away rule. The creature looked at is under cover when, on the map as this screen was sent it, something stands over his own
+// column: a floor or roof more than 5 ft above his (a level's tile there), the outer shell's roof more than 5 ft above him, or the rock over him (below the land of a backdrop,
+// else below z 0). Under cover, the buildings open and everything more than 9 ft above his floor is cut, under every sight rule (Rooms, Light) and with or without the shell;
+// in the open nothing over him is cut and a building nobody is in stays whole (B4). (#2058 cut only under Light, #2072 only on a backdrop map: a cellar or a cave under Rooms
+// kept the ground drawn over the hero.)
+export function underCover(map, pos) {
+  if (!pos || !map) return false;
+  const z = pos.z ?? 0, k = cellCol(pos);
+  if (belowLand(pos, map)) return true;
+  if (map.levels?.some((l) => l.z - z > 5 && l.tiles[k])) return true;
+  return !!map.shell?.tiles?.some((t) => t.k === k && t.top - z > 5);
+}
+// #2077 (look pass 3, item 3): the middle of the keep in drawing units, [x, z], for a phone's first view to look at: the mean of the columns of the outer shell a player
+// is sent, else of the columns of the levels over the land (the DM's map), else null.
+export function keepMiddle(map) {
+  const G = gridOf(map), land = map?.backdrop?.land?.z ?? 0, keys = map?.shell?.tiles?.length ? map.shell.tiles.map((t) => t.k) : [...new Set((map?.levels ?? []).filter((l) => l.z - land > 5).flatMap((l) => Object.keys(l.tiles)))];
+  if (!keys.length) return null;
+  let x = 0, z = 0;
+  for (const k of keys) { const [q, r] = k.split(',').map(Number), w = G.toWorld({ q, r }); x += w.x; z += w.z; }
+  return [x / keys.length, z / keys.length];
+}
 export const shellMistBase = (t, map) => (map?.backdrop?.land ? Math.max(t.base, map.backdrop.land.z ?? 0) : t.base);
 
 // The surfaces of a column a tap may land on: those at or below the ceiling, the test three-build.js uses to hide a level (a floor drawn away must not take the tap meant for the one beneath).
@@ -521,6 +547,8 @@ export class ThreeRenderer {
       // a big creature is put at the middle of the cells it fills, on hexes and squares alike (#1219)
       if (!a.way.length && (Math.abs(a.x - w.x) > 0.01 || Math.abs(a.z - w.z) > 0.01)) Object.assign(a, w);
       const yy = e.melded ? w.y : spot(state.map, e, e.pos).y;
+      if (a.way.length) { const land = walkEnd(a.way[a.way.length - 1], { x: w.x, y: yy, z: w.z }); if (land) land.fall = !!a.land?.fall || (!snap && !a.unseen && this.fell.has(e.id)); a.land = land; }       // #2079: it is put there when its walk is done (#frame)
+      else a.land = null;
       if (!a.way.length && Math.abs(a.y - yy) > 0.01) {
         if (!snap && !a.unseen && this.fell.has(e.id) && yy < a.y) a.fall = { from: a.y, to: yy, t0: now, dur: SECS.drop, ease: accel };
         else if (!a.fall) { a.y = yy; }
@@ -830,7 +858,8 @@ export class ThreeRenderer {
     const top = shellTop(s, this.hl?.selected, this.yard);
     // #2058 (KT51, finding 6): under Light a hero below ground may be sent no floor above his own column, so he is inside no building the map shows and every level was drawn over him. The levels above his own are cut, as under Rooms.
     // #2072 (KT52 finding 2): on a map with a backdrop, under every rule: a player is sent the cellar he stands in and no floor over it (the outer shell leaves out a column he has a tile of), so the same holds under Rooms.
-    const deep = top === null && (s.settings?.sight === 'light' || !!s.map.backdrop) && this.appCeiling !== Infinity && belowLand(s.entities[this.hl?.selected]?.pos, s.map);
+    // #2077: one rule under every sight rule and map (underCover).
+    const deep = top === null && this.appCeiling !== Infinity && underCover(s.map, s.entities[this.hl?.selected]?.pos);
     this.shellOpen = k.open.size > 0 || top !== null || deep;
     if ((top !== null || deep) && !k.open.size) {
       const open = new Set(); for (let i = 0; i < this.bld.count; i++) open.add(i);
@@ -850,7 +879,7 @@ export class ThreeRenderer {
     if (this.state) this.#buildOverlay(); }
   focus(id, snap = false) {
     const a = this.actors.get(id); if (!a) return false;      // false: it has no figure yet (app.js's first look tries again, #1737)
-    const end = a.way.length ? a.way[a.way.length - 1] : a; this.handAt = this.hand; this.look = { x: end.x, z: end.z };
+    const end = restOf(a); this.handAt = this.hand; this.look = { x: end.x, z: end.z };
     // The view goes to the creature's place at its height too (#1715), so a level above or below the ground is looked at, not past.
     if (snap) { this.cam.x = end.x; this.cam.y = end.y; this.cam.z = end.z; this.cam.goal = null; } else this.cam.goal = { x: end.x, y: end.y, z: end.z };
     return true;
@@ -892,7 +921,7 @@ export class ThreeRenderer {
   // null where it has no figure (or none the viewer is shown). `at` is the camera's matrices (the current ones by default).
   bodyOf(id, C = this.C) {
     const a = this.actors.get(id); if (!a || !C || a.unseen) return null;
-    const end = a.way.length ? a.way[a.way.length - 1] : a, y0 = end.y + (a.lift ?? 0), k = a.k ?? 1;
+    const end = restOf(a), y0 = end.y + (a.lift ?? 0), k = a.k ?? 1;
     const foot = this.#project(C, end.x, y0, end.z), head = this.#project(C, end.x, y0 + 1.7 * k, end.z); if (!foot || !head) return null;
     return { x: foot.x, y: foot.y, head, r: this.#fingerR(C, end.x, y0, end.z, k) };
   }
@@ -909,7 +938,7 @@ export class ThreeRenderer {
     if (refit && this.hand !== this.handAt) return false;
     if (refit) { const to = this.cam.goal ?? this.cam; if (!this.look || Math.hypot(to.x - this.look.x, to.z - this.look.z) > 0.3) return false; }       // the view stands somewhere else than that look left it (set there by anything but a look): it is kept
     if (!refit) this.handAt = this.hand;
-    const at = (a) => (a.way.length ? a.way[a.way.length - 1] : a), he = at(hero), c0 = this.cam;
+    const at = restOf, he = at(hero), c0 = this.cam;
     const keep = ids.filter((id, i) => { const a = this.actors.get(id); return i === 0 || (a && !a.unseen && !a.above && !a.melded && a.fade >= 1 && !this.state?.entities[id]?.dead); });
     const start = refit ? { x: c0.goal?.x ?? c0.x, y: he.y, z: c0.goal?.z ?? c0.z, dist: c0.distGoal ?? c0.dist, yaw: c0.yaw, pitch: c0.pitch }       // where the camera is going, or stands
       : { x: centre ? c0.x : he.x, y: he.y, z: centre ? c0.z : he.z, dist: c0.dist, yaw: c0.yaw, pitch: c0.pitch };
@@ -1035,7 +1064,7 @@ export class ThreeRenderer {
   tilt(d) { this.cam.pitch = Math.max(0.45, Math.min(1.45, this.cam.pitch + d)); this.#turned(); }
   #turned() { this.cam.yawGoal = null; this.turns++; this.hand++; }
   pan(dx, dy) { panBy(this.cam, dx, dy); this.#turned(); }       // #1840: the pan keys; a manual move of the view, counted as a turn (following stops until the next walk or Space)
-  zoom(f) { this.hand++; this.cam.distGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(ZOOM.max, this.cam.dist * f)); }
+  zoom(f) { this.hand++; this.cam.distGoal = null; this.cam.dist = Math.max(ZOOM.min, Math.min(Math.max(ZOOM.max, this.cam.dist), this.cam.dist * f)); }       // #2077: the first view of a backdrop may stand farther back than the zoom goes: zooming in from it is smooth, and out never goes past it
   stats() {
     const f = this.frameTimes, s = [...f].sort((a, b) => a - b);
     return { frameMs: s.length ? s[s.length >> 1] : 0, triangles: this.three.info.render.triangles, grounds: this.gr.data ? { tris: Math.round(this.gr.data.tris), moving: this.gr.moving, meshes: this.gr.meshes.length } : null, quality: this.gov.step, pixelRatio: this.gov.ratio, drawCalls: this.drawCalls, shadows: this.sh.on, shadowMode: this.shMode, shadowCalls: this.sh.calls, shadowPasses: this.sh.passes, renders: this.renders, shadowSize: this.sh.on ? this.sh.size : 0 };
@@ -1128,7 +1157,9 @@ export class ThreeRenderer {
     if (data.seaward && map.id !== this.gr.framed) {
       this.gr.framed = map.id;
       const pc = Object.values(this.state.entities).find((e) => e.side === 'party' && e.pos), w = pc ? spot(map, pc, pc.pos) : { x: data.centre[0], z: data.centre[1] };
-      Object.assign(this.cam, { yaw: GD.firstYaw(data, [w.x, w.z], GD.sunAt(this.state?.clock ?? 480, data.sky) ?? SUN), yawGoal: null, pitch: 0.47, dist: ZOOM.max });
+      // #2077 (look pass 3, item 3): a narrow screen (a phone held upright) looks straight at the headland and stands back until the keep is across the picture (grounds.js firstDist).
+      const aspect = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1), narrow = aspect < 0.8 && !belowLand(pc?.pos, map), yaw = GD.firstYaw(narrow ? { ...data, centre: keepMiddle(map) ?? data.centre } : data, [w.x, w.z], GD.sunAt(this.state?.clock ?? 480, data.sky) ?? SUN, narrow);
+      Object.assign(this.cam, { yaw, yawGoal: null, pitch: 0.47, dist: narrow ? GD.firstDist(data, [w.x, w.z], { yaw, pitch: 0.47, aspect, min: ZOOM.max }) : ZOOM.max, distGoal: null });       // a hero in the cellars is looked at as before
     }
     const u = this.u, mesh = (geom, mat, order) => { const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; this.scene.add(m); this.gr.meshes.push(m); return m; };
     const tris = (arr) => {
@@ -1136,22 +1167,24 @@ export class ThreeRenderer {
       g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); g.setAttribute('aCol', new THREE.InterleavedBufferAttribute(ib, 3, 6));
       return g;
     };
-    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFill: u.fill, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: GD.LAND_VS, fragmentShader: GD.LAND_FS, side: THREE.DoubleSide });
+    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFill: u.fill, uFog: u.fog, uHorizon: u.horizon, uSun: u.sun, uEye: u.eye, uTime: u.time, uCloud: u.cloud }, vertexShader: GD.LAND_VS, fragmentShader: GD.LAND_FS, side: THREE.DoubleSide });
     this.gr.land = [];
     for (const arr of [data.land, data.fill, data.cliff]) if (arr.length) { const m = mesh(tris(arr), landMat, -2); m.layers.enable(1); this.gr.land.push(m); }       // the land and the cliff cast shadows into the map's sun as the walls do
     const deep = { value: new THREE.Vector3(0.02, 0.14, 0.22) };       // the deep water's colour, shared with the sky's sea past the far plane
+    // #2077: what lies past the far plane (grounds.js FAR_GLSL), the same uniforms for the sky and the far part of the sea, so they meet without a seam.
+    const far = { uSea: { value: data.sea ? 1 : 0 }, uLandY: { value: data.yLand }, uSeaward: { value: new THREE.Vector2(...(data.seaward ?? [0, 0])) }, uCoast: { value: new THREE.Vector3(...(data.coast ? [data.coast[0], data.coast[1], 1] : [0, 0, data.allLand ? 2 : 0])) }, uLandCol: { value: new THREE.Vector3(...(data.landColour ?? [0.43, 0.56, 0.33])) } };
     if (data.sea) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(data.sea.pos, 3)); g.setAttribute('aShore', new THREE.BufferAttribute(data.sea.shore, 1)); g.setIndex(data.sea.index);
       const lake = data.sea.kind === 'lake';
       deep.value.set(...(lake ? [0.05, 0.16, 0.17] : [0.02, 0.14, 0.22]));
       this.gr.sea = mesh(g, new THREE.ShaderMaterial({ uniforms: { uTime: u.time, uAmp: { value: lake ? 0.06 : 0.16 }, uFoam: { value: lake ? 0.35 : 1 }, uFog: u.fog, uCloud: u.cloud, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uGrade: u.grade, uEye: u.eye,
-        uDeep: deep, uShallow: { value: new THREE.Vector3(...(lake ? [0.12, 0.28, 0.25] : [0.07, 0.36, 0.4])) } }, vertexShader: GD.SEA_VS, fragmentShader: GD.SEA_FS }), -1);
+        uDeep: deep, ...far, uShallow: { value: new THREE.Vector3(...(lake ? [0.12, 0.28, 0.25] : [0.07, 0.36, 0.4])) } }, vertexShader: GD.SEA_VS, fragmentShader: GD.SEA_FS }), -1);
     }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.gr.sky = mesh(sg, new THREE.ShaderMaterial({ uniforms: { uInvVP: u.invVP, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uTime: u.time, uCloud: u.cloud,
-      uEye: u.eye, uDeep: deep, uGrade: u.grade, uSeaY: { value: data.sea?.y ?? 0 }, uSea: { value: data.sea ? 1 : 0 }, uSeaward: { value: new THREE.Vector2(...(data.seaward ?? [0, 0])) } }, vertexShader: GD.SKY_VS, fragmentShader: GD.SKY_FS, depthWrite: false, depthFunc: THREE.LessEqualDepth }), 999);
+      uEye: u.eye, uDeep: deep, uGrade: u.grade, uSeaY: { value: data.sea?.y ?? 0 }, ...far }, vertexShader: GD.SKY_VS, fragmentShader: GD.SKY_FS, depthWrite: false, depthFunc: THREE.LessEqualDepth }), 999);
   }
   #groundsFree() {
     const mats = new Set();
@@ -1478,6 +1511,7 @@ export class ThreeRenderer {
         if (d <= step) { Object.assign(a, { x: w.x, y: w.y, z: w.z }); a.way.shift(); step -= d; walked += d; }
         else { a.x += (dx / d) * step; a.z += (dz / d) * step; a.y += (w.y - a.y) * Math.min(1, step / d); walked += step; step = 0; }
       }
+      if (!a.way.length && a.land) { const l = a.land; a.land = null; a.x = l.x; a.z = l.z; if (l.fall && l.drop) a.fall = { from: a.y, to: l.y, t0: this.now, dur: SECS.drop, ease: accel }; else a.y = l.y; }       // #2079: the walk is done: down to the floor it fell to (or where the state has it)
       if (a.face !== undefined) { const turn = Math.atan2(Math.sin(a.face - a.yaw), Math.cos(a.face - a.yaw)); a.yaw += Math.abs(turn) < 0.0005 ? turn : turn * Math.min(1, dt * 16); }
       a.walk = a.way.length ? (a.walk ?? 0) + walked : 0;
       a.flash = Math.max(0, (a.flash ?? 0) - dt); a.shake = Math.max(0, (a.shake ?? 0) - dt);
@@ -1543,7 +1577,7 @@ export class ThreeRenderer {
       let want = 0;
       if (ma && ma !== a) {
         want = pawnHeight(this.theme, m, this.G) * Math.cos(Math.min(1.45, ma.tiltNow ?? 0));
-        if (!a.boarding) { a.x = ma.x; a.y = ma.y; a.z = ma.z; a.way.length = 0; a.fall = null; a.yaw = ma.yaw; a.face = ma.face; a.hop = ma.hop; a.walk = ma.walk; }
+        if (!a.boarding) { a.x = ma.x; a.y = ma.y; a.z = ma.z; a.way.length = 0; a.fall = null; a.land = null; a.yaw = ma.yaw; a.face = ma.face; a.hop = ma.hop; a.walk = ma.walk; }
         ma.carry = true;
       }
       a.rides = !!ma && ma !== a;
