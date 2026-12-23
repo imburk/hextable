@@ -271,3 +271,59 @@ test('clipPoly keeps the side of a line a polygon\'s middle is on and labels the
   assert.deepEqual(cut.lab, [0, 1, 'clip', 3]);
   assert.equal(B.clipPoly(sq, [0, 1, 2, 3], () => 1).pts.length, 4, 'a line that misses it');
 });
+
+// #2077 (look pass 3)
+test('item 1: the sea mesh takes the sky\'s own far sea before the far plane and its own edge, so the two meet without a seam; both shaders share it', () => {
+  assert.equal(Gd.farSeaWeight(60), 0, 'near: the mesh\'s own sea');
+  assert.equal(Gd.farSeaWeight(Gd.FAR_SEA[1]), 1, 'by FAR_SEA[1]: the far sea');
+  assert.ok(Gd.FAR_SEA[1] < 200, 'before the far plane (200)');
+  const data = Gd.buildGrounds(field(CLIFF)), farthest = data.sea.pos.reduce((m, v, i) => (i % 3 === 0 ? Math.max(m, Math.abs(v - data.centre[0])) : m), 0);
+  assert.ok(farthest >= Gd.SEA_HALF - 1, 'the mesh runs out to SEA_HALF');
+  assert.ok(Gd.SEA_HALF - Gd.FIRST_MAX - 50 > 200, 'and past the far plane from an eye at the first view\'s farthest, the party 50 units from the middle: no edge of the mesh is seen before the far sea takes over');
+  for (const [name, src] of [['SEA_FS', Gd.SEA_FS], ['SKY_FS', Gd.SKY_FS]]) assert.ok(src.includes(Gd.FAR_GLSL) && /farSea\(/.test(src), `${name} uses the shared far sea`);
+  assert.ok(Gd.LAND_FS.includes('hazeOf(') && Gd.FAR_GLSL.includes('vec3 hazeOf('), 'the land fogs into the same haze the sky has beyond it');
+});
+
+test('item 2: past the far plane the mainland goes on as land into the haze, judged where the view meets the land\'s height, not the sea\'s', () => {
+  const coast = [0, 40], seaward = [0, -1], eye = [0, 43, 62];
+  assert.equal(Gd.seaSideAt(eye, [0, -0.2, -0.98], coast, seaward, 0.56), 1, 'out over the sea');
+  assert.equal(Gd.seaSideAt(eye, [0.98, -0.2, 0], coast, seaward, 0.56), 0, 'along the coast on the mainland: land (the sea plane, far below, is met past the coast: it read as a strip of land floating on the sea)');
+  const d = Gd.buildGrounds(field(CLIFF));
+  assert.ok(d.coast && d.seaward && Number.isFinite(d.coast[0]), 'a backdrop with a mainland gives its coast');
+  assert.equal(Gd.buildGrounds(field({ ...CLIFF, drop: { ...CLIFF.drop, open: undefined } })).coast, null, 'an island has none');
+});
+
+test('item 2: a narrow bay is bridged to a shallow dent, a wide one and a straight coast are kept', () => {
+  const n = 144, r = 30, ring = () => new Float64Array(n).fill(r);
+  const narrow = ring(); for (let i = 50; i < 53; i++) narrow[i] = r - 6;
+  Gd.bridgeBays(narrow);
+  for (let i = 50; i < 53; i++) assert.ok(narrow[i] >= r - Gd.BAY_KEEP - 1e-9, `spoke ${i} of a bay 3 spokes wide is bridged`);
+  const wide = ring(); for (let i = 40; i < 80; i++) wide[i] = r - 6;
+  Gd.bridgeBays(wide);
+  assert.equal(wide[60], r - 6, 'the middle of a bay 40 spokes wide is kept');
+  const line = Float64Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2, c = Math.cos(a); return c > 0.3 ? 25 / c : 80; }), was = Float64Array.from(line);
+  Gd.bridgeBays(line);
+  for (let i = 0; i < n; i++) if (Math.cos((i / n) * Math.PI * 2) > 0.5) assert.ok(line[i] - was[i] < 0.5, `a straight coast stays straight at spoke ${i}`);
+});
+
+test('item 2: where the coast steps in from one spoke to the next, the cliff\'s foot is pushed out along the coast, not along the spokes: no spike of cliff past the land', () => {
+  // a wing: the ground reaches far on a few spokes and steps back on the next
+  const t = tiles(4); for (let q = 5; q <= 12; q++) for (let r = -1; r <= 0; r++) t[`${q},${r}`] = { t: 'grass' };
+  const d = Gd.buildGrounds(newMap({ id: 'w', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: t }], backdrop: { ...CLIFF, drop: { ...CLIFF.drop, open: undefined } } }));
+  const reach = Math.max(...d.edge), [cx, cz] = d.centre, foot = 0.14 * (d.yLand - (CLIFF.drop.to * Gd.UNIT + 0.6)) + 1;
+  let far = 0;
+  for (let i = 0; i < d.cliff.length; i += 9) far = Math.max(far, Math.hypot(d.cliff[i] - cx, d.cliff[i + 2] - cz));
+  assert.ok(far <= reach + foot, `the cliff reaches ${far.toFixed(1)} from the middle; the land ${reach.toFixed(1)}, the foot ${foot.toFixed(1)} past it`);
+});
+
+test('item 3: on a phone held upright the first view looks straight at the headland and stands back until the headland ahead is across the picture', () => {
+  const data = { centre: [0, 0], seaward: [0, -1], rIn: new Float64Array(144).fill(16) }, west = [-0.8, 0.5, 0.3];
+  const y = Gd.firstYaw(data, [0, 30], west, true);
+  assert.ok(Math.abs(Math.sin(y)) < 1e-9 && Math.cos(y) > 0.99, 'no lean and no turn toward the sun: straight from the party at the middle');
+  assert.notEqual(Gd.firstYaw(data, [0, 30], west), y, 'a wide screen keeps the lean and the turn');
+  const phone = Gd.firstDist(data, [0, 30], { yaw: y, pitch: 0.47, aspect: 390 / 844 }), desk = Gd.firstDist(data, [0, 30], { yaw: y, pitch: 0.47, aspect: 1280 / 800 });
+  assert.equal(desk, 48, 'a wide screen keeps the farthest zoom');
+  assert.ok(phone > 48 && phone <= Gd.FIRST_MAX, `the phone stands farther back (${phone.toFixed(1)}), never past FIRST_MAX`);
+  const tanH = Math.tan(0.375) * (390 / 844) * Gd.FIRST_FILL, ground = phone * Math.cos(0.47);
+  assert.ok(16 <= (30 + ground) * tanH + 1e-6, 'the headland\'s side at the middle is inside the picture');
+});

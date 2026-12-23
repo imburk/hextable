@@ -80,8 +80,8 @@ test('the action panel routes its far Use rows (actionpanel.js)', () => {
 
 test('under Light a hero below ground has the levels above his own cut (render-three.js)', () => {
   const r = read('render-three.js');
-  // #2072 widened it: below the land (z 0 with no backdrop), and on a map with a backdrop under every sight rule.
-  assert.match(r, /const deep = top === null && \(s\.settings\?\.sight === 'light' \|\| !!s\.map\.backdrop\) && this\.appCeiling !== Infinity && belowLand\(s\.entities\[this\.hl\?\.selected\]\?\.pos, s\.map\);/);
+  // #2072 widened it: below the land (z 0 with no backdrop), and on a map with a backdrop under every sight rule; #2077 made it one rule under every sight rule and map (underCover, tested in render-three.test.js).
+  assert.match(r, /const deep = top === null && this\.appCeiling !== Infinity && underCover\(s\.map, s\.entities\[this\.hl\?\.selected\]\?\.pos\);/);
   assert.match(r, /export const belowLand = \(pos, map\) => !!pos && \(pos\.z \?\? 0\) < \(map\?\.backdrop\?\.land\?\.z \?\? 0\);/);
   assert.match(r, /if \(\(top !== null \|\| deep\) && !k\.open\.size\)/);
 });

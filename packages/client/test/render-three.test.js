@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, levelChanged, belowLand, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, levelChanged, belowLand, underCover, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -559,4 +559,29 @@ test('below the land the sky is not drawn, the clear and fog colour is the rock\
   assert.ok(/this\.gr\.sky\.visible !== show/.test(step), 'no sky inside the rock');
   assert.ok(/GD\.rockAround\(this\.state\.map, this\.ceiling\)/.test(src) && /rock: this\.#rock\(\)/.test(src), 'buildTerrain is given the rock');
   assert.ok(/:\$\{GD && state\.map\.backdrop \? 'rock' : ''\}`;/.test(src), 'the terrain is built again once grounds.js is loaded');
+});
+
+test('one cut-away rule: under cover is a floor or the shell\'s roof over the hero\'s own column, or the rock over him, under every sight rule (#2077)', () => {
+  const lv = (id, z, keys) => ({ id, z, tiles: Object.fromEntries(keys.map((k) => [k, { t: 'stone' }])) });
+  const map = { levels: [lv('ground', 0, ['0,0', '1,0', '2,0']), lv('upper', 20, ['1,0']), lv('cellar', -30, ['0,0', '5,0'])], shell: { tiles: [{ k: '2,0', base: 0, top: 30 }] } };
+  assert.equal(underCover(map, { q: 0, r: 0, z: 0 }), false, 'in the open: nothing over his column');
+  assert.equal(underCover(map, { q: 1, r: 0, z: 0 }), true, 'a floor 20 ft over his column');
+  assert.equal(underCover(map, { q: 1, r: 0, z: 20 }), false, 'on that floor: nothing over it');
+  assert.equal(underCover(map, { q: 1, r: 0, z: 17.5 }), false, 'a floor within 5 ft above is not cover (a step, a raised tile)');
+  assert.equal(underCover(map, { q: 2, r: 0, z: 0 }), true, 'under the outer shell\'s roof (a player is sent no room of it)');
+  assert.equal(underCover(map, { q: 0, r: 0, z: -30 }), true, 'in a cellar under the ground\'s floor');
+  assert.equal(underCover(map, { q: 5, r: 0, z: -30 }), true, 'below z 0 with no backdrop and no floor sent over him: the rock over a cellar, whatever the sight rule');
+  assert.equal(underCover({ ...map, backdrop: { land: { z: -40 } } }, { q: 5, r: 0, z: -30 }), false, 'over a backdrop\'s land that lies lower, nothing over him');
+  assert.equal(underCover(map, null), false, 'nobody looked at');
+  // The rule is the one test in #keep, with no sight rule or backdrop in it (#2058 had it only under Light, #2072 only on a backdrop map).
+  const src = readFileSync(join(client, 'render-three.js'), 'utf8');
+  assert.match(src, /const deep = top === null && this\.appCeiling !== Infinity && underCover\(/);
+  assert.doesNotMatch(src.slice(src.indexOf('#keep() {'), src.indexOf('setHighlights(hl)')), /settings\?\.sight/);
+});
+
+test('zooming in from a first view farther back than the zoom goes is smooth, and zooming out never goes past it (#2077)', () => {
+  const zoom = ThreeRenderer.prototype.zoom, r = { hand: 0, cam: { dist: 80, distGoal: null } };
+  zoom.call(r, 1.2); assert.equal(r.cam.dist, 80, 'out from the first view: it stays');
+  zoom.call(r, 0.9); assert.ok(Math.abs(r.cam.dist - 72) < 1e-9, 'in from it: a step, not a jump to the farthest zoom');
+  r.cam.dist = 40; zoom.call(r, 2); assert.equal(r.cam.dist, 48, 'from a usual view the farthest zoom holds as before');
 });

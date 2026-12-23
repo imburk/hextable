@@ -13,7 +13,7 @@ export const SIDES = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 export const SPOKES = 144;                         // directions round the map's middle
 export const FAR = 230;                            // drawing units: land on a side with no drop runs this far, past the camera's far plane (200) and the fog
 export const SEA_N = 64;                           // the sea is a SEA_N by SEA_N grid of vertices
-export const SEA_HALF = 260;                       // drawing units from the middle to the sea's edge
+export const SEA_HALF = 340;                       // drawing units from the middle to the sea's edge: past the far plane from an eye at the first view's farthest (FIRST_MAX) beside the headland (#2077)
 const CLIFF_ROWS = 10;
 const RINGS = [0, 0.8, 2, 4, 7, 11, 17, 26, 40, 60, 90, 140, FAR];
 const TAU = Math.PI * 2;
@@ -52,6 +52,23 @@ const outlineOk = (o) => !!o && Array.isArray(o.centre) && o.centre.length === 2
 const NOISE_SEED = 0x2068;
 const fbm = (x, y, seed = NOISE_SEED) => 0.6 * valueNoise(x, y, seed) + 0.3 * valueNoise(x * 2.1 + 7, y * 2.1 + 3, seed ^ 0x51) + 0.1 * valueNoise(x * 4.3 + 1, y * 4.3 + 9, seed ^ 0x9e);
 
+// #2077 (look pass 3, item 2): a narrow bay in the coast (a notch a few spokes wide where the map's ground steps in) was a slot in the cliff, and from a phone's low
+// view its far side read as a strip of cliff top floating over the land, its foot and the water hidden by the near side. The land bridges such a bay: each spoke of
+// the edge `e` (drawing units, changed in place) is raised toward the lower of the highest edges within BAY_SIDE units of arc on either side, less BAY_KEEP, so a
+// bay narrower than about twice BAY_SIDE is closed to a shallow dent, and a wide bay or a straight coast (a dip under BAY_KEEP) is kept as it is.
+export const BAY_SIDE = 7, BAY_KEEP = 0.8;
+export function bridgeBays(e) {
+  const n = e.length, was = Float64Array.from(e);
+  for (let i = 0; i < n; i++) {
+    const step = (TAU / n) * Math.max(was[i], 1), k = Math.max(1, Math.round(BAY_SIDE / step));
+    let L = 0, R = 0;
+    for (let j = 1; j <= k; j++) { L = Math.max(L, was[(i - j + n) % n]); R = Math.max(R, was[(i + j) % n]); }
+    const dip = Math.min(L, R) - was[i];
+    if (dip > BAY_KEEP) e[i] = was[i] + dip - BAY_KEEP;
+  }
+  return e;
+}
+
 // What the backdrop needs drawn, in plain arrays: { land, cliff, fill } as triangle lists (x, y, z, nx, ny, nz, r, g, b per vertex), `sea` as a grid
 // (positions and each vertex's distance out from the shore), and numbers the renderer passes to the shaders. Null when the backdrop has nothing to draw.
 // `colours` gives the land's kind its colour (the theme's tile colours), so the land past the map meets the map's own grass in the same green.
@@ -87,11 +104,13 @@ export function buildGrounds(map, colours = {}) {
     }
   }
   const lineR = (i) => { if (!ml) return Infinity; const a = (i / n) * TAU, c = Math.cos(a) * ml.d[0] + Math.sin(a) * ml.d[1]; return c > 0.02 ? ml.off / c : Infinity; };
-  const edge = new Float64Array(n), joined = new Uint8Array(n);
+  const edge = new Float64Array(n), joined = new Uint8Array(n), eo = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const a = (i / n) * TAU, wob = 1.1 + 2.2 * fbm(Math.cos(a) * 3 + 11, Math.sin(a) * 3 + 5); eo[i] = drop ? rOut[i] + 0.25 + wob : FAR; }
+  if (drop) bridgeBays(bridgeBays(eo));       // twice: a bay bridged leaves no new notch beside it
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU, wob = 1.1 + 2.2 * fbm(Math.cos(a) * 3 + 11, Math.sin(a) * 3 + 5), eo = drop ? rOut[i] + 0.25 + wob : FAR, lr = lineR(i);
-    joined[i] = lr <= eo ? 1 : 0;
-    edge[i] = joined[i] ? Math.max(rIn[i], lr) : eo;
+    const lr = lineR(i);
+    joined[i] = lr <= eo[i] ? 1 : 0;
+    edge[i] = joined[i] ? Math.max(rIn[i], lr) : eo[i];
   }
   // Whether a point is on the headland's land: within its edge on its spoke. A joined spoke's land runs out to the mainland's line, so the stretch of the line where
   // the headland meets the mainland is inside it (look pass 2 of #2068: the mainland's cliff was drawn there, under the headland's grass, and showed through it
@@ -172,7 +191,15 @@ export function buildGrounds(map, colours = {}) {
   if (land && drop && height > 0.05) {
     // The face: rows from the cliff top down to `drop.to`, pushed out by the noise of the rock (a slope leans out at about 40 degrees).
     const rock = slope ? [0.42, 0.44, 0.3] : [0.5, 0.47, 0.43];
-    const P = (i, f) => { const a = (i / n) * TAU, r = edge[i] + footPush(f, a), [x, zz] = at(i, r); return [x, yLand - f * (height + 0.6), zz]; };
+    // #2077 (look pass 3, item 2): the foot is pushed out along the coast's own normal at each spoke (the mean of the two stretches' either side), not along the spoke:
+    // where the edge steps in from one spoke to the next (a wing of the keep), the face there runs nearly along the spokes, and a push along them stretched its foot
+    // out past the land's end as a spike of cliff floating beside the keep.
+    const top = Array.from({ length: n }, (_, i) => at(i, edge[i])), segN = top.map((p, i) => {
+      const q = top[(i + 1) % n], t = [q[0] - p[0], q[1] - p[1]], l = Math.hypot(...t) || 1, m = [(p[0] + q[0]) / 2 - cx, (p[1] + q[1]) / 2 - cz];
+      const o = [t[1] / l, -t[0] / l]; return o[0] * m[0] + o[1] * m[1] >= 0 ? o : [-o[0], -o[1]];
+    });
+    const away = top.map((p, i) => { const a = segN[(i + n - 1) % n], b = segN[i], v = [a[0] + b[0], a[1] + b[1]], l = Math.hypot(...v); const ang = (i / n) * TAU; return l > 0.2 ? [v[0] / l, v[1] / l] : [Math.cos(ang), Math.sin(ang)]; });
+    const P = (i, f) => { const a = (i / n) * TAU, push = footPush(f, a); return [top[i][0] + away[i][0] * push, yLand - f * (height + 0.6), top[i][1] + away[i][1] * push]; };
     const tone = (p, f) => {
       const band = 0.9 + 0.12 * Math.sin(p[1] * 1.7 + 3 * fbm(p[0] / 6, p[2] / 6)), wet = water ? smooth(2.8, 0.2, p[1] - (water.z * UNIT + LIFT)) : 0;
       const moss = slope ? 1 : smooth(0.12, 0, f);
@@ -234,7 +261,7 @@ export function buildGrounds(map, colours = {}) {
   out.tris = (out.land.length + out.cliff.length + out.fill.length) / 27 + (sea ? sea.index.length / 3 : 0);
   return {
     land: new Float32Array(out.land), cliff: new Float32Array(out.cliff), fill: new Float32Array(out.fill), sea,
-    edge, rIn, joined, sky: sky ?? 'day', centre: fp.centre, seaward: ml ? [-ml.d[0], -ml.d[1]] : null, yLand, landZ: land ? z : null, tris: out.tris,
+    edge, rIn, joined, sky: sky ?? 'day', centre: fp.centre, seaward: ml ? [-ml.d[0], -ml.d[1]] : null, coast: ml ? [ml.o[0], ml.o[1]] : null, allLand: !!land && !drop, landColour: base ?? null, yLand, landZ: land ? z : null, tris: out.tris,
     sig: groundsSig(map),
   };
 }
@@ -310,12 +337,32 @@ export function sunAt(clock, mode = 'clock') {
 // [sin, cos] of it): from behind the party at `at` as seen from the middle of the headland, so it looks over the party at the keep and out to sea; leaning a
 // little to the mainland's side, so the view runs along the headland and not across a bay; and turned FIRST_TURN toward the sun (`sun`, sunAt's way), so a low
 // sun's warm haze leans into the picture (no more, so a phone's narrow view keeps the keep in it). A party at the middle is looked at from the mainland's side.
+// #2077 (look pass 3, item 3): on a narrow screen (`narrow`, a phone held upright: about a fifth of a turn across) the lean and the turn put the keep at the edge of the
+// picture, so there the view looks straight from the party at the middle of the headland.
 export const FIRST_TURN = 0.15;
-export function firstYaw(data, at, sun) {
+export function firstYaw(data, at, sun, narrow = false) {
   const sw = data.seaward ?? [0, -1], v = [at[0] - data.centre[0], at[1] - data.centre[1]], vl = Math.hypot(...v);
-  const out = vl > 2 ? [v[0] / vl, v[1] / vl] : [-sw[0], -sw[1]], dir = [out[0] - sw[0] * 0.3, out[1] - sw[1] * 0.3], y0 = Math.atan2(dir[0], dir[1]);
+  const out = vl > 2 ? [v[0] / vl, v[1] / vl] : [-sw[0], -sw[1]], lean = narrow ? 0 : 0.3, dir = [out[0] - sw[0] * lean, out[1] - sw[1] * lean], y0 = Math.atan2(dir[0], dir[1]);
+  if (narrow) return y0;
   const looks = (y) => -Math.sin(y) * (sun?.[0] ?? 0) - Math.cos(y) * (sun?.[2] ?? 0);       // the view's way along the ground toward the sun
   return looks(y0 + FIRST_TURN) >= looks(y0 - FIRST_TURN) ? y0 + FIRST_TURN : y0 - FIRST_TURN;
+}
+
+// #2077 (look pass 3, item 3): how far back the first view stands (render-three.js, its camera's `dist`), so the headland in front of the party (the keep on it) is
+// across the picture: for each spoke of the outline ahead of the party `at` (the view turned `yaw`, pitched `pitch`, the lens `half` rad high on a screen `aspect`
+// wide to its height), far enough back that the spoke's end is within FIRST_FILL of the picture's half-width at its depth. Never nearer than `min` (the table's
+// farthest zoom, which a wide screen keeps) nor farther than FIRST_MAX (the fog starts past the keep; the far plane is 200).
+export const FIRST_MAX = 80, FIRST_FILL = 1;
+export function firstDist(data, at, { yaw, pitch, aspect, half = 0.375, min = 48 }) {
+  const f = [-Math.sin(yaw), -Math.cos(yaw)], side = [f[1], -f[0]], tanH = Math.tan(half) * aspect * FIRST_FILL, n = data.rIn.length;
+  let need = 0;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU, p = [data.centre[0] + Math.cos(a) * data.rIn[i] - at[0], data.centre[1] + Math.sin(a) * data.rIn[i] - at[1]];
+    const ahead = p[0] * f[0] + p[1] * f[1];
+    if (ahead <= 0) continue;
+    need = Math.max(need, (Math.abs(p[0] * side[0] + p[1] * side[1]) / tanH - ahead) / Math.cos(pitch));
+  }
+  return Math.max(min, Math.min(FIRST_MAX, need));
 }
 
 // Whether the scenery moves (the sea's waves, the foam, the cloud shadows): the Setup choice `mode` ('auto', 'on', 'off'), the governor's step (`level`: its last
@@ -343,6 +390,8 @@ export function sceneryMode(search = '', pref) {
 // ---------- shaders ----------
 // How much of the far sea is the horizon's haze at the far plane (SEA_FS), where the sky's own sea goes on from it to the horizon (SKY_FS).
 export const SEA_HAZE = 0.4;
+// #2077: how much of the far land is haze at the far plane (LAND_FS), where the sky's land goes on from it to the horizon (FAR_GLSL): a mainland recedes into the haze, not into a wall of it.
+export const LAND_HAZE = 0.72;
 // The land and the cliff: a colour per vertex, the sun as the map's own shader has it (`uLight`, the hour's `uGrade`), slow cloud shadows drifting over the land,
 // and fog to the horizon colour, full by the far plane.
 const NOISE_GLSL = `
@@ -350,25 +399,66 @@ float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y); }
 float clouds(vec2 xz, float t) { vec2 p = xz / 34.0 + vec2(t * 0.012, t * 0.007); return smoothstep(0.5, 0.78, 0.65 * vnoise(p) + 0.35 * vnoise(p * 2.3 + 5.1)); }`;
+// #2077: the horizon's haze for a view along d, warmed toward a low sun: the land's fog, the sky's horizon and the far sea's haze alike.
+const HAZE_GLSL = `
+uniform vec3 uHorizon, uSun, uLight, uEye;
+vec3 hazeOf(vec3 d) {
+  vec2 dh = normalize(d.xz + vec2(1e-5, 0.0)), sh = normalize(uLight.xz + vec2(1e-5, 0.0));
+  float low = 1.0 - smoothstep(0.2, 0.95, uLight.y), toSun = max(dot(dh, sh), 0.0);
+  return mix(uHorizon, uHorizon * vec3(1.1, 0.9, 0.72) + uSun * vec3(0.18, 0.1, 0.03), low * (0.12 + 0.88 * pow(toSun, 1.5)));
+}`;
 export const LAND_VS = `
 attribute vec3 aCol;
 uniform vec3 uLight, uGrade, uFill; uniform vec2 uFog;
-varying vec3 vCol; varying float vFog; varying vec2 vXZ;
+varying vec3 vCol; varying float vFog; varying vec2 vXZ; varying vec3 vW;
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vec3 n = normalize(normal);
   float l = 0.56 + 0.5 * max(dot(n, uLight), 0.0);
-  vCol = aCol * (l * uGrade + uFill * (1.0 - abs(n.y))); vXZ = w.xz;
+  vCol = aCol * (l * uGrade + uFill * (1.0 - abs(n.y))); vXZ = w.xz; vW = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
   vFog = smoothstep(uFog.x, uFog.x + uFog.y, gl_Position.w);
 }`;
 export const LAND_FS = `
-uniform vec3 uHorizon; uniform float uTime, uCloud;
-varying vec3 vCol; varying float vFog; varying vec2 vXZ;${NOISE_GLSL}
+uniform float uTime, uCloud;
+const float LAND_HAZE = ${LAND_HAZE.toFixed(2)};
+varying vec3 vCol; varying float vFog; varying vec2 vXZ; varying vec3 vW;${NOISE_GLSL}${HAZE_GLSL}
 void main() {
   vec3 col = vCol * (1.0 - uCloud * 0.2 * clouds(vXZ, uTime));
-  gl_FragColor = vec4(mix(col, uHorizon, vFog), 1.0);
+  gl_FragColor = vec4(mix(col, hazeOf(vW - uEye), vFog * LAND_HAZE), 1.0);       // #2077: into the haze the sky has beyond it (warmer toward a low sun), keeping some green to the far plane, where the sky's land (FAR_GLSL) goes on from it
 }`;
+// #2077 (look pass 3, item 1): what lies past the far plane, shared by the sky (SKY_FS) and the far part of the sea mesh (SEA_FS), so the two meet without a seam.
+// `hazeOf` is the horizon's haze for a view along `d` (warmed toward a low sun); `farSea` is what a view along `d` sees on the water plane `t` away: the open sea from its
+// colour at the far plane into the haze, with the low sun's glint; over the mainland (`uCoast`: a point of its coast line and 1, else 0; the way inland is -uSeaward)
+// the haze (judged where the view meets the land's height, `uLandY`), so the mainland's land, fogged into the haze by the far plane, ends in the same haze and not against a band of sea (look pass 3, item 2: it read as a
+// floating strip). The mesh's sea takes farSea's colour by FAR_SEA (drawing units from the eye), within the mesh and the far plane alike.
+export const FAR_SEA = [150, 182];
+export const FAR_GLSL = `${HAZE_GLSL}
+const float SEA_HAZE = ${SEA_HAZE.toFixed(2)}, LAND_HAZE = ${LAND_HAZE.toFixed(2)};
+uniform vec3 uZenith, uDeep, uGrade, uLandCol; uniform float uSea, uLandY; uniform vec2 uSeaward; uniform vec3 uCoast;
+float seaSide(vec3 d) {
+  if (uCoast.z > 1.5) return 0.0;       // land all round (no drop): the land runs on past the far plane on every side
+  if (uCoast.z < 0.5) return dot(uSeaward, uSeaward) > 0.0 ? smoothstep(-0.3, 0.15, dot(normalize(d.xz + vec2(1e-5, 0.0)), uSeaward)) : 1.0;
+  vec2 p = uEye.xz + d.xz * max(uEye.y - uLandY, 0.0) / max(-d.y, 1e-4);       // where the view meets the land's height: over the mainland, it is the mainland's (past the far plane)
+  return smoothstep(-2.0, 2.0, dot(p - uCoast.xy, uSeaward));
+}
+vec3 farSea(vec3 d, float t) {
+  vec3 haze = hazeOf(d);
+  float far = clamp(log(max(t, 200.0) / 200.0) / log(16.0), 0.0, 1.0);
+  vec3 sea = mix((uDeep * 1.4 + vec3(0.03, 0.1, 0.16)) * uGrade, mix(haze, uZenith, 0.5), 0.35);
+  sea += uSun * pow(max(dot(vec3(d.x, abs(d.y), d.z), uLight), 0.0), 40.0) * 0.45 * (1.0 - far);
+  float side = seaSide(d), tl = max(uEye.y - uLandY, 0.0) / max(-d.y, 1e-4), farL = clamp(log(max(tl, 200.0) / 200.0) / log(16.0), 0.0, 1.0);
+  vec3 land = uCoast.z > 0.5 ? mix(mix(uLandCol * uGrade * (0.56 + 0.5 * max(uLight.y, 0.0)), haze, LAND_HAZE), haze, farL * farL * farL) : haze;       // the land past the far plane, from its own colour there into the haze
+  return mix(land, mix(mix(sea, haze, SEA_HAZE), haze, far * far * far), uSea * side);
+}`;
+// The weight of farSea in the mesh's sea at `dist` drawing units from the eye (the GLSL's smoothstep over FAR_SEA): 0 near, 1 from FAR_SEA[1] on, before the far plane (200).
+export const farSeaWeight = (dist) => smooth(FAR_SEA[0], FAR_SEA[1], dist);
+// The GLSL's seaSide with a coast, for a view from `eye` along `d` (both [x, y, z]): 1 where it meets the land's height (`landY`) on the sea's side of the mainland's
+// line (`coast` a point of it [x, z], `seaward` the way out to sea), 0 over the mainland, eased over 4 units.
+export function seaSideAt(eye, d, coast, seaward, landY) {
+  const t = Math.max(eye[1] - landY, 0) / Math.max(-d[1], 1e-4), p = [eye[0] + d[0] * t, eye[2] + d[2] * t];
+  return smooth(-2, 2, (p[0] - coast[0]) * seaward[0] + (p[1] - coast[1]) * seaward[1]);
+}
 // The sea: a few long, low waves moved in the vertex shader; the surface's slope worked out per pixel from the same waves (and two short ripples), so the sun
 // glints and the sky shows in it at a low angle; foam where the shore distance is small; fog to the horizon colour. `uTime` stands still when the scenery does not move.
 const WAVES = `
@@ -388,9 +478,8 @@ void main() {
   vFog = smoothstep(uFog.x, uFog.x + uFog.y, gl_Position.w);
 }`;
 export const SEA_FS = `
-const float SEA_HAZE = ${SEA_HAZE.toFixed(2)};
-uniform float uTime, uAmp, uCloud, uFoam; uniform vec3 uHorizon, uZenith, uSun, uLight, uGrade, uDeep, uShallow, uEye;
-varying float vFog, vShore; varying vec3 vW;${WAVES}${NOISE_GLSL}
+uniform float uTime, uAmp, uCloud, uFoam; uniform vec3 uShallow;
+varying float vFog, vShore; varying vec3 vW;${WAVES}${NOISE_GLSL}${FAR_GLSL}
 void main() {
   if (vShore < -1.2) discard;
   vec2 p = vW.xz; float t = uTime;
@@ -410,7 +499,9 @@ void main() {
   float surf = vnoise(p * 1.3 + vec2(t * 0.35, -t * 0.2)), swash = 0.5 + 0.5 * sin(t * 0.9 - vShore * 1.6 + surf * 3.0);
   float foam = uFoam * (smoothstep(2.4, 0.0, vShore + 0.9 * swash) * (0.55 + 0.45 * surf) + 0.35 * smoothstep(5.0, 1.0, vShore) * step(0.78, vnoise(p * 4.0 + t * 0.3)));
   col = mix(col, vec3(0.93, 0.96, 0.97) * uGrade, clamp(foam, 0.0, 0.92));
-  gl_FragColor = vec4(mix(col, uHorizon, vFog * SEA_HAZE), 1.0);       // the open sea keeps some of its blue to the far plane, where the sky's sea (SKY_FS) goes on from it
+  col = mix(col, uHorizon, vFog * SEA_HAZE);       // the open sea keeps some of its blue toward the far plane
+  vec3 ray = vW - uEye; float dist = length(ray);
+  gl_FragColor = vec4(mix(col, farSea(ray / max(dist, 1e-4), dist), smoothstep(${FAR_SEA[0].toFixed(1)}, ${FAR_SEA[1].toFixed(1)}, dist)), 1.0);       // #2077: the sky's own sea by the far plane and the mesh's edge, so neither shows a seam
 }`;
 // The sky: one triangle over the screen at the far plane, drawn after everything solid, so only the pixels nothing covers are worked out. Above the horizon a
 // gradient from the haze at the horizon (warm toward a low sun, across a wide arc of it) up to the zenith, a glow round the sun and drifting cloud. Below the
@@ -421,18 +512,15 @@ export const SKY_VS = `
 varying vec2 vNdc;
 void main() { vNdc = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); }`;
 export const SKY_FS = `
-const float SEA_HAZE = ${SEA_HAZE.toFixed(2)};
-uniform mat4 uInvVP; uniform vec3 uHorizon, uZenith, uSun, uLight, uEye, uDeep, uGrade; uniform float uTime, uCloud, uSeaY, uSea; uniform vec2 uSeaward;
-varying vec2 vNdc;${NOISE_GLSL}
+uniform mat4 uInvVP; uniform float uTime, uCloud, uSeaY;
+varying vec2 vNdc;${NOISE_GLSL}${FAR_GLSL}
 void main() {
   vec4 a = uInvVP * vec4(vNdc, -1.0, 1.0), b = uInvVP * vec4(vNdc, 1.0, 1.0);
   vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
   float e = d.y;
-  vec2 dh = normalize(d.xz + vec2(1e-5, 0.0)), sh = normalize(uLight.xz + vec2(1e-5, 0.0));
-  float low = 1.0 - smoothstep(0.2, 0.95, uLight.y), toSun = max(dot(dh, sh), 0.0);
-  vec3 haze = mix(uHorizon, uHorizon * vec3(1.1, 0.9, 0.72) + uSun * vec3(0.18, 0.1, 0.03), low * (0.12 + 0.88 * pow(toSun, 1.5)));
   vec3 col;
   if (e >= 0.0) {
+    vec3 haze = hazeOf(d);
     col = mix(haze, uZenith, 1.0 - exp(-e * 12.0));
     float s = max(dot(d, uLight), 0.0);
     col += uSun * (pow(s, 400.0) * 0.9 + pow(s, 12.0) * 0.18);
@@ -441,13 +529,7 @@ void main() {
       float c = smoothstep(0.45, 0.85, 0.6 * vnoise(p) + 0.4 * vnoise(p * 2.7 + 3.3)) * smoothstep(0.01, 0.2, e);
       col = mix(col, mix(haze, vec3(1.0), 0.55) * (0.75 + 0.25 * uSun), c * 0.7 * uCloud);
     }
-  } else {
-    float t = (uEye.y - uSeaY) / max(-e, 1e-4), far = clamp(log(max(t, 200.0) / 200.0) / log(16.0), 0.0, 1.0);
-    float side = dot(uSeaward, uSeaward) > 0.0 ? smoothstep(-0.3, 0.15, dot(dh, uSeaward)) : 1.0;
-    vec3 sea = mix((uDeep * 1.4 + vec3(0.03, 0.1, 0.16)) * uGrade, mix(haze, uZenith, 0.5), 0.35);
-    sea += uSun * pow(max(dot(vec3(d.x, -d.y, d.z), uLight), 0.0), 40.0) * 0.45 * (1.0 - far);
-    col = mix(haze, mix(mix(sea, haze, SEA_HAZE), haze, far * far * far), uSea * side);
-  }
+  } else col = farSea(d, (uEye.y - uSeaY) / max(-e, 1e-4));
   gl_FragColor = vec4(col, 1.0);
 }`;
 // The lens of a view over a backdrop (look pass 2 of #2068): the cameras never look flatter than 0.45 rad under the horizontal (dice.js MIN_PITCH) and the lens is
