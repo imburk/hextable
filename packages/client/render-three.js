@@ -268,6 +268,10 @@ const playersLook = () => { try { return new URLSearchParams(globalThis.location
 // #2072: whether a creature's place changed level (5 ft or more up or down: a fall, a stair, a place), for the view to follow it; and whether a place is below the land of the map (its backdrop's, else z 0).
 export const levelChanged = (was, is) => !!was && !!is && Math.abs((is.z ?? 0) - (was.z ?? 0)) >= 5;
 export const belowLand = (pos, map) => !!pos && (pos.z ?? 0) < (map?.backdrop?.land?.z ?? 0);
+// #2072 (KT52 finding 2): the ground an open shell's mist stands on. The outer shell (a map with a backdrop's land) is the buildings on the land: a column whose ground the
+// view worked out from a cellar the party was sent (view-map.js shellOf: the ground nearest the tiles sent) is inside the rock, so its mist stands on the land, never as a
+// grey floor at the cellar's height round a hero down there (it is then over the ceiling and cut).
+export const shellMistBase = (t, map) => (map?.backdrop?.land ? Math.max(t.base, map.backdrop.land.z ?? 0) : t.base);
 function shellTop(s, selected, yard = null) {
   const sh = s.map.shell;
   if (!sh?.tiles.length) return null;
@@ -421,7 +425,7 @@ export class ThreeRenderer {
     this.#syncVeils(events, snap, now);
     this.#keep(); this.#buildShell();
     this.#syncGrounds();
-    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}`;
+    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? 'rock' : ''}`;
     this.#fetchPictures();
     if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
     else if (this.wallsDirty) { this.wallsDirty = false; this.#buildWalls(true); }
@@ -1111,7 +1115,7 @@ export class ThreeRenderer {
     const map = this.state?.map, sig = !map?.backdrop ? '' : GD ? GD.groundsSig(map) : '\u0001';      // '\u0001': a backdrop, the module not loaded yet
     if (sig === this.gr.sig) return;
     if (sig && !GD) {                                      // the module comes first; then the grounds are built from the map as it is then
-      if (!this.gr.loading) this.gr.loading = import('./grounds.js').then((m) => { GD = m; this.gr.sig = '\u0000'; if (this.state && !this.dead) this.#syncGrounds(); this.dirty = true; }).catch(() => { this.gr.loading = null; });
+      if (!this.gr.loading) this.gr.loading = import('./grounds.js').then((m) => { GD = m; this.gr.sig = '\u0000'; if (this.state && !this.dead) this.setState(this.state, []); this.dirty = true; })       // setState: the grounds, and the terrain with the rock below the land (#2072).catch(() => { this.gr.loading = null; });
       return;
     }
     this.#groundsFree(); this.gr.sig = sig; this.dirty = true;
@@ -1161,12 +1165,14 @@ export class ThreeRenderer {
   #groundsStep(lt, c) {
     const d = this.gr.data;
     if (!d) return null;
-    const clk = this.state?.clock ?? 480, col = GD.skyColours(lt, d.sky, clk), u = this.u;
+    const show = d.landZ === null || this.ceiling >= d.landZ;
+    const clk = this.state?.clock ?? 480, col = show ? GD.skyColours(lt, d.sky, clk) : GD.underColours(), u = this.u;
     u.horizon.value.set(...col.horizon); u.zenith.value.set(...col.zenith); u.sun.value.set(...col.sun);
     // The sun of the hour (low and warm late in the day), the sky's light on upright faces, and the warmth of a low sun on everything: only while a backdrop is drawn.
-    u.light.value.set(...(GD.sunAt(clk, d.sky) ?? SUN)); u.fill.value.set(...col.fill);
+    // #2072: below the land none of it: the fixed sun of a map with no backdrop, no sky light, no warmth, and the dark of the rock for the clear and fog colour.
+    u.light.value.set(...((show && GD.sunAt(clk, d.sky)) || SUN)); u.fill.value.set(...col.fill);
     const start = Math.min(c.dist + 30, 120); u.fog.value.set(start, Math.max(40, 196 - start));
-    const show = d.landZ === null || this.ceiling >= d.landZ;
+    if (this.gr.sky && this.gr.sky.visible !== show) { this.gr.sky.visible = show; this.dirty = true; }       // #2072: no sky inside the rock
     for (const m of this.gr.land) if (m.visible !== show) { m.visible = show; this.dirty = true; }
     // #2072 (KT52 finding 2): nor the sea: a cellar is inside the rock, not a platform over open water.
     if (this.gr.sea && this.gr.sea.visible !== show) { this.gr.sea.visible = show; this.dirty = true; }
@@ -1178,8 +1184,13 @@ export class ThreeRenderer {
     return col;
   }
 
+  // #2072 (KT52 finding 2): below the land of a backdrop, the rock round the level looked at (grounds.js rockAround), for buildTerrain; null otherwise or before grounds.js is loaded.
+  #rock() {
+    const r = GD && this.state?.map.backdrop ? GD.rockAround(this.state.map, this.ceiling) : null;
+    return r && { ...r, colour: (i) => GD.rockColour(i, r.rings) };
+  }
   #buildTerrain() {
-    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
+    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, rock: this.#rock(), hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
     this.#clearPictures();
     for (const p of built.pictures) {                                      // a level's picture: a textured quad, lit by the hour and fogged like the rest
       const g = new THREE.BufferGeometry(), { x0, x1, z0, z1, y } = p;
@@ -1231,7 +1242,7 @@ export class ThreeRenderer {
     const sentAt = (k, z) => s.map.levels.some((l) => l.tiles[k] && l.z + (l.tiles[k].h ?? 0) >= z);       // a surface this high is in the map: it is drawn as sent
     for (const t of sh.tiles) {
       const [q, r] = t.k.split(',').map(Number), w = G.toWorld({ q, r });
-      if (this.shellOpen) { if (s.map.levels.some((l) => l.tiles[t.k]) || t.base > this.ceiling) continue; const y = t.base * UNIT + 0.6; blocks.push({ k: t.k, x: w.x, z: w.z, base: y - 0.35, top: y + MIST_H, w, y }); }
+      if (this.shellOpen) { const base = shellMistBase(t, s.map); if (s.map.levels.some((l) => l.tiles[t.k]) || base > this.ceiling) continue; const y = base * UNIT + 0.6; blocks.push({ k: t.k, x: w.x, z: w.z, base: y - 0.35, top: y + MIST_H, w, y }); }
       else { if (sentAt(t.k, t.top)) continue; const y = t.top * UNIT + 0.6; blocks.push({ k: t.k, x: w.x, z: w.z, base: y - 0.35, top: y, w, y, low: t.base * UNIT + 0.6 + MIST_H }); }
     }
     if (!this.shellOpen) sh.walls.forEach((w, i) => walls.push({ i, a: [w.a[0] * UNIT, w.a[1] * UNIT], b: [w.b[0] * UNIT, w.b[1] * UNIT], base: w.z0 * UNIT + 0.55, top: w.z0 * UNIT + 0.55 + (w.z1 - w.z0) * UNIT, w }));

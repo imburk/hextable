@@ -461,7 +461,7 @@ export function litLook({ map, sight, entities, torch = WARM }) {
 // the pictures to draw ({ asset, x0, x1, z0, z1, y }).
 // `closed(col)` (B4): whether a column is one of a building nobody is in. The ceiling lifts away what is above the creature looked at, but a closed building
 // keeps its lid: the first floor of its column above the ceiling is drawn as a flat roof at that height, where its walls (risen to the floor above) end.
-export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null, closed = null }) {
+export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, hasPicture = () => false, mist = null, closed = null, rock = null }) {
   const G = gridOf(map), b = new Builder(G), sb = new Builder(), gb = new Builder(G), sh = th.shadow ?? { a: 0.4 };
   const hid = (levelId) => (map.levels.find((l) => l.id === levelId)?.z ?? 0) > ceiling;
   const caves = th.floors === 'rooms' && th.caves ? new Set(caveLevels(map)) : new Set();
@@ -531,6 +531,7 @@ export function buildTerrain({ map, enc, sight, entities, theme: th, ceiling, ha
       }
     }
   }
+  if (rock) buildRock(b, G, map, rock);
   const floors = rooms.size ? buildFloors(map, { levels: [...rooms].filter((id) => !hid(id) && !pictured.has(id)), caves: [...caves] }) : { levels: [] };
   const wpt = (p, y) => [p[0] * UNIT, y, p[1] * UNIT];
   for (const fl of floors.levels) {
@@ -656,6 +657,71 @@ export function shutIn(state, bl, keep, e) {
 }
 // The grey a part of a building the viewer has not explored is drawn in when the cut-away opens it (#2032): one flat colour, no floor, object or creature.
 export const MIST = [0.62, 0.64, 0.68];
+// #2072 (KT52 finding 2): the rock round a level below the land (grounds.js rockAround: { level, z, rings, cells: [[k, ring]], colour(ring) }): each cell a
+// matte block from the level's floor to just under the cut-wall height (a cut wall's coping stands proud of it), its top going dark ring by ring into the clear
+// colour, and a face of rock down to the floor on each side that meets a tile of the level, so the rooms are cut into the rock. A cell beside a tile that a wall
+// of the level crosses (a straightened wall runs through the middle of the hexes on either side of it) keeps only its own side of the wall's line, so no tooth of
+// rock stands out of the wall into the room. In the terrain mesh: no draw call, no shadow caster of its own (it is in no layer the sun draws).
+export const ROCK_DROP = 0.03;
+const ROCK_REACH = 0.75 * FT;       // a wall's line is carried this far past its ends (a player's pieces of one straight wall can stop short of a hex corner)
+// The part of a convex polygon (pts, each edge labelled by `lab`: the edge from pts[i] to pts[i + 1]) where f >= 0; a new edge along the line is labelled 'clip'.
+export function clipPoly(pts, lab, f) {
+  const P = [], L = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], fa = f(a), fb = f(b), at = () => { const t = fa / (fa - fb); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+    if (fa >= 0) { P.push(a); if (fb >= 0) L.push(lab[i]); else { L.push(lab[i]); P.push(at()); L.push('clip'); } }
+    else if (fb >= 0) { P.push(at()); L.push(lab[i]); }
+  }
+  return { pts: P, lab: L };
+}
+export function buildRock(b, G, map, rock) {
+  const lv = map.levels.find((l) => l.id === rock.level);
+  if (!lv) return 0;
+  const y0 = surfY(rock.z), top = y0 + MIST_H - ROCK_DROP;
+  // The walls of the level by the hexes their lines cross (carried ROCK_REACH past their ends), so a cell looks only at its own.
+  const near = new Map();
+  for (const w of map.walls) {
+    if (w.level !== lv.id) continue;
+    const a = [w.a[0] * UNIT, w.a[1] * UNIT], d = [(w.b[0] - w.a[0]) * UNIT, (w.b[1] - w.a[1]) * UNIT], len = Math.hypot(d[0], d[1]);
+    if (!len) continue;
+    const wl = { a, u: [d[0] / len, d[1] / len], len }, n = Math.ceil((len + 2 * ROCK_REACH) / 0.15);
+    for (let i = 0; i <= n; i++) {
+      const t = -ROCK_REACH + ((len + 2 * ROCK_REACH) * i) / n, k = cellCol(G.fromWorld(a[0] + wl.u[0] * t, a[1] + wl.u[1] * t));
+      let l = near.get(k); if (!l) near.set(k, (l = [])); if (l[l.length - 1] !== wl) l.push(wl);
+    }
+  }
+  let n = 0;
+  for (const [k, ring] of rock.cells) {
+    const h = cellParse(k), w = G.toWorld(h), j = 0.9 + 0.2 * jitter(h.q, h.r), c = rock.colour(ring).map((v) => v * (ring === 1 ? j : 1)), col = [...c, 1];
+    n++;
+    if (ring !== 1) { b.flatHex(w.x, w.z, top, 0, 1, col); continue; }
+    let poly = { pts: b.shape.map(([dx, dz]) => [w.x + dx, w.z + dz]), lab: b.shape.map((_, i) => i) };
+    for (const wl of near.get(k) ?? []) {
+      const along = (w.x - wl.a[0]) * wl.u[0] + (w.z - wl.a[1]) * wl.u[1], off = (w.x - wl.a[0]) * -wl.u[1] + (w.z - wl.a[1]) * wl.u[0];
+      if (Math.abs(off) >= 1 || Math.abs(off) < 0.05 || along < -1 - ROCK_REACH || along > wl.len + 1 + ROCK_REACH) continue;       // the line misses the hex, or runs through its middle
+      const sgn = Math.sign(off), f = (p) => sgn * ((p[0] - wl.a[0]) * -wl.u[1] + (p[1] - wl.a[1]) * wl.u[0]);
+      const cut = clipPoly(poly.pts, poly.lab, f);
+      // only where the wall stands: at least half the line's chord over the hex is within the wall's ends, carried ROCK_REACH past them (a player's pieces of a
+      // straight wall can stop short of each other at a hex corner, where the hex beyond pokes through)
+      const ts = cut.pts.filter((p) => Math.abs(f(p)) < 1e-6).map((p) => (p[0] - wl.a[0]) * wl.u[0] + (p[1] - wl.a[1]) * wl.u[1]);
+      if (ts.length < 2 || cut.pts.length < 3) continue;
+      const t0 = Math.min(...ts), t1 = Math.max(...ts), lap = Math.min(t1, wl.len + ROCK_REACH) - Math.max(t0, -ROCK_REACH);
+      if (lap >= 0.5 * (t1 - t0)) poly = cut;
+    }
+    const m = [poly.pts.reduce((s, p) => s + p[0], 0) / poly.pts.length, poly.pts.reduce((s, p) => s + p[1], 0) / poly.pts.length];
+    for (let i = 0; i < poly.pts.length; i++) { const p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length]; b.tri([q[0], top, q[1]], [p[0], top, p[1]], [m[0], top, m[1]], col); }
+    for (let i = 0; i < poly.pts.length; i++) {
+      const l = poly.lab[i];
+      let t = null;
+      if (l === 'clip') t = true;
+      else { const [sx, sz] = sideAt(b.shape, l); t = lv.tiles[cellCol(G.fromWorld(w.x + sx * 1.8, w.z + sz * 1.8))] ?? null; }
+      if (!t) continue;
+      const p = poly.pts[i], q = poly.pts[(i + 1) % poly.pts.length], lo = (t === true ? y0 : Math.min(y0, surfY(lv.z, t))) - SLAB, face = shade(c, 0.72 + 0.12 * jitter(h.q + i, h.r - i));
+      b.quad([p[0], top, p[1]], [q[0], top, q[1]], [q[0], lo, q[1]], [p[0], lo, p[1]], face);
+    }
+  }
+  return n;
+}
 // #2034: the height an unexplored part is drawn at beside a hero: the cut-wall height the shown rooms use (buildWalls' LOW), never to the roof.
 export const MIST_H = 1.15;
 // The yard of a keep (#2034): the columns of no building that the buildings and the walls shut in, so that a hero standing there is inside the outline of the keep. `footprint` is the set of
