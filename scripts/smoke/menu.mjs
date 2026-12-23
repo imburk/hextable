@@ -136,6 +136,22 @@ async function solo(browser, url, label, opts, large = false) {
           if (over.length || chips.some((c) => Math.abs(c.t - chips[0].t) > 2)) throw new Error(`the chips are not in a row clear of the column and the die (${size}): ${JSON.stringify({ chips, col, die })}`);
           if (size === 'tv') await shot(page, `menu-${tag}-sheet-tv`);
         }
+        // The die in the sheet's own corner (Setup, "Bottom right"): the column ends above the die, so the chips stay beside it, under the column, and do not jump left of the column.
+        if (!touch) {
+          for (const size of [large ? 'large' : 'normal', 'tv']) {
+            await page.evaluate((s) => { window.hextable.ui.setSize(s); window.hextable.drawer.setToken('right'); }, size); await menuStill(page);
+            const die = await box(page, '#btn-menu'), levels = await box(page, '#menu-levels'), row = await box(page, '#chips');
+            if (!row || !die || !levels || die.r < m.vw - 40 || row.r > die.l || die.l - row.r > 16 || row.b <= die.t || row.t >= die.b || row.t < levels.b - 1) throw new Error(`the die on the right: the chips are not beside it and under the sheet's column (${size}): ${JSON.stringify({ row, die, levels })}`);
+            await shot(page, `menu-${tag}-sheet-die-right-${size}`);
+          }
+          // A column that does leave no room (a narrower screen, the die in the middle): the row stands above the die, and the last-thing line stands above the row, not under it.
+          await page.evaluate((s) => { window.hextable.ui.setSize(s); window.hextable.drawer.setToken('center'); }, large ? 'large' : 'normal');
+          await page.setViewportSize({ width: 1100, height: 800 }); await menuStill(page);
+          await wait(page, () => document.body.classList.contains('chips-up'));
+          const row = await box(page, '#chips'), line = await box(page, '#lastline');
+          if (!row || !line || !apart(row, line)) throw new Error(`the chips' row is over the last-thing line: ${JSON.stringify({ row, line })}`);
+          await page.setViewportSize(opts.viewport); await menuStill(page);
+        }
         // the symbols of my characters at the top of the sheet: a thumb high, the one shown marked; a tap switches the sheet
         const sy = await page.evaluate(() => [...document.querySelectorAll('#c-chars .c-char')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.char, sel: b.getAttribute('aria-pressed') === 'true', name: b.getAttribute('aria-label'), w: r.width, h: r.height, on: r.left >= 0 && r.right <= innerWidth && r.top >= 0 }; }));
         if (sy.length !== 4 || sy.filter((x) => x.sel).length !== 1 || sy.find((x) => x.sel).id !== hero || sy.some((x) => x.w < 43.5 || x.h < 43.5 || !x.on || !x.name)) throw new Error(`the symbols at the top of the sheet: ${JSON.stringify(sy)}`);

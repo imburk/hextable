@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { menuPlan, turnChip, dieHome, menuHome, panelShape } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
+const { menuPlan, turnChip, dieHome, menuHome, panelShape, chipsUp } = await import(pathToFileURL(join(tmp, 'menuplan.js')));
 const { screenTurnLine, turnHome } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { lineHTML, markHTML } = await import(pathToFileURL(join(tmp, 'linkdot.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
@@ -172,4 +172,14 @@ test('the page: the drawer reads panelShape, the phone\'s menu leaves 44 px of m
   assert.match(css, /body\[data-menu-shape="columns"\]\[data-menu-wide="no"\] #drawer \{ width: calc\(\(100vw - 44px\) \/ var\(--ui\)\);/);
   assert.match(drawer, /const colW = open && kind === 'sheet' && shape === 'columns' \? `\$\{el\.offsetWidth\}px` : '0px'/, 'only the sheet\'s column takes room from the map\'s edge');
   assert.match(css, /#cam \{ right: calc\(12px \+ var\(--inset-r\)\); \}/, 'the camera buttons read it (Party and Fly do in style.css)');
+});
+
+test('Say, Undo and Redo go above the die only when a column on the right leaves them no room beside it: never with the die in that corner', () => {
+  const need = 160;
+  assert.equal(chipsUp({ column: 'right', token: 'center', room: 98, need }), true);
+  assert.equal(chipsUp({ column: 'right', token: 'center', room: 188, need }), false);
+  assert.equal(chipsUp({ column: 'right', token: 'left', room: 98, need }), true);
+  assert.equal(chipsUp({ column: 'right', token: 'right', room: -404, need }), false);      // 1280 wide, a 420 px column, the die's right edge at 1264: the column ends above the die
+  assert.equal(chipsUp({ column: null, token: 'center', room: -404, need }), false);
+  assert.match(readFileSync(join(here, '../drawer.js'), 'utf8'), /toggle\('chips-up', chipsUp\(\{[^}]*token: tokenAt/);
 });

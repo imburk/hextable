@@ -176,6 +176,8 @@ body.drawer-over #drawer { z-index: 12; } body.drawer-over #drawer-scrim { z-ind
 #ring-note button { flex: none; min-height: 44px; }
 /* no room beside the die before the sheet's column (drawer.js `chips-up`): Say, Undo and Redo stand in one row above it, ending at the column, and never over its filters */
 @media (min-height: 501px) { body.chips-up[data-menu-shape="columns"] #chips#chips { left: auto; right: calc(var(--inset-r, 0px) + 8px); bottom: calc(max(16px, var(--safe-b)) + 84px); max-width: none; flex-direction: row; flex-wrap: nowrap; } }
+/* that row is where the last-thing line stands (style.css `#lastline`): the line goes above it (the chips are zoomed under Large and TV text, the line is not: hence --ui) */
+@media (min-height: 501px) { body.chips-up[data-menu-shape="columns"] #lastline { bottom: max(var(--ll-bottom, 96px), calc((max(16px, var(--safe-b)) + 134px) * var(--ui, 1))); } }
 /* the fan of symbols round the die (one-token-menu.md, Decision 4c; a setting, off unless turned on: menu.md): 52 px round buttons on rings; the die is above it and does not move */
 #menu-arc { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
 #menu-arc[hidden] { display: none; }

@@ -27,7 +27,7 @@
 import { mapTap } from './passtap.js';
 import { current } from './shared/engine.js';
 import { symbol, placeSymbol } from './symbols.js';
-import { dieHome, menuHome, panelShape } from './menuplan.js';
+import { chipsUp, dieHome, menuHome, panelShape } from './menuplan.js';
 import { arcLayout, arcShape } from './menuarc.js';
 import { dieName } from './confirm.js';
 import { dwellTimer } from './scrolltip.js';
@@ -387,8 +387,8 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
       if (bs.getPropertyValue('--inset-l') !== l) bs.setProperty('--inset-l', l);
       if (bs.getPropertyValue('--inset-r') !== r) bs.setProperty('--inset-r', r);
       // Say, Undo and Redo stand beside the die; with no room there before the sheet's column (a TV's or Large text, a narrow computer) they stand in a row above it (drawer.css).
-      const k = currentK(), room = r === '0px' ? Infinity : innerWidth - el.offsetWidth * k - pageRect(token).right;
-      document.body.classList.toggle('chips-up', room < CHIPS_ROOM * k); }
+      const k = currentK(), room = innerWidth - el.offsetWidth * k - pageRect(token).right;
+      document.body.classList.toggle('chips-up', chipsUp({ column: r === '0px' ? null : 'right', token: tokenAt, room, need: CHIPS_ROOM * k })); }
 
     // The list's rows: which can be reached. A page with sections has one open (its bars pinned above and below it), none (every bar with its tip), or all.
     for (const [id, t] of Object.entries(TABS)) {

@@ -65,6 +65,13 @@ export function menuHome({ folded = null, menuOut = false } = {}) {
   return Array.isArray(folded) && folded.length && folded[0] !== 'sheet' ? 'back' : 'open';
 }
 
+// Whether Say, Undo and Redo leave the die's side and stand in a row above it (drawer.css `chips-up`): only when the sheet's column is out on the right, the die is not in that
+// corner, and there is less than `need` px between the die and the column. With the die in the column's own corner the column ends above the die and the chips stand beside it.
+//   column: the side the sheet's column is out on, or null; token: where the die sits ('center' | 'left' | 'right'); room: px from the die's right edge to a column on the right.
+export function chipsUp({ column = null, token = 'center', room = Infinity, need = 0 } = {}) {
+  return column === 'right' && token !== 'right' && room < need;
+}
+
 // The shape the one panel takes from its page (docs/specs/menu.md, Decisions 3 and 5; stage M3). `leaf` is the page ('sheet', 'turns', ... or null for the list), `cols` whether the screen
 // is one with room for a column (900 px wide, or a phone on its side), `side` the side the menu comes from (Setup's choice, the left unless it says the right).
 //   kind: 'sheet' (the die's panel) or 'menu' (the menu button's);
