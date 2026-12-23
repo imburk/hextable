@@ -34,6 +34,13 @@ const mapCache = new WeakMap();
 // The building's name, its rooms, its tiles' type, its region and its name, every wall inside the footprint, every object but a door, every creature and every level's name are never in it, and a door in an outer wall is a piece
 // of wall (its state is not told) until it is sent as an object, as a door is once a tile beside it is sent. A wall that does not run along the footprint's edge (through the middle of a hex) is not an outer wall by this test and is left out.
 // view-fields.js `SHELL_FIELDS` says it field by field.
+// The outer shell (#2072, KT52 finding 1): a map with a `backdrop` stands in the open (its author says so, and players are sent the backdrop), so what stands on it is seen from afar, as the DM's desk draws it:
+//   - every building of the map is sent, not only one beside a tile that is sent;
+//   - each column has its own top, the highest surface of the map in it at or above its ground (a tower over a roof, a wall-walk over the gate): what is seen from above, never a floor under it;
+//   - a column whose top stands more than ROOF_CLEAR over its ground is roofed even with no floor under it (a roof or a wall-walk over air);
+//   - an outer wall comes from the lowest level of its own column at or above the ground, and stands from the building's ground to that column's top.
+// What is inside is told no more than before: the rooms' walls, the doors (a door not sent is a piece of wall), a secret door, objects, creatures and the levels between the ground and the top are not in it.
+// A map without a backdrop has the shell as above.
 export const ROOF_CLEAR = 5;
 // Pieces of one level and kind that lie along one line and meet or overlap, as one piece from the lowest end to the highest (review of #2067). An undiscovered door
 // is a piece of wall here, so a straight wall with a secret door in it is sent as the one piece it would be without the door, not as pieces that end at the door's
@@ -76,6 +83,7 @@ function joinLines(list) {
 const WALL_FEET = 10, STEP = 2.5, SIDE = 1.5, EPS = 0.01, MAX_RINGS = 40;
 const r2 = (v) => Math.round(v * 100) / 100;
 function shellOf(map, G, sentLevels, objectIds) {
+  const wide = !!map.backdrop;       // #2072: the outer shell
   // The ground the party knows of a sent column is the lowest surface it was sent a tile of there at or above the map's datum (z 0: the map format has no other, and a new map's first level stands at 0), and only when it has none at or above
   // the datum its highest: a lawn over an explored cellar is 0 (never -10), the floor under an explored upper room is the ground (never the room), a column sent only as a cellar is -10. Not the level with most tiles
   // (a cellar the party has seen that is larger than the lawn over it would be ground) and not the highest (two upper rooms over a hidden floor would raise it). It reads what was sent of that column alone, and what is hidden never.
@@ -91,9 +99,10 @@ function shellOf(map, G, sentLevels, objectIds) {
   for (const l of map.levels) for (const k in l.tiles) { if (sent.has(k)) continue; let a = all.get(k); if (!a) all.set(k, a = []); a.push({ z: l.z + (l.tiles[k].h ?? 0), lz: l.z }); }
   // Only a column that might be roofed needs its ground: one pass outward from the sent columns (all the rings at once) gives each such column the lowest ground of the nearest columns that have one, to MAX_RINGS away.
   const need = new Set();
-  for (const [k, a] of all) { let lo = Infinity, hi = -Infinity; for (const x of a) { if (x.z < lo) lo = x.z; if (x.z > hi) hi = x.z; } if (hi - lo > ROOF_CLEAR) need.add(k); }
   let globalLo = Infinity;
   for (const v of sent.values()) if (v.z < globalLo) globalLo = v.z;
+  // #2072: in the open a column may be a roof over air, so any column that reaches more than ROOF_CLEAR over the lowest ground sent may be roofed.
+  for (const [k, a] of all) { let lo = Infinity, hi = -Infinity; for (const x of a) { if (x.z < lo) lo = x.z; if (x.z > hi) hi = x.z; } if (hi - lo > ROOF_CLEAR || (wide && hi - globalLo > ROOF_CLEAR)) need.add(k); }
   const near = new Map();
   if (need.size) {
     const seen = new Set(sent.keys());
@@ -112,7 +121,7 @@ function shellOf(map, G, sentLevels, objectIds) {
     if (!need.has(k)) continue;
     const g = groundNear(k), kept = a.filter((x) => x.z >= g - EPS);
     if (!kept.length) continue;
-    const lo = Math.min(...kept.map((x) => x.z)), hi = Math.max(...kept.map((x) => x.z));
+    const lo = wide ? g : Math.min(...kept.map((x) => x.z)), hi = Math.max(...kept.map((x) => x.z));
     if (hi - lo > ROOF_CLEAR) cols.set(k, { g, hi, lz: Math.min(...kept.map((x) => x.lz)) });
   }
   if (!cols.size) return null;
@@ -123,11 +132,11 @@ function shellOf(map, G, sentLevels, objectIds) {
     const members = [k], todo = [k];
     of.set(k, null);
     while (todo.length) for (const n of G.neighbors(parse(todo.pop()))) { const nk = col(n); if (cols.has(nk) && !of.has(nk)) { of.set(nk, null); members.push(nk); todo.push(nk); } }
-    if (!members.some((m) => G.neighbors(parse(m)).some((n) => sent.has(col(n))))) continue;
+    if (!wide && !members.some((m) => G.neighbors(parse(m)).some((n) => sent.has(col(n))))) continue;
     const outer = members.filter((m) => G.neighbors(parse(m)).some((n) => !cols.has(col(n))));      // never empty: a run of columns has an edge
     const id = info.length, base = Math.min(...members.map((m) => cols.get(m).g)), top = Math.max(...outer.map((m) => cols.get(m).hi));
     info.push({ base, top, floor: Math.min(...members.map((m) => cols.get(m).lz)) });
-    for (const m of members) { of.set(m, id); tiles.push({ k: m, base, top, b: id }); }
+    for (const m of members) { of.set(m, id); tiles.push({ k: m, base, top: wide ? cols.get(m).hi : top, b: id }); }
   }
   if (!info.length) return null;
   tiles.sort((p, q) => (p.k < q.k ? -1 : p.k > q.k ? 1 : 0));
@@ -146,7 +155,9 @@ function shellOf(map, G, sentLevels, objectIds) {
       if (b1 !== b2 && (b1 !== null || b2 !== null)) {
         const bld = b1 ?? b2, at = G.cell(mx + (b1 !== null ? nx : -nx) * SIDE, my + (b1 !== null ? ny : -ny) * SIDE), f = info[bld];
         // Only the ground floor's wall is the building's (a level under the ground is dropped, an upper floor's or an attic's is inside), from the ground to the top.
-        if (lv.tiles[col(at)] && Math.abs(lv.z - f.floor) < EPS && f.base + lift < f.top) hit = { bld, z0: f.base + lift, z1: f.top };
+        // #2072: in the open, the ground floor and the top of the wall's own column.
+        const c = wide ? cols.get(col(at)) : null, floor = c ? c.lz : f.floor, top = c ? c.hi : f.top;
+        if (lv.tiles[col(at)] && Math.abs(lv.z - floor) < EPS && f.base + lift < top) hit = { bld, z0: f.base + lift, z1: top };
       }
       if (hit && run && run.bld === hit.bld && run.z0 === hit.z0 && run.z1 === hit.z1 && run.kind === kind) run.b = [r2(a[0] + dx * ((i + 1) / n)), r2(a[1] + dy * ((i + 1) / n))];
       else { close(); if (hit) run = { a: [r2(a[0] + dx * (i / n)), r2(a[1] + dy * (i / n))], b: [r2(a[0] + dx * ((i + 1) / n)), r2(a[1] + dy * ((i + 1) / n))], z0: hit.z0, z1: hit.z1, kind, bld: hit.bld }; }

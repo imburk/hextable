@@ -1246,7 +1246,9 @@ export class ThreeRenderer {
     const b = new Builder(gridOf(s.map));
     if (sig) {
       const stone = outsideStone(th), roof = [stone[0] * 0.8, stone[1] * 0.8, stone[2] * 0.84, 1], mist = [...MIST, 1];       // #2068 look pass: the roof a flagstone a shade under the walls' stone
-      const parts = this.#shellParts(), cut = this.shellCut;
+      const parts = this.#shellParts(), cut = this.shellCut, G = gridOf(s.map);
+      // #2072: the drawn height of each closed roof of the footprint that is not cut (a cut column is low mist: the face over it goes down to its ground).
+      const lowerTop = new Map((parts?.blocks ?? []).map((c) => [c.k, this.shellOpen ? null : cut.cols.has(c.k) ? c.low - MIST_H : c.y]).filter(([, y]) => y !== null));
       // A column of grey mist: low, the cut-wall height the shown rooms use, never to the roof; flat where it would hide a creature.
       const block = (c, y, h) => {
         const top = b.cellRing(c.w.x, c.w.z, 1.02, y + h), bot = b.cellRing(c.w.x, c.w.z, 1.02, y - 0.35);
@@ -1264,6 +1266,14 @@ export class ThreeRenderer {
           const [q, r] = c.k.split(',').map(Number), f = 0.94 + 0.1 * jitter(q, r), slate = [roof[0] * f, roof[1] * f, roof[2] * f, 1];       // each column's flagstones a little lighter or darker
           b.flatHex(c.w.x, c.w.z, c.y, 0, 1.01, slate);
           for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], roof); }
+          // #2072: the outer shell has a top for each column (a tower over a roof, a wall-walk over the gate): the side of a column over a lower one of the footprint is a face of the outside stone, down to the lower roof.
+          // (The footprint's own edge has the shell's walls; a face there would stand out of a straightened wall as a saw.)
+          for (let i = 0; i < top.length; i++) {
+            const n = (i + 1) % top.length, mx = (top[i][0] + top[n][0]) / 2, mz = (top[i][2] + top[n][2]) / 2;
+            const nb = lowerTop.get(cellCol(G.cell((c.w.x + 1.6 * (mx - c.w.x)) / UNIT, (c.w.z + 1.6 * (mz - c.w.z)) / UNIT)));
+            if (nb === undefined || nb > c.y - 0.3) continue;
+            b.quad(top[i], top[n], [top[n][0], nb, top[n][2]], [top[i][0], nb, top[i][2]], stone);
+          }
         }
       }
       for (const pw of parts?.walls ?? []) {
