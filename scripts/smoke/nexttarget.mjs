@@ -159,7 +159,7 @@ export async function nextTargetAims(browser, url, label, opts) {
           const p = R.screenOf(S.entities[id].pos);
           return { id, on: whole(id), x: p?.x, y: p?.y };
         });
-      }, WHOLE);
+      }, CORNER);
       const btn = () => page.evaluate(() => { const b = document.getElementById('hint-next'); return { shown: !b.hidden && b.getClientRects().length > 0, text: b.textContent, h: b.getBoundingClientRect().height }; });
       const closeIn = async (id, mustOff) => {       // as close as it takes: some lit creatures, not all, are out of reach of a finger
         let off = [];
@@ -249,13 +249,17 @@ export async function nextTargetAims(browser, url, label, opts) {
 // ---------- #1823: the turn of a hero on a phone, "Next target" for a creature cut by the edge, and a tap on a foe over a friend ----------
 // Five heroes stand in a line (the four ready-made ones and a wizard, Ria, at the end), three goblins flush against its end by her and two wolves 35 and 40 ft from her. A fight is begun and it comes to Ria's turn.
 // Where a creature "is whole" is asked the way a finger would: its body (foot, head, a finger's width each side) is inside the window (6 px in, the page's own margin) and the page under its foot, its head and its middle is the map.
-const WHOLE = `(id) => {
+// The menu button and the turn chip (menu.md) are small controls in the corner of the map: a creature partly under one is still tapped on the rest of it (#1799: a small box hides only what is
+// under it), so `CORNER` lets a point lie under them while another is on the map. Every other box over the map, and the edge of the window, still counts.
+const bodyAsk = (small) => `(id) => {
   const R = window.hextable.R, b = R.bodyOf(id); if (!b) return false;
   const r = b.r, x0 = Math.min(b.x, b.head.x) - r, x1 = Math.max(b.x, b.head.x) + r, y0 = Math.min(b.y, b.head.y), y1 = Math.max(b.y, b.head.y);
-  const on = (x, y) => document.elementFromPoint(x, y)?.id === 'gl';
+  const at = (x, y) => document.elementFromPoint(x, y), on = ([x, y]) => at(x, y)?.id === 'gl', under = ([x, y]) => ${small ? `!!at(x, y)?.closest('${small}')` : 'false'};
   const die = document.getElementById('btn-menu'), floor = die && !die.hidden && die.getClientRects().length ? die.getBoundingClientRect().top - 6 : innerHeight - 6;       // the page counts the die's row as the strip along the bottom
-  return x0 >= 6 && x1 <= innerWidth - 6 && y0 >= 6 && y1 <= Math.min(innerHeight - 6, floor) && on(b.x, b.y + 6) && on(b.head.x, b.head.y - 6) && on((b.x + b.head.x) / 2, (b.y + b.head.y) / 2);       // 6 px past the foot and the head, the page's own margin round the bars
+  const pts = [[b.x, b.y + 6], [b.head.x, b.head.y - 6], [(b.x + b.head.x) / 2, (b.y + b.head.y) / 2]];       // 6 px past the foot and the head, the page's own margin round the bars
+  return x0 >= 6 && x1 <= innerWidth - 6 && y0 >= 6 && y1 <= Math.min(innerHeight - 6, floor) && pts.some(on) && pts.every((p) => on(p) || under(p));
 }`;
+const WHOLE = bodyAsk(''), CORNER = bodyAsk('#menu-open, #turn-chip');
 const wholeOf = (page, ids) => page.evaluate(([w, list]) => { const f = eval(w); return list.map((id) => [id, f(id)]); }, [WHOLE, ids]);
 async function lineUp(page, { flush = 3, far = 2, farAt = 5 } = {}) {
   await open(page, page.__url); await playSolo(page);

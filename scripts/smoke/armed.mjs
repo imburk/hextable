@@ -532,8 +532,10 @@ async function crowd(browser, url, label, opts) {
         const void_ = await page.evaluate(() => {
           const R = window.hextable.R, was = R.onTap, rec = []; R.onTap = (raw) => rec.push(raw);
           try {
+            // A finger's width of map all round: a touch beside a button (the menu button in the corner) is given to the button by the browser.
+            const clear = (x, y) => [-24, 0, 24].every((dx) => [-24, 0, 24].every((dy) => document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, x + dx)), Math.min(innerHeight - 1, Math.max(0, y + dy)))?.id === 'gl'));
             for (let y = 6; y < innerHeight - 150; y += 8) for (let x = 6; x < innerWidth - 6; x += 8) {
-              if (document.elementFromPoint(x, y)?.id !== 'gl') continue;
+              if (!clear(x, y)) continue;
               rec.length = 0; R.tapAt(x, y, 'touch'); if (rec[0]?.none) return { x, y };
             }
           } finally { R.onTap = was; }

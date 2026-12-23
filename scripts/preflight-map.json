@@ -1599,5 +1599,16 @@
     ],
     "smoke": [],
     "why": "#2065: a cast out of a fight that catches party members widens the arena (tsunami) and a foe hurt by such a cast holds a won fight open (left-in-space); both broke in CI after #2057 and preflight did not pick them"
+  },
+  {
+    "when": [
+      "packages/client/menuplan.js",
+      "packages/client/drawer.js",
+      "packages/client/drawer.css",
+      "packages/client/index.html"
+    ],
+    "tests": [],
+    "smoke": ["armed", "items", "dieconfirm", "nextaims"],
+    "why": "#2063: the menu button, the turn chip, End turn and the die's name broke these four in CI only (PR #2070): a tap at the corner lands on the menu button, the sheet no longer says End turn, the die is called Your character, and a creature partly under the turn chip is still in view"
   }
 ]

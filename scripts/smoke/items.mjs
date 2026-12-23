@@ -162,12 +162,15 @@ async function items(browser, url, label, opts, tag) {
         await wait(page, () => document.querySelector('#c-name').textContent === 'Orla' && document.querySelector('#card').dataset.situation === 'wait');
         await openMenu(page, 'sheet');
         // M4 / R29: in a fight, what cannot be used now is not shown. Out of turn nothing of the Inventory can be (no use, no equip, no give, no drop), so its section is not there,
-        // no button of it is on the page to be tapped, and the Character screen says it is not her turn.
+        // no button of it is on the page to be tapped, and the turn chip says it is not her turn.
         await wait(page, () => document.querySelector('#c-name')?.textContent === 'Orla');
         // (The table's DM may always set the light, so in this solo game the section can be there with that one row: it is the only row that may be.)
         const shownNow = await page.$$eval('#ap-items [data-row], #ap-items [data-gact]', (r) => r.filter((x) => x.getBoundingClientRect().height > 0 && !x.closest('[hidden]')).map((x) => x.dataset.row || x.dataset.gact));
         if (shownNow.some((k) => k !== 'light')) throw new Error(`out of turn the Inventory still shows ${shownNow.join(', ')}`);
-        if (!/turn/i.test(await text(page, '#status-block'))) throw new Error('the status block does not say whose turn it is');
+        // Whose turn it is is said by the turn chip (menu.md, Decision 4), which stays on screen beside the open sheet: it names the creature up, and it is not her.
+        const up = await state(page, (S) => S.entities[S.encounter.order[S.encounter.turn].id].name);
+        const chipSays = await page.evaluate(() => { const c = document.getElementById('turn-chip'), r = c.getBoundingClientRect(); return { seen: !c.hidden && c.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), text: c.dataset.text ?? '' }; });
+        if (!chipSays.seen || !chipSays.text.includes(up) || chipSays.text.includes('Orla')) throw new Error(`the turn chip does not say it is ${up}'s turn, not Orla's: ${JSON.stringify(chipSays)}`);
         const before = JSON.stringify((await sheetOf()).items);
         await page.evaluate(() => window.hextable.act({ type: 'equip', actor: Object.values(window.hextable.state.entities).find((e) => e.name === 'Orla').id, item: 'i3', on: true }));
         await idle(page); await closePanels(page);
