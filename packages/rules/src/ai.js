@@ -111,7 +111,7 @@ export function aiStep(s, id, opts) {
     // It does not act on creatures it has not found.
     const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o) && there(o));      // a creature merged with stone is never picked
     // One whose stat block has Stealth may open the fight by hiding, if it is somewhere it can.
-    const hid = openHide(k, e);
+    const hid = openHide(k, e, foes);
     if (hid) return hid;
     // A sleeping ally beside it (or that it can walk to) is shaken awake, if that is worth more than its own turn's attack (#1657, DEBT T354): before the foes are asked for, since a monster that has found none is still beside its ally.
     const wake = shakeStep(k, e, foes);
@@ -220,14 +220,26 @@ function bonusFor(s, e, kind) {
   return { bonus: true };
 }
 // Round one: a creature whose stat block has Stealth opens by hiding (as a Bonus Action if it has one for it: Nimble Escape, Cunning Action, a spell).
-function openHide(k, e) {
+// Not one already hidden, and not with its action where it has a foe to reach and attack this turn (#2096): the Gargoyles of a staged start, shown as they joined, tried to hide beside a lone hero and did nothing else.
+function openHide(k, e, foes) {
   const b = k.encounter.budget;
-  if (k.encounter.round !== 1 || e.hiding || e.skillBonus?.stealth === undefined) return null;
+  if (k.encounter.round !== 1 || e.hiding || e.hidden || e.skillBonus?.stealth === undefined) return null;
   const nimble = !!e.features?.nimbleEscape, lent = nimble ? null : bonusFor(k, e, 'hide');
   // One that holds Hide as a Bonus Action tries it that once: a failed check leaves it unhidden, and it does not try again with the action it needs to attack.
   const holds = nimble || bonusActsOf(k, e).includes('hide');
   if (!(nimble ? b.bonus > 0 : lent || (b.action > 0 && !holds)) || hideProblem(k, e)) return null;
+  if (!nimble && !lent && strikesThisTurn(k, e, foes)) return null;
   return { type: 'hide', actor: e.id, ...(lent ?? {}) };
+}
+// Is there one of `foes` it can reach and attack this turn: from where it stands, or from a place its movement takes it (no Dash, which would cost the action)? Its attacks and saves aimed at one creature; areas are not asked.
+// One that can't attack (`bond.noAttack`) has none. `ways`: the places it can reach, when the caller has them (asked only if nothing is in reach from here).
+function strikesThisTurn(s, e, foes, ways = () => moveOptions(s, e)) {
+  if (e.bond?.noAttack || !foes.length) return false;
+  const fars = e.actions ? profiled(e.actions).filter((x) => x.p.harmful && x.p.time === 'action' && x.p.aim === 'creature' && !actionSpent(e, x.def)).map((x) => x.p.far)
+    : (e.attacks ?? []).filter((a) => !spareStrike(e, a)).map((a) => (a.type === 'ranged' ? a.range?.[1] : a.reach ?? FT));
+  if (!fars.length) return false;
+  const far = Math.max(...fars), from = (h) => foes.some((f) => apartAt(s, e, h, f, f.pos) * FT <= far && unblocked(s, { ...e, pos: h }, f));
+  return from(e.pos) || [...ways().values()].some((v) => v.canStop && from(v.h));
 }
 // A step that leaves a foe's reach provokes its Opportunity Attack: with a Bonus Action to Disengage it takes that first (the step follows on the next call).
 // Judged from where it stands now, for the foes it knows of, as `guard` does; a step through another foe's reach is not looked for. The brain walks away from a foe
@@ -394,8 +406,13 @@ function profiled(actions) {
 const barredDef = (s, e, t, def) => { return !!(makesRangedWeapon(def) && rangedBarred(s, e, t, { name: def.name, type: 'ranged' })); };
 function withActions(s, e, foes, lim = {}) {
   const id = e.id, end = { type: 'endTurn', actor: id }, b = s.encounter.budget;
-  // Nearest first, then the most hurt, then by id, so the order never depends on anything else.
-  const order = [...foes].sort((x, y) => apart(s, e, x) - apart(s, e, y) || byHp(e, x, y) || (x.id < y.id ? -1 : 1));
+  // A monster that flies with Flyby goes first for a foe with no ally beside it that it can reach this turn (#2096); for any other creature no foe is `prey`.
+  const swoops = lone(e) && !lim.noAttack && flyby(s, e, [], true);
+  let laid = null;
+  const places = () => (laid ??= moveOptions(s, e));          // the places it can reach, laid out once for this step
+  const prey = new Set(swoops ? foes.filter((f) => !foes.some((o) => o.id !== f.id && apart(s, f, o) <= 1) && strikesThisTurn(s, e, [f], places)) : []);
+  // Prey first, then nearest, then the most hurt, then by id, so the order never depends on anything else.
+  const order = [...foes].sort((x, y) => prey.has(y) - prey.has(x) || apart(s, e, x) - apart(s, e, y) || byHp(e, x, y) || (x.id < y.id ? -1 : 1));
   const all = profiled(e.actions).filter((x) => x.p.harmful && !actionSpent(e, x.def) && (x.p.time === 'action' || b.bonus > 0) && !(lim.noAttack && rolled(x.p)));
   const reaches = (x, t) => x.p.aim === 'creature' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !barredDef(s, e, t, x.def) && !partRefusal(asked(s), e, x.def, [t]) && !(x.def.target.creature?.reach !== undefined && shelledReach(s, e, t, x.def.target.creature.reach));      // Antilife Shell: no reaching through it
   const act = (x, extra) => ({ type: 'act', actor: id, action: x.def.id, ...extra });
@@ -489,10 +506,40 @@ function withActions(s, e, foes, lim = {}) {
   };
   const attackFrom = (list) => (h, only) => { const from = { ...e, pos: h }; return (only ? [only] : order).some((t) => list.some((x) => reachesFrom(x, t, h, from))) || (!only && all.some((x) => x.p.aim === 'area' && x.p.time === 'action' && areaFrom(x, h, from))); };
   const nothingHere = () => !strike(main(all).filter((x) => x.p.aim === 'creature')) && !areas.some((z) => z.x.p.time === 'action');
+  // To a place from which one of `list` makes a melee attack on `t` (any foe without it): a flight if one does, so that nothing is provoked on the way (Flyby), else the cheapest way there is. Null: no such place.
+  const meleeFrom = (list, t) => (h) => { const from = { ...e, pos: h }; return (t ? [t] : order).some((o) => list.some((x) => x.p.roll === 'melee' && reachesFrom(x, o, h, from))); };
+  const swoopTo = (list, t) => {
+    const reach = places(), can = meleeFrom(list, t);
+    const from = [...reach.values()].filter((v) => v.canStop && v.cost > 0 && can(v.h)).sort((x, y) => x.cost - y.cost);
+    const to = from.find((v) => flightTo(s, e, v.h, reach)) ?? from[0];
+    return to ? { type: 'move', actor: id, to: to.h } : null;
+  };
+  // Flyby (#2096): its attacks made and still in a foe's reach, it flies out of every foe's reach, as far as a foe could not walk up to on its turn where it can (else as far as it can), and the cheapest way there.
+  // Only by a way that is a flight (`flightTo`), so nothing is provoked. Not after a Dash (it has not attacked), nor while it holds a creature.
+  const flyOff = () => {
+    if (!swoops || b.dashes > 0 || holdsOf(asked(s), e).length) return null;
+    const near = new Map(foes.map((f) => [f.id, foeReach(s, f)]));
+    const gap = (pos) => Math.min(...foes.map((f) => apartAt(s, e, pos, f, f.pos) - near.get(f.id)));
+    if (!(gap(e.pos) <= 0)) return null;
+    const enough = Math.max(...foes.map((f) => Math.ceil(speedOf(s, f) / FT))) + 1, reach = places();
+    let best = null;
+    for (const v of reach.values()) {
+      if (!v.canStop) continue;
+      const g = Math.min(gap(v.h), enough);
+      if (g <= 0 || (best && (g < best.g || (g === best.g && v.cost >= best.cost)))) continue;
+      if (flightTo(s, e, v.h, reach)) best = { g, cost: v.cost, h: v.h };
+    }
+    return best && { type: 'move', actor: id, to: best.h };
+  };
   const closeIn = (list) => {
-    if (!(meleeIn(list) && !stays() && moveLeft(s, e, b) >= FT && !order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t))))) return null;
+    if (!meleeIn(list) || stays() || moveLeft(s, e, b) < FT && !swoops) return null;
+    // Flyby: to its prey, though another foe is in reach from here; and once it is attacking, only to a place it can attack from (never back toward the foes it has just flown from).
+    if (swoops && prey.has(order[0]) && !list.some((x) => x.p.roll === 'melee' && reaches(x, order[0]))) { const mv = swoopTo(list, order[0]); if (mv) return mv; }
+    if (order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t)))) return null;
+    if (swoops && (b.attacks || b.action < 1)) return swoopTo(list);
+    if (moveLeft(s, e, b) < FT) return null;
     if (!lone(e) || !nothingHere()) return approach(s, e, foes);
-    return closing(s, e, foes, (h, only) => { const from = { ...e, pos: h }; return (only ? [only] : order).some((t) => list.some((x) => x.p.roll === 'melee' && reachesFrom(x, t, h, from))); }, 'walk');
+    return closing(s, e, foes, (h, only) => meleeFrom(list, only)(h), 'walk');
   };
 
   // In the middle of a Multiattack: make the next attack, moving first if nothing reaches.
@@ -504,7 +551,7 @@ function withActions(s, e, foes, lim = {}) {
     if (hit) return hit;
     const area = areas.find((z) => left.includes(z.x));
     if (area) return act(area.x, area.at.extra);
-    return end;                                      // whatever is left cannot reach anyone: it is lost
+    return flyOff() || end;                          // whatever is left cannot reach anyone: it is lost
   }
   // A Bonus Action (a gaze, a nimbus) when it would catch two or more; then the turn goes on.
   const quick = areas.find((z) => z.x.p.time === 'bonus' && z.at.n >= 2);
@@ -523,7 +570,7 @@ function withActions(s, e, foes, lim = {}) {
     // It Dashed this turn and has feet left (#1482, DEBT T251 (2)): it walks on toward its foes as it walks in before its action, and as `withAttacks` does, by the same test
     // (a melee attack of its own that reaches nobody). Its turn ends when no move brings it nearer. Only in a turn with a Dash: a monster that has attacked, or breathed
     // from where it stood, does not walk afterwards (playnotes-667.test.js, note 5).
-    return (b.dashes > 0 && ((parts && closeIn(parts)) || closeIn(weapons))) || end;
+    return flyOff() || (b.dashes > 0 && ((parts && closeIn(parts)) || closeIn(weapons))) || end;
   }
   // Held, and nothing to hit from here: it gets out (escaping).
   const freed = escaping(s, e, order.some((t) => main(all).some((x) => x.p.aim === 'creature' && reaches(x, t))) || areas.some((z) => z.x.p.time === 'action'));
@@ -1088,7 +1135,7 @@ function companionPlan(s, e, mode) {
   }
   // 'free': as a monster plays, but never an attack for one that can't attack.
   const end = { type: 'endTurn', actor: id }, b = k.encounter.budget, noAttack = e.bond.noAttack === true;
-  const hid = openHide(k, e);
+  const hid = openHide(k, e, foes);
   if (hid) return hid;
   const wake = km && shakeStep(k, e, foes, { m: km, aims: noAttack ? [] : foes, leash });
   if (wake) return wake;
