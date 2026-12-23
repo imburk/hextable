@@ -653,7 +653,11 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const usual = radius, caught = opts?.caught ?? [];
   radius = caught.reduce((r, t) => Math.max(r, G.dist(center, t.pos)), radius);
   if (radius > usual) for (const h of G.range(center, radius)) if (hasColumn(s.map, h)) arena[col(h)] = 1;
-  const holds = (e) => !!arena[col(e.pos)] && (radius === usual || e.side === 'party' || G.dist(center, e.pos) <= usual || caught.includes(e));
+  // A fight started from a staged encounter (`opts.only`, dm.js; #2078) is with that encounter's creatures and those of its room: whatever else stands in the arena (the creatures of the next room, another
+  // encounter) is left as it was, out of the fight and out of every note, and `apart` on the fight says who (`standingOut`, encounter.js: a won fight is not held open for them, nor are they named).
+  const only = opts?.only ?? null;
+  const reaches = (e) => !!arena[col(e.pos)] && (radius === usual || e.side === 'party' || G.dist(center, e.pos) <= usual || caught.includes(e));
+  const holds = (e) => reaches(e) && (!only || e.side === 'party' || only(e));
   // Whatever is somewhere the party has not seen stays out of it until that place is revealed. The creature is asked, not its position (`unseenCreature`, as `concealed` asks: #1449, DEBT T209): a foe in
   // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out. Whether it flies is read from the state (`aloft`, #1513, DEBT T210): one under the Fly spell or on a mount that flies is in the air there too.
   const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => holds(e) && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
@@ -669,8 +673,8 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   // characters), and the names follow.
   if (opts?.dm) {
     // A foe a module staged (`enc`) is hidden until its room is shown; it is a foe of the fight at hand, so it is named too (#2024) though it is not put in the order unseen (the DM's own hidden creature is not named).
-    const out = Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side !== 'party' && !e.hidden && arena[col(e.pos)] && !who.includes(e));
-    const named = [...out, ...Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side === 'foe' && e.hidden && e.enc && arena[col(e.pos)] && !who.includes(e))];
+    const out = Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side !== 'party' && !e.hidden && arena[col(e.pos)] && (!only || only(e)) && !who.includes(e));
+    const named = [...out, ...Object.values(s.entities).filter((e) => !e.dead && !e.melded && e.side === 'foe' && e.hidden && e.enc && arena[col(e.pos)] && (!only || only(e)) && !who.includes(e))];
     const words = (list) => { const rooms = placesOf(s, list), many = list.length > 1; return { many, names: list.map((e) => e.name).join(', '), where: rooms.length ? ` (${rooms.join(', ')})` : '', show: rooms.length > 1 ? 'those places' : rooms.length ? rooms[0] : 'the place' }; };
     if (!who.some((e) => e.side === 'foe') && out.some((e) => e.side === 'foe')) {
       const { many, names, where, show } = words(out);
@@ -697,6 +701,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
     knew: Object.values(s.entities).filter((e) => e.side === 'foe' && !e.hidden && holds(e) && !unseenCreature(s.map, e, (c) => aloft(s, c))).map((e) => e.id),      // the foes the party knew of at the call (#2024): the only ones a won fight is held open for
     order: null, where: fightPlace(s, center, who), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
   };
+  if (only) { const apart = Object.values(s.entities).filter((e) => !e.dead && e.side !== 'party' && reaches(e) && !only(e)).map((e) => e.id); if (apart.length) s.encounter.apart = apart; }
   // Each rolls, in the order the creatures are kept, but a companion whose turn is its master's and whose master
   // is in the fight: it takes the master's count, straight after it (Decision 3). One whose master is not here rolls.
   // Only where the party knows of both: else it rolls as an unbonded creature would (world.js, joinLead).

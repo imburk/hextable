@@ -328,7 +328,11 @@ export function fightPlan(s, ids, include = []) {
   if (!Number.isInteger(radius) || radius > 100) return null;
   return { center, radius, party: party.map((e) => e.id), foes: foes.map((e) => e.id) };
 }
-export const fightStep = (plan) => (plan ? { type: 'startEncounter', center: plan.center, radius: plan.radius } : null);
+// `staged` (#2078): the staged encounters the fight is started for ([{ key, rooms }], `rooms` from `encounterRooms`): the engine then takes only their own creatures and those of their rooms (engine/dm.js `stagedFight`),
+// never the next room's.
+export const fightStep = (plan, staged = null) => (plan ? { type: 'startEncounter', center: plan.center, radius: plan.radius, ...(staged?.length ? { encounters: staged.map((x) => x.key), rooms: [...new Set(staged.flatMap((x) => x.rooms))] } : {}) } : null);
+// The rooms an encounter of a module is in, as the module says (its `region`, and the region each of its creatures is placed in), kept to the regions of the map in play.
+export const encounterRooms = (s, e) => [...new Set([e?.region, ...list(e?.creatures).map((c) => c?.at?.region)].filter((x) => typeof x === 'string' && list(s?.map?.regions).some((r) => r?.id === x)))];
 
 // ---------- foes left out of the fight (#1814) ----------
 // `startEncounter` leaves out a creature standing where the party has not been shown, and for one the DM hid (every staged foe is) it says nothing. After a fight begins, the living creatures of
@@ -432,9 +436,9 @@ export function entering(s, mods) {
       if (map.from !== `${alias}/${e.map}`) continue;
       const st = encounterState(s, alias, e.id);
       if (st.status !== 'staged') continue;
-      const regions = new Set([e.region, ...list(e.creatures).map((c) => c?.at?.region)].filter((x) => typeof x === 'string'));
+      const rooms = encounterRooms(s, e), regions = new Set(rooms);
       const here = pcs.filter((x) => regions.has(x.region.id));
-      if (here.length) out.push({ key: `${alias}/${e.id}`, alias, id: e.id, name: String(e.name ?? e.id), place: String(here[0].region.name || here[0].region.id), placeKey: `${alias}/${here[0].region.id}`, ids: st.ids, who: here.map((x) => x.id) });
+      if (here.length) out.push({ key: `${alias}/${e.id}`, alias, id: e.id, name: String(e.name ?? e.id), place: String(here[0].region.name || here[0].region.id), placeKey: `${alias}/${here[0].region.id}`, ids: st.ids, who: here.map((x) => x.id), rooms });
     }
   }
   return out;
@@ -716,7 +720,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (b.dataset.do !== 'ask-fight' || !fights.length) return;
     const plan = fightPlan(S, fights.flatMap((f) => encounterState(S, f.alias, f.id).ids), fights.flatMap((f) => f.who));
     if (!plan) return void toast('The fight is too spread out to start from here. Use Call for initiative.', true);
-    go([fightStep(plan)]);                    // the card goes when the fight is on (`look`), so a tap that was refused leaves it standing
+    go([fightStep(plan, fights.map((f) => ({ key: f.key, rooms: f.rooms ?? [] })))]);                    // the card goes when the fight is on (`look`), so a tap that was refused leaves it standing
   });
   card.addEventListener('change', (ev) => {
     const sel = ev.target.closest('select.ap-to'), row = sel?.closest('[data-k]');
@@ -791,7 +795,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
         mount.querySelector(`.ap-tab[data-part="${CSS.escape(t.part)}"]`)?.focus({ preventScroll: true });
         return void mount.querySelector('#ap-part')?.scrollIntoView({ block: 'start' });          // the open part is scrolled to, never folded away by its own tap
       }
-      case 'fight': return go([fightStep(fightPlan(S, encounterState(S, alias, id).ids))]);
+      case 'fight': return go([fightStep(fightPlan(S, encounterState(S, alias, id).ids), it ? [{ key: `${alias}/${id}`, rooms: encounterRooms(S, it) }] : null)]);
       case 'aloud': return go(sayActions(it?.readAloud));
       case 'notehandout': return go([{ type: 'handout', handout: { title: String(it?.title ?? 'A note').slice(0, 80), text: String(it?.readAloud ?? '').slice(0, 2000) } }]);
       case 'sceneopen': return go(sceneSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene));

@@ -176,7 +176,7 @@ export const handlers = {
     !s.encounter || fail('A fight is already under way.');
     spot(a.center, 'where the fight is centred');
     (a.radius === undefined || a.radius === null || (Number.isInteger(a.radius) && a.radius >= 1 && a.radius <= 100)) || fail('The fight\'s radius is a whole number of hexes, 1 to 100.');
-    startEncounter(s, a.center, ev, a.radius || ARENA_RADIUS, null, { dm: true });   // the DM's own call: foes left out for standing where the party has not been shown are named to the DM (#1719)
+    startEncounter(s, a.center, ev, a.radius || ARENA_RADIUS, null, { dm: true, ...stagedFight(s, a) });   // the DM's own call: foes left out for standing where the party has not been shown are named to the DM (#1719)
   },
   endEncounter(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can end the fight.');
@@ -238,7 +238,7 @@ export const handlers = {
     if (a.foes !== undefined) {
       Array.isArray(a.foes) && a.foes.length && a.foes.length <= 60 && a.foes.every((id) => typeof id === 'string') || fail('Name the foes to bring in.');
       const list = [...new Set(a.foes)].map((id) => ent(s, id));
-      const out = new Set(standingOut(s).map((e) => e.id));
+      const out = new Set(standingOut(s, false, true).map((e) => e.id));        // with those a staged fight left out as another room's (#2078): the DM may add them
       for (const e of list) out.has(e.id) || fail(`${e.name} is not a foe left out of this fight.`);
       for (const e of list) reveal(s, e, ev);
       for (const e of list) {
@@ -755,6 +755,27 @@ export function placeAt(P, map, level, h, body, taken) {
   if (!to) return { ok: false, error: `Nothing of that size can stand at ${h.q},${h.r} on level ${quote(level.id)}.` };
   if (taken.some((o, i) => overlapAt({ id: `t${i}`, ...o }, o.pos, { id: 'new', ...body }, to, G))) return { ok: false, error: `The cell ${h.q},${h.r} is taken by another creature.` };
   return { ok: true, at: [to] };
+}
+
+// A fight the DM starts from a staged encounter's card (#2078): `{ type: 'startEncounter', center, radius?, encounters: ['alias/id', ...], rooms?: [region id, ...] }`.
+// The creatures that may join are those the encounters staged (`enc`) and those standing in their rooms: `rooms` (what the module says of where each encounter is, filled by the table from its own copy: the engine
+// never reads a module) and the regions the encounters' own living creatures stand in. The party in the arena joins as ever; anyone else there is left as it was (resolve.js `startEncounter`, `opts.only`).
+// Checked whole before anything changes. (Keeping the hidden ones hidden in the order waits on the walk: engine/movement.js takes a creature the DM hid to be never in a fight; DEBT.)
+function stagedFight(s, a) {
+  if (a.encounters === undefined) {
+    a.rooms === undefined || fail('`rooms` go with `encounters`: the staged encounters the fight is started for.');
+    return {};
+  }
+  (Array.isArray(a.encounters) && a.encounters.length >= 1 && a.encounters.length <= 20) || fail('Name 1 to 20 staged encounters to start the fight for.');
+  for (const k of a.encounters) {
+    const ref = campaignRef(s, k) ?? fail('No such encounter in this campaign.');
+    isRec(ref.rec.staged) && Object.hasOwn(ref.rec.staged, ref.id) || fail(`The encounter "${ref.id}" has not been staged.`);
+  }
+  a.rooms === undefined || (Array.isArray(a.rooms) && a.rooms.length <= 40 && a.rooms.every((id) => typeof id === 'string' && (s.map?.regions ?? []).some((r) => r?.id === id))) || fail('`rooms` names regions of the map in play, at most 40.');
+  const keys = new Set(a.encounters), roomOf = (e) => { const sf = e.pos ? under(s.map, e.pos) : null; return sf ? regionAt(s.map, sf.level.id, e.pos)?.id ?? null : null; };
+  const rooms = new Set(a.rooms ?? []);
+  for (const e of Object.values(s.entities)) if (keys.has(e.enc) && !e.dead && e.pos) { const r = roomOf(e); if (r) rooms.add(r); }
+  return { only: (e) => keys.has(e.enc) || rooms.has(roomOf(e)) };
 }
 
 // ---------- the campaign: adventure modules added to a game (docs/specs/adventure-module.md, Decisions 3, 7, 8 and 11; stage A2) ----------

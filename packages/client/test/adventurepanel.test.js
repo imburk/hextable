@@ -657,9 +657,42 @@ test('two fights staged in one room: the card names both and starts one fight wi
   const [rats, goblins] = ['cellar-rats', 'loft-goblins'].map((id) => both.data.encounters.find((e) => e.id === id).name);
   assert.ok(page.card().includes(`${rats} and ${goblins} are staged here.`), page.card());
   const ids = ['cellar-rats', 'loft-goblins'].flatMap((id) => P.encounterState(page.s, 'flooded-mill', id).ids);
-  const want = P.fightStep(P.fightPlan(page.s, ids, Object.values(page.s.entities).filter((e) => e.kind === 'pc').map((e) => e.id)));
+  // #2078: the step names both encounters and their room, so the engine takes their creatures and that room's, never the next room's.
+  const want = P.fightStep(P.fightPlan(page.s, ids, Object.values(page.s.entities).filter((e) => e.kind === 'pc').map((e) => e.id)), [{ key: 'flooded-mill/cellar-rats', rooms: ['cellar'] }, { key: 'flooded-mill/loft-goblins', rooms: ['cellar'] }]);
   page.tap('ask-fight', {});
   assert.deepEqual(page.sent, [want]);
+  assert.deepEqual(want.encounters, ['flooded-mill/cellar-rats', 'flooded-mill/loft-goblins']);
+  assert.deepEqual(want.rooms, ['cellar']);
+  assert.ok(page.s.encounter, 'the engine took the step');
+  for (const o of page.s.encounter.order) { const e = page.s.entities[o.id]; assert.ok(e.side === 'party' || want.encounters.includes(e.enc), `${e.name} is of the two`); }
+});
+
+test('#2078: Start the fight on a staged encounter takes its room only: a staged creature of the next room stays out, and the card does not offer it after', () => {
+  let s = game();
+  const rats = P.encounterState(s, 'flooded-mill', 'cellar-rats').ids;
+  assert.ok(rats.length, 'the rats are staged at the start');
+  const e = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'encounters').find((x) => x.id === 'cellar-rats');
+  const rooms = P.encounterRooms(s, e);
+  assert.ok(rooms.length, 'the module says where the rats are');
+  // A foe of another room, shown to the party and standing near the rats: the plain step pulls it in, the staged one does not.
+  withParty(s, rooms[0]);
+  const near = s.entities[rats[0]].pos, other = s.map.regions.find((r) => !rooms.includes(r.id) && r.hexes?.length);
+  assert.ok(other, 'the map has another room');
+  const spot = other.hexes.map((h) => h.split(',').map(Number)).map(([q, r]) => ({ q, r })).find((h) => P.fightPlan(s, rats) && Math.abs(h.q - near.q) + Math.abs(h.r - near.r) <= 8 && !Object.values(s.entities).some((x) => x.pos && x.pos.q === h.q && x.pos.r === h.r));
+  if (!spot) return;                                    // no cell of another room near enough on this map: the rules test (packages/rules/test/encounter-start.test.js) holds the case
+  other.revealed = true;
+  s = send(s, { type: 'spawn', monster: 'goblin-warrior', at: spot, name: 'Yard guard' });
+  const guard = Object.values(s.entities).find((x) => x.name === 'Yard guard');
+  const plan = P.fightPlan(s, rats, Object.values(s.entities).filter((x) => x.kind === 'pc').map((x) => x.id));
+  const plain = structuredClone(s);
+  assert.ok(apply(plain, P.fightStep(plan), DM).ok);
+  const step = P.fightStep(plan, [{ key: 'flooded-mill/cellar-rats', rooms }]);
+  const r = apply(s, step, DM);
+  assert.ok(r.ok, r.error);
+  assert.ok(!s.encounter.order.some((o) => o.id === guard.id), 'the next room\'s foe is not in the fight');
+  assert.ok(s.encounter.apart.includes(guard.id));
+  assert.ok(!P.foesOut(s).some((g) => g.ids.includes(guard.id)), 'and the card does not offer it');
+  if (plain.encounter.arena[`${guard.pos.q},${guard.pos.r}`]) assert.ok(plain.encounter.order.some((o) => o.id === guard.id), 'where the plain call would have taken it');
 });
 
 test('a retired module has no marks on the map', () => {
