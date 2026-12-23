@@ -115,6 +115,8 @@ async function rewards(browser, url) {
         const m = await phone.evaluate(() => { const c = document.querySelector('.cc-card').getBoundingClientRect(); return { l: c.left, r: c.right, t: c.top, b: c.bottom, w: innerWidth, h: innerHeight }; });
         if (m.l < 0 || m.r > m.w || m.t < 0 || m.b > m.h) throw new Error(`the card is off the screen: ${JSON.stringify(m)}`);
         if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/rewards-card-phone.png` });
+        const row = await phone.locator('#cc li.cc-line:has-text("Shortbow")').textContent();      // #2074: the loot's row says who got it
+        if (!row.includes(name)) throw new Error(`the loot row does not name who holds it: ${row}`);
         const sent = await phone.evaluate(() => JSON.stringify(window.hextable.state.conclusion));
         if (/"tpl"|"base"|"xp":\d+/.test(sent.replace(/"per":\{[^}]*\}/, ''))) throw new Error(`the phone was sent more than the card: ${sent}`);
       });
@@ -146,6 +148,17 @@ async function rewards(browser, url) {
         const chron = await host.$$eval('#chron-list li', (l) => l.map((x) => x.textContent).filter((t) => /A fight.*won/.test(t)).length);
         await closeMenu(host);
         if (chron !== 1) throw new Error(`fight chronicle entries in the DM's chronicle: ${chron}`);
+      });
+      // #2074 (KT52 finding 8): the DM sits down again on a device that remembers no card.
+      await run.do('a DM who rejoins on a device that never saw the card is not shown the settled rewards; the Log still brings them back', async () => {
+        await host.evaluate(() => localStorage.removeItem('hextable.conclusionSeen'));
+        await host.reload();
+        await wait(host, () => window.hextable?.state?.conclusion?.published === true);
+        await calm(host); await sleep(700);
+        if (await shown(host, '#cc') || await shown(host, '#cc-chip')) throw new Error('the settled rewards are replayed to the DM');
+        await openTab(host, 'log'); await host.click('#log-rewards'); await closeMenu(host);
+        await waitShown(host, '#cc');
+        await host.click('#cc [data-cc="continue"]'); await waitShown(host, '#cc', false);
       });
       await run.do('with the rewards turned off, the next won fight shows nothing', async () => {
         await openTab(host, 'dm');
