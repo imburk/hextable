@@ -10,7 +10,7 @@ import { grantOf, rollMode, withGrant } from './rolls.js';
 import { targetable, aimAction, heldRefusal, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
-import { afterThrow, attackRefusal, carriesWeapon, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, isUnloaded, looseName, looseOf, oneShot, steadiest, weaponName } from '../weapons.js';
+import { afterThrow, attackRefusal, carriesWeapon, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, isUnloaded, looseName, looseOf, oneShot, spendLoad, steadiest, weaponName } from '../weapons.js';
 import { looseFar, looseReach } from './characters.js';
 import { canSee } from '../sight.js';
 import { makesRangedWeapon, rangedBarred } from '../terrain.js';
@@ -133,14 +133,6 @@ function reactToAttacker(s, e, ev) {
   return true;
 }
 
-// The house rule `loadBesideShield` (#2089; weapons.js `oneShot`). A shot paid for in a fight empties such a weapon beside a Shield; with no Shield in hand the creature loads as it shoots, as always.
-function spendLoad(s, e, atk) {
-  const key = weaponKey(atk), one = !!s.encounter && oneShot(s, e, atk);
-  if (!one && !(s.encounter && isUnloaded(e, key))) return;
-  const rest = (e.unloaded ?? []).filter((k) => k !== key);
-  if (one) rest.push(key);
-  if (rest.length) e.unloaded = rest; else delete e.unloaded;
-}
 // { type: 'act', actor, action: 'reload', weapon? }: Reload, the Action that loads such a weapon again. `weapon`: its key ("sling"); left out, the first that is unloaded.
 function reload(s, e, a, ev) {
   noStrikeFields(a);

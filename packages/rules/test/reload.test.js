@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
+import { describeStep, mark } from "../src/history.js";
 import { newGame } from "../src/scenario.js";
 import { attackRefusal, isUnloaded } from "../src/weapons.js";
 import { view } from "../src/view.js";
@@ -19,13 +20,13 @@ const refusedClean = (s, action, ctx, re) => {
 };
 const A = { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 8 };
 // Brenna, a Fighter 5 (Extra Attack) with a Sling in hand and a Shield, the goblin m1 beside her with Hit Points to spare.
-function field({ weapons = ["sling", "dagger"], shield = true, rule = "on", hands = "on", level = 5 } = {}) {
+function field({ weapons = ["sling", "dagger"], shield = true, rule = "on", hands = "on", level = 5, more = {} } = {}) {
   const s = newGame(7);
   for (const id of Object.keys(s.entities)) if (id !== "m1") delete s.entities[id];
   s.settings.autoEngage = false;
   if (hands !== "off") ok(apply(s, { type: "setting", key: "weaponsInHand", value: hands }, DM));
   if (rule !== "off") ok(apply(s, { type: "setting", key: "loadBesideShield", value: rule }, DM));
-  const sheet = { name: "Brenna", class: "fighter", level, subclass: "champion", abilities: A, skills: ["athletics", "perception"], choices: { "fighting-style": "defense" }, weapons, ...(shield ? { shield: true } : {}) };
+  const sheet = { name: "Brenna", class: "fighter", level, subclass: "champion", abilities: A, skills: ["athletics", "perception"], choices: { "fighting-style": "defense" }, weapons, ...(shield ? { shield: true } : {}), ...more };
   s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 }, owner: "pat", ownerName: "pat" });
   s.entities.hero.sheet = structuredClone(sheet);
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
@@ -154,4 +155,53 @@ test("off (the SRD, the default) is unchanged, and with the weapons in hand rule
   ok(apply(s, shot, PAT));
   ok(apply(s, { type: "setting", key: "loadBesideShield", value: "off" }, DM));
   assert.equal(attackRefusal(s, hero(s), hero(s).attacks.find((a) => a.id === "sling")), "Sling needs a free hand to load it, and Brenna's other hand is in use.");
+});
+
+// A character made again in play (engine/sheets.js `carryPlay`) keeps the load: nothing that rebuilds it is a free Reload.
+test("dropping a potion does not load the Sling: no second shot this turn or the next", () => {
+  const s = field({ more: { items: [{ id: "i1", item: "potion-of-healing" }] } });
+  fight(s);
+  ok(apply(s, shot, PAT));
+  ok(apply(s, { type: "drop", actor: "hero", item: "i1" }, PAT));
+  assert.deepEqual(hero(s).unloaded, ["sling"]);
+  refusedClean(s, shot, PAT, UNLOADED);
+  nextTurn(s);
+  refusedClean(s, shot, PAT, UNLOADED);
+});
+
+test("putting the Shield away and taking it up again does not load it", () => {
+  const s = field();
+  fight(s);
+  ok(apply(s, shot, PAT));
+  nextTurn(s);
+  ok(apply(s, { type: "shield", actor: "hero", on: false }, PAT));
+  nextTurn(s);
+  ok(apply(s, { type: "shield", actor: "hero", on: true }, PAT));
+  nextTurn(s);
+  refusedClean(s, shot, PAT, UNLOADED);
+});
+
+test("True Strike's shot unloads the Sling as an attack's does; with no Shield it does not", () => {
+  const more = { feats: [{ id: "magic-initiate", at: "background", list: "wizard", ability: "cha", spells: ["true-strike", "light", "magic-missile"] }] };
+  const cast = { type: "cast", actor: "hero", spell: "true-strike", target: "m1", weapon: "sling" };
+  const s = field({ more });
+  fight(s);
+  ok(apply(s, cast, PAT));
+  assert.deepEqual(hero(s).unloaded, ["sling"]);
+  nextTurn(s);
+  refusedClean(s, cast, PAT, /Sling is not loaded/);
+  refusedClean(s, shot, PAT, UNLOADED);
+  const free = field({ more, shield: false });
+  fight(free);
+  ok(apply(free, cast, PAT));
+  assert.equal(hero(free).unloaded, undefined);
+});
+
+test("the undo label says Reload", () => {
+  const s = field();
+  fight(s);
+  ok(apply(s, shot, PAT));
+  nextTurn(s);
+  const before = mark(s), r = ok(apply(s, reload, PAT));
+  assert.equal(describeStep(reload, r.events, before, s).label, "Brenna used Reload");
 });

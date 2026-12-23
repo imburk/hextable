@@ -171,6 +171,15 @@ export function oneShot(s, e, atk) {
   return !!w && !atk.spell && !!e?.shield && loadsBesideShield(s) && handsHeld(s) && w.properties?.includes('ammunition') === true && !w.properties.includes('two-handed');
 }
 export const isUnloaded = (e, key) => Array.isArray(e?.unloaded) && e.unloaded.includes(key);
+// A shot paid for in a fight (an attack, or a spell's weapon attack) empties such a weapon beside a Shield; with no Shield in hand the creature loads as it shoots, as always.
+export function spendLoad(s, e, atk) {
+  if (!s.encounter) return;
+  const key = weaponKey(atk), one = oneShot(s, e, atk);
+  if (!one && !isUnloaded(e, key)) return;
+  const rest = (e.unloaded ?? []).filter((k) => k !== key);
+  if (one) rest.push(key);
+  if (rest.length) e.unloaded = rest; else delete e.unloaded;
+}
 // Why this attack's weapon is not ready to shoot, under that rule, or ''.
 export function reloadRefusal(s, e, atk) {
   if (!s?.encounter || !oneShot(s, e, atk)) return '';
