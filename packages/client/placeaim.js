@@ -30,3 +30,22 @@ export function placeWords(name, cover = []) {
     ? `${name}: that hex, where ${names(cover)} ${cover.length === 1 ? 'reaches' : 'reach'} (lit). Tap another to change it, or tap the die`
     : `${name}: that hex, with no lasting spell you can see on it. Tap another to change it, or tap the die`;
 }
+
+// ---------- #2084 (#2029 item 3, the 20 Dec rehearsal): placing a creature across levels ----------
+// The DM placing Zaarth from the cellars saw down a level and not back up (the floors above the selected creature are lifted out of the drawing), and could not tell which floor a tap would put him on.
+// `levels` are the map's levels ({ id, name, z } in feet); `ceil` the height the drawing is cut at (app.js: the selected creature's height + 9, or the floor a look chose + 9). Answers the floor a tap lands on
+// now (the highest level at or under the cut) and the floors either side of it, or null for a map with no levels.
+export function placeFloor(levels, ceil) {
+  // Levels at one height are one floor (Cliff Keep has two at +20): the arrows step between heights, and the floor is named by every level at its height.
+  const zs = [...new Set((levels ?? []).map((l) => l.z))].sort((a, b) => a - b);
+  if (!zs.length) return null;
+  const floor = (z) => { const at = (levels ?? []).filter((l) => l.z === z); return { z, name: at.map((l) => l.name).join(' / '), ids: at.map((l) => l.id) }; };
+  let at = 0;
+  for (let i = 0; i < zs.length; i++) if (zs[i] <= ceil - 9) at = i;
+  return { level: floor(zs[at]), up: at + 1 < zs.length ? floor(zs[at + 1]) : null, down: at > 0 ? floor(zs[at - 1]) : null, many: zs.length > 1 };
+}
+// The floor's name as the aim bar says it: "Cellars (-30 ft)", "Ground"; a name that already says its height ("Cellars (-30 ft)") is not given it twice.
+export const floorName = (lv) => (lv ? `${lv.name}${lv.z && !/\d\s*ft\b/.test(lv.name) ? ` (${lv.z > 0 ? '+' : ''}${lv.z} ft)` : ''}` : '');
+// The aim bar while placing: who, and the floor the tap puts them on (a hex with no ground on that floor takes the floor under it); with more than one floor, that the arrows change it.
+export const placeFloorWords = (who, f) => (f ? `Tap a hex to place ${who} on ${floorName(f.level)}${f.many && f.down ? ' (where it has no ground: the floor under it)' : ''}${f.many ? '. \u25B2 \u25BC change the floor' : ''}` : `Tap a hex to place ${who}`);
+

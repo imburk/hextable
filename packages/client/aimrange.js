@@ -4,6 +4,8 @@
 import { gridOf, key as cellKey } from './shared/grid.js';
 import { FT } from './shared/engine.js';
 import { gap, landing, footprint, hasColumn } from './shared/space.js';
+import { crosses, objectSegment, objectBlocks, objectDef } from './shared/walls.js';
+import { under } from './shared/space.js';
 
 // How far a spot is from the caster, in feet, as the engine counts it for an area aimed at a spot.
 export function aimFeet(S, e, hex) {
@@ -34,3 +36,25 @@ export function reachEdge(S, e, range) {
 
 // The words for a spot out of reach.
 export const farWords = (name, feet, range) => `${name}: that is ${feet} ft away, and it reaches ${range} ft`;
+
+// #2084 (#2029 item 1, the 20 Dec rehearsal): a javelin went through a window and the player did not know there was one; skeletons stood behind doors and windows. The aim line said "three-quarters cover" and
+// not why. What stands on the straight line from the attacker's space to the target's, on the attacker's floor, as this viewer's map has it (only walls and objects the view was sent): "a window",
+// "a low wall", "a wall", or a map object that stops movement there by its name and state ("a closed wooden door"). Words only: the cover itself is the engine's (`coverOf`).
+export function inTheWay(S, from, to) {
+  const map = S?.map;
+  if (!map || !from?.pos || !to?.pos) return [];
+  const G = gridOf(map), lv = under(map, from.pos)?.level?.id ?? map.levels?.[0]?.id, p = G.center(from.pos), q = G.center(to.pos), out = [];
+  const WALL = { window: 'a window', rail: 'a low wall', wall: 'a wall' };
+  for (const w of map.walls ?? []) if (w.level === lv && WALL[w.kind] && crosses(p, q, w.a, w.b)) out.push(WALL[w.kind]);
+  for (const o of map.objects ?? []) {
+    if (o.level !== lv || !objectBlocks(o, 'move')) continue;
+    const seg = objectSegment(o, G);
+    if (!seg || !crosses(p, q, seg[0], seg[1])) continue;
+    const nm = String(objectDef(o)?.name ?? 'door').toLowerCase();
+    out.push(`a ${o.state && !nm.includes(String(o.state)) ? `${o.state} ` : ''}${nm}`);
+  }
+  return [...new Set(out)];
+}
+// The cover words with what makes it: "three-quarters cover (a window)". `cover` as the aim line has it; `what` from `inTheWay`.
+export const coverWhy = (cover, what) => (cover && what?.length ? `${cover} (${what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0]})` : cover);
+
