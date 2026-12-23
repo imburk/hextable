@@ -59,8 +59,8 @@ export default async function openSaved(browser, url) {
           await waitShown(p, '#lobby', false);
           await wait(p, () => window.hextable.state?.entities?.fighter);
           await openMenu(p, []);
-          const btn = p.locator('#arc .arc-b:has-text("Play as")').first();
-          const id = (await btn.getAttribute('data-place')).slice(2);
+          const btn = p.locator('#menu-root #party .pr:has-text("Play as")').first();
+          const id = await btn.getAttribute('data-id');
           await btn.click(); await closeMenu(p);
           await wait(p, (i) => !!window.hextable.state.entities[i].owner, id);
           await wait(b, (i) => !!window.hextable.state.entities[i].owner, id);

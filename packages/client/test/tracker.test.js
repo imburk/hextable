@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { orderChips, chipsSig, orderHTML, chipLabel, trackerRows, rowHTML, turnLine, screenTurnLine, turnsAway, deathMarks, yourTurnId, turnTitle, YOUR_TURN_TITLE } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { trackerRows, rowHTML, turnLine, screenTurnLine, turnsAway, deathMarks, yourTurnId, turnTitle, YOUR_TURN_TITLE } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
@@ -311,41 +311,4 @@ test("#1809: the DM's turn line names the player whose hero it is, and says Your
   // a hero nobody plays keeps Your turn
   const other = Object.values(s.entities).find((e) => e.side === 'party' && e.kind === 'pc' && e.id !== 'fighter' && s.encounter.order.some((o) => o.id === e.id));
   if (other) { s.encounter.turn = s.encounter.order.findIndex((o) => o.id === other.id); assert.equal(screenTurnLine(s, dmPlays, { dm: true, player: named }).text.endsWith('Your turn'), true); }
-});
-
-test('#1979: a creature set aside is marked on its chip in the order strip, for the DM and for a player who is sent it, and never one the viewer is not sent', () => {
-  const { s, ghost } = fight();
-  const foe = Object.values(s.entities).find((e) => e.side === 'foe' && e.id !== ghost.id);
-  ok(apply(s, { type: 'stepAway', actor: 'fighter', how: 'hold' }, DM));
-  ok(apply(s, { type: 'stepAway', actor: ghost.id, how: 'dodge' }, DM));
-  const mine = (e) => e.owner === 'pat';
-  for (const [who, S] of [['full state', s], ['player view', view(s, PAT)]]) {
-    const chips = orderChips(S, mine), f = chips.find((c) => c.id === 'fighter');
-    assert.equal(f.held, 'Set aside: its turn is held until it is back', who);
-    assert.match(chipLabel(f), /, you, Set aside: its turn is held/, who);
-    const html = orderHTML(chips);
-    assert.equal((html.match(/class="ord-held"/g) ?? []).length, chips.filter((c) => c.held).length, who);
-    assert.match(html, /class="ord[^"]* held"/, who);
-    assert.ok(!chips.find((c) => c.id === foe.id).held, `${who}: not set aside, not marked`);
-  }
-  // The creature the player cannot see is one blank chip, held or not.
-  const V = view(s, PAT);
-  assert.ok(!JSON.stringify(orderChips(V, mine).filter((c) => c.unseen)).includes('held'));
-  assert.notEqual(orderChips(s, mine).find((c) => c.id === 'fighter').key, 'fighter', 'its key changes, so the strip is redrawn');
-  ok(apply(s, { type: 'stepBack', actor: 'fighter' }, DM));
-  assert.ok(!orderChips(s, mine).find((c) => c.id === 'fighter').held);
-});
-
-test('#2001: the strip redraws when a held creature is held another way: the held words are in its signature', () => {
-  const { s } = fight();
-  const mine = (e) => e.owner === 'pat';
-  const before = chipsSig(orderChips(s, mine));
-  ok(apply(s, { type: 'stepAway', actor: 'fighter', how: 'hold' }, DM));
-  const held = chipsSig(orderChips(s, mine));
-  assert.notEqual(held, before, 'set aside');
-  ok(apply(s, { type: 'stepAway', actor: 'fighter', how: 'end' }, DM));
-  const other = orderChips(s, mine);
-  assert.equal(other.find((c) => c.id === 'fighter').key, `fighter~held`, 'the key is the same for both ways');
-  assert.notEqual(chipsSig(other), held, 'the words changed, so the signature does');
-  assert.equal(chipsSig(orderChips(s, mine)), chipsSig(other), 'and is steady when nothing changed');
 });

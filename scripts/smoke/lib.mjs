@@ -203,9 +203,9 @@ export async function settle(page, id) {
 }
 export const tapAt = (page, touch, x, y) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 export const onCanvas = (page, x, y) => page.evaluate(([x0, y0]) => document.elementFromPoint(x0, y0)?.id === 'gl', [x, y]);
-// The menu (docs/specs/one-token-menu.md, stages M1 and M8): a tap on the token fans the places out in an arc round it; a symbol opens its screen, and the
-// same symbols run across the top of every screen (the strip). A tap on the token, on the dimmed map or Escape closes everything. A place is a path:
-// 'turns', 'settings', 'dm/creatures', or [] for the arc. The old names work too: 'character' is 'sheet', and 'table' (the list that held Setup, DM
+// The menu (docs/specs/menu.md, stages M1 and M2): the menu button in the top left pulls out a list of names; a row opens its page in the same panel. The die
+// pulls out the sheet of my character. The menu button (or the panel's own close), the dimmed map or Escape closes it. A place is a path:
+// 'turns', 'settings', 'dm/creatures', or [] for the list (the helpers keep the arc's names: `openArc` opens the list, `drawer.arc` says the list is up). The old names work too: 'character' is 'sheet', and 'table' (the list that held Setup, DM
 // tools, Help and leaving) is Setup, where those are now. It leaves the menu open on that place and waits until the screen is drawn.
 const PANEL = { sheet: 'sheet', turns: 'tracker', dice: 'dicepanel', log: 'log', settings: 'settings', dm: 'dm', about: 'about' };
 // M10: Setup, Log and chat and DM tools are pages of sections, one accordion each, one section open at a time: 'settings/menu' is Setup with The menu open,
@@ -234,37 +234,26 @@ export const openMenu = async (page, path = []) => {
     throw new Error(`openMenu(${want.join('/')}) stopped at ${JSON.stringify(at)}: ${String(err.message).split('\n')[0]}`);
   }
 };
-// The arc, fanned out and still (its symbols grow out of the die for half a second).
+// The list (the menu's first level), out and still. The helper keeps the arc's name: sixty passes call it.
 export const openArc = async (page) => {
   const is = await menuIs(page);
   if (is.arc) return;
-  if (is.open) { await page.click('#btn-menu'); await page.waitForFunction(() => !window.hextable.drawer.isOpen, null, { timeout: 5000 }); }
-  // M2: a prompt or a card folded the menu, and the next tap on the die puts it back where it was, not on the arc. A pass that wants the arc forgets that place first
-  // (the passes that look at the way back say so themselves: `reactions`, `rewards`, `defeat`).
-  // #2020: on a turn the person runs the die is the creature's sheet; the arc is then opened as the fold's place is, by the menu's own way.
-  if (await page.evaluate(() => !!window.hextable.drawer.folded || window.hextable.home === 'sheet')) await page.evaluate(() => window.hextable.drawer.open([]));
-  else await page.click('#btn-menu');
-  await waitShown(page, '#menu-arc');
-  await page.waitForFunction(() => document.getElementById('menu-arc').classList.contains('out'), null, { timeout: 5000 });
+  // The menu button toggles: with a page of the menu out it closes it (and a column covers it); after a fold it brings back the folded page. A pass that wants the list from there
+  // opens it by the menu's own way (the passes that look at the way back say so themselves: `reactions`, `rewards`, `defeat`). Otherwise it is the tap a person makes.
+  if (is.open || await page.evaluate(() => !!window.hextable.drawer.folded)) await page.evaluate(() => window.hextable.drawer.open([]));
+  else await page.click('#menu-open');
+  await waitShown(page, '#menu-root');
+  await menuStill(page);
 };
-// A place's symbol: on the arc when that is what is up, otherwise on the strip. A character's is the selected one's. A place the arc has no slot for is in More.
+// A place's row in the list. A character's is the selected one's. A row hidden in Arrange, and a creature with no row, is opened by the menu itself.
 const tapPlace = async (page, key) => {
-  const is = await menuIs(page);
+  await openArc(page);
   const sel = key === 'sheet' ? await page.evaluate(() => document.querySelector('#party .pr.sel')?.dataset.id ?? null) : null;
-  // A creature with no symbol (the DM has selected a monster on the map or in Turns) has its screen opened by the menu itself, as a tap on the map's pawn does;
-  // About is a button of Setup at a table.
+  // A creature with no row (the DM has selected a monster on the map or in Turns) has its screen opened by the menu itself, as a tap on the map's pawn does.
   if (key === 'sheet' && !sel) { await page.evaluate(() => window.hextable.drawer.open('sheet')); return; }
-  if (key === 'about' && !(await page.evaluate(() => { const b = document.getElementById('tab-about'); return !b.hidden; }))) { await openMenuTo(page, ['settings', 'help']); await page.click('#set-about'); return; }
-  const place = key === 'sheet' ? `c:${sel}` : key;
-  if (is.arc) {
-    // by selector, not by handle: the arc is drawn again when a place's line changes (a turn passes), and a handle would be of a button that is gone
-    if (await page.$(`#arc [data-place="${place}"]`)) { await page.click(`#arc [data-place="${place}"]`); return; }
-    await page.click('#arc [data-place="more"]'); await waitMenuAt(page, ['more']);
-    await page.click(`#more-list [data-place="${place}"]`); return;
-  }
-  const b = page.locator(key === 'sheet' ? '#menu-root #party .pr.sel' : `#menu-root [data-go="${key}"]`);
-  await b.evaluate((x) => { const r = x.getBoundingClientRect(), s = document.getElementById('menu-root'), q = s.getBoundingClientRect(); s.scrollLeft += (r.left + r.width / 2) - (q.left + q.width / 2); });      // the strip scrolls sideways; its end arrows cover its edges
-  await b.click();
+  const row = key === 'sheet' ? '#menu-root #party .pr.sel' : `#menu-root [data-go="${key}"]`;
+  if (!(await shown(page, row))) { await page.evaluate((k) => window.hextable.drawer.open(k), key); return; }
+  await page.click(row);
 };
 const openMenuTo = async (page, want, { sheet = true } = {}) => {
   if (!want.length) { await openArc(page); return; }
@@ -311,7 +300,7 @@ export const openFold = async (page, key) => {
   if ((await page.getAttribute(bar, 'aria-expanded')) !== 'true') await page.click(bar);
   await page.waitForFunction((k) => document.getElementById(`dm-fold-${k}`).getAttribute('aria-expanded') === 'true' && document.getElementById(document.getElementById(`dm-fold-${k}`).getAttribute('aria-controls')).getClientRects().length > 0, key, { timeout: 5000 });
 };
-// #1885: a tap on the die toggles. The arc can fold by itself between the look and the tap (a character claimed on a slow machine closes the menu the pick opened,
+// #1885: a tap that closes the menu's first level (the arc, now the list) can race it. The arc can fold by itself between the look and the tap (a character claimed on a slow machine closes the menu the pick opened,
 // app.js renderPick), and then the tap opens it again and waiting for "gone" never ends. So: look, tap, wait a short while for it to be gone, and if it is not,
 // look again and tap again, a few times; the failure says what each look saw. `look` gives `{ arc }`, `tap` taps the die, `gone` waits for the arc to be hidden.
 export const foldArc = async ({ look, tap, gone }, tries = 4) => {
@@ -326,7 +315,6 @@ export const foldArc = async ({ look, tap, gone }, tries = 4) => {
   throw new Error(`closeMenu: the arc was still up after ${tries} taps on the die (looks saw arc up: ${seen.join(', ')})`);
 };
 export const closeMenu = async (page) => {
-  if (await foldArc({ look: () => menuIs(page), tap: () => page.click('#btn-menu'), gone: () => waitShown(page, '#menu-arc', false, 2500) })) return;      // the arc folds on a tap on the die
   if (!(await shown(page, '#drawer'))) return;
   await page.waitForFunction(() => document.getElementById('dice')?.hidden !== false, null, { timeout: 8000 }).catch(() => {});      // dice in flight sit over everything and take the tap
   const clicked = await page.click('#drawer-close:visible, #drawer-handle:visible', { timeout: 8000 }).then(() => 'clicked', (e) => `not clicked: ${String(e.message).split('\n')[0]}`);
@@ -337,24 +325,23 @@ export const closeMenu = async (page) => {
 };
 export const closePanels = closeMenu;
 export const openTab = (page, tab) => openMenu(page, tab);
-// The characters are the first symbols of the arc (M8; they were the party chips of the dock, then rows of the first level). `chip` fans the arc out, taps the
-// character's symbol, and closes the screen that opens, so the map is free again and the character is the selected one.
+// The characters this person plays are rows of the menu's list (menu.md, Decision 5; they were symbols of the arc, and before that chips of the dock). `chip` opens the list, taps the
+// character's row, and closes the sheet that opens, so the map is free again and the character is the selected one.
 export const chip = async (page, name) => {
   await openArc(page);
-  await page.click(`#arc .arc-b.char:has-text("${name}")`);
-  await waitShown(page, '#drawer');
+  await page.click(`#menu-root #party .pr:has-text("${name}")`);
+  await page.waitForFunction(() => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet', null, { timeout: 8000 });
   await closeMenu(page);
 };
 
-// The same for a symbol found by its words (a player claiming a character: "Play as ..."), tapped or clicked.
+// The same for a row found by its words (a player claiming a character: "Play as ..."), tapped or clicked.
 export const chipPick = async (page, text, how = 'click') => {
   await openArc(page);
-  const b = page.locator(`#arc .arc-b.char:has-text("${text}")`).first();
+  const b = page.locator(`#menu-root #party .pr:has-text("${text}")`).first();
   await (how === 'tap' ? b.tap() : b.click());
-  await waitShown(page, '#drawer');
+  await page.waitForFunction(() => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet', null, { timeout: 8000 });
   await closeMenu(page);
 };
-
 // Select a character by its chip and move it one hex by tapping the map. Returns the new position.
 export async function selectAndMove(page, touch, id, name) {
   await closePanels(page);
@@ -640,12 +627,8 @@ export async function passTo(page, who, { leave = false, also = [], timeout = 20
 }
 
 
-// #2020: End turn the way a person does it now: the die opens the sheet of the creature up, and its End turn ends the turn (turn-from-sheet.md, Decision 2). The sheet stays open after it; a pass that goes on to the map closes it.
+// End turn the way a person does it (docs/specs/menu.md, Decision 3): one button beside the die, there only on a turn this person runs, whether the sheet is out or in.
 export const endTurnUi = async (page, touch = false) => {
-  const sel = '#c-end:not([hidden])';
-  if (!(await page.evaluate((s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; }, sel))) {
-    await (touch ? page.locator('#btn-menu').tap() : page.locator('#btn-menu').click());
-    await page.waitForFunction((s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; }, sel, { timeout: 8000 });
-  }
-  await (touch ? page.locator('#c-end').tap() : page.locator('#c-end').click());
+  await page.waitForFunction(() => { const e = document.getElementById('turn-end'); return !!e && !e.hidden && e.getClientRects().length > 0; }, null, { timeout: 8000 });
+  await (touch ? page.locator('#turn-end').tap() : page.locator('#turn-end').click());
 };

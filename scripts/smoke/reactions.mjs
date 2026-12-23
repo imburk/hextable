@@ -2,7 +2,7 @@
 import hitcard from './hitcard.mjs';
 import shieldcard from './shieldcard.mjs';
 import counterspellcard from './counterspellcard.mjs';
-import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu, panelTab } from './lib.mjs';
+import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu, panelTab, passTo } from './lib.mjs';
 
 // ---------- reactions on the sheet ----------
 // A wizard who knows Shield stands beside a goblin. Her sheet lists her reactions (and only those she has),
@@ -100,14 +100,13 @@ async function reactions(browser, url, label, opts) {
         await openSheet();
         await wait(page, () => document.querySelector('[data-rx-status]')?.dataset.rxStatus === 'spent');
       });
-      // #1954 (player-screen.md, Decision 2): the order strip is 30 px at the top in a fight, my chip says You, a tap opens Turns; the Reactions tab is a summary with a Change button.
-      await run.do('the order strip shows the fight at the top with her chip saying You, and a tap on a chip that is not lit opens Turns', async () => {
-        await closePanels(page);
-        const strip = await page.evaluate(() => { const o = document.getElementById('order'), r = o.getBoundingClientRect(); return { shown: !o.hidden && r.height > 0, h: Math.round(r.height), top: Math.round(r.top), you: [...o.querySelectorAll('.ord.you')].map((c) => c.textContent), now: o.querySelectorAll('.ord.now').length, n: o.children.length }; });
-        if (!strip.shown || strip.h !== 30 || strip.top !== 0) throw new Error(`the strip is not 30 px at the top: ${JSON.stringify(strip)}`);
-        if (strip.you.join() !== 'WrenYou' || strip.now !== 1) throw new Error(`the strip's chips: ${JSON.stringify(strip)}`);
-        const other = page.locator('#order .ord:not(.now)').first();       // #2020: the lit chip is her turn, which is her sheet; any other opens Turns
-        if (touch) await other.tap(); else await other.click();
+      // docs/specs/menu.md, Decision 4 (it was the order strip, #1954): the turn chip stands beside the menu button in a fight and says the round and who is up; a tap opens Turns, the one tracker.
+      await run.do('the turn chip is at the top in a fight, says the round and that it is her turn, and a tap on it opens Turns', async () => {
+        await closePanels(page); await passTo(page, wren); await closePanels(page);       // the step before leaves the goblin up: the chip's "Your turn" is read on hers
+        const chip = await page.evaluate(() => { const c = document.getElementById('turn-chip'), r = c.getBoundingClientRect(), b = document.getElementById('menu-open').getBoundingClientRect(); return { shown: !c.hidden && r.height > 0, h: Math.round(r.height), top: Math.round(r.top), left: r.left >= b.right, text: c.dataset.text, mine: c.classList.contains('mine'), strip: !!document.getElementById('order') }; });
+        if (!chip.shown || chip.h < 44 || chip.top > 24 || !chip.left || chip.strip) throw new Error(`the chip is not 44 px beside the menu button, or the strip is back: ${JSON.stringify(chip)}`);
+        if (!/^Round \d+ \u00b7 Your turn: Wren$/.test(chip.text) || !chip.mine) throw new Error(`the chip's words: ${JSON.stringify(chip)}`);
+        if (touch) await page.locator('#turn-chip').tap(); else await page.locator('#turn-chip').click();
         await wait(page, () => window.hextable.drawer.isOpen && document.getElementById('drawer').dataset.path.split('/')[0] === 'turns');
         await closePanels(page);
       });

@@ -26,8 +26,8 @@ async function rewards(browser, url) {
         await waitShown(phone, '#lobby', false);
         await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
-        await openMenu(phone, []); const b = phone.locator('#arc .arc-b:has-text("Play as")').first();
-        name = (await b.locator('.ab-label').textContent()).replace('Play as ', '').trim();
+        await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
+        name = (await b.locator('strong').textContent()).replace('Play as ', '').trim();
         id = await phone.evaluate((n) => Object.values(window.hextable.state.entities).find((e) => e.name === n).id, name);
         await b.click(); await closeMenu(phone);
         await wait(host, (i) => !!window.hextable.state.entities[i].owner, id);
@@ -123,13 +123,14 @@ async function rewards(browser, url) {
         await waitShown(phone, '#cc', false);
         await host.click('#cc [data-cc="continue"]');
         await waitShown(host, '#cc', false);
-        await sleep(700);                                                       // the folded menu must not come back by itself; one tap on the die returns to where it was
+        await sleep(700);                                                       // the folded menu must not come back by itself; one tap on the menu button, which carries the back mark, returns to where it was (menu.md, Decision 5)
         const clean = await phone.evaluate(() => ({ open: window.hextable.drawer.isOpen, cls: document.body.classList.contains('drawer-open'), scrim: !document.getElementById('drawer-scrim').hidden }));
         if (clean.open || clean.cls || clean.scrim) throw new Error(`the menu came back by itself after the card: ${JSON.stringify(clean)}`);
-        await phone.locator('#btn-menu').tap();
+        if (!(await phone.evaluate(() => document.getElementById('menu-open').classList.contains('back')))) throw new Error('the menu button has no back mark after the card folded a page of the menu');
+        await phone.locator('#menu-open').tap();
         await waitShown(phone, '#drawer');
         const back = await phone.evaluate(() => document.getElementById('drawer').dataset.path);
-        if (back.split('/')[0] !== 'log') throw new Error(`one tap on the die did not return to the same screen: ${back}`);
+        if (back.split('/')[0] !== 'log') throw new Error(`one tap on the menu button did not return to the same screen: ${back}`);
         await closeMenu(phone);
         await openTab(phone, 'log');
         if (!/Experience: .* XP/.test(await phone.textContent('#log-list'))) throw new Error('the phone log has no line for the rewards');

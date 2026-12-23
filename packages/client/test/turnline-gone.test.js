@@ -1,5 +1,5 @@
 // #2020, stage T1b (docs/specs/turn-from-sheet.md, Decision 1): the bar above the die is gone, on every seat, and nothing is left that reads it. The page is read as text, as the other
-// page tests do; the behaviour of the pieces that took its jobs is tested where they are (turnhome.test.js, order-strip.test.js, waiting.test.js).
+// page tests do; the behaviour of the pieces that took its jobs is tested where they are (turnhome.test.js, menuplan.test.js, waiting.test.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -18,8 +18,9 @@ test('no file of the client names the turn line, its quick actions, its buttons,
 test('the page has no #turnline and no setting for its quick actions; the sheet and the note over the die are what is left', () => {
   const html = up('index.html');
   assert.doesNotMatch(html, /id="turnline"|id="turn-quick"|id="set-quick"|Quick actions on the turn line/);
-  assert.match(html, /id="c-end"/, 'End turn is on the sheet');
-  assert.match(html, /id="order"/, 'the order strip says whose turn it is');
+  assert.match(html, /id="turn-end"/, 'End turn is beside the die (menu.md, Decision 3)');
+  assert.match(html, /id="turn-chip"/, 'the turn chip says whose turn it is (menu.md, Decision 4)');
+  assert.doesNotMatch(html, /id="c-end"|id="order"/, 'the sheet\'s End turn and the order strip are gone');
 });
 
 test('the quick-action rows and plans are gone from the action panel, and the panel gives the app no `quick`, `feats` or `runQuick`', () => {
@@ -45,9 +46,9 @@ test('the boxes over the map and the join question no longer stand on the turn l
 
 test('the long-turn note says where End turn is, and a tap on it opens the sheet (the one line over the die is the only thing between the die and the map)', () => {
   const w = up('waiting.js'), app = up('app.js'), css = up('waiting.css');
-  assert.match(w, /your sheet has End turn`/); assert.doesNotMatch(w, /tap End turn/);
+  assert.match(w, /End turn is beside the die`/); assert.doesNotMatch(w, /tap End turn/);
   assert.match(w, /else if \(el\.classList\.contains\('nudge'\)\) ctx\.sheet\?\.\(\)/);
   assert.match(app, /sheet: \(\) => openTurnSheet\(\{ cancel: true \}\)/, "the nudge puts an armed aim down and opens the sheet");
-  assert.match(css, /body\.turn-nudge #c-end \{ outline:/, 'End turn on the sheet is the thing outlined');
+  assert.match(up('style.css'), /body\.turn-nudge #turn-end \{ outline:/, 'End turn, beside the die, is the thing outlined');
   assert.doesNotMatch(css, /turn-h/);
 });

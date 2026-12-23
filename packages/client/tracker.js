@@ -118,57 +118,23 @@ export function screenTurnLine(S, mine = () => false, { dm = false, player = () 
   return { text: `${round} \u00b7 ${shownName(S, cur)}'s turn${by && by.trim() ? ` (${by.trim()})` : ''}${away === 1 ? ' \u00b7 you next' : away ? ` \u00b7 you in ${away}` : ''}`, mine: false };
 }
 
-// The order strip (docs/specs/player-screen.md, Decision 2; #1954): one chip to a turn of the fight, in the order the tracker has it. `mine(e)` says whether the viewer plays e: its chip says "You" under the name.
-// A slot the viewer is not sent is one blank chip with no name, no id and no number (as the tracker counts it). A mount carried by its rider has no turn and no chip.
-// #2020 (T1a): `player(e)` is the name of the person who plays e, for the DM's strip (a claimed hero's chip says it under the name); null or blank for a creature nobody else plays.
-export function orderChips(S, mine = () => false, { player = () => null } = {}) {
-  if (!S?.encounter) return [];
-  return trackerRows(S).filter((r) => !r.carried).map((r, i) => (r.unseen
-    ? { key: `unseen-${i}`, unseen: true, now: r.now, name: '', you: false, dead: false }
-    : orderChip(S, r, mine, player)));
-}
-
-// #1979: a creature set aside (`e.away`, not one that only asked, sent to every viewer who is sent the creature) carries `held`, heldWords's sentence, and its key says so (the strip redraws when the key or name changes).
-function orderChip(S, r, mine, player) {
-  const held = r.e.dead || r.e.away?.asked ? null : heldWords(S, r.e);
-  const by = r.e.dead ? '' : String(player(r.e) ?? '').trim();
-  return { key: held ? `${r.e.id}~held` : r.e.id, id: r.e.id, unseen: false, now: r.now, name: shownName(S, r.e), you: !r.e.dead && !!mine(r.e), dead: !!r.e.dead, held, by };
-}
-
-// Which chip the strip starts at, so that the current turn is in view and, when both fit in `room`, the viewer's own next turn too. `widths` is each chip's width with its gap, in the order of `chips`.
-// The next turn of mine is the first chip of mine after the current one, going on round to the start of the order (a turn next round is the one before the current chip). When the two do not fit
-// together the current turn wins. The strip never starts so late that it leaves a gap at its right end.
-export function keepInView(chips, widths, room) {
-  const n = chips.length; if (!n) return 0;
-  const c = Math.max(0, chips.findIndex((x) => x.now));
-  let m = -1;
-  for (let k = 1; k < n; k++) { const i = (c + k) % n; if (chips[i].you) { m = i; break; } }
-  const span = (a, b) => widths.slice(a, b + 1).reduce((t, w) => t + w, 0);
-  let start = m >= 0 && span(Math.min(c, m), Math.max(c, m)) <= room ? Math.min(c, m) : c;
-  while (start > 0 && span(start, n - 1) < room) start--;
-  return start;
-}
-
-// #2001: what the strip is redrawn on: a chip's key, name, turn, "You", dead, and the held words (a set-aside creature's hold ending changes the words, not the key).
-export const chipsSig = (chips) => chips.map((c) => `${c.key}|${c.name}|${+c.now}|${+c.you}|${+c.dead}|${c.held ?? ''}|${c.by ?? ''}`).join(';');
-
-// A chip's words for a screen reader.
-export const chipLabel = (c) => (c.unseen ? `Someone unseen${c.now ? ', turn now' : ''}` : `${c.name}${c.you ? ', you' : ''}${c.by ? `, ${c.by}` : ''}${c.dead ? ', dead' : ''}${c.held ? `, ${c.held}` : ''}${c.now ? ', turn now' : ''}`);
-// #2020 (T1a): the round stands at the start of the strip, small, in place of the turn line's "Round 2" (`round`, the number; none, no label). It is no chip: `.ord` buttons are the chips.
-export const roundHTML = (round) => (round ? `<span class="ord-round" data-round="${+round}">Round ${+round}</span>` : '');
-export const orderHTML = (chips, { round = 0 } = {}) => roundHTML(round) + chips.map((c) => `<button type="button" class="ord${c.now ? ' now' : ''}${c.you ? ' you' : ''}${c.unseen ? ' unseen' : ''}${c.dead ? ' dead' : ''}${c.held ? ' held' : ''}" data-ord="${esc(c.key)}"${c.now ? ' aria-current="true"' : ''} aria-label="${esc(chipLabel(c))}">${c.unseen ? '' : `<span class="ord-n">${esc(c.name)}</span>${c.you ? '<span class="ord-you">You</span>' : ''}${c.by ? `<span class="ord-by">${esc(c.by)}</span>` : ''}${c.held ? '<span class="ord-held" title="Set aside">Held</span>' : ''}`}</button>`).join('');
-
-// #2020 (T1a; docs/specs/turn-from-sheet.md, Decision 3): where the die goes on the turn that is up: `sheet` when this person runs the creature up (the die is its Character screen, and its ring is lit),
-// else `arc`. A player runs the hero they play (`plays(e)`). The DM runs a hero nobody else plays and the AI is not playing (`byAI(e)`: `autoPlays`; a stand-in is the AI's), and a foe
-// unless the auto-play (`auto`, the checkbox) is on and plays it. Another player's hero is theirs: `arc`, and the lit chip of the strip is the DM's way to its sheet. No fight, the pause between
+// #2020 (T1a; docs/specs/turn-from-sheet.md, Decision 3; docs/specs/menu.md, Decision 3): whether this person runs the creature up: `sheet` when they do (the die's ring is lit, End turn stands beside the die, and the die's
+// sheet is that creature's), else `arc` (the old name for "not mine", kept: the fan it named is gone). A player runs the hero they play (`plays(e)`). The DM runs a hero nobody else plays and the AI is not playing (`byAI(e)`: `autoPlays`; a stand-in is the AI's), and a foe
+// unless the auto-play (`auto`, the checkbox) is on and plays it. Another player's hero is theirs: `arc`, and Sheet on its row of Turns is the DM's way to its sheet. No fight, the pause between
 // two turns (legendary actions), a turn nobody is sent, a creature that is down or dead: `arc`.
-export function turnHome(S, { plays = () => false, dm = false, auto = true, byAI = () => false } = {}) {
+export function turnHome(S, who = {}) {
+  const enc = S?.encounter, o = enc?.order?.[enc.turn], e = o && !o.someone ? S.entities?.[o.id] : null;
+  return turnMine(S, who) && !e.dead && up(e) ? 'sheet' : 'arc';
+}
+// The same question for a creature standing, down or dead: End turn beside the die goes by this one (menu.md, Decision 3). A hero who drops to 0 Hit Points on its own turn has a dark ring
+// and no sheet to act from, and still has to end the turn.
+export function turnMine(S, { plays = () => false, dm = false, auto = true, byAI = () => false } = {}) {
   const enc = S?.encounter;
-  if (!enc || enc.between) return 'arc';
+  if (!enc || enc.between) return false;
   const o = enc.order?.[enc.turn], e = o && !o.someone ? S.entities?.[o.id] : null;
-  if (!e || e.dead || !up(e)) return 'arc';
-  if (!dm) return plays(e) ? 'sheet' : 'arc';
-  return (e.side === 'party' ? plays(e) && !byAI(e) : !(auto && byAI(e))) ? 'sheet' : 'arc';
+  if (!e) return false;
+  if (!dm) return !!plays(e);
+  return !!(e.side === 'party' ? plays(e) && !byAI(e) : !(auto && byAI(e)));
 }
 
 // #1806: "your turn" alert. The id of the creature whose turn it is when the viewer must act for it, else null. `waits(e)` says whether this viewer is the one the table
@@ -218,7 +184,7 @@ export function effectsOn(S, e, dm = false) {
 
 // One row. `opts`: { dm, mine(e), ticked: Set, ask } . The same function draws every viewer's row; what differs is what the state holds.
 // `ask`: the id of the Concentration effect whose End waits for its confirm (#1958). `edit`: { id, on, val } for the effect whose Time editor is open, in the row of the creature `on` (#1977). The End and Time controls are the DM's alone.
-export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null, edit = null } = {}) {
+export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null, edit = null, skipAsked = null } = {}) {       // `skipAsked`: the id of the creature whose Skip turn was tapped once and asks for the second tap (menu.md, Decision 3; #1809)
   if (item.unseen) return `<li class="tr-ghost${item.now ? ' now' : ''}" data-side="unseen"${item.now ? ' aria-current="step"' : ''}><span class="tr-init"></span><span class="tr-main"><span class="tr-name">Something moves unseen</span></span></li>`;
   const { e, now, init } = item, enc = S.encounter, nm = shownName(S, e);
   const full = !!e.abil && typeof e.maxHp === 'number', numbers = full && (mine(e) || e.side === 'party');
@@ -263,7 +229,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   if (!bar.show) hp = '';
   const out = e.dead || (bar.show && (typeof e.hp === 'number' ? e.hp <= 0 : word === 'down'));
   const ctl = (dm ? `${typeof e.maxHp === 'number' ? '<button type="button" data-do="dmg" aria-label="Damage by the typed amount">\u2212</button><button type="button" data-do="heal" aria-label="Heal by the typed amount">+</button>' : ''}` +
-      `${e.side === 'party' && !e.dead ? `<button type="button" data-do="inspire" aria-pressed="${e.inspired ? 'true' : 'false'}" aria-label="${e.inspired ? 'Take' : 'Give'} Heroic Inspiration: ${esc(nm)}">\u2605</button>` : ''}${enc && now ? '<button type="button" data-do="skip">Skip turn</button>' : ''}${e.hidden ? '<button type="button" data-do="reveal">Reveal</button>' : ''}` : '') +
+      `${e.side === 'party' && !e.dead ? `<button type="button" data-do="inspire" aria-pressed="${e.inspired ? 'true' : 'false'}" aria-label="${e.inspired ? 'Take' : 'Give'} Heroic Inspiration: ${esc(nm)}">\u2605</button>` : ''}${enc && now ? `<button type="button" data-do="skip"${skipAsked === e.id ? ' class="sure" aria-live="polite"' : ''}>${skipAsked === e.id ? 'Tap again to skip' : 'Skip turn'}</button>` : ''}${e.hidden ? '<button type="button" data-do="reveal">Reveal</button>' : ''}` : '') +
     (e.abil ? `<button type="button" data-do="sheet" aria-label="Sheet: ${esc(nm)}">Sheet</button>` : '');
   return `<li data-id="${esc(e.id)}" data-side="${esc(e.side)}" class="${now ? 'now' : ''} ${out ? 'out' : ''}${e.bond && !item.carried ? ' tr-comp' : ''}${item.carried ? ' tr-carried' : ''}"${now ? ' aria-current="step"' : ''}>
       ${dm && typeof e.maxHp === 'number' ? `<input type="checkbox" class="tr-tick" aria-label="Select ${esc(nm)}" ${ticked.has(e.id) ? 'checked' : ''}>` : '<span class="tr-nobox"></span>'}
@@ -273,7 +239,8 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
         ${tags.length || conds.length || fx.length || heldW ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : ''}>${esc(t)}</span>`).join('')}${heldW ? `<span class="tr-held">${esc(heldW)}</span>` : ''}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl ? `<span class="tr-ctl">${ctl}</span>` : ''}${fxRow}</li>`;
 }
 
-// ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e) } where link(e) is the connection state of the
+// `skip(id)`: the DM's Skip turn on a row; when given, it is the app's (a hero another player plays asks for a second tap, #1809), and `skipAsked()` is the id that waits for it. Without it the skip is sent at once.
+// ctx: { root, state(), isDM(), mine(e), act(a), pick(id), openSheet(id), toast(msg), link(e), skip(id), skipAsked() } where link(e) is the connection state of the
 // player who plays e, { state, text } (the DM's tracker only; see linkdot.js), or null.
 export function createTracker(ctx) {
   const { root } = ctx;
@@ -313,7 +280,7 @@ export function createTracker(ctx) {
     // The Time editor stays until Set was taken (the effect's time is no longer the one it opened with), Cancel, or the effect can no longer be retimed, so a Set the table dropped or the engine refused can be made again.
     if (edit) { const f = dm ? (S.effects || []).find((x) => x.id === edit.id) : null; if (!f || !timeOffer(S, f) || JSON.stringify(f.until) !== edit.until) edit = null; }
     const typing = edit && typeof document !== 'undefined' && document.activeElement?.classList?.contains('tr-time-n');      // a state update must not take the field from under the DM's thumb
-    const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link, ask, edit };
+    const keep = list.scrollTop, opts = { dm, mine: ctx.mine, ticked, link: ctx.link, ask, edit, skipAsked: ctx.skipAsked?.() ?? null };
     list.innerHTML = rs.map((r) => rowHTML(S, r, opts)).join('') || '<li class="tr-empty">Nobody yet.</li>';
     list.scrollTop = keep;
     if (typing || edit?.focus) { const n = list.querySelector?.('.tr-time-n'); n?.focus?.(); if (edit?.focus) { n?.select?.(); edit.focus = false; } }      // a freshly opened editor takes the cursor (and the phone's keyboard), once
@@ -340,7 +307,7 @@ export function createTracker(ctx) {
     else if (w === 'dmg') setHp(id, -1);
     else if (w === 'heal') setHp(id, 1);
     else if (w === 'inspire') ctx.act({ type: 'inspire', actor: id, on: !ctx.state().entities[id]?.inspired });
-    else if (w === 'skip') ctx.act({ type: 'endTurn', actor: id, skip: true });
+    else if (w === 'skip') { if (ctx.skip) ctx.skip(id); else ctx.act({ type: 'endTurn', actor: id, skip: true }); }
     else if (w === 'reveal') ctx.act({ type: 'reveal', actor: id, hidden: false });
   });
   // #1958: End on an effect's tag, the DM's alone (the engine refuses anyone else): the action the action panel sends (`endEffect`, actionpanel.js). A Concentration effect asks first; the ask stays until the effect is gone,

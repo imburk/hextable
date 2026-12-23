@@ -90,7 +90,7 @@ export function slowTurnWords(S, ms, mine = () => false) {
   const t = clockWords(ms);
   if (who.unseen) return S?.settings?.unseenTurns === 'quiet' ? null : { text: `Something moves unseen · ${t}`, nudge: false };
   if (!own) return { text: `${who.name}'s turn · ${t}`, nudge: false };
-  return ms >= NUDGE_MS ? { text: `Still your turn, ${who.name} · ${t} · your sheet has End turn`, nudge: true } : { text: `Your turn, ${who.name} · ${t}`, nudge: false };
+  return ms >= NUDGE_MS ? { text: `Still your turn, ${who.name} · ${t} · End turn is beside the die`, nudge: true } : { text: `Your turn, ${who.name} · ${t}`, nudge: false };
 }
 
 // The clock of a turn: how long this device has seen the same turn go on. A turn joined in the middle counts from the joining (nothing earlier is known).

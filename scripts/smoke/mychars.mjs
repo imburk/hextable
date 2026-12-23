@@ -490,7 +490,7 @@ async function scoresPass(browser, url, label, opts, grid) {
       });
 
       await run.do('a level-up shows how the scores were made and offers no way to change them', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await wait(page, () => !document.getElementById('qb-levelup')?.disabled);
         await tap('#qb-levelup'); await waitShown(page, '#qb'); await openSec(page, 'scores');
         const line = await txt('#qb-sc-line');
@@ -661,7 +661,7 @@ async function gamePass(browser, url, label, opts, grid) {
 
       await run.do('the DM\'s three controls for rolled scores are on screen, in words, fit the width and are big enough to touch', async () => {
         await open(page, url, { grid }); await playSolo(page);
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await page.$eval('#dm-score-reroll', (e) => e.scrollIntoView({ block: 'center' }));
         const box = await page.evaluate(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); const sel = ['dm-score-reroll', 'dm-score-below', 'dm-score-result'].map((id) => ({ id, w: Math.round(r(id).width), h: Math.round(r(id).height), shown: document.getElementById(id).getClientRects().length > 0, right: Math.round(r(id).right) })); return { sel, iw: innerWidth }; });
         await shot('1-dm-controls-none', '#dm-score-reroll', 'center');
@@ -746,7 +746,7 @@ async function gamePass(browser, url, label, opts, grid) {
       });
 
       await run.do('a table that allows no reroll offers none, and says why on each score', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await page.selectOption('#dm-score-reroll', 'none'); await wait(page, () => window.hextable.state.settings.scoreReroll === 'none');
         await tap('#qb-add'); await waitShown(page, '#qb'); await openSec(page, 'scores'); await tap('#qb-method-roll');
         if (await page.$('[id^="qb-reroll-"]')) throw new Error('a reroll is offered where the table allows none');
@@ -759,7 +759,7 @@ async function gamePass(browser, url, label, opts, grid) {
         await wait(page, () => localStorage.getItem('hextable.solo'));
         await page.reload(); await waitShown(page, '#lobby');
         await tap('#lobby-solo'); await wait(page, () => window.hextable?.state?.entities);
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await tap('#qb-add'); await waitShown(page, '#qb'); await openSec(page, 'scores'); await tap('#qb-method-roll');
         if (await page.$('#qb-roll')) throw new Error('a Roll button after a reload, beside a kept roll');
         const chips = await page.$$eval('.sc-chip', (c) => c.length); if (chips !== 6) throw new Error(`${chips} chips`);

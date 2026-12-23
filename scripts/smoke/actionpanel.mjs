@@ -45,9 +45,9 @@ async function tokenKept(page) {
   await closeMenu(page); const before = await at();
   await openChar(page); const during = await at();
   if (before !== during) throw new Error(`the token moved for the menu: ${before} then ${during}`);
-  const over = await page.evaluate(() => { const t = document.getElementById('btn-menu'), r = t.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const d = document.getElementById('drawer').getBoundingClientRect(); const lv = document.querySelector('#menu-levels').getBoundingClientRect(); return { onTop: !!e && (t === e || t.contains(e)), levelsBottom: lv.bottom, tokenTop: r.top, wide: innerWidth >= 900, drawerRight: d.right, tokenLeft: r.left, tokenRight: r.right }; });
+  const over = await page.evaluate(() => { const t = document.getElementById('btn-menu'), r = t.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const d = document.getElementById('drawer').getBoundingClientRect(); const lv = document.querySelector('#menu-levels').getBoundingClientRect(); return { onTop: !!e && (t === e || t.contains(e)), levelsBottom: lv.bottom, tokenTop: r.top, wide: innerWidth >= 900, drawerRight: d.right, drawerLeft: d.left, tokenLeft: r.left, tokenRight: r.right }; });
   if (!over.onTop) throw new Error('something is over the token with the menu open');
-  if (over.levelsBottom > over.tokenTop + 1 && !(over.wide && over.drawerRight < over.tokenLeft)) throw new Error(`the menu runs under the token: ${JSON.stringify(over)}`);
+  if (over.levelsBottom > over.tokenTop + 1 && !(over.wide && (over.drawerRight < over.tokenLeft || over.drawerLeft > over.tokenRight))) throw new Error(`the menu runs under the token: ${JSON.stringify(over)}`);
 }
 
 // End turns until it is `id`'s turn.
@@ -223,7 +223,7 @@ async function solo(browser, url, label, opts) {
         await walkTo(page, 'fighter');
         const me = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
         await page.evaluate((i) => window.hextable.select(i), me);
-        await waitTab(page, 'all'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#c-end');
+        await waitTab(page, 'all'); await waitShown(page, '#ap-attacks'); await waitShown(page, '#turn-end');
         // #2020: End turn is the sheet's
         const bars = await sections(page);
         if (bars[0] !== 'attacks' || !bars.includes('move')) throw new Error(`Attack first and Move: ${bars}`);
@@ -400,7 +400,7 @@ async function table(browser, url) {
           await wait(host, () => window.hextable.waiting === 0, null, 15000);
           await sleep(100);
         }
-        await waitTab(phone, 'all'); await waitShown(phone, '#c-end'); await waitShown(phone, '#ap-attacks');
+        await waitTab(phone, 'all'); await waitShown(phone, '#turn-end'); await waitShown(phone, '#ap-attacks');
         await clear(phone, true, true);
       });
     } finally { await hostCtx.close(); await phoneCtx.close(); }

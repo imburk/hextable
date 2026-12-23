@@ -1,4 +1,4 @@
-// #2020 (T1a): where the die goes on the turn that is up (turn-from-sheet.md, Decision 3), and the DM's order strip (Decision 6). The page code is laid beside the rules as ./shared, as tracker.test.js does.
+// #2020 (T1a): whether the turn that is up is one this person runs (turn-from-sheet.md, Decision 3), and what hangs on it since docs/specs/menu.md (M1, M2): the die's ring, End turn beside the die, the die's sheet. The page code is laid beside the rules as ./shared, as tracker.test.js does.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { turnHome } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { turnHome, turnMine } = await import(pathToFileURL(join(tmp, 'tracker.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { autoPlays } = await import(pathToFileURL(join(tmp, 'shared/ai.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
@@ -88,17 +88,50 @@ test('the DM: a hero set aside under a stand-in is the AI\'s, so the arc', () =>
   assert.equal(turnHome(s, dmSide(s)), 'arc');
 });
 
-test('the page draws the die from turnHome, and the sheet\'s End turn from the same words as the skip', () => {
-  const app = readFileSync(join(tmp, 'app.js'), 'utf8'), drawer = readFileSync(join(tmp, 'drawer.js'), 'utf8');
-  assert.match(app, /turn = turnHomeNow\(\) === 'sheet'/, 'the ring is lit by the same answer');
-  assert.match(app, /home: \(\) => turnHomeNow\(\), lookHome: \(\) => openTurnSheet\(\)/, 'and the die takes it');
-  assert.match(drawer, /if \(tokenOf\(\)\?\.wait && confirm\(\)\) return; if \(!isOpen && !folded && home\(\) === 'sheet' && lookHome\(\)\) return; toggle\(\)/, 'the confirm and the fold come before it');
-  assert.match(app, /\$\('c-end'\)\.onclick = \(\) => endOrSkip\(selId\)/);
-  assert.doesNotMatch(app, /btn-end|turnline/, 'the turn line and its End turn are gone (T1b)');
-  assert.match(app, /endTurn: \{ can: \(\) => !!S && !!endNow\(\), run: \(\) => endOrSkip\(endNow\(\)\.id\) \}/, 'key N ends or skips the turn through the sheet\'s own function');
+test('a hero who drops to 0 Hit Points on its own turn still has End turn: the ring is dark, and the turn is still mine to end', () => {
+  const s = turnOf(fight(), 'fighter'), dmSide = { plays: (e) => e.side === 'party' && !e.owner, dm: true };
+  s.entities.fighter.hp = 0;
+  assert.equal(turnHome(s, player('pat')), 'arc', 'down: no sheet to act from');
+  assert.equal(turnMine(s, player('pat')), true, 'the player ends it');
+  assert.equal(turnMine(s, player('someone-else')), false, "another player's hero");
+  assert.equal(turnMine(s, dmSide), false, 'the DM skips it from its row of Turns, not by End turn');
+  s.entities.fighter.dead = true;
+  assert.equal(turnMine(s, player('pat')), true, 'dead on its own turn: it is still to be ended');
 });
 
-// #2020 review of T1a: with an aim armed (no target chosen) the sheet stays shut, and `openTurnSheet` says so (false), so the die falls through to the arc and a lit chip to Turns instead of doing nothing.
+// docs/specs/menu.md (M1, M2): the ring, End turn beside the die and the die's sheet all hang on the one answer; the die follows `dieHome` (menuplan.js) at all times.
+test('the page lights the ring, shows End turn beside the die and picks the die\'s sheet from turnHome; the die follows dieHome', () => {
+  const app = readFileSync(join(tmp, 'app.js'), 'utf8'), drawer = readFileSync(join(tmp, 'drawer.js'), 'utf8'), html = readFileSync(join(tmp, 'index.html'), 'utf8');
+  assert.match(app, /turn = turnHomeNow\(\) === 'sheet'/, 'the ring is lit by the same answer');
+  assert.match(app, /const endsTurn = \(\) => !!S && !!T && !T\.readOnly && turnMine\(S, turnWho\(\)\);/, 'End turn asks the same question, standing or down');
+  assert.match(app, /const ends = endsTurn\(\);\s*\n\s*end\.hidden = !ends;/);
+  assert.match(app, /if \(turnHomeNow\(\) === 'sheet' && openTurnSheet\(\)\) return true;/, 'and the die\'s sheet is the creature up');
+  assert.match(app, /dieSheet: \(\) => dieSheet\(\)/, 'the die takes it');
+  assert.match(drawer, /if \(tokenOf\(\)\?\.wait && dieHome\(\{ wait: true \}\) === 'confirm' && confirm\(\)\) return;/, 'the confirm comes first');
+  assert.match(drawer, /const what = dieHome\(\{ folded, sheetOut: sheetOutNow\(\), has: hasChar\(\), fan, turn: fan && myTurn\(\),/, 'then the sheet: away, back, or out (and the fan, where the setting has it)');
+  assert.match(app, /myTurn: \(\) => turnHomeNow\(\) === 'sheet'/, 'a turn I run is the sheet with the fan on too');
+  assert.match(drawer, /token\.addEventListener\('click', dieTap\)/);
+  assert.match(app, /\$\('turn-end'\)\.onclick = \(\) => \{ const now = endNow\(\); if \(now && endsTurn\(\)\) endOrSkip\(now\.id\); \};/);
+  assert.match(html, /<button type="button" id="turn-end" hidden>End turn<\/button>/, 'one button, two words');
+  assert.doesNotMatch(html, /id="c-end"|id="order"|id="menu-arc"|id="menu-strip"|id="link-dot"/, 'the old ways are out of the page (M2; the fan is made only when its setting is on)');
+  assert.doesNotMatch(app, /btn-end|turnline|c-end/, 'the turn line, its End turn and the sheet\'s End turn are gone');
+  assert.match(app, /endTurn: \{ can: \(\) => !!S && !!endNow\(\), run: \(\) => endOrSkip\(endNow\(\)\.id\) \}/, 'key N ends or skips the turn through the same function');
+});
+
+// menu.md, Decision 3: the DM skips another player's turn from that hero's row of Turns, which asks for a second tap (#1809); the DM's own creature is skipped at once.
+test('Skip turn on a row of Turns goes through the app, which asks twice for a hero another player plays', async () => {
+  const { rowHTML, trackerRows } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+  const s = turnOf(fight(), 'fighter'), row = trackerRows(s, { dm: true }).find((r) => r.e?.id === 'fighter');
+  assert.match(rowHTML(s, row, { dm: true }), /<button type="button" data-do="skip">Skip turn<\/button>/);
+  assert.match(rowHTML(s, row, { dm: true, skipAsked: 'fighter' }), /<button type="button" data-do="skip" class="sure" aria-live="polite">Tap again to skip<\/button>/);
+  assert.doesNotMatch(rowHTML(s, row, { dm: false, skipAsked: 'fighter' }), /data-do="skip"/, 'a player has no Skip');
+  const app = readFileSync(join(tmp, 'app.js'), 'utf8'), tr = readFileSync(join(tmp, 'tracker.js'), 'utf8');
+  assert.match(tr, /else if \(w === 'skip'\) \{ if \(ctx\.skip\) ctx\.skip\(id\); else ctx\.act\(\{ type: 'endTurn', actor: id, skip: true \}\); \}/);
+  assert.match(app, /skip: \(id\) => \{ const e = S\?\.entities\[id\]; if \(!e\) return; if \(playedByOther\(e\)\) endOrSkip\(id\); else act\(\{ type: 'endTurn', actor: id, skip: true \}\); \}, skipAsked: \(\) => skipAsked\(\)/);
+  assert.match(app, /pick: \(id\) => \{ if \(!\(S\?\.encounter && !S\.encounter\.between && id === current\(S\) && goToActive\(\)\)\)/, 'a tap on the name of the row that is up looks at the creature up (what Go to active did)');
+});
+
+// #2020 review of T1a: with an aim armed (no target chosen) the sheet stays shut, and `openTurnSheet` says so (false), so the die falls through (`dieSheet`: the sheet of the selected creature) instead of doing nothing.
 test('openTurnSheet returns false when an aim is armed and the sheet did not open', () => {
   const src = readFileSync(join(here, '../app.js'), 'utf8'), at = src.indexOf('function openTurnSheet('), body = src.slice(at, src.indexOf('\n}\n', at));
   assert.ok(at > 0);
@@ -107,22 +140,20 @@ test('openTurnSheet returns false when an aim is armed and the sheet did not ope
   assert.match(body, /D\.open\('sheet'\);\s*return true;/);
 });
 
-// #2020 review of T1b: the long-turn nudge is a live button. With an aim armed its tap puts the aim down and opens the sheet (End turn is outlined there by `body.turn-nudge`); the die and the lit chip still fall through.
-test('the nudge\'s tap cancels an armed aim and opens the sheet; the die and the lit chip do not cancel', () => {
+// #2020 review of T1b: the long-turn nudge is a live button. With an aim armed its tap puts the aim down and opens the sheet (End turn, beside the die, is outlined by `body.turn-nudge`); the die does not cancel.
+test('the nudge\'s tap cancels an armed aim and opens the sheet; the die does not cancel', () => {
   const app = readFileSync(join(here, '../app.js'), 'utf8'), at = app.indexOf('function openTurnSheet('), body = app.slice(at, app.indexOf('\n}\n', at));
   assert.match(body, /setMode\(MOVE\);\s*\}\s*D\.open\('sheet'\);\s*return true;/, 'the aim is put down before the sheet opens');
   assert.ok(body.indexOf('setMode(MOVE)') > body.indexOf('if (!cancel) return false'), 'only with cancel');
   assert.match(app, /initWaiting\(\{[^\n]*sheet: \(\) => openTurnSheet\(\{ cancel: true \}\)/, 'the nudge asks to cancel');
-  assert.match(app, /lookHome: \(\) => openTurnSheet\(\)/, 'the die does not');
-  assert.match(app, /openTurnSheet\(\)\) return;\s*\n\s*D\.open\('turns', c\)/, 'nor does the lit chip');
-  const css = readFileSync(join(here, '../waiting.css'), 'utf8');
-  assert.match(css, /body\.turn-nudge #c-end \{ outline:/, 'End turn is outlined on the nudge');
+  assert.match(app, /if \(turnHomeNow\(\) === 'sheet' && openTurnSheet\(\)\) return true;/, 'the die does not');
+  const css = readFileSync(join(here, '../style.css'), 'utf8');
+  assert.match(css, /body\.turn-nudge #turn-end \{ outline:/, 'End turn is outlined on the nudge');
 });
 
 // #2020 review of T1b: the turn line was a live region; its replacement says whose turn it is to a screen reader too.
-test('the order strip has a polite live region that says whose turn it is, and clears it when the fight is over', () => {
+test('the turn chip has a polite live region beside it that says whose turn it is, and clears it when the fight is over', () => {
   const html = readFileSync(join(here, '../index.html'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
   assert.match(html, /<div id="order-live" class="sr-only" role="status" aria-live="polite"><\/div>/);
-  assert.match(app, /orderSaid\(rawTurnLine\(\)\?\.text \?\? ''\)/, 'the words are the turn line\'s own');
-  assert.match(app, /if \(!on\) \{ orderSig = ''; orderSaid\(''\); return; \}/, 'cleared when the fight is over');
+  assert.match(app, /orderSaid\(on \? rawTurnLine\(\)\?\.text \?\? '' : ''\)/, 'the words are the turn line\'s own, and cleared when the fight is over');
 });

@@ -1,8 +1,7 @@
 import { escStrict as esc } from './esc.js';
-import { pageRect, currentK, edgeNow } from './uiscale.js';
-// The connection dot (issue #246): how it looks and what a tap says. The judging is linkquality.js; the measuring is transport.js.
+// The connection (issue #246; docs/specs/menu.md, Decision 5): how it looks and what it says. The judging is linkquality.js; the measuring is transport.js.
 // Each state has its own shape as well as its colour (a circle, a triangle, a crossed square), a word, and an aria-label.
-// This file touches the DOM only inside `mountDot`, so tracker.js may import `dotHTML` and tests may load it without a document.
+// This file touches the DOM only inside `mountDot` (the elements it is given), so tracker.js may import `dotHTML` and tests may load it without a document.
 const WORDS = { good: 'Good', shaky: 'Shaky', lost: 'Lost' };
 const SHAPES = {
   good: '<circle cx="8" cy="8" r="6"/>',
@@ -19,37 +18,27 @@ export function dotHTML(state, { who = '', text = '' } = {}) {
 // Beside a name: the dot, and a word when it is not good, so the state never rests on colour alone.
 export const rowDotHTML = (state, who, text) => dotHTML(state, { who, text }) + (state === 'good' ? '' : `<span class="ld-word" aria-hidden="true">${WORDS[state] ?? 'Lost'}</span>`);
 
-// ctx: { transport(): the current transport or null, solo or online }. Returns { render() }: call it whenever the link changes.
-export function mountDot({ transport, parent, before }) {
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.id = 'link-dot'; btn.hidden = true; btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'link-note');
-  const note = document.createElement('div');
-  note.id = 'link-note'; note.hidden = true; note.setAttribute('role', 'status');
-  parent.insertBefore(btn, before ?? null); document.body.append(note);
-  let open = false;
-  const place = () => {
-    // In page pixels; the note's own style is in its own pixels (its zoom multiplies them again), so each length is divided by the zoom (#1852).
-    const k = currentK(), e = edgeNow(), r = pageRect(btn), w = Math.min(280 * k, innerWidth - e.l - e.r - 24);
-    note.style.width = `${w / k}px`; note.style.top = `${(r.bottom + 6) / k}px`;
-    note.style.left = `${Math.max(12 + e.l, Math.min(r.right - w, innerWidth - e.r - w - 12)) / k}px`;
-  };
-  const show = (on) => { open = on; note.hidden = !on; btn.setAttribute('aria-expanded', String(on)); if (on) { render(); place(); } };
+// The connection as a line of words (docs/specs/menu.md, Decision 5): the shape, the word and the sentence at the foot of the menu, and nothing pops up. While the link is good that line is all there is;
+// when it is shaky or lost the menu button carries the shape and its word too (`mark`), and the offline bar says the rest. Pure: `lineHTML(link, dm)` is the line, `markHTML(link)` the mark ('' while good).
+// `link` is { state, text }; `dm` the DM's state as a player is told it, or ''.
+export const lineHTML = (link, dm = '') => `${dotHTML(link.state)}<b>Connection: ${WORDS[link.state] ?? 'Lost'}</b><span>${esc(link.text ?? '')}</span>${dm ? `<span class="ld-dm">The DM's connection: ${esc(dm)}</span>` : ''}`;
+export const markHTML = (link) => (link.state === 'good' ? '' : `${dotHTML(link.state)}<span class="ld-word">${WORDS[link.state] ?? 'Lost'}</span>`);
+// ctx: { transport(): the current transport or null, solo or online; line: the element at the foot of the menu; mark: the element on the menu button }. Returns { render() }: call it whenever the link changes.
+// (The name is the dot's, which this replaced: the button beside the die and its note are gone.)
+export function mountDot({ transport, line, mark }) {
   function render() {
     const T = transport(), l = T && !T.solo ? T.link : null;
-    btn.hidden = !l?.known;
-    if (btn.hidden) { if (open) show(false); return; }
-    btn.dataset.state = l.state;
-    btn.innerHTML = dotHTML(l.state, { text: l.text }) + `<span class="ld-word">${l.state === 'good' ? '' : WORDS[l.state]}</span>`;
-    btn.setAttribute('aria-label', `Connection ${WORDS[l.state].toLowerCase()}. ${l.text}`);
-    note.dataset.state = l.state;
-    note.innerHTML = `<b>${dotHTML(l.state)} Connection: ${WORDS[l.state]}</b><span>${esc(l.text)}</span>`;
+    if (line) line.hidden = !l?.known;
+    if (!l?.known) { if (mark) { mark.hidden = true; mark.innerHTML = ''; delete mark.dataset.says; } if (line) line.innerHTML = ''; return; }
     // The DM's own words about it do not change what a player sees of the DM's connection; a player is told the DM's too.
     const dm = [...(T.links ?? [])].find(([id]) => id !== T.you?.userId && T.you?.role !== 'dm');
-    if (dm) note.insertAdjacentHTML('beforeend', `<span class="ld-dm">The DM's connection: ${esc(dm[1].state)}</span>`);
+    const html = lineHTML(l, dm ? dm[1].state : '');
+    if (line) { line.dataset.state = l.state; if (line.dataset.sig !== html) { line.dataset.sig = html; line.innerHTML = html; } }
+    if (mark) {
+      const m = markHTML(l);
+      mark.hidden = !m; mark.dataset.state = l.state; mark.dataset.says = m ? `Connection ${WORDS[l.state].toLowerCase()}. ${l.text}` : '';
+      if (mark.dataset.sig !== m) { mark.dataset.sig = m; mark.innerHTML = m; }
+    }
   }
-  btn.onclick = () => show(!open);
-  document.addEventListener('pointerdown', (ev) => { if (open && !ev.target.closest('#link-dot, #link-note')) show(false); });
-  document.addEventListener('keydown', (ev) => { if (open && ev.key === 'Escape') { show(false); btn.focus(); } });
-  addEventListener('resize', () => open && place());
   return { render };
 }

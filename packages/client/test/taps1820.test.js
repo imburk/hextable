@@ -113,6 +113,6 @@ test('a second tap on the picked hero\'s token opens its sheet; the order strip 
   assert.match(a, /if \(same && sheet && sheetQ\?\.id === tapped\.id && Date\.now\(\) - sheetQ\.at < MOVE_ASK_MS\) \{ \$\('toast'\)\.hidden = true; return void setTimeout\(\(\) => \{ if \(selId === tapped\.id\) D\.open\('sheet'\); \}, SHEET_AFTER_MS\); \}/);
   assert.match(a, /const SHEET_AFTER_MS = 350;/, 'the sheet comes up after the click a touch screen sends, which would shut a menu opened at the lift');
   assert.match(a, /if \(sheet\) sheetAsk = \{ id: tapped\.id, at: Date\.now\(\) \};/);
-  assert.match(a, /\$\('order'\)\.onclick = \(ev\) => \{[\s\S]*D\.open\('turns', c\);/, 'a chip of the order strip, which took the turn line\'s place (#2020), opens Turns: the tap has a use already');
+  assert.match(a, /\$\('turn-chip'\)\.onclick = \(ev\) => D\.open\('turns', ev\.currentTarget\);/, 'the turn chip, which took the order strip\'s place (menu.md, Decision 4), opens Turns: the tap has a use already');
   assert.doesNotMatch(a, /turn-text/);
 });

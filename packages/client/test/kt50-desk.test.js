@@ -27,18 +27,18 @@ const byName = (s, n) => Object.values(s.entities).find((e) => e.name === n);
 const src = (f) => readFileSync(join(here, '..', f), 'utf8');
 
 // ---- 1 ----
-test('the die with a badge opens the first level, where Waiting for you is, and not the folded place', () => {
+test('the menu button with something new waiting opens the list, where Waiting for you is, and not the folded place', () => {
   const d = src('drawer.js');
   assert.match(d, /const waitN = \(\) => \(!\$\('menu-waiting'\) \|\| \$\('menu-waiting'\)\.hidden \? 0 : Number\(\$\('menu-waiting'\)\.dataset\.count\) \|\| 0\);/);
   assert.match(d, /folded = \[\.\.\.path\]; foldedN = waitN\(\); close\(false\);/, 'what waited at the fold is kept');
-  assert.match(d, /const waits = !!folded && waitN\(\) > foldedN, at = waits \? \[\] : folded;\s*open\(at, token\);/, 'only something new since the fold takes the die to the list; what waited already (#2050b) returns to the folded place');
-  assert.match(d, /if \(waits && isOpen\) \{ const w = \$\('menu-waiting'\); if \(w\) w\.scrollTop = 0; \}/, 'and the list is scrolled to its top');
-  assert.match(d, /token\.addEventListener\('click', \(\) => \{ if \(tokenOf\(\)\?\.wait && confirm\(\)\) return; if \(!isOpen && !folded && home\(\) === 'sheet' && lookHome\(\)\) return; toggle\(\); \}\);/, 'the confirm and the turn\'s sheet are as they were');
+  assert.match(d, /const waits = what === 'back' && waitN\(\) > foldedN;\s*open\(what === 'back' && !waits \? folded : \[\], from\);/, 'only something new since the fold takes the menu button to the list; what waited already (#2050b) returns to the folded place');
+  assert.match(d, /if \(isOpen && !leafOf\(path\)\) rootList\.scrollTop = 0;/, 'and the list is scrolled to its top');
+  assert.match(d, /if \(tokenOf\(\)\?\.wait && dieHome\(\{ wait: true \}\) === 'confirm' && confirm\(\)\) return;/, 'the die\'s confirm is as it was (menu.md: the die is the sheet, the menu button the menu)');
 });
 
 // ---- 2 ----
 test('Skip clears its ask only when the action went out, and says why when it did not', () => {
-  const a = src('app.js'), f = a.slice(a.indexOf('function endOrSkip('), a.indexOf("$('c-end').onclick"));
+  const a = src('app.js'), f = a.slice(a.indexOf('function endOrSkip('), a.indexOf("$('turn-end').onclick"));
   assert.ok(f.length > 200, 'the function was found');
   assert.doesNotMatch(f, /skipAsk = null; act\(/, 'no longer cleared before the send');
   assert.match(f, /if \(act\(\{ type: 'endTurn', actor: id, skip: true \}\)\) \{ skipAsk = null; return; \}/);
