@@ -258,10 +258,12 @@ export class Editor {
     this.pending = null;
     this.edit(make({ q: p.q, r: p.r }, e));
   }
+  // Truthy when the edit went out (app.js `act`: falsy when it was dropped, offline or while beats play).
   edit(ops) {
-    if (ops.length > 2000) return this.toast('That is too many changes at once.');
-    this.act({ type: 'mapEdit', ops });
+    if (ops.length > 2000) { this.toast('That is too many changes at once.'); return false; }
+    const sent = this.act({ type: 'mapEdit', ops });
     this.refresh();
+    return sent;
   }
 
   // Walls on every edge between a hex in `inside` and one not in it, where there is no wall or door yet.
@@ -831,7 +833,7 @@ export class Editor {
     const objs = new Map(map.objects.map((o) => [o.id, o]));
     for (const o of r.map.objects) if (JSON.stringify(objs.get(o.id)) !== JSON.stringify(o)) ops.push({ op: 'object', object: o });
     if (ops.length > 2000) { out.textContent = 'That is too many changes at once; straighten the module with the module script instead.'; return; }
-    this.edit(ops);
+    if (!this.edit(ops)) { out.textContent = 'The edit was not sent, so nothing was changed.'; return; }
     out.textContent = `${r.before} walls are ${r.after} now. Every step is blocked as before; cover changed for ${r.changed} of ${r.pairs} pairs of cells within ${COVER_REACH} of a changed wall.`;
   }
 

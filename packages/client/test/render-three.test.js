@@ -509,3 +509,12 @@ test('the shader takes the real lights only in a program that defines LIGHTS, so
   assert.ok(!/uPts\[[5-9]\]/.test(src));
   assert.match(src, /LIGHTS: ''/, 'the define is set only while a light is lit');
 });
+test('the renderer sets the waves\' clock on every frame, not only on frames the scenery asked for (review of #2068), and uses grounds.js for the scenery choice and the grounds\' signature', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(join(client, 'render-three.js'), 'utf8').replace(/\/\/.*$/gm, '');
+  const step = src.slice(src.indexOf('#groundsStep(lt, c) {'), src.indexOf('#buildTerrain() {'));
+  assert.ok(/GD\.sceneryClock\(/.test(step), 'the clock comes from grounds.js sceneryClock');
+  assert.ok(!/drawnAt\s*>=\s*IDLE_MODEL_S\)\s*\{\s*u\.time/.test(step), 'the clock is not set only when the idle time has passed');
+  assert.ok(!/const (groundsSig|sceneryMode)\s*=/.test(src), 'no copy of grounds.js groundsSig or sceneryMode');
+  assert.ok(/GD\.groundsSig\(map\)/.test(src) && /GD\.sceneryMode\(/.test(src));
+});

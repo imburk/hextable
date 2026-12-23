@@ -263,6 +263,12 @@ export function sceneryMoves(mode, level, reduced = false) {
   if (mode === 'off') return false;
   return !level?.half && !reduced;
 }
+// The clock of the moving scenery for one frame (review of #2068): null while it does not move; else `time`, the seconds since `t0`, set on every frame (a frame
+// drawn for anything else shows the waves where they are now, so continuous redraws do not freeze them), and `redraw`, whether the scenery alone asks for a frame:
+// at most every `idle` seconds since the last one drawn.
+export function sceneryClock({ moving, now, drawnAt, t0, idle }) {
+  return moving ? { time: now - t0, redraw: now - drawnAt >= idle } : null;
+}
 // The stored choice or the address's `?scenery=` for one visit (which wins).
 export function sceneryMode(search = '', pref) {
   let addr = null;

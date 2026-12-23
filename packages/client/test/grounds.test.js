@@ -107,3 +107,19 @@ test('the sky warms in the late afternoon and not at noon', () => {
   assert.ok(Gd.skyColours(lt, 'clock', 17 * 60).warm > 0.5);
   assert.equal(Gd.skyColours(lt, 'day', 17 * 60).warm, 0);
 });
+
+test('the waves keep time on every frame drawn, so continuous redraws do not freeze them (review of #2068)', () => {
+  const idle = 1 / 15, t0 = 100;
+  assert.equal(Gd.sceneryClock({ moving: false, now: 105, drawnAt: 104, t0, idle }), null, 'still scenery keeps no time');
+  // Something else redraws every 1/60 s: each frame is drawn less than `idle` after the last, and the waves' clock still moves with it.
+  let drawnAt = 104, times = [];
+  for (let i = 1; i <= 30; i++) {
+    const now = 104 + i / 60, tick = Gd.sceneryClock({ moving: true, now, drawnAt, t0, idle });
+    assert.equal(tick.redraw, false, 'the scenery itself does not ask for these frames');
+    times.push(tick.time); drawnAt = now;
+  }
+  assert.ok(times.every((t, i) => !i || t > times[i - 1]), 'the clock moves on every frame');
+  assert.ok(Math.abs(times.at(-1) - 4.5) < 1e-9);
+  // The table at rest: the scenery asks for a frame once `idle` has passed.
+  assert.equal(Gd.sceneryClock({ moving: true, now: 110, drawnAt: 110 - 2 * idle, t0, idle }).redraw, true);
+});

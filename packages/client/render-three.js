@@ -19,8 +19,6 @@ import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
 // B6: the land, cliff, sea and sky of a map's backdrop (grounds.js) are loaded the first time a map has one, so a page with no backdrop never fetches them.
 let GD = null;
-const groundsSig = (map) => (map?.backdrop ? `${map.id}|${JSON.stringify(map.backdrop)}|${map.levels.map((l) => `${l.id}:${l.z}:${Object.keys(l.tiles).length}`).join(',')}` : '');
-const sceneryMode = (search = '', pref) => { let a = null; try { a = new URLSearchParams(search).get('scenery'); } catch { /* no address */ } return ['auto', 'on', 'off'].includes(a) ? a : ['auto', 'on', 'off'].includes(pref) ? pref : 'auto'; };
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders } from './three-build.js';
@@ -368,7 +366,8 @@ export class ThreeRenderer {
     this.u.horizon = V3(0.74, 0.83, 0.9); this.u.zenith = V3(0.25, 0.47, 0.76); this.u.sun = V3(1, 0.93, 0.8); this.u.time = { value: 0 }; this.u.cloud = { value: 1 };
     this.u.invVP = { value: new THREE.Matrix4() }; this.u.eye = V3(0, 0, 0);
     this.gr = { sig: '', data: null, meshes: [], land: [], sea: null, sky: null, t0: clock(), moving: false };
-    this.sceneryMode = sceneryMode(location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.scenery')); } catch { return null; } })());
+    // The stored choice and the address's, read by grounds.js `sceneryMode` once the module is loaded (#groundsStep); a choice made in Setup replaces them.
+    this.sceneryMode = null; this.sceneryAsked = [location.search, (() => { try { return JSON.parse(localStorage.getItem('hextable.scenery')); } catch { return null; } })()];
     this.onScenery = (ev) => { if (['auto', 'on', 'off'].includes(ev.detail)) { this.sceneryMode = ev.detail; this.dirty = true; } };
     window.addEventListener('hextable-scenery', this.onScenery);
     this.onUi = () => { this.room = null; for (const a of this.actors.values()) a.box = null; };          // the size of text and panels changed (uiscale.js): every label is measured again
@@ -1068,7 +1067,7 @@ export class ThreeRenderer {
   // ---------- grounds (B6) ----------
   // The backdrop's meshes, made again only when the backdrop or the outline of the map's ground changes (grounds.js `groundsSig`).
   #syncGrounds() {
-    const map = this.state?.map, sig = groundsSig(map);
+    const map = this.state?.map, sig = !map?.backdrop ? '' : GD ? GD.groundsSig(map) : '\u0001';      // '\u0001': a backdrop, the module not loaded yet
     if (sig === this.gr.sig) return;
     if (sig && !GD) {                                      // the module comes first; then the grounds are built from the map as it is then
       if (!this.gr.loading) this.gr.loading = import('./grounds.js').then((m) => { GD = m; this.gr.sig = '\u0000'; if (this.state && !this.dead) this.#syncGrounds(); this.dirty = true; }).catch(() => { this.gr.loading = null; });
@@ -1126,9 +1125,11 @@ export class ThreeRenderer {
     const start = Math.min(c.dist + 30, 120); u.fog.value.set(start, Math.max(40, 196 - start));
     const show = d.landZ === null || this.ceiling >= d.landZ;
     for (const m of this.gr.land) if (m.visible !== show) { m.visible = show; this.dirty = true; }
+    this.sceneryMode ??= GD.sceneryMode(...this.sceneryAsked);
     const moving = GD.sceneryMoves(this.sceneryMode, this.gov.level, this.reduced) && !document.hidden;
     if (moving !== this.gr.moving) { this.gr.moving = moving; this.dirty = true; }
-    if (moving && this.now - this.drawnAt >= IDLE_MODEL_S) { u.time.value = this.now - this.gr.t0; this.dirty = true; }
+    const tick = GD.sceneryClock({ moving, now: this.now, drawnAt: this.drawnAt, t0: this.gr.t0, idle: IDLE_MODEL_S });
+    if (tick) { u.time.value = tick.time; if (tick.redraw) this.dirty = true; }
     return col.horizon;
   }
 
