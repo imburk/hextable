@@ -20,7 +20,7 @@ import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // 
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
-import { tagTap, tagHit, meleeInstead } from './armedtap.js';       // #1897
+import { tagTap, tagHit, meleeInstead, memoFor } from './armedtap.js';       // #1897
 import { aimableIn } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
@@ -437,6 +437,7 @@ function outsideHint(e) {
   if (!S.encounter || S.encounter.id !== o.enc || inFight(S, e.id) || !up(e)) { stoodOut.delete(e.id); return ''; }
   return o.text;
 }
+const tapMemos = {};       // #2080: the suggestion's own walk memos (armedtap.js `memoFor`), apart from the armed walk's `walkMemo`
 // #2080: the attack a tap on `foe` would rather make than a ranged one at Disadvantage (armedtap.js `meleeInstead`): { id, walk? } or null. A granted attack (Flurry of Blows) is left as picked.
 function meleeOver(e, foe, d, id) {
   const pick = (e.attacks ?? []).find((a) => a.id === id);
@@ -445,13 +446,20 @@ function meleeOver(e, foe, d, id) {
     .map((a) => ({ a, v: attackScore(S, e, a, d, foe).value })).sort((x, y) => y.v - x.v).map((x) => x.a);
   return meleeInstead(pick, {
     melee,
-    disadvantaged: (a) => { try { return attackRollMode(S, e, foe, imbued(S, e, a)).mode === 'dis'; } catch { return false; } },
+    disadvantaged: (a, from) => {       // a melee attack whose roll cannot be judged is not offered
+      try {
+        const at = from ? { ...S, entities: { ...S.entities, [e.id]: { ...e, pos: { ...from } } } } : S, me = at.entities[e.id];
+        return attackRollMode(at, me, foe, imbued(at, me, a)).mode === 'dis';
+      } catch { return a.type !== 'ranged'; }
+    },
     inReach: (a) => { try { return targetsFor(S, e, { attack: a.id }).includes(foe.id); } catch { return false; } },
     walkTo: (a) => {
       if (!walkOk(e)) return null;
-      walkBudget(300);
-      const plan = walkPlan(e, foe.id, { id: a.id });
-      return plan.ok && !tapAsk(S, e, plan.hex, () => walkMemo.opts) ? plan : null;
+      const memo = memoFor(tapMemos, stamp, `${e.id}|${a.id}`, newWalkMemo, WALK_TRIES);
+      if (!memo) return null;
+      memo.until = performance.now() + walkBudgetMs(300, memo.retries);
+      const plan = walkPlan(e, foe.id, { id: a.id }, memo);
+      return plan.ok && !tapAsk(S, e, plan.hex, () => memo.opts) ? plan : null;
     },
   });
 }
@@ -755,13 +763,13 @@ function walkAtk() {       // the melee attack armed for a walk offer, or null
   return a?.type === 'melee' ? a : null;
 }
 // The walk to a foe, asked once for each state of the table: the engine's own move options (the preview's) and its answer to the strike from each hex near the foe, cheapest first, on one copy.
-function walkSync(e, am = mode) {       // the memo is for one state of the table, one hero and one attack
-  const m = walkMemo, sig = `${stamp}|${e.id}|${am.id}|${JSON.stringify(am.extra ?? null)}`;
+function walkSync(e, am = mode, m = walkMemo) {       // the memo is for one state of the table, one hero and one attack
+  const sig = `${stamp}|${e.id}|${am.id}|${JSON.stringify(am.extra ?? null)}`;
   if (m.sig !== sig) { m.sig = sig; m.opts = null; m.plans = new Map(); m.keys = null; m.retries = 0; m.asked = new Map(); }
   return m;
 }
-function walkPlan(e, foeId, am = mode) {       // `am`: the attack planned for, { id, extra? }: the armed one, or the one a tap would suggest (#2080)
-  const m = walkSync(e, am), sig = m.sig;
+function walkPlan(e, foeId, am = mode, memo = walkMemo) {       // `am`: the attack planned for, { id, extra? }: the armed one, or the one a tap would suggest, in its own memo (#2080)
+  const m = walkSync(e, am, memo), sig = m.sig;
   if (m.plans.has(foeId)) return m.plans.get(foeId);
   const foe = S.entities[foeId], G = gridOf(S.map), reach = strikeOf(e, am.id)?.reach ?? 5, ctx = { role: T.you.role, userId: T.you.userId };
   if (performance.now() > m.until) return { ok: false, gaveUp: true, timedOut: true, probes: 0 };       // out of time: not kept, asked again at the next step
@@ -777,7 +785,7 @@ function walkPlan(e, foeId, am = mode) {       // `am`: the attack planned for, 
     plan = planWalk({ memo: m, foe: foeId, options: m.opts, near, probe, provokes: (h) => provokers(S, e, [e.pos, ...pathTo(m.opts, cellKey(h))]).map((o) => name(o.id)), now: () => performance.now() });
   } catch { /* no plan: the old words stand */ }
   if (!plan.timedOut) m.plans.set(foeId, plan);
-  else { const wait = walkTakeUp(m); if (wait !== null) setTimeout(() => { if (S && walkMemo === m && m.sig === sig) refresh(); }, wait); }       // #1874: what the clock cut off is taken up again by itself, from where it stopped, with more time each try
+  else { const wait = walkTakeUp(m); if (wait !== null) setTimeout(() => { if (S && m.sig === sig && sig.startsWith(`${stamp}|`)) refresh(); }, wait); }       // #1874: what the clock cut off is taken up again by itself, from where it stopped, with more time each try
   return plan;
 }
 // How far apart two creatures are, body to body (footprint to footprint, as `near` measures a hex), in feet: a Large foe that touches the hero is 5 ft away.
@@ -3113,12 +3121,12 @@ R.onTap = (raw0) => {
         } }
       let a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
       const over = a ? meleeOver(e, tapped, d, a) : null;       // #2080: not a ranged attack at Disadvantage while a melee one reaches or can be walked to
-      if (over?.walk) { setMode({ kind: 'attack', id: over.id }); walkTap(e, tapped, null); return; }       // the melee attack armed, the walk lit: the tap again walks
       if (over) a = over.id;
       if (a) {
         // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
         // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
         if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return toast(TAP_WORDS.menuShut, true, 1200);       // #1820: said, not silent
+        if (over?.walk) { setMode({ kind: 'attack', id: over.id }); walkTap(e, tapped, null); return; }       // #2080: the melee attack armed, the walk lit: the tap again walks
         const touch = (hit.pointer === 'touch' || hit.pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
         if (touch) {
           if (!(asked && asked.id === e.id && asked.k === k && Date.now() - asked.at < MOVE_ASK_MS)) {
