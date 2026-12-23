@@ -95,8 +95,10 @@ export function slowTurnWords(S, ms, mine = () => false, { dm = true } = {}) {
   return ms >= NUDGE_MS ? { text: `Still your turn, ${who.name} · ${t} · End turn is beside the die`, nudge: true } : { text: `Your turn, ${who.name} · ${t}`, nudge: false };
 }
 
-// Is the turn one the DM moves? A companion is its master's player's, and a hero somebody has claimed is theirs.
-const dmRuns = (S, who) => { const e = who.unseen ? null : S.entities[who.id]; return !e || (!e.bond && (e.side !== 'party' || !e.owner)); };
+// Is the turn one the DM moves? A companion is its master's player's, and a hero somebody has claimed is theirs. While a party member holds a Dominate spell a foe's turn may be
+// that player's, and the others are sent neither which foe it holds nor when it is commanded, so no foe's turn is said to be waiting for the DM then.
+const dominating = (S) => (S.effects ?? []).some((f) => String(f.spell).startsWith('dominate-') && S.entities[f.source]?.side === 'party');
+const dmRuns = (S, who) => { const e = who.unseen ? null : S.entities[who.id]; return !e || (!e.bond && (e.side === 'party' ? !e.owner : !dominating(S))); };
 
 // The clock of a turn: how long this device has seen the same turn go on. A turn joined in the middle counts from the joining (nothing earlier is known).
 export function createTurnClock(now = () => Date.now()) {

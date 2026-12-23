@@ -900,7 +900,6 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
     let opened = false;
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     const sock = ws;
-    if (!welcomed) { answerTimer = setTimeout(() => sock.close(), cfg.answerMs ?? LINK.answerMs); answerTimer.unref?.(); }
     ws.onopen = () => { opened = true; if (welcomed) retry = 0; if (everOpen) { reconnects.push(Date.now()); returned = true; t.on.reconnected?.(); } everOpen = true; waitingPong = null; startLink(); ws.send(JSON.stringify(withDeskKey(hello))); };
     ws.onmessage = (m) => {
       const msg = JSON.parse(m.data);
@@ -954,13 +953,16 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'error' && pendingPack && !msg.expired && answersPack(msg)) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.reject(msg); }
       else if (msg.t === 'error') { if (msg.expired) { keeper.forget(); hello = null; } t.on.error(msg.error, msg.expired); }
     };
-    ws.onclose = () => {
+    const over = () => {
       clearTimeout(answerTimer); waitingPong = null;
       if (closed) return;
       if (pinger) down();
       if (!welcomed) firstClosed(opened);
       else if (hello?.t === 'resume') retryTimer = setTimeout(open, reconnectDelay(retry++));
     };
+    ws.onclose = over;
+    // On a dead network a browser may report the close long after it is asked for, so the socket is let go of here and not waited for.
+    if (!welcomed) { answerTimer = setTimeout(() => { sock.onopen = sock.onmessage = sock.onclose = null; sock.close(); over(); }, cfg.answerMs ?? LINK.answerMs); answerTimer.unref?.(); }
   };
   t.start = open;
   // Drop this connection for good (used when the player starts over with a different table).

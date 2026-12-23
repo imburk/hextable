@@ -60,6 +60,22 @@ test('a join that was sent and not answered is not sent twice: the person is tol
   t.close();
 });
 
+test('a socket that never reports its close is still given up on, once', async () => {
+  const { t, errors } = connect({ t: 'join', code: 'ABC234', name: 'Cal' });
+  const sock = sockets[0];
+  sock.close = () => {};                               // a dead network: the close is asked for and no event comes
+  sock.open();
+  const late = sock.onclose;
+  await until(() => errors.length);
+  assert.deepEqual(errors, [UNANSWERED]);
+  assert.equal(sock.onclose, null);
+  late();                                              // and one that was already on its way is not counted again
+  await sleep(150);
+  assert.deepEqual(errors, [UNANSWERED]);
+  assert.equal(sockets.length, 1);
+  t.close();
+});
+
 test('a rejoin that is cut before its answer is asked again, and a late welcome is taken', async () => {
   const { t, errors } = connect({ t: 'resume', code: 'ABC234', token: 'tok' });
   sockets[0].open(); sockets[0].close();

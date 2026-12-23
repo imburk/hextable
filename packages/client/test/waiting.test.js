@@ -202,6 +202,11 @@ test('a player waiting on a turn the DM runs is told so; the DM, and a player wa
   assert.equal(words({ dm: false }), `Waiting for the DM · ${hero.name}'s turn · 0:45`, 'a hero nobody has claimed is the DM\'s to move');
   hero.owner = 'u2';
   assert.equal(words({ dm: false }), `${hero.name}'s turn · 0:45`);
+  at((e) => e.id === foe.id);
+  s.effects = [{ id: 'fx1', spell: 'dominate-monster', source: hero.id, parts: [] }];      // as another player is sent it: no target
+  assert.equal(words({ dm: false }), `${foe.name}'s turn · 0:45`, 'a foe may be that player\'s to move');
+  s.effects = [];
+  assert.equal(words({ dm: false }), `Waiting for the DM · ${foe.name}'s turn · 0:45`);
   s.encounter.order[s.encounter.turn] = { someone: true };
   assert.equal(words({ dm: false }), 'Waiting for the DM · Something moves unseen · 0:45');
 });
