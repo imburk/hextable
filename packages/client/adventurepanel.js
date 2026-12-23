@@ -173,6 +173,13 @@ export function itemUsed(s, alias, rec, x, solo = false) {
 }
 // The region each member of the party stands in, on the map in play.
 const partyRooms = (s) => { const map = s?.map; if (!map || !Array.isArray(map.regions)) return []; return Object.values(s.entities ?? {}).filter((e) => e?.kind === 'pc' && e.side === 'party' && !e.dead && e.pos).map((e) => { const sf = under(map, e.pos); return { e, level: sf?.level.id ?? null, region: sf ? regionAt(map, sf.level.id, e.pos) : null }; }); };
+// What the Places part lists: the places of `byPlace`, and every other room of the map in play that a hero stands in (it holds nothing, the party is there all the same), each where the route has it.
+export function listedPlaces(s, alias, mod, rec) {
+  const opts = placeOpts(s, alias, rec), [map] = Object.keys(opts.maps);
+  const rooms = map === undefined ? [] : [...new Set(partyRooms(s).map((x) => x.region?.id).filter(Boolean))];
+  const stood = rooms.map((region) => ({ id: `here:${region}`, at: { map, region } }));       // `byPlace` lists a room for what it holds: each gets a note, taken out again
+  return byPlace({ ...mod, data: { ...mod?.data, notes: [...list(mod?.data?.notes), ...stood] } }, rec, opts).map((p) => ({ ...p, items: p.items.filter((x) => !String(x.id).startsWith('here:')) }));
+}
 // How a place of `byPlace` stands for this table: 'here' (someone of the party is in its room, or within 2 cells of a cell in no room), 'ahead' (its room is not shown to the players yet),
 // 'behind' (shown, and nobody of the party is in it); null for the groups Before the map and No place given. A place of a map not in play is 'behind' once the party has been on that map, else
 // 'ahead'; a cell in no room, not here, is 'behind' once all of it is used, else 'ahead'. `used`: how many of its fights, scenes and handouts are used, of `of`.
@@ -190,8 +197,8 @@ export function standing(s, alias, place, rec = s?.campaign?.modules?.[alias], s
   if (c && pcs.some((x) => x.level === place.level && G.dist(x.e.pos, c) <= 2)) return out('here');
   return out(usable.length > 0 && used === usable.length ? 'behind' : 'ahead');
 }
-// The headings of the Places part, in the order of `byPlace`: { key, kind, n, name, levelName, stand, done, next, count, line, items }. `n` numbers the places of the map (not the groups before
-// and after them); `next` is the first place that is ahead; `line` is the folded heading ("3. Grain loft · ahead · 1 note, 1 fight"; a room the author numbered keeps only his number).
+// The headings of the Places part, in the order of `byPlace`: { key, kind, n, name, levelName, stand, done, next, count, line, items }. `n` counts the places of the map (not the groups before
+// and after them); `next` is the first place that is ahead; `line` is the folded heading ("Grain loft · ahead · 1 note, 1 fight"). The box numbers no room: a number is the author's, in the name.
 export function placeRows(places, s, alias, rec = s?.campaign?.modules?.[alias], solo = false) {
   let n = 0, next = false;
   return list(places).map((p) => {
@@ -199,8 +206,7 @@ export function placeRows(places, s, alias, rec = s?.campaign?.modules?.[alias],
     const isNext = !next && st.stand === 'ahead'; if (isNext) next = true;
     const by = {}; for (const x of p.items) by[x.section] = (by[x.section] ?? 0) + 1;
     const count = Object.keys(KIND_WORDS).filter((k) => by[k]).map((k) => `${by[k]} ${KIND_WORDS[k][by[k] === 1 ? 0 : 1]}`).join(', ');
-    const own = /^[A-Za-z]{0,2}\d+[.:]?\s/.test(String(p.name));       // the author numbered the room himself ("9. The Reading Room", "R2 The Memory Floor"): his number is the one shown
-    const line = [num && !own ? `${num}. ${p.name}` : p.name, st.stand, count].filter(Boolean).join(' \u00b7 ');
+    const line = [p.name, st.stand, count].filter(Boolean).join(' \u00b7 ');
     return { key: p.key, kind: p.kind, n: num, name: p.name, levelName: p.levelName, stand: st.stand, done: st.done, next: isNext, count, line, items: p.items };
   });
 }
@@ -228,21 +234,31 @@ export function arrivals(s, mods, solo = false) {
 const MARK_KIND = { notes: 'note', encounters: 'fight', scenes: 'scene', handouts: 'handout' };
 const titleOf = (mod, rec, x) => { const it = itemOf(mod, rec, x.section, x.id); return String((x.section === 'encounters' || x.section === 'npcs' ? it?.name : it?.title) ?? x.id); };
 const stateWords = (s, alias, rec, x, solo) => (x.section === 'notes' ? 'note' : x.section === 'encounters' ? encounterState(s, alias, x.id).status : x.section === 'scenes' ? (itemUsed(s, alias, rec, x) ? 'opened' : 'not opened') : solo ? (itemUsed(s, alias, rec, x, solo) ? 'made' : 'not made') : itemUsed(s, alias, rec, x) ? 'shown' : 'not shown');
-// One mark for each place of the map in play that holds an item: { key, level, q, r, symbols: [{ kind, n }], words, faint, lit, cell, found }. `faint`: behind and all used; `lit`: the party is
+// The levels in view are those the heroes stand on (the level nearest the ground when none stands on this map): the panel is not told whom the DM has selected. -> z => levels up (+) or down (-) from the
+// nearest of them.
+function levelSteps(s) {
+  const levels = list(s.map.levels), zs = [...new Set(levels.map((l) => l.z))].sort((a, b) => a - b), near = (a, b) => (Math.abs(b) < Math.abs(a) ? b : a);
+  const stood = partyRooms(s).map((x) => levels.find((l) => l.id === x.level)?.z).filter((z) => z !== undefined);
+  const view = stood.length ? stood : [zs.reduce(near, zs[0])];
+  return (z) => view.map((v) => zs.indexOf(z) - zs.indexOf(v)).reduce(near);
+}
+// One mark for each place of the map in play that holds an item: { key, level, q, r, symbols: [{ kind, n }], words, faint, lit, cell, found, far }. A mark one level up or down from the view begins its
+// words "Level above (name). " or "Level below (name). " (adventurepanel.css draws the arrow from them); one further off is `far`, and the map is not given it (it would sit on ground that is not its own). `faint`: behind and all used; `lit`: the party is
 // there. `cell`: the place is one cell (a thing in it names what is found there: `found`). None with `on` false, none of a retired module, none of a level over `ceiling` (feet: the floors lifted out of the way).
 export function marksFor(places, s, { alias, mod, rec = s?.campaign?.modules?.[alias], on = true, ceiling = Infinity, solo = false } = {}) {
   if (!on || !s?.map || rec?.status === 'retired') return [];
-  const out = [];
+  const out = [], stepTo = levelSteps(s);
   for (const p of list(places)) {
-    if (p.kind !== 'place' || s.map.from !== `${alias}/${p.map}` || !p.anchor || !p.items.length) continue;
+    if (p.kind !== 'place' || s.map.from !== `${alias}/${p.map}` || !Number.isInteger(p.anchor?.q) || !Number.isInteger(p.anchor?.r) || !p.items.length) continue;
     const lv = list(s.map.levels).find((l) => l.id === p.level);
     if (!lv || lv.z > ceiling) continue;
     const st = standing(s, alias, p, rec, solo), by = new Map();
     for (const x of p.items) by.set(MARK_KIND[x.section], (by.get(MARK_KIND[x.section]) ?? 0) + 1);
     const handouts = p.items.filter((x) => x.section === 'handouts').map((x) => titleOf(mod, rec, x));
+    const step = stepTo(lv.z), off = step ? `Level ${step > 0 ? 'above' : 'below'} (${lv.name || lv.id}). ` : '';
     out.push({ key: p.key, level: p.level, q: p.anchor.q, r: p.anchor.r, symbols: ['note', 'fight', 'scene', 'handout'].filter((k) => by.has(k)).map((k) => ({ kind: k, n: by.get(k) })),
-      words: `${p.name}: ${p.items.map((x) => `${titleOf(mod, rec, x)} (${stateWords(s, alias, rec, x, solo)})`).join(', ')}`, faint: st.stand === 'behind' && st.done, lit: st.stand === 'here',
-      cell: !p.region, found: handouts.length ? `${handouts.join(', ')} ${handouts.length === 1 ? 'is' : 'are'} found here` : null });
+      words: `${off}${p.name}: ${p.items.map((x) => `${titleOf(mod, rec, x)} (${stateWords(s, alias, rec, x, solo)})`).join(', ')}`, faint: st.stand === 'behind' && st.done, lit: st.stand === 'here',
+      cell: !p.region, found: handouts.length ? `${handouts.join(', ')} ${handouts.length === 1 ? 'is' : 'are'} found here` : null, far: Math.abs(step) > 1 });
   }
   return out;
 }
@@ -553,7 +569,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const noteLi = (n) => item(alias, 'notes', n, { title: n.title ?? n.id, inner: `${aloudBox(n.readAloud)}${dmNote(n.dm)}`, buttons: n.readAloud ? `${btn('Read aloud', `data-do="aloud"`)}${btn('Show as handout', `data-do="notehandout"`, 'quiet')}` : '' });
     const encLi = (e) => {
       const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters());
-      return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''} · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}</p>${dmNote(e.tactics)}`,
+      const due = st.times ? '' : ` · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}`;       // when it will be staged, until it has been: the chip says how it stands after
+      return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''}${due}</p>${dmNote(e.tactics)}`,
         buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive && fightPlan(S, st.ids) ? btn('Start the fight', 'data-do="fight"', 'quiet') : ''}` });
     };
     const sceneLi = (sc) => {
@@ -568,13 +585,13 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       return item(alias, 'handouts', h, { title: h.title ?? h.id, meta: made ? chip(made.shown === 'all' ? 'shown to everyone' : made.shown?.length ? `shown to ${made.shown.length}` : solo() ? 'made' : 'made, not shown') : '', inner: `${h.text ? `<p>${esc(h.text)}</p>` : ''}${h.asset ? '<p class="note">With a picture.</p>' : ''}`, buttons: done ? '' : showTo(h, players) });
     };
     // Places (P3): a heading for each place in the order the party meets it, the place the party is in open, the rest folded to one line; under an open heading the place's items with their buttons.
-    const rows = placeRows(byPlace(m, r, placeOpts(S, alias, r)), S, alias, r, solo()), lis = { notes: [notes, noteLi], encounters: [encs, encLi], scenes: [scenes, sceneLi], handouts: [handouts, handoutLi] };
+    const rows = placeRows(listedPlaces(S, alias, m, r), S, alias, r, solo()), lis = { notes: [notes, noteLi], encounters: [encs, encLi], scenes: [scenes, sceneLi], handouts: [handouts, handoutLi] };
     const opened = (row) => ui.placeOpen.get(stateKey(alias, row.key)) ?? (row.stand === 'here' || rows.length === 1);
     placesShown = { alias, here: rows.filter((x) => x.stand === 'here').map((x) => x.key) };
     parts.push(open(alias, 'places', 'Places', `${inPlay ? '' : `<p class="note">The party is not on a map of ${esc(r.title)}.</p>`}<ol class="ap-places">${rows.map((row) => {
       const on = opened(row), cls = `ap-place${row.stand ? ` ap-${row.stand}` : ''}${row.done ? ' ap-done' : ''}${row.next ? ' ap-next' : ''}`;
       const head = `<button type="button" class="ap-ph" data-do="place" aria-expanded="${on}"><span class="ap-pl">${esc(row.line)}</span>${row.stand === 'here' ? chip('The party is here', 'ap-play') : row.next ? chip('Next', 'ap-nextchip') : ''}${row.done ? '<span class="ap-tick" aria-label="all used">\u2713</span>' : ''}</button>`;
-      const inner = on ? `<ol class="ap-list">${row.items.map((x) => { const [all, li] = lis[x.section] ?? []; const it = all?.find((y) => y.id === x.id); return it ? li(it) : ''; }).join('')}</ol>` : '';
+      const inner = on ? `<ol class="ap-list">${row.items.map((x) => { const [all, li] = lis[x.section] ?? []; const it = all?.find((y) => y.id === x.id); return it ? li(it) : ''; }).join('') || '<li class="note">Nothing of the module is here.</li>'}</ol>` : '';
       return `<li class="${cls}" data-place="${esc(row.key)}" data-alias="${esc(alias)}">${head}${inner}</li>`;
     }).join('') || none}</ol>`, rows.filter((x) => x.stand === 'here').length || undefined));
     parts.push(open(alias, 'encounters', 'Encounters', `<ol class="ap-list">${encs.map(encLi).join('') || none}</ol>`, encs.length));
@@ -854,5 +871,5 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   }
   // The words a map object adds for the DM where a cell place is its cell (Decision 5): "A torn ledger page is found here", or null.
   const foundAt = (level, q, r) => marksNow.find((x) => x.cell && x.level === level && x.q === q && x.r === r)?.found ?? null;
-  return { sync, describe, feed, back, copies, openPlace, marks: () => marksNow, foundAt };
+  return { sync, describe, feed, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
 }
