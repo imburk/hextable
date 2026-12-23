@@ -191,7 +191,7 @@ export function standing(s, alias, place, rec = s?.campaign?.modules?.[alias]) {
   return out(usable.length > 0 && used === usable.length ? 'behind' : 'ahead');
 }
 // The headings of the Places part, in the order of `byPlace`: { key, kind, n, name, levelName, stand, done, next, count, line, items }. `n` numbers the places of the map (not the groups before
-// and after them); `next` is the first place that is ahead; `line` is the folded heading ("3. Grain loft · ahead · 1 note, 1 fight").
+// and after them); `next` is the first place that is ahead; `line` is the folded heading ("3. Grain loft · ahead · 1 note, 1 fight"; a room the author numbered keeps only his number).
 export function placeRows(places, s, alias, rec = s?.campaign?.modules?.[alias]) {
   let n = 0, next = false;
   return list(places).map((p) => {
@@ -199,7 +199,8 @@ export function placeRows(places, s, alias, rec = s?.campaign?.modules?.[alias])
     const isNext = !next && st.stand === 'ahead'; if (isNext) next = true;
     const by = {}; for (const x of p.items) by[x.section] = (by[x.section] ?? 0) + 1;
     const count = Object.keys(KIND_WORDS).filter((k) => by[k]).map((k) => `${by[k]} ${KIND_WORDS[k][by[k] === 1 ? 0 : 1]}`).join(', ');
-    const line = [num ? `${num}. ${p.name}` : p.name, st.stand, count].filter(Boolean).join(' \u00b7 ');
+    const own = /^[A-Za-z]{0,2}\d+[.:]?\s/.test(String(p.name));       // the author numbered the room himself ("9. The Reading Room", "R2 The Memory Floor"): his number is the one shown
+    const line = [num && !own ? `${num}. ${p.name}` : p.name, st.stand, count].filter(Boolean).join(' \u00b7 ');
     return { key: p.key, kind: p.kind, n: num, name: p.name, levelName: p.levelName, stand: st.stand, done: st.done, next: isNext, count, line, items: p.items };
   });
 }

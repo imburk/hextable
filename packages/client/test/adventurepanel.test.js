@@ -517,6 +517,9 @@ test('Places: the headings come in the route (the map\'s room order), numbered, 
   assert.equal(loft.line, '3. Grain loft \u00b7 ahead \u00b7 1 note, 1 fight');
   assert.ok(cellar.next && !loft.next, 'the first place ahead is Next');
   assert.ok(yard.done, 'the gate scene was opened at Begin: the yard is ticked');
+  // a room the author numbered keeps his number alone: "9. The Reading Room", not "2. 9. The Reading Room"
+  const numbered = structuredClone(s); numbered.map.regions.find((r) => r.id === 'cellar').name = '9. The cellar'; numbered.map.regions.find((r) => r.id === 'loft').name = 'R2 Loft';
+  assert.deepEqual(placesOf(numbered).map((r) => r.line.split(' \u00b7 ')[0]), ['1. Mill yard', '9. The cellar', 'R2 Loft']);
   // with a route the order follows it, and the rooms it leaves out come after in the map's order
   const routed = structuredClone(mod); routed.data.route = [{ map: 'mill', region: 'loft' }];
   assert.deepEqual(placesOf(s, routed).map((r) => r.key), ['mill/loft', 'mill/yard', 'mill/cellar']);

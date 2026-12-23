@@ -442,7 +442,7 @@ settled:
 - **Used and ticked.** A scene is used when its id is in the record's `opened`. A place is ticked when it holds at
   least one fight, scene or handout and all of them are used; a place of notes alone is never ticked. A mark is faint
   when its place is behind and ticked; lit when the party is there (then never faint).
-- **The folded line** is `2. Cellar · ahead · 1 note, 1 fight, 1 handout`; the groups before and after the map are not
+- **The folded line** is `2. Cellar · ahead · 1 note, 1 fight, 1 handout`; a room whose name starts with the author's own number (`9. The Reading Room`, `R2 The Memory Floor`, as Cliff Keep's) shows his number alone; the groups before and after the map are not
   numbered and have no standing (`No place given · 1 scene, 1 handout`). A module with a single heading opens it.
 - **The heading's fold** is the DM's until the party changes place: then the folds of that module are forgotten and the
   place the party is in is opened and scrolled to. The box opening is seen by a `ResizeObserver` on the box (it is drawn
