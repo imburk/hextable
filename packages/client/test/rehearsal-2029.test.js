@@ -87,3 +87,87 @@ test('(4) numbers over one creature wait for the one before; another creature\'s
   assert.ok(Math.abs(floatDelay(free, 'sk5', 20, 0.28) - 0.28) < 1e-9, 'a stagger already given is kept');
   assert.match(readFileSync(join(here, '../app.js'), 'utf8'), /R\.floater\(f\[0\], f\[1\], f\[2\], floatDelay\(floatFree, f\[0\]/);
 });
+
+// (14) One replay card mixed two results.
+test('(14) after a smite cast on the hit, the weapon\'s damage is titled by the attack and the smite\'s own by the smite', async () => {
+  const { nextSource, titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
+  const { hitRollSource } = await import(pathToFileURL(join(tmp, 'timeline.js')));
+  const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
+  const state = { entities: { kg: { id: 'kg', name: "Ka'Grul", side: 'party' }, ar: { id: 'ar', name: 'Animated Armor 2', side: 'foe' } } };
+  const evs = [{ type: 'attack', actor: 'kg', target: 'ar', hit: true, name: 'Warhammer' }, { type: 'cast', actor: 'kg', spell: 'divine-smite', name: 'Divine Smite', targets: ['ar'], hit: true },
+    { type: 'damage', target: 'ar', dtype: 'bludgeoning', amount: 8 }, { type: 'damage', target: 'ar', dtype: 'radiant', amount: 9 }];
+  let src = null, hit = null; const titles = [];
+  for (const ev of evs) {       // as app.js `throwsOf` keeps them
+    const was = src; src = nextSource(src, ev);
+    if (ev.type === 'attack' || (ev.type === 'cast' && !ev.hit) || ev.type === 'act') hit = null;
+    if (ev.type === 'cast' && ev.hit && was?.kind === 'attack') hit = { atk: was, types: (SPELLS[ev.spell]?.def?.effects ?? []).map((x) => x?.type).filter(Boolean) };
+    if (ev.type === 'damage') titles.push(titleOf(ev, state, hitRollSource(was, hit, ev), true));
+  }
+  assert.deepEqual(titles, ["Ka'Grul: Warhammer damage", "Ka'Grul: Divine Smite damage"]);
+  assert.equal(hitRollSource({ kind: 'cast', name: 'Fireball' }, null, evs[2]).name, 'Fireball', 'no smite: as before');
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /label: titleOf\(ev, state, hitRollSource\(was, hitCast, ev\), isDM\(\)\)/);
+  assert.match(app, /if \(ev\.type === 'cast' && ev\.hit && was\?\.kind === 'attack'\) hitCast = /);
+});
+
+// (11) A help tip covers the foe to tap.
+test('(11) the first-time words about the die are a line of the hint bar, not a toast over the map', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8'), css = readFileSync(join(here, '../style.css'), 'utf8');
+  assert.doesNotMatch(app, /toast\(DIE_HELP/);
+  assert.match(app, /aimHelp\(\)\.hidden = !dieHelpNow;/);
+  assert.match(app, /if \(!waitFor \|\| waitFor\.n\) dieHelpNow = false;/, 'kept until a target is chosen or that first aim ends');
+  assert.match(app, /id: 'aim-help', textContent: DIE_HELP/);
+  assert.match(app, /\$\('aim-note'\)\.after\(el\)/, 'inside the hint bar, beside the aim note');
+  assert.match(css, /#aim-help \{ flex: 1 0 100%;[^}]*\} #aim-help\[hidden\] \{ display: none; \}/);
+});
+
+// (16) A handout reaches a player as a black page with one small line.
+test('(16) a handout of words is a light page at a reading size; a picture still coming says so', () => {
+  const css = readFileSync(join(here, '../handouts.css'), 'utf8');
+  const page = /#viewer-stage:empty \+ #viewer-text \{[^}]*\}/g, all = css.match(page).join(' ');
+  assert.match(all, /background: #f3ead6/);
+  assert.match(all, /color: #1f1a12/);
+  assert.match(all, /font-size: clamp\(18px/);
+  assert.match(css, /#viewer-stage\.ho-wait::before \{ content: "Loading the picture/);
+  assert.match(readFileSync(join(here, '../handouts.js'), 'utf8'), /stage\.classList\.add\('ho-wait'\)/);
+});
+
+// (1) An attack across a wall, door or window is not explained.
+test('(1) the cover words say what stands between: a window, a low wall, a closed door', async () => {
+  const { inTheWay, coverWhy } = await import(pathToFileURL(join(tmp, 'aimrange.js')));
+  const { gridOf } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
+  const s = newGame(7), G = gridOf(s.map), lv = s.map.levels[0].id;
+  const a = { pos: { q: 0, r: 0, z: s.map.levels[0].z } }, b = { pos: { q: 2, r: 0, z: s.map.levels[0].z } };
+  const p = G.center(a.pos), q = G.center(b.pos), m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], d = [q[0] - p[0], q[1] - p[1]], n = Math.hypot(...d), u = [-d[1] / n * 3, d[0] / n * 3];
+  const across = (kind) => ({ level: lv, a: [m[0] + u[0], m[1] + u[1]], b: [m[0] - u[0], m[1] - u[1]], kind });
+  assert.deepEqual(inTheWay(s, a, b), [], 'nothing between');
+  s.map.walls = [...(s.map.walls ?? []), across('window')];
+  assert.deepEqual(inTheWay(s, a, b), ['a window']);
+  assert.equal(coverWhy('three-quarters cover', inTheWay(s, a, b)), 'three-quarters cover (a window)');
+  s.map.walls.push(across('rail'));
+  assert.equal(coverWhy('half cover', inTheWay(s, a, b)), 'half cover (a window and a low wall)');
+  assert.equal(coverWhy('half cover', []), 'half cover', 'cover from a creature in the way: as before');
+  const away = { pos: { q: 0, r: 3, z: s.map.levels[0].z } };
+  assert.deepEqual(inTheWay(s, a, away), [], 'a wall off the line is not named');
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /cv \? coverWhy\(cv, inTheWay\(S, e, t\)\) : ''/);
+});
+
+// (3) Placing across levels is blind.
+test('(3) placing names the floor a tap lands on, and the arrows step the cut to the next floor', async () => {
+  const { placeFloor, placeFloorWords, floorName } = await import(pathToFileURL(join(tmp, 'placeaim.js')));
+  const levels = [{ id: 'ground', name: 'Yard', z: 0 }, { id: 'cellar', name: 'Cellars', z: -30 }, { id: 'tower', name: 'Tower', z: 20 }];
+  const f = placeFloor(levels, -30 + 9);       // Zaarth in the cellars: the drawing cut over him
+  assert.equal(f.level.id, 'cellar'); assert.equal(f.up.id, 'ground'); assert.equal(f.down, null);
+  assert.equal(placeFloorWords('Zaarth', f), 'Tap a hex to place Zaarth on Cellars (-30 ft). \u25B2 \u25BC change the floor');
+  const up = placeFloor(levels, f.up.z + 9);
+  assert.deepEqual([up.level.id, up.up.id, up.down.id], ['ground', 'tower', 'cellar']);
+  assert.equal(floorName(up.level), 'Yard');
+  assert.equal(floorName(placeFloor(levels, Infinity).level), 'Tower (+20 ft)');
+  const one = placeFloor([{ id: 'ground', name: 'Ground', z: 0 }], 9);
+  assert.equal(placeFloorWords('Brenna', one), 'Tap a hex to place Brenna on Ground', 'one floor: no arrows offered');
+  assert.equal(placeFloor([], 9), null);
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /if \(mode\.kind === 'place'\) hint = gridWords\(placeFloorWords\(name\(selId\), placeFloorNow\(\)\)/);
+  assert.match(app, /else if \(e && mode\.kind === 'place'\) placeStep\(1\)/);
+});

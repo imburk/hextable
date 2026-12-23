@@ -10,7 +10,7 @@ import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
-import { isPlaceSpell, coveringAt, litCells, placeWords } from './placeaim.js';
+import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -47,7 +47,7 @@ import { aiAction } from './standin.js';
 import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
 import { slotMenu, slotFor, sizedAt, slotChoices } from './upcast.js';
-import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
+import { inReach, aimFeet, reachEdge, farWords, inTheWay, coverWhy } from './aimrange.js';
 import { warnsFriends, friendsIn, tapAgainCasts, wallFriendWords, clearAim, aimReach, whereWords, friendWords, aimClearWords, aimClearFull, CAST_HERE, chooseAimWalk, spanOf, newAimWalkMemo } from './castaims.js';       // #1869: chooseAimWalk, spanOf
 import { offerOf, offers, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel, unclaimed, deskWaits, turnLineWhy, lapseStep, deskWaitWords, LAPSE_MS } from './allowance.js';
 import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAboveKeyboard, roomsAndFoes, foesLine, joinWords } from './spawnfind.js';
@@ -93,7 +93,7 @@ import { initReactionPrompt, questionUp as askUp } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
-import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
+import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent } from './logview.js';
 import { weaponName as heldName, attackRefusal, spareStrike } from './shared/weapons.js';
@@ -234,9 +234,23 @@ function flyCamera(open) {
 }
 // The aim bar while the column is open: the stepper (the sure way on a phone), the list of places in words, and Go once a place is marked.
 let flyListSig = '';
+// #2084 (#2029 item 3): the floor a DM's placing tap lands on (placeaim.js `placeFloor`), from the height the drawing is cut at (as `R.setCeiling` is given it).
+const placeFloorNow = () => placeFloor(S?.map.levels, lookZ() ?? (S?.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity));
+function placeStep(dir) {       // ▲ / ▼ while placing: the drawing is cut over the next floor up or down, so the tap lands there (the look `showPlace` uses)
+  const f = placeFloorNow(), to = f && (dir > 0 ? f.up : f.down);
+  if (!to) return;
+  placeLook = { z: to.z + 9, sel: selId, from: S.map.from };
+  refresh();
+}
 function flyBar(e) {
   const open = mode.kind === 'fly' && !!e, step = $('hint-step'), list = $('hint-fly');
-  step.hidden = list.hidden = !open;
+  const pf = !open && mode.kind === 'place' && e ? placeFloorNow() : null, placing = !!pf?.many;
+  step.hidden = !(open || placing); list.hidden = !open;
+  if (placing) {       // #2084: the stepper names the floor while placing
+    $('hint-ft').textContent = pf.level.name;
+    $('hint-up').disabled = !pf.up; $('hint-down').disabled = !pf.down;
+    $('hint-up').setAttribute('aria-label', 'The floor above'); $('hint-down').setAttribute('aria-label', 'The floor below');
+  } else { $('hint-up').setAttribute('aria-label', 'One block higher'); $('hint-down').setAttribute('aria-label', 'One block lower'); }
   if (!open) { flyListSig = ''; return; }
   const H = flyH(e), row = flyRow(e);
   $('hint-ft').textContent = row.ground ? 'Ground' : `${row.ft} ft`;
@@ -599,9 +613,12 @@ function act(action, byAI = false) {       // truthy when the action went out (o
 function throwsOf(state, events, from = 0) {
   const nm = (id) => state.entities[id]?.name ?? 'Someone', groups = [];
   let actor = null, src = null;                 // src: the attack, spell or action under way, for titles (dice.js)
+  let hitCast = null;                           // #2084: a spell cast on a hit, and the attack it rode on (timeline.js `hitRollSource`)
   const behalf = (who) => (state.settings?.diceThrow === 'throw' && who && who !== actor && state.entities[who]?.side === 'party' ? ' (thrown for them)' : '');
   for (const [i, ev] of events.entries()) {
     const was = src; src = nextSource(src, ev);
+    if (ev.type === 'attack' || (ev.type === 'cast' && !ev.hit) || ev.type === 'act') hitCast = null;
+    if (ev.type === 'cast' && ev.hit && was?.kind === 'attack') hitCast = { atk: was, types: (SPELLS[ev.spell]?.def?.effects ?? []).map((x) => x?.type).filter(Boolean) };
     if (ev.type === 'attack' && !ev.opportunity || ev.type === 'cast' || ev.type === 'act') actor = ev.actor ?? actor;
     if (i < from) continue;
     if (ev.type === 'encounterStart') {
@@ -611,7 +628,7 @@ function throwsOf(state, events, from = 0) {
     }
     if (!ev.dice?.length) continue;
     const who = ev.type === 'attack' ? ev.actor : ['damage', 'heal', 'tempHp'].includes(ev.type) ? (ev.by !== undefined ? ev.by : actor) : ev.id;
-    const g = { type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.type === 'check' ? checkDice(ev) : ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, was, isDM()) || 'The dice' };
+    const g = { type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.type === 'check' ? checkDice(ev) : ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, hitRollSource(was, hitCast, ev), isDM()) || 'The dice' };
     switch (ev.type) {
       case 'attack': g.label += behalf(ev.opportunity ? who : null); g.sub = wallSub(ev); g.mark = ev.crit ? 'crit' : ev.nat === 1 ? 'fumble' : null; break;
       case 'damage': g.sub = `${ev.rolled ?? ev.amount} ${ev.dtype}`; g.key = JSON.stringify([ev.dice, ev.bonus, ev.dtype]); g.to = nm(ev.target); break;
@@ -688,6 +705,9 @@ const HOLD = createHold({
 
 const ED = new Editor({ R, act, toast, state: () => S, isDM, refresh: () => refresh(), assets: () => T?.assets });     // the DM's map editor
 let dieTold = (() => { try { return prefs.get('hextable.dieTold') === true; } catch { return false; } })();       // #1750: the d20-as-confirm has been explained on this device
+let dieHelpNow = false;       // #2084: the first-time words about the die are a line of the hint bar until that first aim ends
+// #2084 (#2029 item 11): that line, made once beside the aim note (style.css `#aim-help`).
+const aimHelp = () => $('aim-help') ?? (() => { const el = Object.assign(document.createElement('span'), { id: 'aim-help', textContent: DIE_HELP, hidden: true }); $('aim-note').after(el); return el; })();
 let sheetAsk = null;      // #1820 (playtest ben2): a hero picked by a tap on its token offers its sheet to the next tap on the same token within MOVE_ASK_MS: { id, at }
 let moveAsk = null;       // #1724: a move that asked first (a drop, an open pit): { id, k, at, say }; the same tap on the same hex within MOVE_ASK_MS sends it
 // #1741: a question put away (another creature selected, Esc) is no longer on the screen: its toast goes with it, so nobody taps "again" on a question that is gone.
@@ -733,7 +753,8 @@ function coverOnly(e, ids) {
   ids = inTheFight(S, ids);
   const all = Object.values(S.entities), out = new Map(), light = sightOf(e, ids, mode.kind === 'spell' ? mode.id : null);
   for (const id of ids) {
-    const t = S.entities[id], c = [COVER_NAME[(isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all) }).cover], ...(light.get(id) ?? [])].filter(Boolean).join(', ');
+    const t = S.entities[id], cv = COVER_NAME[(isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all) }).cover];
+    const c = [cv ? coverWhy(cv, inTheWay(S, e, t)) : '', ...(light.get(id) ?? [])].filter(Boolean).join(', ');       // #2084 (#2029 item 1): the cover says what makes it (a window, a closed door)
     if (c) out.set(id, c);
   }
   return out;
@@ -2239,7 +2260,7 @@ function refresh() {
   if (WT.picking() && isDM()) hint = WT.hint();
   if (OS.picking() && isDM()) hint = OS.hint();
   if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name), gridOf(S.map));       // #1725: the mode stays on after a tap
-  if (mode.kind === 'place') hint = gridWords(`Tap a hex to place ${name(selId)}`, gridOf(S.map));
+  if (mode.kind === 'place') hint = gridWords(placeFloorWords(name(selId), placeFloorNow()), gridOf(S.map));       // #2084 (#2029 item 3): the floor the tap puts them on, and the arrows that change it
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
   if (mode.kind === 'party') {       // #1761: the party's walk (no reach is shaded: outside a fight the whole map is in reach, and the wash only dulled it); the engine answers each tap
@@ -2255,9 +2276,11 @@ function refresh() {
   // #750: what waits for the die. Not the movement an Opportunity Attack gave: that keeps its own two buttons.
   waitFor = hint && !owedUi && (go || multi) ? { name: mode.kind === 'fly' ? 'move' : mode.kind === 'action' ? e.actions.find((x) => x.id === mode.id)?.name ?? 'action' : mode.kind === 'spell' ? SPELLS[mode.id].name : mode.name ?? 'action', ...(multi ?? {}) } : null;
   if (!waitFor) { confirming = 0; aimRefusal = null; }
-  else if (!dieTold) { dieTold = true; try { prefs.set('hextable.dieTold', true); } catch { /* storage unavailable: it is said again next time */ } toast(DIE_HELP, true, 6000); }       // #1750: what the die is for, said the first time one waits on this device
+  else if (!dieTold) { dieTold = true; try { prefs.set('hextable.dieTold', true); } catch { /* storage unavailable: it is said again next time */ } dieHelpNow = true; }       // #1750: what the die is for, said the first time one waits on this device; #2084: in the aim note, not over the map
+  if (!waitFor || waitFor.n) dieHelpNow = false;       // #2084: said until the first target is chosen (the note then counts them) or the aim ends
   { const note = targetNote(waitFor?.most, waitFor?.n, aimRefusal), n = $('aim-note');
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
+  aimHelp().hidden = !dieHelpNow;       // #2084 (#2029 item 11): the first-time words about the die, a line of the hint bar (a band the map is measured clear of), not a toast over the foe
   if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action' || (mode.kind === 'feature' && friendAsk.doubt)))) friendAsk = null;
   if (keyMark?.doubt && !friendAsk?.doubt) keyMark = null;       // #1884: the mark the question set goes with it
   if (friendAsk?.doubt) { hint = doubtWords({ took: name(friendAsk.id), other: name(friendAsk.doubt.other), verb: doubtVerb(), touch: fingerNow() }); friendUi = true; waitFor = null; }       // #1884
@@ -3348,8 +3371,8 @@ $('gl').addEventListener('wheel', (ev) => {
   ev.preventDefault(); ev.stopImmediatePropagation();
   flyStep(S.entities[selId], ev.deltaY < 0 ? 1 : -1);
 }, { passive: false });
-$('hint-up').onclick = () => { const e = S?.entities[selId]; if (e && mode.kind === 'fly') flyStep(e, 1); };
-$('hint-down').onclick = () => { const e = S?.entities[selId]; if (e && mode.kind === 'fly') flyStep(e, -1); };
+$('hint-up').onclick = () => { const e = S?.entities[selId]; if (e && mode.kind === 'fly') flyStep(e, 1); else if (e && mode.kind === 'place') placeStep(1); };
+$('hint-down').onclick = () => { const e = S?.entities[selId]; if (e && mode.kind === 'fly') flyStep(e, -1); else if (e && mode.kind === 'place') placeStep(-1); };
 $('hint-fly').onchange = (ev) => { if (mode.kind !== 'fly') return; mode.point = ev.target.value || null; mode.marked = !!mode.point; refresh(); };
 // A tap on a creature's height tag (the renderer says which): its own opens the column, another's selects it as a tap on the token does.
 // #1897: with an aim armed (armedtap.js) the tag of another creature is a tap on that creature, as its body is: the tag is drawn over its name and its bar and takes their taps, and a selection put the armed attack away without a word.

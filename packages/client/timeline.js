@@ -253,3 +253,12 @@ export function createTimeline({ clock = () => Date.now() / 1000, pace = 'wait',
   };
   return tl;
 }
+
+// #2084 (#2029 item 14, the 20 Dec rehearsal): one card read "Ka'Grul: Divine Smite damage" over "8 bludgeoning to Animated Armor 2". A spell cast on a hit (a smite: the `cast` event with `hit`) comes
+// between the attack and the weapon's damage, so the roll that followed took the spell's name. `hit` is { atk, types } (the attack the cast rode on, as dice.js `nextSource` has it, and the damage types the
+// spell's own steps deal) or null; `was` is the source the roll would be titled by. A damage roll of a type the spell does not deal is the weapon's: titled by the attack. Pure; app.js `throwsOf` lends it.
+export function hitRollSource(was, hit, ev) {
+  if (!hit || ev?.type !== 'damage' || was?.kind !== 'cast') return was;
+  return hit.types.includes(ev.dtype) ? was : hit.atk;
+}
+
