@@ -5,7 +5,8 @@
 //   npm run adventure -- lint  <folder | zip | json file>
 //   npm run adventure -- read  <folder | zip | json file>
 //   npm run adventure -- unpack <zip | json file> <folder>   (the folder must not exist or be empty)
-//   npm run adventure -- straighten <folder | zip | json file> [-o <file>]   (docs/specs/buildings-look.md, B2: a folder's maps/*.json are rewritten; a zip or JSON form is written to -o)
+//   npm run adventure -- straighten <folder | zip | json file> [-o <file>]   (docs/specs/buildings-look.md, B2: a folder's maps/*.json are rewritten; a zip or JSON form is written to -o;
+//                                                                             a backdrop with land or a drop gets its land outline, worked out from the whole map)
 //
 // Node's standard library, the rules package and the wrapper the game itself reads zips with (packages/client/modulezip.js, over
 // the vendored zip.js). The folder is the unpacked form of the spec ("Build notes: A7"): `adventure.json`, `maps/*.json`,
@@ -15,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COVER_REACH, straightenMap } from '../packages/rules/src/map.js';
+import { COVER_REACH, landOutline, straightenMap } from '../packages/rules/src/map.js';
 import {
   ADVENTURE_FORMAT, ADVENTURE_V, SRD_ATTRIBUTION, canonical, lintAdventure, pictureType, readAdventureJson, refusal,
 } from '../packages/rules/src/adventure.js';
@@ -219,13 +220,22 @@ export function straightenLine(where, r) {
     + `Cover: ${r.changed} of ${r.pairs} pairs of cells within ${COVER_REACH} of a changed wall have other cover now.`;
 }
 
-// Straightens every map of a read module. Returns { maps: { id: result }, lines, problems }.
+// Straightens every map of a read module, and works out the land outline of each map whose backdrop has land or a drop (map.js `landOutline`, lead ruling V133 on
+// #2068: from the whole map, so the coast a player is drawn does not follow the tiles revealed to him). Returns { maps: { id: result }, lines, problems }; a result
+// is straightenMap's, with `map` carrying the outline and `outlined` whether that changed the map.
 function straightenAll(m) {
   const out = { maps: {}, lines: [], problems: [] };
   for (const [id, map] of Object.entries(isRec(m.data.maps) ? m.data.maps : {})) {
     const r = straightenMap(map);
     if (!r.same) { out.problems.push(`maps/${id}: Straightening would change which steps are blocked, so the map is left as it was.`); continue; }
-    out.maps[id] = r; out.lines.push(straightenLine(`maps/${id}`, r));
+    let doc = r.map, outlined = false;
+    const bd = doc.backdrop;
+    if (isRec(bd) && (bd.land || bd.drop)) {
+      const outline = landOutline(doc);
+      if (JSON.stringify(outline) !== JSON.stringify(bd.outline)) { doc = { ...doc, backdrop: { ...bd, outline } }; outlined = true; }
+    }
+    out.maps[id] = { ...r, map: doc, outlined }; out.lines.push(straightenLine(`maps/${id}`, r));
+    if (outlined) out.lines.push(`maps/${id}: the backdrop's land outline is worked out from every tile of the map (${doc.backdrop.outline.reach.length} spokes).`);
   }
   return out;
 }
@@ -289,7 +299,7 @@ async function straighten(path, opts, res, fail) {
   if (!before.ok) return fail(refusal(before));
   const done = straightenAll(m);
   if (done.problems.length) return fail(done.problems);
-  const changed = Object.entries(done.maps).filter(([, r]) => r.merged.length);
+  const changed = Object.entries(done.maps).filter(([, r]) => r.merged.length || r.outlined);
   for (const [id, r] of changed) m.data.maps[id] = r.map;
   const after = check(m);
   if (!after.ok) return fail(['The straightened module would not lint, so nothing was written.', ...refusal(after)]);

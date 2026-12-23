@@ -36,6 +36,49 @@ export const BACKDROP_SKIES = ['day', 'clock'];
 // Which sides of the map end in the drop (B6): `drop.open`, compass points seen from the middle of the map's ground, north the top of the map (less y).
 // Each names the eighth of the turn round it. Left out, the land ends in the drop on every side; given, the land on the other sides runs on past the view.
 export const BACKDROP_SIDES = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
+// The land's outline (review of #2068, lead ruling V133): `backdrop.outline` { centre: [x, y], reach: [...], under: [...] }, in feet. Seen from `centre` (the middle of
+// the map's ground), spoke i of reach.length (spoke 0 east, turning toward more y) reaches `reach[i]` feet over the map's ground at the land's height, and `under[i]`
+// over that and what lies below it. It is the outside shape of the headland and nothing inside it; the module script works it out from the whole map at authoring
+// time (`landOutline`), so the coast a player is drawn does not follow the tiles revealed to him. Without one, the grounds follow the tiles sent (docs/DEBT.md).
+export const OUTLINE_SPOKES = 144, OUTLINE_MIN = 8, OUTLINE_MAX = 360;
+
+// The map's ground at the land's height `z` (levels within 2.5 ft of it; the whole map when none is), with its holes (a stair well, a pit: cells with no tile that
+// the outside cannot reach): { cells, filled, centre, reach, under } as `backdrop.outline` has them (unrounded), plus the cells as Sets of "q,r" keys. Pure.
+export function landShape(map, z = 0, n = OUTLINE_SPOKES) {
+  const G = gridOf(map), cells = new Set();
+  for (const l of map.levels) if (Math.abs(l.z - z) <= 2.5) for (const k of Object.keys(l.tiles)) cells.add(k);
+  if (!cells.size) for (const l of map.levels) for (const k of Object.keys(l.tiles)) cells.add(k);
+  const parse = (k) => { const [q, r] = k.split(',').map(Number); return { q, r }; };
+  let q0 = Infinity, q1 = -Infinity, r0 = Infinity, r1 = -Infinity;
+  for (const k of cells) { const h = parse(k); q0 = Math.min(q0, h.q); q1 = Math.max(q1, h.q); r0 = Math.min(r0, h.r); r1 = Math.max(r1, h.r); }
+  const out = new Set(), todo = [{ q: q0 - 1, r: r0 - 1 }], inBox = (h) => h.q >= q0 - 1 && h.q <= q1 + 1 && h.r >= r0 - 1 && h.r <= r1 + 1;
+  out.add(col(todo[0]));
+  while (todo.length) { const h = todo.pop(); for (const nb of G.neighbors(h)) { const k = col(nb); if (inBox(nb) && !cells.has(k) && !out.has(k)) { out.add(k); todo.push(nb); } } }
+  const filled = new Set(cells);
+  for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) { const k = col({ q, r }); if (!out.has(k)) filled.add(k); }
+  let cx = 0, cy = 0;
+  for (const k of cells) { const c = G.center(parse(k)); cx += c[0]; cy += c[1]; }
+  cx /= cells.size || 1; cy /= cells.size || 1;
+  const reach = G.cornerReach, TAU = Math.PI * 2;
+  const profile = (keys) => {
+    const r = new Float64Array(n);
+    for (const k of keys) {
+      const c = G.center(parse(k)), dx = c[0] - cx, dy = c[1] - cy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      const half = d > reach ? Math.asin(Math.min(1, reach / d)) : Math.PI, far = d + reach;
+      const i0 = Math.floor(((a - half) / TAU) * n), i1 = Math.ceil(((a + half) / TAU) * n);
+      for (let i = i0; i <= i1; i++) { const j = ((i % n) + n) % n; if (far > r[j]) r[j] = far; }
+    }
+    return r;
+  };
+  const below = new Set(filled);
+  for (const l of map.levels) if (l.z < z - 2.5) for (const k of Object.keys(l.tiles)) below.add(k);
+  return { cells, filled, centre: [cx, cy], reach: profile(filled), under: profile(below) };
+}
+// `backdrop.outline` for a map, from all of its tiles (the module script's straighten step), to a hundredth of a foot.
+export function landOutline(map, z = map.backdrop?.land?.z ?? 0, n = OUTLINE_SPOKES) {
+  const s = landShape(map, z, n), r2 = (v) => Math.round(v * 100) / 100 + 0;
+  return { centre: s.centre.map(r2), reach: [...s.reach].map(r2), under: [...s.under].map(r2) };
+}
 
 export const newMap = (over = {}) => ({
   format: MAP_FORMAT, id: 'map', name: 'Untitled map', grid: 'hex', cellFeet: 5,
@@ -140,17 +183,31 @@ function tileProblem(t, k, id, nested) {
   return null;
 }
 
+// What is wrong with a backdrop's outline (OUTLINE_SPOKES): a centre of two numbers, and `reach` and `under`, lists of one length of feet, `under` never short of `reach`.
+function outlineProblems(o, record, said) {
+  if (!record(o)) return ["The backdrop's outline is not a record."];
+  const bad = [], other = Object.keys(o).find((k) => !['centre', 'reach', 'under'].includes(k)), feet = (v) => num(v) && Math.abs(v) <= 100000;
+  if (other !== undefined) bad.push(`The backdrop's outline has ${said(other)}, which is not centre, reach or under.`);
+  if (!(Array.isArray(o.centre) && o.centre.length === 2 && o.centre.every(feet))) bad.push(`The backdrop's outline has centre ${said(o.centre)}; it is [x, y] in feet, each within 100,000.`);
+  for (const k of ['reach', 'under']) if (!(Array.isArray(o[k]) && o[k].length >= OUTLINE_MIN && o[k].length <= OUTLINE_MAX && o[k].every((v) => feet(v) && v >= 0)))
+    bad.push(`The backdrop's outline has ${k} ${said(o[k])}; it is a list of ${OUTLINE_MIN} to ${OUTLINE_MAX} distances in feet, none below 0 or over 100,000.`);
+  if (!bad.length && o.reach.length !== o.under.length) bad.push(`The backdrop's outline has ${o.reach.length} reaches and ${o.under.length} unders; they are one to a spoke.`);
+  else if (!bad.length && o.under.some((v, i) => v < o.reach[i])) bad.push("The backdrop's outline reaches further over the ground than over what is under it somewhere; under is never short of reach.");
+  return bad;
+}
+
 // What is wrong with a map's backdrop, as a list of sentences. A value is quoted as JSON and cut short: it came from a file.
 function backdropProblems(bd) {
   const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), said = (v) => String(JSON.stringify(v)).slice(0, 40);
   if (!record(bd)) return ['The backdrop is not a record.'];
   const bad = [];
   for (const [name, part] of Object.entries(bd)) {
+    if (name === 'outline') { bad.push(...outlineProblems(part, record, said)); continue; }
     if (name === 'sky') {
       if (!BACKDROP_SKIES.includes(part)) bad.push(`The backdrop's sky is ${said(part)}; it can be ${BACKDROP_SKIES.join(' or ')}.`);
       continue;
     }
-    if (!Object.hasOwn(BACKDROP_PARTS, name)) { bad.push(`The backdrop has ${said(name)}, which is not one of ${[...Object.keys(BACKDROP_PARTS), 'sky'].join(', ')}.`); continue; }
+    if (!Object.hasOwn(BACKDROP_PARTS, name)) { bad.push(`The backdrop has ${said(name)}, which is not one of ${[...Object.keys(BACKDROP_PARTS), 'sky', 'outline'].join(', ')}.`); continue; }
     const { height, choice, of, list } = BACKDROP_PARTS[name];
     if (!record(part)) { bad.push(`The backdrop's ${name} is not a record.`); continue; }
     const other = Object.keys(part).find((k) => k !== height && k !== choice && k !== list);

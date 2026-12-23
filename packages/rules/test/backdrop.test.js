@@ -22,8 +22,8 @@ test("a map with a backdrop, any part of one, or none lints", () => {
 test("lintMap refuses a bad backdrop with a sentence", () => {
   const bad = (backdrop, sentence) => assert.deepEqual(lintMap(field({ backdrop })), [sentence], JSON.stringify(backdrop));
   for (const b of [null, "sea", 3, []]) bad(b, "The backdrop is not a record.");
-  bad({ moon: 1 }, 'The backdrop has "moon", which is not one of land, drop, water, sky.');
-  bad(JSON.parse('{"__proto__": {}}'), 'The backdrop has "__proto__", which is not one of land, drop, water, sky.');
+  bad({ moon: 1 }, 'The backdrop has "moon", which is not one of land, drop, water, sky, outline.');
+  bad(JSON.parse('{"__proto__": {}}'), 'The backdrop has "__proto__", which is not one of land, drop, water, sky, outline.');
   bad({ sky: "night" }, 'The backdrop\'s sky is "night"; it can be day or clock.');
   bad({ sky: { toString: null, valueOf: null } }, 'The backdrop\'s sky is {"toString":null,"valueOf":null}; it can be day or clock.');
   bad({ land: "grass" }, "The backdrop's land is not a record.");
@@ -81,4 +81,28 @@ test("the drop may name the sides it is on (B6), compass points of the map; a ba
   for (const open of [[], "n", ["north"], ["n", "n"], [1], null]) bad(open);
   assert.deepEqual(lintMap(field({ backdrop: { land: { z: 0, kind: "grass", open: ["n"] } } })), ['The backdrop\'s land has "open", which is not z or kind.']);
   assert.deepEqual(lintMap(field({ backdrop: { drop: { to: 0, face: "cliff", tint: 1 } } })), ['The backdrop\'s drop has "tint", which is not to, face or open.']);
+});
+
+test("a backdrop's outline (lead ruling V133): landOutline works it out from the whole map, it lints, players are sent it, and a bad one is refused", async () => {
+  const { landOutline, OUTLINE_SPOKES } = await import("../src/map.js");
+  const big = Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.key(h), { t: "grass" }]));
+  const m = field({ levels: [{ id: "ground", name: "Ground", z: 0, tiles: big }, { id: "cellar", name: "Cellar", z: -10, tiles: { "9,0": { t: "stone" } } }], backdrop: CLIFF });
+  const o = landOutline(m);
+  assert.equal(o.reach.length, OUTLINE_SPOKES);
+  assert.equal(o.under.length, OUTLINE_SPOKES);
+  assert.ok(o.reach.every((v, i) => v > 25 && v <= o.under[i]), "every spoke reaches past the ground's edge, and what is under it at least as far");
+  assert.ok(Math.max(...o.under) > Math.max(...o.reach) + 10, "the cellar out east widens the rock under the land");
+  assert.ok(o.centre.every((v) => Math.abs(v) < 0.01), "the middle of a round map");
+  const doc = { ...m, backdrop: { ...CLIFF, outline: o } };
+  assert.deepEqual(lintMap(doc), []);
+  assert.deepEqual(landOutline(doc), o, "the outline does not read itself");
+  const bad = (outline, sentence) => assert.deepEqual(lintMap({ ...m, backdrop: { ...CLIFF, outline } }), [sentence], JSON.stringify(outline).slice(0, 80));
+  bad([], "The backdrop's outline is not a record.");
+  bad({ ...o, cells: ["0,0"] }, 'The backdrop\'s outline has "cells", which is not centre, reach or under.');
+  bad({ ...o, centre: [0] }, "The backdrop's outline has centre [0]; it is [x, y] in feet, each within 100,000.");
+  bad({ ...o, reach: [1, 2] }, "The backdrop's outline has reach [1,2]; it is a list of 8 to 360 distances in feet, none below 0 or over 100,000.");
+  bad({ ...o, under: o.under.slice(1) }, `The backdrop's outline has ${OUTLINE_SPOKES} reaches and ${OUTLINE_SPOKES - 1} unders; they are one to a spoke.`);
+  bad({ ...o, under: o.reach.map((v) => v - 1) }, "The backdrop's outline reaches further over the ground than over what is under it somewhere; under is never short of reach.");
+  const g = newGame(); g.map = doc;
+  assert.deepEqual(view(g, { role: "player", userId: "p" }).map.backdrop.outline, o, "players are sent the outline with the backdrop");
 });

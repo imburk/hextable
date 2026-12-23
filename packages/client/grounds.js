@@ -4,6 +4,7 @@
 // (render-three.js), and holds their shaders. Drawing units as three-build.js: a hex is √3 units across its flats, a foot is UNIT units, a surface at height z
 // is drawn at z * UNIT + 0.6.
 import { gridOf, col } from './shared/grid.js';
+import { landShape } from './shared/map.js';
 import { valueNoise } from './floors.js';
 
 export const UNIT = Math.sqrt(3) / 5;
@@ -37,39 +38,16 @@ export function openness(open, n = SPOKES) {
 
 // The cells that make the map's ground at the land's height (`z`, within 2.5 ft), with the holes inside them (a stair well, a pit: cells with no tile that the outside
 // cannot reach), as a Set of "q,r" keys, and the middle and the outline by spoke: rIn[i] is how far the ground reaches from the middle along spoke i (drawing units).
+// The middle and the outline are the backdrop's own `outline` when it has one (shared/map.js: worked out from the whole map when the module was made, so the coast
+// does not move as tiles are revealed); else they come from the tiles this viewer was sent (docs/DEBT.md). The cells are always the tiles sent (a bay is filled by them).
 export function footprint(map, z, n = SPOKES) {
-  const G = gridOf(map), cells = new Set();
-  for (const l of map.levels) if (Math.abs(l.z - z) <= 2.5) for (const k of Object.keys(l.tiles)) cells.add(k);
-  if (!cells.size) for (const l of map.levels) for (const k of Object.keys(l.tiles)) cells.add(k);       // no level at the land's height: the whole map stands on it
-  const parse = (k) => { const [q, r] = k.split(',').map(Number); return { q, r }; };
-  let q0 = Infinity, q1 = -Infinity, r0 = Infinity, r1 = -Infinity;
-  for (const k of cells) { const h = parse(k); q0 = Math.min(q0, h.q); q1 = Math.max(q1, h.q); r0 = Math.min(r0, h.r); r1 = Math.max(r1, h.r); }
-  // The holes: flood from outside the box over cells with no tile.
-  const out = new Set(), todo = [{ q: q0 - 1, r: r0 - 1 }], inBox = (h) => h.q >= q0 - 1 && h.q <= q1 + 1 && h.r >= r0 - 1 && h.r <= r1 + 1;
-  out.add(col(todo[0]));
-  while (todo.length) { const h = todo.pop(); for (const nb of G.neighbors(h)) { const k = col(nb); if (inBox(nb) && !cells.has(k) && !out.has(k)) { out.add(k); todo.push(nb); } } }
-  const filled = new Set(cells);
-  for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) { const k = col({ q, r }); if (!out.has(k)) filled.add(k); }
-  let cx = 0, cz = 0;
-  for (const k of cells) { const w = G.toWorld(parse(k)); cx += w.x; cz += w.z; }
-  cx /= cells.size; cz /= cells.size;
-  const reach = G.kind === 'hex' ? 1 : Math.SQRT1_2 * Math.sqrt(3);
-  const profile = (keys) => {
-    const r = new Float64Array(n);
-    for (const k of keys) {
-      const w = G.toWorld(parse(k)), dx = w.x - cx, dz = w.z - cz, d = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
-      const half = d > reach ? Math.asin(Math.min(1, reach / d)) : Math.PI, far = d + reach;
-      const i0 = Math.floor(((a - half) / TAU) * n), i1 = Math.ceil(((a + half) / TAU) * n);
-      for (let i = i0; i <= i1; i++) { const j = ((i % n) + n) % n; if (far > r[j]) r[j] = far; }
-    }
-    return r;
-  };
-  // What lies under the land (cellars, crypts, a sea cave) is inside the rock too: the cliff stands outside it (`rOut`), while the land starts at the ground's own reach (`rIn`).
-  const below = new Set(filled);
-  for (const l of map.levels) if (l.z < z - 2.5) for (const k of Object.keys(l.tiles)) below.add(k);
-  const rIn = profile(filled), rOut = profile(below);
-  return { G, cells, filled, centre: [cx, cz], rIn, rOut };
+  const G = gridOf(map), s = landShape(map, z, n), o = map?.backdrop?.outline, ok = outlineOk(o);
+  const spokes = (list) => { const m = list.length, r = new Float64Array(n); for (let i = 0; i < n; i++) { const t = (i * m) / n, j = Math.floor(t), f = t - j; r[i] = (list[j % m] * (1 - f) + list[(j + 1) % m] * f) * UNIT; } return r; };
+  const centre = (ok ? o.centre : s.centre).map((v) => v * UNIT);
+  return { G, cells: s.cells, filled: s.filled, centre, rIn: spokes(ok ? o.reach : s.reach), rOut: spokes(ok ? o.under : s.under), stored: ok };
 }
+// Whether a backdrop's outline can be drawn from (lintMap checks it in full; a view is drawn from whatever came).
+const outlineOk = (o) => !!o && Array.isArray(o.centre) && o.centre.length === 2 && o.centre.every(Number.isFinite) && ['reach', 'under'].every((k) => Array.isArray(o[k]) && o[k].length >= 8 && o[k].every(Number.isFinite)) && o.reach.length === o.under.length;
 
 const NOISE_SEED = 0x2068;
 const fbm = (x, y, seed = NOISE_SEED) => 0.6 * valueNoise(x, y, seed) + 0.3 * valueNoise(x * 2.1 + 7, y * 2.1 + 3, seed ^ 0x51) + 0.1 * valueNoise(x * 4.3 + 1, y * 4.3 + 9, seed ^ 0x9e);

@@ -123,3 +123,20 @@ test('the waves keep time on every frame drawn, so continuous redraws do not fre
   // The table at rest: the scenery asks for a frame once `idle` has passed.
   assert.equal(Gd.sceneryClock({ moving: true, now: 110, drawnAt: 110 - 2 * idle, t0, idle }).redraw, true);
 });
+
+test('the coast is drawn from the backdrop\'s own outline when it has one, so it does not move as tiles are revealed (review of #2068, lead ruling V133)', async () => {
+  const { landOutline } = await import(pathToFileURL(join(tmp, 'shared/map.js')).href);
+  const whole = field({ ...CLIFF, drop: { to: -100, face: 'cliff' } });
+  // What a player is sent before the east of the map is revealed: its west half.
+  const part = (m) => ({ ...m, levels: m.levels.map((l) => ({ ...l, tiles: Object.fromEntries(Object.entries(l.tiles).filter(([k]) => Number(k.split(',')[0]) + Number(k.split(',')[1]) / 2 <= 0)) })) });
+  const before = Gd.buildGrounds(part(whole)), after = Gd.buildGrounds(whole);
+  assert.ok(Math.abs(before.centre[0] - after.centre[0]) > 1, 'without an outline the coast follows the tiles sent (docs/DEBT.md)');
+  const outlined = { ...whole, backdrop: { ...whole.backdrop, outline: landOutline(whole) } };
+  assert.deepEqual(lintMap(outlined), []);
+  const shown = Gd.buildGrounds(part(outlined)), full = Gd.buildGrounds(outlined);
+  assert.ok(Gd.footprint(part(outlined), 0).stored && !Gd.footprint(part(whole), 0).stored);
+  assert.deepEqual(shown.centre, full.centre, 'the same middle');
+  assert.deepEqual([...shown.rIn], [...full.rIn], 'the same coast on every spoke');
+  assert.deepEqual([...shown.cliff], [...full.cliff], 'the same cliff');
+  for (let i = 0; i < full.rIn.length; i++) assert.ok(Math.abs(full.rIn[i] - after.rIn[i]) < 0.02, `spoke ${i}: the stored outline draws the whole map's coast`);
+});
