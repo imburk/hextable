@@ -77,6 +77,18 @@ function castAnswers(q, o, row) {
 // "Not this turn" (#1819): the creature, round and turn a question after a hit was put off for, on this device only. A question for the same creature in the same turn is then answered No at once.
 export const turnKey = (st, q) => `${q.reactor}:${st?.encounter?.round ?? 0}:${st?.encounter?.order?.[st.encounter.turn]?.id ?? ''}`;
 
+// "Not this round" (#2074): the same kind of put-off for the question that asks "Do not react", after that was answered twice. It lapses at the start of the creature's own next turn, when its Reaction
+// comes back. `ownRound` names the stretch from one start of its turn to the next; null outside a fight, for a creature with no turn of its own, or where the viewer is not told who is up.
+export function ownRound(st, id) {
+  const enc = st?.encounter, i = enc?.order?.findIndex((o) => o.id === id) ?? -1;
+  return i < 0 || !(enc.turn >= 0) ? null : `${enc.id}:${(enc.round ?? 0) - (enc.turn >= i ? 0 : 1)}`;
+}
+// What "Not this round" puts off: each reaction offered, for this kind of trigger only (Shield put off against hits is still asked about against Magic Missile).
+export const roundKeys = (q) => (q?.options ?? []).map((o) => `${q.trigger}:${o.reaction}`);
+export function roundWords(q, who, dm) {
+  return `Not this round: no ${q.options.map((o) => o.name).join(' or ')} question for ${q.trigger === 'hit' ? `hits on ${dm ? who : 'you'}` : 'this'} until ${dm ? `${who}'s` : 'your'} next turn.`;
+}
+
 // What set a question off, in words (`q` as the view sends it; `whom` the creature asked, for the DM; `nameOf` an id's name).
 export function triggerText(q, whom, nameOf = () => undefined) {
   const by = q.by !== undefined ? (nameOf(q.by) ?? 'A creature') : 'Something you cannot see';
@@ -133,9 +145,22 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
 
   let key = '', opened = '', broughtFor = '', armedAt = 0, sent = false, slotPick = {}, slotMore = {}, error = '';
   const quiet = new Set();      // "Not this turn" (turnKey): kept on this device only, in memory
+  const calm = new Map();       // "Not this round" (#2074), by creature: { round, no: the questions answered "Do not react", quiet: roundKeys put off }; on this device only, in memory
   let autoTries = 0, autoKey = '', instr = null;      // a question answered No by itself, tries made; a standing instruction waiting to be sent after the answer: { actor, type: 'hitChoices' | 'reactions', set }
   const S = () => state();
   const nameOf = (id) => S()?.entities[id]?.name;
+
+  // The creature's entry for its round now; a new one once its turn has started again. While the viewer is not told who is up, the round last seen holds.
+  function calmOf(st, id) {
+    let c = calm.get(id);
+    const now = ownRound(st, id) ?? (st.encounter && c?.round.startsWith(`${st.encounter.id}:`) ? c.round : null);
+    if (now === null) return null;
+    if (c?.round !== now) calm.set(id, c = { round: now, no: new Set(), quiet: new Set() });
+    return c;
+  }
+  const putOff = (st, q) => { const c = calmOf(st, q.reactor), keys = roundKeys(q); return !!c && keys.length > 0 && keys.every((k) => c.quiet.has(k)); };
+  // Offered from the third question of a round on: two others were answered "Do not react".
+  const offerRound = (q) => { const c = calmOf(S(), q.reactor); return !!c && [...c.no].filter((n) => n !== q.n).length >= 2; };
 
   // What set it off, as far as the view says, in words. `me` is the creature asked.
   const trigger = (q, whom) => triggerText(q, whom, nameOf);
@@ -219,7 +244,14 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     return sheet('', `<h2 id="rp-title">${dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
       ${critCard(q) ? `<p class="rp-turn">${esc(critWords(q))}</p>` : ''}${dmLine}`, opts,
-      `<button type="button" class="rp-no${critCard(q) ? ' rp-main' : ''}" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>${standing(q, dm)}`);
+      `${declineRow(q, who, dm)}${standing(q, dm)}`);
+  }
+
+  function declineRow(q, who, dm) {
+    const no = `<button type="button" class="rp-no${critCard(q) ? ' rp-main' : ''}" data-take=""${sent ? ' disabled' : ''}>${dm ? 'No reaction' : 'Do not react'}</button>`;
+    if (!offerRound(q)) return no;
+    return `<div class="rp-row">${no}<button type="button" class="rp-no" data-quiet="round"${sent ? ' disabled' : ''}>Not this round</button></div>
+      <p class="note rp-round-note">${esc(roundWords(q, who, dm))}</p>`;
   }
 
   // The standing answers of a question after a hit (#1850): for every hit from now on, and where to change it. Nothing where the creature's own list allows none.
@@ -230,10 +262,11 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       <div class="rp-row${q.trigger === 'cast' ? ' rp-stack' : ''}">${list.map((a) => `<button type="button" class="rp-stand" data-stand="${a.key}"${sent ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}</div>`;
   }
 
-  // A question after a hit for a creature and turn put off with "Not this turn" is answered No at once, without showing it. If the answer was dropped (an action sent while the beats play is), it is tried
+  // A question put off ("Not this turn" after a hit, "Not this round" for the others) is answered No at once, without showing it. If the answer was dropped (an action sent while the beats play is), it is tried
   // again a moment later, and after a few tries the card is shown as it would have been.
   function autoDecline(st, q, dm) {
-    if (q.trigger !== 'ownHit' || !quiet.has(turnKey(st, q))) return false;
+    // `sent`: the tap that put it off has its own answer on the way; no second one.
+    if (sent || !(q.trigger === 'ownHit' ? quiet.has(turnKey(st, q)) : putOff(st, q))) return false;
     const k = `${q.n}`;
     if (autoKey !== k) { autoKey = k; autoTries = 0; }
     if (autoTries >= 5) return false;
@@ -257,6 +290,7 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
   function draw(again) {
     const st = S();
     if (!st) { modal.hidden = bar.hidden = true; key = ''; if (broughtFor) { broughtFor = ''; bring(null); } return; }
+    for (const id of calm.keys()) calmOf(st, id);      // #2074: a turn that started between two questions is seen here
     const dm = isDM(), pend = dm ? st.pending : null, q = dm ? (pend ? { n: pend.n, ...pend.ask } : null) : st.prompt;
     const waiting = !dm && q?.waiting;
     const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target]);
@@ -300,10 +334,11 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     if (b.dataset.open) { opened = key; draw(true); return; }
     if (b.dataset.more) { slotMore[`${q.n}:${b.dataset.more}`] = true; draw(true); return; }
     if (b.dataset.slot) { slotPick[`${q.n}:${b.dataset.for}`] = +b.dataset.slot; draw(true); return; }
-    if (b.dataset.quiet === 'turn' || b.dataset.crit) {
+    if (b.dataset.quiet || b.dataset.crit) {
       const full = isDM() ? { ...st.pending.ask, n: st.pending.n } : st.prompt;
       if (performance.now() < armedAt) return;
-      if (b.dataset.quiet) quiet.add(turnKey(st, full));
+      if (b.dataset.quiet === 'round') { const c = calmOf(st, full.reactor); if (c) for (const k of roundKeys(full)) c.quiet.add(k); }
+      else if (b.dataset.quiet) quiet.add(turnKey(st, full));
       else { instr = { actor: full.reactor, type: 'hitChoices', set: Object.fromEntries(hitIds(full).map((id) => [id, 'crit'])) }; setTimeout(sendInstr, 400); }
       answer(q.n, null);
       return;
@@ -316,6 +351,10 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       return;
     }
     if (b.dataset.take === undefined) return;
+    if (b.dataset.take === '' && performance.now() >= armedAt) {      // "Do not react" counts towards "Not this round"
+      const full = isDM() ? { ...st.pending.ask, n: st.pending.n } : st.prompt;
+      if (!['ownHit', 'save', 'reroll', 'light'].includes(full.trigger)) calmOf(st, full.reactor)?.no.add(full.n);
+    }
     answer(q.n, b.dataset.take === '' ? null : b.dataset.take, b.dataset.slotNow !== undefined ? +b.dataset.slotNow : undefined);
   });
   // Nothing outside the buttons answers or closes it; Escape does not either.
@@ -329,6 +368,6 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
       sent = false; error = msg; draw(true);
       modal.querySelector('.rp-err')?.scrollIntoView({ block: 'nearest' });
     },
-    fresh() { key = ''; opened = ''; if (broughtFor) { broughtFor = ''; bring(null); } sent = false; error = ''; quiet.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
+    fresh() { key = ''; opened = ''; if (broughtFor) { broughtFor = ''; bring(null); } sent = false; error = ''; quiet.clear(); calm.clear(); instr = null; autoKey = ''; modal.hidden = bar.hidden = true; document.body.classList.remove('rp-open', 'rp-compact'); },
   };
 }

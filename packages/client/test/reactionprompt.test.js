@@ -75,3 +75,56 @@ test('#2026: the desk bar has an "Undo the move" button that undoes and answers 
   assert.equal(undone.length, 1, 'with no question waiting it does nothing');
   delete globalThis.document; delete globalThis.window;
 });
+
+// #2074: after two "Do not react" in a round the card offers "Not this round", which answers No by itself until the creature's own next turn starts.
+test('#2074: a creature\'s round runs from the start of its turn to the next', async () => {
+  const { ownRound } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+  const at = (round, turn) => ({ encounter: { id: 'e1', round, turn, order: [{ id: 'g' }, { id: 'j' }, { id: 'h' }] } });
+  assert.equal(ownRound(at(2, 1), 'j'), 'e1:2', 'its turn');
+  assert.equal(ownRound(at(2, 2), 'j'), 'e1:2', 'after it');
+  assert.equal(ownRound(at(3, 0), 'j'), 'e1:2', 'the next round, before its turn');
+  assert.equal(ownRound(at(3, 1), 'j'), 'e1:3');
+  assert.equal(ownRound(at(2, -1), 'j'), null, 'who is up is not told');
+  assert.equal(ownRound(at(2, 0), 'x'), null);
+  assert.equal(ownRound({}, 'j'), null);
+});
+
+test('#2074: "Not this round" is offered after two "Do not react", answers by itself, and lapses at the creature\'s next turn', async () => {
+  const { initReactionPrompt } = await import(pathToFileURL(join(tmp, 'reactionprompt.js')));
+  const el = () => ({ hidden: false, innerHTML: '', textContent: '', dataset: {}, listeners: {}, classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, addEventListener(t, f) { this.listeners[t] = f; }, querySelector: () => null });
+  const made = [];
+  globalThis.document = { createElement: () => { const e = el(); made.push(e); return e; }, body: { append() {}, classList: { toggle() {}, remove() {}, add() {} } }, activeElement: null };
+  globalThis.window = { hextable: {} };
+  const st = { entities: { j: { id: 'j', name: 'Jed', owner: 'u1', kind: 'pc', side: 'party' } }, encounter: { id: 'e1', round: 1, turn: 0, order: [{ id: 'g' }, { id: 'j' }] } };
+  st.encounter.turn = 1; st.encounter.round = 1;
+  const sent = [];
+  const RP = initReactionPrompt({ act: (a) => sent.push(a), state: () => st, isDM: () => false });
+  const modal = made[0];
+  const ask = (n, trigger = 'hit') => { st.prompt = { n, reactor: 'j', trigger, total: 15, ac: 12, options: [{ reaction: 'shield', name: 'Shield', ac: 5 }] }; RP.refresh(); };
+  const press = async (data) => { await new Promise((r) => setTimeout(r, 620)); modal.listeners.click({ target: { closest: () => ({ dataset: data, disabled: false }) } }); };
+  const offered = () => /data-quiet="round"/.test(modal.innerHTML);
+  const clear = () => { st.prompt = null; RP.refresh(); };
+  st.encounter.turn = 0; st.encounter.round = 2;      // the foe's turn
+  ask(1); assert.equal(offered(), false); await press({ take: '' }); clear();
+  ask(2); assert.equal(offered(), false, 'one "Do not react" is not enough'); await press({ take: '' }); clear();
+  ask(3); assert.equal(offered(), true);
+  assert.match(modal.innerHTML, /no Shield question for hits on you until your next turn/);
+  sent.length = 0;
+  await press({ quiet: 'round' });
+  assert.deepEqual(sent, [{ type: 'react', prompt: 3, take: null }], 'one answer, not two');
+  clear(); sent.length = 0;
+  ask(4);
+  assert.deepEqual(sent, [{ type: 'react', prompt: 4, take: null }], 'answered by itself');
+  assert.equal(modal.hidden, true);
+  clear(); sent.length = 0;
+  ask(5, 'targeted');
+  assert.deepEqual(sent, [], 'Magic Missile is still asked about');
+  assert.ok(!modal.hidden);
+  clear();
+  st.encounter.turn = 1; RP.refresh();      // Jed's turn starts, with no question
+  st.encounter.turn = 0; st.encounter.round = 3;
+  ask(6);
+  assert.deepEqual(sent, [], 'lapsed: the card is shown again');
+  assert.equal(offered(), false, 'and the count starts again');
+  delete globalThis.document; delete globalThis.window;
+});
