@@ -126,6 +126,32 @@ test("a creature of another room whose room the party comes to see during the fi
   assert.ok(inOrder(s, "Armor 1"));
 });
 
+test("a hidden creature of another room whose room is shown in the fight is a foe left out the desk offers, hidden as it is; showing it does not bring it in", () => {
+  const s = table();
+  start(s);
+  const k = named(s, "Skeleton 1");
+  assert.ok(s.encounter.apart.includes(k.id) && k.hidden);
+  must(s, { type: "revealRegion", region: "barracks", revealed: true });
+  assert.ok(!s.encounter.apart.includes(k.id), "out of apart");
+  assert.ok(k.hidden && !inOrder(s, "Skeleton 1"), "still hidden, not in the fight");
+  assert.ok(standingOut(s).some((e) => e.id === k.id), "a staged foe left out: the desk's card offers it");
+  must(s, { type: "reveal", actor: k.id, hidden: false });
+  assert.ok(!inOrder(s, "Skeleton 1") && standingOut(s).some((e) => e.id === k.id));
+});
+
+test("the DM's Reveal of a hidden creature of another room takes it out of apart: a foe left out the desk offers, and Bring them in adds it", () => {
+  const s = table();
+  start(s);
+  const k = named(s, "Skeleton 1");
+  const r = must(s, { type: "reveal", actor: k.id, hidden: false });
+  assert.ok(r.events.some((e) => e.type === "revealed"));
+  assert.ok(!(s.encounter.apart ?? []).includes(k.id), "out of apart");
+  assert.ok(!inOrder(s, "Skeleton 1"), "not in the fight by that");
+  assert.ok(standingOut(s).some((e) => e.id === k.id), "the desk's card offers it");
+  must(s, { type: "joinFight", foes: [k.id] });
+  assert.ok(inOrder(s, "Skeleton 1"));
+});
+
 test("the DM may still add a creature of another room: joinFight with foes takes it", () => {
   const s = table();
   start(s);

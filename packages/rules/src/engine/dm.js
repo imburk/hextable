@@ -20,7 +20,7 @@ import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
 import { able, ARENA_RADIUS, control, controllerOf, current, ent, fail, inFight, living, need, ownerOf, payAction, pocketOf, RuleError, spot, up } from './shared.js';
-import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
+import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
@@ -397,6 +397,7 @@ export const handlers = {
       (e.hidden || e.hiding) || fail(`${e.name} isn't hidden.`);
       unhide(s, e, ev, 'noise');                                         // one that took the Hide action made itself heard
       reveal(s, e, ev);
+      leaveApart(s, e);                                                  // one a staged fight left out as another room's is a foe left out now, which the desk offers (#2078)
     }
   },
   // Put a condition on a creature or take it off. { type: 'condition', actor, condition, on: true|false, level? }

@@ -890,19 +890,26 @@ export function moveOptions(s, e, opts = {}) {
 }
 
 // ---------- regions ----------
+// A creature a staged fight left out as another room's (`encounter.apart`, #2078) is no longer apart: its room was shown, or the DM showed it (dm.js `reveal`). -> whether it was.
+export function leaveApart(s, e) {
+  const apart = s.encounter?.apart;
+  if (!apart?.includes(e.id)) return false;
+  s.encounter.apart = apart.filter((id) => id !== e.id);
+  if (!s.encounter.apart.length) delete s.encounter.apart;
+  return true;
+}
 export function revealRegion(s, r, ev) {
   r.revealed = true;
   ev.push({ type: 'region', region: r.id, name: r.name });
   if (!s.encounter) return;
   for (const e of living(s)) {                          // whoever was waiting in there is in the fight now
-    if (e.hidden || inFight(s, e.id) || !s.encounter.arena[col(e.pos)]) continue;
+    if (inFight(s, e.id) || !s.encounter.arena[col(e.pos)]) continue;
     const sf = under(s.map, e.pos);
     if (!sf || regionAt(s.map, sf.level.id, e.pos) !== r) continue;
-    // But one a fight started from a staged encounter left out as another room's (`encounter.apart`, #2078): it does not join by being seen. It is a foe left out of the fight from now on (encounter.js
-    // `standingOut`), so the desk offers it to the DM (Bring them in: `joinFight` with `foes`), who adds it or not.
-    const apart = s.encounter.apart;
-    if (apart?.includes(e.id)) { s.encounter.apart = apart.filter((id) => id !== e.id); if (!s.encounter.apart.length) delete s.encounter.apart; continue; }
-    joinEncounter(s, e, ev);
+    // But one a fight started from a staged encounter left out as another room's (`encounter.apart`, #2078), hidden or not: it does not join by being seen. It is a foe left out of the fight from now on
+    // (encounter.js `standingOut`), so the desk offers it to the DM (Bring them in: `joinFight` with `foes`), who adds it or not.
+    if (leaveApart(s, e)) continue;
+    if (!e.hidden) joinEncounter(s, e, ev);
   }
 }
 // Party members see the region they stand in and any region they stand beside with nothing
