@@ -4,6 +4,8 @@ Superseded in part by [`turn-from-sheet.md`](turn-from-sheet.md) (#2020): a turn
 
 Status: draft by an agent, to be reviewed by the design owner; superseded in part by `one-token-menu.md`.
 
+Superseded in part by [`menu.md`](menu.md) (#2060): no order strip across the top; a turn chip beside the menu button, and End turn beside the die; where the two differ, that spec wins.
+
 > **Superseded in part by [`one-token-menu.md`](one-token-menu.md) (#527).** The owner's
 > direction of 19 November 2026: a clean screen, one token that opens one menu, one overlay
 > at a time. Where the two differ, `one-token-menu.md` wins: the action panel at the foot of

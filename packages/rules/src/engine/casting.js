@@ -7,17 +7,17 @@ import { areaAt, begin, chargeDice, durationAt, laterOf, rangeAt, run, scaleStep
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, retimed, savedBy, barBy, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, unsentFloors, unsentFloorsText, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, rangedBarred, silentAt, windGauges } from '../terrain.js';
-import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
+import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt, unseenCreature } from '../space.js';
 import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { aloft, carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, armourRefusal, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellRefusal, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
-import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, fall, HOOKS, KIT, counterWindow, levitateShift, levitateWhy, seesFor, damage, igniteTouched, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
+import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, fall, HOOKS, KIT, counterWindow, levitateShift, levitateWhy, seesFor, damage, igniteTouched, wardCheck, castFight, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll, ROLL_MOST } from '../rng.js';
 import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
@@ -2009,10 +2009,26 @@ function castSpell(s, a, ctx, ev, item) {
     const aimed = !open && !object && (sp.aim === 'area' || sp.aim === 'creature');      // an open cast harms nobody: it starts no fight; nor does one aimed at a map object (Disintegrate)
     // E23 as amended by #585: under the table rule `strikeFirst` ('casts' or 'all'; resolve.js strikesFirst) and no
     // fight, a harmful cast lands and then the fight starts (landThenFight, below). Otherwise (the SRD's way, and a new table's) a harmful
-    // cast aimed at others outside a fight starts the fight and is not cast: the caster casts it on its turn.
-    const lands = !s.encounter && sp.harmful && aimed && strikesFirst(s, e, targets, 'cast', ctx) ? { ...strikeStart(s, ev), time, slotted: sp.level > 0 && (!via || paysSlot) && !item && !ritual } : null;
-    if (!s.encounter && sp.harmful && aimed && !lands) return sp.aim === 'area' ? startEncounter(s, e.pos, ev) : engage(s, e, targets[0], ev);
-    const done = () => { if (lands) landThenFight(s, e, sp, targets, ev, lands); checkEnd(s, ev); };
+    // cast that catches a foe outside a fight starts the fight and is not cast: the caster casts it on its turn, and is told so.
+    // #2057: the fight holds every creature it catches or targets, however far. A cast that catches no foe the caster's side knows of is cast, as over empty ground; if it has caught one that
+    // was hidden or hiding, in a place shown, the fight starts after it (landThenFight), so that nobody can hurt or probe for hidden creatures for free.
+    const outside = !s.encounter && sp.harmful && aimed;
+    // A pack (`area.space`, Conjure Animals) names nobody as it appears, but it is not set up beside a foe before Initiative: whom it catches is who stands in its reach.
+    const reach = outside && sp.area?.space && hexes ? new Set(hexes.map(col)) : null;
+    const meant = reach ? living(s).filter((t) => t !== e && Math.abs((t.pos.z ?? 0) - (areaOrigin?.z ?? e.pos.z ?? 0)) <= sp.area.size && footprint(t, t.pos, gridOf(s.map)).some((c) => reach.has(col(c)))) : targets;
+    const caught = outside ? meant.filter((t) => !t.dead && castKnows(s, e, t)) : [];
+    const foes = caught.filter((t) => hostile(e, t));
+    const met = outside ? meant.filter((t) => !t.dead && hostile(e, t) && !unseenCreature(s.map, t, (c) => aloft(s, c))) : [];      // read before the cast moves anybody
+    const first = outside && strikesFirst(s, e, meant, 'cast', ctx);
+    if (foes.length && !first) {
+      castFight(s, e, caught, ev, { target: sp.aim === 'area' ? null : caught.includes(targets[0]) ? targets[0] : foes[0] });
+      const text = `${sp.name} was not cast: Initiative comes first. Nothing was spent; cast it on your turn`;
+      // To the players only for a creature of their own: what a monster meant to cast is the DM's.
+      ev.push(e.side === 'party' ? { type: 'note', id: e.id, text } : { type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${e.name}'s ${sp.name} was not cast: Initiative comes first. Nothing was spent; cast it on its turn.` });
+      return;
+    }
+    const lands = outside ? { ...strikeStart(s, ev), time, slotted: sp.level > 0 && (!via || paysSlot) && !item && !ritual, foe: foes.length > 0 || met.length > 0, met: met.map((t) => t.id) } : null;
+    const done = () => { if (lands) landThenFight(s, e, sp, meant, ev, lands); checkEnd(s, ev); };
     const slotFlag = s.encounter ? s.encounter.flags.slot : undefined;
     const slotted = sp.level > 0 && (!via || paysSlot) && !item && !ritual;
     if (mm.has.quickened) time = 'bonus';
@@ -2273,7 +2289,11 @@ export const CAST_TAKES_FIRST_ACTION = false;
 // now the fight starts, in the same action, so one undo takes back both (resolve.js, thenFight: what the party did not
 // know of stays unknown in the cast's events, a Reaction taken during it stays spent, where the fight is placed).
 function landThenFight(s, e, sp, targets, ev, lands) {
+  const caught = targets.filter((t) => !t.dead && (lands.met.includes(t.id) || castKnows(s, e, t)));
+  if (!lands.foe && !caught.some((t) => hostile(e, t) && t.hp > 0)) return;      // no foe: no fight (#2057)
   const owed = CAST_TAKES_FIRST_ACTION && !e.dead ? { [e.id]: { time: lands.time, slot: lands.slotted, spell: sp.name } } : null;
-  thenFight(s, e, ev, lands, { area: sp.aim === 'area', target: targets[0], owed });
+  thenFight(s, e, ev, lands, { area: sp.aim === 'area', target: targets[0], owed, caught });
 }
+// Whom a cast out of a fight is judged by (#2057): what its caster's side knows of, so that neither the fight nor its place hangs on a creature the players are not sent. The DM's side knows everyone.
+const castKnows = (s, e, t) => e.side !== 'party' || knownTo(s, e, t);
 

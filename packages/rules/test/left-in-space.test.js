@@ -162,7 +162,11 @@ for (const [name, left] of Object.entries(LEFT)) for (const spell of ["fireball"
     assert.equal(a.pat[0].id, l.id);
     assert.ok(n.pat.some((e) => e.type === "cast" && e.targets.includes(n.moved)), "the creature left there is caught in every world");
     // The dice the creature found draws come after the others', so what is not about it is the same to the die.
-    assert.equal(JSON.stringify(notAbout(a.pat, l.id).map((e) => e.type)), JSON.stringify(n.pat.map((e) => e.type)), "the same events but the creature's own");
+    // #2057: a foe hurt and still standing holds a won fight open, in its order or not. Where the spell kills the last foe of the fight, the creature found and hurt is such a foe: no end of the fight with it alive.
+    const open = l.hp > 0 && l.hp < l.maxHp && n.pat.some((e) => e.type === "encounterEnd");
+    if (open) assert.ok(a.s.encounter && !a.pat.some((e) => e.type === "encounterEnd"), "the fight goes on");
+    const others = open ? n.pat.filter((e) => e.type !== "encounterEnd") : n.pat;
+    assert.equal(JSON.stringify(notAbout(a.pat, l.id).map((e) => e.type)), JSON.stringify(others.map((e) => e.type)), "the same events but the creature's own");
     assert.equal(JSON.stringify(notAbout(a.pat, l.id).filter((e) => e.type === "cast")), JSON.stringify(n.pat.filter((e) => e.type === "cast")), "the same area, and the same others caught");
   });
 }
