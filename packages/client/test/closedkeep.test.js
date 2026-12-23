@@ -139,3 +139,53 @@ test('the DM\'s desk sees everything; a player\'s eyes turn the unexplored part 
   assert.ok(wallsOf(eyes.grey).b.count < wallsOf(null).b.count, 'the walls inside the unexplored part are not drawn');
   assert.ok(wallsOf(eyes.grey).b.count > 0);
 });
+
+// Review of #2066 (B3): walls drawn as runs. A room traced along hex sides, its sides zigzags; a rail runs off one corner.
+const tracedRoom = ({ rail = false } = {}) => {
+  const m = newMap();
+  m.id = 'traced';
+  const tiles = block(0, 5, 0, 2);
+  m.levels = [{ id: 'g', name: 'Ground', z: 0, tiles: { ...block(-3, 8, -3, 5, 'grass'), ...tiles } }];
+  const dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]], seen = new Set();
+  for (const k of Object.keys(tiles)) {
+    const [q, r] = k.split(',').map(Number);
+    dirs.forEach(([dq, dr], d) => {
+      const nk = `${q + dq},${r + dr}`, id = [k, nk].sort().join('|');
+      if (tiles[nk] || seen.has(id)) return;
+      seen.add(id);
+      const [a, b] = HEXW.edgeSegment({ q, r }, d);
+      m.walls.push({ id: `w${m.walls.length}`, level: 'g', kind: 'wall', a, b });
+    });
+  }
+  if (rail) { const p = m.walls[0].a; m.walls.push({ id: 'rail', level: 'g', kind: 'rail', a: p, b: [p[0] + 6, p[1] - 9] }); }
+  return m;
+};
+const HEXW = await load('shared/walls.js');
+const tallest = (b) => { let y = -Infinity; for (let i = 0; i < b.d.length; i += 10) y = Math.max(y, b.d[i + 1]); return y; };
+
+test('B3: a lowered (cut) wall is mitred along its run like a standing one: no end face at a joint inside the run (review of #2066)', () => {
+  const m = tracedRoom(), t = B.buildTerrain({ map: m, enc: null, sight: null, theme, ceiling: Infinity });
+  const faces = t.floorData.flatMap((fl) => fl.walls), runs = t.floorData.flatMap((fl) => fl.runs);
+  assert.ok(faces.length >= 20 && runs.length <= 8, `${faces.length} sides in ${runs.length} runs`);
+  const cut = new Set(faces.map((f) => f.key)), b = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut, doors: new Map() }).b;
+  assert.ok(tallest(b) < 0.55 + 1.15 + 0.05, 'every wall is cut down');
+  // An end face is shaded 0.7 of the wall's colour; a wall piece draws one only at the end of its run, a post (a slab) four triangles a side.
+  const end = B.shade(theme.wall, 0.7), near = (i) => [0, 1, 2].every((k) => Math.abs(b.d[i + 6 + k] - end[k]) < 1e-9);
+  let ends = 0;
+  for (let i = 0; i < b.d.length; i += 10) if (near(i)) ends++;
+  const posts = t.floorData.reduce((n, fl) => n + fl.posts.length, 0), most = (posts * 8 + runs.length * 2 * 2) * 3;
+  assert.ok(ends <= most, `${ends / 3} end triangles for ${faces.length} sides, ${runs.length} runs and ${posts} posts (at most ${most / 3})`);
+  assert.ok(faces.length * 8 * 3 > most, 'a slab at every side would draw more');
+});
+
+test('B3: a post where a rail meets cut walls stands as low as the walls, not to the full height (review of #2066)', () => {
+  const m = tracedRoom({ rail: true }), t = B.buildTerrain({ map: m, enc: null, sight: null, theme, ceiling: Infinity });
+  const faces = t.floorData.flatMap((fl) => fl.walls), post = t.floorData.flatMap((fl) => fl.posts).find((p) => p.keys.includes('w:rail'));
+  assert.ok(post && post.keys.some((k) => k !== 'w:rail'), 'the rail meets the walls at a post');
+  const cut = new Set(faces.filter((f) => f.kind !== 'rail').map((f) => f.key));
+  assert.ok(!cut.has('w:rail'), 'a rail is never cut');
+  const b = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut, doors: new Map() }).b;
+  assert.ok(tallest(b) < 0.55 + 1.15 + 0.05, `nothing stands taller than a cut wall (${tallest(b).toFixed(2)})`);
+  const up = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut: new Set(), doors: new Map() }).b;
+  assert.ok(tallest(up) > 3, 'uncut, the walls and the post stand full height');
+});
