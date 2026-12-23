@@ -138,6 +138,7 @@ export function initConclusion(ctx) {
   const names = CONTENT.weapons ? Object.values(CONTENT.weapons).map((w) => w.name) : [];
   const gear = [...names, ...Object.values(CONTENT.armour ?? {}).map((a) => a.name)];
 
+  let arrived = false, upFight = null;      // #2074: the next state is the first of a table (sat down, rejoined, reconnected); the published card that was up then
   let offered = null, later = null, doneSolo = null, error = '', key = '', draft = { bonus: { amount: '', reason: '' }, loot: { name: '', qty: '1', to: '' } }, adding = null, last = '', focusNext = false, shownFight = null, shownForm = null;
   const S = () => ctx.state();
   const nameOf = (id) => S()?.entities[id]?.name ?? 'Someone';
@@ -215,6 +216,9 @@ export function initConclusion(ctx) {
 
   function sync(St, { calm = true } = {}) {
     const c = St?.conclusion, dm = ctx.isDM(), held = !!(St && (St.prompt || St.pending));
+    // #2074: rewards the DM already showed are settled: a DM who sits down again, on this device or another, is not shown them again (the Log still can). One that was up through a reconnect stays up.
+    // A player's is left to the device's own memory: they may not have been there to see it.
+    if (St && arrived) { arrived = false; if (dm && c?.published === true && c.fight !== upFight) markSeen(c); }
     const pendingDM = !!c && dm && c.published === false;
     // A new fight's rewards wait as a line at the top, not over the map: the DM may still want to place, heal or look first.
     if (pendingDM && offered !== c.fight) { offered = c.fight; later = c.fight; }
@@ -292,7 +296,7 @@ export function initConclusion(ctx) {
     sync,
     // The engine refused an edit: show why, in its words, on the form.
     refused(msg) { adding = null; if (wrap.hidden) return; error = msg; redraw(); $('cc-err')?.scrollIntoView({ block: 'nearest' }); },
-    fresh() { later = doneSolo = offered = null; error = ''; key = last = ''; adding = null; shownFight = null; wrap.hidden = wait.hidden = chip.hidden = true; wrap.textContent = ''; document.body.classList.remove('cc-open'); },
+    fresh() { upFight = !wrap.hidden && shownForm === false ? shownFight : null; arrived = true; later = doneSolo = offered = null; error = ''; key = last = ''; adding = null; shownFight = null; wrap.hidden = wait.hidden = chip.hidden = true; wrap.textContent = ''; document.body.classList.remove('cc-open'); },
     // The Log tab's button to bring the last published card back.
     reopenable: (St) => !!St?.conclusion?.published,
   };

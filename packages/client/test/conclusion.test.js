@@ -137,3 +137,42 @@ test('carried by the foes: one edit per row, a pack item as that item, and the D
   ok(apply(s, { type: 'conclusion', publish: true }, DM));
   assert.ok(!JSON.stringify(view(s, PAT).conclusion).includes('Rusty key'), 'a key nobody added is nobody\'s news');
 });
+
+// #2074 (KT52 finding 8): a DM who sits down again, on another device that remembers nothing, is not shown the rewards they already showed.
+test('#2074: a published card is not replayed to a DM who arrives; a player and a card that was up through a reconnect still have it', async () => {
+  const { initConclusion } = await import(pathToFileURL(join(tmp, 'conclusion.js')));
+  const el = () => ({ hidden: true, textContent: '', innerHTML: '', classList: { toggle() {}, remove() {}, add() {}, contains: () => false }, dataset: {}, setAttribute() {}, addEventListener() {}, append() {}, focus() {}, querySelector: () => ({ scrollTop: 0 }) });
+  let made = [];
+  const log = { listeners: {}, addEventListener(t, f) { this.listeners[t] = f; } };
+  globalThis.document = { createElement: () => { const x = el(); made.push(x); return x; }, body: el(), getElementById: (id) => (id === 'log-rewards' ? log : id === 'cc-title' ? el() : null), activeElement: null };
+  try {
+    const s = won();
+    ok(apply(s, { type: 'conclusion', publish: true }, DM));
+    const desk = (who, v) => {
+      made = [];
+      const mem = new Map(), prefs = { get: (k) => mem.get(k), set: (k, x) => mem.set(k, x) };      // a device that remembers nothing
+      const cc = initConclusion({ act() {}, state: () => v(), isDM: () => who === DM, owns: () => false, solo: () => false, code: () => 'x', prefs, levelUp() {} });
+      return { cc, card: made.find((x) => x.className === undefined) };
+    };
+    const published = view(s, DM);
+    let d = desk(DM, () => published);
+    d.cc.fresh(); d.cc.sync(published);
+    assert.equal(d.card.hidden, true, 'settled: not replayed to the DM who arrives');
+    log.listeners.click();
+    assert.equal(d.card.hidden, false, 'the Log still brings it back');
+    d.cc.fresh(); d.cc.sync(published);
+    assert.equal(d.card.hidden, false, 'up through a reconnect: it stays');
+    const theirs = view(s, PAT);
+    d = desk(PAT, () => theirs);
+    d.cc.fresh(); d.cc.sync(theirs);
+    assert.equal(d.card.hidden, false, 'a player who arrives is shown it');
+    // A DM who is at the table when it is published sees it.
+    const live = won();
+    let now = view(live, DM);
+    d = desk(DM, () => now);
+    d.cc.fresh(); d.cc.sync(now);
+    ok(apply(live, { type: 'conclusion', publish: true }, DM));
+    now = view(live, DM); d.cc.sync(now);
+    assert.equal(d.card.hidden, false);
+  } finally { delete globalThis.document; }
+});

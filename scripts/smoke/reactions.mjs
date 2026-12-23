@@ -2,7 +2,7 @@
 import hitcard from './hitcard.mjs';
 import shieldcard from './shieldcard.mjs';
 import counterspellcard from './counterspellcard.mjs';
-import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu, panelTab, passTo } from './lib.mjs';
+import { scenario, wait, state, shown, waitShown, open, playSolo, closePanels, placeBeside, menuStill, chip, openMenu, panelTab, passTo, spawnNear } from './lib.mjs';
 
 // ---------- reactions on the sheet ----------
 // A wizard who knows Shield stands beside a goblin. Her sheet lists her reactions (and only those she has),
@@ -200,6 +200,64 @@ async function reactions(browser, url, label, opts) {
         if (!/place/i.test(await page.textContent('#hint-text')) || (await page.evaluate(() => window.hextable.mode.kind)) !== 'place') throw new Error('the aim is not on after the answer');
         await page.click('#hint-cancel');
         await wait(page, () => window.hextable.mode.kind === 'move');
+      });
+      // #2074 (KT52 finding 5): two gladiators hit her up to six times between two of her turns.
+      await run.do('after two "Do not react" in a round the card offers "Not this round": later hits are not asked, until her next turn', async () => {
+        const two = [await spawnNear(page, 'gladiator', { near: wren }), await spawnNear(page, 'gladiator', { near: wren })];
+        await page.evaluate((W) => window.hextable.act({ type: 'setAc', actor: W, ac: 1 }), wren); await idle();      // every attack but a natural 1 hits
+        const up = () => state(page, (S) => S.encounter?.order[S.encounter.turn]?.id);
+        const end = async () => { await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), await up()); await idle(); };
+        const strike = async (f) => {
+          await page.evaluate((W) => { const e = window.hextable.state.entities[W]; if (e.hp < e.maxHp) window.hextable.act({ type: 'setHp', actor: W, hp: e.maxHp }); }, wren); await idle();
+          await page.evaluate(([f, w]) => { const def = window.hextable.state.entities[f].actions.find((a) => a.effects?.[0]?.attack === 'melee'); window.hextable.act({ type: 'act', actor: f, action: def.id, target: w }); }, [f, wren]);
+          await idle();
+        };
+        const tap = (sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
+        for (let k = 0; k < 40 && (await up()) !== wren; k++) await end();
+        await end();
+        let asks = 0, off = false, unasked = 0;
+        for (let k = 0; k < 40 && (await up()) !== wren; k++) {
+          const cur = await up();
+          if (two.includes(cur)) {
+            await page.evaluate((f) => window.hextable.act({ type: 'act', actor: f, action: 'multiattack' }), cur); await idle();      // three Spear attacks to a turn
+            for (let j = 0; j < 3; j++) {
+              const n0 = await state(page, (S) => S.timeline.length);
+              await strike(cur);
+              if (off) {
+                await wait(page, () => !window.hextable.state.pending, null, 10000);
+                if (await shown(page, '#rp .rp-card')) throw new Error('asked again after "Not this round"');
+                if (await page.evaluate(([n, W]) => window.hextable.state.timeline.slice(n).some((x) => x.type === 'attack' && x.target === W && x.hit), [n0, wren])) unasked++;
+                continue;
+              }
+              if (!(await state(page, (S) => !!S.pending))) continue;      // a natural 1
+              await waitShown(page, '#rp .rp-card'); asks++;
+              const offered = !!(await page.$('#rp [data-quiet="round"]'));
+              if (offered !== asks >= 3) throw new Error(`question ${asks}: "Not this round" offered: ${offered}`);
+              await page.waitForTimeout(800);
+              if (asks < 3) await tap('#rp .rp-foot .rp-no[data-take=""]');
+              else {
+                const box = await page.$$eval('#rp .rp-foot .rp-no', (bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return r.height >= 43 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; }));
+                if (box.length !== 2 || box.includes(false)) throw new Error(`the two answers do not fit: ${box}`);
+                if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-not-this-round.png` });
+                await tap('#rp [data-quiet="round"]'); off = true;
+              }
+              await waitShown(page, '#rp', false); await idle();
+            }
+          }
+          await end();
+        }
+        if (!off || !unasked) throw new Error(`no hit went unasked: ${asks} questions, ${unasked} hits after`);
+        await end();      // her turn ends: the next hit is asked about again
+        let again = false;
+        for (let k = 0; k < 40 && !again && (await up()) !== wren; k++) {
+          if (two.includes(await up())) { const f = await up(); await page.evaluate((x) => window.hextable.act({ type: 'act', actor: x, action: 'multiattack' }), f); await idle(); for (let j = 0; j < 3 && !again; j++) { await strike(f); again = await state(page, (S) => !!S.pending); } }
+          if (!again) await end();
+        }
+        if (!again) throw new Error('not asked again after her turn');
+        await waitShown(page, '#rp .rp-card');
+        if (await page.$('#rp [data-quiet="round"]')) throw new Error('"Not this round" is offered at the first question of a new round');
+        await page.waitForTimeout(800);
+        await tap('#rp .rp-foot .rp-no[data-take=""]'); await waitShown(page, '#rp', false); await idle();
       });
       // Heroic Inspiration (#1312): the DM gives it; her sheet lists its instruction (default Ask); a save she cannot make asks her to reroll; keeping the roll keeps it, rerolling spends it.
       await run.do('with Heroic Inspiration her sheet lists its instruction, a failed save asks to reroll, Keep the roll keeps it and a reroll spends it', async () => {
