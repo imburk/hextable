@@ -6,7 +6,7 @@ import { lintPack } from "../src/content/schema.js";
 import { apply, up } from "../src/engine.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { migrate, VERSION } from "../src/migrate.js";
-import { foeCarry, levelForXp, xpFor } from "../src/rewards.js";
+import { foeCarry, levelForXp, readLoot, xpFor } from "../src/rewards.js";
 import { newGame } from "../src/scenario.js";
 import { diff, snapshot } from "../src/patch.js";
 import { playerView, view, viewEvents } from "../src/view.js";
@@ -322,4 +322,38 @@ test("foeCarry lists what the defeated foes had on them; a tap's loot line marks
   const shape = (st) => JSON.stringify(playerView(st).conclusion, (k, v) => (k === "id" || k === "fight" || k === "rounds" ? undefined : v));
   assert.equal(shape(s).replace(/"(name|id|from)":"[^"]*"/g, ""), shape(plain).replace(/"(name|id|from)":"[^"]*"/g, ""), "same record to a player, foe gear or none");
   assert.ok(!JSON.stringify(playerView(s).conclusion).includes("35 gp"), "the foe's coins are not in the players' record");
+});
+
+test("a quantity written in a loot name is the line's quantity, and a pack item's name is that item (#2087)", () => {
+  const potion = (qty) => ({ name: "Potion of Healing", qty, item: "potion-of-healing" });
+  for (const name of ["Potion of Healing x2", "potion of healing ×2", "2x Potion of Healing", "2 potions of healing", "Potions of Healing (x2)"]) assert.deepEqual(readLoot(name), potion(2), name);
+  assert.deepEqual(readLoot("2 potions of healing", 3), potion(6));
+  assert.deepEqual(readLoot("Silver plate x6"), { name: "Silver plate", qty: 6 });
+  for (const name of ["35 gp", "10 foot pole", "Net 10 x 10", "Rope x0", "2 potions of mead"]) assert.deepEqual(readLoot(name), { name, qty: 1 }, name);
+});
+
+test("looted potions are items on the holder's sheet, and drinking one takes one; a waiting line saved with x2 in its name is read so (#2087)", () => {
+  const s = newGame(5);
+  const id = ok(apply(s, { type: "setSheet", sheet: { name: "Vee", class: "fighter", level: 1, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 10 }, skills: ["athletics", "perception"], choices: { "fighting-style": "defense" }, weapons: ["longbow"] } }, DM)).events.find((e) => e.type === "spawned").id;
+  win(s);
+  if (!s.conclusion.party.includes(id)) s.conclusion.party.push(id);
+  ok(apply(s, { type: "conclusion", edit: { loot: { add: [{ name: "Potion of Healing x2", to: id }, { name: "Silver plate", qty: 6, to: id }] } } }, DM));
+  assert.deepEqual(s.conclusion.loot.map((l) => [l.name, l.qty, l.item]), [["Potion of Healing", 2, "potion-of-healing"], ["Silver plate", 6, undefined]]);
+  s.conclusion.loot.push({ id: "l99", name: "Potion of Healing (greater) x2", qty: 1, to: id });      // as a save before #2087 held it
+  ok(apply(s, { type: "conclusion", publish: true }, DM));
+  const held = (item) => s.entities[id].sheet.items.filter((x) => x.item === item);
+  assert.deepEqual([held("potion-of-healing").length, held("potion-of-healing-greater").length], [2, 2]);
+  assert.ok(s.entities[id].gear.includes("Silver plate x6") && !s.entities[id].gear.some((g) => /Potion/.test(g)));
+  ok(apply(s, { type: "use", actor: id, item: held("potion-of-healing")[0].id, which: 0 }, DM));
+  assert.equal(held("potion-of-healing").length, 1);
+});
+
+test("foeCarry reads a quantity in a foe's gear, and the loot line it sends marks it added (#2087)", () => {
+  const s = newGame(5);
+  ok(apply(s, { type: "give", actor: "m1", item: "Dagger x2" }, DM));
+  win(s);
+  const lines = () => foeCarry(s, s.conclusion).find((f) => f.id === "m1").lines.filter((l) => l.name === "Dagger");
+  assert.deepEqual(lines(), [{ name: "Dagger", qty: 2, added: 0 }]);
+  ok(apply(s, { type: "conclusion", edit: { loot: { add: [{ name: "Dagger", qty: 2 }] } } }, DM));
+  assert.equal(lines()[0].added, 2);
 });

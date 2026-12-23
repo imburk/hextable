@@ -522,6 +522,7 @@
     ],
     "tests": [
       "packages/client/test/conclusion.test.js",
+      "packages/client/test/loot-qty.test.js",
       "packages/rules/test/rewards.test.js"
     ],
     "smoke": [
@@ -731,6 +732,20 @@
       "packages/client/test/about.test.js"
     ],
     "why": "the About page credits every font the page loads, read from where the fonts stylesheet is added (app.js since #1419); caught by CI shards on #1419's train, not by preflight"
+  },
+  {
+    "when": [
+      "packages/client/transport.js",
+      "packages/client/linkquality.js"
+    ],
+    "tests": [
+      "packages/client/test/transport.test.js",
+      "packages/server/test/reconnect-2029.test.js"
+    ],
+    "smoke": [
+      "link"
+    ],
+    "why": "#2085: a first join's retry and give-up words, and the link judged good at the welcome after a drop, are pinned with a fake socket and against the real server; the link pass cuts a seated phone off and restores it"
   },
   {
     "when": [

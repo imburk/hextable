@@ -656,7 +656,7 @@ async function drawerPass(browser, url, label, opts) {
         await page.evaluate(() => { const h = window.hextable, E = h.state.encounter; E.turn = E.order.findIndex((o) => o.id === 'fighter'); h.state.entities.fighter.attacks.splice(0, 1, { id: 'handaxe', name: 'Handaxe', type: 'melee', bonus: 5, damage: '1d6+3', dtype: 'slashing', reach: 5, thrown: true, range: [20, 60] }); h.select('fighter'); });      // the view's own copy of the state: Brenna has a Javelin and a Handaxe, her turn
         await panelTab(page, 'attacks');
         const rows = await page.evaluate(() => [...document.querySelectorAll('#ap-attacks .ap-row[data-row^="atk:"]')].map((b) => { const n = b.querySelector('.ap-t'), r = (e) => e.getBoundingClientRect(); return { id: b.dataset.row, name: n.textContent, cut: n.scrollWidth > n.clientWidth + 1, h: r(b).height }; }));
-        const withQ = rows.filter((c) => /\((thrown|two-handed)\)$/.test(c.name));
+        const withQ = rows.filter((c) => /\((throw|melee|two-handed)\)$/.test(c.name));
         if (!withQ.length) throw new Error(`no row carries a qualifier: ${JSON.stringify(rows)}`);
         for (const c of rows) {
           if (c.cut) throw new Error(`a row's name is cut: ${JSON.stringify(c)}`);
