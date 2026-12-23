@@ -685,10 +685,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
       ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${many ? `${named.length} creatures stay` : 'One creature stays'} out of this fight, where the party has not been shown. ${many ? 'They are' : 'It is'}: ${names}${where}. Show ${show} (Map, sight and light) and ${many ? 'they join' : 'it joins'} the fight at once.` });
     }
   }
-  // Nobody fights unseen: every creature of the fight is shown, but where the DM starting a staged encounter chose to keep the hidden ones hidden (`opts.unseen`, dm.js; #2078). Those roll Initiative and take
-  // their places in the order unseen, as a foe where the party has not been shown does (#1749): no entry, no roll and no name for the players. A hero who walks onto one stops beside it and finds it
-  // (movement.js), an area that catches it shows it, and the DM shows it with `reveal` when the party sees it.
-  for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); if (!(opts?.unseen && e.side !== 'party')) reveal(s, e, ev); }
+  for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen
   // A fight beginning closes every portal (Teleportation Circle, engine/crossing.js), in the place in play and in a parked one (a caster that crossed left its portal there). Those in play
   // lose their objects after the action (crossing.js `sweep`); a parked place's are taken off its map here.
   for (const w of [s, ...Object.values(s.parked ?? {})]) {

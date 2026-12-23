@@ -757,14 +757,14 @@ export function placeAt(P, map, level, h, body, taken) {
   return { ok: true, at: [to] };
 }
 
-// A fight the DM starts from a staged encounter's card (#2078): `{ type: 'startEncounter', center, radius?, encounters: ['alias/id', ...], rooms?: [region id, ...], hidden?: 'keep' | 'show' }`.
+// A fight the DM starts from a staged encounter's card (#2078): `{ type: 'startEncounter', center, radius?, encounters: ['alias/id', ...], rooms?: [region id, ...] }`.
 // The creatures that may join are those the encounters staged (`enc`) and those standing in their rooms: `rooms` (what the module says of where each encounter is, filled by the table from its own copy: the engine
 // never reads a module) and the regions the encounters' own living creatures stand in. The party joins from the arena on those rooms' levels (and its own creatures'); anyone else there is left as it was (resolve.js
 // `startEncounter`, `opts.only`).
-// `hidden`: 'keep' (the default, what the card offers first) leaves each hidden creature of the fight hidden, in the order unseen; 'show' shows them as every other call does. Checked whole before anything changes.
+// Its hidden creatures are shown as every call shows them (hidden-information.md section 5; the card says so before it sends this). Checked whole before anything changes.
 function stagedFight(s, a) {
   if (a.encounters === undefined) {
-    a.rooms === undefined && a.hidden === undefined || fail('`rooms` and `hidden` go with `encounters`: the staged encounters the fight is started for.');
+    a.rooms === undefined || fail('`rooms` go with `encounters`: the staged encounters the fight is started for.');
     return {};
   }
   (Array.isArray(a.encounters) && a.encounters.length >= 1 && a.encounters.length <= 20) || fail('Name 1 to 20 staged encounters to start the fight for.');
@@ -773,7 +773,6 @@ function stagedFight(s, a) {
     isRec(ref.rec.staged) && Object.hasOwn(ref.rec.staged, ref.id) || fail(`The encounter "${ref.id}" has not been staged.`);
   }
   a.rooms === undefined || (Array.isArray(a.rooms) && a.rooms.length <= 40 && a.rooms.every((id) => typeof id === 'string' && (s.map?.regions ?? []).some((r) => r?.id === id))) || fail('`rooms` names regions of the map in play, at most 40.');
-  a.hidden === undefined || a.hidden === 'keep' || a.hidden === 'show' || fail('`hidden` is "keep" or "show".');
   const keys = new Set(a.encounters), surf = (e) => (e.pos ? under(s.map, e.pos) : null), roomOf = (e) => { const sf = surf(e); return sf ? regionAt(s.map, sf.level.id, e.pos)?.id ?? null : null; };
   const rooms = new Set(a.rooms ?? []), levels = new Set();
   for (const e of Object.values(s.entities)) if (keys.has(e.enc) && !e.dead && e.pos) { const sf = surf(e), r = roomOf(e); if (r) rooms.add(r); if (sf) levels.add(sf.level.id); }
@@ -781,7 +780,7 @@ function stagedFight(s, a) {
   // KT53 (finding 4): the party members of the fight are those in the arena on a level of its rooms (or of its own creatures); one on another level (the cellar under the yard) is not pulled in: the desk offers
   // the party members outside a fight to the DM (`joinFight`, #671), and `joinFight` takes only those the fight can reach by the rules.
   const partyIn = (e) => !levels.size || levels.has(surf(e)?.level.id);
-  return { only: (e) => (e.side === 'party' ? partyIn(e) : keys.has(e.enc) || rooms.has(roomOf(e))), ...(a.hidden === 'show' ? {} : { unseen: true }) };
+  return { only: (e) => (e.side === 'party' ? partyIn(e) : keys.has(e.enc) || rooms.has(roomOf(e))) };
 }
 
 // ---------- the campaign: adventure modules added to a game (docs/specs/adventure-module.md, Decisions 3, 7, 8 and 11; stage A2) ----------

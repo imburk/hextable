@@ -341,15 +341,15 @@ export function stagedLevels(s, rooms, ids) {
   for (const id of list(ids)) { const e = s?.entities?.[id], sf = e?.pos ? under(s.map, e.pos) : null; if (sf) out.add(sf.level.id); }
   return [...out];
 }
-// The card's question (#2078): "3 of them are hidden. Keep them hidden when the fight starts (they take their turns unseen), or show them to the players?"
-export const askWords = (n) => `${n === 1 ? 'One of them is' : `${n} of them are`} hidden. Keep ${n === 1 ? 'it' : 'them'} hidden when the fight starts (${n === 1 ? 'it takes its turns' : 'they take their turns'} unseen), or show ${n === 1 ? 'it' : 'them'} to the players?`;
-// The hidden ones among a staged fight's living creatures: the card asks whether to keep them hidden (#2078).
+// What the card says before a staged fight with hidden creatures starts (#2078): starting shows them (every creature of a fight is shown: hidden-information.md section 5).
+export const askWords = (n) => `Starting shows the ${n === 1 ? 'hidden one' : `${n} hidden ones`} to the players.`;
+// The hidden ones among a staged fight's living creatures: the card says that starting shows them, and asks first (#2078).
 export const hiddenOf = (s, ids) => list(ids).filter((id) => s?.entities?.[id]?.hidden && !s.entities[id].dead);
-// The plan and step of a staged fight, for one or more encounters ([{ key, rooms, ids, who? }]) and the card's answer (`hidden`: 'keep' or 'show'). -> { plan, step } (step null when there is no plan).
-export function stagedFight(s, fights, hidden = 'keep') {
+// The plan and step of a staged fight, for one or more encounters ([{ key, rooms, ids, who? }]). -> { plan, step } (step null when there is no plan).
+export function stagedFight(s, fights) {
   const rooms = [...new Set(fights.flatMap((f) => f.rooms))], ids = fights.flatMap((f) => f.ids);
   const plan = fightPlan(s, ids, fights.flatMap((f) => f.who ?? []), { levels: stagedLevels(s, rooms, ids), rooms });
-  const step = plan ? { ...fightStep(plan, fights), hidden: hidden === 'show' ? 'show' : 'keep' } : null;
+  const step = plan ? fightStep(plan, fights) : null;
   return { plan, step };
 }
 // The rooms an encounter of a module is in, as the module says (its `region`, and the region each of its creatures is placed in), kept to the regions of the map in play.
@@ -578,12 +578,12 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     return `<li class="ap-item" data-k="${esc(k)}" data-alias="${esc(alias)}"><div class="ap-head"><b>${esc(title)}</b>${it.edited.length ? chip('edited', 'ap-edited') : ''} ${meta}</div>${w ? `<p class="note ap-where">${esc(whereLine(w.place, it))}</p>` : ''}${inner}
       <div class="row ap-btns">${buttons}${placeButton(alias, k, w?.spot)}${btn(editing ? 'Close editor' : 'Edit', `data-do="${editing ? 'cancel' : 'edit'}"`, 'quiet')}${it.edited.length ? btn('Undo my edit', 'data-do="undo"', 'quiet') : ''}</div>${editing ? editor(alias, sec, it) : ''}</li>`;
   };
-  // Start the fight on an encounter's row; with hidden creatures among its living ones, the row asks first (#2078): keep them hidden (the first choice) or show them.
+  // Start the fight on an encounter's row; with hidden creatures among its living ones, the row says first that starting shows them (#2078): Start the fight, or Not yet.
   const rowFight = (alias, e, st) => ({ key: `${alias}/${e.id}`, rooms: encounterRooms(S, e), ids: st.ids });
   const fightButtons = (alias, e, st) => {
     const n = hiddenOf(S, st.ids).length;
     if (!n || ui.asking !== stateKey(alias, `encounters/${e.id}`)) return btn('Start the fight', 'data-do="fight"', 'quiet');
-    return `<span class="note ap-askhidden">${askWords(n)}</span>${btn(`Keep ${n === 1 ? 'it' : 'them'} hidden`, 'data-do="fight-keep"')}${btn(`Show ${n === 1 ? 'it' : 'them'}`, 'data-do="fight-show"', 'quiet')}${btn('Cancel', 'data-do="fight-cancel"', 'quiet')}`;
+    return `<span class="note ap-askhidden">${askWords(n)}</span>${btn('Start the fight', 'data-do="fight-go"')}${btn('Not yet', 'data-do="fight-cancel"', 'quiet')}`;
   };
   const aloudBox = (t) => (t ? `<p class="ap-aloud"><small>Read aloud</small> ${esc(t)}</p>` : '');
   const dmNote = (t) => (t ? `<p class="note">${esc(t)}</p>` : '');
@@ -723,7 +723,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const players = (T()?.lobby?.members ?? []).filter((x) => x.role === 'player' && x.approved !== false);
     const foundRow = (f) => `<div class="ap-found" data-k="${esc(`${f.section}/${f.id}`)}" data-alias="${esc(f.alias)}"><p>${f.section === 'handouts' ? 'Found here' : 'A scene here'}: ${esc(f.title)}</p><div class="row">${f.section === 'handouts' ? showTo(f, players) : btn('Open', 'data-do="ask-open"')}</div></div>`;
     const key = a ? `${a.placeKey}|${asking}|${group.map((x) => x.key).join(',')}|${found.map((f) => f.id).join(',')}|${players.map((p) => p.id).join(',')}` : `wait|${w.map((g) => `${g.key}:${g.ids.join(',')}:${g.shown}`).join('|')}`;
-    const html = a && asking ? `<p>${esc(askWords(asking))}</p><div class="row">${btn(`Keep ${asking === 1 ? 'it' : 'them'} hidden`, 'data-do="ask-keep"')}${btn(`Show ${asking === 1 ? 'it' : 'them'}`, 'data-do="ask-show"', 'quiet')}${btn('Back', 'data-do="ask-back"', 'quiet')}</div>`
+    const html = a && asking ? `<p>${esc(askWords(asking))}</p><div class="row">${btn('Start the fight', 'data-do="ask-go"')}${btn('Not yet', 'data-do="ask-back"', 'quiet')}</div>`
       : a ? `<p>The party is in ${esc(a.place)}.${fights.length ? ` ${esc(fights.map((x) => x.name).join(' and '))} ${fights.length === 1 ? 'is' : 'are'} staged here.` : ''}</p>${found.map(foundRow).join('')}<div class="row">${fights.length ? btn('Start the fight', 'data-do="ask-fight"') : ''}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`
       : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">Show it brings them into the fight now.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
     if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
@@ -748,10 +748,10 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       return go([handoutSteps(row.dataset.alias, it, S.handouts, null).make]);
     }
     const fights = watch.asks.filter((x) => x.placeKey === a.placeKey && !x.found);       // one fight of all that is staged in the place
-    if (!['ask-fight', 'ask-keep', 'ask-show'].includes(b.dataset.do) || !fights.length) return;
+    if (!['ask-fight', 'ask-go'].includes(b.dataset.do) || !fights.length) return;
     const staged = fights.map((f) => ({ key: f.key, rooms: f.rooms ?? [], ids: encounterState(S, f.alias, f.id).ids, who: f.who }));
-    if (b.dataset.do === 'ask-fight' && hiddenOf(S, staged.flatMap((f) => f.ids)).length) { watch.asking = a.placeKey; return drawAsk(); }       // #2078: ask before any hidden one is shown
-    const { step } = stagedFight(S, staged, b.dataset.do === 'ask-show' ? 'show' : 'keep');
+    if (b.dataset.do === 'ask-fight' && hiddenOf(S, staged.flatMap((f) => f.ids)).length) { watch.asking = a.placeKey; return drawAsk(); }       // #2078: say first that starting shows the hidden ones
+    const { step } = stagedFight(S, staged);
     if (!step) return void toast('The fight is too spread out to start from here. Use Call for initiative.', true);
     watch.asking = null;
     go([step]);                    // the card goes when the fight is on (`look`), so a tap that was refused leaves it standing
@@ -830,12 +830,12 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
         mount.querySelector(`.ap-tab[data-part="${CSS.escape(t.part)}"]`)?.focus({ preventScroll: true });
         return void mount.querySelector('#ap-part')?.scrollIntoView({ block: 'start' });          // the open part is scrolled to, never folded away by its own tap
       }
-      case 'fight': case 'fight-keep': case 'fight-show': {
+      case 'fight': case 'fight-go': {
         if (!it) return;
         const f = rowFight(alias, it, encounterState(S, alias, id));
-        if (b.dataset.do === 'fight' && hiddenOf(S, f.ids).length) { ui.asking = stateKey(alias, k); return render(true); }       // #2078: the row asks before any hidden one is shown
+        if (b.dataset.do === 'fight' && hiddenOf(S, f.ids).length) { ui.asking = stateKey(alias, k); return render(true); }       // #2078: the row says first that starting shows the hidden ones
         ui.asking = null;
-        const { step } = stagedFight(S, [f], b.dataset.do === 'fight-show' ? 'show' : 'keep');
+        const { step } = stagedFight(S, [f]);
         return step ? go([step]) : void toast('The fight is too spread out to start from here. Use Call for initiative.', true);
       }
       case 'fight-cancel': ui.asking = null; return render(true);

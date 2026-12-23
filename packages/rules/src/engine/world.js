@@ -897,7 +897,12 @@ export function revealRegion(s, r, ev) {
   for (const e of living(s)) {                          // whoever was waiting in there is in the fight now
     if (e.hidden || inFight(s, e.id) || !s.encounter.arena[col(e.pos)]) continue;
     const sf = under(s.map, e.pos);
-    if (sf && regionAt(s.map, sf.level.id, e.pos) === r) joinEncounter(s, e, ev);
+    if (!sf || regionAt(s.map, sf.level.id, e.pos) !== r) continue;
+    // But one a fight started from a staged encounter left out as another room's (`encounter.apart`, #2078): it does not join by being seen. It is a foe left out of the fight from now on (encounter.js
+    // `standingOut`), so the desk offers it to the DM (Bring them in: `joinFight` with `foes`), who adds it or not.
+    const apart = s.encounter.apart;
+    if (apart?.includes(e.id)) { s.encounter.apart = apart.filter((id) => id !== e.id); if (!s.encounter.apart.length) delete s.encounter.apart; continue; }
+    joinEncounter(s, e, ev);
   }
 }
 // Party members see the region they stand in and any region they stand beside with nothing
