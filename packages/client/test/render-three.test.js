@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, levelChanged, belowLand, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -526,4 +526,16 @@ test('the sky\'s light on upright faces and the sun of the hour are only a backd
   assert.match(src, /uFill: flat \? R\.u\.noFill : R\.u\.fill/, 'a flat piece takes no fill');
   const step = src.slice(src.indexOf('#groundsStep(lt, c) {'), src.indexOf('#buildTerrain() {'));
   assert.ok(/GD\.sunAt\(/.test(step) && /u\.fill\.value\.set\(\.\.\.col\.fill\)/.test(step), 'the backdrop sets the sun of the hour and the fill');
+});
+
+// #2072 (KT52 finding 2): the view follows the creature looked at to another level (a fall into the cellars), and a hero below the land cuts what is over him (the sea, the land, the shell's mist).
+test('a change of level is 5 ft or more up or down; below the land is under the backdrop\'s land, else under z 0', () => {
+  assert.equal(levelChanged({ q: 0, r: 0, z: 0 }, { q: 0, r: 1, z: -30 }), true, 'a fall through a pit');
+  assert.equal(levelChanged({ q: 0, r: 0, z: -30 }, { q: 0, r: 1, z: -17.5 }), true, 'halfway up a stair');
+  assert.equal(levelChanged({ q: 0, r: 0 }, { q: 1, r: 0, z: 2.5 }), false, 'a step onto a raised tile');
+  assert.equal(levelChanged(undefined, { q: 0, r: 0, z: -30 }), false, 'a creature just placed has no level to change from');
+  assert.equal(belowLand({ q: 0, r: 0, z: -30 }, { backdrop: { land: { z: 0 } } }), true);
+  assert.equal(belowLand({ q: 0, r: 0, z: -30 }, { backdrop: { land: { z: -40 } } }), false, 'land lower than the cellar');
+  assert.equal(belowLand({ q: 0, r: 0, z: -10 }, {}), true, 'no backdrop: under z 0');
+  assert.equal(belowLand({ q: 0, r: 0 }, {}), false);
 });
