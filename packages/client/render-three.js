@@ -962,7 +962,7 @@ export class ThreeRenderer {
   // frame at its cell like a creature's label, 44 px to the finger: a tap is `onPlaceMark(key)` and never reaches the map; a mouse over it or a press of 400 ms is `onMarkHover(mark, how, point)` ('hover',
   // 'press', 'clear'). `small`: a fight is on, an action is armed or the editor is open: drawn small, and they take no taps. Never drawn in the players' look; a mark of a level lifted away is not drawn.
   setPlaceMarks(marks = [], { small = false } = {}) {
-    const list = this.playersLook ? [] : marks, sig = JSON.stringify([list, small]);
+    const list = this.playersLook ? [] : marks, sig = JSON.stringify([list, small, !!this.playersLook]);
     if (sig === this.markSig) return;
     this.markSig = sig;
     for (const m of this.markEls ?? []) m.el.remove();

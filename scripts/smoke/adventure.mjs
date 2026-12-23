@@ -447,15 +447,6 @@ async function panelPass(browser, url, label, opts) {
         await wait(dm, () => /edited/.test(document.querySelector('#ap-shown [data-k="npcs/miller"]')?.textContent ?? '') && /Calm, and lying/.test(document.querySelector('#ap-shown [data-k="npcs/miller"]').textContent), null, 10000);
         if (!(await dm.$('#ap-shown [data-k="npcs/miller"] [data-do="undo"]'))) throw new Error('no Undo my edit');
       });
-      await run.do('the DM shows the ledger to Pia alone: she has it, Quin is sent nothing of it', async () => {
-        await part('handouts');
-        await dm.selectOption('#ap-shown [data-k="handouts/ledger"] select.ap-to', { label: 'Pia' });
-        await wait(pia, () => (window.hextable.state.handouts ?? []).some((h) => /ledger/i.test(h.title)), null, 15000);
-        await calmed();
-        await wait(dm, () => /shown to 1/.test(document.querySelector('#ap-shown [data-k="handouts/ledger"]')?.textContent ?? ''), null, 10000);
-        if ((await quin.evaluate(() => (window.hextable.state.handouts ?? []).length)) !== 0) throw new Error('Quin has a handout');
-        await shot('5-ledger');
-      });
       // #2055 (docs/specs/adventure-places.md, P2): every row says where, and Show on the map looks there.
       await run.do('the ledger\'s row names its room; Show on the map lights it: the box stays beside the map on the wide screen, and on the phone a chip brings it back at that row', async () => {
         await panel(); await part('handouts');
@@ -496,6 +487,39 @@ async function panelPass(browser, url, label, opts) {
           if (await pg.evaluate(() => !!document.querySelector('.ap-where') || !document.getElementById('adv-chip').hidden || (JSON.stringify(window.hextable.state) + document.body.innerText).includes('Wedged under'))) throw new Error(`${who} is shown where things are`);
         }
       });
+      // #2022 (adventure-places.md, P4): the DM sees a mark for each place of the mill; a tap on one opens the box at that place and moves nobody; the switch takes them away; the players' look and a player's page have none.
+      await run.do('the marks of the places are on the DM\'s map: a tap opens Places at that place and moves nobody; the switch hides them; the players\' look and the players have none', async () => {
+        await closeMenu(dm); await calmed();
+        await dm.evaluate(() => { const S = window.hextable.state, id = Object.values(S.entities).find((e) => e.side === 'party' && e.kind === 'pc').id; window.hextable.select(id); });
+        await wait(dm, () => document.querySelectorAll('.place-mark').length === 3, null, 10000);
+        const keys = await dm.evaluate(() => [...document.querySelectorAll('.place-mark')].map((m) => m.dataset.key));
+        if (JSON.stringify(keys) !== JSON.stringify(['mill/yard', 'mill/cellar', 'mill/loft'])) throw new Error(`the marks: ${keys}`);
+        await wait(dm, () => [...document.querySelectorAll('.place-mark')].some((m) => m.style.display !== 'none' && m.getBoundingClientRect().width >= 43.5), null, 10000);
+        const pick = await dm.evaluate(() => { const m = [...document.querySelectorAll('.place-mark')].find((x) => { if (x.style.display === 'none') return false; const r = x.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 60 && r.bottom <= innerHeight - 120 && r.height >= 43.5; }); return m ? { key: m.dataset.key, words: m.getAttribute('aria-label') } : null; });
+        if (!pick) throw new Error('no mark is drawn clear on the screen, a thumb high');
+        if (!/: .+\((note|staged|not yet|opened|not opened|shown|not shown|done)\)/.test(pick.words)) throw new Error(`a mark's words: ${pick.words}`);
+        await shot('5d-marks');
+        const where = () => D((st) => Object.values(st.entities).map((e) => `${e.id}@${e.pos?.q},${e.pos?.r},${e.pos?.z}`).join('|'));
+        const before = await where();
+        await tap(dm, `.place-mark[data-key="${pick.key}"]`);
+        await wait(dm, (k) => document.querySelector(`#ap-part[data-k="places"] .ap-place[data-place="${k}"] .ap-ph`)?.getAttribute('aria-expanded') === 'true', pick.key, 10000);
+        await waitShown(dm, '#ap-shown');
+        await sleep(400);
+        if ((await where()) !== before) throw new Error('a tap on a mark moved someone');
+        await thumbs('opened at a place by its mark'); await shot('5e-mark-tap');
+        // the switch: off takes every mark away, on brings them back (kept on the device)
+        await tap(dm, '#ap-marks');
+        await wait(dm, () => !document.querySelector('.place-mark'), null, 5000);
+        await tap(dm, '#ap-marks');
+        await wait(dm, () => document.querySelectorAll('.place-mark').length === 3, null, 5000);
+        await closeMenu(dm);
+        // the players' look (render-three.js `playersLook`): none drawn
+        await dm.evaluate(() => { window.hextable.R.inner.playersLook = true; window.hextable.select(window.hextable.state.encounter ? null : Object.values(window.hextable.state.entities).find((e) => e.side === 'party' && e.kind === 'pc').id); });
+        await wait(dm, () => !document.querySelector('.place-mark'), null, 5000);
+        await dm.evaluate(() => { window.hextable.R.inner.playersLook = false; window.hextable.select(Object.values(window.hextable.state.entities).find((e) => e.side === 'party' && e.kind === 'pc').id); });
+        await wait(dm, () => document.querySelectorAll('.place-mark').length === 3, null, 5000);
+        for (const [pg, who] of [[pia, 'Pia'], [quin, 'Quin']]) if (await pg.evaluate(() => !!document.querySelector('.place-mark, .ap-place'))) throw new Error(`${who}'s page has a mark`);
+      });
       // #1810: the party walks into the room of a staged encounter. The DM alone is asked (a card clear of the middle of the map); Not yet asks no more for that entry; the next entry asks again;
       // Start the fight begins it with the rats in it; the players are shown no card.
       const party = () => dm.evaluate(() => Object.values(window.hextable.state.entities).filter((e) => e.side === 'party' && e.kind === 'pc').map((e) => e.id));
@@ -529,6 +553,21 @@ async function panelPass(browser, url, label, opts) {
         await wait(dm, () => { const c = document.getElementById('ap-ask'); return c && !c.hidden && c.getClientRects().length > 0; }, null, 10000);
         const t = await asked();
         if (!/The party is in Cellar\. Rats in the cellar is staged here\./.test(t) || !/Start the fight/.test(t) || !/Not yet/.test(t)) throw new Error(t);
+        // #2022 (P3): the card names what else is in the room and is not used yet: the ledger, with Show to…; shown to Pia alone from the card, she has it and Quin is sent nothing of it.
+        if (!/Found here: A torn ledger page/.test(t)) throw new Error(`the card does not name the ledger: ${t}`);
+        await dm.selectOption('#ap-ask .ap-found[data-k="handouts/ledger"] select.ap-to', { label: 'Pia' });
+        await wait(pia, () => (window.hextable.state.handouts ?? []).some((h) => /ledger/i.test(h.title)), null, 15000);
+        await calmed();
+        await wait(dm, () => !document.querySelector('#ap-ask .ap-found') && /is staged here/.test(document.getElementById('ap-ask').textContent), null, 10000);
+        if ((await quin.evaluate(() => (window.hextable.state.handouts ?? []).length)) !== 0) throw new Error('Quin has a handout');
+        // and Places opens Cellar, marked as where the party is, its mark lit
+        await panel(); await part('places');
+        const cellar = await dm.evaluate(() => { const li = document.querySelector('#ap-shown .ap-place[data-place="mill/cellar"]'); return { here: li?.classList.contains('ap-here'), open: li?.querySelector('.ap-ph').getAttribute('aria-expanded'), words: li?.querySelector('.ap-ph').textContent, shown: /shown to 1/.test(li?.textContent ?? '') }; });
+        if (!cellar.here || cellar.open !== 'true' || !/The party is here/.test(cellar.words) || !cellar.shown) throw new Error(`Places on arrival: ${JSON.stringify(cellar)}`);
+        if (!(await dm.evaluate(() => document.querySelector('.place-mark[data-key="mill/cellar"]')?.classList.contains('lit')))) throw new Error('the cellar\'s mark is not lit');
+        await thumbs('on arrival'); await shot('7a-places-here');
+        await closeMenu(dm);
+        await waitShown(dm, '#ap-ask');
         const r = await dm.evaluate(() => { const b = document.getElementById('ap-ask').getBoundingClientRect(), W = innerWidth, H = innerHeight; return { cx: W / 2 > b.left && W / 2 < b.right && H / 2 > b.top && H / 2 < b.bottom, top: b.top, h: H, left: b.left, right: b.right, w: W, small: [...document.querySelectorAll('#ap-ask button')].filter((x) => x.getBoundingClientRect().height < 43.5).length }; });
         if (r.cx || r.top < r.h / 2 || r.left < 0 || r.right > r.w + 1) throw new Error(`the card is in the way: ${JSON.stringify(r)}`);
         if (r.small) throw new Error('a button of the card is not a thumb high');
