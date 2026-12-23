@@ -37,7 +37,7 @@ test('one mark for each place of the map in play, at its anchor, with a symbol f
   const cellar = m[1], room = s.map.regions.find((r) => r.id === 'cellar');
   assert.ok(room.hexes.includes(`${cellar.q},${cellar.r}`) && cellar.level === room.level, 'the mark stands on a cell of its room');
   assert.deepEqual(cellar.symbols, [{ kind: 'note', n: 1 }, { kind: 'fight', n: 1 }, { kind: 'handout', n: 1 }]);
-  assert.match(cellar.words, /^Cellar: .+ \(note\), Rats in the cellar \(staged\), .+ \(not shown\)$/);
+  assert.match(cellar.words, /^Level below \(Cellar\)\. Cellar: .+ \(note\), Rats in the cellar \(staged\), .+ \(not shown\)$/);
   assert.equal(m[0].symbols[0].kind, 'scene');
   for (const k of ['note', 'fight', 'scene', 'handout']) assert.ok(SYMBOLS[MARK_SYMBOLS[k]], `${k} has a symbol`);
   // two of a kind: a count
@@ -73,4 +73,23 @@ test('a cell place that is a thing\'s cell: the mark says it is a cell, and what
     assert.match(spot.found, / is found here$/);
   }
   assert.equal(marks(s).find((x) => x.key === 'mill/cellar').found.endsWith('is found here'), true);
+});
+
+test('#2073: marks of the level the heroes are on are plain, one level up or down say which (and are drawn with an arrow), further off are not given to the map', () => {
+  const s = game(), m = marks(s);       // the party is in the yard, on the ground
+  assert.deepEqual(m.map((x) => [x.key, x.words.startsWith('Level below (Cellar). '), x.far]), [['mill/yard', false, false], ['mill/cellar', true, false], ['mill/loft', false, false]]);
+  walk(s, 'cellar');
+  assert.deepEqual(marks(s).map((x) => x.words.split('. ')[0].startsWith('Level above (')), [true, false, true]);
+  const css = readFileSync(join(here, '../adventurepanel.css'), 'utf8');
+  for (const way of ['above', 'below']) assert.ok(css.includes(`.place-mark[aria-label^="Level ${way} ("] .pm-in::before`), way);
+  // two levels down from the party
+  const deep = game(), lvl = deep.map.levels.find((l) => l.id === 'cellar');
+  deep.map.levels.push({ id: 'under', name: 'Under', z: lvl.z + 5, tiles: {} });
+  assert.deepEqual(marks(deep).map((x) => [x.key, x.far]), [['mill/yard', false], ['mill/cellar', true], ['mill/loft', false]]);
+  // no hero on the map: the level nearest the ground is the one in view
+  for (const e of Object.values(deep.entities)) if (e.kind === 'pc') delete e.pos;
+  assert.deepEqual(marks(deep).map((x) => x.far), [false, true, false]);
+  // a room with no cell to stand a mark on has none
+  const rec = s.campaign.modules['flooded-mill'], places = byPlace(mod, rec, P.placeOpts(s, 'flooded-mill', rec)).map((p) => (p.region === 'loft' ? { ...p, anchor: { level: p.level } } : p));
+  assert.deepEqual(P.marksFor(places, s, { alias: 'flooded-mill', mod, rec }).map((x) => x.key), ['mill/yard', 'mill/cellar']);
 });

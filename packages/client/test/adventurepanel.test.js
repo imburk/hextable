@@ -513,13 +513,13 @@ test('Places: the headings come in the route (the map\'s room order), numbered, 
   assert.deepEqual(rows.map((r) => r.n), [1, 2, 3]);
   const [yard, cellar, loft] = rows;
   assert.equal(yard.stand, 'here', 'the party begins in the yard');
-  assert.equal(cellar.line, '2. Cellar \u00b7 ahead \u00b7 1 note, 1 fight, 1 handout');
-  assert.equal(loft.line, '3. Grain loft \u00b7 ahead \u00b7 1 note, 1 fight');
+  assert.equal(cellar.line, 'Cellar \u00b7 ahead \u00b7 1 note, 1 fight, 1 handout', '#2073: the box numbers no room');
+  assert.equal(loft.line, 'Grain loft \u00b7 ahead \u00b7 1 note, 1 fight');
   assert.ok(cellar.next && !loft.next, 'the first place ahead is Next');
   assert.ok(yard.done, 'the gate scene was opened at Begin: the yard is ticked');
-  // a room the author numbered keeps his number alone: "9. The Reading Room", not "2. 9. The Reading Room"
+  // #2073: a number is the author's alone, so no unnumbered room can double one ("1. Outside the gate" beside "1. Gate passage"
   const numbered = structuredClone(s); numbered.map.regions.find((r) => r.id === 'cellar').name = '9. The cellar'; numbered.map.regions.find((r) => r.id === 'loft').name = 'R2 Loft';
-  assert.deepEqual(placesOf(numbered).map((r) => r.line.split(' \u00b7 ')[0]), ['1. Mill yard', '9. The cellar', 'R2 Loft']);
+  assert.deepEqual(placesOf(numbered).map((r) => r.line.split(' \u00b7 ')[0]), ['Mill yard', '9. The cellar', 'R2 Loft']);
   // with a route the order follows it, and the rooms it leaves out come after in the map's order
   const routed = structuredClone(mod); routed.data.route = [{ map: 'mill', region: 'loft' }];
   assert.deepEqual(placesOf(s, routed).map((r) => r.key), ['mill/loft', 'mill/yard', 'mill/cellar']);
@@ -590,6 +590,7 @@ function panelPage(t, { solo = false, game: s = game(), module = mod } = {}) {
   const page = { mount, s, sent: [] };
   const AP = P.initAdventurePanel({ mount, state: () => page.s, isDM: () => true, act: (a) => { page.sent.push(a); page.s = send(page.s, a); }, transport: () => ({ solo }), monsters: () => CONTENT.monsters });
   AP.copies.set('flooded-mill', { hash, manifest: module.manifest, data: module.data });
+  page.AP = AP;
   page.sync = () => AP.sync(page.s);
   page.card = () => (made[0].hidden ? '' : made[0].innerHTML);
   page.hold = (tagName, type) => { doc.activeElement = { tagName, type }; };
@@ -666,4 +667,48 @@ test('a retired module has no marks on the map', () => {
   const marks = (r) => P.marksFor(byPlace(mod, r, P.placeOpts(s, 'flooded-mill', r)), s, { alias: 'flooded-mill', mod, rec: r });
   assert.ok(marks(rec).length);
   assert.deepEqual(marks({ ...rec, status: 'retired' }), []);
+});
+
+test('#2073: a split party is here in every room a hero stands in, one that holds nothing of the module too', (t) => {
+  const bare = structuredClone(mod);
+  bare.data.notes = bare.data.notes.filter((n) => n.at?.region !== 'loft');
+  bare.data.encounters = bare.data.encounters.filter((e) => e.region !== 'loft');
+  const page = panelPage(t, { module: bare });
+  assert.equal(page.headed('loft'), null, 'nothing of the module is in the loft, and nobody: not listed');
+  withParty(page.s, 'cellar');
+  const [hero] = Object.values(page.s.entities).filter((e) => e.kind === 'pc' && e.side === 'party');
+  const loft = page.s.map.regions.find((r) => r.id === 'loft'), [q, r] = loft.hexes[0].split(',').map(Number);
+  hero.pos = { q, r, z: page.s.map.levels.find((l) => l.id === loft.level).z };
+  page.sync();
+  assert.match(page.headed('cellar'), /ap-here/);
+  assert.match(page.headed('loft'), /ap-here/);
+  assert.match(page.mount.innerHTML, /<span class="ap-pl">Grain loft \u00b7 here<\/span>/);
+  assert.match(page.mount.innerHTML, /Nothing of the module is here/);
+  const rec = page.s.campaign.modules['flooded-mill'];
+  assert.deepEqual(P.listedPlaces(page.s, 'flooded-mill', bare, rec).map((p) => [p.key, p.items.length > 0]), [['mill/yard', true], ['mill/cellar', true], ['mill/loft', false]], 'in its place in the route');
+  assert.ok(!page.AP.marks().some((m) => m.key === 'mill/loft'), 'no mark for a room that holds nothing');
+});
+
+test('#2073: once an encounter is staged its line no longer says when it will be', (t) => {
+  const page = panelPage(t);
+  const [hero] = Object.values(page.s.entities).filter((e) => e.kind === 'pc' && e.side === 'party');
+  const loft = page.s.map.regions.find((r) => r.id === 'loft'), [q, r] = loft.hexes[0].split(',').map(Number);
+  const yard = { ...hero.pos }, up = { q, r, z: page.s.map.levels.find((l) => l.id === loft.level).z };
+  const go = (pos) => { Object.values(page.s.entities).find((e) => e.id === hero.id).pos = { ...pos }; page.sync(); };
+  go(up);       // one hero in the loft: its heading is open
+  assert.match(page.mount.innerHTML, /XP \u00b7 staged when/);
+  go(yard);       // the loft is small: the goblins need all of it
+  page.s = send(page.s, fillStage(page.s, { 'flooded-mill': mod }, { type: 'stage', encounter: 'flooded-mill/loft-goblins' }));
+  go(up);
+  assert.match(page.mount.innerHTML, /ap-staged">staged</);
+  assert.doesNotMatch(page.mount.innerHTML, /XP \u00b7 staged/);
+});
+
+test('#2073: the map is given no mark of a level two steps from the heroes', (t) => {
+  const page = panelPage(t);
+  assert.deepEqual(page.AP.marks().map((m) => m.key), ['mill/yard', 'mill/cellar', 'mill/loft']);
+  const cellar = page.s.map.levels.find((l) => l.id === 'cellar');
+  page.s.map.levels.push({ id: 'between', name: 'Between', z: cellar.z + 5, tiles: {} });
+  page.sync();
+  assert.deepEqual(page.AP.marks().map((m) => m.key), ['mill/yard', 'mill/loft']);
 });

@@ -309,8 +309,8 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await waitShown(dm, '#tracker'); await menuStill(dm);
         await dm.evaluate(() => { const e = document.getElementById('tr-edit'); if (e && e.getClientRects().length && e.getAttribute('aria-pressed') !== 'true') e.click(); });      // on a phone the DM's buttons fold away until Edit
         await waitShown(dm, skip);
-        await dm.locator(skip).scrollIntoViewIfNeeded();
-        const b = await dm.evaluate((sel) => { const e = document.querySelector(sel), r = e.getBoundingClientRect(); return { text: e.textContent, h: r.height, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; }, skip);
+        // Scrolled and measured in one go: each link report (one every 15 s) rebuilds the DM's rows, so a button held from an earlier step may be gone.
+        const b = await dm.evaluate((sel) => { const e = document.querySelector(sel); e.scrollIntoViewIfNeeded(); const r = e.getBoundingClientRect(); return{ text: e.textContent, h: r.height, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; }, skip);
         if (b.text !== 'Skip turn' || b.h < 43 || !b.inView) throw new Error(`Skip is not whole and a thumb high: ${JSON.stringify(b)}`);
         await dm.waitForFunction(() => !window.hextable.timeline.busy());
         const turn = await turnOf(dm), n = sent.length;
