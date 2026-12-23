@@ -42,6 +42,8 @@ export function shares(c, nameOf, diedOf = () => false) {
   const same = rows.length > 0 && rows.every((r) => r.n === rows[0].n);
   return { each: same ? rows[0].n : null, rows };
 }
+// A bonus line on the published card (#2080): a split bonus is the whole table's figure and says so, or it reads as each hero's beside "+N each"; with `xpShare` 'full' each hero does get it.
+export const bonusWords = (amount, share = 'split') => (share === 'full' ? `+${num(amount)} XP each` : `${num(amount)} XP in all`);
 export const resultLine = (c) => (c.result === 'ended' ? 'The fight has ended.' : 'The fight is won.');
 // The log's line for the published record.
 export function logLine(c, nameOf) {
@@ -186,7 +188,7 @@ export function initConclusion(ctx) {
   // ---- the published card: what the players see, and the DM too ----
   function result(c) {
     const st = S(), s = shares(c, nameOf, (id) => !!st.entities[id]?.dead), beaten = foeLine(c.foes.filter((f) => f.seen !== false));
-    const bonus = c.xp.bonus.map((b) => `<li><b>+${num(b.amount)}</b> ${esc(b.reason)}</li>`).join('');
+    const bonus = c.xp.bonus.map((b) => `<li><b>${bonusWords(b.amount, st.settings?.xpShare)}</b> ${esc(b.reason)}</li>`).join('');
     const xpHead = !s.rows.length ? '' : s.each !== null ? `+${num(s.each)} each` : '';
     const rows = s.each === null ? s.rows.map((r) => `<li class="cc-line"><span>${esc(r.name)}${r.died ? ' <small class="cc-died">died</small>' : ''}</span><b>+${num(r.n)}</b></li>`).join('') : '';
     const progress = c.party.map((id) => st.entities[id]).filter(Boolean).map((e) => `<li class="cc-line"><span>${esc(e.name)}${e.inspired ? ' <span class="cc-insp" title="Heroic Inspiration">\u2605 Inspired</span>' : ''}</span><span>${esc(xpToLevel(e))}</span></li>${readyToLevel(e) ? `<li class="cc-ready">${levelUpHtml(st, e, { dm: ctx.isDM(), tag: 'cc', me: ctx.userId?.() ?? null })}</li>` : ''}`).join('');
@@ -232,7 +234,7 @@ export function initConclusion(ctx) {
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);
     if (!show) { wrap.textContent = ''; key = ''; return; }
-    const k = JSON.stringify([c, error, pendingDM ? foeCarry(St, c) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, !!e.inspired])]);
+    const k = JSON.stringify([c, error, pendingDM ? foeCarry(St, c) : 0, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, e.level, !!e.inspired])]);
     if (k === key) return;
     if (adding && JSON.stringify(c) !== last) { draft[adding] = adding === 'bonus' ? { amount: '', reason: '' } : { name: '', qty: '1', to: '' }; }
     if (JSON.stringify(c) !== last) adding = null;

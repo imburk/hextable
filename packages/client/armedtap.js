@@ -32,3 +32,14 @@ export const tagTap = ({ kind, own = false } = {}) => (armedTap({ kind, part: 'b
 export function tagHit(e, pointer = 'touch', doubt = null) {
   return { id: e.id, hex: { ...e.pos }, along: [e.id], pointer, ...(doubt ? { tagDoubt: doubt } : {}) };
 }
+
+// #2080: what a tap on a foe suggests where the attack picked (`pick`, flurry.js `tapAttack`) is a ranged one rolled at Disadvantage (`disadvantaged`, the engine's `rollMode`): a melee attack instead
+// (`melee`: those that may be made now, best first). One that reaches from here (`inReach`); else the first the hero can walk to with the movement left (`walkTo(a)`: walkup.js's plan, on a walk that
+// draws no Opportunity Attack and drops nobody: the page answers null for a drop). -> null (keep the pick), { id } or { id, walk: plan }.
+export function meleeInstead(pick, { melee = [], disadvantaged = () => false, inReach = () => false, walkTo = () => null } = {}) {
+  if (!pick || pick.type !== 'ranged' || !disadvantaged(pick)) return null;
+  const near = melee.find((a) => inReach(a));
+  if (near) return { id: near.id };
+  for (const a of melee) { const plan = walkTo(a); if (plan?.ok && !plan.provokers?.length) return { id: a.id, walk: plan }; }
+  return null;
+}
