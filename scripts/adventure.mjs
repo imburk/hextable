@@ -6,7 +6,7 @@
 //   npm run adventure -- read  <folder | zip | json file>
 //   npm run adventure -- unpack <zip | json file> <folder>   (the folder must not exist or be empty)
 //   npm run adventure -- straighten <folder | zip | json file> [-o <file>]   (docs/specs/buildings-look.md, B2: a folder's maps/*.json are rewritten; a zip or JSON form is written to -o;
-//                                                                             a backdrop with land or a drop gets its land outline, worked out from the whole map)
+//                                                                             a backdrop with land or a drop gets its land outline, from the ground level and above)
 //
 // Node's standard library, the rules package and the wrapper the game itself reads zips with (packages/client/modulezip.js, over
 // the vendored zip.js). The folder is the unpacked form of the spec ("Build notes: A7"): `adventure.json`, `maps/*.json`,
@@ -235,7 +235,7 @@ function straightenAll(m) {
       if (JSON.stringify(outline) !== JSON.stringify(bd.outline)) { doc = { ...doc, backdrop: { ...bd, outline } }; outlined = true; }
     }
     out.maps[id] = { ...r, map: doc, outlined }; out.lines.push(straightenLine(`maps/${id}`, r));
-    if (outlined) out.lines.push(`maps/${id}: the backdrop's land outline is worked out from every tile of the map (${doc.backdrop.outline.reach.length} spokes).`);
+    if (outlined) out.lines.push(`maps/${id}: the backdrop's land outline is worked out from the ground level and the levels above it (${doc.backdrop.outline.reach.length} spokes).`);
   }
   return out;
 }

@@ -92,13 +92,17 @@ test('the sky follows the clock, or stays day', () => {
   assert.ok(a.horizon[0] < b.horizon[0] && a.zenith[2] < b.zenith[2]);
 });
 
-test('what lies under the land (a cellar past the ground) is inside the cliff', () => {
-  const m = field({ ...CLIFF, drop: { to: -100, face: 'cliff' } });
-  m.levels.push({ id: 'cellar', name: 'Cellar', z: -30, tiles: { '12,0': { t: 'stone' } } });
-  const g = Gd.buildGrounds(m), w = { x: Math.sqrt(3) * 12, z: 0 };
+test('a level under the land past the ground is inside the cliff and moves nothing; one above it holds the cliff out, and is built again when it is sent (lead ruling V133)', () => {
+  const m = field({ ...CLIFF, drop: { to: -100, face: 'cliff' } }), bare = Gd.buildGrounds(m);
+  const cellar = { ...m, levels: [...m.levels, { id: 'cellar', name: 'Cellar', z: -30, tiles: { '12,0': { t: 'stone' } } }] };
+  assert.ok(String(Gd.buildGrounds(cellar).cliff) === String(bare.cliff), 'the same cliff with the cellar as without');      // not deepEqual: its diff of two such arrays runs out of memory
+  assert.equal(Gd.groundsSig(cellar).replace(/,+$/, ''), Gd.groundsSig(m));
+  const upper = { ...m, levels: [...m.levels, { id: 'upper', name: 'Upper', z: 10, tiles: { '12,0': { t: 'wood' } } }] };
+  const g = Gd.buildGrounds(upper), x = Math.sqrt(3) * 12;
   let nearest = Infinity;
-  for (let i = 0; i < g.cliff.length; i += 9) if (Math.abs(g.cliff[i + 2] - w.z) < 2 && g.cliff[i] > 0) nearest = Math.min(nearest, g.cliff[i]);
-  assert.ok(nearest > w.x + 0.9, `cliff at ${nearest}, cellar at ${w.x}`);
+  for (let i = 0; i < g.cliff.length; i += 9) if (Math.abs(g.cliff[i + 2]) < 2 && g.cliff[i] > 0) nearest = Math.min(nearest, g.cliff[i]);
+  assert.ok(nearest > x + 0.9, `cliff at ${nearest}, the upper tile at ${x}`);
+  assert.notEqual(Gd.groundsSig(upper).replace(/,+$/, ''), Gd.groundsSig(m));
 });
 
 test('the sky warms in the late afternoon and not at noon', () => {
