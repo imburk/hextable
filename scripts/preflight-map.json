@@ -1670,5 +1670,17 @@
       "formation"
     ],
     "why": "#2090: the groupmove pass (under the smoke name `formation`) walks the valley's party with a tap at both sizes; who a walk takes along (`stayPut`, `plan`) is what it checks"
+  },
+  {
+    "when": [
+      "packages/rules/src/weapons.js",
+      "packages/rules/src/engine/attacks.js",
+      "packages/rules/src/engine/encounter.js"
+    ],
+    "tests": [
+      "packages/rules/test/reload.test.js"
+    ],
+    "smoke": [],
+    "why": "#2089: the house rule `loadBesideShield` gives one shot beside a Shield, then Reload as the Action (`e.unloaded`, weapons.js `reloadRefusal`, dropped at `endEncounter`)"
   }
 ]
