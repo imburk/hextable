@@ -653,11 +653,11 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const usual = radius, caught = opts?.caught ?? [];
   radius = caught.reduce((r, t) => Math.max(r, G.dist(center, t.pos)), radius);
   if (radius > usual) for (const h of G.range(center, radius)) if (hasColumn(s.map, h)) arena[col(h)] = 1;
-  // A fight started from a staged encounter (`opts.only`, dm.js; #2078) is with that encounter's creatures and those of its room: whatever else stands in the arena (the creatures of the next room, another
-  // encounter) is left as it was, out of the fight and out of every note, and `apart` on the fight says who (`standingOut`, encounter.js: a won fight is not held open for them, nor are they named).
+  // A fight started from a staged encounter (`opts.only`, dm.js; #2078) is with that encounter's creatures and those of its room, and the party members it takes (those on its rooms' levels): whatever else stands in
+  // the arena (the creatures of the next room, another encounter) is left as it was, out of the fight and out of every note, and `apart` on the fight says who (`standingOut`, encounter.js: a won fight is not held open for them, nor are they named).
   const only = opts?.only ?? null;
   const reaches = (e) => !!arena[col(e.pos)] && (radius === usual || e.side === 'party' || G.dist(center, e.pos) <= usual || caught.includes(e));
-  const holds = (e) => reaches(e) && (!only || e.side === 'party' || only(e));
+  const holds = (e) => reaches(e) && (!only || only(e));
   // Whatever is somewhere the party has not seen stays out of it until that place is revealed. The creature is asked, not its position (`unseenCreature`, as `concealed` asks: #1449, DEBT T209): a foe in
   // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out. Whether it flies is read from the state (`aloft`, #1513, DEBT T210): one under the Fly spell or on a mount that flies is in the air there too.
   const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => holds(e) && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
@@ -685,7 +685,10 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
       ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `${many ? `${named.length} creatures stay` : 'One creature stays'} out of this fight, where the party has not been shown. ${many ? 'They are' : 'It is'}: ${names}${where}. Show ${show} (Map, sight and light) and ${many ? 'they join' : 'it joins'} the fight at once.` });
     }
   }
-  for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen
+  // Nobody fights unseen: every creature of the fight is shown, but where the DM starting a staged encounter chose to keep the hidden ones hidden (`opts.unseen`, dm.js; #2078). Those roll Initiative and take
+  // their places in the order unseen, as a foe where the party has not been shown does (#1749): no entry, no roll and no name for the players. A hero who walks onto one stops beside it and finds it
+  // (movement.js), an area that catches it shows it, and the DM shows it with `reveal` when the party sees it.
+  for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); if (!(opts?.unseen && e.side !== 'party')) reveal(s, e, ev); }
   // A fight beginning closes every portal (Teleportation Circle, engine/crossing.js), in the place in play and in a parked one (a caster that crossed left its portal there). Those in play
   // lose their objects after the action (crossing.js `sweep`); a parked place's are taken off its map here.
   for (const w of [s, ...Object.values(s.parked ?? {})]) {

@@ -657,12 +657,21 @@ test('two fights staged in one room: the card names both and starts one fight wi
   const [rats, goblins] = ['cellar-rats', 'loft-goblins'].map((id) => both.data.encounters.find((e) => e.id === id).name);
   assert.ok(page.card().includes(`${rats} and ${goblins} are staged here.`), page.card());
   const ids = ['cellar-rats', 'loft-goblins'].flatMap((id) => P.encounterState(page.s, 'flooded-mill', id).ids);
-  // #2078: the step names both encounters and their room, so the engine takes their creatures and that room's, never the next room's.
-  const want = P.fightStep(P.fightPlan(page.s, ids, Object.values(page.s.entities).filter((e) => e.kind === 'pc').map((e) => e.id)), [{ key: 'flooded-mill/cellar-rats', rooms: ['cellar'] }, { key: 'flooded-mill/loft-goblins', rooms: ['cellar'] }]);
+  // #2078: the card asks first (the staged creatures are hidden), Keep them hidden is the first choice; the step names both encounters and their room, so the engine takes their creatures and that room's, never the next room's.
   page.tap('ask-fight', {});
+  assert.deepEqual(page.sent, [], 'nothing is sent before the DM answers');
+  assert.match(page.card(), /of them are hidden\. Keep them hidden when the fight starts/);
+  assert.match(page.card(), /data-do="ask-keep"[\s\S]*data-do="ask-show"[\s\S]*data-do="ask-back"/);
+  page.tap('ask-back', {});
+  assert.ok(page.card().includes(`${rats} and ${goblins} are staged here.`), 'Back brings the card back');
+  page.tap('ask-fight', {});
+  const staged = ['cellar-rats', 'loft-goblins'].map((id) => ({ key: `flooded-mill/${id}`, rooms: ['cellar'], ids: P.encounterState(page.s, 'flooded-mill', id).ids, who: Object.values(page.s.entities).filter((e) => e.kind === 'pc').map((e) => e.id) }));
+  const want = P.stagedFight(page.s, staged, 'keep').step;
+  page.tap('ask-keep', {});
   assert.deepEqual(page.sent, [want]);
   assert.deepEqual(want.encounters, ['flooded-mill/cellar-rats', 'flooded-mill/loft-goblins']);
   assert.deepEqual(want.rooms, ['cellar']);
+  assert.equal(want.hidden, 'keep');
   assert.ok(page.s.encounter, 'the engine took the step');
   for (const o of page.s.encounter.order) { const e = page.s.entities[o.id]; assert.ok(e.side === 'party' || want.encounters.includes(e.enc), `${e.name} is of the two`); }
 });
@@ -744,4 +753,29 @@ test('#2073: the map is given no mark of a level two steps from the heroes', (t)
   page.s.map.levels.push({ id: 'between', name: 'Between', z: cellar.z + 5, tiles: {} });
   page.sync();
   assert.deepEqual(page.AP.marks().map((m) => m.key), ['mill/yard', 'mill/loft']);
+});
+
+test('KT53 (#2078): a staged fight takes the party on its rooms\' levels: a hero on another level close above is left for the desk to offer', () => {
+  const s = game();
+  const rats = P.encounterState(s, 'flooded-mill', 'cellar-rats').ids;
+  const e = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'encounters').find((x) => x.id === 'cellar-rats');
+  const rooms = P.encounterRooms(s, e), levels = P.stagedLevels(s, rooms, rats);
+  const below = s.entities[rats[0]].pos, lvOf = (p) => s.map.levels.find((l) => l.id === levels[0]);
+  assert.ok(levels.length && lvOf(), 'the rats\' room has a level');
+  const pcs = withParty(s, rooms[0]);
+  // One hero up on another level, straight above the rats where there is ground: near by distance, but not on the fight's level.
+  const other = s.map.levels.find((l) => !levels.includes(l.id) && l.tiles[`${below.q},${below.r}`]);
+  assert.ok(other, 'the mill has ground above the cellar');
+  {
+    pcs[0].pos = { q: below.q, r: below.r, z: other.z };
+    const plan = P.fightPlan(s, rats, [], { levels, rooms });
+    assert.ok(plan, 'a fight with the others');
+    assert.ok(!plan.party.includes(pcs[0].id), 'the hero above is not taken');
+    assert.ok(P.fightPlan(s, rats).party.includes(pcs[0].id), 'where the plain plan would take it');
+  }
+  const { step } = P.stagedFight(s, [{ key: 'flooded-mill/cellar-rats', rooms, ids: rats }]);
+  assert.equal(step.hidden, 'keep', 'Keep hidden is what a start without an answer sends');
+  assert.equal(P.stagedFight(s, [{ key: 'flooded-mill/cellar-rats', rooms, ids: rats }], 'show').step.hidden, 'show');
+  assert.equal(P.askWords(1), 'One of them is hidden. Keep it hidden when the fight starts (it takes its turns unseen), or show it to the players?');
+  assert.deepEqual(P.hiddenOf(s, rats), rats.filter((id) => s.entities[id].hidden));
 });
