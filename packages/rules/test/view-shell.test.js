@@ -11,6 +11,7 @@ import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
 import { SHELL_FIELDS } from "../src/view-fields.js";
+import { crosses } from "../src/walls.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -293,4 +294,68 @@ test("the outer shell: a lawn and keep raised 2.5 ft on the ground level keep th
   assert.ok(flat.walls.length > 0 && up.tiles.every((t) => t.base === 2.5), "the raised case happened");
   assert.equal(up.walls.length, flat.walls.length, "as many walls as on flat ground");
   assert.ok(up.walls.every((w) => w.z0 >= 2.5 && w.z1 === 20), "standing on the raised ground, to the roof");
+});
+
+// #2082 (DEBT T419 c): in the open, a court beside the keep (a yard open to the sky that nobody has been shown) with a curtain wall round it on the ground level. Its outside is sent as a piece of the
+// shell with no building (`bld: null`), from the land to 10 ft; nothing within it is told: a wall across the court, a secret door in the curtain, a pit or a cellar in the court, a creature there.
+const COURT = block(6, 9, 0, 3), courtKeys = new Set(COURT.map(H.col));
+const courtEdges = (skip = () => false) => COURT.flatMap((h) => HEX.DIRS.map((d, i) => [i, { q: h.q + d[0], r: h.r + d[1] }]).filter(([, n]) => !courtKeys.has(H.col(n)) && !keepKeys.has(H.col(n)) && !skip(h, n)).map(([i]) => [h, i]));
+const court = ({ backdrop = true, gap = null, edit = () => {} } = {}) => (s) => {
+  if (backdrop) s.map.backdrop = { land: { z: 0, kind: "grass" }, drop: { to: -60, face: "cliff" }, sky: "day" };
+  s.map.levels[0].tiles = { ...s.map.levels[0].tiles, ...tilesOf(COURT, "grass") };
+  s.map.regions.push({ id: "court", name: "The court", level: "ground", hexes: COURT.map(H.col), revealed: false });
+  for (const [h, i] of courtEdges()) { if (gap && H.col(h) === H.col(gap[0]) && i === gap[1]) continue; const e = HEX.edgeSegment(h, i); s.map.walls.push({ id: `cw-${H.col(h)}-${i}`, level: "ground", kind: "wall", a: e[0], b: e[1] }); }
+  edit(s);
+};
+const curtainOf = (sh) => sh.walls.filter((w) => w.bld === null);
+const across = (sh, h, n) => { const p = HEX.center(h), q = HEX.center(n); return sh.walls.filter((w) => crosses(p, q, w.a, w.b)); };
+const EAST = HEX.DIRS.findIndex(([dq, dr]) => dq === 1 && dr === 0);
+
+test("the outer shell: a court's curtain wall with no building beside it is sent from the land to 10 ft; without a backdrop it is not", () => {
+  const sh = shellOf(table({}, court()));
+  assert.ok(!view(table({}, court()), PAT).map.levels.some((l) => COURT.some((h) => l.tiles[H.col(h)])), "no tile of the court is sent");
+  assert.ok(!sh.tiles.some((t) => courtKeys.has(t.k)), "the court is no part of the footprint");
+  const cur = curtainOf(sh);
+  assert.ok(cur.length > 0 && cur.every((w) => w.z0 === 0 && w.z1 === 10 && w.kind === "wall"), "curtain pieces stand from the land to 10 ft");
+  for (const [h, i] of courtEdges()) { const n = { q: h.q + HEX.DIRS[i][0], r: h.r + HEX.DIRS[i][1] }; assert.equal(across(sh, h, n).filter((w) => w.bld === null).length, 1, `the curtain between ${H.col(h)} and ${H.col(n)}`); }
+  assert.ok(across(sh, { q: 5, r: 1 }, { q: 6, r: 1 }).every((w) => w.bld === 0 && w.z1 === 20), "the keep's wall on the court is the keep's, to its roof");
+  assert.equal(curtainOf(shellOf(table({}, court({ backdrop: false })))).length, 0, "without a backdrop no curtain is sent");
+});
+
+test("the outer shell: nothing within the court or behind its curtain changes a byte: a wall across it, a secret door, a pit, a cellar, a creature", () => {
+  const plain = json(table({}, court()));
+  const cases = [
+    ["a pen walled off inside the court, against the curtain", (s) => { for (const r of [0, 1, 2, 3]) { const e = HEX.edgeSegment({ q: 8, r }, EAST); s.map.walls.push({ id: `pen-${r}`, level: "ground", kind: "window", a: e[0], b: e[1] }); } }],
+    ["a secret door in the curtain", (s) => { const h = { q: 9, r: 1 }, k = s.map.walls.findIndex((w) => w.id === `cw-${H.col(h)}-${EAST}`); s.map.walls.splice(k, 1); s.map.objects.push({ id: "secret1", def: "secret-door", level: "ground", at: h, edge: EAST, state: "secret" }); }],
+    ["a pit in the court beside the curtain", (s) => { delete s.map.levels[0].tiles["9,2"]; delete s.map.levels[0].tiles["7,0"]; }],
+    ["a cellar under the court, with walls", (s) => level("ccellar", -20, COURT, { walls: "window" })(s)],
+    ["a sunken court", (s) => { for (const h of COURT) s.map.levels[0].tiles[H.col(h)].h = -2; }],
+  ];
+  for (const [name, edit] of cases) {
+    const s = table({}, court({ edit }));
+    assert.notEqual(JSON.stringify(s.map), JSON.stringify(table({}, court()).map), `the hidden case happened: ${name}`);
+    assert.equal(json(s), plain, name);
+  }
+  const ogre = table({}, court());
+  ogre.entities.ogre1 = makeEntity(MONSTERS.ogre, { id: "ogre1", tpl: "ogre", side: "foe", pos: { q: 8, r: 2, z: 0 } }); ogre.entities.ogre1.hidden = true;
+  assert.equal(json(ogre), plain, "a creature in the court");
+});
+
+test("the outer shell: a curtain with a gap in it sends no wall of the court rather than one too many", () => {
+  const sh = shellOf(table({}, court({ gap: [{ q: 9, r: 1 }, EAST], edit: (s) => { const e = HEX.edgeSegment({ q: 7, r: 1 }, EAST); s.map.walls.push({ id: "inner-court", level: "ground", kind: "wall", a: e[0], b: e[1] }); } })));
+  assert.equal(curtainOf(sh).length, 0, "the court is open to the outside: no piece of it");
+  assert.equal(across(sh, { q: 7, r: 1 }, { q: 8, r: 1 }).length, 0, "the wall across the court is not told");
+});
+
+// DEBT T419 (d): a keep raised 8 ft by its tiles' height over the ground level, in the open; a hidden level at 4 ft (under its floor, over the land) with walls of its own changes nothing: the stretch's
+// wall is the ground level's, the lowest at or above the land with a wall across (`lowestWall`).
+test("the outer shell: a hidden level between the land and a raised keep's floor gives no wall of the outside", () => {
+  const open = (s) => { s.map.backdrop = { land: { z: 0, kind: "grass" }, sky: "day" }; };
+  const plain = table({ raise: 8 }, open), pj = json(plain);
+  assert.ok(shellOf(plain).walls.length > 0 && shellOf(plain).tiles.every((t) => t.top === 20), "the raised keep has its shell");
+  for (const kind of ["window", "wall"]) {
+    const s = table({ raise: 8 }, (st) => { open(st); level("crawl", 4, KEEP, { walls: kind })(st); });
+    assert.ok(s.map.levels.some((l) => l.id === "crawl"), "the hidden case happened");
+    assert.equal(json(s), pj, `a hidden level at 4 ft with ${kind}s round it`);
+  }
 });

@@ -181,3 +181,41 @@ test("the outer shell (twin): a secret door in a straightened outer wall of the 
   assert.ok(r.hidden.w.state.map.objects.find((o) => o.id === "secret1")?.seg && !r.plain.w.state.map.objects.some((o) => o.id === "secret1"), "the hidden case happened: a secret door lies along the straight wall in one world only");
   check(r);
 });
+
+// #2082 (DEBT T419 c): the yard between the gatehouse and the keep has a curtain wall on the ground level along every side that no building stands on. Players arriving are sent its outside as pieces of the
+// shell with no building (`bld: null`, from the land to 10 ft), and nothing behind it: here, in one world only, a secret door in it, a door in it (shut or open), a pen walled off inside the yard against it,
+// or a creature in the yard beside it.
+// Tried without its guard: sending every wall on the land with no building on either side (not only one between the outside and the yard: `out.has(k1) !== out.has(k2)`) fails the pen case; a flood that
+// does not stop at a door not sent (`fence` from the map's walls alone) fails the secret door and the door cases.
+const GK = new Set([...GATE, ...KEEP].map(H.col)), YK = new Set(YARD.map(H.col));
+const curtainSides = () => YARD.flatMap((h) => HEX.DIRS.map((d, i) => [h, i, { q: h.q + d[0], r: h.r + d[1] }]).filter(([, , n]) => !YK.has(H.col(n)) && !GK.has(H.col(n))));
+const curtain = (m) => { for (const [h, i] of curtainSides()) { const e = HEX.edgeSegment(h, i); m.walls.push({ id: `cw-${H.col(h)}-${i}`, level: "ground", kind: "wall", a: e[0], b: e[1] }); } };
+const curtainAt = (m, h, i) => { const id = `cw-${H.col(h)}-${i}`, k = m.walls.findIndex((x) => x.id === id); assert.ok(k >= 0, id); m.walls.splice(k, 1); };
+function curtainSent(r) {
+  for (const n of ["Pat", "Sam"]) {
+    const sh = r.hidden.raw[n].filter((m) => m.state?.map?.shell).at(-1).state.map.shell, cur = sh.walls.filter((w) => w.bld === null);
+    assert.ok(cur.length >= curtainSides().length && cur.every((w) => w.z0 === 0 && w.z1 === 10), `${n} was sent the yard's curtain wall`);
+  }
+}
+const NORTH = HEX.DIRS.findIndex(([dq, dr]) => dq === 0 && dr === -1);
+
+test("the outer shell (twin): a yard's curtain wall is sent, and a secret door or a door in it, a pen against it or a creature behind it is not told", () => {
+  const cases = [
+    ["a secret door in the curtain", (w, m) => { curtainAt(m, { q: 5, r: 3 }, SOUTH); m.objects.push({ id: "secret1", def: "secret-door", level: "ground", at: { q: 5, r: 3 }, edge: SOUTH, state: "secret" }); }, (w) => w.state.map.objects.some((o) => o.id === "secret1")],
+    ["a shut door in the curtain", (w, m) => { curtainAt(m, { q: 4, r: 0 }, NORTH); m.objects.push({ id: "door1", def: "door-wooden", level: "ground", at: { q: 4, r: 0 }, edge: NORTH, state: "closed" }); }, (w) => w.state.map.objects.some((o) => o.id === "door1")],
+    ["an open door in the curtain", (w, m) => { curtainAt(m, { q: 4, r: 0 }, NORTH); m.objects.push({ id: "door1", def: "door-wooden", level: "ground", at: { q: 4, r: 0 }, edge: NORTH, state: "open" }); }, (w) => w.state.map.objects.some((o) => o.id === "door1")],
+    ["a pen walled off in the yard against the curtain", (w, m) => { for (const r of [2, 3]) { const e = HEX.edgeSegment({ q: 4, r }, EAST); m.walls.push({ id: `pen-${r}`, level: "ground", kind: "window", a: e[0], b: e[1] }); } const e = HEX.edgeSegment({ q: 4, r: 2 }, NORTH); m.walls.push({ id: "pen-n", level: "ground", kind: "wall", a: e[0], b: e[1] }); }, (w) => w.state.map.walls.some((x) => x.id === "pen-n")],
+  ];
+  for (const [name, edit, happened] of cases) {
+    const r = twin(scenario, { hide: (w) => remap(w, (m) => { curtain(m); edit(w, m); }), plain: (w) => remap(w, curtain), at: 0 });
+    assert.ok(happened(r.hidden.w) && !happened(r.plain.w), `the hidden case happened: ${name} in one world only`);
+    check(r);
+    curtainSent(r);
+  }
+  const walled = { ...scenario, setup(w) { scenario.setup(w); remap(w, curtain); } };
+  const put = (w) => w.must({ type: "spawn", monster: "bandit", at: { q: 6, r: 3 }, name: "The Warden", hidden: true });
+  const r = twin(walled, { hide: put, at: 0, plain: () => {} });
+  assert.ok(byName(r.hidden.w, "The Warden") && !byName(r.plain.w, "The Warden"), "the hidden case happened: a creature in the yard by the curtain in one world only");
+  check(r);
+  curtainSent(r);
+});
