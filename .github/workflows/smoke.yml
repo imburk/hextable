@@ -25,6 +25,7 @@ name: Smoke
 # nametap 10.5 (#1897: three runs, phone, desk and phone at Large text, with three new steps for the height tag of a flier; measured locally on a shared two-core machine: 8.9 minutes before the doubt step and 12.1 after it, with the build; a job of its own, so that walkup and lobbywait are not over 12)
 # g19 12.0 (fissures, adventure, pad, labelheap: the job took 12 minutes and its retry was cut off at the 20-minute timeout; timeout 26)
 # g13 (#2070): with the new menu it ran 24 minutes twice and was cut off in reactions with every step green (squares to reactions 14 minutes against 7.5 on a green run); timeout 32 until it is split
+# g05 (V134): cut off at 24 minutes with every step green on #2076 and #2081 (all steps passed at the cut); timeout 32 until it is split
 # turnsheet 4.0 (#2020 T1a, estimated: two solo runs and two hosted tables, about 8 steps each; added to the walkup job, which had the room: 6.0 + 4.0 = 10.0)
 # menu 5.0 (#2063, docs/specs/menu.md M1 and M2, estimated: two solo runs of six steps and two hosted tables of six, one of them with a link cut and restored; a job of its own)
 # lobbywait 1.5 (#1889, estimated: a phone and a desk, two waits of 2.5 s, one 4 s cut-off; measured locally on first run: 1 minute 20 s with the build; it never ran in g21, which ran over its 17 minutes; moved to the walkup job with nametap)
@@ -158,7 +159,7 @@ jobs:
           - {group: g02, minutes: 12.5, timeout: 24, passes: 'paneltabs ping'}
           - {group: g03, minutes: 12.2, timeout: 24, passes: 'homebrew-solo armed'}
           - {group: g04, minutes: 12.5, timeout: 24, passes: 'menuclose cast-aims objectaim'}
-          - {group: g05, minutes: 12.5, timeout: 24, passes: 'homebrew-table actionpanel pinch'}
+          - {group: g05, minutes: 12.5, timeout: 32, passes: 'homebrew-table actionpanel pinch'}
           - {group: g06, minutes: 12.5, timeout: 24, passes: 'mychars grapple'}
           - {group: g07, minutes: 12.5, timeout: 24, passes: 'homebrew-subclass slotforms pitdepth'}
           - {group: g08, minutes: 12.5, timeout: 24, passes: 'base stonewall models'}
