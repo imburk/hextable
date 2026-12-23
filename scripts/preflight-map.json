@@ -951,6 +951,16 @@
   },
   {
     "when": [
+      "packages/rules/src/ai.js"
+    ],
+    "tests": [
+      "packages/rules/test/playnotes-667.test.js"
+    ],
+    "smoke": [],
+    "why": "#2096: note 5 there plays every SRD monster's turn and pins when the brain may move after its action (preflight did not pick it)"
+  },
+  {
+    "when": [
       "packages/rules/src/ai.js",
       "packages/rules/src/modifiers.js",
       "packages/rules/src/engine/movement.js",
