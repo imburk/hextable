@@ -45,6 +45,8 @@ export function endEncounter(s, ev, result) {
   }
   // Stepping away is for a fight: whoever was set aside, or asked to be, is back when it ends.
   for (const e of Object.values(s.entities)) if (e.away) { delete e.away; ev.push({ type: 'back', id: e.id, why: 'fightOver' }); }
+  // A weapon left unloaded beside a Shield (weapons.js `oneShot`, #2089) is loaded again, wherever its creature now stands: the next fight starts loaded.
+  for (const w of [s, ...Object.values(s.parked ?? {})]) for (const e of Object.values(w?.entities ?? {})) delete e.unloaded;
   ev.push({ type: 'encounterEnd', result, rounds: s.encounter.round, fight: s.encounter.id });
   for (const fx of s.effects ?? []) if (fx.zone?.due) delete fx.zone.due;       // a drift left to choose (Incendiary Cloud) goes with the fight: no drift out of one (#1101)
   refill(s, ev);                                       // a trench Control Water left to fill by the next round fills now (tides.js)

@@ -71,10 +71,10 @@ export const handsRule = (settings) => {
 
 // The house rule `loadBesideShield` (engine/dm.js SETTINGS; docs/specs/hands.md, build notes of #2002), beside the hands rule: off unless the state says otherwise, one line for each value.
 export const LOAD_ASK = 'A Sling or Hand Crossbow beside a Shield?';
-export const LOAD_NAMES = { off: 'Refused: it needs a free hand (the SRD)', on: 'Allowed: load it beside a Shield (house rule)' };
+export const LOAD_NAMES = { off: 'Refused: it needs a free hand (the SRD)', on: 'One shot, then Reload takes the Action (house rule)' };
 export const LOAD_LINE = {
   off: 'A one-handed Ammunition weapon needs a hand free of a Shield to load. Only while attacks need their weapon in hand.',
-  on: 'A Sling, Blowgun or Hand Crossbow may be loaded with a Shield on the other arm. A house rule, not the SRD.',
+  on: 'One shot with a Shield on the other arm, then Reload takes the Action. A house rule, only while attacks need a weapon in hand.',
 };
 export const loadRule = (settings) => {
   const v = SETTINGS.loadBesideShield.includes(settings?.loadBesideShield) ? settings.loadBesideShield : 'off';

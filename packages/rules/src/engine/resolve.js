@@ -26,7 +26,7 @@ import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathS
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, dropHeld, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, baked, isWeapon, weaponKey } from '../imbue.js';
-import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
+import { handsFull, heavyWeak, isUnarmed, spendLoad, steadiest } from '../weapons.js';
 import { nextFight } from '../shopids.js';
 import { stepTides } from '../tides.js';
 import { trench } from '../map.js';
@@ -2105,6 +2105,7 @@ export function weaponAttack(s, e, t, step, f, ev) {
   const abil = castAbilOf(e, f.src.spell), d = mod(e.abil[abil] ?? 10) - mod(e.abil[rec.abil] ?? 10);
   const strike = { spell: f.src.spell, ...(step.types?.length ? { types: [...step.types] } : {}), ...(step.extra?.dice && step.extra.type ? { extra: { name: f.src.name, dice: step.extra.dice, type: step.extra.type } } : {}) };
   const from = ev.length;
+  spendLoad(s, e, rec);                              // a shot like any other: a Sling beside a Shield is then unloaded (weapons.js `oneShot`, #2089)
   resolveAttack(s, e, t, { ...rec, abil, bonus: rec.bonus + d, damage: shifted(rec.damage, d), strike }, ev);
   const last = ev.slice(from).findLast((x) => x.type === 'attack' && x.actor === e.id && x.target === t.id);
   return { hit: !!last?.hit, crit: !!last?.crit, mode: last?.mode };
