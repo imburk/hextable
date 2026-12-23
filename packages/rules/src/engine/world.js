@@ -1153,6 +1153,8 @@ export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
     !living(s).some((c) => col(c.pos) === col(x.at) && c.pos.z === objectZ(s, x)) || fail(`Someone is standing where the ${objectName(x).toLowerCase()} would be.`);
   }
   const left = linksLeft(s, plan, off, use), went = [], who = fire ?? firer(s, use?.by);
+  const sees = (x, st) => !objectDef(x).states[st]?.blocks.includes('sight');
+  const opened = plan.filter(([x, st]) => objectSegment(x, gridOf(s.map)) && !sees(x, x.state) && sees(x, st)).map(([x]) => x);       // read before the states change
   plan.forEach(([x, st, t], i) => {
     if (t) {
       if (objectDef(x).reset?.times !== undefined) x.fired = (x.fired ?? 0) + 1;
@@ -1178,7 +1180,19 @@ export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
     ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: `${objectName(o)} is linked to set ${names} off, but ${because}, so the engine left ${it} as ${here.length === 1 ? 'it was' : 'they were'}. The DM runs ${it} if ${here.length === 1 ? 'it' : 'they'} should go off.` });
   }
   lookAround(s, ev);                                    // an opened door shows what is behind it
+  lookThrough(s, ev, opened);
   return went;
+}
+// #2095 (KT54): under the rooms rule `lookAround` looks only into the cells beside a party member, so a door forced open from a step to the side of its doorway showed nothing until that member moved. One within
+// 5 ft of a door that has just stopped blocking sight (`nearObject`), standing on a cell of it or seeing into one, sees what is on both sides. Under los and light the geometry answers by itself.
+function lookThrough(s, ev, doors) {
+  if (!doors.length || sightRule(s) !== 'rooms') return;
+  const G = gridOf(s.map), B = barriers(s.map);
+  for (const o of doors) {
+    const cells = objectHexes(o, G), atIt = (e) => cells.some((h) => G.dist(h, e.pos) === 0 || (G.dist(h, e.pos) === 1 && !B.blocked(o.level, e.pos, h, 'sight')));
+    if (!living(s).some((e) => e.side === 'party' && !e.dead && !e.bond?.thing && nearObject(s, e, o) && atIt(e))) continue;
+    for (const h of cells) { const r = regionAt(s.map, o.level, h); if (r && !r.revealed) revealRegion(s, r, ev); }
+  }
 }
 // Moving a placed object (Thunderwave's push, docs/specs/rules-expansion.md "Build notes: #1258"). Why an object cannot go from `from` to `to` (null if it can): 'edge' (no ground of its level there), 'ground'
 // (water, a rise or a drop of more than a free step), 'wall', 'blocked' (a thing that fills the cell), 'creature' (one the party knows of stands there: one it does not know of is not counted, so the table is

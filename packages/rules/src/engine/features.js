@@ -17,7 +17,7 @@ import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
 import { aimFeature, featureAimAt, poolAim, detecting, finding, findDC, findsFor, magicCheck, magicSensed, fitsOn, nameFor, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
-import { spendOne, stockOf } from './characters.js';
+import { leftInGear, leftOnSheet, spendOne, stockOf } from './characters.js';
 import { abilityCheck, boundEffect, checkBonus, checkSit, GRANTS, grantOf, deathSavesOver, cure, heal, passive, settle, stabilise, tempHp } from './rolls.js';
 import { checkEnd, confusedOnly, endHold, objectEffects, resolve } from './resolve.js';
 import { classesOf, itemActive, itemName } from '../derive.js';
@@ -612,7 +612,7 @@ export const handlers = {
         return;
       }
     }
-    if (u.cost) { spendOne(e, u.cost); ev.push({ type: 'gear', id: e.id, item: u.cost.item, why: 'used', taken: true }); }      // spent once the use takes effect: a failed check keeps the item
+    if (u.cost) { spendOne(e, u.cost); ev.push({ type: 'gear', id: e.id, item: u.cost.item, why: 'used', taken: true, ...leftInGear(e, u.cost) }); }      // spent once the use takes effect: a failed check keeps the item
     const went = u.to ? setObject(s, o, u.to, ev, e, u.id) : [];
     if (u.effects) objectEffects(s, o, u.effects, [e], ev);
     // What the use tells whoever worked it (#1665, `tells`: reading the Fire-Casting Statue's glyph, "the glyph means fire"): a line for the player of the creature that worked it, and the DM, and nobody else at the table. It goes as a `say`
@@ -1075,7 +1075,7 @@ function useItem(s, a, ctx, ev) {
   if (left === 0) lastCharge(e, name, ev);
   if (u.consumed) {
     if (!remakes) takeOut();
-    ev.push({ type: 'gear', id: e.id, item: name, key: p.x.id, pack: def.id, why: 'used', taken: true });
+    ev.push({ type: 'gear', id: e.id, item: name, key: p.x.id, pack: def.id, why: 'used', taken: true, ...leftOnSheet(e, def, name) });
   }
 
   // Its effect steps, on the runner.
@@ -1133,7 +1133,7 @@ function itemSpell(s, a, ctx, ev, p) {
       sheet.items = sheet.items.filter((y) => y.id !== x.id);
       if (sheet.attuning?.item === x.id) delete sheet.attuning;
       if (!sheet.items.length) delete sheet.items;
-      ev.push({ type: 'gear', id: e.id, item: name, key: x.id, pack: def.id, why: 'used', taken: true });
+      ev.push({ type: 'gear', id: e.id, item: name, key: x.id, pack: def.id, why: 'used', taken: true, ...leftOnSheet(e, def, name) });
     } } : {}),
   });
 }

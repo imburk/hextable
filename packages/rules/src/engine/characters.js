@@ -390,7 +390,8 @@ export const handlers = {
       if (sheet.attuning?.item === item) delete sheet.attuning;
       if (!sheet.items.length) delete sheet.items;
       resheet(s, e, sheet, ev);
-      return ev.push({ type: 'gear', id: e.id, item: itemName(CONTENT.items[held.item], held), key: held.id, pack: held.item, why: 'dm', taken: true });
+      const def = CONTENT.items[held.item], name = itemName(def, held);
+      return ev.push({ type: 'gear', id: e.id, item: name, key: held.id, pack: held.item, why: 'dm', taken: true, ...leftOnSheet(s.entities[e.id], def, name) });
     }
     if (!a.take && Object.hasOwn(CONTENT.items, item)) {
       const def = CONTENT.items[item], spec = { item, ...(a.base !== undefined ? { base: a.base } : {}), ...(a.damageType !== undefined ? { type: a.damageType } : {}), ...(a.spell !== undefined ? { spell: a.spell } : {}) };
@@ -408,7 +409,7 @@ export const handlers = {
       i >= 0 || fail(`${e.name} has no ${item}.`);
       e.gear.splice(i, 1);
     } else e.gear.push(item);
-    ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true } : {}) });
+    ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true, ...leftCount(e.gear.filter((g) => String(g).toLowerCase() === item.toLowerCase()).length) } : {}) });
   },
   // Put on or take off a magic item, or a plain suit of armour of the sheet (`item`: its id; `armour` worn, `armourCarried` carried): armour donned, a Shield or weapon held, a ring worn, an Ioun Stone sent to
   // orbit. { type: 'equip', actor, item: key on the sheet, on?: true | false } By its controller or the DM, outside a
@@ -644,6 +645,10 @@ const countOf = (g, cost) => {
 };
 // The place in the gear that can pay the cost (the first name of that kind with one or more left), or -1.
 export const stockOf = (e, cost) => (Array.isArray(e.gear) ? e.gear.findIndex((g) => (countOf(g, cost)?.n ?? 0) >= 1) : -1);
+// #2095 (KT54): how many more of a thing a creature carries once one has gone, on that `gear` event (`left`; none left, no key), so "no longer has" is said only for the last one.
+const leftCount = (n) => (n ? { left: n } : {});
+export const leftOnSheet = (e, def, name) => leftCount((e.sheet?.items ?? []).filter((x) => x.item === def.id && itemName(def, x) === name).length);
+export const leftInGear = (e, cost) => leftCount(e.gear.reduce((a, g) => a + (countOf(g, cost)?.n ?? 0), 0));
 // Spend one. Call it only after `stockOf` found one: the gear is changed here.
 export function spendOne(e, cost) {
   const i = stockOf(e, cost), c = countOf(e.gear[i], cost);

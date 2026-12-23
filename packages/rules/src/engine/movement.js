@@ -133,7 +133,9 @@ function goOff(s, o, t, e, ev, before = () => {}) {
   const def = objectDef(o), moves = !!t.to && t.to !== o.state;
   if (t.effects || (moves && firingPlan(s, o, t.to, e).plan.some((p) => p[2]))) before();      // the plan as it will be carried out: one that was cut back fires nothing, and the step is told as over a bare plate
   if (t.effects && def.reset?.times !== undefined) o.fired = (o.fired ?? 0) + 1;
-  const own = t.effects ? { type: 'triggered', object: o.id, name: objectName(o), id: e.id } : null;
+  // #2095 (KT54): a step into a pit that stands open already (the trigger changes no state) sets nothing off: `open`, and the log says the creature jumps down.
+  const open = !moves && t.on === 'enter' && !def.states[o.state]?.hidden && t.effects?.some((x) => typeof x.fall === 'number');
+  const own = t.effects ? { type: 'triggered', object: o.id, name: objectName(o), id: e.id, ...(open ? { open: true } : {}) } : null;
   if (own) ev.push(own);
   const went = moves ? setObject(s, o, t.to, ev, null, null, e) : [];
   if (own) runOff(s, o, t, e, ev, false);
