@@ -577,3 +577,93 @@ test('on arrival: the card names what is found in the room the party walked into
   s = send(s, { type: 'showHandout', handout: s.handouts[0].id, to: 'all' });
   assert.deepEqual(P.arrivals(s, mods()), [], 'shown: nothing is left to name');
 });
+
+// ---------- #2022, after review: the page itself, in a page thin enough to draw the panel and its card in ----------
+// `innerHTML` is kept as the text written; the focus is what `hold` puts in the box; `tap` is a tap on a button of the card.
+function panelPage(t, { solo = false, game: s = game(), module = mod } = {}) {
+  const el = () => ({ innerHTML: '', hidden: false, dataset: {}, listeners: {}, offsetHeight: 0, style: { setProperty() {} }, setAttribute() {}, appendChild() {}, addEventListener(type, f) { this.listeners[type] = f; }, querySelector: () => null, querySelectorAll: () => [], contains: () => false, closest: () => null, getClientRects: () => [] });
+  const mount = el(), made = [], doc = { activeElement: null, body: el(), createElement: () => { const x = el(); made.push(x); return x; }, getElementById: () => null };
+  const had = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => { globalThis.document = had; });
+  mount.contains = (x) => !!x;
+  const page = { mount, s, sent: [] };
+  const AP = P.initAdventurePanel({ mount, state: () => page.s, isDM: () => true, act: (a) => { page.sent.push(a); page.s = send(page.s, a); }, transport: () => ({ solo }), monsters: () => CONTENT.monsters });
+  AP.copies.set('flooded-mill', { hash, manifest: module.manifest, data: module.data });
+  page.sync = () => AP.sync(page.s);
+  page.card = () => (made[0].hidden ? '' : made[0].innerHTML);
+  page.hold = (tagName, type) => { doc.activeElement = { tagName, type }; };
+  page.tap = (what, row) => made[0].listeners.click({ target: { closest: () => ({ dataset: { do: what }, closest: () => ({ dataset: row }) }) } });
+  page.headed = (region) => new RegExp(`<li class="(ap-place[^"]*)" data-place="mill/${region}"`).exec(mount.innerHTML)?.[1] ?? null;
+  page.sync();
+  return page;
+}
+
+test('the box is redrawn while the "Marks on the map" switch holds the focus; a text being typed is left alone', (t) => {
+  const page = panelPage(t);
+  assert.match(page.headed('yard'), /ap-here/);
+  page.hold('INPUT', 'checkbox');
+  withParty(page.s, 'cellar');
+  page.sync();
+  assert.match(page.headed('cellar'), /ap-here/, 'the party has moved and the box says so');
+  page.hold('INPUT', 'text');
+  withParty(page.s, 'loft');
+  page.sync();
+  assert.match(page.headed('cellar'), /ap-here/, 'not redrawn under a typing hand');
+});
+
+test('solo, a made handout is used: it leaves the arrival card, its button goes, and its place ticks; at a table it waits to be shown', (t) => {
+  for (const solo of [true, false]) {
+    const page = panelPage(t, { solo });
+    P.encounterState(page.s, 'flooded-mill', 'cellar-rats').ids.forEach((id) => { page.s.entities[id].dead = true; });
+    withParty(page.s, 'cellar');
+    page.sync();
+    assert.match(page.card(), /Found here/);
+    assert.match(page.mount.innerHTML, /data-do="handout"|class="ap-to"/);
+    page.tap('handout', { k: 'handouts/ledger', alias: 'flooded-mill' });
+    if (!solo) page.tap('handout', { k: 'handouts/ledger', alias: 'flooded-mill' });
+    assert.equal(page.s.handouts.length, 1, 'the handout is made');
+    page.sync();
+    withParty(page.s, 'loft');
+    page.sync();
+    withParty(page.s, 'cellar');
+    page.sync();
+    if (solo) {
+      assert.doesNotMatch(page.card(), /Found here/, 'not on the card at the next entry');
+      assert.doesNotMatch(page.mount.innerHTML, /data-do="handout"/, 'no button that does nothing');
+      assert.match(page.headed('cellar'), /ap-done/);
+    } else {
+      assert.match(page.card(), /Found here/);
+      assert.doesNotMatch(page.headed('cellar'), /ap-done/);
+    }
+  }
+  const s = send(game(), P.handoutSteps('flooded-mill', P.itemsOf(mod, game().campaign.modules['flooded-mill'], 'handouts')[0], [], null).make);
+  withParty(s, 'cellar');
+  const rec = s.campaign.modules['flooded-mill'];
+  const words = (solo) => P.marksFor(byPlace(mod, rec, P.placeOpts(s, 'flooded-mill', rec)), s, { alias: 'flooded-mill', mod, rec, solo }).find((m) => m.key === 'mill/cellar').words;
+  assert.match(words(true), /\(made\)/);
+  assert.match(words(false), /\(not shown\)/);
+});
+
+test('two fights staged in one room: the card names both and starts one fight with both', (t) => {
+  const both = structuredClone(mod), gobs = both.data.encounters.find((e) => e.id === 'loft-goblins');
+  gobs.region = 'cellar';
+  for (const c of gobs.creatures) delete c.at?.region;
+  let s = send(game(), fillStage(game(), { 'flooded-mill': mod }, { type: 'stage', encounter: 'flooded-mill/loft-goblins' }));
+  const page = panelPage(t, { game: s, module: both });
+  withParty(page.s, 'cellar');
+  page.sync();
+  const [rats, goblins] = ['cellar-rats', 'loft-goblins'].map((id) => both.data.encounters.find((e) => e.id === id).name);
+  assert.ok(page.card().includes(`${rats} and ${goblins} are staged here.`), page.card());
+  const ids = ['cellar-rats', 'loft-goblins'].flatMap((id) => P.encounterState(page.s, 'flooded-mill', id).ids);
+  const want = P.fightStep(P.fightPlan(page.s, ids, Object.values(page.s.entities).filter((e) => e.kind === 'pc').map((e) => e.id)));
+  page.tap('ask-fight', {});
+  assert.deepEqual(page.sent, [want]);
+});
+
+test('a retired module has no marks on the map', () => {
+  const s = game(), rec = s.campaign.modules['flooded-mill'];
+  const marks = (r) => P.marksFor(byPlace(mod, r, P.placeOpts(s, 'flooded-mill', r)), s, { alias: 'flooded-mill', mod, rec: r });
+  assert.ok(marks(rec).length);
+  assert.deepEqual(marks({ ...rec, status: 'retired' }), []);
+});

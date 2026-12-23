@@ -177,7 +177,7 @@ place stands, worked out on the DM's screen from the DM's own state:
 | **behind** | shown, and nobody of the party is in it | folded; ticked when every item in it is used |
 
 An item is used when: an encounter is `done` (`encounterState`), a handout has been shown to anyone (`state.handouts`,
-found by `from`), a scene has been opened (the record's `opened`). A note is never "used". The first place that is ahead
+found by `from`; solo, where there is nobody to show it to, has been made), a scene has been opened (the record's `opened`). A note is never "used". The first place that is ahead
 is marked **Next**.
 
 ### Decision 4: the desk

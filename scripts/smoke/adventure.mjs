@@ -136,6 +136,12 @@ async function pass(browser, url, label, opts) {
         await shot('3-started');
       });
 
+      await run.do('solo, the Adventure box has its module from the device\'s store: Places lists the rooms', async () => {
+        await openMenu(page, ['dm', 'scenes']);
+        await waitShown(page, '#ap-shown .ap-place', true, 15000);
+        await closeMenu(page);
+      });
+
       await run.do('the DM finds the rats on the map, hidden; the module\'s picture is a file of this device', async () => {
         const rats = await S((st) => Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/cellar-rats' && e.hidden).length);
         if (rats !== 6) throw new Error(`${rats} rats`);

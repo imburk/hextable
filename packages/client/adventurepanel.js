@@ -164,10 +164,10 @@ export function rowPlaces(s, alias, mod, rec) {
 // What byPlace is asked with: the map in play read as it stands now (a room redrawn at the table is read as it is).
 export const placeOpts = (s, alias, rec) => { const from = String(s?.map?.from ?? ''), here = from.startsWith(`${alias}/`) ? from.slice(alias.length + 1) : null; return { record: rec, maps: here === null ? {} : { [here]: s.map } }; };
 const KIND_WORDS = { notes: ['note', 'notes'], encounters: ['fight', 'fights'], scenes: ['scene', 'scenes'], handouts: ['handout', 'handouts'] };
-// Whether an item is used: a fight done, a handout shown to anyone, a scene opened. A note never is.
-export function itemUsed(s, alias, rec, x) {
+// Whether an item is used: a fight done, a handout shown to anyone, a scene opened. A note never is. `solo`: there is nobody to show a handout to, so a made one is used.
+export function itemUsed(s, alias, rec, x, solo = false) {
   if (x.section === 'encounters') return encounterState(s, alias, x.id).status === 'done';
-  if (x.section === 'handouts') { const h = list(s?.handouts).find((y) => y?.from === `${alias}/${x.id}`); return !!h && (h.shown === 'all' || list(h.shown).length > 0); }
+  if (x.section === 'handouts') { const h = list(s?.handouts).find((y) => y?.from === `${alias}/${x.id}`); return !!h && (solo || h.shown === 'all' || list(h.shown).length > 0); }
   if (x.section === 'scenes') return list(rec?.opened).includes(x.id);
   return false;
 }
@@ -176,8 +176,8 @@ const partyRooms = (s) => { const map = s?.map; if (!map || !Array.isArray(map.r
 // How a place of `byPlace` stands for this table: 'here' (someone of the party is in its room, or within 2 cells of a cell in no room), 'ahead' (its room is not shown to the players yet),
 // 'behind' (shown, and nobody of the party is in it); null for the groups Before the map and No place given. A place of a map not in play is 'behind' once the party has been on that map, else
 // 'ahead'; a cell in no room, not here, is 'behind' once all of it is used, else 'ahead'. `used`: how many of its fights, scenes and handouts are used, of `of`.
-export function standing(s, alias, place, rec = s?.campaign?.modules?.[alias]) {
-  const usable = place.items.filter((x) => x.section !== 'notes'), used = usable.filter((x) => itemUsed(s, alias, rec, x)).length, out = (stand) => ({ stand, used, of: usable.length, done: usable.length > 0 && used === usable.length });
+export function standing(s, alias, place, rec = s?.campaign?.modules?.[alias], solo = false) {
+  const usable = place.items.filter((x) => x.section !== 'notes'), used = usable.filter((x) => itemUsed(s, alias, rec, x, solo)).length, out = (stand) => ({ stand, used, of: usable.length, done: usable.length > 0 && used === usable.length });
   if (place.kind !== 'place') return out(null);
   if (s?.map?.from !== `${alias}/${place.map}`) return out(list(rec?.entered).includes(place.map) ? 'behind' : 'ahead');
   const pcs = partyRooms(s);
@@ -192,10 +192,10 @@ export function standing(s, alias, place, rec = s?.campaign?.modules?.[alias]) {
 }
 // The headings of the Places part, in the order of `byPlace`: { key, kind, n, name, levelName, stand, done, next, count, line, items }. `n` numbers the places of the map (not the groups before
 // and after them); `next` is the first place that is ahead; `line` is the folded heading ("3. Grain loft · ahead · 1 note, 1 fight"; a room the author numbered keeps only his number).
-export function placeRows(places, s, alias, rec = s?.campaign?.modules?.[alias]) {
+export function placeRows(places, s, alias, rec = s?.campaign?.modules?.[alias], solo = false) {
   let n = 0, next = false;
   return list(places).map((p) => {
-    const st = standing(s, alias, p, rec), num = p.kind === 'place' ? ++n : null;
+    const st = standing(s, alias, p, rec, solo), num = p.kind === 'place' ? ++n : null;
     const isNext = !next && st.stand === 'ahead'; if (isNext) next = true;
     const by = {}; for (const x of p.items) by[x.section] = (by[x.section] ?? 0) + 1;
     const count = Object.keys(KIND_WORDS).filter((k) => by[k]).map((k) => `${by[k]} ${KIND_WORDS[k][by[k] === 1 ? 0 : 1]}`).join(', ');
@@ -206,7 +206,7 @@ export function placeRows(places, s, alias, rec = s?.campaign?.modules?.[alias])
 }
 // The fights, scenes and handouts of the places the party has just walked into that are not used yet (Decision 4, "On arrival"): one entry for each place and module, keyed so `askStep` asks it once an entry.
 // `mods` as `entering`. -> [{ key, alias, place, placeKey, found: [{ section, id, title }], who }]. A fight is `entering`'s; this names the rest.
-export function arrivals(s, mods) {
+export function arrivals(s, mods, solo = false) {
   const out = [], map = s?.map;
   if (!map || !Array.isArray(map.regions)) return out;
   const pcs = partyRooms(s).filter((x) => x.region);
@@ -217,7 +217,7 @@ export function arrivals(s, mods) {
       if (p.kind !== 'place' || !p.region || map.from !== `${alias}/${p.map}`) continue;
       const who = pcs.filter((x) => x.region.id === p.region).map((x) => x.e.id);
       if (!who.length) continue;
-      const found = p.items.filter((x) => (x.section === 'handouts' || x.section === 'scenes') && !itemUsed(s, alias, rec, x)).map((x) => ({ ...x, title: String(itemOf(mod, rec, x.section, x.id)?.title ?? x.id) }));
+      const found = p.items.filter((x) => (x.section === 'handouts' || x.section === 'scenes') && !itemUsed(s, alias, rec, x, solo)).map((x) => ({ ...x, title: String(itemOf(mod, rec, x.section, x.id)?.title ?? x.id) }));
       if (found.length) out.push({ key: `${alias}/at/${p.region}`, alias, place: p.name, placeKey: `${alias}/${p.region}`, found, who });
     }
   }
@@ -227,21 +227,21 @@ export function arrivals(s, mods) {
 // ---------- the marks on the map (Decision 5, P4) ----------
 const MARK_KIND = { notes: 'note', encounters: 'fight', scenes: 'scene', handouts: 'handout' };
 const titleOf = (mod, rec, x) => { const it = itemOf(mod, rec, x.section, x.id); return String((x.section === 'encounters' || x.section === 'npcs' ? it?.name : it?.title) ?? x.id); };
-const stateWords = (s, alias, rec, x) => (x.section === 'notes' ? 'note' : x.section === 'encounters' ? encounterState(s, alias, x.id).status : x.section === 'scenes' ? (itemUsed(s, alias, rec, x) ? 'opened' : 'not opened') : itemUsed(s, alias, rec, x) ? 'shown' : 'not shown');
+const stateWords = (s, alias, rec, x, solo) => (x.section === 'notes' ? 'note' : x.section === 'encounters' ? encounterState(s, alias, x.id).status : x.section === 'scenes' ? (itemUsed(s, alias, rec, x) ? 'opened' : 'not opened') : solo ? (itemUsed(s, alias, rec, x, solo) ? 'made' : 'not made') : itemUsed(s, alias, rec, x) ? 'shown' : 'not shown');
 // One mark for each place of the map in play that holds an item: { key, level, q, r, symbols: [{ kind, n }], words, faint, lit, cell, found }. `faint`: behind and all used; `lit`: the party is
-// there. `cell`: the place is one cell (a thing in it names what is found there: `found`). None with `on` false, none of a level over `ceiling` (feet: the floors lifted out of the way).
-export function marksFor(places, s, { alias, mod, rec = s?.campaign?.modules?.[alias], on = true, ceiling = Infinity } = {}) {
-  if (!on || !s?.map) return [];
+// there. `cell`: the place is one cell (a thing in it names what is found there: `found`). None with `on` false, none of a retired module, none of a level over `ceiling` (feet: the floors lifted out of the way).
+export function marksFor(places, s, { alias, mod, rec = s?.campaign?.modules?.[alias], on = true, ceiling = Infinity, solo = false } = {}) {
+  if (!on || !s?.map || rec?.status === 'retired') return [];
   const out = [];
   for (const p of list(places)) {
     if (p.kind !== 'place' || s.map.from !== `${alias}/${p.map}` || !p.anchor || !p.items.length) continue;
     const lv = list(s.map.levels).find((l) => l.id === p.level);
     if (!lv || lv.z > ceiling) continue;
-    const st = standing(s, alias, p, rec), by = new Map();
+    const st = standing(s, alias, p, rec, solo), by = new Map();
     for (const x of p.items) by.set(MARK_KIND[x.section], (by.get(MARK_KIND[x.section]) ?? 0) + 1);
     const handouts = p.items.filter((x) => x.section === 'handouts').map((x) => titleOf(mod, rec, x));
     out.push({ key: p.key, level: p.level, q: p.anchor.q, r: p.anchor.r, symbols: ['note', 'fight', 'scene', 'handout'].filter((k) => by.has(k)).map((k) => ({ kind: k, n: by.get(k) })),
-      words: `${p.name}: ${p.items.map((x) => `${titleOf(mod, rec, x)} (${stateWords(s, alias, rec, x)})`).join(', ')}`, faint: st.stand === 'behind' && st.done, lit: st.stand === 'here',
+      words: `${p.name}: ${p.items.map((x) => `${titleOf(mod, rec, x)} (${stateWords(s, alias, rec, x, solo)})`).join(', ')}`, faint: st.stand === 'behind' && st.done, lit: st.stand === 'here',
       cell: !p.region, found: handouts.length ? `${handouts.join(', ')} ${handouts.length === 1 ? 'is' : 'are'} found here` : null });
   }
   return out;
@@ -448,6 +448,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   let last = '', queue = [], pump = null, S = null, dirty = false, pendingShow = null;
   const watch = { asked: new Set(), asks: [], based: null, fight: null, waits: [], waived: new Set() };       // the entry prompt (#1810): what was asked, what waits on the DM, whether the page's first look is taken; the foes a fight began without (#1814): the fight seen, the groups, the ones the DM let go
   const T = () => transport();
+  const solo = () => !!T()?.solo;
 
   // ---- the module copies ----
   const key = (h) => (String(h).startsWith('sha256:') ? String(h) : `sha256:${h}`);
@@ -563,10 +564,11 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const players = (T()?.lobby?.members ?? []).filter((x) => x.role === 'player' && x.approved !== false);
     const handoutLi = (h) => {
       const made = list(S.handouts).find((x) => x?.from === `${alias}/${h.id}`);
-      return item(alias, 'handouts', h, { title: h.title ?? h.id, meta: made ? chip(made.shown === 'all' ? 'shown to everyone' : made.shown?.length ? `shown to ${made.shown.length}` : 'made, not shown') : '', inner: `${h.text ? `<p>${esc(h.text)}</p>` : ''}${h.asset ? '<p class="note">With a picture.</p>' : ''}`, buttons: showTo(h, players) });
+      const done = solo() && made && !handoutSteps(alias, h, S.handouts, null).make;      // solo, made and as the module has it now: the button would do nothing
+      return item(alias, 'handouts', h, { title: h.title ?? h.id, meta: made ? chip(made.shown === 'all' ? 'shown to everyone' : made.shown?.length ? `shown to ${made.shown.length}` : solo() ? 'made' : 'made, not shown') : '', inner: `${h.text ? `<p>${esc(h.text)}</p>` : ''}${h.asset ? '<p class="note">With a picture.</p>' : ''}`, buttons: done ? '' : showTo(h, players) });
     };
     // Places (P3): a heading for each place in the order the party meets it, the place the party is in open, the rest folded to one line; under an open heading the place's items with their buttons.
-    const rows = placeRows(byPlace(m, r, placeOpts(S, alias, r)), S, alias, r), lis = { notes: [notes, noteLi], encounters: [encs, encLi], scenes: [scenes, sceneLi], handouts: [handouts, handoutLi] };
+    const rows = placeRows(byPlace(m, r, placeOpts(S, alias, r)), S, alias, r, solo()), lis = { notes: [notes, noteLi], encounters: [encs, encLi], scenes: [scenes, sceneLi], handouts: [handouts, handoutLi] };
     const opened = (row) => ui.placeOpen.get(stateKey(alias, row.key)) ?? (row.stand === 'here' || rows.length === 1);
     placesShown = { alias, here: rows.filter((x) => x.stand === 'here').map((x) => x.key) };
     parts.push(open(alias, 'places', 'Places', `${inPlay ? '' : `<p class="note">The party is not on a map of ${esc(r.title)}.</p>`}<ol class="ap-places">${rows.map((row) => {
@@ -615,7 +617,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const shown = shownAlias(S, ui.picked);
     const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.map?.regions, S.map?.levels?.map((l) => l.name), ui.armed, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.part], [...ui.placeOpen], marksOn(), shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos]), rows.map((x) => x.offer), !!S.encounter, !!S.map?.holding]);
     if (!force && sig === last) return;
-    if (mount.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { dirty = true; return; }     // never take the text from under a typing hand
+    const held = mount.contains(document.activeElement) ? document.activeElement : null;
+    if (held && /^(INPUT|TEXTAREA|SELECT)$/.test(held.tagName) && held.type !== 'checkbox') { dirty = true; return; }     // never take the text from under a typing hand (a switch holds no text: "Marks on the map" keeps the focus after a tap)
     last = sig; dirty = false;
     const mods = rows.map((x) => `<li class="ap-mod${x.alias === shown ? ' shown' : ''}" data-alias="${esc(x.alias)}">
       <div class="ap-head"><b>${esc(x.title)}</b> <small>edition ${esc(x.version)}</small> ${chip(x.status, `ap-${x.status}`)}${x.current ? chip('in play', 'ap-play') : ''}</div>
@@ -625,6 +628,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     mount.innerHTML = `<h3>Adventure</h3><p class="note">What the modules of this game prepared. Players are sent none of it until you show it.</p><label class="ap-switch"><input type="checkbox" id="ap-marks" ${marksOn() ? 'checked' : ''}> Marks on the map</label>
       <ol class="ap-mods" id="ap-mods">${mods}</ol><div class="row">${btn('Add a module…', 'data-do="add"', 'quiet')}</div>
       <div id="ap-shown" data-alias="${esc(shown ?? '')}"><h4>${esc(rec(shown)?.title ?? '')}</h4>${body(shown)}</div>`;
+    if (held?.id === 'ap-marks') mount.querySelector('#ap-marks')?.focus({ preventScroll: true });       // a keyboard stays on the switch
     fit();
     scrollHere();
   }
@@ -654,7 +658,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   function marks() {
     const from = String(S?.map?.from ?? ''), alias = from.split('/')[0], m = copies.get(alias), r = rec(alias);
     if (!S || !isDM() || !m || !r || r.missing || !marksOn()) return [];
-    try { return marksFor(byPlace(m, r, placeOpts(S, alias, r)), S, { alias, mod: m, rec: r }); } catch { return []; }
+    try { return marksFor(byPlace(m, r, placeOpts(S, alias, r)), S, { alias, mod: m, rec: r, solo: solo() }); } catch { return []; }
   }
 
   // ---- the prompt when the party walks into a staged encounter's room (#1810): a card for the DM alone, kept out of the panel and clear of the middle of the map ----
@@ -665,11 +669,11 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const a = isDM() ? watch.asks[0] : null, w = isDM() && !a ? watch.waits : [];
     if (!a && !w.length) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; delete card.dataset.key; } return; }
     // #2022 (P3): one card for a place: the fight staged there, and what else there is not used yet ("Found here: …" with Show to…, "A scene here: …" with Open).
-    const group = a ? watch.asks.filter((x) => x.placeKey === a.placeKey) : [], fight = group.find((x) => !x.found), found = group.flatMap((x) => (x.found ?? []).map((f) => ({ ...f, alias: x.alias })));
+    const group = a ? watch.asks.filter((x) => x.placeKey === a.placeKey) : [], fights = group.filter((x) => !x.found), found = group.flatMap((x) => (x.found ?? []).map((f) => ({ ...f, alias: x.alias })));
     const players = (T()?.lobby?.members ?? []).filter((x) => x.role === 'player' && x.approved !== false);
     const foundRow = (f) => `<div class="ap-found" data-k="${esc(`${f.section}/${f.id}`)}" data-alias="${esc(f.alias)}"><p>${f.section === 'handouts' ? 'Found here' : 'A scene here'}: ${esc(f.title)}</p><div class="row">${f.section === 'handouts' ? showTo(f, players) : btn('Open', 'data-do="ask-open"')}</div></div>`;
     const key = a ? `${a.placeKey}|${group.map((x) => x.key).join(',')}|${found.map((f) => f.id).join(',')}|${players.map((p) => p.id).join(',')}` : `wait|${w.map((g) => `${g.key}:${g.ids.join(',')}:${g.shown}`).join('|')}`;
-    const html = a ? `<p>The party is in ${esc(a.place)}.${fight ? ` ${esc(fight.name)} is staged here.` : ''}</p>${found.map(foundRow).join('')}<div class="row">${fight ? btn('Start the fight', 'data-do="ask-fight"') : ''}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`
+    const html = a ? `<p>The party is in ${esc(a.place)}.${fights.length ? ` ${esc(fights.map((x) => x.name).join(' and '))} ${fights.length === 1 ? 'is' : 'are'} staged here.` : ''}</p>${found.map(foundRow).join('')}<div class="row">${fights.length ? btn('Start the fight', 'data-do="ask-fight"') : ''}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`
       : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">Show it brings them into the fight now.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
     if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
     card.hidden = false;
@@ -691,9 +695,9 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       if (sec === 'scenes') return go(sceneSteps(row.dataset.alias, it, itemsOf(m, rec(row.dataset.alias), 'npcs'), S.scene));
       return go([handoutSteps(row.dataset.alias, it, S.handouts, null).make]);
     }
-    const f = watch.asks.find((x) => x.placeKey === a.placeKey && !x.found);
-    if (b.dataset.do !== 'ask-fight' || !f) return;
-    const plan = fightPlan(S, encounterState(S, f.alias, f.id).ids, f.who);
+    const fights = watch.asks.filter((x) => x.placeKey === a.placeKey && !x.found);       // one fight of all that is staged in the place
+    if (b.dataset.do !== 'ask-fight' || !fights.length) return;
+    const plan = fightPlan(S, fights.flatMap((f) => encounterState(S, f.alias, f.id).ids), fights.flatMap((f) => f.who));
     if (!plan) return void toast('The fight is too spread out to start from here. Use Call for initiative.', true);
     go([fightStep(plan)]);                    // the card goes when the fight is on (`look`), so a tap that was refused leaves it standing
   });
@@ -716,7 +720,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (watch.based === null) watch.based = rows.length ? false : true;
     const loaded = mods.length === rows.length;
     if (!watch.based && !loaded) return drawAsk();
-    const here = [...entering(S, mods), ...arrivals(S, mods)], step = askStep(watch.asked, here, { silent: !watch.based, fight: !!S.encounter });
+    const here = [...entering(S, mods), ...arrivals(S, mods, solo())], step = askStep(watch.asked, here, { silent: !watch.based, fight: !!S.encounter });
     watch.asked = step.asked; watch.based = true;
     const keep = watch.asks.filter((a) => !S.encounter && here.some((x) => x.key === a.key)).map((a) => here.find((x) => x.key === a.key));       // a found line that is used goes from the card
     watch.asks = [...keep, ...step.show.filter((x) => !keep.some((a) => a.key === x.key))];
