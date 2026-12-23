@@ -469,10 +469,15 @@ the 6 hidden ones to the players") began a fight of the heroes alone. The rules 
 - **A staged start shows the rooms the encounter's own creatures stand in** (in the arena, on whatever level they are)
   before the fight starts, in the same action, and takes them in, revealing the hidden ones as every call does. The
   creatures of those rooms that are not the encounter's own come in by the room, as with the room already shown. A room
-  of the module's list with none of the encounter's own in it is not shown. `encounter.apart` is only for creatures that
-  are neither the encounter's own nor of its rooms. A refused start shows nothing (engine `dm.js`, `showOwnRooms`).
+  of the module's list with none of the encounter's own in it is not shown. A hidden creature in those rooms that is not
+  the encounter's own is the DM's: it stays hidden and out (in `apart`, neither named nor counted). `encounter.apart` is
+  otherwise only for creatures that are neither the encounter's own nor of its rooms. A refused start shows nothing
+  (engine `dm.js`, `showOwnRooms`). The card names the rooms it will show as well as the hidden ones ("Starting shows
+  the 6 hidden ones and 4. Great hall to the players.", `startAsk`), and asks even with no hidden one when it shows a room.
 - **Showing a room during a fight brings in the foes a module staged hidden there** (`enc`), as the DM's note at the
-  call ("Show … and they join the fight at once") says. One the DM hid himself stays his own; one a staged fight left
-  apart is offered, not joined, as before (engine `world.js`, `revealRegion`).
+  call ("Show … and they join the fight at once") says, whether the DM shows the room or the party walks in. One the DM
+  hid himself stays his own: one spawned hidden, and a staged one he hid again with Hide (`dmHid`, set by `reveal` with
+  `hidden: true`, taken off when it is shown; withheld from players). One a staged fight left apart is offered, not
+  joined, as before (engine `world.js`, `revealRegion`).
 - **The two cards' buttons differ:** the foes' card says "Bring the 6 foes in" ("Bring the foe in" for one); the heroes'
   card under it names them, "Bring Sanator and Jed in".

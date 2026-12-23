@@ -603,7 +603,7 @@ async function panelPass(browser, url, label, opts) {
         await closeMenu(dm);
         await tap(dm, '#ap-ask [data-do="ask-fight"]');
         // #2078: the rats are staged hidden; the card says that starting shows them, with Start the fight and Not yet, and nothing is sent before the DM answers.
-        await wait(dm, () => /Starting shows the \d+ hidden ones to the players\./.test(document.getElementById('ap-ask').textContent), null, 10000);
+        await wait(dm, () => /Starting shows the \d+ hidden ones(, [^.]+?| and [^.]+?)? to the players\./.test(document.getElementById('ap-ask').textContent), null, 10000);
         if (await dm.evaluate(() => !!window.hextable.state.encounter)) throw new Error('the fight began before the DM answered');
         if (!(await dm.$('#ap-ask [data-do="ask-back"]'))) throw new Error('no Not yet on the question');
         await tap(dm, '#ap-ask [data-do="ask-go"]');

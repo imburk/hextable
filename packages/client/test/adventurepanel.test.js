@@ -673,7 +673,7 @@ test('two fights staged in one room: the card names both and starts one fight wi
   // #2078: the card says first that starting shows the hidden ones (the staged creatures are hidden); the step names both encounters and their room, so the engine takes their creatures and that room's, never the next room's.
   page.tap('ask-fight', {});
   assert.deepEqual(page.sent, [], 'nothing is sent before the DM answers');
-  assert.match(page.card(), /Starting shows the \d+ hidden ones to the players\./);
+  assert.match(page.card(), /Starting shows the \d+ hidden ones(, [^<]+)? to the players\./, 'and (#2093) the rooms not yet shown that it shows');
   assert.match(page.card(), /data-do="ask-go"[^>]*>Start the fight<[\s\S]*data-do="ask-back"[^>]*>Not yet</);
   page.tap('ask-back', {});
   assert.ok(page.card().includes(`${rats} and ${goblins} are staged here.`), 'Not yet brings the card back');
@@ -789,4 +789,24 @@ test('KT53 (#2078): a staged fight takes the party on its rooms\' levels: a hero
   assert.equal(P.askWords(1), 'Starting shows the hidden one to the players.');
   assert.equal(P.askWords(6), 'Starting shows the 6 hidden ones to the players.');
   assert.deepEqual(P.hiddenOf(s, rats), rats.filter((id) => s.entities[id].hidden));
+});
+
+test('#2093 (review): the card names the rooms a staged start will show, with or without hidden ones; nothing new to show, no question', () => {
+  const s = game();
+  const rats = P.encounterState(s, 'flooded-mill', 'cellar-rats').ids;
+  const e = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'encounters').find((x) => x.id === 'cellar-rats');
+  const rooms = P.encounterRooms(s, e);
+  withParty(s, rooms[0]);
+  const f = [{ key: 'flooded-mill/cellar-rats', rooms, ids: rats }];
+  const sf = s.entities[rats[0]].pos && s.map.regions.find((r) => r.id === rooms[0]), name = String(sf.name || sf.id);
+  sf.revealed = false;
+  rats.forEach((id) => { delete s.entities[id].hidden; });
+  assert.deepEqual(P.roomsShown(s, rats, P.stagedFight(s, f).plan), [name]);
+  assert.equal(P.startAsk(s, f), `Starting shows ${name} to the players.`, 'no hidden one, but a room is shown: the card says so');
+  s.entities[rats[0]].hidden = true;
+  assert.equal(P.startAsk(s, f), `Starting shows the hidden one and ${name} to the players.`);
+  assert.equal(P.askWords(6, ['4. Great hall', '4a. Gallery']), 'Starting shows the 6 hidden ones, 4. Great hall and 4a. Gallery to the players.');
+  sf.revealed = true;
+  delete s.entities[rats[0]].hidden;
+  assert.equal(P.startAsk(s, f), '', 'nothing new to show: no question');
 });

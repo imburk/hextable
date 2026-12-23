@@ -909,8 +909,9 @@ export function revealRegion(s, r, ev) {
     // But one a fight started from a staged encounter left out as another room's (`encounter.apart`, #2078), hidden or not: it does not join by being seen. It is a foe left out of the fight from now on
     // (encounter.js `standingOut`), so the desk offers it to the DM (Bring them in: `joinFight` with `foes`), who adds it or not.
     if (leaveApart(s, e)) continue;
-    // A foe a module staged (`enc`) is hidden only until its room is shown (#2024): the DM's note at the call says it joins when that room is shown, and it does (KT54, #2093). One the DM hid himself stays his own.
-    if (!e.hidden || (e.enc && e.side === 'foe')) joinEncounter(s, e, ev);
+    // A foe a module staged (`enc`) is hidden only until its room is shown (#2024): the DM's note at the call says it joins when that room is shown, and it does (KT54, #2093). One the DM hid himself stays his own: a spawned hidden creature
+    // (no `enc`), and a staged one he hid again with Hide (`dmHid`, dm.js `reveal`), whether the room is shown by hand or by the party walking in (`lookAround`).
+    if (!e.hidden || (e.enc && e.side === 'foe' && !e.dmHid)) joinEncounter(s, e, ev);
   }
 }
 // Party members see the region they stand in and any region they stand beside with nothing
@@ -1496,6 +1497,7 @@ export function sizeEnd(s, ev, t, was, now, name) {
 export function reveal(s, e, ev) {
   if (!e.hidden) return;
   delete e.hidden;
+  delete e.dmHid;
   ev.push({ type: 'revealed', id: e.id });
 }
 // It stops hiding (the Hide rules are in features.js, with the hide action).

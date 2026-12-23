@@ -234,3 +234,35 @@ test("KT54: a plain call leaves the hidden staged foes of a room not shown out a
   assert.ok(!inOrder(s, "Lurker") && named(s, "Lurker").hidden, "the DM's own hidden creature is not brought in by the room");
   assert.ok(!inOrder(s, "Skeleton 1"), "the barracks is still not shown");
 });
+
+test("#2093 (review): a staged foe the DM hid again himself stays his own when its room is shown, by hand or by the party walking in; Reveal takes the mark off", () => {
+  for (const how of ["by hand", "walking in"]) {
+    const s = atTheDoors();
+    const g1 = named(s, "Gargoyle 1");
+    must(s, { type: "reveal", actor: g1.id, hidden: false });
+    assert.ok(!g1.hidden && !g1.dmHid);
+    must(s, { type: "reveal", actor: g1.id, hidden: true });
+    assert.ok(g1.hidden && g1.dmHid, "hidden by the DM himself");
+    must(s, { type: "startEncounter", center: CENTER, radius: RADIUS });
+    if (how === "by hand") must(s, { type: "revealRegion", region: "hall", revealed: true });
+    else must(s, { type: "place", actor: "wizard", to: { q: 2, r: 0 } });
+    assert.equal(hall(s).revealed, true, how);
+    assert.ok(inOrder(s, "Gargoyle 2") && inOrder(s, "Gargoyle 3"), `the module's hidden ones join (${how})`);
+    assert.ok(!inOrder(s, "Gargoyle 1") && g1.hidden, `the one the DM hid again stays his (${how})`);
+    assert.ok(!JSON.stringify(view(s, PAT)).includes("dmHid"), "players are not sent the mark");
+    must(s, { type: "reveal", actor: g1.id, hidden: false });
+    assert.ok(!g1.dmHid, "Reveal takes the mark off");
+  }
+});
+
+test("#2093 (review): a staged start leaves a hidden creature of a newly shown room that is not the encounter's own hidden and out (the card counted only its own)", () => {
+  const s = atTheDoors();
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: -1, r: 0 }, name: "Lurker", hidden: true });
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: -1, r: 1 }, name: "Cook" });
+  const r = start(s);
+  assert.ok(inOrder(s, "Gargoyle 1") && inOrder(s, "Cook"), "its own and the room's seen creature fight");
+  const lurker = named(s, "Lurker");
+  assert.ok(!inOrder(s, "Lurker") && lurker.hidden, "the hidden one is left as it was");
+  assert.ok(!r.events.some((e) => e.type === "revealed" && e.id === lurker.id));
+  assert.ok(!told(r, s).includes("Lurker"));
+});

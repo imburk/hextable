@@ -394,6 +394,7 @@ export const handlers = {
       !e.hidden || fail(`${e.name} is already hidden.`);
       !inFight(s, e.id) || fail(`${e.name} is in the fight and can't be hidden.`);
       e.hidden = true;
+      e.dmHid = true;                                                    // the DM's own from now on, whoever staged it: showing its room does not bring it in (world.js `revealRegion`, #2093); `reveal` takes the mark off
       ev.push({ type: 'concealed', id: e.id });
     } else {
       (e.hidden || e.hiding) || fail(`${e.name} isn't hidden.`);
@@ -783,11 +784,14 @@ function stagedFight(s, a) {
   // KT53 (finding 4): the party members of the fight are those in the arena on a level of its rooms (or of its own creatures); one on another level (the cellar under the yard) is not pulled in: the desk offers
   // the party members outside a fight to the DM (`joinFight`, #671), and `joinFight` takes only those the fight can reach by the rules.
   const partyIn = (e) => !levels.size || levels.has(surf(e)?.level.id);
-  return { only: (e) => (e.side === 'party' ? partyIn(e) : keys.has(e.enc) || rooms.has(roomOf(e))), own: (e) => keys.has(e.enc) };
+  // A hidden creature in its rooms that is not the encounter's own is the DM's (#2093, review): the card counts only the encounter's own hidden ones, so the start leaves it hidden and out (in `apart`, so it is
+  // neither named nor counted; the DM's Reveal makes it a foe left out the desk offers, as for another room's).
+  return { only: (e) => (e.side === 'party' ? partyIn(e) : keys.has(e.enc) || (rooms.has(roomOf(e)) && !e.hidden)), own: (e) => keys.has(e.enc) };
 }
 // KT54 (#2093): a staged start is the DM saying, past the card's "Starting shows the hidden ones", that the encounter's own creatures fight now. So the rooms they stand in that the party has not been shown are shown
 // first (in the arena, on whatever level they are), and the start then takes them as it takes any creature standing where the party has been shown, revealing the hidden ones ("nobody fights unseen"). Without this a
-// party at the hall's doors started a fight with nobody in it. The creatures of those rooms that are not the encounter's own come in by the room, as they would with the room already shown. Nothing else is shown: a room
+// party at the hall's doors started a fight with nobody in it. The creatures of those rooms that are not the encounter's own come in by the room, as they would with the room already shown, but
+// one hidden stays the DM's (`only` above). Nothing else is shown: a room
 // of the module's list with none of the encounter's own in it stays as it is. Done before the start's own checks; a refused start puts it back (apply()).
 function showOwnRooms(s, center, radius, own, ev) {
   const G = gridOf(s.map);
