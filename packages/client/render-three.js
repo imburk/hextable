@@ -1078,18 +1078,13 @@ export class ThreeRenderer {
     const t = this.theme?.tiles ?? {}, data = sig ? GD.buildGrounds(map, { grass: t.grass, rock: t.rock }) : null;
     this.gr.data = data;
     if (!data) return;
-    // A new map with a backdrop is first seen looking out to sea past the party, toward the side of the headland it stands on: drawn back to the farthest zoom and
-    // a little lowered, so the party, the keep beside it, its cliff, the sea and the sky are in view (the app's own following moves the middle, not the turn). Only once
-    // per map: a backdrop the DM changes keeps the view where it is.
+    // A new map with a backdrop is first seen from behind the party, looking over it at the headland and out to sea (grounds.js firstYaw), drawn back to the
+    // farthest zoom and as low as the cameras go, so with the lens of a shallow view (lensShift) the party is in the foreground and the keep, its cliff, the sea
+    // and the sky beyond (the app's own following moves the middle, not the turn). Only once per map: a backdrop the DM changes keeps the view where it is.
     if (data.seaward && map.id !== this.gr.framed) {
       this.gr.framed = map.id;
       const pc = Object.values(this.state.entities).find((e) => e.side === 'party' && e.pos), w = pc ? spot(map, pc, pc.pos) : { x: data.centre[0], z: data.centre[1] };
-      // #2068 look pass: the camera stands inland, behind the party as seen from the middle of the headland, and looks past the party at the keep with the sea
-      // beyond it and the horizon in view (Three's camera is at the focus plus this way); a party at the middle is looked at from the mainland's side.
-      const v = [w.x - data.centre[0], w.z - data.centre[1]], vl = Math.hypot(...v), out = vl > 2 ? [v[0] / vl, v[1] / vl] : [0, 0];
-      // Turned a third of a right angle off that line, toward the party's own side of the headland, so the keep is seen three-quarters on with its cliff and the sea beside it.
-      const dir = [out[0] - data.seaward[0] * 0.7, out[1] - data.seaward[1] * 0.7], side = [-data.seaward[1], data.seaward[0]], sgn = side[0] * v[0] + side[1] * v[1] < 0 ? 1 : -1;
-      Object.assign(this.cam, { yaw: Math.atan2(dir[0], dir[1]) + sgn * 0.55, yawGoal: null, pitch: 0.47, dist: ZOOM.max });
+      Object.assign(this.cam, { yaw: GD.firstYaw(data, [w.x, w.z], GD.sunAt(this.state?.clock ?? 480, data.sky) ?? SUN), yawGoal: null, pitch: 0.47, dist: ZOOM.max });
     }
     const u = this.u, mesh = (geom, mat, order) => { const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; this.scene.add(m); this.gr.meshes.push(m); return m; };
     const tris = (arr) => {
@@ -1100,16 +1095,19 @@ export class ThreeRenderer {
     const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFill: u.fill, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: GD.LAND_VS, fragmentShader: GD.LAND_FS, side: THREE.DoubleSide });
     this.gr.land = [];
     for (const arr of [data.land, data.fill, data.cliff]) if (arr.length) { const m = mesh(tris(arr), landMat, -2); m.layers.enable(1); this.gr.land.push(m); }       // the land and the cliff cast shadows into the map's sun as the walls do
+    const deep = { value: new THREE.Vector3(0.02, 0.14, 0.22) };       // the deep water's colour, shared with the sky's sea past the far plane
     if (data.sea) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(data.sea.pos, 3)); g.setAttribute('aShore', new THREE.BufferAttribute(data.sea.shore, 1)); g.setIndex(data.sea.index);
       const lake = data.sea.kind === 'lake';
+      deep.value.set(...(lake ? [0.05, 0.16, 0.17] : [0.02, 0.14, 0.22]));
       this.gr.sea = mesh(g, new THREE.ShaderMaterial({ uniforms: { uTime: u.time, uAmp: { value: lake ? 0.06 : 0.16 }, uFoam: { value: lake ? 0.35 : 1 }, uFog: u.fog, uCloud: u.cloud, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uGrade: u.grade, uEye: u.eye,
-        uDeep: { value: new THREE.Vector3(...(lake ? [0.05, 0.16, 0.17] : [0.02, 0.14, 0.22])) }, uShallow: { value: new THREE.Vector3(...(lake ? [0.12, 0.28, 0.25] : [0.07, 0.36, 0.4])) } }, vertexShader: GD.SEA_VS, fragmentShader: GD.SEA_FS }), -1);
+        uDeep: deep, uShallow: { value: new THREE.Vector3(...(lake ? [0.12, 0.28, 0.25] : [0.07, 0.36, 0.4])) } }, vertexShader: GD.SEA_VS, fragmentShader: GD.SEA_FS }), -1);
     }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-    this.gr.sky = mesh(sg, new THREE.ShaderMaterial({ uniforms: { uInvVP: u.invVP, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uTime: u.time, uCloud: u.cloud }, vertexShader: GD.SKY_VS, fragmentShader: GD.SKY_FS, depthWrite: false, depthFunc: THREE.LessEqualDepth }), 999);
+    this.gr.sky = mesh(sg, new THREE.ShaderMaterial({ uniforms: { uInvVP: u.invVP, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uTime: u.time, uCloud: u.cloud,
+      uEye: u.eye, uDeep: deep, uGrade: u.grade, uSeaY: { value: data.sea?.y ?? 0 }, uSea: { value: data.sea ? 1 : 0 }, uSeaward: { value: new THREE.Vector2(...(data.seaward ?? [0, 0])) } }, vertexShader: GD.SKY_VS, fragmentShader: GD.SKY_FS, depthWrite: false, depthFunc: THREE.LessEqualDepth }), 999);
   }
   #groundsFree() {
     const mats = new Set();
@@ -1376,7 +1374,7 @@ export class ThreeRenderer {
   }
   // The camera's matrices as the last frame left them, made again when anything they come from has changed since (a tap, `screenOf` and the like are
   // asked between frames, and a table at rest has no frame to bring them up to date: the editor sets `inset` and its caller asks at once, #1400).
-  #camKey() { const c = this.cam; return `${c.x},${c.y},${c.z},${c.yaw},${c.pitch},${c.dist},${this.inset},${this.canvas.width},${this.canvas.height}`; }
+  #camKey() { const c = this.cam; return `${c.x},${c.y},${c.z},${c.yaw},${c.pitch},${c.dist},${this.inset},${this.canvas.width},${this.canvas.height},${!!this.gr?.data}`; }
   get C() {
     if (!this.Cs) return null;
     const k = this.#camKey();
@@ -1390,7 +1388,7 @@ export class ThreeRenderer {
     cam.position.set(c.x + c.dist * cp * Math.sin(c.yaw), c.y + c.dist * Math.sin(c.pitch), c.z + c.dist * cp * Math.cos(c.yaw));
     cam.up.set(0, 1, 0); cam.lookAt(c.x, c.y, c.z);
     cam.aspect = this.canvas.width / this.canvas.height; cam.updateProjectionMatrix();
-    const shift = this.inset / (this.canvas.clientHeight || 1);
+    const shift = this.inset / (this.canvas.clientHeight || 1) + (this.gr?.data ? GD.lensShift(c.pitch) : 0);       // a shallow view over a backdrop has the horizon in it (grounds.js lensShift)
     cam.projectionMatrix.elements[9] = -shift;
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     cam.updateMatrixWorld(true);

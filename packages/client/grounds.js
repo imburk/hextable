@@ -93,14 +93,17 @@ export function buildGrounds(map, colours = {}) {
     joined[i] = lr <= eo ? 1 : 0;
     edge[i] = joined[i] ? Math.max(rIn[i], lr) : eo;
   }
-  const inHeadland = (x, zz, slack = 0) => { const a = Math.atan2(zz - cz, x - cx), f = ((((a / TAU) * n) % n) + n) % n, i = Math.round(f) % n; return !joined[i] && Math.hypot(x - cx, zz - cz) <= edge[i] + slack; };
+  // Whether a point is on the headland's land: within its edge on its spoke. A joined spoke's land runs out to the mainland's line, so the stretch of the line where
+  // the headland meets the mainland is inside it (look pass 2 of #2068: the mainland's cliff was drawn there, under the headland's grass, and showed through it
+  // as dark stubs wherever the land rolled a little lower than the cliff top).
+  const inHeadland = (x, zz, slack = 0) => { const a = Math.atan2(zz - cz, x - cx), f = ((((a / TAU) * n) % n) + n) % n, i = Math.round(f) % n; return Math.hypot(x - cx, zz - cz) <= edge[i] + slack; };
   const yTo = drop ? drop.to * UNIT + LIFT : yLand;
   const height = Math.max(0, yLand - yTo), slope = drop?.face === 'slope';
   const footPush = (f, a) => (slope ? f * height * 1.15 : f * height * 0.14 + 1.4 * (fbm(a * 9, f * 5 + 2) - 0.5) * Math.sin(Math.PI * Math.min(1, f * 1.4)));
   const kind = land?.kind ?? 'grass';
   const base = colours[kind] ?? { grass: [0.43, 0.56, 0.33], rock: [0.47, 0.45, 0.42], sand: [0.78, 0.71, 0.53] }[kind];
   const at = (i, r) => { const a = (i / n) * TAU; return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]; };
-  const out = { land: [], cliff: [], fill: [], tris: 0 };
+  const out = { land: [], cliff: [], fill: [], tris: 0 }, junctions = [];
   const push = (arr, p, nrm, c) => arr.push(p[0], p[1], p[2], nrm[0], nrm[1], nrm[2], c[0], c[1], c[2]);
   const triN = (a, b, c) => { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; const x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(...x) || 1; return [x[0] / l, x[1] / l, x[2] / l]; };
 
@@ -119,6 +122,22 @@ export function buildGrounds(map, colours = {}) {
         for (const tri of [[a, c, b], [a, d, c]]) { const nn = triN(...tri); const up = nn[1] < 0 ? nn.map((v) => -v) : nn; for (const p of tri) push(out.land, p, up, colourAt(p[0], p[2])); }
       }
     }
+    // Where the headland's edge leaves the mainland's line (a spoke that reaches the line beside one that stops short of it), the land between the two spokes'
+    // edge points and the line is filled, and the gap's open side (from the short spoke's edge to the line along it) gets its own face below (look pass 2 of #2068:
+    // without it the ground had a hole there, through which the faces under it showed as grey wedges).
+    if (ml && drop) for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if (joined[i] === joined[j]) continue;
+      const a = joined[i] ? i : j, b = joined[i] ? j : i, lr = lineR(b);
+      if (!Number.isFinite(lr) || lr - edge[b] < 0.05) continue;
+      const pa = at(a, edge[a]), pb = at(b, edge[b]), qb = at(b, lr), y = yLand - 0.01;
+      const tri = [[pa[0], y, pa[1]], [pb[0], y, pb[1]], [qb[0], y, qb[1]]];
+      for (const p of tri) push(out.land, p, [0, 1, 0], colourAt(p[0], p[2]));
+      const t = [qb[0] - pb[0], qb[1] - pb[1]], tl = Math.hypot(...t) || 1;
+      let away = [-t[1] / tl, t[0] / tl];
+      if (away[0] * (pa[0] - pb[0]) + away[1] * (pa[1] - pb[1]) > 0) away = [-away[0], -away[1]];
+      junctions.push({ p: pb, q: qb, away, a: (b / n) * TAU });
+    }
     // The mainland: a grid along and away from its coast, a little under the headland's land where they meet.
     if (ml) {
       const S = [0, 2, 4, 6, 9, 12, 16, 21, 27, 35, 45, 58, 75, 100, 135, 180, FAR], along = [...S.slice(1).reverse().map((v) => -v), ...S], inl = [0, 1, 3, 6, 10, 16, 24, 35, 50, 70, 100, 150, FAR];
@@ -128,23 +147,24 @@ export function buildGrounds(map, colours = {}) {
         for (const tri of [[p, r, q], [p, d, r]]) { const nn = triN(...tri); const up = nn[1] < 0 ? nn.map((v) => -v) : nn; for (const v of tri) push(out.land, v, up, colourAt(v[0], v[2])); }
       }
     }
-    // The cells inside the outline that the map has no tile in and the outside reaches (a bay of the outline): flat hexes of land.
+    // The cells inside the outline that the map has no tile in (a bay of the outline, or ground the viewer was not sent): flat hexes of land. Every cell of
+    // the grid within the inner edge is looked at (no flood out from the tiles sent, which a narrow place in the outline could stop); the holes inside the tiles
+    // (a stair well, a pit) are in `filled` and stay open.
     const G = fp.G;
     if (G.kind === 'hex') {
-      const seen = new Set(fp.filled), front = [...fp.filled].map((k) => { const [q, r] = k.split(',').map(Number); return { q, r }; });
-      for (let step = 0; step < 60 && front.length; step++) {
-        const next = [];
-        for (const h of front) for (const nb of G.neighbors(h)) {
-          const k = col(nb);
-          if (seen.has(k)) continue;
-          seen.add(k);
-          const w = G.toWorld(nb), a = Math.atan2(w.z - cz, w.x - cx), i = ((Math.round((a / TAU) * n) % n) + n) % n, d = Math.hypot(w.x - cx, w.z - cz);
-          if (d - 1 > rIn[i] + 0.2) continue;              // wholly outside the inner edge: the rings cover it
-          next.push(nb);
-          const c = [w.x, yLand + 0.012, w.z], ring6 = Array.from({ length: 6 }, (_, m) => { const t = Math.PI / 6 + (m * Math.PI) / 3; return [w.x + Math.cos(t) * 1.02, yLand + 0.012, w.z + Math.sin(t) * 1.02]; });
-          for (let m = 0; m < 6; m++) for (const p of [c, ring6[(m + 1) % 6], ring6[m]]) push(out.fill, p, [0, 1, 0], colourAt(p[0], p[2]));
-        }
-        front.length = 0; front.push(...next);
+      let R = 0; for (let i = 0; i < n; i++) R = Math.max(R, rIn[i] + 1.5);
+      const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => G.fromWorld(cx + sx * R, cz + sz * R));
+      const q0 = Math.min(...corners.map((h) => h.q)), q1 = Math.max(...corners.map((h) => h.q)), r0 = Math.min(...corners.map((h) => h.r)), r1 = Math.max(...corners.map((h) => h.r)), pad = r1 - r0;
+      for (let r = r0; r <= r1; r++) for (let q = q0 - pad; q <= q1 + pad; q++) {
+        const h = { q, r }, k = col(h);
+        if (fp.filled.has(k)) continue;
+        const w = G.toWorld(h), a = Math.atan2(w.z - cz, w.x - cx), i = ((Math.floor((a / TAU) * n) % n) + n) % n, d = Math.hypot(w.x - cx, w.z - cz);
+        // Wholly outside the inner edge (the rings cover it), as the farthest of the spokes round it has it: where the edge steps out from one spoke to the next,
+        // the rings start on the line between them and a cell inside that line is the fill's.
+        let reach = 0; for (let o = -1; o <= 2; o++) reach = Math.max(reach, rIn[(i + o + n) % n]);
+        if (d - 1 > reach + 0.2) continue;
+        const c = [w.x, yLand + 0.012, w.z], ring6 = Array.from({ length: 6 }, (_, m) => { const t = Math.PI / 6 + (m * Math.PI) / 3; return [w.x + Math.cos(t) * 1.02, yLand + 0.012, w.z + Math.sin(t) * 1.02]; });
+        for (let m = 0; m < 6; m++) for (const p of [c, ring6[(m + 1) % 6], ring6[m]]) push(out.fill, p, [0, 1, 0], colourAt(p[0], p[2]));
       }
     }
   }
@@ -167,12 +187,20 @@ export function buildGrounds(map, colours = {}) {
         for (const tri of [[a, b, c], [a, c, d]]) { const nn = triN(...tri); for (const p of tri) push(out.cliff, p, nn, tone(p, (yLand - p[1]) / (height + 0.6))); }
       }
     }
+    // The open side of each gap filled where the headland leaves the mainland's line: the same face, from the short spoke's edge to the line.
+    for (const J of junctions) {
+      const S = 3, Pj = (s, f) => { const push = footPush(f, J.a + s), x = J.p[0] + (J.q[0] - J.p[0]) * s + J.away[0] * push, zz = J.p[1] + (J.q[1] - J.p[1]) * s + J.away[1] * push; return [x, yLand - f * (height + 0.6), zz]; };
+      for (let m = 0; m < S; m++) for (let k = 0; k < CLIFF_ROWS; k++) {
+        const f0 = k / CLIFF_ROWS, f1 = (k + 1) / CLIFF_ROWS, a = Pj(m / S, f0), b = Pj((m + 1) / S, f0), c = Pj((m + 1) / S, f1), d = Pj(m / S, f1);
+        for (const tri of [[a, b, c], [a, c, d]]) { let nn = triN(...tri); if (nn[0] * J.away[0] + nn[2] * J.away[1] < 0) { tri.reverse(); nn = triN(...tri); } for (const p of tri) push(out.cliff, p, nn, tone(p, (yLand - p[1]) / (height + 0.6))); }
+      }
+    }
     // The mainland's coast: the same face along its line, toward the sea, every 2 units out to the far plane, but not where the headland stands on it.
     if (ml) {
       const Q = (sv, f) => { const push = footPush(f, sv * 0.05 + 3), x = ml.o[0] + ml.t[0] * sv - ml.d[0] * push, zz = ml.o[1] + ml.t[1] * sv - ml.d[1] * push; return [x, yLand - f * (height + 0.6), zz]; };
       for (let sv = -FAR; sv < FAR; sv += 2) {
         const top0 = Q(sv, 0), top1 = Q(sv + 2, 0);
-        if (inHeadland(top0[0], top0[2], 0.5) && inHeadland(top1[0], top1[2], 0.5)) continue;
+        if (inHeadland(top0[0], top0[2], 0.5) || inHeadland(top1[0], top1[2], 0.5)) continue;
         if (Math.hypot(top0[0] - cx, top0[2] - cz) > FAR) continue;
         for (let k = 0; k < CLIFF_ROWS; k++) {
           const f0 = k / CLIFF_ROWS, f1 = (k + 1) / CLIFF_ROWS, a = Q(sv, f0), b = Q(sv + 2, f0), c = Q(sv + 2, f1), d = Q(sv, f1);
@@ -248,6 +276,18 @@ export function sunAt(clock, mode = 'clock') {
   return [(x / l) * Math.cos(el), Math.sin(el), (z / l) * Math.cos(el)];
 }
 
+// The turn of the first view of a backdrop with a mainland (look pass 2 of #2068; render-three.js, as its camera's yaw: the eye is at the middle plus
+// [sin, cos] of it): from behind the party at `at` as seen from the middle of the headland, so it looks over the party at the keep and out to sea; leaning a
+// little to the mainland's side, so the view runs along the headland and not across a bay; and turned FIRST_TURN toward the sun (`sun`, sunAt's way), so a low
+// sun's warm haze leans into the picture (no more, so a phone's narrow view keeps the keep in it). A party at the middle is looked at from the mainland's side.
+export const FIRST_TURN = 0.15;
+export function firstYaw(data, at, sun) {
+  const sw = data.seaward ?? [0, -1], v = [at[0] - data.centre[0], at[1] - data.centre[1]], vl = Math.hypot(...v);
+  const out = vl > 2 ? [v[0] / vl, v[1] / vl] : [-sw[0], -sw[1]], dir = [out[0] - sw[0] * 0.3, out[1] - sw[1] * 0.3], y0 = Math.atan2(dir[0], dir[1]);
+  const looks = (y) => -Math.sin(y) * (sun?.[0] ?? 0) - Math.cos(y) * (sun?.[2] ?? 0);       // the view's way along the ground toward the sun
+  return looks(y0 + FIRST_TURN) >= looks(y0 - FIRST_TURN) ? y0 + FIRST_TURN : y0 - FIRST_TURN;
+}
+
 // Whether the scenery moves (the sea's waves, the foam, the cloud shadows): the Setup choice `mode` ('auto', 'on', 'off'), the governor's step (`level`: its last
 // step, `half`, stops it under 'auto'), and the page's reduced-motion wish (stops it under 'auto'). Pure.
 export const SCENERY_MODES = ['auto', 'on', 'off'];
@@ -271,6 +311,8 @@ export function sceneryMode(search = '', pref) {
 }
 
 // ---------- shaders ----------
+// How much of the far sea is the horizon's haze at the far plane (SEA_FS), where the sky's own sea goes on from it to the horizon (SKY_FS).
+export const SEA_HAZE = 0.4;
 // The land and the cliff: a colour per vertex, the sun as the map's own shader has it (`uLight`, the hour's `uGrade`), slow cloud shadows drifting over the land,
 // and fog to the horizon colour, full by the far plane.
 const NOISE_GLSL = `
@@ -316,6 +358,7 @@ void main() {
   vFog = smoothstep(uFog.x, uFog.x + uFog.y, gl_Position.w);
 }`;
 export const SEA_FS = `
+const float SEA_HAZE = ${SEA_HAZE.toFixed(2)};
 uniform float uTime, uAmp, uCloud, uFoam; uniform vec3 uHorizon, uZenith, uSun, uLight, uGrade, uDeep, uShallow, uEye;
 varying float vFog, vShore; varying vec3 vW;${WAVES}${NOISE_GLSL}
 void main() {
@@ -337,27 +380,53 @@ void main() {
   float surf = vnoise(p * 1.3 + vec2(t * 0.35, -t * 0.2)), swash = 0.5 + 0.5 * sin(t * 0.9 - vShore * 1.6 + surf * 3.0);
   float foam = uFoam * (smoothstep(2.4, 0.0, vShore + 0.9 * swash) * (0.55 + 0.45 * surf) + 0.35 * smoothstep(5.0, 1.0, vShore) * step(0.78, vnoise(p * 4.0 + t * 0.3)));
   col = mix(col, vec3(0.93, 0.96, 0.97) * uGrade, clamp(foam, 0.0, 0.92));
-  gl_FragColor = vec4(mix(col, uHorizon, vFog * 0.75), 1.0);       // the open sea keeps a little of its blue to the far plane
+  gl_FragColor = vec4(mix(col, uHorizon, vFog * SEA_HAZE), 1.0);       // the open sea keeps some of its blue to the far plane, where the sky's sea (SKY_FS) goes on from it
 }`;
-// The sky: one triangle over the screen at the far plane, drawn after everything solid, so only the pixels nothing covers are worked out. A gradient from the
-// horizon colour up to the zenith, a glow round the sun, and below the horizon the horizon colour (the fogged sea meets it there).
+// The sky: one triangle over the screen at the far plane, drawn after everything solid, so only the pixels nothing covers are worked out. Above the horizon a
+// gradient from the haze at the horizon (warm toward a low sun, across a wide arc of it) up to the zenith, a glow round the sun and drifting cloud. Below the
+// horizon (past the far plane, which a view over a high cliff sees a wide band of) the open sea runs on to the horizon on the sea's side of the map (`uSeaward`;
+// every side with no mainland), from the sea's own colour at the far plane (SEA_HAZE) into the haze, with the low sun's glint on it; on the mainland's side
+// and with no water, the haze. A few sums for each pixel of sky and nothing for the rest: no pass and no geometry (look pass 2 of #2068).
 export const SKY_VS = `
 varying vec2 vNdc;
 void main() { vNdc = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); }`;
 export const SKY_FS = `
-uniform mat4 uInvVP; uniform vec3 uHorizon, uZenith, uSun, uLight; uniform float uTime, uCloud;
+const float SEA_HAZE = ${SEA_HAZE.toFixed(2)};
+uniform mat4 uInvVP; uniform vec3 uHorizon, uZenith, uSun, uLight, uEye, uDeep, uGrade; uniform float uTime, uCloud, uSeaY, uSea; uniform vec2 uSeaward;
 varying vec2 vNdc;${NOISE_GLSL}
 void main() {
   vec4 a = uInvVP * vec4(vNdc, -1.0, 1.0), b = uInvVP * vec4(vNdc, 1.0, 1.0);
   vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
   float e = d.y;
-  vec3 col = mix(uHorizon, uZenith, pow(clamp(e, 0.0, 1.0), 0.55));
-  float s = max(dot(d, uLight), 0.0);
-  col += uSun * (pow(s, 400.0) * 0.9 + pow(s, 12.0) * 0.18);
-  if (e > 0.01) {
-    vec2 p = d.xz / (e + 0.08) * 3.0 + vec2(uTime * 0.004, uTime * 0.0025);
-    float c = smoothstep(0.45, 0.85, 0.6 * vnoise(p) + 0.4 * vnoise(p * 2.7 + 3.3)) * smoothstep(0.01, 0.2, e);
-    col = mix(col, mix(uHorizon, vec3(1.0), 0.55) * (0.75 + 0.25 * uSun), c * 0.7 * uCloud);
+  vec2 dh = normalize(d.xz + vec2(1e-5, 0.0)), sh = normalize(uLight.xz + vec2(1e-5, 0.0));
+  float low = 1.0 - smoothstep(0.2, 0.95, uLight.y), toSun = max(dot(dh, sh), 0.0);
+  vec3 haze = mix(uHorizon, uHorizon * vec3(1.1, 0.9, 0.72) + uSun * vec3(0.18, 0.1, 0.03), low * (0.12 + 0.88 * pow(toSun, 1.5)));
+  vec3 col;
+  if (e >= 0.0) {
+    col = mix(haze, uZenith, 1.0 - exp(-e * 12.0));
+    float s = max(dot(d, uLight), 0.0);
+    col += uSun * (pow(s, 400.0) * 0.9 + pow(s, 12.0) * 0.18);
+    if (e > 0.01) {
+      vec2 p = d.xz / (e + 0.08) * 3.0 + vec2(uTime * 0.004, uTime * 0.0025);
+      float c = smoothstep(0.45, 0.85, 0.6 * vnoise(p) + 0.4 * vnoise(p * 2.7 + 3.3)) * smoothstep(0.01, 0.2, e);
+      col = mix(col, mix(haze, vec3(1.0), 0.55) * (0.75 + 0.25 * uSun), c * 0.7 * uCloud);
+    }
+  } else {
+    float t = (uEye.y - uSeaY) / max(-e, 1e-4), far = clamp(log(max(t, 200.0) / 200.0) / log(16.0), 0.0, 1.0);
+    float side = dot(uSeaward, uSeaward) > 0.0 ? smoothstep(-0.3, 0.15, dot(dh, uSeaward)) : 1.0;
+    vec3 sea = mix((uDeep * 1.4 + vec3(0.03, 0.1, 0.16)) * uGrade, mix(haze, uZenith, 0.5), 0.35);
+    sea += uSun * pow(max(dot(vec3(d.x, -d.y, d.z), uLight), 0.0), 40.0) * 0.45 * (1.0 - far);
+    col = mix(haze, mix(mix(sea, haze, SEA_HAZE), haze, far * far * far), uSea * side);
   }
   gl_FragColor = vec4(col, 1.0);
 }`;
+// The lens of a view over a backdrop (look pass 2 of #2068): the cameras never look flatter than 0.45 rad under the horizontal (dice.js MIN_PITCH) and the lens is
+// 0.75 rad tall, so the horizon would always be just over the top of the picture. A shallow view slides the picture down (the renderer's inset, the other way)
+// until the horizon stands LENS_HORIZON of the way up from the middle to the top, at most LENS_MAX: the sky is in view and the creature looked at stands in the
+// foreground, below the middle. Easing out between 0.6 and 0.95 rad, so a view looking down on the map is as it always was. In the units of the projection's
+// shift (render-three.js #camera): negative slides the picture down.
+export const LENS_HORIZON = 0.72, LENS_MAX = 0.5;
+export function lensShift(pitch, half = 0.375) {
+  const over = Math.tan(pitch) / Math.tan(half) - LENS_HORIZON;
+  return -Math.min(LENS_MAX, Math.max(0, over)) * (1 - smooth(0.6, 0.95, pitch)) || 0;
+}

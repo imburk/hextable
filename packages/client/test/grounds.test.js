@@ -155,3 +155,58 @@ test('under a backdrop sky that keeps the clock, the sun stands low and warm lat
   const dusk = { light: [0.56, 0.63, 0.86], sky: 0.34 };
   assert.deepEqual(Gd.skyColours(dusk, 'day', 2 * 60).grade, dusk.light, "under sky: 'day' the grade is the hour's light, as before");
 });
+
+// Look pass 2 of #2068.
+const inTri = (p, a, b, c) => { const s = (p1, p2, p3) => (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1]); const d1 = s(p, a, b), d2 = s(p, b, c), d3 = s(p, c, a); return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)); };
+const covers = (arr, p) => { for (let i = 0; i < arr.length; i += 27) if (inTri(p, [arr[i], arr[i + 2]], [arr[i + 9], arr[i + 11]], [arr[i + 18], arr[i + 20]])) return true; return false; };
+
+test('no face of the mainland\'s coast stands under the headland where the two meet: it showed through the grass as dark stubs (look pass 2 of #2068)', () => {
+  // A long map running from the headland onto its mainland to the south (as Cliff Keep's gate and the lawn before it do).
+  const strip = {}; for (let r = -14; r <= 14; r++) for (let q = -4 - Math.floor(r / 2); q <= 4 - Math.floor(r / 2); q++) strip[`${q},${r}`] = { t: 'grass' };
+  const m = newMap({ id: 'k', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: strip }], backdrop: { ...CLIFF, drop: { to: -150, face: 'cliff', open: ['sw', 'w', 'nw', 'n', 'ne', 'e', 'se'] } } });
+  assert.deepEqual(lintMap(m), []);
+  const g = Gd.buildGrounds(m), n = g.joined.length, TAU = Math.PI * 2;
+  assert.ok(g.seaward && g.joined.some((j) => j), 'a headland joined to its mainland');
+  let under = 0;
+  for (let i = 0; i < g.cliff.length; i += 9) {
+    const dx = g.cliff[i] - g.centre[0], dz = g.cliff[i + 2] - g.centre[1], s = ((Math.round((Math.atan2(dz, dx) / TAU) * n) % n) + n) % n;
+    if (g.joined[s] && Math.hypot(dx, dz) < g.edge[s] - 0.6) under++;
+  }
+  assert.equal(under, 0, `${under} cliff vertices under the joined headland's land`);
+});
+
+test('every point inside the land\'s inner edge that the map has no tile at is land, where the edge steps out from one spoke to the next (look pass 2 of #2068)', async () => {
+  const n = 144, reach = Array.from({ length: n }, (_, i) => (i >= 10 && i <= 16 ? 70 : 22)), m = field({ ...CLIFF, outline: { centre: [0, 0], reach, under: reach } });
+  m.levels[0].tiles = tiles(1);
+  assert.deepEqual(lintMap(m), []);
+  // Points along rays between each pair of spokes, out to where the rings start (the line between the two spokes' inner edge points), short of it by a little.
+  const g = Gd.buildGrounds(m), TAU = Math.PI * 2, at = (i) => { const a = (i / n) * TAU; return [g.centre[0] + Math.cos(a) * g.rIn[i % n], g.centre[1] + Math.sin(a) * g.rIn[i % n]]; };
+  let holes = 0, looked = 0;
+  for (let i = 0; i < n; i++) for (const f of [0.2, 0.5, 0.8]) {
+    const a = ((i + f) / n) * TAU, u = [Math.cos(a), Math.sin(a)], P = at(i), Q = at(i + 1), e = [Q[0] - P[0], Q[1] - P[1]], o = [P[0] - g.centre[0], P[1] - g.centre[1]];
+    const den = u[0] * e[1] - u[1] * e[0], t = (o[0] * e[1] - o[1] * e[0]) / den;       // where the ray meets the line from P to Q
+    for (let r = 4; r < t - 0.3; r += 0.5) { looked++; const p = [g.centre[0] + u[0] * r, g.centre[1] + u[1] * r]; if (!covers(g.fill, p) && !covers(g.land, p)) holes++; }
+  }
+  assert.ok(looked > 200, `${looked} points looked at`);
+  assert.equal(holes, 0, `${holes} of ${looked} points with no land`);
+});
+
+test('a shallow view over a backdrop slides its picture down so the horizon is in it; a view looking down is as it was (look pass 2 of #2068)', () => {
+  const half = 0.375, horizon = (p) => Math.tan(p) / Math.tan(half) + Gd.lensShift(p);       // where the horizon stands, -1 the bottom of the picture, 1 the top
+  assert.ok(Math.tan(0.47) / Math.tan(half) > 1, 'with no shift the horizon of the first view is over the top of the picture');
+  assert.ok(horizon(0.47) < 0.85 && horizon(0.45) < 0.85, 'with it the horizon and a band of sky are in view');
+  assert.ok(Gd.lensShift(0.47) >= -Gd.LENS_MAX && Gd.lensShift(0.47) < 0, 'slid down, never by more than LENS_MAX');
+  assert.equal(Gd.lensShift(1.0), 0); assert.equal(Gd.lensShift(1.45), 0);
+  for (let p = 0.45; p < 1.2; p += 0.05) assert.ok(Number.isFinite(Gd.lensShift(p)) && Gd.lensShift(p) <= 0);
+});
+
+test('the first view of a backdrop stands behind the party, looking over it at the headland, turned a little toward the sun (look pass 2 of #2068)', () => {
+  const data = { centre: [0, 0], seaward: [0, -1] }, west = [-0.8, 0.5, 0.3], east = [0.8, 0.5, 0.3];
+  for (const sun of [west, east]) {
+    const y = Gd.firstYaw(data, [0, 30], sun), eye = [Math.sin(y), Math.cos(y)], look = [-eye[0], -eye[1]];
+    assert.ok(eye[1] > 0.9, 'the eye is on the mainland side of the party, away from the headland');
+    assert.ok(Math.sign(look[0]) === Math.sign(sun[0]), 'the turn is to the sun\'s side');
+  }
+  const mid = Gd.firstYaw(data, [0.5, 0.5], west);
+  assert.ok(Math.cos(mid) > 0.9, 'a party at the middle is looked at from the mainland\'s side');
+});
