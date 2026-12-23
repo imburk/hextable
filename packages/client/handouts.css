@@ -31,7 +31,7 @@
 /* #2084 (#2029 item 16, the 20 Dec rehearsal): a handout of words reached a player as a black page with a title and one small line. Words alone are a sheet of paper in the middle of the screen, dark ink
    on a light page, large enough to read across a table; words under a picture are a lighter band at a reading size. While the picture is still coming the stage says so (`.ho-wait`), never a black box. */
 #viewer-stage:empty + #viewer-text { flex: 0 1 auto; align-self: center; width: min(40em, calc(100% - 32px)); box-sizing: border-box; margin: auto 16px; max-height: calc(100% - 32px);
-  padding: 24px 28px; border-radius: var(--radius, 10px); background: #f3ead6; color: #1f1a12; font-size: clamp(18px, 2.4vw, 22px); line-height: 1.55; box-shadow: 0 6px 30px #0009; }
+  padding: 24px max(28px, var(--psafe-r)) max(24px, var(--psafe-b)) max(28px, var(--psafe-l)); border-radius: var(--radius, 10px); background: #f3ead6; color: #1f1a12; font-size: clamp(18px, 2.4vw, 22px); line-height: 1.55; box-shadow: 0 6px 30px #0009; }
 #viewer-text { line-height: 1.5; font-size: 17px; background: #1c1c1ccc; }
 #viewer-stage.ho-wait::before { content: "Loading the picture\2026"; place-self: center; color: #ddd; font-size: 16px; }
 #viewer-stage.ho-wait img { visibility: hidden; position: absolute; }

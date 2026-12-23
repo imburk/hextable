@@ -117,6 +117,7 @@ test('(11) the first-time words about the die are a line of the hint bar, not a 
   assert.doesNotMatch(app, /toast\(DIE_HELP/);
   assert.match(app, /aimHelp\(\)\.hidden = !dieHelpNow;/);
   assert.match(app, /if \(!waitFor \|\| waitFor\.n\) dieHelpNow = false;/, 'kept until a target is chosen or that first aim ends');
+  assert.match(app, /if \(mode\.pinned\) dieHelpNow = false;/, 'an area laid by a tap is a target chosen: the bar is not made taller under it');
   assert.match(app, /id: 'aim-help', textContent: DIE_HELP/);
   assert.match(app, /\$\('aim-note'\)\.after\(el\)/, 'inside the hint bar, beside the aim note');
   assert.match(css, /#aim-help \{ flex: 1 0 100%;[^}]*\} #aim-help\[hidden\] \{ display: none; \}/);
@@ -129,6 +130,7 @@ test('(16) a handout of words is a light page at a reading size; a picture still
   assert.match(all, /background: #f3ead6/);
   assert.match(all, /color: #1f1a12/);
   assert.match(all, /font-size: clamp\(18px/);
+  assert.match(all, /padding: 24px max\(28px, var\(--psafe-r\)\) max\(24px, var\(--psafe-b\)\) max\(28px, var\(--psafe-l\)\)/, 'the page keeps the room of a TV margin');
   assert.match(css, /#viewer-stage\.ho-wait::before \{ content: "Loading the picture/);
   assert.match(readFileSync(join(here, '../handouts.js'), 'utf8'), /stage\.classList\.add\('ho-wait'\)/);
 });

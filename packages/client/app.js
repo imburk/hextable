@@ -2281,6 +2281,7 @@ function refresh() {
   if (!waitFor || waitFor.n) dieHelpNow = false;       // #2084: said until the first target is chosen (the note then counts them) or the aim ends
   { const note = targetNote(waitFor?.most, waitFor?.n, aimRefusal), n = $('aim-note');
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
+  if (mode.pinned) dieHelpNow = false;       // #2084: a tap that laid an area has chosen its target: the aim bar, with what it catches and its buttons, keeps its height on a phone
   aimHelp().hidden = !dieHelpNow;       // #2084 (#2029 item 11): the first-time words about the die, a line of the hint bar (a band the map is measured clear of), not a toast over the foe
   if (friendAsk && (!S.entities[friendAsk.id] || !(mode.kind === 'attack' || mode.kind === 'action' || (mode.kind === 'feature' && friendAsk.doubt)))) friendAsk = null;
   if (keyMark?.doubt && !friendAsk?.doubt) keyMark = null;       // #1884: the mark the question set goes with it
