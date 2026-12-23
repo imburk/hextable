@@ -277,10 +277,11 @@ export function nextAsk(S, ask, ev, who) {
   const ids = asksIn(S, ev, who).map((a) => a.id), same = ask?.leader === ev.leader;
   return ids.length ? { leader: ev.leader, ids, choosing: same && ask.choosing, off: same ? ask.off : [] } : null;
 }
-// The card as the state has it now; null when nobody on it is left to answer for. A player's card holds only heroes that player still controls.
+// The card as the state has it now; null when nobody on it is left to answer for. It holds only heroes this page still answers for (`answers`): one claimed since
+// the ask drops off the DM's card, one that is no longer the player's drops off theirs.
 export function stillAsked(S, ask, { dm = false, mine = () => false } = {}) {
   if (!ask) return null;
-  const ids = ask.ids.filter((id) => askStands(S, { leader: ask.leader, id }) && (dm || mine(S.entities[id])));
+  const ids = ask.ids.filter((id) => askStands(S, { leader: ask.leader, id }) && answers(S, S.entities[id], { dm, mine }));
   return ids.length ? { ...ask, ids } : null;
 }
 // What the card's main button sends: the engine's own `follow`, one for each hero ticked, in the order asked.

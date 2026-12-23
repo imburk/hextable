@@ -179,6 +179,18 @@ test('one ask: the DM\'s Undo of the lead ends it, by the line the engine\'s his
   assert.equal(F.nextAsk(s, card, { type: 'redone', label: line.label }, DMW), card);
 });
 
+test('the card: a hero a player claims after the ask drops off the DM\'s card, and All follow leaves it', () => {
+  const p = page();
+  p.A.feed([askEv('fighter', ['rogue', 'cleric', 'wizard'])]);
+  p.s.entities.cleric.owner = 'sam';
+  p.tap({ follow: '' });      // before any redraw: the tap itself looks again
+  assert.deepEqual(p.acts.map((a) => a.actor), ['rogue', 'wizard']);
+  p.A.feed([askEv('fighter', ['rogue'])]);
+  p.s.entities.rogue.owner = 'sam';
+  p.A.sync();
+  assert.equal(p.root.hidden, true);
+});
+
 // The card itself, on a stand-in for the page: what a tap sends, and that nothing puts it away by time.
 function page({ sent = () => true } = {}) {
   const s = owned(), acts = [], on = {};
