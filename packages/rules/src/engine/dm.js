@@ -624,7 +624,7 @@ export const SETTINGS = { sight: SIGHT_RULES,
   // Off (the first, and the default when absent): what a character holds is kept, drawn, stowed and thrown from, and refuses nothing. Words in SETTING_TEXT.
   weaponsInHand: ['off', 'on'],
   // House rule (weapons.js `loadsBesideShield`; docs/specs/hands.md, build notes of #2002): may a one-handed Ammunition weapon (Sling, Blowgun, Hand Crossbow, Pistol) be loaded beside a Shield?
-  // Off (the first, and the default when absent): no, the SRD's refusal. Matters only where `weaponsInHand` is on. Words in SETTING_TEXT.
+  // Off (the first, and the default when absent): no, the SRD's refusal. On: one shot, then Reload as the Action (#2089; weapons.js `oneShot`). Matters only where `weaponsInHand` is on. Words in SETTING_TEXT.
   loadBesideShield: ['off', 'on'] };
 // What the square-map settings and the stepping-away rules mean, in words a DM reads beside the choice.
 export const SETTING_TEXT = {
@@ -634,7 +634,7 @@ export const SETTING_TEXT = {
   },
   loadBesideShield: {
     off: 'A Sling, Blowgun, Hand Crossbow or other one-handed Ammunition weapon needs a hand free of a Shield to load it: the SRD\'s rule (the default). Matters only while attacks need their weapon in hand.',
-    on: 'A one-handed Ammunition weapon may be loaded with a Shield on the other arm. A second weapon or a held creature still takes the hand. A house rule; it is not in the SRD. Matters only while attacks need their weapon in hand.',
+    on: 'A one-handed Ammunition weapon may be loaded with a Shield on the other arm, but gives one shot: loading it again is Reload, which takes the creature\'s Action on its turn, and it shoots from the next. A fight starts with it loaded; outside a fight it reloads freely. A second weapon or a held creature still takes the hand. A house rule; it is not in the SRD. Matters only while attacks need their weapon in hand.',
   },
   characters: {
     'own-trusted': 'Players may offer a character from their own device. You review each one, and tick that you have looked at its history before it is let in (the default).',

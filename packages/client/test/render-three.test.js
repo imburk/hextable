@@ -616,3 +616,24 @@ test('a phone\'s first view of a backdrop looks at the middle of the keep: the s
   assert.ok(pl[0] < dm[0], 'the shell\'s middle (between columns 0 and 2) lies west of the upper level\'s (column 2)');
   assert.equal(keepMiddle({ ...map, levels: [map.levels[0]] }), null, 'no keep: none');
 });
+
+// #2092 (look pass 4, item 3): a long wall rises to the floor over it piece by piece. On Cliff Keep a sea cave's wall 100 ft long had its middle under a wing of the keep, so all of it stood
+// 140 ft tall, out past the cliff over the sea (the sloped wedge east of the wing); now only the stretch with a floor over it rises.
+test('a long wall rises to the floor over it only where there is one; a short one or one that rises all along is one piece', () => {
+  const half = (pt) => (pt[0] < 50 ? 140 : null);
+  assert.deepEqual(B.risePieces([0, 0], [100, 0], half), [{ a: [0, 0], b: [50, 0], feet: 140 }, { a: [50, 0], b: [100, 0], feet: null }]);
+  assert.deepEqual(B.risePieces([0, 0], [8, 0], half), [{ a: [0, 0], b: [8, 0], feet: 140 }], 'a wall of two steps or less is read at its middle, as before');
+  assert.deepEqual(B.risePieces([0, 0], [100, 0], () => 20), [{ a: [0, 0], b: [100, 0], feet: 20 }]);
+  assert.deepEqual(B.risePieces([0, 0], [100, 0], () => null), [{ a: [0, 0], b: [100, 0], feet: null }]);
+  assert.deepEqual(B.risePieces([0, 0], [100, 0], (pt) => (pt[0] < 20 ? 20 : 60)), [{ a: [0, 0], b: [100, 0], feet: 60 }], 'floors at several heights over all of it: one piece, to the height at its middle, as before');
+  assert.deepEqual(B.risePieces([0, 0], [100, 0], (pt) => (pt[0] < 20 ? 20 : pt[0] < 60 ? 60 : null)), [{ a: [0, 0], b: [60, 0], feet: 60 }, { a: [60, 0], b: [100, 0], feet: null }]);
+  // Drawn: a wall along a row of tiles, with a floor 140 ft over its west half (the `rise` the renderer gives). East of the middle nothing stands higher than a bare wall.
+  const tiles = {}; for (let q = -2; q <= 24; q++) tiles[`${q},0`] = { t: 'stone' };
+  const m = { format: 1, id: 't', name: 't', grid: 'hex', cellFeet: 5, levels: [{ id: 'cave', name: 'Cave', z: 0, tiles }], walls: [{ id: 'w1', level: 'cave', kind: 'wall', a: [0, -4.33], b: [100, -4.33] }], objects: [], regions: [], starts: [] };
+  const t = B.buildTerrain({ map: m, enc: null, sight: null, theme, ceiling: Infinity });
+  const b = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut: new Set(), doors: new Map(), rise: (lv, pt) => half(pt) }).b;
+  let west = 0, east = 0;
+  for (let i = 0; i < b.d.length; i += 10) { const x = b.d[i], y = b.d[i + 1]; if (x < 45 * B.UNIT) west = Math.max(west, y); else if (x > 55 * B.UNIT) east = Math.max(east, y); }
+  assert.ok(west > 130 * B.UNIT, `the west half stands to the floor over it (${(west / B.UNIT).toFixed(1)} ft)`);
+  assert.ok(east < 12 * B.UNIT, `the east half is a bare wall (${(east / B.UNIT).toFixed(1)} ft)`);
+});
