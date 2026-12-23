@@ -735,6 +735,20 @@
   },
   {
     "when": [
+      "packages/client/transport.js",
+      "packages/client/linkquality.js"
+    ],
+    "tests": [
+      "packages/client/test/transport.test.js",
+      "packages/server/test/reconnect-2029.test.js"
+    ],
+    "smoke": [
+      "link"
+    ],
+    "why": "#2085: a first join's retry and give-up words, and the link judged good at the welcome after a drop, are pinned with a fake socket and against the real server; the link pass cuts a seated phone off and restores it"
+  },
+  {
+    "when": [
       "packages/client/transport.js"
     ],
     "tests": [
