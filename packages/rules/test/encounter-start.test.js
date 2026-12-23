@@ -243,7 +243,10 @@ test("#2093 (review): a staged foe the DM hid again himself stays his own when i
     assert.ok(!g1.hidden && !g1.dmHid);
     must(s, { type: "reveal", actor: g1.id, hidden: true });
     assert.ok(g1.hidden && g1.dmHid, "hidden by the DM himself");
-    must(s, { type: "startEncounter", center: CENTER, radius: RADIUS });
+    const call = must(s, { type: "startEncounter", center: CENTER, radius: RADIUS });
+    const note = call.events.find((e) => e.type === "manual" && e.name === "Initiative");
+    assert.ok(note && note.text.includes("Gargoyle 2") && !note.text.includes("Gargoyle 1"), `the note does not promise the DM's own will join: ${note?.text}`);
+    assert.ok(!standingOut(s).some((e) => e.id === g1.id), "the desk does not offer it as a foe left out");
     if (how === "by hand") must(s, { type: "revealRegion", region: "hall", revealed: true });
     else must(s, { type: "place", actor: "wizard", to: { q: 2, r: 0 } });
     assert.equal(hall(s).revealed, true, how);

@@ -387,7 +387,7 @@ export function waitingOut(s, mods) {
     for (const e of itemsOf(mod, rec, 'encounters')) {
       const key = `${alias}/${e.id}`, by = new Map();
       for (const c of Object.values(s.entities ?? {})) {
-        if (c?.enc !== key || c.dead || (Number.isFinite(c.hp) && c.hp <= 0) || !c.pos || order.has(c.id) || !s.encounter.arena?.[`${c.pos.q},${c.pos.r}`] || !unseenCreature(map, c, flies)) continue;
+        if (c?.enc !== key || c.dmHid || c.dead || (Number.isFinite(c.hp) && c.hp <= 0) || !c.pos || order.has(c.id) || !s.encounter.arena?.[`${c.pos.q},${c.pos.r}`] || !unseenCreature(map, c, flies)) continue;
         const sf = under(map, c.pos), r = sf ? regionAt(map, sf.level.id, c.pos) : null;
         if (!r) continue;
         if (!by.has(r.id)) by.set(r.id, { key, alias, id: e.id, name: String(e.name ?? e.id), region: r.id, place: String(r.name || r.id), ids: [], hidden: [] });

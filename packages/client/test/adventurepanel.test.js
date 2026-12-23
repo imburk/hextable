@@ -427,6 +427,9 @@ test('Show it: the hidden foes are shown, then the room, and the engine brings e
 test('waiting: not the dead, not those outside the arena, not those in a room shown or the fight\'s own; one line for several rooms; nothing without foes', () => {
   const { s, mods, rats, gobs } = fightWithout();
   const f = send(s, P.fightStep(P.fightPlan(s, [...rats, ...gobs])));
+  const rehid = structuredClone(f);
+  rehid.entities[gobs[0]].dmHid = true;
+  assert.ok(!P.waitingOut(rehid, mods)[0].ids.includes(gobs[0]), 'one the DM hid again himself does not wait to join (#2093): showing the room leaves it his');
   const dead = structuredClone(f);
   dead.entities[gobs[0]].dead = true;
   assert.equal(P.waitingOut(dead, mods)[0].ids.length, 3, 'a dead goblin does not wait');
