@@ -53,15 +53,16 @@ test('(13) Follow and Lead are the party pair of the Explore verbs, drawn quiete
 });
 
 // (10) Next target moves the camera but selects no one.
-test('(10) Next target chooses where a tap would only choose (a spell that waits for the die) and marks where a tap would send', () => {
-  assert.equal(nextTake({ kind: 'spell', most: 1, n: 0, picked: [] }, 'g1'), 'take');
-  assert.equal(nextTake({ kind: 'spell', most: 1, n: 1, picked: ['g2'] }, 'g1'), 'take', 'one target: Next swaps it');
-  assert.equal(nextTake({ kind: 'spell', most: 3, n: 0, picked: [] }, 'g1'), 'take', 'the first of several');
-  assert.equal(nextTake({ kind: 'spell', most: 3, n: 1, picked: ['g2'] }, 'g1'), 'mark', 'with some chosen it does not add one');
-  assert.equal(nextTake({ kind: 'spell', most: 1, n: 1, picked: ['g1'] }, 'g1'), 'mark', 'never a second tap on the chosen one (that would cast)');
-  assert.equal(nextTake({ kind: 'attack', most: undefined, n: undefined }, 'g1'), 'mark', 'an attack is sent by a tap: marked only');
-  assert.equal(nextTake({ kind: 'action' }, 'g1'), 'mark');
-  assert.equal(nextTake(null, 'g1'), 'mark');
+test('(10) Next target chooses the creature it brings where the aim is a spell at one creature, and only brings it elsewhere', () => {
+  assert.equal(nextTake({ kind: 'spell', most: 1, picked: [] }, 'g1'), 'take');
+  assert.equal(nextTake({ kind: 'spell', most: 1, picked: ['g2'] }, 'g1'), 'take', 'one target: Next swaps it');
+  assert.equal(nextTake({ kind: 'spell', most: 1, picked: ['g1'] }, 'g1'), null, 'never a second tap on the chosen one (that would cast)');
+  assert.equal(nextTake({ kind: 'spell', most: 3, picked: [] }, 'g1'), null, 'several: the player counts the choices');
+  assert.equal(nextTake({ kind: 'spell', most: undefined }, 'g1'), null, 'an area: nothing to choose');
+  assert.equal(nextTake({ kind: 'attack' }, 'g1'), null, 'an attack is sent by a tap: only brought');
+  assert.equal(nextTake(null, 'g1'), null);
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /nextTake\(\{ kind: mode\.kind, most: waitFor\?\.most, picked: mode\.picked \}, id\) === 'take'\) R\.onTap\(/);
 });
 
 // (4) Two things called Divine Smite.

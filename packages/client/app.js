@@ -573,11 +573,10 @@ const NT = initNextTarget({
   size: () => ({ vw: innerWidth, vh: innerHeight }),
   covers: mapCovers,
   focus: (id, rect) => { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); },       // to the middle of the part of the map that shows, clear of the hint bar
-  // #2084 (#2029 item 10): and chosen where a tap would only choose it (the die then casts), else marked as V marks it (the hint bar names it; a tap takes it). The tap is the map's own (`R.onTap`), so every refusal is the engine's.
+  // #2084 (#2029 item 10): and chosen, for a spell at one creature (a tap would only choose it; the die then casts). The tap is the map's own (`R.onTap`), so every refusal is the engine's.
   took: (id) => {
-    const t = S?.entities[id]; if (!t?.pos) return;
-    if (nextTake({ kind: mode.kind, most: waitFor?.most, n: waitFor?.n, picked: mode.picked }, id) === 'take') return R.onTap({ hex: { ...t.pos }, id, along: [id], pointer: 'keyboard' });
-    keyMark = { id, aim: aimKey(mode), turn: turnKeyNow(), sel: selId, taken: false }; refresh();
+    const t = S?.entities[id];
+    if (t?.pos && nextTake({ kind: mode.kind, most: waitFor?.most, picked: mode.picked }, id) === 'take') R.onTap({ hex: { ...t.pos }, id, along: [id], pointer: 'keyboard' });
   },
 });
 // #1839: the same, for the creature a key marked (kept apart from the line above, which phone-turns-1837.test.js pins by its text).

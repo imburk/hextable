@@ -68,7 +68,7 @@ export async function nextTarget(browser, url, label, opts) {
         await shot('1-offered');
       });
 
-      await run.do('a tap on it brings the first off-map foe to the map and chooses it (#2084); the aim is as it was; a tap on that foe picks it', async () => {
+      await run.do('a tap on it brings the first off-map foe to the map; the aim is as it was; a tap on that foe picks it', async () => {
         const first = off[0].id;
         await (touch ? page.locator('#hint-next').tap() : page.locator('#hint-next').click());
         await sleep(300); await viewStill(page).catch(() => {}); await sleep(500);
@@ -77,10 +77,6 @@ export async function nextTarget(browser, url, label, opts) {
         const mode = await page.evaluate(() => ({ kind: window.hextable.mode.kind, id: window.hextable.mode.id }));
         if (mode.kind !== 'spell' || mode.id !== 'magic-missile') throw new Error(`the aim changed: ${JSON.stringify(mode)}`);
         await shot('2-brought');
-        // #2084 (#2029 item 10): Next target also chose it (a spell that waits for the die: a tap would only choose), so the note no longer says "No target yet".
-        await wait(page, (id) => (window.hextable.mode.picked ?? []).includes(id), first, 3000);
-        const note = await page.evaluate(() => document.getElementById('aim-note')?.textContent ?? '');
-        if (/No target yet/.test(note)) throw new Error(`Next target brought ${first} and chose no one: ${note}`);
         await tapAt(page, touch, me.x, me.y - 6);
         await wait(page, (id) => (window.hextable.mode.picked ?? []).includes(id), first, 5000);
       });
