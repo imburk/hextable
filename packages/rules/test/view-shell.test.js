@@ -280,3 +280,17 @@ test("the outer shell: with a backdrop each column has its own top, a roof over 
   const shut = shellOf(table({}, more(false))), top2 = new Map(shut.tiles.map((t) => [t.k, t.top]));
   assert.ok(!FAR.some((h) => top2.has(H.col(h))) && !top2.has("6,1") && top2.get("2,1") === 20, "without a backdrop: one top, only what stands beside the party");
 });
+
+// #2072 (review): ground raised by its tiles' height (`h`) stands over its own level's `z`, and the outer shell still has that level's walls.
+test("the outer shell: a lawn and keep raised 2.5 ft on the ground level keep their walls", () => {
+  const at = (raise) => shellOf(table({}, (s) => {
+    s.map.backdrop = { land: { z: 0, kind: "grass" }, sky: "day" };
+    s.map.walls = s.map.walls.filter((w) => w.level === "ground");           // no upper storey's wall to fall back on
+    const l = s.map.levels.find((x) => x.id === "ground");
+    if (raise) l.tiles = Object.fromEntries(Object.entries(l.tiles).map(([k, t]) => [k, { ...t, h: raise }]));
+  }));
+  const flat = at(0), up = at(2.5);
+  assert.ok(flat.walls.length > 0 && up.tiles.every((t) => t.base === 2.5), "the raised case happened");
+  assert.equal(up.walls.length, flat.walls.length, "as many walls as on flat ground");
+  assert.ok(up.walls.every((w) => w.z0 >= 2.5 && w.z1 === 20), "standing on the raised ground, to the roof");
+});

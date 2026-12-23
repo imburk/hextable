@@ -130,6 +130,10 @@ export const SQUARE_CLIP = 2.5 + 0.02;
 // sent whole along each sent cell beside it: the stretch its two sides on that line cover, half a cell's width (2.5 ft) each way of the centre's foot on the line, which
 // a corner's reach (1.94 ft each way there) leaves short, so the pieces stood apart at every corner (#2072, DEBT T419 a). The next cell's stretch starts where this one
 // ends, so no more of the wall is sent beside a cell that is not.
+// A stretch must be over STRIP_LEAST long: a straightened wall's ends are rounded to 4 decimals, so a wall that starts where a stretch ends can lie a hair inside it, and
+// the speck would tell where that wall starts and which way it runs. The ends sent of such a wall that lie within STRIP_SNAP of a point of the lattice the stretches end
+// on (x in steps of 0.625 ft, y of a quarter of a row) are sent as that point, so the last digits say nothing of how long the wall they were cut from is.
+const STRIP_LEAST = 0.01, STRIP_SNAP = 1e-3;
 const STRIP_OFF = HEX.cornerReach * 0.75, STRIP_HALF = HEX.cornerReach * Math.sqrt(3) / 2, HEX_AXES = [[1, 0], [0.5, Math.sqrt(3) / 2], [-0.5, Math.sqrt(3) / 2]];
 export function clipWall(w, centres, reach = reachOf(HEX), box = 0) {
   const REACH = reach;
@@ -139,7 +143,7 @@ export function clipWall(w, centres, reach = reachOf(HEX), box = 0) {
   for (const [cx, cy] of centres) {
     if (strip && Math.abs(Math.abs(ux * (cy - ay) - uy * (cx - ax)) - STRIP_OFF) < 0.01) {
       const u = ux * (cx - ax) + uy * (cy - ay), t0 = Math.max(0, (u - STRIP_HALF) / len), t1 = Math.min(1, (u + STRIP_HALF) / len);
-      if (t1 - t0 > 1e-9) spans.push([t0, t1]);                    // a wall that only meets the stretch's end lies beside the next cell
+      if ((t1 - t0) * len > STRIP_LEAST) spans.push([t0, t1]);     // a wall that only meets the stretch's end lies beside the next cell
     }
     if (box) {                                                     // the segment's part inside the box round this centre
       let t0 = 0, t1 = 1;
@@ -163,7 +167,13 @@ export function clipWall(w, centres, reach = reachOf(HEX), box = 0) {
   const merged = [];
   for (const sp of spans) { const last = merged.at(-1); if (last && sp[0] <= last[1] + 1e-9) last[1] = Math.max(last[1], sp[1]); else merged.push([...sp]); }
   const whole = merged.length === 1 && merged[0][0] === 0 && merged[0][1] === 1;
-  return merged.map(([t0, t1], i) => ({ id: whole ? w.id : `${w.id}~${i}`, level: w.level, kind: w.kind, a: [ax + dx * t0, ay + dy * t0], b: [ax + dx * t1, ay + dy * t1] }));
+  const end = (t) => {
+    const p = [ax + dx * t, ay + dy * t];
+    if (!strip) return p;
+    const x = Math.round(p[0] / 0.625) * 0.625 + 0, y = Math.round(p[1] / (STRIP_OFF / 2)) * (STRIP_OFF / 2) + 0;
+    return Math.hypot(p[0] - x, p[1] - y) < STRIP_SNAP ? [x, y] : p;
+  };
+  return merged.map(([t0, t1], i) => ({ id: whole ? w.id : `${w.id}~${i}`, level: w.level, kind: w.kind, a: end(t0), b: end(t1) }));
 }
 
 // ---------- straight walls (docs/specs/buildings-look.md, Decision 1, stage B1) ----------
