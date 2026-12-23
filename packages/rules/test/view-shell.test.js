@@ -397,3 +397,16 @@ test("the outer shell: an arch over the way into the court, its passage shown or
     assert.ok(curtainOf(sh).length >= courtEdges().length - 2, `the court's curtain is sent (passage ${shown ? "shown" : "not shown"})`);
   }
 });
+
+// Review 2 of #2082: only a column the party was sent a tile of on the land stops the flood. An explored cellar under the court and the ground round it stops nothing: the curtain is as without it.
+test("the outer shell: an explored cellar under the court and the ground round it leaves the curtain as it was", () => {
+  const plain = curtainOf(shellOf(table({}, court())));
+  const UNDER = block(6, 10, -1, 4);
+  const s = table({}, court({ edit: (st) => {
+    st.map.levels.push({ id: "vault", name: "Vault", z: -20, tiles: tilesOf(UNDER) });
+    st.map.regions.push({ id: "vault", name: "The vault", level: "vault", hexes: UNDER.map(H.col), revealed: true });
+  } }));
+  assert.ok(view(s, PAT).map.levels.some((l) => l.id === "vault"), "the cellar is sent");
+  assert.ok(plain.length > 0);
+  assert.deepEqual(curtainOf(shellOf(s)), plain);
+});

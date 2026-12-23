@@ -235,3 +235,19 @@ test("the outer shell (twin): a hidden level's wall across a gap in the yard's c
   assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "pal-gap") && !r.plain.w.state.map.walls.some((x) => x.id === "pal-gap"), "the hidden case happened: the hidden level's wall in one world only");
   check(r);
 });
+
+// Review 2 of #2082: a hidden level at the land's own height with a window along the curtain would add its window to the curtain in one world only; only a level the party was sent a tile of gives a piece
+// of the curtain (`fenceIds.has(level)`). Tried without it: fails.
+test("the outer shell (twin): a hidden level at the land's height with a window along the curtain changes nothing players are sent", () => {
+  const hidden = (m) => {
+    curtain(m);
+    const e = HEX.edgeSegment({ q: 5, r: 3 }, SOUTH);
+    m.levels.push({ id: "hz", name: "Hidden yard", z: 0, tiles: tilesOf([{ q: 5, r: 3 }], "stone") });
+    m.regions.push({ id: "hz", name: "The hidden yard", level: "hz", hexes: ["5,3"], revealed: false });
+    m.walls.push({ id: "hz-win", level: "hz", kind: "window", a: e[0], b: e[1] });
+  };
+  const r = twin(scenario, { hide: (w) => remap(w, hidden), plain: (w) => remap(w, curtain), at: 0 });
+  assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "hz-win") && !r.plain.w.state.map.walls.some((x) => x.id === "hz-win"), "the hidden case happened: the hidden level's window in one world only");
+  check(r);
+  curtainSent(r);
+});
