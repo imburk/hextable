@@ -56,6 +56,9 @@ body.join-up .ap-ask { bottom: calc((var(--join-top, 0px) + 8px) / var(--ui, 1))
 /* The switch "Marks on the map" (P4), in the head of the box, a thumb high. */
 .ap .ap-switch { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .ap .ap-switch input { width: 22px; height: 22px; flex: 0 0 auto; }
+/* #2073: a mark one level up or down from the view carries an arrow (`marksFor` begins its words so; the renderer makes the mark). */
+.place-mark[aria-label^="Level above ("] .pm-in::before { content: '\25B2'; font-size: 10px; line-height: 1; }
+.place-mark[aria-label^="Level below ("] .pm-in::before { content: '\25BC'; font-size: 10px; line-height: 1; }
 /* What the arrival card names besides a fight: a handout found here with Show to…, a scene here with Open. */
 .ap-ask .ap-found { border-top: 1px solid var(--line); padding-top: 6px; margin-bottom: 6px; }
 .ap-ask .ap-found p { font-weight: 400; }

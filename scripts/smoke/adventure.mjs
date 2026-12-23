@@ -396,6 +396,7 @@ async function panelPass(browser, url, label, opts) {
         // #2022 (adventure-places.md, P3): Places lists the rooms in the route, the yard (where the party is) open and marked, the rest folded to one line; a tap on Cellar opens it.
         const order = await dm.evaluate(() => [...document.querySelectorAll('#ap-shown .ap-place')].map((x) => [x.dataset.place, x.querySelector('.ap-ph').getAttribute('aria-expanded'), x.classList.contains('ap-here')]));
         if (JSON.stringify(order) !== JSON.stringify([['mill/yard', 'true', true], ['mill/cellar', 'false', false], ['mill/loft', 'false', false]])) throw new Error(`the places: ${JSON.stringify(order)}`);
+        if (await dm.evaluate(() => [...document.querySelectorAll('#ap-shown .ap-place .ap-pl')].some((x) => /^\d+\. /.test(x.textContent)))) throw new Error('#2073: the box numbers a room the author did not');
         if (await dm.evaluate(() => [...document.querySelectorAll('#ap-shown .ap-place .ap-pl')].some((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).textOverflow !== 'ellipsis'))) throw new Error('a folded heading wraps');
         await tap(dm, '#ap-shown .ap-place[data-place="mill/cellar"] .ap-ph');
         await waitShown(dm, '#ap-shown [data-k="notes/n-cellar"] [data-do="aloud"]');
@@ -429,6 +430,7 @@ async function panelPass(browser, url, label, opts) {
         await calmed();
         if (!(await D((st) => Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins').every((e) => e.hidden)))) throw new Error('the goblins are not hidden');
         await wait(dm, () => /staged/.test(document.querySelector('#ap-shown [data-k="encounters/loft-goblins"]')?.textContent ?? ''), null, 10000);
+        if (/XP · staged/.test(await text(dm, '#ap-shown [data-k="encounters/loft-goblins"]'))) throw new Error('#2073: a staged encounter still says when it will be staged');
         await thumbs('after staging'); await shot('3-staged');
       });
       await run.do('the DM opens the gate scene: Oswin is in it with his roleplay note', async () => {
@@ -504,6 +506,10 @@ async function panelPass(browser, url, label, opts) {
         const pick = await dm.evaluate(() => { const m = [...document.querySelectorAll('.place-mark')].find((x) => { if (x.style.display === 'none') return false; const r = x.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 60 && r.bottom <= innerHeight - 120 && r.height >= 43.5; }); return m ? { key: m.dataset.key, words: m.getAttribute('aria-label') } : null; });
         if (!pick) throw new Error('no mark is drawn clear on the screen, a thumb high');
         if (!/: .+\((note|staged|not yet|opened|not opened|shown|not shown|done)\)/.test(pick.words)) throw new Error(`a mark's words: ${pick.words}`);
+        // #2073: a mark off the level the heroes are on says which way, and is drawn with an arrow
+        const off = await dm.evaluate(() => [...document.querySelectorAll('.place-mark')].filter((m) => (getComputedStyle(m.querySelector('.pm-in'), '::before').content !== 'none') !== /^Level (above|below) \(/.test(m.getAttribute('aria-label'))).map((m) => m.dataset.key));
+        const arrows = await dm.evaluate(() => [...document.querySelectorAll('.place-mark')].filter((m) => /^Level (above|below) \(/.test(m.getAttribute('aria-label'))).length);
+        if (off.length || !arrows) throw new Error(`#2073: the arrows of the marks: wrong on ${off}, ${arrows} marks off the party's level`);
         await shot('5d-marks');
         const where = () => D((st) => Object.values(st.entities).map((e) => `${e.id}@${e.pos?.q},${e.pos?.r},${e.pos?.z}`).join('|'));
         const before = await where();
