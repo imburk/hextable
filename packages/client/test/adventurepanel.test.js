@@ -415,9 +415,9 @@ test('Show it: the hidden foes are shown, then the room, and the engine brings e
   const steps = P.showSteps(g);
   assert.equal(steps.length, gobs.length + 1);
   assert.deepEqual(steps.at(-1), { type: 'revealRegion', region: 'loft', revealed: true });
-  // the room alone is not enough: a creature the DM hid stays out of the fight when its room is shown (`revealRegion` leaves it where it is)
+  // the room alone brings them in too (KT54, #2093): a foe the module staged is hidden only until its room is shown, as the engine's note at the call says. (Before #2093 it stayed out, and only Show it's steps brought it.)
   const only = send(structuredClone(f), steps.at(-1));
-  assert.ok(gobs.every((id) => !only.encounter.order.some((o) => o.id === id)), 'revealing the room alone brings none of them in');
+  assert.ok(gobs.every((id) => only.encounter.order.some((o) => o.id === id) && !only.entities[id].hidden), 'revealing the room alone brings the staged goblins in');
   for (const a of steps) f = send(f, a);
   assert.ok(gobs.every((id) => f.encounter.order.some((o) => o.id === id)), 'with the steps of Show it every goblin rolls initiative');
   assert.ok(gobs.every((id) => !f.entities[id].hidden));
@@ -443,6 +443,19 @@ test('waiting: not the dead, not those outside the arena, not those in a room sh
   assert.equal(P.waitLine([one]), '1 waits unseen in 2. Barracks. It joins when you show that room');
   assert.equal(P.waitLine([one, two]), '3 wait unseen in 2. Barracks, 2 in 3. Cellar. They join when you show those rooms');
   assert.deepEqual(P.showSteps(one), [{ type: 'revealRegion', region: 'a', revealed: true }], 'a creature not hidden needs only the room');
+});
+
+test('KT54 (#2093): the foes\' card and the heroes\' card under it do not share a button name: "Bring the 6 foes in" / "Bring Sanator and Jed in"', async () => {
+  const six = { key: 'out/hall', region: 'hall', place: '4. Great hall', shown: true, ids: ['a', 'b', 'c', 'd', 'e', 'f'], hidden: [] };
+  assert.equal(P.bringWords(six), 'Bring the 6 foes in');
+  assert.equal(P.bringWords({ ...six, ids: ['a'] }), 'Bring the foe in');
+  const { joinWords } = await import(pathToFileURL(join(tmp, 'spawnfind.js')));
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.ok(app.includes("$('join-yes').textContent = `Bring ${w.who} in`"), 'the heroes\' button names them, however many');
+  const heroes = `Bring ${joinWords(['Sanator', 'Jed']).who} in`;
+  assert.equal(heroes, 'Bring Sanator and Jed in');
+  assert.notEqual(heroes, P.bringWords(six));
+  assert.ok(!/Bring them in/.test(readFileSync(join(here, '../adventurepanel.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '')), 'no button of the desk\'s card says only "Bring them in"');
 });
 
 // ---------- #2055: every row says where (docs/specs/adventure-places.md, Decision 4) ----------

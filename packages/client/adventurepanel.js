@@ -387,7 +387,7 @@ export function waitLine(groups) {
   const where = groups.map((g, i) => `${i ? `${g.ids.length} in ` : ''}${g.place}`).join(', ');
   return `${n} ${n === 1 ? 'waits' : 'wait'} unseen in ${where}. ${n === 1 ? 'It joins' : 'They join'} when you show ${groups.length > 1 ? 'those rooms' : 'that room'}`;
 }
-// What Show it sends for one group: the creatures the DM hid are shown first (a hidden one stays out of the fight when its room is shown), then the room, and the engine brings them in.
+// What Show it sends for one group: the creatures the DM hid are shown first (one the DM hid himself stays out of the fight when its room is shown; one a module staged comes in with its room, #2093), then the room, and the engine brings them in.
 export const showSteps = (g) => [...g.hidden.map((id) => ({ type: 'reveal', actor: id, hidden: false })), { type: 'revealRegion', region: g.region, revealed: true }];
 // ---------- every foe a fight is held open for (#2024) ----------
 // What the engine would hold a won fight open for (`standingOut`, engine/encounter.js: the foes of the arena that are up and outside the order, those the DM hid himself excepted), whether or not a module staged them, grouped by the
@@ -417,6 +417,8 @@ export function outLine(groups) {
   return `${n} ${n === 1 ? 'foe stands' : 'foes stand'} outside the fight: ${where}`;
 }
 export const bringSteps = (g) => [{ type: 'joinFight', foes: [...g.ids] }];
+// The button that brings a shown group in (KT54, #2093): it names what it brings, so it is never taken for the heroes' card under it (app.js, "Bring Sanator and Jed in").
+export const bringWords = (g) => (g.ids.length === 1 ? 'Bring the foe in' : `Bring the ${g.ids.length} foes in`);
 
 // ---------- a closed fight's note of unseen foes left out (#2024 follow-up) ----------
 // The DM's "Fight won" note (engine/encounter.js `checkEnd`) names the foes the party did not know of that were still standing when the fight closed, and nothing is held open. This reads the foes it names back out of
@@ -725,7 +727,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const key = a ? `${a.placeKey}|${asking}|${group.map((x) => x.key).join(',')}|${found.map((f) => f.id).join(',')}|${players.map((p) => p.id).join(',')}` : `wait|${w.map((g) => `${g.key}:${g.ids.join(',')}:${g.shown}`).join('|')}`;
     const html = a && asking ? `<p>${esc(askWords(asking))}</p><div class="row">${btn('Start the fight', 'data-do="ask-go"')}${btn('Not yet', 'data-do="ask-back"', 'quiet')}</div>`
       : a ? `<p>The party is in ${esc(a.place)}.${fights.length ? ` ${esc(fights.map((x) => x.name).join(' and '))} ${fights.length === 1 ? 'is' : 'are'} staged here.` : ''}</p>${found.map(foundRow).join('')}<div class="row">${fights.length ? btn('Start the fight', 'data-do="ask-fight"') : ''}${btn('Not yet', 'data-do="ask-no"', 'quiet')}</div>`
-      : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">Show it brings them into the fight now.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? 'Bring them in' : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
+      : `<p class="ap-wait">${esc(outLine(w))}.</p><p class="note">Show it brings them into the fight now.</p><div class="row">${w.map((g, i) => btn(w.length > 1 ? `Show ${g.place}` : g.shown ? bringWords(g) : 'Show it', `data-do="wait-show" data-i="${i}"`)).join('')}${btn('End the fight', 'data-do="wait-end"', 'quiet')}${btn('Not now', 'data-do="wait-no"', 'quiet')}</div>`;
     if (card.dataset.key !== key || card.hidden) { card.innerHTML = html; card.dataset.key = key; }
     card.hidden = false;
   }

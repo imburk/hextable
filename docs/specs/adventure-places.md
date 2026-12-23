@@ -460,3 +460,19 @@ settled:
   the arrival card in the cellar, Cellar open and marked, its mark lit; three marks for the DM, a tap on one opens
   Places there and moves nobody, the switch takes them away and brings them back, none in the players' look, none on
   either player's page.
+
+### The staged start takes the encounter's own (#2093, KT54)
+
+A party at the great hall's doors, the hall not yet shown, and Start the fight from E2's card (past "Starting shows
+the 6 hidden ones to the players") began a fight of the heroes alone. The rules now:
+
+- **A staged start shows the rooms the encounter's own creatures stand in** (in the arena, on whatever level they are)
+  before the fight starts, in the same action, and takes them in, revealing the hidden ones as every call does. The
+  creatures of those rooms that are not the encounter's own come in by the room, as with the room already shown. A room
+  of the module's list with none of the encounter's own in it is not shown. `encounter.apart` is only for creatures that
+  are neither the encounter's own nor of its rooms. A refused start shows nothing (engine `dm.js`, `showOwnRooms`).
+- **Showing a room during a fight brings in the foes a module staged hidden there** (`enc`), as the DM's note at the
+  call ("Show … and they join the fight at once") says. One the DM hid himself stays his own; one a staged fight left
+  apart is offered, not joined, as before (engine `world.js`, `revealRegion`).
+- **The two cards' buttons differ:** the foes' card says "Bring the 6 foes in" ("Bring the foe in" for one); the heroes'
+  card under it names them, "Bring Sanator and Jed in".
