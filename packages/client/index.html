@@ -41,8 +41,14 @@
   <div id="splash-card"><h1>Hextable</h1><p id="splash-text">Loading&hellip;</p><div class="splash-bar" aria-hidden="true"><i></i></div><button type="button" id="splash-about" class="quiet">About</button></div>
 </div>
 
-<!-- The order strip (player-screen.md, Decision 2; #1954): one chip to a turn, in a fight only. A tap opens Turns. -->
-<div id="order" role="group" aria-label="Turn order" hidden></div><div id="order-live" class="sr-only" role="status" aria-live="polite"></div>
+<!-- The top left (docs/specs/menu.md, Decisions 1, 4 and 5): the menu button, on every seat at every size, and beside it in a fight the turn chip, one line that says the round and who is up; a tap on it opens Turns.
+     The button carries the count of what waits, the mark of a link that is shaky or lost, and a "back" mark when a page of the menu folded away. -->
+<div id="topbar" hidden>
+  <button type="button" id="menu-open" aria-label="Menu" aria-describedby="menu-says" aria-expanded="false" aria-controls="drawer" title="Menu (M)"><span class="mo-lines" aria-hidden="true"></span><span class="mo-x" aria-hidden="true">&times;</span><span class="mo-word">Menu</span><span id="menu-back" aria-hidden="true" hidden>&#8617;</span><span id="menu-link" hidden></span><b id="menu-badge" hidden></b></button>
+  <button type="button" id="turn-chip" hidden><span class="tc-dot" aria-hidden="true"></span><span class="tc-round"></span><span class="tc-who"></span><span class="tc-rest"></span></button>
+</div>
+<span id="menu-says" class="sr-only"></span>
+<div id="order-live" class="sr-only" role="status" aria-live="polite"></div>
 <div id="hint" role="status" hidden><span id="hint-text"></span><span id="hint-step" role="group" aria-label="Height" hidden><button type="button" id="hint-up" aria-label="One block higher">▲</button><b id="hint-ft" aria-hidden="true"></b><button type="button" id="hint-down" aria-label="One block lower">▼</button></span><select id="hint-fly" aria-label="Fly to a place" hidden></select><button type="button" id="hint-tap" hidden></button><button type="button" id="hint-next" hidden></button><button type="button" id="hint-go" hidden>Cast</button><button type="button" id="hint-cancel">Cancel</button><span id="aim-note" hidden></span></div>
 <div id="fly-live" class="sr-only" aria-live="polite"></div><div id="fly-tip" aria-hidden="true" hidden></div>
 <div id="join" role="status" hidden><span id="join-text">Bring the others in?</span><button type="button" id="join-yes">Bring them in</button><button type="button" id="join-no">Not now</button></div>
@@ -72,8 +78,10 @@
 <p id="todo-wait" role="status" hidden></p>
 
 
-<!-- The token (docs/specs/one-token-menu.md, Decision 1): one die at the bottom of the screen opens the menu. Its id is kept from the old burger. -->
-<button type="button" id="btn-menu" class="token" aria-label="Menu" aria-describedby="token-says" aria-expanded="false" aria-controls="drawer">
+<!-- End turn (docs/specs/menu.md, Decision 3): one button beside the die, only on a turn this person runs, in the same place whether the sheet is out or in. Nothing else may be added to it. -->
+<button type="button" id="turn-end" hidden>End turn</button>
+<!-- The die (docs/specs/menu.md, Decision 2): act now. It confirms what waits; otherwise it pulls out the sheet of my character, and puts it away. Its id is kept from the old burger. -->
+<button type="button" id="btn-menu" class="token" aria-label="Your character" aria-describedby="token-says" aria-expanded="false" aria-controls="drawer">
   <svg viewBox="0 0 68 68" aria-hidden="true" focusable="false">
     <circle class="tk-disc" cx="34" cy="34" r="31"/>
     <!-- M6: the health arc of the selected character (its length is --hp, set by drawer.js), drawn from the top, clockwise -->
@@ -88,24 +96,30 @@
       <path class="tk-x" d="M-24 -24 24 24"/>
     </g>
   </svg>
-  <b id="menu-badge" hidden></b>
 </button>
 
 <aside id="drawer" aria-labelledby="drawer-title" hidden>
   <button type="button" id="drawer-handle" aria-label="Close menu" title="Close menu (or drag down)"><i></i></button>
-  <!-- The strip (Decision 4c, M8): the places as symbols across the top of every screen. The first level is no list any more: these buttons are its rows, with their ids,
-       and the arc round the die (#menu-arc, below) shows the same places. An end's arrow shows only when there is more that way. -->
-  <div id="menu-strip">
-    <button type="button" id="strip-prev" class="strip-more" aria-label="Earlier places" hidden>&lsaquo;</button>
-  <nav id="menu-root" aria-label="Places">
-    <!-- Waiting for you (Decision 4): shown only when the token's badge shows; what waits, in words, each with its way in. The DM's to-do tray (todo.js) is under it.
-         drawer.js moves it above the arc when the page starts (the arc is where a tap on the die goes). -->
+  <header id="drawer-head">
+    <!-- The characters this person plays, as round symbols at the head of the sheet, before its name (docs/specs/menu.md, Decision 2): a tap switches the sheet to that one. Only on the sheet, and only
+         with more than one. actionpanel.js draws them. In the head, they take no line of their own from the filters. -->
+    <div id="c-chars" role="group" aria-label="Your characters" hidden></div>
+    <nav id="drawer-crumb" aria-label="Where you are">
+      <button type="button" id="drawer-back" aria-label="Back" hidden>&lsaquo;</button>
+      <ol id="crumb-list"><li id="crumb-here"><h2 id="drawer-title" tabindex="-1">Menu</h2></li></ol>
+    </nav>
+    <button type="button" id="drawer-close" aria-label="Close the menu">&times;</button>
+  </header>
+  <div id="menu-levels">
+  <!-- The first level (docs/specs/menu.md, Decision 5): a list of names. A row opens its page in this panel, with Back and the title at the top. -->
+  <nav id="menu-root" class="menu-level" aria-label="Menu">
+    <!-- Waiting for you: shown only when the menu button's badge shows; what waits, in words, each with its way in. The DM's to-do tray (todo.js) is under it. -->
     <section id="menu-waiting" aria-labelledby="waiting-title" hidden>
       <h3 id="waiting-title">Waiting for you</h3>
       <ul id="waiting-list"></ul>
       <section id="todo-mount" aria-label="To do" hidden></section>
     </section>
-    <!-- Pick who you play (#756): a player at a hosted table with no character, while some are free. app.js fills it; drawer.js moves it above the arc beside "Waiting for you". -->
+    <!-- Pick who you play (#756): a player at a hosted table with no character, while some are free. app.js fills it. -->
     <section id="menu-pick" aria-labelledby="pick-title" hidden>
       <h3 id="pick-title">Pick who you play</h3>
       <ul id="pick-list"></ul>
@@ -113,6 +127,8 @@
       <!-- Bring a character (#757): at a table that takes them; app.js fills it. Its words are not .note: the line above is the first one. -->
       <div id="pick-bring" class="bring" hidden></div>
     </section>
+    <!-- The note about the health ring, once on a device (one-token-menu.md, Decision 1; it stood above the arc): one line and Got it. drawer.js writes it. -->
+    <p id="ring-note" hidden><span id="ring-note-text"></span> <button type="button" id="ring-ok">Got it</button></p>
     <div id="party" aria-label="Characters"></div>
     <ul class="menu-list">
       <li><button type="button" class="menu-row" id="tab-sheet" data-go="sheet"><span class="mr-name">Character</span><span class="mr-sum" id="sum-sheet"></span></button></li>
@@ -123,20 +139,14 @@
       <li><button type="button" class="menu-row" id="tab-settings" data-go="settings"><span class="mr-name">Setup</span><span class="mr-sum"></span></button></li>
       <li><button type="button" class="menu-row" id="tab-dm" data-go="dm" hidden><span class="mr-name">DM tools</span><span class="mr-sum"><b id="dm-badge" hidden></b></span></button></li>
       <li><button type="button" class="menu-row" id="tab-about" data-go="about" hidden><span class="mr-name">About</span><span class="mr-sum"></span></button></li>
+      <li><button type="button" class="menu-row" id="tab-help" data-menu-open="settings/help" hidden><span class="mr-name">Help and feedback</span><span class="mr-sum"></span></button></li>
     </ul>
+    <!-- The connection (Decision 5): a line of words at the foot of the list, at a table with a server. linkdot.js writes it; nothing pops up. -->
+    <p id="link-line" role="status" hidden></p>
   </nav>
-    <button type="button" id="strip-next" class="strip-more" aria-label="More places" hidden>&rsaquo;</button>
-  </div>
-  <header id="drawer-head">
-    <nav id="drawer-crumb" aria-label="Where you are">
-      <button type="button" id="drawer-back" aria-label="Back" hidden>&lsaquo;</button>
-      <ol id="crumb-list"><li id="crumb-here"><h2 id="drawer-title" tabindex="-1">Places</h2></li></ol>
-    </nav>
-    <button type="button" id="drawer-close" aria-label="Close the menu">&times;</button>
-  </header>
-  <div id="menu-levels">
-  <!-- More (Decision 4c): every place as a labelled row, for a table with more places than the arc has slots. drawer.js fills it. -->
-  <nav id="menu-table" class="menu-level" aria-label="Every place">
+  <!-- More (one-token-menu.md, Decision 4c): the list of every place, for a table with more places than the arc had slots. The arc is gone and the first level is that list now
+       (docs/specs/menu.md, Decision 5), so nothing opens this level; menu.md's M2 does not name it among the parts that go, and it is left, empty, for the stage that takes Arrange over the list. -->
+  <nav id="menu-table" class="menu-level" aria-label="Every place" data-pos="over" hidden>
     <ul id="more-list" class="menu-list"></ul>
   </nav>
 <div id="drawer-body" class="menu-level">
@@ -145,7 +155,7 @@
       <div id="status-block" hidden>
         <div id="card-head">
           <div><strong id="c-name"></strong><span id="c-sub"></span></div>
-          <span class="row" id="c-row"><button type="button" id="c-end" hidden>End turn</button></span>
+          <span class="row" id="c-row"></span>
         </div>
         <div id="c-hp"><div class="bar"><i></i></div><span id="c-hp-text"></span><span id="c-ac"></span></div>
         <div id="c-level"></div>
@@ -351,6 +361,7 @@
       <section id="set-sec-menu" data-sec="menu" data-tip="Arrange the symbols, labels, where the die sits"><h3>The menu</h3>
         <div class="row"><button type="button" id="set-arrange" data-menu-open="settings/arrange">Arrange the symbols</button></div>
         <label class="assign">The menu token sits <select id="set-token"><option value="center">Bottom centre</option><option value="right">Bottom right</option><option value="left">Bottom left</option></select></label>
+        <label class="check"><input type="checkbox" id="set-die-fan"> A tap on the die fans symbols round it (when it is not my turn)</label>
         <label class="assign">Labels under the symbols <select id="set-labels"><option value="3s">After 3 seconds</option><option value="always">Always</option></select></label>
         <label class="assign">Menus <select id="set-motion"><option value="slide">Slide in and out</option><option value="appear">Just appear</option></select></label>
         <label class="assign">On a wide screen the menu opens from the <select id="set-side"><option value="left">Left</option><option value="right">Right</option></select></label>
@@ -385,14 +396,6 @@
   <div id="drawer-live" class="sr-only" role="status" aria-live="polite"></div>
 </aside>
 <div id="drawer-scrim" hidden></div>
-<!-- The arc (Decision 4c, M8): a tap on the die fans the places out round it, and nothing else opens. drawer.js draws the symbols and puts "Waiting for you" above them. -->
-<div id="menu-arc" hidden>
-  <div id="arc-above">
-    <p id="ring-note" hidden><span id="ring-note-text"></span> <button type="button" id="ring-ok">Got it</button></p>
-  </div>
-  <nav id="arc" aria-label="Places"></nav>
-</div>
-
 <div id="lobby" hidden>
   <form id="lobby-card" autocomplete="off">
     <div class="sf-bar" id="lobby-bar">

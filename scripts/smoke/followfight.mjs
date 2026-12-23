@@ -130,10 +130,11 @@ async function pass(browser, url, label, opts) {
         if (await inFight(page, 'rogue')) throw new Error('the rogue joined anyway');
       });
 
-      // #1802: the camera never follows a turn by itself on the DM's screen; the lit chip of the order strip (#2020: it took Go to active's place) frames the creature whose turn it is and opens its sheet.
+      // #1802: the camera never follows a turn by itself on the DM's screen; the die, on a turn the DM runs (menu.md; the lit chip of the order strip did this, and Go to active before it), frames the creature whose turn it is and opens its sheet.
       await run.do('Go to active frames the creature whose turn it is after the view was panned away', async () => {
         await calm(page, PLAYED);
-        if (!(await shown(page, '#order .ord.now'))) throw new Error('the lit chip of the strip is not shown in a fight');
+        if (!(await shown(page, '#turn-chip'))) throw new Error('the turn chip is not shown in a fight');
+        if (await page.evaluate(() => !!document.getElementById('order'))) throw new Error('the order strip is still in the page');
         if (await page.evaluate(() => !!document.getElementById('turn-go'))) throw new Error('Go to active is still in the page');
         { const d = await box(page, '#btn-menu'); if (opts.hasTouch && (d.height < 44 || d.width < 44)) throw new Error(`the die's touch target is ${d.width}x${d.height}`); }
         // How far the active creature's place is from the middle of the map's picture, as a share of the picture's short side (null: it has no place on screen).
@@ -145,7 +146,8 @@ async function pass(browser, url, label, opts) {
         await new Promise((r) => setTimeout(r, 500));
         const far = await away(); if (far === null || far < 0.3) throw new Error(`the view did not pan away: ${far}`);
         await shot(page, 'panned');
-        await page.locator('#order .ord.now')[opts.hasTouch ? 'tap' : 'click']({ timeout: 8000 });
+        await wait(page, () => window.hextable.home === 'sheet', null, 20000);       // a turn this person runs: the die is the creature up (menu.md, Decision 2; the lit chip of the strip did this)
+        await page.locator('#btn-menu')[opts.hasTouch ? 'tap' : 'click']({ timeout: 8000 });
         await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet', null, 8000);       // it opens the sheet of the creature up as well
         await closeMenu(page);
         // A monster's turn can end just after the tap, and on a phone the hero whose turn comes then is framed with its foes (#1823): in view, not always in the middle.

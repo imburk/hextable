@@ -149,7 +149,7 @@ async function pass(browser, url, label, opts) {
       });
 
       await run.do('a second module is shown first (Cancel leaves the game as it was), then added from the DM tools without touching the party, and begun', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         const before = await S((st) => JSON.stringify([Object.keys(st.entities).sort(), st.map.from, st.campaign]));
         const files = (await stored()).files;
         await picked('#dm-add-module', chapel);
@@ -161,7 +161,7 @@ async function pass(browser, url, label, opts) {
         await shot('4-add');
         await tap('#mi-cancel'); await waitShown(page, '#modimport', false);
         if ((await S((st) => JSON.stringify([Object.keys(st.entities).sort(), st.map.from, st.campaign]))) !== before || (await stored()).files !== files) throw new Error('Cancel changed the game');
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await picked('#dm-add-module', chapel);
         await waitShown(page, '#mi-go', true, 20000);
         await tap('#mi-go');
@@ -177,7 +177,7 @@ async function pass(browser, url, label, opts) {
       });
 
       await run.do('a copy already in the game cannot be added: the report says so and the button is off', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await picked('#dm-add-module', mill);
         await waitShown(page, '#mi-name', true, 20000);
         if (!(await page.$$eval('#mi-report li.mi-bad', (l) => l.some((x) => /already in this campaign/.test(x.textContent))))) throw new Error('no such line');
@@ -187,7 +187,7 @@ async function pass(browser, url, label, opts) {
       });
 
       await run.do('the same module id with another text asks for an alias, and is added beside the first under the one the DM confirms', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await picked('#dm-add-module', retold);
         await waitShown(page, '#mi-clash', true, 20000);
         if ((await page.inputValue('#mi-alias')) !== 'flooded-mill-2') throw new Error(`proposed ${await page.inputValue('#mi-alias')}`);
@@ -206,7 +206,7 @@ async function pass(browser, url, label, opts) {
       });
 
       await run.do('a higher edition of a module the game has is offered as its replacement, and takes its place', async () => {
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await picked('#dm-add-module', second);
         await waitShown(page, '#mi-clash', true, 20000);
         if (!(await page.isChecked('#mi-clash-edition'))) throw new Error('the edition is not the default choice');
@@ -220,7 +220,7 @@ async function pass(browser, url, label, opts) {
 
       await run.do('a lean copy whose picture the device already holds is matched by its fingerprint: nothing is asked and nothing is left out', async () => {
         const before = (await stored()).files;
-        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await openTab(page, 'dm'); await waitShown(page, '#dm');
         await picked('#dm-add-module', lean);
         await waitShown(page, '#mi-pictures', true, 20000);
         if (!/already on this device/.test(await text(page, '#mi-pictures'))) throw new Error(await text(page, '#mi-pictures'));
@@ -261,7 +261,7 @@ async function pass(browser, url, label, opts) {
         await open(host, url);
         await host.fill('#lobby-name', 'Smoke DM'); await (touch ? host.tap('#lobby-host') : host.click('#lobby-host'));
         await wait(host, () => document.querySelector('#dm-table code')?.textContent.length === 6 || window.hextable?.state, null, 15000);
-        await openTab(host, 'dm'); await waitShown(host, '#tab-dm');
+        await openTab(host, 'dm'); await waitShown(host, '#dm');
         await waitShown(host, '#dm-table-module');
         if (await shown(host, '#dm-add-module')) throw new Error('the solo button is shown at a table');
       });
@@ -277,7 +277,7 @@ async function pass(browser, url, label, opts) {
         if (await T((st) => Object.keys(st.campaign?.modules ?? {}).length)) throw new Error('a module is in the table');
       });
       await run.do('the picture is chosen under another name and matched by its fingerprint; the zip is rebuilt and sent; the table has the module', async () => {
-        await openTab(host, 'dm'); await waitShown(host, '#tab-dm');
+        await openTab(host, 'dm'); await waitShown(host, '#dm');
         await picked('#dm-table-module', lean, host);
         await waitShown(host, '#mi-pics-missing', true, 20000);
         await host.setInputFiles('#mi-pics', [{ name: 'my-holiday-photo.png', mimeType: 'image/png', buffer: lean.picture }, { name: 'other.txt', mimeType: 'text/plain', buffer: Buffer.from('not a picture at all, truly') }]);
@@ -291,7 +291,7 @@ async function pass(browser, url, label, opts) {
         await (touch ? host.tap('#mi-done') : host.click('#mi-done')); await waitShown(host, '#modimport', false);
       });
       await run.do('a module with settings is added with its settings sent as ordinary setting actions when the DM ticks them', async () => {
-        await openTab(host, 'dm'); await waitShown(host, '#tab-dm');
+        await openTab(host, 'dm'); await waitShown(host, '#dm');
         await picked('#dm-table-module', rules, host);
         await waitShown(host, '#mi-settings', true, 20000);
         if ((await T((st) => st.settings.conclusion)) === 'auto') throw new Error('the setting was already auto');
@@ -633,7 +633,7 @@ async function nightPass(browser, url, label, opts) {
         code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
       });
       await run.do('Add a module lists the module\'s heroes and its pack before anything is kept', async () => {
-        await openTab(dm, 'dm'); await waitShown(dm, '#tab-dm'); await waitShown(dm, '#dm-table-module');
+        await openTab(dm, 'dm'); await waitShown(dm, '#dm'); await waitShown(dm, '#dm-table-module');
         taps++;
         const [fc] = await Promise.all([dm.waitForEvent('filechooser'), touch ? dm.tap('#dm-table-module') : dm.click('#dm-table-module')]); await fc.setFiles(night);
         await waitShown(dm, '#mi-name', true, 20000);

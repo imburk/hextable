@@ -4,11 +4,20 @@ import { scenario, wait, state, open, closeMenu, openTab, waitShown, chipPick, s
 // A hosted table, a DM window and a player window. Run twice, the DM at 1280x800 with a mouse and then on a phone (390x844, touch).
 // 1. The DM's first tap on the map moves nobody's hero: the default pick is a hero nobody plays, else nobody. Choosing the player's hero on purpose still works:
 //    the tap asks ("<player> plays <hero>"), the same tap again moves.
-// 2. On the player's turn the DM's strip names the player under the hero, and the lit chip opens that hero's sheet, where Skip stands in place of End turn (#2020, T1b: the turn line is gone);
-//    Skip asks once more, then sends endTurn with skip. A hero nobody plays is "You" on the strip and has End turn on its sheet. The Skip button is on screen and a thumb high.
+// 2. On the player's turn the DM's turn chip names the player beside the hero, the DM has no End turn beside the die, and Skip turn is on that hero's row of Turns (docs/specs/menu.md, Decision 3;
+//    it was in End turn's place on the sheet): it asks once more, then sends endTurn with skip. A hero nobody plays is "Your turn" on the chip and has End turn beside the die. Skip turn is on screen and a thumb high.
 const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const shot = (page, name) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }).catch(() => {}) : null);
-const sheetOf = async (page, touch) => { if (!(await page.evaluate(() => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet'))) await press(page, touch, '.ord.now'); await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-end').getClientRects().length > 0); await calm(page); await sleep(400); };
+// Turns, by the chip, with the DM's buttons on the rows (on a phone they fold away until Edit).
+const SKIP = (hero) => `#tr-list li[data-id="${hero}"] button[data-do="skip"]`;
+const turnsOf = async (page, touch, hero) => {
+  if (!(await page.evaluate(() => window.hextable.drawer.isOpen && window.hextable.drawer.path[0] === 'turns'))) await press(page, touch, '#turn-chip');
+  await wait(page, () => window.hextable.drawer.isOpen && window.hextable.drawer.path[0] === 'turns');
+  await waitShown(page, '#tracker'); await calm(page);
+  await page.evaluate(() => { const e = document.getElementById('tr-edit'); if (e && e.getClientRects().length && e.getAttribute('aria-pressed') !== 'true') e.click(); });
+  await waitShown(page, SKIP(hero));
+  await page.locator(SKIP(hero)).scrollIntoViewIfNeeded();
+};
 const press = (page, touch, sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
 const places = (page) => page.evaluate(() => JSON.stringify(Object.values(window.hextable.state.entities).filter((e) => e.kind === 'pc').map((e) => [e.id, e.pos.q, e.pos.r])));
 const moved = (a, b) => JSON.parse(a).filter((x, i) => JSON.parse(b)[i][1] !== x[1] || JSON.parse(b)[i][2] !== x[2]).map((x) => x[0]);
@@ -80,43 +89,48 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(dm, ([b, h]) => { const e = window.hextable.state.entities[h], p = JSON.parse(b).find((x) => x[0] === h); return e.pos.q !== p[1] || e.pos.r !== p[2]; }, [before, hero]);
       });
 
-      await run.do('on the player\'s turn the DM reads "<hero>\'s turn (Cal)" with Skip in place of End turn, on screen and a thumb high', async () => {
+      await run.do('on the player\'s turn the DM\'s chip reads "<hero> (Cal)", there is no End turn beside the DM\'s die, and Skip turn is on the hero\'s row of Turns, on screen and a thumb high', async () => {
         await dm.evaluate(() => { const h = window.hextable; h.act({ type: 'startEncounter', center: h.state.entities.m1.pos, radius: 14 }); });
         await wait(dm, () => !!window.hextable.state.encounter);
         await passTo(dm, hero, { also: [pl] });
         await calm(dm);
-        await wait(dm, () => /^Round \d+$/.test(document.querySelector('#order .ord-round')?.textContent ?? '') && document.querySelector('#order .ord.now .ord-by')?.textContent === 'Cal');
-        const lit = await dm.evaluate(() => { const c = document.querySelector('#order .ord.now'); return { you: c.classList.contains('you'), by: c.querySelector('.ord-by')?.textContent, label: c.getAttribute('aria-label'), line: !!document.getElementById('turnline') }; });
-        if (lit.you || lit.line) throw new Error(`the DM's strip says "You" on the player's turn, or the turn line is back: ${JSON.stringify(lit)}`);
-        await sheetOf(dm, touch);
-        const t = await dm.evaluate(() => { const b = document.getElementById('c-end'), r = b.getBoundingClientRect();
-          return { btn: b.hidden ? null : b.textContent, h: r.height, w: r.width, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1, scroll: document.documentElement.scrollWidth > innerWidth + 1 }; });
-        if (!/^Skip .+'s turn$/.test(t.btn ?? '')) throw new Error(`the button says ${t.btn}`);
+        await wait(dm, () => /^Round \d+ \u00b7 .+ \(Cal\)$/.test(document.getElementById('turn-chip').dataset.text ?? ''));
+        const lit = await dm.evaluate(() => { const c = document.getElementById('turn-chip'); return { mine: c.classList.contains('mine'), text: c.dataset.text, end: !document.getElementById('turn-end').hidden, line: !!document.getElementById('turnline'), strip: !!document.getElementById('order'), sheetEnd: !!document.getElementById('c-end') }; });
+        if (lit.mine || lit.end || lit.line || lit.strip || lit.sheetEnd) throw new Error(`the DM's chip says the turn is the DM's on the player's turn, End turn stands beside the DM's die, or an old part is back: ${JSON.stringify(lit)}`);
+        await turnsOf(dm, touch, hero);
+        const t = await dm.evaluate((sel) => { const b = document.querySelector(sel), r = b.getBoundingClientRect();
+          return { btn: b.textContent, h: r.height, w: r.width, inView: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1, scroll: document.documentElement.scrollWidth > innerWidth + 1 }; }, SKIP(hero));
+        if (t.btn !== 'Skip turn') throw new Error(`the button says ${t.btn}`);
         if (t.h < 43 || !t.inView || t.scroll) throw new Error(`the Skip button is off the screen or too small: ${JSON.stringify(t)}`);
         await shot(dm, `dmhero-${tag}-skip`);
       });
 
       await run.do('Skip asks once more, then ends the turn with skip', async () => {
         const turn = await state(dm, (S) => S.encounter.turn + '/' + S.encounter.round), n = sent.length;
-        await press(dm, touch, '#c-end');
-        await wait(dm, () => /Tap again$/.test(document.getElementById('c-end').textContent));
+        await dm.waitForFunction(() => !window.hextable.timeline.busy());
+        await press(dm, touch, SKIP(hero));
+        await wait(dm, (sel) => /^Tap again to skip$/.test(document.querySelector(sel)?.textContent ?? ''), SKIP(hero));
         await sleep(300);
         if ((await state(dm, (S) => S.encounter.turn + '/' + S.encounter.round)) !== turn || sent.slice(n).some((a) => a.type === 'endTurn')) throw new Error('the first tap ended the turn');
         await shot(dm, `dmhero-${tag}-asked`);
-        await press(dm, touch, '#c-end');
+        await press(dm, touch, SKIP(hero));
         await wait(dm, (t) => !window.hextable.state.encounter || window.hextable.state.encounter.turn + '/' + window.hextable.state.encounter.round !== t, turn);
         if (!sent.slice(n).some((a) => a.type === 'endTurn' && a.skip === true && a.actor === hero)) throw new Error(`no endTurn with skip was sent: ${JSON.stringify(sent.slice(n))}`);
+        await closeMenu(dm);
       });
 
-      await run.do('a hero nobody plays keeps "Your turn" and End turn', async () => {
+      await run.do('a hero nobody plays keeps "Your turn" and End turn, beside the die', async () => {
         await dm.evaluate((i) => window.hextable.act({ type: 'claim', entity: i, user: '' }), other[0]);
         await wait(dm, (i) => !window.hextable.state.entities[i].owner, other[0]);
         await passTo(dm, other[0]); await calm(dm);
-        await wait(dm, () => !!document.querySelector('#order .ord.now.you'));
+        await wait(dm, () => { const c = document.getElementById('turn-chip'); return c.classList.contains('mine') && /^Round \d+ \u00b7 Your turn: /.test(c.dataset.text ?? ''); });
         if (await dm.evaluate(() => window.hextable.home) !== 'sheet') throw new Error('the DM\'s die is not the sheet of a hero nobody plays');
-        await closeMenu(dm); await press(dm, touch, '#btn-menu');
-        await wait(dm, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet' && document.getElementById('c-end').getClientRects().length > 0);
-        if ((await dm.textContent('#c-end')) !== 'End turn') throw new Error(`the button says ${await dm.textContent('#c-end')}`);
+        await closeMenu(dm);
+        await wait(dm, () => document.getElementById('turn-end').getClientRects().length > 0);
+        if ((await dm.textContent('#turn-end')) !== 'End turn') throw new Error(`the button says ${await dm.textContent('#turn-end')}`);
+        await press(dm, touch, '#btn-menu');
+        await wait(dm, () => window.hextable.drawer.isOpen && window.hextable.drawer.tab === 'sheet');
+        if ((await dm.textContent('#c-name')).trim() !== (await state(dm, (S, i) => S.entities[i].name, other[0]))) throw new Error('the die did not open the sheet of the hero up');
         await shot(dm, `dmhero-${tag}-own`);
       });
     } finally { await dmCtx.close(); await plCtx.close(); }

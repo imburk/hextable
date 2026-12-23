@@ -1,4 +1,4 @@
-// The arc round the die (docs/specs/one-token-menu.md, Decision 4c): where each place's symbol goes when the token is tapped. Pure sums, no DOM, so a test
+// The arc round the die (docs/specs/one-token-menu.md, Decision 4c; since docs/specs/menu.md a setting of Setup, off unless the person turns it on): where each place's symbol goes when the token is tapped. Pure sums, no DOM, so a test
 // can walk every count at every size. The places fan out from the die along one ring, or two when one cannot hold them; when even two cannot, the last
 // slot is More. Distances are from the die's centre, in px; y is negative upward (the die is at the bottom of the screen).
 //

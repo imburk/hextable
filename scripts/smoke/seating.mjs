@@ -81,14 +81,14 @@ export default async function seating(browser, url) {
         await wait(pl, (i) => !!window.hextable.state.entities[i].owner, id);
         await wait(dm, (i) => !!window.hextable.state.entities[i].owner, id);
         await waitShown(pl, '#menu-pick', false);
-        // #1722: the menu that opened for the pick folds away with it; the arc and its dimmed map are not left up over the player's own character.
+        // #1722: the menu that opened for the pick folds away with it; the list and its dimmed map are not left up over the player's own character.
         await wait(pl, () => !window.hextable.drawer.isOpen);
         await waitShown(pl, '#drawer-scrim', false);
-        if (await pl.evaluate(() => /drawer-open|menu-arc/.test(document.body.className))) throw new Error('the menu is still up after the claim');
+        if (await pl.evaluate(() => /drawer-open|menu-out/.test(document.body.className))) throw new Error('the menu is still up after the claim');
         // #1737: the camera is on the hero they took, and nothing on the page still tells a player who has one to pick.
         await wait(pl, (i) => { const R = window.hextable.R, a = R.actors.get(i); return !!a && Math.hypot(a.x - R.cam.x, a.z - R.cam.z) < 1; }, id)
           .catch(async () => { throw new Error(`the camera is not on the hero: ${await pl.evaluate((i) => { const R = window.hextable.R, a = R.actors.get(i); return JSON.stringify({ cam: [R.cam.x, R.cam.z], hero: a && [a.x, a.z] }); }, id)}`); });
-        const stale = await pl.evaluate(() => (document.getElementById('menu-arc').textContent + document.getElementById('menu-pick').textContent).match(/Pick who you play|Play as /)?.[0] ?? null);
+        const stale = await pl.evaluate(() => (document.getElementById('menu-pick').textContent + [...document.querySelectorAll('#menu-root #party .pr')].map((b) => b.textContent).join(' ')).match(/Pick who you play|Play as /)?.[0] ?? null);
         if (stale) throw new Error(`the page still says "${stale}" to a player who has a hero`);
       });
 
@@ -216,7 +216,7 @@ export default async function seating(browser, url) {
         await b.locator('#chat-open').tap();
         await waitShown(b, '#qchat');
         const got = await b.evaluate(() => { const f = document.getElementById('qchat').getBoundingClientRect(), t = document.getElementById('qchat-text'); return { focus: document.activeElement === t, as: document.getElementById('qchat-as').value, l: f.left, r: f.right, top: f.top, vw: innerWidth, h: t.getBoundingClientRect().height }; });
-        if (!got.focus || got.as !== mineId || got.l < 0 || got.r > got.vw || got.h < 44) throw new Error(`the chat field: ${JSON.stringify(got)}`);
+        if (!got.focus || got.as !== mineId || got.l < 0 || got.r > got.vw || got.top > 80 || got.h < 44) throw new Error(`the chat field: ${JSON.stringify(got)}`);
         await shot(b, 'chat-open-phone');
         await b.keyboard.type('Hello from Bo'); await b.keyboard.press('Enter');
         await waitShown(b, '#qchat', false);
@@ -249,6 +249,9 @@ export default async function seating(browser, url) {
         if ((await dm.evaluate(() => document.getElementById('qchat-text').value)) !== '') throw new Error('the T key was typed into the field');
         const dmShape = await dm.evaluate(() => { const r = document.getElementById('qchat').getBoundingClientRect(), c = document.getElementById('chat-open').getBoundingClientRect(); return { r: r.right, l: r.left, vw: innerWidth, chat: [c.width, c.height] }; });
         if (dmShape.l < 0 || dmShape.r > dmShape.vw) throw new Error(`the field is off the screen: ${JSON.stringify(dmShape)}`);
+        // #2062: with a mouse the box is just above its button, whole on the screen, and the button is lit.
+        const near = await dm.evaluate(() => { const r = document.getElementById('qchat').getBoundingClientRect(), b = document.getElementById('chat-open'), c = b.getBoundingClientRect(); return { gap: c.top - r.bottom, t: r.top, b: r.bottom, vh: innerHeight, lit: b.getAttribute('aria-expanded') === 'true' }; });
+        if (near.gap < 0 || near.gap > 80 || near.t < 0 || near.b > near.vh || !near.lit) throw new Error(`the field is not by its button: ${JSON.stringify(near)}`);
         await shot(dm, 'chat-open-wide');
         await dm.keyboard.type('The door creaks open.'); await dm.keyboard.press('Enter');
         await waitShown(dm, '#qchat', false);

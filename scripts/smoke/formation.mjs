@@ -62,8 +62,7 @@ async function pass(browser, url, label, opts, grid) {
         const leadByTaps = async () => {
           await closeMenu(page); await page.evaluate(() => window.hextable.select('fighter')); await sleep(300);
           let taps = 0;
-          await aTap('#btn-menu'); taps++; await waitShown(page, '#menu-arc');
-          await aTap('#arc [data-place="c:fighter"]'); taps++; await waitShown(page, '#ap-explore [data-row="lead"]');
+          await aTap('#btn-menu'); taps++; await waitShown(page, '#ap-explore [data-row="lead"]');       // menu.md, Decision 2: the die is the selected character's sheet (it was the arc, then the character's symbol)
           if (!(await shown(page, '#ap-explore [data-row="lead"]'))) { await aTap('#ap-explore .ap-more summary'); taps++; }
           await aTap('#ap-explore [data-row="lead"]'); taps++;
           return taps;

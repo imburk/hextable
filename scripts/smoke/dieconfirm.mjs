@@ -59,7 +59,7 @@ async function run1(browser, url, label, opts) {
         await closePanels(page);
         await chip(page, 'Cleo');
         const v = await view();
-        if (v.waiting || v.label !== 'Menu') throw new Error(`the die waits before anything is armed: ${JSON.stringify(v)}`);
+        if (v.waiting || v.label !== 'Your character') throw new Error(`the die waits before anything is armed: ${JSON.stringify(v)}`);
       });
 
       await run.do('Bless armed: the die waits (dashed ring, "Confirm Bless"), no Go button, the note says no target yet, and the die does nothing', async () => {
@@ -114,7 +114,7 @@ async function run1(browser, url, label, opts) {
         if (ev.spell !== 'bless' || (ev.targets ?? []).join() !== rae) throw new Error(`the cast: ${JSON.stringify(ev)}`);
         await wait(page, () => window.hextable.mode.kind === 'move' && !document.getElementById('btn-menu').classList.contains('waiting'));
         const v = await view();
-        if (v.label !== 'Menu' || v.note !== '') throw new Error(`after the confirm: ${JSON.stringify(v)}`);
+        if (v.label !== 'Your character' || v.note !== '') throw new Error(`after the confirm: ${JSON.stringify(v)}`);
         await shot('3-cast');
       });
 

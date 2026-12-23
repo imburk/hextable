@@ -68,7 +68,7 @@ async function defeat(browser, url, label, opts) {
         if (/!/.test(await page.textContent('#df'))) throw new Error('an exclamation mark on the card');
         await shot('defeat-card');
       });
-      await run.do('the card folded the menu; put aside, the screen is clean and one tap on the die returns to the same screen', async () => {
+      await run.do('the card folded the menu; put aside, the screen is clean and one tap on the menu button returns to the same screen', async () => {
         const menu = () => page.evaluate(() => { const d = document.getElementById('drawer'); return { open: window.hextable.drawer.isOpen, cls: document.body.classList.contains('drawer-open'), shown: !d.hidden && d.getClientRects().length > 0, scrim: !document.getElementById('drawer-scrim').hidden, path: d.dataset.path }; });
         const gone = (m) => !m.open && !m.cls && !m.shown && !m.scrim;
         await waitShown(page, '#drawer', false);                                // it slides away, then it is hidden
@@ -79,10 +79,10 @@ async function defeat(browser, url, label, opts) {
         await sleep(700);                                                       // it must not come back by itself
         m = await menu();
         if (!gone(m)) throw new Error(`the menu came back by itself: ${JSON.stringify(m)}`);
-        await tap(page, '#btn-menu');
+        await tap(page, '#menu-open');       // docs/specs/menu.md, Decision 5: a folded page of the menu comes back by the menu button (the die is the sheet's)
         await waitShown(page, '#drawer');
         m = await menu();
-        if (m.path.split('/')[0] !== 'log') throw new Error(`one tap on the die did not return to the same screen: ${JSON.stringify(m)}`);
+        if (m.path.split('/')[0] !== 'log') throw new Error(`one tap on the menu button did not return to the same screen: ${JSON.stringify(m)}`);
         await closeMenu(page);
         await tap(page, '#df-chip');
         await waitShown(page, '#df');

@@ -1,5 +1,5 @@
 // (Stage M4 of docs/specs/one-token-menu.md moved this panel into the Character screen of the menu and took the dock away: the tabs became the action groups, `groupsFor` below.)
-// The action panel (docs/specs/table-ui.md, Decision 6, task T3): the card at the foot of the screen. Its head (name, Sheet, End turn),
+// The action panel (docs/specs/table-ui.md, Decision 6, task T3): the card at the foot of the screen. Its head (name, Sheet; End turn left it for the die's side, menu.md),
 // Hit Point bar and status line (with a small card on how each condition or lasting effect ends), and tabs chosen by what the
 // table is doing, `panelContext(S, e)`. Built here: Explore (outside a fight, ranked by `rankExplore`), Attacks, Spells, Bonus, Move,
 // Features, Items (gear, a Use row for each use of an item, Give... and Drop, what lies on the ground in reach, the light), Reactions (on another's turn) and Down.
@@ -1370,6 +1370,7 @@ export function initActionPanel(ctx) {
     ctx.render();
   }
   rail.addEventListener('click', (ev) => { const b = ev.target.closest('[data-filter]'); if (b) choose(b.dataset.filter); });
+  $('c-chars')?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-char]'); if (b) ctx.pickChar?.(b.dataset.char); });       // M3: the symbols of my characters at the top of the sheet
   // A filter chosen by a key takes the focus, and its row (or the rail) scrolls to show it.
   const chooseByKey = (id) => { choose(id); fbtn[id].focus({ preventScroll: true }); fbtn[id].scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
   // The arrow keys move within the filters and choose as they go (a radio group); the drawer leaves those keys to them (drawer.js).
@@ -1669,6 +1670,11 @@ export function initActionPanel(ctx) {
     // Draws the status block, the filters and the list for `e` (or hides them). `mode` is app.js's current mode. Returns the chosen filter.
     render(e, mode, { my, full }) {
       const S = ctx.state(), enc = S.encounter, cur = current(S);
+      // The characters this person plays, as round symbols at the top of the sheet (docs/specs/menu.md, Decision 2; M3): the ones the menu's list has as rows (`ctx.chars()`), the one
+      // shown marked. A tap switches the sheet to that character. Only with more than one: with one there is nothing to switch to.
+      { const box = $('c-chars'), all = box ? ctx.chars?.() ?? [] : [];
+        if (box) { box.hidden = all.length < 2;
+          setHtml(box, box.hidden ? '' : all.map((c) => `<button type="button" class="c-char${c.sel ? ' sel' : ''}${c.now ? ' now' : ''}" data-char="${esc(c.id)}" aria-pressed="${c.sel ? 'true' : 'false'}" aria-label="${esc(c.name)}" title="${esc(c.name)}">${c.sig}</button>`).join('')); } }
       card.hidden = !e; $('status-block').hidden = !e;
       // The sheet is the page's last section while a creature is selected; with none, its words ("Select one of the characters") stand alone on the page.
       const page = $('sheet'), sheetBody = $('sheet-body');
@@ -1686,8 +1692,7 @@ export function initActionPanel(ctx) {
       if (noHealth) $('c-hp-text').textContent = '';
       $('c-ac').textContent = showNumbers ? `AC ${acShown(S, e, ctx.isDM()).ac}` : '';
       setHtml($('c-level'), showNumbers && e.kind === 'pc' ? levelUpChip(S, e, { dm: ctx.isDM(), me: ctx.userId?.() ?? null }) : '');      // XP reached the next level: Level up (the DM), or why not (#672)
-      $('c-end').hidden = !(my && enc && cur === e.id);      // the same rule as key N and the engine's `endTurn` (app.js `endNow`)
-      { const w = ctx.endWords?.(e) ?? { text: 'End turn', skip: false }; if ($('c-end').textContent !== w.text) $('c-end').textContent = w.text; $('c-end').classList.toggle('skip', w.skip); }       // #2020: the DM on another player's turn sees Skip, which asks once more
+      // End turn is not on the sheet (docs/specs/menu.md, Decision 3): it is one button beside the die (`#turn-end`, app.js), in the same place whether the sheet is out or in.
       // A companion's player may hand its turns to the engine's companion brain (companions.md, Decision 9): { type: 'companion', actor, auto }.
       let letIt = $('btn-let');
       if (!letIt) {
