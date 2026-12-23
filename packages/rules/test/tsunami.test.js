@@ -18,25 +18,32 @@ const weak = (e) => { e.saveBonus = Object.fromEntries(ABIL.map((k) => [k, -50])
 const strong = (e) => { e.saveBonus = Object.fromEntries(ABIL.map((k) => [k, 50])); };
 
 // The caster at the origin, a wall cast at (6, 0) (across the line from the caster, 50 feet thick: q 2 to 11 on row 0, a hex being 5 feet; it slants as an axial line does), the party's others put where the test says.
-// The fight's arena is the 6 hexes round (0, 0): the party's creatures are put at row 3 and beyond, outside it, where nothing locks them, and a foe stands in the wall inside it so that the cast lands and the fight is not won
-// at once (a cast with only the party in it would start the fight and not land first). The caster is put last in the order, so the wall moves on its second turn.
+// The fight's arena is the 6 hexes round (0, 0): the party's creatures are put at row 3 and beyond, outside it, where nothing locks them, and a foe stands in the wall inside it. The wall is cast with no foe
+// in it, so no fight starts (#2057), and then the DM places the foe and calls the fight (`cast`, below). Cast at a foe, the fight would hold every party creature the wave catches, however far, and its
+// arena would widen to them, so that the wall could not carry them. The caster is put last in the order, so the wall moves on its second turn.
 function field(where = {}) {
   const s = newGame(5);
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
   for (let q = -90; q <= 90; q++) for (let r = -90; r <= 90; r++) if (Math.abs(q + r) <= 90) s.map.levels[0].tiles[`${q},${r}`] = { t: "grass" };
-  s.settings.autoEngage = false; s.settings.strikeFirst = "all";      // a minute-long cast cannot be made in a fight: it lands, then the fight starts (E23)
+  s.settings.autoEngage = false;
   for (const [id, [q, r]] of Object.entries({ wizard: [0, 0], fighter: [-2, 1], rogue: [-4, 4], cleric: [-3, 0], ...where })) ok(apply(s, { type: "place", actor: id, to: { q, r } }, DM));
   Object.assign(s.entities.wizard, { slots: { 8: 2 }, slotsMax: { 8: 2 } });
   s.entities.wizard.spells.push("tsunami");
-  // A foe in the wall, 
-  const bait = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Bait" }, DM)).events[0].id;
   for (const e of Object.values(s.entities)) { e.hp = e.maxHp = 900; weak(e); }
-  s.entities[bait].abil.dex = 10;
   for (const id of ["fighter", "rogue", "cleric"]) s.entities[id].abil.dex = 40;
   s.entities.wizard.abil.dex = 1;
   return s;
 }
-const cast = (s, at = { q: 6, r: 0 }) => ok(apply(s, { type: "cast", actor: "wizard", spell: "tsunami", slot: 8, hex: at }, DM));
+// The cast (a minute long, so never made in a fight), then the foe in the wall and the fight, both by the DM.
+function cast(s, at = { q: 6, r: 0 }) {
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "tsunami", slot: 8, hex: at }, DM));
+  assert.equal(s.encounter, null, "no foe was caught: no fight yet (#2057)");
+  const bait = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Bait" }, DM)).events[0].id;
+  const b = s.entities[bait];
+  b.hp = b.maxHp = 900; weak(b); b.initBonus = 40;      // ahead of the caster in the order, so that the wall has not moved when the fight opens
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 } }, DM));
+  return r;
+}
 const wave = (s) => s.effects.find((x) => x.spell === "tsunami");
 // Take turns until the caster's next turn starts: the events of the call that did it, the wall's move among them.
 function nextDrift(s) {
@@ -124,7 +131,7 @@ test("at the start of the caster's next turn the wall and everything in it move 
   assert.ok(holds(s, wave(s), s.entities.fighter));
   assert.deepEqual([s.entities.cleric.pos.q, s.entities.cleric.pos.r], [-3, 0], "behind the caster");
   const mv = ev.filter((e) => e.type === "moved" && e.forced);
-  assert.deepEqual(mv.map((e) => e.id).filter((id) => id !== "m11").sort(), ["fighter", "rogue"], "the party's creatures, outside the arena, and the foe the arena lets go as far as its edge (below)");
+  assert.deepEqual(mv.map((e) => e.id).filter((id) => s.entities[id].name !== "Bait").sort(), ["fighter", "rogue"], "the party's creatures, outside the arena, and the foe the arena lets go as far as its edge (below)");
   assert.equal(mv.find((e) => e.id === "fighter").path.length, 10);
   assert.equal(zoneEvents(ev, "fighter").length, 1, "once a round, not once for each of the ten steps");
   const f = dmg(ev, "fighter")[0];
