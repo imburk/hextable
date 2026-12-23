@@ -189,3 +189,24 @@ test('B3: a post where a rail meets cut walls stands as low as the walls, not to
   const up = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut: new Set(), doors: new Map() }).b;
   assert.ok(tallest(up) > 3, 'uncut, the walls and the post stand full height');
 });
+
+test("the closed keep's shell walls are the building's outside stone, faced outward, with coping and battlements; a cut one stands low and bare (#2068 look pass)", () => {
+  const w = { a: [0, 0], b: [30, 0], z0: 0, z1: 40, kind: 'wall' }, stone = B.outsideStone(theme);
+  assert.ok(stone.reduce((s, v) => s + v, 0) > theme.wall.reduce((s, v) => s + v, 0) + 0.3, 'the outside stone is lighter than the indoor wall colour');
+  const build = (opt) => { const b = new B.Builder(); B.shellWall(b, w, theme, opt); return b; };
+  const full = build(), low = build({ low: true, lowH: 1.15 });
+  const top = (b) => { let y = -Infinity; for (let i = 1; i < b.d.length; i += 10) y = Math.max(y, b.d[i]); return y; };
+  const wallTop = w.z1 * B.UNIT + 0.55;
+  assert.ok(top(full) > wallTop + B.MERLON_H * 0.9, 'merlons stand over the wall top');
+  assert.ok(Math.abs(top(low) - 1.7) < 0.01, 'a cut wall stands at the cut height, with nothing on it');
+  assert.equal(low.count, 30, 'one box with its two ends: five faces');
+  // Every upright face of the wall body faces away from the wall's middle line (no inward copy to fight with it), and is drawn in the stone, shaded.
+  let outward = 0;
+  for (let i = 0; i < low.d.length; i += 30) {
+    const nz = low.d[i + 5], z = (low.d[i + 2] + low.d[i + 12] + low.d[i + 22]) / 3;
+    if (Math.abs(nz) > 0.9) { assert.ok(Math.sign(nz) === Math.sign(z), 'a long face points outward'); outward++; }
+  }
+  assert.equal(outward, 4, 'two long faces, two triangles each');
+  const noBattlements = new B.Builder(); B.shellWall(noBattlements, w, { ...theme, battlements: false });
+  assert.ok(noBattlements.count < full.count && top(noBattlements) < wallTop + 0.1, 'a theme without battlements has none');
+});

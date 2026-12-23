@@ -21,7 +21,7 @@ import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, model
 let GD = null;
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, outsideStone, jitter } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -35,11 +35,12 @@ const tweenAt = (tw, now) => { const p = Math.max(0, Math.min(1, (now - tw.t0) /
 const clock = () => performance.now() / 1000;
 const IDLE_MODEL_S = 1 / 15;       // the longest a table with a model on it goes undrawn: its idle breathing plays at this rate when nothing else moves (#1400)
 const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const SUN = norm([0.45, 0.8, 0.35]);       // the sun of a map with no backdrop (and of `sky: 'day'`): fixed, high in the south-east
 
 // The shader is the old hand-written renderer's, in Three's clothes: the model matrix, the view and projection come from Three.
 const VS = `
 attribute vec4 aCol;
-uniform vec3 uLight, uGrade; uniform vec4 uTint; uniform float uLit; uniform vec2 uFog;
+uniform vec3 uLight, uGrade, uFill; uniform vec4 uTint; uniform float uLit; uniform vec2 uFog;
 varying vec4 vCol; varying float vFog;
 #ifdef LIGHTS
 varying vec3 vLp;
@@ -51,7 +52,7 @@ void main() {
 #endif
   vec3 n = normalize(mat3(modelMatrix) * normal);
   float l = mix(1.0, 0.56 + 0.5 * max(dot(n, uLight), 0.0), uLit);
-  vCol = vec4(aCol.rgb * l * uTint.rgb * uGrade, aCol.a * uTint.a);
+  vCol = vec4(aCol.rgb * uTint.rgb * (l * uGrade + uFill * (uLit * (1.0 - abs(n.y)))), aCol.a * uTint.a);       // uFill: the open sky's light on an upright face, only under a backdrop's sky (else 0)
   gl_Position = projectionMatrix * viewMatrix * w;
   vFog = clamp((gl_Position.w - uFog.x) / uFog.y, 0.0, 1.0);
 }`;
@@ -205,7 +206,7 @@ class Piece {
   constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false, x = false, lights = false } = {}) {
     this.R = R; this.x = x; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}), ...(lights ? R.u.pt : {}) },
+      uniforms: { uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFill: flat ? R.u.noFill : R.u.fill, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}), ...(lights ? R.u.pt : {}) },
       vertexShader: recv ? VS_R : VS, fragmentShader: x ? FS_X : recv ? FS_R : FS, transparent: blend, depthWrite: !blend && !x, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
     if (x) this.mat.depthFunc = THREE.GreaterDepth;       // drawn only where the depth already there (the nearer thing) is in front of it
@@ -315,7 +316,7 @@ export class ThreeRenderer {
     this.scene = new THREE.Scene(); this.scene.matrixWorldAutoUpdate = false;
     this.camera = new THREE.PerspectiveCamera((0.75 * 180) / Math.PI, 1, 0.3, 200);       // the lens the table has always had: 0.75 rad, near 0.3, far 200
     const V3 = (...a) => ({ value: new THREE.Vector3(...a) });
-    this.u = { light: V3(...norm([0.45, 0.8, 0.35])), grade: V3(1, 1, 1), flat: V3(1, 1, 1), sky: V3(0, 0, 0), fog: { value: new THREE.Vector2(60, 34) } };
+    this.u = { light: V3(...SUN), grade: V3(1, 1, 1), flat: V3(1, 1, 1), fill: V3(0, 0, 0), noFill: V3(0, 0, 0), sky: V3(0, 0, 0), fog: { value: new THREE.Vector2(60, 34) } };
     this.u.pt = { uPts: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uPf: { value: new THREE.Vector4(0, 0, 0, 0) }, uTorch: V3(...WARM) };       // the real lights (S8b): four points, how strong each is, their one colour
     this.lit = new Set(); this.lit.on = false;       // the materials that take them, and whether their program has LIGHTS defined now
     this.u.sh = { uSMap: { value: null }, uSVP: { value: new THREE.Matrix4() }, uSP: { value: new THREE.Vector4(0.02, 0.85, 0.01, 4) } };       // what the floors read the shadow map through
@@ -1083,10 +1084,12 @@ export class ThreeRenderer {
     if (data.seaward && map.id !== this.gr.framed) {
       this.gr.framed = map.id;
       const pc = Object.values(this.state.entities).find((e) => e.side === 'party' && e.pos), w = pc ? spot(map, pc, pc.pos) : { x: data.centre[0], z: data.centre[1] };
-      let side = [-data.seaward[1], data.seaward[0]];
-      if (side[0] * (w.x - data.centre[0]) + side[1] * (w.z - data.centre[1]) < 0) side = [-side[0], -side[1]];
-      const dir = [-side[0] * 0.8 - data.seaward[0] * 0.6, -side[1] * 0.8 - data.seaward[1] * 0.6];       // the camera stands inland of the party and looks past it out to the sea on its side (Three's camera is at the focus plus this way)
-      Object.assign(this.cam, { yaw: Math.atan2(dir[0], dir[1]), yawGoal: null, pitch: 0.6, dist: ZOOM.max });
+      // #2068 look pass: the camera stands inland, behind the party as seen from the middle of the headland, and looks past the party at the keep with the sea
+      // beyond it and the horizon in view (Three's camera is at the focus plus this way); a party at the middle is looked at from the mainland's side.
+      const v = [w.x - data.centre[0], w.z - data.centre[1]], vl = Math.hypot(...v), out = vl > 2 ? [v[0] / vl, v[1] / vl] : [0, 0];
+      // Turned a third of a right angle off that line, toward the party's own side of the headland, so the keep is seen three-quarters on with its cliff and the sea beside it.
+      const dir = [out[0] - data.seaward[0] * 0.7, out[1] - data.seaward[1] * 0.7], side = [-data.seaward[1], data.seaward[0]], sgn = side[0] * v[0] + side[1] * v[1] < 0 ? 1 : -1;
+      Object.assign(this.cam, { yaw: Math.atan2(dir[0], dir[1]) + sgn * 0.55, yawGoal: null, pitch: 0.47, dist: ZOOM.max });
     }
     const u = this.u, mesh = (geom, mat, order) => { const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; this.scene.add(m); this.gr.meshes.push(m); return m; };
     const tris = (arr) => {
@@ -1094,7 +1097,7 @@ export class ThreeRenderer {
       g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); g.setAttribute('aCol', new THREE.InterleavedBufferAttribute(ib, 3, 6));
       return g;
     };
-    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: GD.LAND_VS, fragmentShader: GD.LAND_FS, side: THREE.DoubleSide });
+    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFill: u.fill, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: GD.LAND_VS, fragmentShader: GD.LAND_FS, side: THREE.DoubleSide });
     this.gr.land = [];
     for (const arr of [data.land, data.fill, data.cliff]) if (arr.length) { const m = mesh(tris(arr), landMat, -2); m.layers.enable(1); this.gr.land.push(m); }       // the land and the cliff cast shadows into the map's sun as the walls do
     if (data.sea) {
@@ -1120,8 +1123,10 @@ export class ThreeRenderer {
   #groundsStep(lt, c) {
     const d = this.gr.data;
     if (!d) return null;
-    const col = GD.skyColours(lt, d.sky, this.state?.clock ?? 480), u = this.u;
+    const clk = this.state?.clock ?? 480, col = GD.skyColours(lt, d.sky, clk), u = this.u;
     u.horizon.value.set(...col.horizon); u.zenith.value.set(...col.zenith); u.sun.value.set(...col.sun);
+    // The sun of the hour (low and warm late in the day), the sky's light on upright faces, and the warmth of a low sun on everything: only while a backdrop is drawn.
+    u.light.value.set(...(GD.sunAt(clk, d.sky) ?? SUN)); u.fill.value.set(...col.fill);
     const start = Math.min(c.dist + 30, 120); u.fog.value.set(start, Math.max(40, 196 - start));
     const show = d.landZ === null || this.ceiling >= d.landZ;
     for (const m of this.gr.land) if (m.visible !== show) { m.visible = show; this.dirty = true; }
@@ -1130,7 +1135,7 @@ export class ThreeRenderer {
     if (moving !== this.gr.moving) { this.gr.moving = moving; this.dirty = true; }
     const tick = GD.sceneryClock({ moving, now: this.now, drawnAt: this.drawnAt, t0: this.gr.t0, idle: IDLE_MODEL_S });
     if (tick) { u.time.value = tick.time; if (tick.redraw) this.dirty = true; }
-    return col.horizon;
+    return col;
   }
 
   #buildTerrain() {
@@ -1212,7 +1217,7 @@ export class ThreeRenderer {
     this.shellKey = sig;
     const b = new Builder(gridOf(s.map));
     if (sig) {
-      const wall = th.wall ?? [0.44, 0.42, 0.4], roof = [...wall.map((v) => v * 0.68), 1], glass = th.wallWindow ?? [0.55, 0.62, 0.68], curtain = th.curtain ?? [0.38, 0.3, 0.45], mist = [...MIST, 1];
+      const stone = outsideStone(th), roof = [stone[0] * 0.8, stone[1] * 0.8, stone[2] * 0.84, 1], mist = [...MIST, 1];       // #2068 look pass: the roof a flagstone a shade under the walls' stone
       const parts = this.#shellParts(), cut = this.shellCut;
       // A column of grey mist: low, the cut-wall height the shown rooms use, never to the roof; flat where it would hide a creature.
       const block = (c, y, h) => {
@@ -1228,18 +1233,14 @@ export class ThreeRenderer {
         else {
           b.mark({ k: 'shell', roof: true });
           const top = b.cellRing(c.w.x, c.w.z, 1.01, c.y), bot = b.cellRing(c.w.x, c.w.z, 1.01, c.y - 0.35);
-          b.flatHex(c.w.x, c.w.z, c.y, 0, 1.01, roof);
+          const [q, r] = c.k.split(',').map(Number), f = 0.94 + 0.1 * jitter(q, r), slate = [roof[0] * f, roof[1] * f, roof[2] * f, 1];       // each column's flagstones a little lighter or darker
+          b.flatHex(c.w.x, c.w.z, c.y, 0, 1.01, slate);
           for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], roof); }
         }
       }
       for (const pw of parts?.walls ?? []) {
-        const w = pw.w; b.mark({ k: 'shell', wall: pw.i });       // #2042: named from what the shell sends (its kind), nothing of the inside
-        const base = w.z0 * UNIT + 0.55, H = cut.walls.has(pw.i) ? Math.min(MIST_H, (w.z1 - w.z0) * UNIT) : (w.z1 - w.z0) * UNIT, half = 0.09, c = w.kind === 'curtain' ? curtain : wall;
-        if (w.kind === 'window' && H > 3 * UNIT) {
-          const sill = 3 * UNIT, top = 7 * UNIT;
-          b.slab(w.a, w.b, base, sill, half, wall); b.slab(w.a, w.b, base + sill, Math.min(top, H) - sill, half, glass);
-          if (H > top) b.slab(w.a, w.b, base + top, H - top, half, wall);
-        } else b.slab(w.a, w.b, base, H, half, c);
+        b.mark({ k: 'shell', wall: pw.i });       // #2042: named from what the shell sends (its kind), nothing of the inside
+        shellWall(b, pw.w, th, { low: cut.walls.has(pw.i), lowH: MIST_H });       // #2068 look pass: the outside stone, its coping and battlements, as the open building's outer walls
       }
     }
     this.shell.set(b); this.shellMarks = b.marks;
@@ -1429,12 +1430,14 @@ export class ThreeRenderer {
       td.now = Math.abs(g.sky - n.sky) < 0.0005 && n.light.every((v, i) => Math.abs(g.light[i] - v) < 0.0005) ? { light: g.light.slice(), sky: g.sky }       // arrived: the ease would never quite end
         : { light: n.light.map((v, i) => v + (g.light[i] - v) * k), sky: n.sky + (g.sky - n.sky) * k };
     }
-    const lt = td?.now ?? { light: [1, 1, 1], sky: 1 }, sky = this.#groundsStep(lt, c) ?? th.sky.map((v, i) => v * lt.sky * (0.5 + 0.5 * lt.light[i]));
+    const lt = td?.now ?? { light: [1, 1, 1], sky: 1 }, gs = this.#groundsStep(lt, c), sky = gs?.horizon ?? th.sky.map((v, i) => v * lt.sky * (0.5 + 0.5 * lt.light[i])), grade = gs?.grade ?? lt.light;
+    if (!gs) { this.u.light.value.set(...SUN); this.u.fill.value.set(0, 0, 0); }       // a map with no backdrop: the fixed sun and no sky fill, as always
+    const L = this.u.light.value, F = this.u.fill.value;
     this.three.setClearColor(new THREE.Color().setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace), 1);
-    this.u.sky.value.set(...sky); this.u.grade.value.set(...lt.light);
+    this.u.sky.value.set(...sky); this.u.grade.value.set(...grade);
     if (!this.gr.data) this.u.fog.value.set(c.dist + th.fog[0] * 0.5, th.fog[1]);
     if (this.gr.sky) { this.u.invVP.value.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).invert(); this.u.eye.value.copy(this.camera.position); }
-    const sig = [c.x, c.y, c.z, c.yaw, c.pitch, c.dist, this.inset, this.canvas.width, this.canvas.height, ...sky, ...lt.light, th.fog[1], this.sh.on, !!this.state].join();
+    const sig = [c.x, c.y, c.z, c.yaw, c.pitch, c.dist, this.inset, this.canvas.width, this.canvas.height, ...sky, ...grade, L.x, L.y, L.z, F.x, th.fog[1], this.sh.on, !!this.state].join();
     if (sig !== this.sig) { this.sig = sig; this.dirty = true; }       // the camera, the picture's size, the light of the hour, the shadow setting
     if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
     if (this.cutYaw === null || Math.abs(Math.atan2(Math.sin(c.yaw - this.cutYaw), Math.cos(c.yaw - this.cutYaw))) > 0.015 || this.#lookKey() !== this.cutLookKey) this.#buildWalls();

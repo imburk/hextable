@@ -227,10 +227,25 @@ export function skyColours(lt, mode = 'clock', clock = 720) {
   // The low sun of late afternoon and early morning warms the haze at the horizon and the sun's own colour.
   const h = ((((clock % 1440) + 1440) % 1440) / 60), warm = day ? 0 : Math.max(smooth(14.5, 18, h) * (1 - smooth(19.5, 21, h)), smooth(5, 6, h) * (1 - smooth(7.5, 9, h)));
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  // `grade` multiplies the hour's light on everything drawn (a low sun warms the stone and the grass, not only the sky); `fill` is the light of the open sky on an
+  // upright face (a wall, the cliff), added to the sun's, so the side of a keep away from the sun reads as stone in shade and not as a black slab.
   return {
     horizon: k(mix([0.74, 0.83, 0.9], [0.98, 0.8, 0.62], warm * 0.55)), zenith: k(mix([0.25, 0.47, 0.76], [0.3, 0.42, 0.66], warm * 0.5)),
     sun: mix([1.0 * L.light[0], 0.93 * L.light[1], 0.8 * L.light[2]], [1.15, 0.78, 0.5], warm * 0.7), warm,
+    grade: (lt?.light ?? [1, 1, 1]).map((v, i) => v * [1.12, 0.99, 0.84][i] ** warm),
+    fill: [0.16, 0.18, 0.22].map((v, i) => v * L.sky * (0.5 + 0.5 * L.light[i])),
   };
+}
+
+// Where the sun stands at an hour (`clock`, minutes) under `sky: 'clock'`: the way toward it in drawing units (x east, y up, z south), east in the morning, south
+// at noon, west in the evening, its height following the day (about 57 degrees at noon, 30 at four in the afternoon), never lower than about 17 degrees, so a wall
+// that faces it is lit and no shadow runs off the map. Null under `sky: 'day'` (the renderer keeps its own fixed sun).
+export function sunAt(clock, mode = 'clock') {
+  if (mode === 'day') return null;
+  const h = (((clock % 1440) + 1440) % 1440) / 60, H = ((h - 12) / 12) * Math.PI;
+  const el = Math.max(0.3, Math.sin((Math.PI * (h - 6)) / 12) * 1.0);
+  const x = -Math.sin(H), z = Math.cos(H), l = Math.hypot(x, z) || 1;
+  return [(x / l) * Math.cos(el), Math.sin(el), (z / l) * Math.cos(el)];
 }
 
 // Whether the scenery moves (the sea's waves, the foam, the cloud shadows): the Setup choice `mode` ('auto', 'on', 'off'), the governor's step (`level`: its last
@@ -265,12 +280,13 @@ float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 
 float clouds(vec2 xz, float t) { vec2 p = xz / 34.0 + vec2(t * 0.012, t * 0.007); return smoothstep(0.5, 0.78, 0.65 * vnoise(p) + 0.35 * vnoise(p * 2.3 + 5.1)); }`;
 export const LAND_VS = `
 attribute vec3 aCol;
-uniform vec3 uLight, uGrade; uniform vec2 uFog;
+uniform vec3 uLight, uGrade, uFill; uniform vec2 uFog;
 varying vec3 vCol; varying float vFog; varying vec2 vXZ;
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
-  float l = 0.56 + 0.5 * max(dot(normalize(normal), uLight), 0.0);
-  vCol = aCol * l * uGrade; vXZ = w.xz;
+  vec3 n = normalize(normal);
+  float l = 0.56 + 0.5 * max(dot(n, uLight), 0.0);
+  vCol = aCol * (l * uGrade + uFill * (1.0 - abs(n.y))); vXZ = w.xz;
   gl_Position = projectionMatrix * viewMatrix * w;
   vFog = smoothstep(uFog.x, uFog.x + uFog.y, gl_Position.w);
 }`;

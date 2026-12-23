@@ -140,3 +140,18 @@ test('the coast is drawn from the backdrop\'s own outline when it has one, so it
   assert.deepEqual([...shown.cliff], [...full.cliff], 'the same cliff');
   for (let i = 0; i < full.rIn.length; i++) assert.ok(Math.abs(full.rIn[i] - after.rIn[i]) < 0.02, `spoke ${i}: the stored outline draws the whole map's coast`);
 });
+
+test('under a backdrop sky that keeps the clock, the sun stands low and warm late in the day, and upright faces take the sky\'s light (#2068 look pass)', () => {
+  assert.equal(Gd.sunAt(16 * 60, 'day'), null, "under sky: 'day' the renderer keeps its own sun");
+  const noon = Gd.sunAt(12 * 60), four = Gd.sunAt(16 * 60), night = Gd.sunAt(1 * 60);
+  for (const s of [noon, four, night]) assert.ok(Math.abs(Math.hypot(...s) - 1) < 1e-9, 'a unit vector');
+  assert.ok(noon[1] > 0.8 && noon[2] > 0.5, 'high in the south at noon');
+  assert.ok(four[1] < 0.55 && four[0] < -0.4, 'low in the west at four in the afternoon');
+  assert.ok(night[1] >= Math.sin(0.3) - 1e-9, 'never lower than about 17 degrees');
+  const day = { light: [1, 1, 1], sky: 1 }, late = Gd.skyColours(day, 'clock', 17 * 60), mid = Gd.skyColours(day, 'clock', 12 * 60);
+  assert.deepEqual(mid.grade, [1, 1, 1], 'no warmth at noon');
+  assert.ok(late.grade[0] > 1.05 && late.grade[2] < 0.9, 'the low sun warms everything drawn');
+  assert.ok(late.fill.every((v) => v > 0.1) && late.fill[2] > late.fill[0], 'a cool light of the sky on upright faces');
+  const dusk = { light: [0.56, 0.63, 0.86], sky: 0.34 };
+  assert.deepEqual(Gd.skyColours(dusk, 'day', 2 * 60).grade, dusk.light, "under sky: 'day' the grade is the hour's light, as before");
+});

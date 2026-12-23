@@ -764,6 +764,30 @@ export const riseOf = (f, h) => { const g = Math.min(RAISED_GRILLE, h), y = f * 
 // ({ v: 0 shut .. 1 open, tw }). Returns the builder and the info a swinging door is drawn from.
 // A theme's battlements (B3): a merlon about every MERLON_EVERY feet of an outer wall, MERLON_LONG feet long and MERLON_H drawing units high.
 export const MERLON_EVERY = 3, MERLON_LONG = 1.5, MERLON_H = 0.45;
+// The stone of a building's outside under open sky (#2068 look pass): the theme's `stone`, else its wall colour. The closed keep's shell and the outer walls
+// of a building with nothing over them are drawn in it, so the keep is the same stone shut and open; walls indoors keep the theme's `wall`.
+export const outsideStone = (th) => th?.stone ?? th?.wall ?? [0.44, 0.42, 0.4];
+// Merlons along the top of a wall from p to q (map feet) at height `top`, MERLON_EVERY feet apart (buildWalls' battlements, and the shell's).
+function merlons(b, p, q, top, lip, col) {
+  const len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.round(len / MERLON_EVERY)), at = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], w = Math.min(0.5, MERLON_LONG / len / 2);
+  for (let i = 0; i < n; i++) { const m = (i + 0.5) / n; b.wall(at(m - w), at(m + w), top, MERLON_H, lip, col); }
+}
+// One wall of the closed keep's shell (#2034, map.shell.walls: { a, b, z0, z1, kind } in feet), drawn as the open building's outer walls are (#2068 look pass):
+// a wall faced outward in the outside stone with its coping and, under a theme's battlements, merlons; a window wall with its glass; a curtain in its colour.
+// `low`: cut down to the cut-wall height `lowH` (it stands between the camera and a creature), with no coping or merlons.
+export function shellWall(b, w, th, { low = false, lowH = 1.15 } = {}) {
+  const stone = outsideStone(th), glass = th.wallWindow ?? [0.55, 0.62, 0.68], curtain = th.curtain ?? [0.38, 0.3, 0.45], half = 0.09;
+  const base = w.z0 * UNIT + 0.55, full = (w.z1 - w.z0) * UNIT, H = low ? Math.min(lowH, full) : full;
+  if (w.kind === 'window' && H > 3 * UNIT) {
+    const sill = 3 * UNIT, top = 7 * UNIT;
+    b.wall(w.a, w.b, base, sill, half, stone); b.slab(w.a, w.b, base + sill, Math.min(top, H) - sill, half, glass);
+    if (H > top) b.wall(w.a, w.b, base + top, H - top, half, stone);
+  } else b.wall(w.a, w.b, base, H, half, w.kind === 'curtain' ? curtain : stone);
+  if (low || w.kind === 'curtain') return;
+  const lip = half + 0.035, ext = [0.035 / UNIT, 0.035 / UNIT];
+  b.wall(w.a, w.b, base + H - 0.05, 0.09, lip, shade(stone, 0.86), { ext });       // the coping
+  if (th.battlements) merlons(b, w.a, w.b, base + H + 0.04, lip - 0.01, shade(stone, 0.97));
+}
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map();
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
@@ -779,7 +803,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   // and the top of a standing wall has a coping a hair wider than it; an outer wall of a building with open air over it has the theme's battlements.
   const faceOf = new Map(), runOf = new Map();
   for (const fl of floorData) { for (const f of fl.walls ?? []) faceOf.set(f.key, f); for (const r of fl.runs ?? []) runOf.set(r.id, r); }
-  const cope = shade(col.wall, 0.78), merlon = shade(col.wall, 0.95);
+  const cope = shade(col.wall, 0.78), merlon = shade(col.wall, 0.95), stone = outsideStone(th), copeOut = shade(stone, 0.86), merlonOut = shade(stone, 0.97);
   // How a face is drawn: not at all (in the mist), low, or to a height. A face whose neighbour in its run is drawn otherwise closes its end there.
   const drawnAs = (level, key, p, q) => {
     const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
@@ -788,26 +812,30 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
   };
   const levelOfKey = new Map();
   for (const fl of floorData) for (const f of fl.walls ?? []) levelOfKey.set(f.key, fl.id);
+  // Whether a face is on the outside of a building under open sky (its run is outer, nothing is over it, nothing rises over it at `m`).
+  const outsideFace = (f, level, m) => { const fr = f && (f.run !== undefined ? runOf.get(f.run) : f); return !!fr?.outer && !!fr.sky && (f.building ?? fr.building) != null && !rise?.(level, m); };
   const run = (kind, level, key, p, q, base = baseOf(level)) => {
     const as = drawnAs(level, key, p, q);
     if (as === 'mist') return;       // inside a part nobody has explored: the grey block stands for it
     const H = wallH(level, p, q), lowered = as === 'low';       // #2034: the edge of an unexplored part stands as low as the mist beside it, so no wall of it hides a creature behind
     if (kind === 'window') return buildWindow(b, p, q, base, lowered ? LOW.window : H, { ...win, half, cap: high(level) ? capped(col.wall) : null });       // #2033 (the height of an uncut one is #2032's)
-    const f = faceOf.get(key), j = f?.join ?? [null, null], ext = j.map((t) => (t === null ? 0 : (half / UNIT) * Math.min(t, 2))), c = col[kind] ?? col.wall;
+    const f = faceOf.get(key), j = f?.join ?? [null, null], ext = j.map((t) => (t === null ? 0 : (half / UNIT) * Math.min(t, 2)));
+    // #2068 look pass: the outer wall of a building with open sky over it is the building's outside stone (as its shell is), not the indoor wall colour.
+    const outside = kind === 'wall' && outsideFace(f, level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+    const c = outside ? stone : col[kind] ?? col.wall;
     const ends = j.map((t, i) => { const o = t !== null && faceOf.get(f.next?.[i]); return t === null || !o || drawnAs(levelOfKey.get(o.key) ?? level, o.key, o.a, o.b) !== as; });
     // Merlons along the top at height `top`, on a building's outer wall or parapet with open air over it (a run's, or a rail's own).
     const crenel = (top, lip) => {
       const r = f && (f.run !== undefined ? runOf.get(f.run) : f), bld = f?.building ?? r?.building;
       if (!th.battlements || !rise || !r?.outer || !r.sky || bld === null || bld === undefined || rise(level, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return;       // `rise` is given only where the map has buildings
-      const len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.round(len / MERLON_EVERY)), at = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], w = Math.min(0.5, MERLON_LONG / len / 2);
-      for (let i = 0; i < n; i++) { const m = (i + 0.5) / n; b.wall(at(m - w), at(m + w), top, MERLON_H, lip, merlon); }
+      merlons(b, p, q, top, lip, outside ? merlonOut : merlon);
     };
     if (kind === 'rail') { b.wall(p, q, base, LOW.rail, half, c, { ext, ends }); return crenel(base + LOW.rail - 0.01, half + 0.01); }
     if (lowered) return b.wall(p, q, base, LOW[kind] ?? LOW.wall, half, c, { cap: high(level) ? capped(c) : null, ext, ends });
     b.wall(p, q, base, H, half, c, { ext, ends });
     if (kind !== 'wall') return;
     const lip = half + 0.035, cext = j.map((t) => (t === null ? 0.035 / UNIT : (lip / UNIT) * Math.min(t, 2)));
-    b.wall(p, q, base + H - 0.05, 0.09, lip, cope, { ext: cext, ends });       // the coping
+    b.wall(p, q, base + H - 0.05, 0.09, lip, outside ? copeOut : cope, { ext: cext, ends });       // the coping
     crenel(base + H + 0.04, lip - 0.01);
   };
   b.mark(null);
@@ -816,8 +844,9 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     for (const post of fl.posts) {
       if (mist && wallInMist(map, G, mist, fl.id, post.at)) continue;
       const s = 0.26, up = post.keys.some((k) => faceOf.get(k)?.kind !== 'rail' && !cut.has(k)),       /* a rail stands low and is never cut: a post where it meets walls follows the walls */ kind = post.kind === 'rail' ? 'rail' : post.kind === 'window' ? 'wall' : post.kind;
-      if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? Math.max(WINDOW_TOP, wallH(fl.id, post.at, post.at) - 0.01) : wallH(fl.id, post.at, post.at) + 0.04, half, col[kind] ?? col.wall);
-      else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[kind] ?? LOW.wall) + 0.04, half, col[kind] ?? col.wall, high(fl.id) && kind !== 'rail' ? capped(col[kind] ?? col.wall) : null);       // #2033: a corner post of a window is wall
+      const pc = kind === 'wall' && post.keys.some((k) => outsideFace(faceOf.get(k), fl.id, post.at)) ? stone : col[kind] ?? col.wall;       // a corner of the outside is the outside's stone
+      if (high(fl.id) && up && kind !== 'rail') b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), post.kind === 'window' ? Math.max(WINDOW_TOP, wallH(fl.id, post.at, post.at) - 0.01) : wallH(fl.id, post.at, post.at) + 0.04, half, pc);
+      else b.slab([post.at[0] - s, post.at[1]], [post.at[0] + s, post.at[1]], baseOf(fl.id), (LOW[kind] ?? LOW.wall) + 0.04, half, pc, high(fl.id) && kind !== 'rail' ? capped(pc) : null);       // #2033: a corner post of a window is wall
     }
   }
   for (const w of map.walls) if (!hid(w.level)) { b.mark({ k: 'wall', id: w.id }); run(w.kind, w.level, `w:${w.id}`, w.a, w.b); }
