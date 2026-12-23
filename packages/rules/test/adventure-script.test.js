@@ -280,11 +280,11 @@ test("straighten makes a zigzag of walls straight in a folder's map file, outlin
   const r = adventure("straighten", dir);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^maps\/mill: 8 walls are 1 now \(8 went into straight runs\)\. Every step between neighbouring cells is blocked as before\. Cover: \d+ of \d+ pairs/m);
-  assert.match(r.out, /maps\/mill: the backdrop's land outline is worked out from every tile of the map \(144 spokes\)\./);
+  assert.match(r.out, /maps\/mill: the backdrop's land outline is worked out from the ground level and the levels above it \(144 spokes\)\./);
   assert.ok(r.out.includes(`Wrote ${file}`));
   const now = JSON.parse(readFileSync(file, "utf8"));
   assert.equal(now.walls.length, 1);
-  assert.deepEqual(now.backdrop.outline, landOutline(mill), "the outline of every tile, the cellar's included");
+  assert.deepEqual(now.backdrop.outline, landOutline(mill), "the outline as landOutline works it out");
   assert.equal(adventure("lint", dir).code, 0, "the folder still lints");
   // Once more: nothing left to do, nothing written.
   const again = adventure("straighten", dir);

@@ -38,15 +38,17 @@ export const BACKDROP_SKIES = ['day', 'clock'];
 export const BACKDROP_SIDES = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 // The land's outline (review of #2068, lead ruling V133): `backdrop.outline` { centre: [x, y], reach: [...], under: [...] }, in feet. Seen from `centre` (the middle of
 // the map's ground), spoke i of reach.length (spoke 0 east, turning toward more y) reaches `reach[i]` feet over the map's ground at the land's height, and `under[i]`
-// over that and what lies below it. It is the outside shape of the headland and nothing inside it; the module script works it out from the whole map at authoring
+// over that and the levels above it. Levels below the ground never shape it (a cellar or tunnel is inside the cliff, not a bulge in it). It is the outside shape of the headland and nothing inside it; the module script works it out from the whole map at authoring
 // time (`landOutline`), so the coast a player is drawn does not follow the tiles revealed to him. Without one, the grounds follow the tiles sent (docs/DEBT.md).
 export const OUTLINE_SPOKES = 144, OUTLINE_MIN = 8, OUTLINE_MAX = 360;
 
 // The map's ground at the land's height `z` (levels within 2.5 ft of it; the whole map when none is), with its holes (a stair well, a pit: cells with no tile that
-// the outside cannot reach): { cells, filled, centre, reach, under } as `backdrop.outline` has them (unrounded), plus the cells as Sets of "q,r" keys. Pure.
+// the outside cannot reach): { cells, filled, centre, reach, under } as `backdrop.outline` has them (unrounded), plus the cells as Sets of "q,r" keys. `centre` is the
+// middle of the filled ground, so a hole inside it moves nothing. A map with no level at the land's height takes the levels above it, else every level. Pure.
 export function landShape(map, z = 0, n = OUTLINE_SPOKES) {
   const G = gridOf(map), cells = new Set();
   for (const l of map.levels) if (Math.abs(l.z - z) <= 2.5) for (const k of Object.keys(l.tiles)) cells.add(k);
+  if (!cells.size) for (const l of map.levels) if (l.z > z) for (const k of Object.keys(l.tiles)) cells.add(k);
   if (!cells.size) for (const l of map.levels) for (const k of Object.keys(l.tiles)) cells.add(k);
   const parse = (k) => { const [q, r] = k.split(',').map(Number); return { q, r }; };
   let q0 = Infinity, q1 = -Infinity, r0 = Infinity, r1 = -Infinity;
@@ -57,8 +59,8 @@ export function landShape(map, z = 0, n = OUTLINE_SPOKES) {
   const filled = new Set(cells);
   for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) { const k = col({ q, r }); if (!out.has(k)) filled.add(k); }
   let cx = 0, cy = 0;
-  for (const k of cells) { const c = G.center(parse(k)); cx += c[0]; cy += c[1]; }
-  cx /= cells.size || 1; cy /= cells.size || 1;
+  for (const k of filled) { const c = G.center(parse(k)); cx += c[0]; cy += c[1]; }
+  cx /= filled.size || 1; cy /= filled.size || 1;
   const reach = G.cornerReach, TAU = Math.PI * 2;
   const profile = (keys) => {
     const r = new Float64Array(n);
@@ -70,11 +72,11 @@ export function landShape(map, z = 0, n = OUTLINE_SPOKES) {
     }
     return r;
   };
-  const below = new Set(filled);
-  for (const l of map.levels) if (l.z < z - 2.5) for (const k of Object.keys(l.tiles)) below.add(k);
-  return { cells, filled, centre: [cx, cy], reach: profile(filled), under: profile(below) };
+  const above = new Set(filled);
+  for (const l of map.levels) if (l.z > z + 2.5) for (const k of Object.keys(l.tiles)) above.add(k);
+  return { cells, filled, centre: [cx, cy], reach: profile(filled), under: profile(above) };
 }
-// `backdrop.outline` for a map, from all of its tiles (the module script's straighten step), to a hundredth of a foot.
+// `backdrop.outline` for a map, from the tiles of the ground and the levels above it (the module script's straighten step), to a hundredth of a foot.
 export function landOutline(map, z = map.backdrop?.land?.z ?? 0, n = OUTLINE_SPOKES) {
   const s = landShape(map, z, n), r2 = (v) => Math.round(v * 100) / 100 + 0;
   return { centre: s.centre.map(r2), reach: [...s.reach].map(r2), under: [...s.under].map(r2) };
@@ -192,7 +194,7 @@ function outlineProblems(o, record, said) {
   for (const k of ['reach', 'under']) if (!(Array.isArray(o[k]) && o[k].length >= OUTLINE_MIN && o[k].length <= OUTLINE_MAX && o[k].every((v) => feet(v) && v >= 0)))
     bad.push(`The backdrop's outline has ${k} ${said(o[k])}; it is a list of ${OUTLINE_MIN} to ${OUTLINE_MAX} distances in feet, none below 0 or over 100,000.`);
   if (!bad.length && o.reach.length !== o.under.length) bad.push(`The backdrop's outline has ${o.reach.length} reaches and ${o.under.length} unders; they are one to a spoke.`);
-  else if (!bad.length && o.under.some((v, i) => v < o.reach[i])) bad.push("The backdrop's outline reaches further over the ground than over what is under it somewhere; under is never short of reach.");
+  else if (!bad.length && o.under.some((v, i) => v < o.reach[i])) bad.push("The backdrop's outline has an under short of its reach somewhere; under is never short of reach.");
   return bad;
 }
 

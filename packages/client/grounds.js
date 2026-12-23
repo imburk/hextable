@@ -68,7 +68,7 @@ export function buildGrounds(map, colours = {}) {
   const rOut = new Float64Array(n);
   for (let i = 0; i < n; i++) rOut[i] = Math.max(rIn[i] + 0.35, fp.rOut[(i + n - 1) % n], fp.rOut[i], fp.rOut[(i + 1) % n]);
   // The coast. With no drop the land runs on everywhere (to FAR). With one, the map stands on a headland with the drop all round it, a few feet past its outermost tiles
-  // (and past what is under the land), and the sides `open` leaves out are the mainland: the half-plane beyond a straight coast across the map, whose line is placed so
+  // (and past what is above the land), and the sides `open` leaves out are the mainland: the half-plane beyond a straight coast across the map, whose line is placed so
   // that the headland is open over the named sides. `ml` is the mainland's line { o, d, t } (a point, the way inland, the way along), or null.
   const sides = drop ? (drop.open ?? SIDES) : [], closed = SIDES.filter((x) => !sides.includes(x));
   let ml = null;
@@ -211,12 +211,12 @@ export function buildGrounds(map, colours = {}) {
   };
 }
 
-// What the grounds are built from: the backdrop and the map's tiles at the land's height (the outline). A change to anything else does not build them again.
+// What the grounds are built from: the backdrop and the map's tiles at the land's height and above it (the outline). A change to anything else does not build them again.
 export function groundsSig(map) {
   const bd = map?.backdrop;
   if (!bd) return '';
   const z = bd.land?.z ?? 0;
-  return `${map.id}|${JSON.stringify(bd)}|${map.levels.map((l) => (Math.abs(l.z - z) <= 2.5 ? Object.keys(l.tiles).length + ':' + l.id : '')).join(',')}`;
+  return `${map.id}|${JSON.stringify(bd)}|${map.levels.map((l) => (l.z >= z - 2.5 ? Object.keys(l.tiles).length + ':' + l.id : '')).join(',')}`;
 }
 
 // The sky's colours for the hour: `lt` is three-build.js lightAt's { light, sky } (as the renderer eases it), or a full day for `sky: 'day'`.

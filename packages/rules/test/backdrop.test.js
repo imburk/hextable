@@ -90,8 +90,7 @@ test("a backdrop's outline (lead ruling V133): landOutline works it out from the
   const o = landOutline(m);
   assert.equal(o.reach.length, OUTLINE_SPOKES);
   assert.equal(o.under.length, OUTLINE_SPOKES);
-  assert.ok(o.reach.every((v, i) => v > 25 && v <= o.under[i]), "every spoke reaches past the ground's edge, and what is under it at least as far");
-  assert.ok(Math.max(...o.under) > Math.max(...o.reach) + 10, "the cellar out east widens the rock under the land");
+  assert.ok(o.reach.every((v, i) => v > 25 && v <= o.under[i]), "every spoke reaches past the ground's edge, and `under` at least as far");
   assert.ok(o.centre.every((v) => Math.abs(v) < 0.01), "the middle of a round map");
   const doc = { ...m, backdrop: { ...CLIFF, outline: o } };
   assert.deepEqual(lintMap(doc), []);
@@ -102,7 +101,29 @@ test("a backdrop's outline (lead ruling V133): landOutline works it out from the
   bad({ ...o, centre: [0] }, "The backdrop's outline has centre [0]; it is [x, y] in feet, each within 100,000.");
   bad({ ...o, reach: [1, 2] }, "The backdrop's outline has reach [1,2]; it is a list of 8 to 360 distances in feet, none below 0 or over 100,000.");
   bad({ ...o, under: o.under.slice(1) }, `The backdrop's outline has ${OUTLINE_SPOKES} reaches and ${OUTLINE_SPOKES - 1} unders; they are one to a spoke.`);
-  bad({ ...o, under: o.reach.map((v) => v - 1) }, "The backdrop's outline reaches further over the ground than over what is under it somewhere; under is never short of reach.");
+  bad({ ...o, under: o.reach.map((v) => v - 1) }, "The backdrop's outline has an under short of its reach somewhere; under is never short of reach.");
   const g = newGame(); g.map = doc;
   assert.deepEqual(view(g, { role: "player", userId: "p" }).map.backdrop.outline, o, "players are sent the outline with the backdrop");
+});
+
+// The ground of an outline test: a disc of radius 6, with whatever other levels are given.
+const headland = async (ground = {}, levels = []) => {
+  const { landOutline } = await import("../src/map.js");
+  const disc = Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.key(h), { t: "grass" }]));
+  for (const k of ground.holes ?? []) delete disc[k];
+  return landOutline(field({ levels: [{ id: "ground", name: "Ground", z: 0, tiles: disc }, ...levels], backdrop: CLIFF }));
+};
+
+test("a hole inside the ground (a pit, a stair well) leaves the outline as it was: the middle is that of the filled ground", async () => {
+  const whole = await headland(), holed = await headland({ holes: ["2,0", "3,0", "3,-1", "2,1"] });
+  assert.deepEqual(holed, whole);
+});
+
+test("a level under the ground never shapes the outline (lead ruling V133): a cellar or tunnel past the ground is inside the cliff; a level above it may widen `under`", async () => {
+  const whole = await headland();
+  const tunnel = { id: "tunnel", name: "Tunnel", z: -20, tiles: { "8,0": { t: "stone" }, "9,0": { t: "stone" }, "10,0": { t: "stone" } } };
+  assert.deepEqual(await headland({}, [tunnel]), whole);
+  const gallery = await headland({}, [{ id: "gallery", name: "Gallery", z: 10, tiles: { "9,0": { t: "wood" } } }]);
+  assert.deepEqual([gallery.centre, gallery.reach], [whole.centre, whole.reach]);
+  assert.ok(Math.max(...gallery.under) > Math.max(...whole.under) + 10);
 });
