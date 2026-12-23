@@ -53,14 +53,22 @@ export function footprint(map, z, n = SPOKES) {
   let cx = 0, cz = 0;
   for (const k of cells) { const w = G.toWorld(parse(k)); cx += w.x; cz += w.z; }
   cx /= cells.size; cz /= cells.size;
-  const rIn = new Float64Array(n), reach = G.kind === 'hex' ? 1 : Math.SQRT1_2 * Math.sqrt(3);
-  for (const k of filled) {
-    const w = G.toWorld(parse(k)), dx = w.x - cx, dz = w.z - cz, d = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
-    const half = d > reach ? Math.asin(Math.min(1, reach / d)) : Math.PI, far = d + reach;
-    const i0 = Math.floor(((a - half) / TAU) * n), i1 = Math.ceil(((a + half) / TAU) * n);
-    for (let i = i0; i <= i1; i++) { const j = ((i % n) + n) % n; if (far > rIn[j]) rIn[j] = far; }
-  }
-  return { G, cells, filled, centre: [cx, cz], rIn };
+  const reach = G.kind === 'hex' ? 1 : Math.SQRT1_2 * Math.sqrt(3);
+  const profile = (keys) => {
+    const r = new Float64Array(n);
+    for (const k of keys) {
+      const w = G.toWorld(parse(k)), dx = w.x - cx, dz = w.z - cz, d = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
+      const half = d > reach ? Math.asin(Math.min(1, reach / d)) : Math.PI, far = d + reach;
+      const i0 = Math.floor(((a - half) / TAU) * n), i1 = Math.ceil(((a + half) / TAU) * n);
+      for (let i = i0; i <= i1; i++) { const j = ((i % n) + n) % n; if (far > r[j]) r[j] = far; }
+    }
+    return r;
+  };
+  // What lies under the land (cellars, crypts, a sea cave) is inside the rock too: the cliff stands outside it (`rOut`), while the land starts at the ground's own reach (`rIn`).
+  const below = new Set(filled);
+  for (const l of map.levels) if (l.z < z - 2.5) for (const k of Object.keys(l.tiles)) below.add(k);
+  const rIn = profile(filled), rOut = profile(below);
+  return { G, cells, filled, centre: [cx, cz], rIn, rOut };
 }
 
 const NOISE_SEED = 0x2068;
@@ -79,12 +87,35 @@ export function buildGrounds(map, colours = {}) {
   // The inner edge: the ground's reach, widened by a spoke either side, so the land always starts under the map's own tiles.
   const rIn = new Float64Array(n);
   for (let i = 0; i < n; i++) rIn[i] = Math.max(fp.rIn[(i + n - 1) % n], fp.rIn[i], fp.rIn[(i + 1) % n]) - 0.35;
-  const open = drop ? openness(drop.open, n) : new Float64Array(n);
-  const edge = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU, wob = 1.1 + 2.2 * fbm(Math.cos(a) * 3 + 11, Math.sin(a) * 3 + 5);
-    edge[i] = rIn[i] + 0.25 + wob + (1 - open[i]) * (FAR - rIn[i]);
+  const rOut = new Float64Array(n);
+  for (let i = 0; i < n; i++) rOut[i] = Math.max(rIn[i] + 0.35, fp.rOut[(i + n - 1) % n], fp.rOut[i], fp.rOut[(i + 1) % n]);
+  // The coast. With no drop the land runs on everywhere (to FAR). With one, the map stands on a headland with the drop all round it, a few feet past its outermost tiles
+  // (and past what is under the land), and the sides `open` leaves out are the mainland: the half-plane beyond a straight coast across the map, whose line is placed so
+  // that the headland is open over the named sides. `ml` is the mainland's line { o, d, t } (a point, the way inland, the way along), or null.
+  const sides = drop ? (drop.open ?? SIDES) : [], closed = SIDES.filter((x) => !sides.includes(x));
+  let ml = null;
+  if (drop && closed.length) {
+    let sx = 0, sz = 0;
+    for (const x of closed) { sx += Math.cos(SIDE_ANGLE[x]); sz += Math.sin(SIDE_ANGLE[x]); }
+    const len = Math.hypot(sx, sz);
+    if (len > 0.3) {
+      const d = [sx / len, sz / len], da = Math.atan2(d[1], d[0]);
+      let half = 0;
+      for (const x of closed) half = Math.max(half, angDiff(SIDE_ANGLE[x], da));
+      half = Math.min(Math.PI, half + Math.PI / 8);
+      let mean = 0; for (let i = 0; i < n; i++) mean += rIn[i]; mean /= n;
+      const off = mean * Math.cos(half);
+      ml = { o: [cx + d[0] * off, cz + d[1] * off], d, t: [-d[1], d[0]], off };
+    }
   }
+  const lineR = (i) => { if (!ml) return Infinity; const a = (i / n) * TAU, c = Math.cos(a) * ml.d[0] + Math.sin(a) * ml.d[1]; return c > 0.02 ? ml.off / c : Infinity; };
+  const edge = new Float64Array(n), joined = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU, wob = 1.1 + 2.2 * fbm(Math.cos(a) * 3 + 11, Math.sin(a) * 3 + 5), eo = drop ? rOut[i] + 0.25 + wob : FAR, lr = lineR(i);
+    joined[i] = lr <= eo ? 1 : 0;
+    edge[i] = joined[i] ? Math.max(rIn[i], lr) : eo;
+  }
+  const inHeadland = (x, zz, slack = 0) => { const a = Math.atan2(zz - cz, x - cx), f = ((((a / TAU) * n) % n) + n) % n, i = Math.round(f) % n; return !joined[i] && Math.hypot(x - cx, zz - cz) <= edge[i] + slack; };
   const yTo = drop ? drop.to * UNIT + LIFT : yLand;
   const height = Math.max(0, yLand - yTo), slope = drop?.face === 'slope';
   const footPush = (f, a) => (slope ? f * height * 1.15 : f * height * 0.14 + 1.4 * (fbm(a * 9, f * 5 + 2) - 0.5) * Math.sin(Math.PI * Math.min(1, f * 1.4)));
@@ -110,11 +141,20 @@ export function buildGrounds(map, colours = {}) {
         for (const tri of [[a, c, b], [a, d, c]]) { const nn = triN(...tri); const up = nn[1] < 0 ? nn.map((v) => -v) : nn; for (const p of tri) push(out.land, p, up, colourAt(p[0], p[2])); }
       }
     }
+    // The mainland: a grid along and away from its coast, a little under the headland's land where they meet.
+    if (ml) {
+      const S = [0, 2, 4, 6, 9, 12, 16, 21, 27, 35, 45, 58, 75, 100, 135, 180, FAR], along = [...S.slice(1).reverse().map((v) => -v), ...S], inl = [0, 1, 3, 6, 10, 16, 24, 35, 50, 70, 100, 150, FAR];
+      const M = (sv, tv) => { const x = ml.o[0] + ml.t[0] * sv + ml.d[0] * tv, zz = ml.o[1] + ml.t[1] * sv + ml.d[1] * tv, roll = smooth(40, 90, tv); return [x, yLand - 0.02 + roll * 2.4 * (fbm(x / 23, zz / 23) - 0.45), zz]; };
+      for (let a = 0; a < along.length - 1; a++) for (let k = 0; k < inl.length - 1; k++) {
+        const p = M(along[a], inl[k]), q = M(along[a + 1], inl[k]), r = M(along[a + 1], inl[k + 1]), d = M(along[a], inl[k + 1]);
+        for (const tri of [[p, r, q], [p, d, r]]) { const nn = triN(...tri); const up = nn[1] < 0 ? nn.map((v) => -v) : nn; for (const v of tri) push(out.land, v, up, colourAt(v[0], v[2])); }
+      }
+    }
     // The cells inside the outline that the map has no tile in and the outside reaches (a bay of the outline): flat hexes of land.
     const G = fp.G;
     if (G.kind === 'hex') {
       const seen = new Set(fp.filled), front = [...fp.filled].map((k) => { const [q, r] = k.split(',').map(Number); return { q, r }; });
-      for (let step = 0; step < 3; step++) {
+      for (let step = 0; step < 60 && front.length; step++) {
         const next = [];
         for (const h of front) for (const nb of G.neighbors(h)) {
           const k = col(nb);
@@ -143,10 +183,23 @@ export function buildGrounds(map, colours = {}) {
     };
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
-      if (open[i] < 0.02 && open[j] < 0.02) continue;
+      if (joined[i] || joined[j]) continue;
       for (let k = 0; k < CLIFF_ROWS; k++) {
         const f0 = k / CLIFF_ROWS, f1 = (k + 1) / CLIFF_ROWS, a = P(i, f0), b = P(j, f0), c = P(j, f1), d = P(i, f1);
         for (const tri of [[a, b, c], [a, c, d]]) { const nn = triN(...tri); for (const p of tri) push(out.cliff, p, nn, tone(p, (yLand - p[1]) / (height + 0.6))); }
+      }
+    }
+    // The mainland's coast: the same face along its line, toward the sea, every 2 units out to the far plane, but not where the headland stands on it.
+    if (ml) {
+      const Q = (sv, f) => { const push = footPush(f, sv * 0.05 + 3), x = ml.o[0] + ml.t[0] * sv - ml.d[0] * push, zz = ml.o[1] + ml.t[1] * sv - ml.d[1] * push; return [x, yLand - f * (height + 0.6), zz]; };
+      for (let sv = -FAR; sv < FAR; sv += 2) {
+        const top0 = Q(sv, 0), top1 = Q(sv + 2, 0);
+        if (inHeadland(top0[0], top0[2], 0.5) && inHeadland(top1[0], top1[2], 0.5)) continue;
+        if (Math.hypot(top0[0] - cx, top0[2] - cz) > FAR) continue;
+        for (let k = 0; k < CLIFF_ROWS; k++) {
+          const f0 = k / CLIFF_ROWS, f1 = (k + 1) / CLIFF_ROWS, a = Q(sv, f0), b = Q(sv + 2, f0), c = Q(sv + 2, f1), d = Q(sv, f1);
+          for (const tri of [[a, c, b], [a, d, c]]) { const nn = triN(...tri); for (const p of tri) push(out.cliff, p, nn, tone(p, (yLand - p[1]) / (height + 0.6))); }
+        }
       }
     }
   }
@@ -158,13 +211,16 @@ export function buildGrounds(map, colours = {}) {
     const N = SEA_N, pos = new Float32Array(N * N * 3), shore = new Float32Array(N * N), idx = [];
     const yW = water.z * UNIT + LIFT - 0.12;
     const foot = new Float64Array(n);
-    for (let i = 0; i < n; i++) foot[i] = land ? (drop ? edge[i] + footPush(Math.min(1, (yLand - yW) / (height + 0.6 || 1)), (i / n) * TAU) : edge[i]) : rIn[i] - 0.4;
+    const fw = Math.min(1, (yLand - yW) / (height + 0.6 || 1));
+    for (let i = 0; i < n; i++) foot[i] = land ? (drop ? (joined[i] ? 0 : edge[i] + footPush(fw, (i / n) * TAU)) : edge[i]) : rIn[i] - 0.4;
     for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
       const s = (t) => Math.sign(t) * Math.abs(t) ** 1.7 * SEA_HALF, x = cx + s((u / (N - 1)) * 2 - 1), zz = cz + s((v / (N - 1)) * 2 - 1);
       const a = Math.atan2(zz - cz, zz === cz && x === cx ? 1 : x - cx), f = (((a / TAU) * n) % n + n) % n, i0 = Math.floor(f) % n, i1 = (i0 + 1) % n, t = f - Math.floor(f);
       const o = v * N + u;
       pos[o * 3] = x; pos[o * 3 + 1] = yW; pos[o * 3 + 2] = zz;
-      shore[o] = Math.hypot(x - cx, zz - cz) - (foot[i0] * (1 - t) + foot[i1] * t);
+      let sh = Math.hypot(x - cx, zz - cz) - (foot[i0] * (1 - t) + foot[i1] * t);
+      if (ml && land) { const tv = (x - ml.o[0]) * ml.d[0] + (zz - ml.o[1]) * ml.d[1]; sh = Math.min(foot[i0] && foot[i1] ? sh : Infinity, -tv - footPush(fw, 0)); }
+      shore[o] = sh;
     }
     for (let v = 0; v < N - 1; v++) for (let u = 0; u < N - 1; u++) { const a = v * N + u, b = a + 1, c = a + N + 1, d = a + N; idx.push(a, c, b, a, d, c); }
     sea = { pos, shore, index: idx, y: yW, kind: water.kind };
@@ -172,7 +228,7 @@ export function buildGrounds(map, colours = {}) {
   out.tris = (out.land.length + out.cliff.length + out.fill.length) / 27 + (sea ? sea.index.length / 3 : 0);
   return {
     land: new Float32Array(out.land), cliff: new Float32Array(out.cliff), fill: new Float32Array(out.fill), sea,
-    sky: sky ?? 'day', centre: fp.centre, yLand, landZ: land ? z : null, tris: out.tris,
+    edge, rIn, joined, sky: sky ?? 'day', centre: fp.centre, seaward: ml ? [-ml.d[0], -ml.d[1]] : null, yLand, landZ: land ? z : null, tris: out.tris,
     sig: groundsSig(map),
   };
 }
@@ -187,10 +243,16 @@ export function groundsSig(map) {
 
 // The sky's colours for the hour: `lt` is three-build.js lightAt's { light, sky } (as the renderer eases it), or a full day for `sky: 'day'`.
 // Returns { horizon, zenith, sun } as [r, g, b]: the horizon is also the fog colour of everything drawn, so the sea fades into the sky.
-export function skyColours(lt, mode = 'clock') {
-  const L = mode === 'day' || !lt ? { light: [1, 1, 1], sky: 1 } : lt;
+export function skyColours(lt, mode = 'clock', clock = 720) {
+  const day = mode === 'day' || !lt, L = day ? { light: [1, 1, 1], sky: 1 } : lt;
   const k = (c) => c.map((v, i) => v * L.sky * (0.45 + 0.55 * L.light[i]));
-  return { horizon: k([0.74, 0.83, 0.9]), zenith: k([0.25, 0.47, 0.76]), sun: [1.0 * L.light[0], 0.93 * L.light[1], 0.8 * L.light[2]] };
+  // The low sun of late afternoon and early morning warms the haze at the horizon and the sun's own colour.
+  const h = ((((clock % 1440) + 1440) % 1440) / 60), warm = day ? 0 : Math.max(smooth(14.5, 18, h) * (1 - smooth(19.5, 21, h)), smooth(5, 6, h) * (1 - smooth(7.5, 9, h)));
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  return {
+    horizon: k(mix([0.74, 0.83, 0.9], [0.98, 0.8, 0.62], warm * 0.55)), zenith: k(mix([0.25, 0.47, 0.76], [0.3, 0.42, 0.66], warm * 0.5)),
+    sun: mix([1.0 * L.light[0], 0.93 * L.light[1], 0.8 * L.light[2]], [1.15, 0.78, 0.5], warm * 0.7), warm,
+  };
 }
 
 // Whether the scenery moves (the sea's waves, the foam, the cloud shadows): the Setup choice `mode` ('auto', 'on', 'off'), the governor's step (`level`: its last
@@ -264,10 +326,10 @@ void main() {
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y)), v = normalize(uEye - vW);
   float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec3 r = reflect(-v, n);
-  vec3 skyC = mix(uHorizon, uZenith, clamp(r.y * 1.6, 0.0, 1.0));
+  vec3 skyC = mix(uHorizon, uZenith, clamp(0.35 + r.y * 2.5, 0.0, 1.0));
   float depth = smoothstep(0.0, 14.0, vShore);
   vec3 body = mix(uShallow, uDeep, depth) * uGrade * (0.75 + 0.35 * max(dot(n, uLight), 0.0));
-  vec3 col = mix(body, skyC, min(0.85, fres));
+  vec3 col = mix(body, skyC, min(0.6, fres));
   col += uSun * pow(max(dot(r, uLight), 0.0), 220.0) * 1.6;
   col *= 1.0 - uCloud * 0.18 * clouds(p, t);
   float crest = smoothstep(0.55, 1.0, 0.5 * wave(W0, p, t) + 0.3 * wave(W1, p, t) + 0.2 * wave(W2, p, t));
@@ -275,7 +337,7 @@ void main() {
   float surf = vnoise(p * 1.3 + vec2(t * 0.35, -t * 0.2)), swash = 0.5 + 0.5 * sin(t * 0.9 - vShore * 1.6 + surf * 3.0);
   float foam = uFoam * (smoothstep(2.4, 0.0, vShore + 0.9 * swash) * (0.55 + 0.45 * surf) + 0.35 * smoothstep(5.0, 1.0, vShore) * step(0.78, vnoise(p * 4.0 + t * 0.3)));
   col = mix(col, vec3(0.93, 0.96, 0.97) * uGrade, clamp(foam, 0.0, 0.92));
-  gl_FragColor = vec4(mix(col, uHorizon, vFog), 1.0);
+  gl_FragColor = vec4(mix(col, uHorizon, vFog * 0.75), 1.0);       // the open sea keeps a little of its blue to the far plane
 }`;
 // The sky: one triangle over the screen at the far plane, drawn after everything solid, so only the pixels nothing covers are worked out. A gradient from the
 // horizon colour up to the zenith, a glow round the sun, and below the horizon the horizon colour (the fogged sea meets it there).

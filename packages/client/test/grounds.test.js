@@ -40,15 +40,19 @@ test('the cliff stands only on the open sides: none to the south of a map open t
   let north = 0, south = 0;
   for (let i = 0; i < g.cliff.length; i += 9) { const dx = g.cliff[i] - g.centre[0], dz = g.cliff[i + 2] - g.centre[1]; if (dz < -3) north++; if (dz > 8 && Math.abs(dx) < dz * 0.4) south++; }
   assert.ok(north > 0); assert.equal(south, 0);
+  assert.ok(g.seaward && g.seaward[1] < 0, 'the mainland lies south-west; the sea is to the north-east');
   const all = Gd.buildGrounds(field({ ...CLIFF, drop: { to: -100, face: 'cliff' } }));
-  assert.ok(all.cliff.length > g.cliff.length * 1.5, 'with no sides named the drop goes all round');
+  assert.equal(all.seaward, null, 'with no sides named the drop goes all round: no mainland');
+  const quads = new Set();
+  for (let i = 0; i < all.cliff.length; i += 9) quads.add(`${all.cliff[i] >= all.centre[0]},${all.cliff[i + 2] >= all.centre[1]}`);
+  assert.equal(quads.size, 4);
   // the cliff goes down to the drop's height
   let low = Infinity; for (let i = 1; i < all.cliff.length; i += 9) low = Math.min(low, all.cliff[i]);
   assert.ok(Math.abs(low - (-100 * Gd.UNIT + 0.6)) < 1, `${low}`);
 });
 
 test('the land starts under the map: no land vertex is far inside the ground, and the sea is marked under the land', () => {
-  const m = field(CLIFF), fp = Gd.footprint(m, 0), g = Gd.buildGrounds(m);
+  const m = field({ ...CLIFF, drop: { to: -100, face: 'cliff' } }), fp = Gd.footprint(m, 0), g = Gd.buildGrounds(m);
   let inside = 0;
   for (let i = 0; i < g.land.length; i += 9) { const d = Math.hypot(g.land[i] - fp.centre[0], g.land[i + 2] - fp.centre[1]); if (d < 9) inside++; }
   assert.equal(inside, 0);
@@ -86,4 +90,20 @@ test('the sky follows the clock, or stays day', () => {
   const night = { light: [0.56, 0.63, 0.86], sky: 0.34 };
   const a = Gd.skyColours(night, 'clock'), b = Gd.skyColours(night, 'day');
   assert.ok(a.horizon[0] < b.horizon[0] && a.zenith[2] < b.zenith[2]);
+});
+
+test('what lies under the land (a cellar past the ground) is inside the cliff', () => {
+  const m = field({ ...CLIFF, drop: { to: -100, face: 'cliff' } });
+  m.levels.push({ id: 'cellar', name: 'Cellar', z: -30, tiles: { '12,0': { t: 'stone' } } });
+  const g = Gd.buildGrounds(m), w = { x: Math.sqrt(3) * 12, z: 0 };
+  let nearest = Infinity;
+  for (let i = 0; i < g.cliff.length; i += 9) if (Math.abs(g.cliff[i + 2] - w.z) < 2 && g.cliff[i] > 0) nearest = Math.min(nearest, g.cliff[i]);
+  assert.ok(nearest > w.x + 0.9, `cliff at ${nearest}, cellar at ${w.x}`);
+});
+
+test('the sky warms in the late afternoon and not at noon', () => {
+  const lt = { light: [1, 1, 1], sky: 1 };
+  assert.equal(Gd.skyColours(lt, 'clock', 720).warm, 0);
+  assert.ok(Gd.skyColours(lt, 'clock', 17 * 60).warm > 0.5);
+  assert.equal(Gd.skyColours(lt, 'day', 17 * 60).warm, 0);
 });

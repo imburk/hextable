@@ -1071,13 +1071,24 @@ export class ThreeRenderer {
     const t = this.theme?.tiles ?? {}, data = sig ? buildGrounds(map, { grass: t.grass, rock: t.rock }) : null;
     this.gr.data = data;
     if (!data) return;
+    // A new map with a backdrop is first seen looking out to sea past the party, toward the side of the headland it stands on: drawn back to the farthest zoom and
+    // a little lowered, so the party, the keep beside it, its cliff, the sea and the sky are in view (the app's own following moves the middle, not the turn). Only once
+    // per map: a backdrop the DM changes keeps the view where it is.
+    if (data.seaward && map.id !== this.gr.framed) {
+      this.gr.framed = map.id;
+      const pc = Object.values(this.state.entities).find((e) => e.side === 'party' && e.pos), w = pc ? spot(map, pc, pc.pos) : { x: data.centre[0], z: data.centre[1] };
+      let side = [-data.seaward[1], data.seaward[0]];
+      if (side[0] * (w.x - data.centre[0]) + side[1] * (w.z - data.centre[1]) < 0) side = [-side[0], -side[1]];
+      const dir = [-side[0] * 0.8 - data.seaward[0] * 0.6, -side[1] * 0.8 - data.seaward[1] * 0.6];       // the camera stands inland of the party and looks past it out to the sea on its side (Three's camera is at the focus plus this way)
+      Object.assign(this.cam, { yaw: Math.atan2(dir[0], dir[1]), yawGoal: null, pitch: 0.6, dist: ZOOM.max });
+    }
     const u = this.u, mesh = (geom, mat, order) => { const m = new THREE.Mesh(geom, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = order; this.scene.add(m); this.gr.meshes.push(m); return m; };
     const tris = (arr) => {
       const g = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer(arr, 9);
       g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); g.setAttribute('aCol', new THREE.InterleavedBufferAttribute(ib, 3, 6));
       return g;
     };
-    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: LAND_VS, fragmentShader: LAND_FS });
+    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: LAND_VS, fragmentShader: LAND_FS, side: THREE.DoubleSide });
     this.gr.land = [];
     for (const arr of [data.land, data.fill, data.cliff]) if (arr.length) { const m = mesh(tris(arr), landMat, -2); m.layers.enable(1); this.gr.land.push(m); }       // the land and the cliff cast shadows into the map's sun as the walls do
     if (data.sea) {
@@ -1103,7 +1114,7 @@ export class ThreeRenderer {
   #groundsStep(lt, c) {
     const d = this.gr.data;
     if (!d) return null;
-    const col = skyColours(lt, d.sky), u = this.u;
+    const col = skyColours(lt, d.sky, this.state?.clock ?? 480), u = this.u;
     u.horizon.value.set(...col.horizon); u.zenith.value.set(...col.zenith); u.sun.value.set(...col.sun);
     const start = Math.min(c.dist + 30, 120); u.fog.value.set(start, Math.max(40, 196 - start));
     const show = d.landZ === null || this.ceiling >= d.landZ;
