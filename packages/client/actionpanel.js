@@ -13,8 +13,8 @@ import { farUseRows, objectUses } from './objectuse.js';
 import { blockerFor, routedUses } from './objectstate.js';
 import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
-import { armed, isWeapon, baked } from './shared/imbue.js';
-import { attackRefusal } from './shared/weapons.js';
+import { armed, isWeapon, baked, weaponKey } from './shared/imbue.js';
+import { attackRefusal, handsFull, isUnloaded, reloadRefusal } from './shared/weapons.js';
 import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
@@ -413,11 +413,17 @@ export function attackRows(S, e, { mode = null } = {}) {
     const time = flurry || pooled ? null : bonusTime ? 'bonus' : 'action';
     const reach = a.type === 'melee' ? `reach ${a.reach ?? 5} ft` : a.range ? `range ${a.range[0]}/${a.range[1]} ft` : '';
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
-    const hf = drawFirst(S, e, a, { bonus: flurry || bonusTime });       // handsrow.js: the table holds attacks to the weapons in hand and this one is not ready
-    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : hf.short) : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
+    const load = reloadRefusal(S, e, a);       // the house rule's one shot beside a Shield (#2089): no change of weapon readies it, so no "Draw and attack"
+    const hf = load ? null : drawFirst(S, e, a, { bonus: flurry || bonusTime });       // handsrow.js: the table holds attacks to the weapons in hand and this one is not ready
+    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : hf.short) : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack') || load,
       chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && (!mode.extra || (!!hf?.first && onlyFirst(mode.extra))), arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id, ...(hf?.first ? { extra: { first: hf.first } } : {}) }, ranged: a.type === 'ranged' };
     if (hf && !hf.first) Object.assign(row, { kind: 'hands', handsWhy: hf.why, dim: true, arm: undefined, mode: undefined });       // nothing one change fixes: a tap opens the Hands row with the engine's sentence
     rows.push(row);
+    const key = weaponKey(a);       // Reload, once for a weapon however many records it has, under the row of what it loads
+    if (load && isUnloaded(e, key) && !rows.some((r) => r.id === `reload:${key}`)) {
+      rows.push({ id: `reload:${key}`, kind: 'send', label: `Reload ${a.name}`, sub: 'Shield held: it shoots again from your next turn', chip: CHIP.action, time: 'action', armed: false,
+        why: blocked(S, e, 'action') || handsFull(S, e, a), send: { type: 'act', actor: e.id, action: 'reload', weapon: key } });
+    }
     const strike = hf ? null : strikeRow(S, e, a, row, mode);
     if (strike) rows.push(strike);
     rows.push(...strikeRows(S, e, a, row, mode));                  // Grapple, Shove and Punch and Grab: the Unarmed Strike's other options (grapple.js)

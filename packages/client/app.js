@@ -499,6 +499,7 @@ const autoMonsters = () => prefs.get('hextable.diceMonsters') !== false;       /
 const autoMine = () => prefs.get('hextable.diceAutoMine') === true;
 function rollsDice(a) {
   if (a.type === 'search' && a.mode === 'aura') return false;       // the Magic action of a Detect Magic rolls nothing (#1574)
+  if (a.type === 'act' && a.action === 'reload' && !S.entities[a.actor]?.actions) return false;      // a character's Reload rolls nothing (#2089)
   if (ROLLING.has(a.type)) return true;
   if (a.type === 'feature') return /\d+d\d+/.test(JSON.stringify(S.entities[a.actor]?.feats?.find((f) => f.id === a.feature)?.action?.effects ?? ''));
   if (a.type !== 'use') return false;

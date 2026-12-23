@@ -1631,5 +1631,17 @@
     ],
     "smoke": [],
     "why": "#2072: kt51-client.test.js reads render-three.js as text (which levels are cut over a hero below ground, KT51), so preflight's import scan misses it; caught by branch CI"
+  },
+  {
+    "when": [
+      "packages/rules/src/weapons.js",
+      "packages/rules/src/engine/attacks.js",
+      "packages/rules/src/engine/encounter.js"
+    ],
+    "tests": [
+      "packages/rules/test/reload.test.js"
+    ],
+    "smoke": [],
+    "why": "#2089: the house rule `loadBesideShield` gives one shot beside a Shield, then Reload as the Action (`e.unloaded`, weapons.js `reloadRefusal`, dropped at `endEncounter`)"
   }
 ]

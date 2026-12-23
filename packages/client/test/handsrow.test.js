@@ -255,3 +255,34 @@ test('a Sling beside a Shield: the same short reason on the dim attack row, the 
   assert.equal(H.drawFirst(s, hero, sling).short, 'Sheathed');
   assert.equal(H.handsRow(s, hero).draws.find((x) => x.key === 'sling').note, undefined);
 });
+
+// #2089: beside a Shield the house rule gives one shot; the panel offers Reload (the Action) under the dim attack row, and the setting's words say the rule.
+test('a shot beside a Shield: the Sling row is greyed with the engine\'s words, Reload is offered and takes the Action, then the row waits for the next turn', () => {
+  const s = field({ shield: true, weapons: ['sling'] });
+  ok(apply(s, { type: 'setting', key: 'loadBesideShield', value: 'on' }, DM));
+  ok(apply(s, { type: 'place', actor: 'm1', to: { q: 1, r: 0 } }, DM));
+  s.entities.m1.hp = s.entities.m1.maxHp = 500;
+  fight(s);
+  const hero = s.entities.hero, rows = () => attackRows(s, hero), sling = () => rows().find((r) => r.id === 'atk:sling'), again = () => rows().find((r) => r.id === 'reload:sling');
+  assert.equal(sling().why, '');
+  assert.equal(again(), undefined, 'loaded: no Reload');
+  ok(apply(s, { type: 'attack', actor: 'hero', target: 'm1', attack: 'sling' }, DM));
+  assert.match(sling().why, /^Sling is not loaded\..*Reload/);
+  assert.match(again().why, /already used an action/);
+  ok(apply(s, { type: 'endTurn', actor: 'hero' }, DM));
+  for (let i = 0; i < 20 && current(s) !== 'hero'; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+  const r = again();
+  assert.deepEqual([r.label, r.kind, r.time, r.why], ['Reload Sling', 'send', 'action', '']);
+  assert.deepEqual(rows().map((x) => x.id).slice(0, 2), ['atk:sling', 'reload:sling']);
+  assert.ok(groupsFor(s, hero, panelContext(s, hero, { dm: true }), { dm: true }).groups.find((g) => g.id === 'attacks').offered.some((x) => x.id === 'reload:sling'));
+  ok(apply(s, r.send, DM));
+  assert.equal(again(), undefined);
+  assert.match(sling().why, /already used an action|was reloaded this turn/);
+  s.encounter.budget.action = 1;
+  assert.match(sling().why, /^Sling was reloaded this turn\./);
+});
+
+test('the setting\'s words for the house rule say one shot and Reload (#2089)', () => {
+  assert.match(LOAD_NAMES.on, /One shot, then Reload takes the Action/);
+  assert.match(LOAD_LINE.on, /one shot, then Reload takes the Action.*house rule/i);
+});
