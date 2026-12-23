@@ -1646,5 +1646,29 @@
     ],
     "smoke": [],
     "why": "#2072: kt51-client.test.js reads render-three.js as text (which levels are cut over a hero below ground, KT51), so preflight's import scan misses it; caught by branch CI"
+  },
+  {
+    "when": [
+      "packages/client/app.js",
+      "packages/client/tracker.js",
+      "packages/rules/src/engine/rolls.js"
+    ],
+    "tests": [
+      "packages/client/test/deathsave-roll.test.js"
+    ],
+    "smoke": [],
+    "why": "#2090: deathsave-roll.test.js reads app.js as text (the Death Save die's words, the toast to the hero's player, never summed into 'more rolls') and reads the engine's deathSave event, so preflight's import scan misses it"
+  },
+  {
+    "when": [
+      "packages/client/groupmove.js"
+    ],
+    "tests": [
+      "packages/client/test/groupmove.test.js"
+    ],
+    "smoke": [
+      "formation"
+    ],
+    "why": "#2090: the groupmove pass (under the smoke name `formation`) walks the valley's party with a tap at both sizes; who a walk takes along (`stayPut`, `plan`) is what it checks"
   }
 ]

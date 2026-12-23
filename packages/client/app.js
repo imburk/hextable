@@ -54,7 +54,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords } from './tracker.js';
 import { initWaiting, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -82,6 +82,7 @@ import { initWater, tideWords } from './water.js';
 import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
 import { waysIntoUnseen } from './objectstate.js';       // #2009
 import { roomsNearParty, unsentBeside, revealAction } from './objectstate.js';       // #2035
+import { marginTap, walkSpot } from './tilepick.js';       // #2090
 import { pastEdge } from './tilepick.js';       // #2035
 import { pastOpenWay, pastWays } from './tilepick.js';       // #2009
 import { initHandouts } from './handouts.js';
@@ -636,7 +637,7 @@ function throwsOf(state, events, from = 0) {
       case 'save': g.label += behalf(who); g.sub = `${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''} · ${ev.success ? 'Saved' : 'Failed'}${ev.mode === 'adv' ? ' · Advantage' : ev.mode === 'dis' ? ' · Disadvantage' : ''}`; break;
       case 'concentration': g.label += behalf(who); g.sub = `${ev.total} vs DC ${ev.dc} · ${ev.success ? 'Held' : 'Lost'}`; break;
       case 'check': g.sub = checkSub(ev); break;
-      case 'deathSave': g.label += behalf(who); g.sub = `${ev.roll}`; g.mark = ev.roll === 20 ? 'crit' : ev.roll === 1 ? 'fumble' : null; break;
+      case 'deathSave': g.label += behalf(who); g.sub = deathRollWords(ev); g.mark = ev.roll === 20 ? 'crit' : ev.roll === 1 ? 'fumble' : null; break;
       case 'recharge': g.sub = ev.ready ? 'recharged' : 'not yet'; break;
       case 'joined': g.sub = `${ev.init}`; break;
       default: g.sub = '';
@@ -647,8 +648,10 @@ function throwsOf(state, events, from = 0) {
     groups.push(g);
   }
   if (groups.length > 4) {                                    // a long update is summed up: the first three, then the rest together
-    const rest = groups.splice(3);
-    groups.push({ dice: rest.flatMap((g) => g.dice.map((d) => ({ ...d, color: d.color ?? g.color }))), label: `${rest.length} more rolls`, sub: '', from: 'top' });
+    const rest = groups.splice(3), more = rest.filter((g) => g.type !== 'deathSave'), saves = rest.filter((g) => g.type === 'deathSave');       // #2090: a Death Saving Throw is never summed up: its number is what the player waits for
+    if (more.length === 1) groups.push(more[0]);
+    else if (more.length) groups.push({ dice: more.flatMap((g) => g.dice.map((d) => ({ ...d, color: d.color ?? g.color }))), label: `${more.length} more rolls`, sub: '', from: 'top' });
+    groups.push(...saves);
   }
   return groups;
 }
@@ -1115,6 +1118,7 @@ function beat(ev, ctx) {
   const logged = LV.add(ev, line, S.clock); FB.shown(line, ev.type);
   if (ev.type === 'undone' && !T.solo && !isDM() && line) toast(line[0], true, 4500);      // KT50: a phone is told that the DM took a step back
   if (T.solo || !isDM()) { LL.feed(LLS, lastLineEvent(ev, T.solo || isDM()), line, { owns: lastLineOwns(ev, llOwns), now: Date.now(), entry: logged ?? null }); lastLineSync(); }
+  if (ev.type === 'deathSave' && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(`${shownName(S, S.entities[ev.id])}, Death Save: ${deathRollWords(ev)}`, true, 6000);       // #2090: the engine rolls it, so the hero's player is told the number, with dice off too
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
   { const nt = noticeToast(ev, line, { map: S.map, items: ctx?.update?.items }); if (nt && (T.solo || !isDM() || ev.type === 'skipped')) toast(nt.text, true, nt.ms); }      // #2041: a room the DM showed, a turn the DM skipped: told on the phones, not only in the log (the DM who did the first needs no toast; the second is public)
@@ -3022,6 +3026,7 @@ R.onTap = (raw0) => {
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
   if (raw.none && mode.kind === 'move') { if (UC.tap(raw0, raw, null)) return; const past = pastWords(S.entities[selId], raw0.at); if (past) return toast(past, true); }       // #2009: a tap past an open way into a room nobody was sent says why, after the object card had its turn
+  if (raw.none && mode.kind === 'party') { const past = pastWords(S.entities[mode.id], raw0.at); if (past) return toast(past, true); }       // #2090: the Party walk's tap on a place not shown says so too
   if (raw.none) return mode.kind === 'move' && UC.tap(raw0, raw, null) ? undefined : toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
@@ -3042,7 +3047,7 @@ R.onTap = (raw0) => {
   if (OS.tap(hex)) return;
   if (CP.tap(mode, hex, id)) return;
   if (LG.tap(mode, hex, id)) return;
-  if (mode.kind === 'party') return partyTap(asked, hex);
+  if (mode.kind === 'party') return partyTap(asked, hit === ghosted ? partySpot(hit, raw0) : hit.hex, raw0.at);       // #2090: a hit the press moved (`steady`) is the floor's own
   if (mode.kind === 'spawn') { FIND.note(mode.monster); return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked }); }
   if (mode.kind === 'place') { act({ type: 'place', actor: selId, to: hex }); return setMode(MOVE); }
   if (mode.kind === 'encounter') { act({ type: 'startEncounter', center: hex }); return setMode(MOVE); }
@@ -3132,7 +3137,9 @@ R.onTap = (raw0) => {
   if (mode.kind === 'move' && UC.tap(raw0, hit, tapped)) return;       // #1918: a tap on a lever, chest or door the hero could use offers its uses (objectcard.js)
   // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
   // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
+  const floor0 = hit.ground;
   if (tapped?.id === selId && !(mode.kind === 'move' && headOverFloor(hit.at, R.bodyOf(selId), raw0.named, selId))) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over; #1913: but its head and shoulders, drawn over the next hex's floor, are that hex's where it is empty and in reach (the stray test below)
+  if (tapped?.id === selId && mode.kind === 'move' && marginTap(hit.at, R.bodyOf(selId), { named: raw0.named, id: selId, pointer: hit.pointer })) hit.ground = floor0;       // #2090: nor is a finger beside the figure, in the margin a phone allows it, a tap on the hero: the floor under it is meant
   // #1820 (playtest ben6): the floor is the tap's only where that hex is empty and in reach of a move (tilepick.js `floorOfFriend`); a friend's picture over a hex that is full, or out of reach, is the friend's, and selects.
   const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !tapped.melded && !aloft(S, tapped) ? floorOfFriend(hit.ground, floorProbe(e, tapped)) : null;
   if (tapped && !stray) {
@@ -3399,9 +3406,15 @@ $('cam-party').onclick = () => {
   if (why) return toast(why, true);
   setMode({ kind: 'party', id: lead.id });
 };
-function partyTap(asked, hex) {
+// #2090: the space a tap walks the party to (tilepick.js `walkSpot`): a finger beside a hero's figure, or on the part of it drawn over the floor behind, means that floor.
+function partySpot(hit, raw0) {
+  const x = hit.id ? S.entities[hit.id] : null, G = gridOf(S.map);
+  return walkSpot(hit, { party: x?.side === 'party' && !x.melded, body: x ? R.bodyOf(x.id) : null, named: raw0.named, own: (h) => (h.z ?? 0) === (x.pos.z ?? 0) && footprint(x, x.pos, G).some((f) => f.q === h.q && f.r === h.r) });
+}
+function partyTap(asked, hex, at) {
   const lead = S.entities[mode.id];
-  if (!lead || !hex) return;
+  if (!lead) return;
+  if (!hex) return toast(pastWords(lead, at) || TAP_WORDS.void, true);
   const to = { q: hex.q, r: hex.r, z: hex.z ?? lead.pos.z ?? 0 };
   if (!aloft(S, lead) && (to.z === (lead.pos.z ?? 0)) && to.q === lead.pos.q && to.r === lead.pos.r) return toast(`${shownName(S, lead)} is already there. Tap another hex.`, true);
   const p = GM.plan(S, lead, to, { role: T.you.role, userId: T.you.userId }, ASKS.asked);
@@ -3414,6 +3427,7 @@ function partyTap(asked, hex) {
   lastMove = { hex: to, at: Date.now() };
   setMode(MOVE);
   for (const a of p.actions) act(a);
+  if (p.stays.length) toast(GM.stayWords(p.stays, (id) => shownName(S, S.entities[id]), shownName(S, lead)), true, 5000);       // #2090: who the walk left where they are
 }
 $('cam-fly').onclick = () => { const e = S?.entities[selId]; if (e && !skipping()) flyOpen(e); };
 $('cam-l').onclick = () => R.rotate(-Math.PI / 6); $('cam-r').onclick = () => R.rotate(Math.PI / 6);

@@ -213,6 +213,26 @@ export function headOverFloor(at, body, named = [], self = null) {
   return t !== null && t > SELF_CORE;
 }
 
+// #2090 (dress rehearsal KT53, item 2): a phone gives a figure 22 px either side to the finger, and the gate passage at default zoom is a strip 30 px tall under the leader: a tap on its far end was taken for the hero standing
+// there. A finger picks the figure where it is drawn: within FIGURE_SHARE of its height on the screen either side of the line from foot to head (never under FIGURE_MIN_PX, never past the finger's width `body.r`). Further out is
+// the margin: the floor under it is meant. A mouse has no margin, and a tap inside the creature's own drawn name is its own. `body`: the renderer's `bodyOf`.
+export const FIGURE_SHARE = 0.3, FIGURE_MIN_PX = 10;
+export function marginTap(at, body, { named = [], id = null, pointer = null } = {}) {
+  const t = alongBody(at, body);
+  if (t === null || (pointer !== 'touch' && pointer !== 'pen') || (named ?? []).some((n) => n?.id != null && n.id === id && n.exact)) return false;
+  const dx = body.head.x - body.x, dy = body.head.y - body.y;
+  return Math.hypot(at[0] - body.x - t * dx, at[1] - body.y - t * dy) > Math.min(body.r ?? Infinity, Math.max(FIGURE_MIN_PX, FIGURE_SHARE * Math.hypot(dx, dy)));
+}
+// The same finding, for the Party walk: the space a tap walks the party to. Nothing is picked while the walk is armed, so a tap the ray gave to a party member goes to the floor under the finger where that is not one of
+// its own spaces (`own(h)`) and the finger is beside the figure or on the part that stands over the floor behind (`headOverFloor`). Elsewhere the hit's own space. Null: beside the figure with no floor under the finger at
+// all (the black of a place not shown). `party`: the creature the hit names is of the party.
+export function walkSpot(hit, { party = false, body = null, named = [], own = () => false } = {}) {
+  if (!hit?.id || !party) return hit?.hex ?? null;
+  const beside = marginTap(hit.at, body, { named, id: hit.id, pointer: hit.pointer });
+  if (!hit.ground) return beside ? null : hit.hex;
+  return !own(hit.ground) && (beside || headOverFloor(hit.at, body, named, hit.id)) ? hit.ground : hit.hex;
+}
+
 // #1992 (dress rehearsal, finding 3): a phone tap on a drawn map object that stands beside revealed ground (the Cliff Keep's lowered outer portcullis, tapped from outside: the slab is drawn over ground the party has not seen, where no tile
 // is sent) met no tile, so the app said "Nothing there. Tap the ground." and the players had no word for the dark bar in front of them. A tap that met nothing (`hex` null) is taken for the object drawn under the finger, if there is one:
 // `objects` are the candidates the card read from the state it shows (`{ id, mid }`: the page point of the middle of the object's cells, the middle of a door's stretch; objects a player is not sent are not among them), `at` is the finger's point

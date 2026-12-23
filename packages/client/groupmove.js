@@ -4,7 +4,10 @@
 // leader as it always does outside a fight (movement.js). Nothing here decides what the rules allow: the plan is run on a copy of the state through
 // the engine first, and a refusal comes back as its own words with nothing sent, so a rejected move leaves the party as it was (a follow that went
 // before a move that could not be made would be a change). Pure helpers, so the test lays this file beside the rules as formation.test.js does.
-import { apply, ownerOf, up } from './shared/engine.js';
+// #2090: where someone should stay where they are (`stayPut`), the walk is put together from `follow` actions, one hero at a time, instead.
+import { aloft, apply, moveOptions, ownerOf, up } from './shared/engine.js';
+import { gridOf } from './shared/grid.js';
+import { under } from './shared/space.js';
 
 const byMarch = (a, b) => (a.march ?? Infinity) - (b.march ?? Infinity);
 const parties = (S) => Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead && x.pos).sort(byMarch);
@@ -46,22 +49,81 @@ export function noteAsked(asked, ev) {
   asked.set(ev.leader, set);
 }
 
+// #2090 (dress rehearsal KT53, item 3): a walk marched heroes already in the yard back out through the gate pits to line up behind a new leader, and set Follow again on one 30 ft below. Who a walk leaves where they are:
+//  'there': apart from the leader (more than WITH_LEADER cells) and at least as near the destination, on its level. One beside the leader is in its column and walks with it, a step ahead or not.
+//  'level': does not follow this leader yet and is on another level than it.
+//  'way': does not follow this leader yet and has no way to where it stands (the engine's own `moveOptions`); a leader off the ground is not asked.
+// One who already follows this leader, on a stair or round a corner, keeps following: how far it keeps up is the engine's. [{ id, why }], in marching order.
+export const WITH_LEADER = 2;
+const walkers = (S, leader) => parties(S).filter((x) => x.id !== leader.id && up(x) && !x.riding && x.rider !== leader.id);       // those `partyFollow` would take
+export function stayPut(S, leader, to) {
+  if (!S?.map?.levels || !leader?.pos || !to) return [];
+  const G = gridOf(S.map), level = (p) => under(S.map, p)?.level.id, mid = level(leader.pos), end = level(to);
+  const wayTo = (x) => {
+    if (aloft(S, leader)) return true;
+    let reach; try { reach = moveOptions(S, x); } catch { return true; }
+    return [...reach.values()].some((v) => v.h.q === leader.pos.q && v.h.r === leader.pos.r && (v.h.z ?? 0) === (leader.pos.z ?? 0));
+  };
+  const out = [];
+  for (const x of walkers(S, leader)) {
+    const apart = G.dist(x.pos, leader.pos), on = level(x.pos);
+    let why = '';
+    if (apart > WITH_LEADER && on === end && G.dist(x.pos, to) <= G.dist(leader.pos, to)) why = 'there';
+    else if (x.follow !== leader.id) {
+      if (on !== mid && !(apart <= WITH_LEADER && Math.abs((x.pos.z ?? 0) - (leader.pos.z ?? 0)) <= 5)) why = 'level';
+      else if (!wayTo(x)) why = 'way';
+    }
+    if (why) out.push({ id: x.id, why });
+  }
+  return out;
+}
+const STAY_WHY = { there: () => 'already there', level: () => 'on another level', way: (leader) => `no way to ${leader}` };
+// "Zaarth and Jed stay put: already there. Wren stays put: on another level." `name(id)` names a creature.
+export function stayWords(stays, name, leader) {
+  return Object.keys(STAY_WHY).flatMap((why) => {
+    const who = (stays ?? []).filter((x) => x.why === why).map((x) => name(x.id));
+    if (!who.length) return [];
+    const list = who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0];
+    return [`${list} ${who.length > 1 ? 'stay' : 'stays'} put: ${STAY_WHY[why](leader)}.`];
+  }).join(' ');
+}
+
 // The actions for walking the party to `to` behind `leader`, each checked in turn on a copy of the state (a copy that cannot be run, as a
-// player's view may be, is no answer: the actions go and the table decides). { actions, why }: `why` is the engine's refusal, with no actions.
+// player's view may be, is no answer: the actions go and the table decides). { actions, why, stays }: `why` is the engine's refusal, with no
+// actions; `stays` is who is left where they are (`stayPut`). A player cannot stop another player's hero that already follows: that one walks,
+// and is not named.
 export function plan(S, leader, to, who, asked = null) {
-  const want = [];
-  if (needsFollow(S, leader, who, asked)) want.push({ type: 'partyFollow', leader: leader.id });
-  want.push({ type: 'move', actor: leader.id, to: { q: to.q, r: to.r, z: to.z ?? leader.pos.z ?? 0 } });
+  const dm = who?.role === 'dm', own = (x) => dm || (!!ownerOf(S, x) && ownerOf(S, x) === who?.userId);
+  const at = { q: to.q, r: to.r, z: to.z ?? leader.pos.z ?? 0 };
+  const stays = stayPut(S, leader, at).filter((x) => own(S.entities[x.id]) || S.entities[x.id].follow !== leader.id);
   let copy;
   try { copy = structuredClone({ ...S, timeline: [] }); } catch { copy = null; }
-  if (copy) {
-    for (const a of want) {
-      let r;
-      try { r = apply(copy, a, { role: who.role, userId: who.userId }); } catch { break; }
-      if (!r.ok) return { actions: [], why: r.error };
+  const actions = [];
+  let why = '';
+  const add = (a) => {
+    if (why) return;
+    actions.push(a);
+    if (!copy) return;
+    let r;
+    try { r = apply(copy, a, { role: who.role, userId: who.userId }); } catch { copy = null; return; }
+    if (!r.ok) why = r.error;
+  };
+  const stop = (id) => add({ type: 'follow', actor: id, leader: null });
+  if (!stays.length) {
+    if (needsFollow(S, leader, who, asked)) add({ type: 'partyFollow', leader: leader.id });
+  } else {
+    const left = new Set(stays.map((x) => x.id)), come = walkers(S, leader).filter((x) => !left.has(x.id) && x.follow !== leader.id);
+    if (!dm && come.some((x) => !own(x) && !asked?.get(leader.id)?.has(x.id))) {
+      add({ type: 'partyFollow', leader: leader.id });       // another player's hero is asked, as ever; it takes all of this player's own, so those who stay are let go after it
+      for (const x of stays) if (own(S.entities[x.id]) && (copy?.entities[x.id] ?? S.entities[x.id]).follow) stop(x.id);
+    } else {
+      if (leader.follow) stop(leader.id);
+      for (const x of stays) if (own(S.entities[x.id]) && S.entities[x.id].follow) stop(x.id);
+      for (const x of come) if (own(x)) add({ type: 'follow', actor: x.id, leader: leader.id });
     }
   }
-  return { actions: want, why: '' };
+  add({ type: 'move', actor: leader.id, to: at });
+  return why ? { actions: [], why, stays: [] } : { actions, why, stays };
 }
 
 // What the hint bar says while the control waits for a hex.

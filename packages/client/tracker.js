@@ -89,6 +89,16 @@ export function turnLine(S) {
 // The count to the viewer's turn steps over the turns that will be taken: an unseen creature's slot is one, a dead creature's is none.
 // `mine` stays true on the viewer's own turn whatever the words, so End turn stays.
 export const deathMarks = (e) => { const d = e?.death ?? {}, row = (n, mark) => Array.from({ length: 3 }, (_, i) => (i < (n ?? 0) ? mark : '\u25cb')).join(' '); return `${row(d.s, '\u2713')} ${row(d.f, '\u2717')}`; };
+// #2090 (dress rehearsal KT53, item 4): what a Death Saving Throw's die says under it, and the player is told: the number, what it did, and the count so far (short, to fit a phone: "7 · Failure · ✓○○ ✗✗○").
+// The event is the engine's (rolls.js `deathSave`): `roll` the d20, `total` only where something was added; a 20 wakes, a 1 counts twice, else 10 or more is a success. A third ends it, and the counts are then reset or done.
+export function deathRollWords(ev) {
+  const total = ev.total ?? ev.roll, num = total === ev.roll ? `${ev.roll}` : `${ev.roll} (total ${total})`;
+  if (ev.hp > 0) return `${num} \u00b7 Back up with 1 HP`;
+  if (ev.stable) return `${num} \u00b7 Stable`;
+  const what = ev.dead ? 'Dead' : ev.roll === 1 ? 'Two failures' : total >= 10 ? 'Success' : 'Failure';
+  const row = (n, mark) => mark.repeat(Math.min(3, n ?? 0)) + '\u25cb'.repeat(3 - Math.min(3, n ?? 0));
+  return `${num} \u00b7 ${what} \u00b7 ${row(ev.s, '\u2713')} ${row(ev.f, '\u2717')}`;
+}
 export const turnsAway = (S, mine = () => false) => {
   const enc = S?.encounter; if (!enc) return 0;
   let n = 0;

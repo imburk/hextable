@@ -14,6 +14,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const G = await import(pathToFileURL(join(tmp, 'groupmove.js')));
 const { apply, moveOptions } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
+const { HEX } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
 
 const DM = { role: 'dm', userId: 'dm' }, all = () => true;
 // A cell the fighter can stop on, far from the party.
@@ -151,4 +152,95 @@ test('app.js: the Party button sends a press that began outside it to the map, b
   assert.match(src, /\$\('cam-party'\)\.addEventListener\('pointerdown'/);
   assert.ok(body.indexOf('GM.strayPress') > 0 && body.indexOf('GM.strayPress') < body.indexOf("setMode({ kind: 'party'"), 'the stray press is answered first');
   assert.match(body, /R\.tapAt\(stray\.x, stray\.y\)/);
+});
+
+// #2090 (dress rehearsal KT53, item 3): the walk marched heroes already at the destination back out to line up, and set Follow on one 30 ft below.
+const where = (s) => Object.fromEntries(Object.values(s.entities).filter((x) => x.side === 'party').map((x) => [x.id, JSON.stringify(x.pos)]));
+// The valley with the rogue standing by the destination, far from the fighter who leads.
+const ahead = () => {
+  const s = newGame(7), to = far(s), beside = [...moveOptions(s, s.entities.fighter).values()].find((v) => v.canStop && HEX.dist(v.h, to) === 1);
+  s.entities.rogue.pos = { ...beside.h };
+  return { s, to };
+};
+
+test('stayPut: one apart from the leader and at least as near the destination stays; one in the leader\'s column walks', () => {
+  const s0 = newGame(7);
+  assert.deepEqual(G.stayPut(s0, s0.entities.fighter, far(s0)), [], 'the party as it starts walks as one');
+  const { s, to } = ahead();
+  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'rogue', why: 'there' }]);
+  s.entities.rogue.follow = 'fighter';
+  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'rogue', why: 'there' }], 'one who already follows stays too');
+});
+
+test('plan: the DM\'s walk leaves a hero at the destination where it is, sets Follow only on the others, and lets go one who followed', () => {
+  for (const was of [false, true]) {
+    const { s, to } = ahead();
+    if (was) for (const id of ['rogue', 'cleric', 'wizard']) s.entities[id].follow = 'fighter';
+    const before = where(s), p = G.plan(s, s.entities.fighter, to, DM);
+    assert.equal(p.why, '');
+    assert.deepEqual(p.stays, [{ id: 'rogue', why: 'there' }]);
+    assert.ok(!p.actions.some((a) => a.type === 'partyFollow'), 'nobody is taken along by partyFollow');
+    assert.ok(!p.actions.some((a) => a.type === 'follow' && a.actor === 'rogue' && a.leader), 'Follow is never set on the one who stays');
+    assert.equal(p.actions.some((a) => a.type === 'follow' && a.actor === 'rogue' && a.leader === null), was);
+    for (const a of p.actions) ok(apply(s, a, DM));
+    assert.equal(where(s).rogue, before.rogue, 'the rogue did not move');
+    assert.ok(!s.entities.rogue.follow);
+    for (const id of ['cleric', 'wizard']) { assert.equal(s.entities[id].follow, 'fighter'); assert.notEqual(where(s)[id], before[id], `${id} walked`); }
+  }
+});
+
+test('stayPut: one on another level, or with no way to the leader, is not given Follow; one who already follows keeps it', () => {
+  const s = newGame(7), to = far(s), w = s.entities.wizard;
+  s.map.levels.push({ id: 'loft', name: 'the loft', z: 30, tiles: { [`${w.pos.q},${w.pos.r}`]: { t: 'grass' } } });
+  w.pos = { ...w.pos, z: 30 };
+  s.entities.cleric.cond.restrained = {};
+  assert.deepEqual(G.stayPut(s, s.entities.fighter, to), [{ id: 'cleric', why: 'way' }, { id: 'wizard', why: 'level' }]);
+  const p = G.plan(s, s.entities.fighter, to, DM);
+  assert.equal(p.why, '');
+  assert.ok(!p.actions.some((a) => a.type === 'partyFollow' || (a.type === 'follow' && ['cleric', 'wizard'].includes(a.actor))));
+  for (const a of p.actions) ok(apply(s, a, DM));
+  assert.ok(!s.entities.cleric.follow && !s.entities.wizard.follow);
+  assert.equal(s.entities.rogue.follow, 'fighter');
+  s.entities.wizard.follow = 'fighter';
+  assert.ok(!G.stayPut(s, s.entities.fighter, to).some((x) => x.id === 'wizard'), 'already following: the engine says how far it keeps up');
+});
+
+test('plan: a new leader who follows somebody is let go first', () => {
+  const { s, to } = ahead();
+  s.entities.fighter.follow = 'cleric';
+  const p = G.plan(s, s.entities.fighter, to, DM);
+  assert.equal(p.why, '');
+  assert.deepEqual(p.actions[0], { type: 'follow', actor: 'fighter', leader: null });
+});
+
+test('plan: a player\'s walk lets their own hero stay, asks for another\'s, and never stops another player\'s follower', () => {
+  const pat = { role: 'player', userId: 'pat' };
+  const set = () => { const { s, to } = ahead(); s.entities.fighter.owner = 'pat'; s.entities.rogue.owner = 'pat'; s.entities.cleric.owner = 'sam'; s.entities.wizard.owner = 'pat'; return { s, to }; };
+  { const { s, to } = set(), before = where(s), p = G.plan(s, s.entities.fighter, to, pat, new Map());
+    assert.equal(p.why, '');
+    assert.deepEqual(p.stays, [{ id: 'rogue', why: 'there' }]);
+    for (const a of p.actions) ok(apply(s, a, pat));
+    assert.equal(where(s).rogue, before.rogue);
+    assert.ok(!s.entities.rogue.follow && !s.entities.cleric.follow, 'the other player\'s hero was asked, not taken');
+    assert.equal(s.entities.wizard.follow, 'fighter'); }
+  { const { s, to } = set(); s.entities.rogue.owner = 'sam'; s.entities.rogue.follow = 'fighter';
+    const p = G.plan(s, s.entities.fighter, to, pat, new Map());
+    assert.equal(p.why, '', 'no action the engine refuses');
+    assert.deepEqual(p.stays, [], 'another player\'s follower is not named as staying');
+    assert.ok(!p.actions.some((a) => a.type === 'follow' && a.actor === 'rogue')); }
+});
+
+test('stayWords: who stays, and why, in one line', () => {
+  const name = (id) => ({ z: 'Zaarth', j: 'Jed', w: 'Wren' })[id];
+  assert.equal(G.stayWords([{ id: 'z', why: 'there' }, { id: 'w', why: 'level' }, { id: 'j', why: 'there' }], name, 'Sanator'), 'Zaarth and Jed stay put: already there. Wren stays put: on another level.');
+  assert.equal(G.stayWords([{ id: 'j', why: 'way' }], name, 'Sanator'), 'Jed stays put: no way to Sanator.');
+  assert.equal(G.stayWords([], name, 'Sanator'), '');
+});
+
+test('app.js: the walk says who stays, takes the tap\'s own space, and says of a place not shown that it is not', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(mode\.kind === 'party'\) return partyTap\(asked, hit === ghosted \? partySpot\(hit, raw0\) : hit\.hex, raw0\.at\);/);
+  assert.match(src, /toast\(GM\.stayWords\(p\.stays, /);
+  assert.ok(src.includes("if (raw.none && mode.kind === 'party') { const past = pastWords(S.entities[mode.id], raw0.at); if (past) return toast(past, true); }"));
 });
