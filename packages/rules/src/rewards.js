@@ -26,6 +26,20 @@ const text = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g,
 export const xpFor = (level) => CONTENT.advancement.levels[Math.max(1, Math.min(20, level | 0)) - 1].xp;
 export const levelForXp = (xp) => CONTENT.advancement.levels.filter((r) => r.xp <= xp).at(-1)?.level ?? 1;
 
+// The magic item of the pack called `name` (any case, "Potions of ..." too), or undefined. A variant (+1 weapon, scroll) needs more than a name.
+const itemCalled = (name) => {
+  const want = name.toLowerCase(), one = want.replace(/^(\S+?)s\b/, '$1'), all = Object.entries(CONTENT.items).filter(([, d]) => !d.variant);
+  return (all.find(([, d]) => d.name.toLowerCase() === want) ?? all.find(([, d]) => d.name.toLowerCase() === one))?.[0];
+};
+// A quantity written in a thing's name, read apart (#2087): "Potion of Healing x2", "2x Rope", "2 potions of healing" (a bare leading
+// number only before a pack item, so "35 gp" stays as it is). Gives { name, qty, item? }; a pack item goes by its own name. `qty`: how many of the name as written.
+export function readLoot(raw, qty = 1) {
+  const tail = /^(.*[^\d\s])\s+\(?[x×]\s*(\d+)\)?$/i.exec(raw), head = !tail && /^(\d+)\s*[x×]\s+(\S.*)$/i.exec(raw), count = !tail && !head && /^(\d+)\s+(\S.*)$/.exec(raw);
+  const name = tail ? tail[1] : (head || count)?.[2] ?? raw, n = Number(tail ? tail[2] : (head || count)?.[1] ?? 1), item = itemCalled(name);
+  if ((count && !item) || !(n >= 1 && n * qty <= REWARD_LIMITS.qty)) return { name: raw, qty };
+  return { name: item ? CONTENT.items[item].name : name, qty: n * qty, ...(item ? { item } : {}) };
+}
+
 // Each character's share, from the foes that count and the bonus lines. A share the DM set by hand
 // (`xp.fixed`) is kept as set. Characters who are dead (or gone) start at 0.
 function share(s, c) {
@@ -78,6 +92,8 @@ function publish(s, ev, land = null) {
     const reach = levelForXp(total);
     if (reach > (e.level ?? 1) && reach > levelForXp(was)) ev.push({ type: 'levelReady', id, level: reach });
   }
+  // A line saved before #2087 may still hold its quantity in its name.
+  for (const l of c.loot) Object.assign(l, readLoot(l.name, l.qty), l.item ? { item: l.item } : {});
   for (const l of c.loot) {
     const e = l.to && s.entities[l.to];
     if (!e) continue;
@@ -111,17 +127,16 @@ function publish(s, ev, land = null) {
 export function foeCarry(s, c) {
   const pool = new Map();
   for (const l of c.loot) pool.set(l.name.toLowerCase(), (pool.get(l.name.toLowerCase()) ?? 0) + l.qty);
-  const packed = new Map(Object.values(CONTENT.items).filter((d) => !d.variant).map((d) => [d.name.toLowerCase(), Object.keys(CONTENT.items).find((k) => CONTENT.items[k] === d)]));
   const out = [];
   for (const f of c.foes) {
     const e = s.entities[f.id];
     if (!e || e.side !== 'foe' || up(e)) continue;
     const have = new Map(), lines = [];
     for (const g of Array.isArray(e.gear) ? e.gear : []) {
-      const name = text(String(g));
-      if (!name || name.length > REWARD_LIMITS.name) continue;
-      const k = name.toLowerCase(), at = have.get(k);
-      if (at) at.qty++; else { const l = { name, qty: 1, ...(packed.has(k) ? { item: packed.get(k) } : {}) }; have.set(k, l); lines.push(l); }
+      const raw = text(String(g));
+      if (!raw || raw.length > REWARD_LIMITS.name) continue;
+      const l = readLoot(raw), k = l.name.toLowerCase(), at = have.get(k);
+      if (at) at.qty += l.qty; else { have.set(k, l); lines.push(l); }
     }
     const purse = Object.entries(e.coins ?? {}).filter(([, n]) => isInt(n) && n > 0);
     const coins = ['cp', 'sp', 'ep', 'gp', 'pp'].flatMap((k) => purse.filter(([x]) => x === k)).map(([k, n]) => `${n} ${k}`).join(', ');
@@ -210,12 +225,14 @@ export function rewardActions(fail, land = null) {
             // `item`: a magic item of the pack (and its base, type or spell), so the line lands as that item; its name is the item's unless given.
             const def = x.item === undefined ? null : (typeof x.item === 'string' && Object.hasOwn(CONTENT.items, x.item) ? CONTENT.items[x.item] : fail(`"${String(x.item)}" is not a magic item of the pack.`));
             for (const k of ['base', 'type', 'spell']) (x[k] === undefined || (def && typeof x[k] === 'string' && x[k].length <= 40)) || fail(`A loot line's ${k} goes with a magic item.`);
-            const name = x.name === undefined && def ? itemName(def, x) : text(x.name), from = x.from === undefined ? undefined : text(x.from);
-            (name && name.length <= REWARD_LIMITS.name) || fail(`Name each item in at most ${REWARD_LIMITS.name} characters.`);
-            const qty = x.qty ?? 1;
-            (isInt(qty) && qty >= 1 && qty <= REWARD_LIMITS.qty) || fail('A quantity is a whole number, 1 or more.');
+            const given = x.name === undefined && def ? itemName(def, x) : text(x.name), from = x.from === undefined ? undefined : text(x.from);
+            (given && given.length <= REWARD_LIMITS.name) || fail(`Name each item in at most ${REWARD_LIMITS.name} characters.`);
+            const count = x.qty ?? 1;
+            (isInt(count) && count >= 1 && count <= REWARD_LIMITS.qty) || fail('A quantity is a whole number, 1 or more.');
+            // A quantity in the name is the line's quantity, and a pack item's name is that item (#2087). One given as `item` keeps its variant's name.
+            const read = readLoot(given, count), { name, qty } = read, item = def ? x.item : read.item;
             (from === undefined || from.length <= REWARD_LIMITS.name) || fail(`Say where it came from in at most ${REWARD_LIMITS.name} characters.`);
-            next.loot.push({ id: `l${next.next++}`, name, qty, ...(from ? { from } : {}), to: holder(x.to), ...(def ? { item: x.item, ...Object.fromEntries(['base', 'type', 'spell'].filter((k) => x[k] !== undefined).map((k) => [k, x[k]])) } : {}) });
+            next.loot.push({ id: `l${next.next++}`, name, qty, ...(from ? { from } : {}), to: holder(x.to), ...(item ? { item, ...Object.fromEntries(['base', 'type', 'spell'].filter((k) => x[k] !== undefined).map((k) => [k, x[k]])) } : {}) });
           }
         }
         if (l.assign !== undefined) {
