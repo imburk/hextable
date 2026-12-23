@@ -80,18 +80,23 @@ export const TIMER_WHY = 'Counts up so the table can see who is thinking. Nothin
 export const TIMER_PREF = 'hextable.turnTimer', TIMER_TOLD = 'hextable.turnTimerTold';
 
 // A turn that has gone long. `ms` is how long this device has seen it go on; `mine` says whether the viewer plays the creature. Returns { text, nudge } or null.
-// Nothing before SLOW_MS; the viewer's own turn also says what to do, and from NUDGE_MS on it is a nudge.
-export function slowTurnWords(S, ms, mine = () => false) {
+// Nothing before SLOW_MS; the viewer's own turn also says what to do, and from NUDGE_MS on it is a nudge. A player (`dm` false) waiting on a turn the DM runs (a
+// foe's, one nobody is sent, or a hero nobody has claimed) is told it is the DM the table waits for (#2085).
+export function slowTurnWords(S, ms, mine = () => false, { dm = true } = {}) {
   const enc = S?.encounter;
   if (!enc || enc.between || S.prompt || !(ms >= SLOW_MS)) return null;
   const who = whoseTurn(S);
   if (!who) return null;
   const own = !who.unseen && mine(S.entities[who.id]);
   const t = clockWords(ms);
-  if (who.unseen) return S?.settings?.unseenTurns === 'quiet' ? null : { text: `Something moves unseen · ${t}`, nudge: false };
-  if (!own) return { text: `${who.name}'s turn · ${t}`, nudge: false };
+  const wait = !dm && !own && dmRuns(S, who) ? 'Waiting for the DM · ' : '';
+  if (who.unseen) return S?.settings?.unseenTurns === 'quiet' ? null : { text: `${wait}Something moves unseen · ${t}`, nudge: false };
+  if (!own) return { text: `${wait}${who.name}'s turn · ${t}`, nudge: false };
   return ms >= NUDGE_MS ? { text: `Still your turn, ${who.name} · ${t} · End turn is beside the die`, nudge: true } : { text: `Your turn, ${who.name} · ${t}`, nudge: false };
 }
+
+// Is the turn one the DM moves? A companion is its master's player's, and a hero somebody has claimed is theirs.
+const dmRuns = (S, who) => { const e = who.unseen ? null : S.entities[who.id]; return !e || (!e.bond && (e.side !== 'party' || !e.owner)); };
 
 // The clock of a turn: how long this device has seen the same turn go on. A turn joined in the middle counts from the joining (nothing earlier is known).
 export function createTurnClock(now = () => Date.now()) {
@@ -170,7 +175,7 @@ export function initWaiting(ctx) {
     if (hurried) { const p = skippingWords(S, who ?? turn ?? whoseTurn(S)); text = p.text; label = p.label; }      // #1907: a hurry is on: said, and no button
     else if (on) { const p = playingWords(S, who ?? turn ?? whoseTurn(S)); text = p.text; label = p.label; go = true; }
     else {
-      const ms = clock.see(S), slow = timerOn() ? slowTurnWords(S, ms, ctx.plays) : null;
+      const ms = clock.see(S), slow = timerOn() ? slowTurnWords(S, ms, ctx.plays, { dm: ctx.isDM() }) : null;
       if (slow) {
         text = slow.text; cls = slow.nudge ? 'nudge' : ''; label = slow.text;
         // The first time it shows on this device it says what it is, for as long as it stays up; it is not said again.

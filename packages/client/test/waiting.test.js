@@ -189,3 +189,19 @@ test('the note says the words of a wait and none the strip already says (turn-fr
   assert.equal(W.noteWords(s, down), down.text, 'a hero who is down is told how the saves stand (the line has no round)');
   assert.match(W.noteWords(s, down), /^You are down · Death saves /);
 });
+
+test('a player waiting on a turn the DM runs is told so; the DM, and a player waiting on another player, are not (#2085)', () => {
+  const s = fight(), order = s.encounter.order;
+  const at = (pred) => { s.encounter.turn = order.findIndex((o) => pred(s.entities[o.id])); return s.entities[order[s.encounter.turn].id]; };
+  const words = (opts) => W.slowTurnWords(s, W.SLOW_MS, nobody, opts).text;
+  const foe = at((e) => e.side === 'foe');
+  assert.equal(words({ dm: false }), `Waiting for the DM · ${foe.name}'s turn · 0:45`);
+  assert.equal(words({ dm: true }), `${foe.name}'s turn · 0:45`);
+  const hero = at((e) => e.side === 'party');
+  delete hero.owner;
+  assert.equal(words({ dm: false }), `Waiting for the DM · ${hero.name}'s turn · 0:45`, 'a hero nobody has claimed is the DM\'s to move');
+  hero.owner = 'u2';
+  assert.equal(words({ dm: false }), `${hero.name}'s turn · 0:45`);
+  s.encounter.order[s.encounter.turn] = { someone: true };
+  assert.equal(words({ dm: false }), 'Waiting for the DM · Something moves unseen · 0:45');
+});

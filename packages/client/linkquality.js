@@ -24,6 +24,9 @@ export const LINK = {
   reportMs: 3000,      // a player's state goes to the server at most this often
   heartbeatMs: 15000,  // and is repeated this often while it does not change, so the DM can tell a silent player from a steady one
   staleMs: 40000,      // the DM counts a player whose state has not been heard for this long as lost
+  answerMs: 12000,     // a first connection the table has not answered in this long is given up on ...
+  joinMs: 20000,       // ... and a join, a host or a seat code is tried (while nothing has been sent) for this long before the person is told (#2085)
+  resumeMs: 60000,     // a rejoin or a desk's table, which may be asked again safely, is tried for this long: a server may be restarting
 };
 
 // The same thresholds, shortened, for tests and smoke passes. Same rules, faster clock.
@@ -33,6 +36,9 @@ export const STATES = ['good', 'shaky', 'lost'];
 const RANK = { good: 0, shaky: 1, lost: 2 };
 
 export const start = (t = 0) => ({ state: 'good', since: t, run: { grade: 'good', n: 0 }, misses: 0, rtts: [], last: null });
+// The judgement of a connection the table has just welcomed back (#2085): a welcome is a reply, so what was judged of the old socket is let go at once,
+// not after `needBetter` pings. A connection that has dropped often is still shaky.
+export const back = (t, flaps = 0, cfg = LINK) => ({ ...start(t), state: flaps >= cfg.flapCount ? 'shaky' : 'good', last: { t, kind: 'ok', flaps } });
 
 // What one sample says on its own.
 export function grade(m, s, cfg = LINK) {

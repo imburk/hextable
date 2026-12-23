@@ -27,7 +27,7 @@ import { localAssets, serverAssets } from './assets.js';
 import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, nodeMapOf, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
 import { deskSays } from './startflow.js';
 import { sessionKeeper, deskKeeper } from './windowseat.js';
-import { LINK, LINK_FAST, start as linkStart, step as linkStep, explain as linkExplain, average as linkAverage } from './linkquality.js';
+import { LINK, LINK_FAST, start as linkStart, back as linkBack, step as linkStep, explain as linkExplain, average as linkAverage } from './linkquality.js';
 
 export const SOLO_KEY = 'hextable.solo';              // the browser's solo save; a window that plays a copy has its own key (#625)
 // Reconnect delay (#1399): equal jitter on the same cap, so seats do not all resume together after a server restart. `rand` is a number in [0, 1).
@@ -729,6 +729,9 @@ export const rescueSignIn = (deskId, label, opts) => oneShot({ t: 'rescue', desk
 export const openMessage = (code) => ({ t: 'open', code, key: desk.get() });
 
 // Online: a table server owns the state. `first` is {t:'host'|'join'|'resume', ...}.
+// What a person is told when a first connection is given up on (#2085): the lobby shows it, with its buttons live again.
+export const UNREACHED = 'Could not connect to the table. Check your connection and try again.';
+export const UNANSWERED = 'The table did not answer. Check your connection and try again.';
 // `?link=fast` in the address shortens the link thresholds (linkquality.js, LINK_FAST) for tests and smoke passes.
 const linkConfig = () => { try { return new URLSearchParams(location.search).get('link') === 'fast' ? LINK_FAST : LINK; } catch { return LINK; } };
 // Whether a table's error frame answers a pack message: the table's refusals of one carry the checker's `problems` or the `blockers`, or say so in words
@@ -880,12 +883,31 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // For tests: shut the socket as a dropped network would (the usual reconnect follows).
   t.dropSocket = () => ws?.close();
 
+  // A first connection (no welcome yet) does not wait for ever (#2085). One that never opened asked nothing of the table and is tried again, as is a rejoin
+  // or a desk's table (the same answer twice over); a join, a host or a seat code that was sent and not answered is not sent twice. When the time is
+  // up, or it may not be sent again, the page is told in words and nothing more is tried.
+  let welcomed = false, refused = false, closed = false, returned = false, since = 0, retryTimer = null, answerTimer = null;
+  const firstClosed = (opened) => {
+    if (refused) return;                                        // the table's own refusal was shown already
+    const again = hello?.t === 'resume' || hello?.t === 'open';
+    const wait = reconnectDelay(retry++), most = again ? cfg.resumeMs ?? LINK.resumeMs : cfg.joinMs ?? LINK.joinMs;
+    if ((!opened || again) && Date.now() - since + wait < most) { retryTimer = setTimeout(open, wait); return; }
+    closed = true; stopLink();
+    t.on.error?.(opened ? UNANSWERED : UNREACHED);
+  };
   const open = () => {
+    since ||= Date.now();
+    let opened = false;
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { retry = 0; if (everOpen) { reconnects.push(Date.now()); t.on.reconnected?.(); } everOpen = true; waitingPong = null; startLink(); ws.send(JSON.stringify(withDeskKey(hello))); };
+    const sock = ws;
+    if (!welcomed) { answerTimer = setTimeout(() => sock.close(), cfg.answerMs ?? LINK.answerMs); answerTimer.unref?.(); }
+    ws.onopen = () => { opened = true; if (welcomed) retry = 0; if (everOpen) { reconnects.push(Date.now()); returned = true; t.on.reconnected?.(); } everOpen = true; waitingPong = null; startLink(); ws.send(JSON.stringify(withDeskKey(hello))); };
     ws.onmessage = (m) => {
       const msg = JSON.parse(m.data);
+      if (msg.t === 'welcome' || msg.t === 'error') clearTimeout(answerTimer);
+      if (msg.t === 'error' && !welcomed) refused = true;
       if (msg.t === 'welcome') {
+        welcomed = true; retry = 0;
         t.you = { role: msg.role, userId: msg.userId, name: msg.name, code: msg.code, approved: msg.approved };
         const resumed = hello?.t === 'resume';
         hello = { t: 'resume', code: msg.code, token: msg.token };
@@ -896,6 +918,16 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
         if (resumed && msg.role === 'dm' && !msg.desk && key && !claimSent && ws?.readyState === 1) { claimSent = claimWaiting = true; ws.send(JSON.stringify({ t: 'claim', code: msg.code, token: msg.token, key })); }
         packsSeen = false;
         t.on.welcome?.(t.you);
+        // Back after a drop (#2085): the link is good now, not three pings from now (the screen stayed "offline", nothing sent, for 12 s), and the DM
+        // hears it at once (a background tab's timers may run once a minute).
+        if (returned) {
+          returned = false;
+          const now = Date.now();
+          judged = linkBack(now, reconnects.filter((x) => now - x < cfg.flapMs).length, cfg);
+          t.link = { known: true, state: judged.state, ...linkExplain(judged, cfg), rtt: null };
+          lastReport = { at: 0, state: null };
+          t.on.link?.(t.link); report();
+        }
       } else if (msg.t === 'update') {
         if (held.length || t.holdUpdates?.()) { held.push(msg); heldTimer ??= setTimeout(() => { heldTimer = null; flush(true); }, 4000); } else onUpdate(msg);
       }
@@ -915,18 +947,24 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'claimed') claimWaiting = false;
       else if (msg.t === 'error' && claimWaiting && /could not be claimed|Too many requests|DM desks/i.test(String(msg.error ?? ''))) { claimWaiting = false; t.on.note?.(deskSays(msg.error)); }
       else if (msg.t === 'pong') gotPong(msg);
-      else if (msg.t === 'link') { if (msg.from !== t.you?.userId) { t.links.set(msg.from, { state: msg.state, rtt: msg.rtt ?? null, at: Date.now() }); t.on.links?.(t.links); } }
+      else if (msg.t === 'link') { if (msg.from !== t.you?.userId) { t.links.set(msg.from, { state: msg.state, rtt: msg.rtt ?? null, at: Date.now() }); t.on.links?.(t.links); report(); } }       // the other side's heartbeat is a clock a hidden tab does not slow: it keeps this side's own report fresh (#2085)
       else if (msg.t === 'history') t.on.history?.(msg);
       else if (msg.t === 'undoable') { t.undoInfo = { undo: msg.undo, redo: msg.redo, ...(msg.pins && { pins: msg.pins }) }; t.on.undoable?.(t.undoInfo); }
       else if (msg.t === 'lobby') { t.lobby = msg; t.on.lobby?.(msg); }
       else if (msg.t === 'error' && pendingPack && !msg.expired && answersPack(msg)) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.reject(msg); }
       else if (msg.t === 'error') { if (msg.expired) { keeper.forget(); hello = null; } t.on.error(msg.error, msg.expired); }
     };
-    ws.onclose = () => { waitingPong = null; if (pinger) down(); if (hello?.t === 'resume') setTimeout(open, reconnectDelay(retry++)); };
+    ws.onclose = () => {
+      clearTimeout(answerTimer); waitingPong = null;
+      if (closed) return;
+      if (pinger) down();
+      if (!welcomed) firstClosed(opened);
+      else if (hello?.t === 'resume') retryTimer = setTimeout(open, reconnectDelay(retry++));
+    };
   };
   t.start = open;
   // Drop this connection for good (used when the player starts over with a different table).
-  t.close = () => { if (tableNow === t) tableNow = null; hello = null; stopLink(); clearTimeout(pendingSeat?.timer); pendingSeat = null; clearTimeout(heldTimer); held.length = 0; clearTimeout(pendingPack?.timer); pendingPack = null; clearTimeout(pendingWorld?.timer); pendingWorld = null; if (ws) { ws.onmessage = null; ws.close(); } };
+  t.close = () => { if (tableNow === t) tableNow = null; hello = null; closed = true; clearTimeout(retryTimer); clearTimeout(answerTimer); stopLink(); clearTimeout(pendingSeat?.timer); pendingSeat = null; clearTimeout(heldTimer); held.length = 0; clearTimeout(pendingPack?.timer); pendingPack = null; clearTimeout(pendingWorld?.timer); pendingWorld = null; if (ws) { ws.onmessage = null; ws.close(); } };
   t.send = (action) => ws?.readyState === 1 ? ws.send(JSON.stringify({ t: 'act', action })) : t.on.error('Reconnecting to the table…');
   // A report of an error the page raised (errorreport.js, #689). Nothing comes back and nothing waits; false when there is no open socket.
   t.reportError = (report) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'clientError', report })); return true; };
