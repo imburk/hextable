@@ -856,7 +856,7 @@ function moveOn(s, a, ctx, ev, own) {
     // knows of (a creature it does not know of is not there): a column of water has many places to stop at, and a hidden creature in the one
     // nearest would otherwise send the mover to another, which tells the players something is there (stage E1). Likewise a place asked for by its height: with a
     // creature it does not know of standing in it, the place is still the one asked for (the creature is then found, below), never the surface above it.
-    const unseen = (o) => (o.hidden || hiddenFrom(o, e) || (e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o))) && hostile(o, e);
+    const unseen = (o) => ((o.hidden && (!fighting || e.side === 'party')) || hiddenFrom(o, e) || (e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o))) && hostile(o, e);
     const hidden0 = e.side === 'party' && living(s).some((o) => o.id !== e.id && unseen(o));
     const choose = hidden0 ? moveOptions(without(asItsTurn(s, e, bud), e, living(s).filter((o) => o.id !== e.id && unseen(o))), e, { dive: true, through: true }) : reach;
     const column = [...choose.values()].filter((n) => col(n.h) === col(a.to) && (a.to.z === undefined || n.h.z === a.to.z))
@@ -870,7 +870,7 @@ function moveOn(s, a, ctx, ev, own) {
     let tk = key(to), node = reach.get(tk), refusing = asItsTurn(s, e, bud);     // `refusing`: the game the refusals below are judged in
     // Walking onto a hex where something unseen is standing: stop beside it and find out what it
     // is. Refusing the move would tell the player something is there without saying what.
-    // That is a creature the DM hid (in a fight too: a staged start may keep it hidden in the order, #2078) or one hiding from it.
+    // That is a creature the DM hid (out of a fight; in a fight too for a party walker, hidden-information.md section 5: a staged start may keep it hidden in the order, #2078) or one hiding from it.
     // Under the los and light rules, for a party member, also one the party cannot see.
     const lurker = living(s).find((o) => unseen(o) && key(o.pos) === tk);
     // On the way there (stage C7, review of #368, M2): a party mover's route is the one the party can see, laid out as if
@@ -1031,7 +1031,7 @@ function leapOn(s, a, ctx, ev) {
   B.blocked(here.level.id, e.pos, to) && fail('A wall or a shut door is in the way.');
   if (B.solid(land.level.id, to) || TILES[land.tile.t].cost === Infinity || !fitsOn(s.map, e, to, B)) fail("Can't get there.");
   // Where it comes down: a creature it knows of there refuses the leap; one it does not know of is found, and the leap stops short of it.
-  const unseen = (o) => (o.hidden || hiddenFrom(o, e) || (e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o))) && hostile(o, e);
+  const unseen = (o) => ((o.hidden && (!fighting || e.side === 'party')) || hiddenFrom(o, e) || (e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o))) && hostile(o, e);
   const at = (h) => living(s).filter((o) => o.id !== e.id && overlapAt(o, o.pos, e, h, G));
   const holders = at(to);
   if (holders.some((o) => !unseen(o))) fail(`That ${G.word.one} is occupied.`);

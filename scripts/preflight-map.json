@@ -1,6 +1,17 @@
 [
   {
     "when": [
+      "packages/rules/src/engine/movement.js"
+    ],
+    "tests": [
+      "packages/rules/test/hostile-pass.test.js",
+      "packages/rules/test/encounter-start.test.js"
+    ],
+    "smoke": [],
+    "why": "#2078: who a walk takes a creature the DM hid to be unseen for (out of a fight any walker; in a fight a party walker only, hidden-information.md section 5). hostile-pass.test.js walks a foe the party sees through and into such a creature's space in a fight (#1503: it walks on, the DM is told); encounter-start.test.js walks a hero onto a kept-hidden foe (it stops beside it and finds it). CI caught the first on #2078, not preflight"
+  },
+  {
+    "when": [
       "packages/rules/src/durations.js",
       "packages/rules/src/engine/rolls.js",
       "packages/rules/src/content/srd52/spells-1.js",
