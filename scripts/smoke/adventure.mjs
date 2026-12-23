@@ -555,10 +555,12 @@ async function panelPass(browser, url, label, opts) {
       const asked = () => dm.evaluate(() => { const c = document.getElementById('ap-ask'); return c && !c.hidden && c.getClientRects().length ? c.textContent.replace(/\s+/g, ' ').trim() : null; });
       await run.do('the party walks into the cellar where the rats are staged: the DM is asked, out of the way of the map\'s middle; Not yet asks no more; the next entry asks again', async () => {
         await panel(); await part('encounters');
-        if (!(await dm.$('#ap-shown [data-k="encounters/cellar-rats"] [data-do="fight"]'))) throw new Error('no Start the fight beside Go to for the staged rats');
+        // KT53 (#2078): a staged start takes the party on its rooms' level. With the party in the yard, the rats (the cellar, below) are on another level: no Start the fight on their row yet; the goblins
+        // stand on the yard's level (the loft's floor): theirs is offered.
+        if (await dm.$('#ap-shown [data-k="encounters/cellar-rats"] [data-do="fight"]')) throw new Error('a Start the fight for the rats with the party on another level');
         if (!(await dm.$('#ap-shown [data-k="encounters/loft-goblins"] [data-do="fight"]'))) throw new Error('no Start the fight for the staged goblins');
         if (await dm.$('#ap-shown [data-k="scenes/gate"] [data-do="fight"]')) throw new Error('a Start the fight on something that is not an encounter');
-        await thumbs('with Start the fight');
+        await thumbs('encounters');
         await closeMenu(dm);
         if (await asked()) throw new Error(`asked with the party in the yard: ${await asked()}`);
         await walkTo('cellar');
@@ -593,8 +595,18 @@ async function panelPass(browser, url, label, opts) {
         await walkTo('cellar');
         await wait(dm, () => { const c = document.getElementById('ap-ask'); return c && !c.hidden && c.getClientRects().length > 0; }, null, 10000);
       });
-      await run.do('Start the fight on the card begins the fight with the rats and the party in it, and the card goes', async () => {
+      await run.do('Start the fight on the card says first that it shows the hidden rats, then begins the fight with the rats and the party in it, and the card goes', async () => {
+        // With the party in the cellar the rats' row offers Start the fight (KT53: the party is on its level).
+        await panel(); await part('encounters');
+        await wait(dm, () => document.querySelector('#ap-shown [data-k="encounters/cellar-rats"] [data-do="fight"]'), null, 10000);
+        await thumbs('with Start the fight');
+        await closeMenu(dm);
         await tap(dm, '#ap-ask [data-do="ask-fight"]');
+        // #2078: the rats are staged hidden; the card says that starting shows them, with Start the fight and Not yet, and nothing is sent before the DM answers.
+        await wait(dm, () => /Starting shows the \d+ hidden ones to the players\./.test(document.getElementById('ap-ask').textContent), null, 10000);
+        if (await dm.evaluate(() => !!window.hextable.state.encounter)) throw new Error('the fight began before the DM answered');
+        if (!(await dm.$('#ap-ask [data-do="ask-back"]'))) throw new Error('no Not yet on the question');
+        await tap(dm, '#ap-ask [data-do="ask-go"]');
         await wait(dm, () => window.hextable.state.encounter, null, 15000);
         const r = await D((st) => { const rats = Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/cellar-rats'); return { n: rats.length, in: rats.filter((e) => st.encounter.order.some((o) => o.id === e.id)).length, party: Object.values(st.entities).filter((e) => e.side === 'party' && e.kind === 'pc' && st.encounter.order.some((o) => o.id === e.id)).length }; });
         if (r.n !== 6 || r.in !== 6 || r.party < 1) throw new Error(JSON.stringify(r));
@@ -602,8 +614,20 @@ async function panelPass(browser, url, label, opts) {
         if (await shown(pia, '#ap-ask')) throw new Error('a player is shown the DM\'s card');
         await calmed(); await shot('8-fight');
       });
-      // #1814: the goblins are staged hidden in the loft, a room the party has not been shown: the fight began without them and said nothing. The card says so in one line and Show it brings them in.
-      await run.do('the fight left the goblins out: the card tells the DM alone, Show it shows the loft and they join', async () => {
+      // #1814: the goblins are staged hidden in the loft, a room the party has not been shown: the fight began without them and said nothing. #2078: they are another encounter's, of another room, so the card
+      // does not offer them by itself; once the DM shows them (Reveal), they are foes left out, the card says so in one line, and Show it shows the loft and brings them in.
+      await run.do('the fight left the goblins out: not offered as another room\'s; shown by the DM, the card tells the DM alone, Show it shows the loft and they join', async () => {
+        await sleep(600);
+        if (/wait unseen/.test(await asked() ?? '')) throw new Error(`the card offers another room's goblins: ${await asked()}`);
+        const apart = await D((st) => Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins' && (st.encounter.apart ?? []).includes(e.id)).map((e) => e.id));
+        if (!apart.length) throw new Error('no goblin is left out as another room\'s');
+        for (const id of apart) {
+          for (let k = 0; k < 10; k++) {                                   // a tap while beats play is dropped: ask again until it takes
+            await calmed();
+            await dm.evaluate(([who]) => { if (window.hextable.state.entities[who]?.hidden) window.hextable.act({ type: 'reveal', actor: who, hidden: false }); }, [id]);
+            if (await wait(dm, ([who]) => !window.hextable.state.entities[who].hidden, [id], 2500).then(() => true, () => false)) break;
+          }
+        }
         await wait(dm, () => { const c = document.getElementById('ap-ask'); return c && !c.hidden && /wait unseen/.test(c.textContent); }, null, 10000);
         const t = await asked();
         const left = Number(/^(\d+) wait unseen in .+\. They join when you show that room/.exec(t)?.[1]);       // the goblins that stand in the loft (the others of the encounter are out of the arena)
