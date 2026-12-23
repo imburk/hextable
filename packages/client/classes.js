@@ -512,7 +512,7 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
         ...(conds.length ? [h('div', { class: 'cp-f' }, h('span', { text: `Remove a condition (${a.cure.cost} Hit Points each)` }), ...conds.map((c) => h('label', { class: 'cp-check' },
           h('input', { type: 'checkbox', 'data-cure': c, checked: st.cure.includes(c), onchange: (ev) => { st.cure = ev.target.checked ? [...st.cure, c] : st.cure.filter((x) => x !== c); } }), h('span', { text: conditionName(c) }))))] : []),
       ],
-      buttons: [{ label: `Use ${f.name}`, primary: true, id: 'cp-use', send: () => { const action = { type: 'feature', actor: e.id, feature: f.id, target: st.target, amount: st.amount, ...(st.cure.length ? { cure: st.cure } : {}) }; st.picked = st.typed = false; return action; } }],      // sent: the next card is filled afresh
+      buttons: [{ label: `Use ${f.name}`, primary: true, id: 'cp-use', send: () => ({ type: 'feature', actor: e.id, feature: f.id, target: st.target, amount: st.amount, ...(st.cure.length ? { cure: st.cure } : {}) }) }],
       reopen: () => poolPanel(e, f),
     };
   }
@@ -973,7 +973,9 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
   };
 
   // ---------- the buttons of the action bar ----------
-  const panelOf = (e, f, o) => ({ modes: modesPanel, choice: choicePanel, form: formPanel, pool: poolPanel, targets: targetsPanel, exchange: exchangePanel, swap: swapPanel, free: freePanel, evoker: evokerPanel, repel: repelPanel, prey: preyPanel, hurl: hurlPanel, slot: slotPanel })[kindOf(f)](e, f, o);
+  // #2080: a pool's card opened anew (not the one a refusal opens again, which keeps the choice) is filled afresh: who is dying may have changed.
+  const fresh = (e, f) => { const st = ui[`${e.id}:${f.id}`]; if (st && kindOf(f) === 'pool') st.picked = st.typed = false; };
+  const panelOf = (e, f, o) => (fresh(e, f), ({ modes: modesPanel, choice: choicePanel, form: formPanel, pool: poolPanel, targets: targetsPanel, exchange: exchangePanel, swap: swapPanel, free: freePanel, evoker: evokerPanel, repel: repelPanel, prey: preyPanel, hurl: hurlPanel, slot: slotPanel })[kindOf(f)](e, f, o));
   function buttons(e) {
     const out = chooserButtons(S(), e).map(({ label, sub, cls, why, feature, f }) => ({ label, sub, cls, why, feature, onClick: () => show(panelOf(e, f)) }));
     if (metamagicKnown(e).length && spellsToCast(e).length) {

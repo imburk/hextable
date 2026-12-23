@@ -109,7 +109,7 @@ async function rewards(browser, url) {
         if (up.open || up.cls || up.scrim) throw new Error(`the card came and the menu stayed up: ${JSON.stringify(up)}`);
         const t = await phone.textContent('#cc');
         const { per, xp1 } = await phone.evaluate((i) => ({ per: window.hextable.state.conclusion.xp.per[i], xp1: window.hextable.state.entities[i].xp }), id);
-        if (!/Freed the prisoner/.test(t) || !/Shortbow/.test(t) || !t.includes(name) || !/\+50/.test(t)) throw new Error(`card: ${t}`);
+        if (!/Freed the prisoner/.test(t) || !/Shortbow/.test(t) || !t.includes(name) || !/50 XP in all/.test(t)) throw new Error(`card: ${t}`);
         if (!t.includes(`+${per.toLocaleString('en-US')}`) && !/each/.test(t)) throw new Error(`no XP on the card: ${t}`);
         if (xp1 !== xp0 + per) throw new Error(`XP ${xp0} + ${per} is not ${xp1}`);
         const m = await phone.evaluate(() => { const c = document.querySelector('.cc-card').getBoundingClientRect(); return { l: c.left, r: c.right, t: c.top, b: c.bottom, w: innerWidth, h: innerHeight }; });
