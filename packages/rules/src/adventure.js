@@ -78,7 +78,7 @@ const KEYS = {
   dataRef: ['file', 'bytes', 'sha256'],
   picture: ['file', 'mime', 'bytes', 'sha256'],
   data: SECTIONS,
-  start: ['map', 'entry', 'node', 'clock', 'light', 'weather', 'scene', 'stage', 'objects'],
+  start: ['map', 'entry', 'node', 'clock', 'seed', 'light', 'weather', 'scene', 'stage', 'objects'],
   link: ['to', 'text', 'from', 'node'],
   encounter: ['id', 'name', 'map', 'region', 'creatures', 'budget', 'tactics', 'stage'],
   creature: ['monster', 'count', 'at', 'hidden', 'name'],
@@ -786,6 +786,8 @@ function lintInner(unpacked, opts, out, hb = { problems: [], records: [], overla
     }
     if (st.node !== undefined) out.unsupported.push({ section: 'start/node', sentence: 'start/node: the atlas is not in this game yet; the module starts on its map.' });
     if (st.clock !== undefined && !whole(st.clock, 0, 1000000)) say('start/clock', 'must be a whole number of minutes, 0 to 1,000,000.');
+    // The module's own seed (docs/specs/guided-scenario.md, G1): a guided first game names one so every table that begins it rolls the same dice.
+    if (st.seed !== undefined && !whole(st.seed, 0, 2147483647)) say('start/seed', 'must be a whole number from 0 to 2,147,483,647.');
     str('start/weather', st.weather, L.weather, { required: false });
     if (st.light !== undefined) {
       if (!isRec(st.light)) say('start/light', 'must be an object of light by level.');
@@ -1151,7 +1153,7 @@ export function fillStage(state, modules, action) {
 
 // A new game from a module (Decision 7): an empty game, the module added, then the party taken to its start, in one pure step. `opts`:
 // `hash` (64 hex digits, or "sha256:" and them: the caller hashes `canonical`), `party` (as `newGame` takes it; the four starters without
-// it; or the string `'pregens'`: the module's own heroes, #1727), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out). The
+// it; or the string `'pregens'`: the module's own heroes, #1727), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out), `guided` (true: the DM chose the guided version, so a module's own `start.seed` is the game's seed; without it the caller's `seed` is kept, so a group replaying the module for real gets fresh dice, docs/specs/guided-scenario.md G1). The
 // module's settings are the game's (`takeaway` is not in this game yet and is left out); its clock is the game's. Throws an Error with the
 // first refusal sentence when the module is refused, as `newGame` throws on a bad party. Replaying the game's history starts from here.
 export function startAdventure(unpacked, seed = 7, opts = {}) {
@@ -1172,7 +1174,7 @@ export function startAdventure(unpacked, seed = 7, opts = {}) {
     const n = party?.length ?? 4, spots = [];
     for (let q = 0; spots.length < n; q++) spots.push({ q, r: 0, z: 0 });
     const s = {
-      version: VERSION, rng: seed | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
+      version: VERSION, rng: (Number.isInteger(data.start.seed) && opts.guided === true ? data.start.seed : seed) | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
       map: holdingMap(n), entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], campaign: emptyCampaign(), timeline: [],
       settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
     };
