@@ -159,16 +159,29 @@ test('(3) placing names the floor a tap lands on, and the arrows step the cut to
   const { placeFloor, placeFloorWords, floorName } = await import(pathToFileURL(join(tmp, 'placeaim.js')));
   const levels = [{ id: 'ground', name: 'Yard', z: 0 }, { id: 'cellar', name: 'Cellars', z: -30 }, { id: 'tower', name: 'Tower', z: 20 }];
   const f = placeFloor(levels, -30 + 9);       // Zaarth in the cellars: the drawing cut over him
-  assert.equal(f.level.id, 'cellar'); assert.equal(f.up.id, 'ground'); assert.equal(f.down, null);
+  assert.equal(f.level.z, -30); assert.equal(f.up.z, 0); assert.equal(f.down, null);
   assert.equal(placeFloorWords('Zaarth', f), 'Tap a hex to place Zaarth on Cellars (-30 ft). \u25B2 \u25BC change the floor');
   const up = placeFloor(levels, f.up.z + 9);
-  assert.deepEqual([up.level.id, up.up.id, up.down.id], ['ground', 'tower', 'cellar']);
+  assert.deepEqual([up.level.z, up.up.z, up.down.z], [0, 20, -30]);
   assert.equal(floorName(up.level), 'Yard');
+  assert.equal(placeFloorWords('Zaarth', up), 'Tap a hex to place Zaarth on Yard (where it has no ground: the floor under it). \u25B2 \u25BC change the floor');
   assert.equal(floorName(placeFloor(levels, Infinity).level), 'Tower (+20 ft)');
   const one = placeFloor([{ id: 'ground', name: 'Ground', z: 0 }], 9);
   assert.equal(placeFloorWords('Brenna', one), 'Tap a hex to place Brenna on Ground', 'one floor: no arrows offered');
   assert.equal(placeFloor([], 9), null);
-  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.equal(floorName({ name: 'Cellars (-30 ft)', z: -30 }), 'Cellars (-30 ft)', 'a name with its height is not given it twice');
+});
+test('(3) two levels at one height are one floor: the arrows step past it both ways, and it is named by both', async () => {
+  const { placeFloor } = await import(pathToFileURL(join(tmp, 'placeaim.js')));
+  const keep = [{ id: 'yard', name: 'Yard', z: 0 }, { id: 'wall', name: 'Wall walk', z: 20 }, { id: 'hall', name: 'Great hall', z: 20 }, { id: 'tower', name: 'Tower', z: 40 }, { id: 'top', name: 'Tower top', z: 60 }];
+  const seen = []; let f = placeFloor(keep, 60 + 9);
+  while (f) { seen.push(f.level.z); f = f.down ? placeFloor(keep, f.down.z + 9) : null; }
+  assert.deepEqual(seen, [60, 40, 20, 0], 'down from the top reaches the yard');
+  const mid = placeFloor(keep, 20 + 9);
+  assert.equal(mid.level.name, 'Wall walk / Great hall');
+  assert.deepEqual([mid.up.z, mid.down.z], [40, 0]);
+  const app = readFileSync(join(here, '../app.js'), 'utf8'), css = readFileSync(join(here, '../style.css'), 'utf8');
   assert.match(app, /if \(mode\.kind === 'place'\) hint = gridWords\(placeFloorWords\(name\(selId\), placeFloorNow\(\)\)/);
   assert.match(app, /else if \(e && mode\.kind === 'place'\) placeStep\(1\)/);
+  assert.match(css, /#hint-ft \{ max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
 });

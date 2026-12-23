@@ -10,7 +10,7 @@ import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
-import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords } from './placeaim.js';
+import { isPlaceSpell, coveringAt, litCells, placeWords, placeFloor, placeFloorWords, floorName } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -247,10 +247,10 @@ function flyBar(e) {
   const pf = !open && mode.kind === 'place' && e ? placeFloorNow() : null, placing = !!pf?.many;
   step.hidden = !(open || placing); list.hidden = !open;
   if (placing) {       // #2084: the stepper names the floor while placing
-    $('hint-ft').textContent = pf.level.name;
+    $('hint-ft').textContent = pf.level.name; $('hint-ft').title = floorName(pf.level);
     $('hint-up').disabled = !pf.up; $('hint-down').disabled = !pf.down;
     $('hint-up').setAttribute('aria-label', 'The floor above'); $('hint-down').setAttribute('aria-label', 'The floor below');
-  } else { $('hint-up').setAttribute('aria-label', 'One block higher'); $('hint-down').setAttribute('aria-label', 'One block lower'); }
+  } else { $('hint-ft').removeAttribute('title'); $('hint-up').setAttribute('aria-label', 'One block higher'); $('hint-down').setAttribute('aria-label', 'One block lower'); }
   if (!open) { flyListSig = ''; return; }
   const H = flyH(e), row = flyRow(e);
   $('hint-ft').textContent = row.ground ? 'Ground' : `${row.ft} ft`;
