@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openTab, calm, chip, openMenu } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openTab, calm, chip, openMenu, panelTab } from './lib.mjs';
 
 // ---------- rewards ----------
 // The rewards after a won fight (packages/client/conclusion.js): a DM and a phone player. The phone is told only that rewards are pending
@@ -78,6 +78,11 @@ async function rewards(browser, url) {
         const leak = await phone.evaluate(() => JSON.stringify(window.hextable.state.conclusion) + document.body.innerText.slice(0, 0));
         if (/Shortbow|Freed|bonus|loot|foes|per/.test(leak)) throw new Error(`the phone was sent ${leak}`);
       });
+      await run.do('"Potion of Healing x2" typed as loot is a line of two potions (#2087)', async () => {
+        await host.fill('[data-nl-name]', 'Potion of Healing x2'); await host.selectOption('[data-nl-to]', id);
+        await host.click('[data-ladd]');
+        await wait(host, () => window.hextable.state.conclusion?.loot.some((l) => l.name === 'Potion of Healing' && l.qty === 2 && l.item === 'potion-of-healing'));
+      });
       await run.do('a refusal is shown in the engine\'s words', async () => {
         if (process.env.SMOKE_SHOTS) await host.screenshot({ path: `${process.env.SMOKE_SHOTS}/rewards-form-desktop.png` });
         await host.fill('[data-nb-amt]', '5'); await host.fill('[data-nb-reason]', '');
@@ -143,6 +148,12 @@ async function rewards(browser, url) {
         await chip(phone, `${name}`);
         await openTab(phone, 'sheet');
         if (!/XP \d/.test(await phone.textContent('#sheet-body'))) throw new Error('no XP on the sheet');
+        await closeMenu(phone);
+        await panelTab(phone, 'items');      // #2087: the two potions are one row that counts them
+        const potion = phone.locator('#ap-items [data-row]:has-text("Potion of Healing"):has-text("x2")').first();
+        await potion.waitFor();
+        await potion.scrollIntoViewIfNeeded();
+        if (process.env.SMOKE_SHOTS) await phone.screenshot({ path: `${process.env.SMOKE_SHOTS}/rewards-potions-phone.png` });
         await closeMenu(phone);
         await openTab(host, 'dm');
         const chron = await host.$$eval('#chron-list li', (l) => l.map((x) => x.textContent).filter((t) => /A fight.*won/.test(t)).length);

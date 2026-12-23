@@ -17,6 +17,7 @@ import { armed, isWeapon, baked } from './shared/imbue.js';
 import { attackRefusal } from './shared/weapons.js';
 import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
+import { readLoot } from './shared/rewards.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
@@ -795,7 +796,7 @@ export function itemRows(S, e, { dm = false, mode = null } = {}) {
   // #1562: a self spell that may be put on an object (Light) is aimed too while an object is in reach (`lightObjects`); with none in reach the row sends at once.
   const needsAim = (u) => !!u.spell && ((!u.self && !['self', 'none'].includes(SPELLS[u.spell]?.aim)) || (!!SPELLS[u.spell] && lightObjects(S, e, SPELLS[u.spell]).length > 0));
   const aimOnly = (u) => needsAim(u) && /^Pick (a target|a direction|where)\b/.test(u.why);
-  const row = (u) => ({ id: `item:${u.key}:${u.which}`, kind: 'item', label: u.label, sub: [u.item, u.consumed ? 'used up' : '', u.spell && SPELLS[u.spell] ? SPELLS[u.spell].name : ''].filter((t, i, a) => t && a.indexOf(t) === i && t !== u.label).join(' · '),
+  const row = (u) => ({ id: `item:${u.key}:${u.which}`, kind: 'item', label: u.label, sub: [u.item, u.consumed ? 'gone once used' : '', u.spell && SPELLS[u.spell] ? SPELLS[u.spell].name : ''].filter((t, i, a) => t && a.indexOf(t) === i && t !== u.label).join(' · '),
     aimed: needsAim(u), itemName: u.item, cost: u.cost, spell: u.spell, level: u.level, upTo: u.upTo ?? 0, armed: !!mode && mode.kind === 'spell' && mode.item?.key === u.key && mode.item.which === u.which,
     why: aimOnly(u) ? '' : u.why, chip: CHIP[u.time] ?? '', time: u.time, reach: u.reach, targets: u.reach ? potionTargets(S, e, u.reach) : [],
     pips: u.charges !== undefined ? { left: u.charges, max: u.max, unit: 'charges', text: u.cost ? `${u.cost} a use` : '' } : null, send: { type: 'use', actor: e.id, item: u.key, which: u.which } });
@@ -815,7 +816,8 @@ export function itemRows(S, e, { dm = false, mode = null } = {}) {
   for (const g of gear) if (!g.plain) g.acts.push(...hand.actsFor(g.key, g.held));
   for (const g of gear) if (g.held && !g.plain) g.note = TAKE_OFF;
   const names = [];
-  for (const n of also) { const t = names.find((x) => x.label === n); if (t) t.count++; else names.push({ id: `name:${n}`, label: n, count: 1, acts: hand.actsFor(n, false), note: '' }); }
+  // A quantity kept in a name ("Arrow x20", and what loot put there before #2087) is read as the count; Give and Drop still take the name as it is.
+  for (const n of also) { const { name, qty } = readLoot(n), t = names.find((x) => x.id === `name:${n}`); if (t) t.count += qty; else names.push({ id: `name:${n}`, label: name, count: qty, acts: hand.actsFor(n, false), note: '' }); }
   return { uses, gear, also, names, light: carried ? lightRow(S, e, { dm }) : null, targets: hand.targets, time: hand.time, ground: hand.ground, any: carried || hand.ground.length > 0 };
 }
 
@@ -865,7 +867,7 @@ const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
 const spellHeals = (id) => !!(SPELLS[id]?.heals || SPELLS[id]?.heal);
 export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label) || (!!r.reach && /heal/i.test(r.itemName ?? ''))));
 // In Heal a potion that heals reads as what a player there means to do with it: give it (to a dying friend, or to themself): "Give Potion of Healing". Same row id, so the same "Give it to" pick as Inventory.
-export const healLabel = (r) => (r.kind === 'item' && r.reach && r.itemName && !r.spell ? { ...r, label: `Give ${r.itemName}`, sub: '' } : r);
+export const healLabel = (r) => (r.kind === 'item' && r.reach && r.itemName && !r.spell ? { ...r, label: `Give ${r.itemName}`, sub: r.count > 1 ? `x${r.count}` : '' } : r);
 // Whether a row is offered in a fight: usable, or armed (so a tap can put it down again).
 // `keep`: a row that stays on the screen greyed, with its reason, in a fight too (Go under and Surface once the Bonus Action is spent).
 export const offered = (r) => !r.why || !!r.armed || !!r.keep;

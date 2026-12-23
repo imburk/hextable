@@ -522,6 +522,7 @@
     ],
     "tests": [
       "packages/client/test/conclusion.test.js",
+      "packages/client/test/loot-qty.test.js",
       "packages/rules/test/rewards.test.js"
     ],
     "smoke": [
