@@ -367,3 +367,33 @@ test("the outer shell: once the court is shown, its curtain is sent as the walls
   assert.equal(curtainOf(v.shell).length, 0, "no curtain piece in the shell");
   assert.ok(v.walls.length >= courtEdges().length, "the curtain's walls are sent as walls");
 });
+
+// Review of #2082: what stops the flood that finds the outside. A level the party knows of but that stands more than ROOF_CLEAR over the land is no fence: its wall across the court's gap does not shut the court.
+test("the outer shell: a wall across the court's gap on a known level high over the land does not shut the court", () => {
+  const gap = [{ q: 9, r: 1 }, EAST], e = HEX.edgeSegment(...gap);
+  const high = (s) => {
+    s.map.levels.push({ id: "stand", name: "Stand", z: 15, tiles: { "-3,3": { t: "stone" } } });
+    s.map.regions.push({ id: "stand", name: "The stand", level: "stand", hexes: ["-3,3"], revealed: true });
+    s.map.walls.push({ id: "high-gap", level: "stand", kind: "wall", a: e[0], b: e[1] });
+  };
+  const s = table({}, court({ gap, edit: high }));
+  assert.ok(view(s, PAT).map.levels.some((l) => l.id === "stand"), "the party knows the level");
+  assert.equal(curtainOf(shellOf(s)).length, 0, "the court is open: no curtain");
+});
+
+// The columns of a building stop the flood (an arch with a roof over air over the way into the court), and so do the columns the party was sent a tile of (the passage under it, once shown): either way the
+// court stays shut in and its curtain is sent.
+test("the outer shell: an arch over the way into the court, its passage shown or not, keeps the court shut in", () => {
+  const gap = [{ q: 9, r: 1 }, EAST], ARCH = block(10, 12, 1, 1);
+  for (const shown of [false, true]) {
+    const arch = (s) => {
+      level("arch", 20, ARCH)(s);
+      s.map.levels[0].tiles = { ...s.map.levels[0].tiles, ...tilesOf(ARCH, "stone") };
+      s.map.regions.push({ id: "passage", name: "The passage", level: "ground", hexes: ARCH.map(H.col), revealed: shown });
+    };
+    const s = table({}, court({ gap, edit: arch })), sh = shellOf(s);
+    assert.equal(!!view(s, PAT).map.levels[0].tiles["11,1"], shown, `the passage is ${shown ? "" : "not "}sent`);
+    assert.equal(ARCH.every((h) => sh.tiles.some((t) => t.k === H.col(h))), !shown, "the arch is a building of the shell until its passage is shown");
+    assert.ok(curtainOf(sh).length >= courtEdges().length - 2, `the court's curtain is sent (passage ${shown ? "shown" : "not shown"})`);
+  }
+});

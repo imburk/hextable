@@ -219,3 +219,19 @@ test("the outer shell (twin): a yard's curtain wall is sent, and a secret door o
   check(r);
   curtainSent(r);
 });
+
+// Review of #2082: a level nobody was sent a tile of, with a wall across a gap in the curtain, would shut the yard and switch the curtain on in one world only. The curtain reads only levels the party was
+// sent a tile of (`fence`). Tried without it (the fence from every level on the land): fails.
+test("the outer shell (twin): a hidden level's wall across a gap in the yard's curtain changes nothing players are sent", () => {
+  const gap = (m) => { curtain(m); curtainAt(m, { q: 5, r: 3 }, SOUTH); };
+  const hidden = (m) => {
+    gap(m);
+    const e = HEX.edgeSegment({ q: 5, r: 3 }, SOUTH);
+    m.levels.push({ id: "pal", name: "Palisade", z: 3, tiles: tilesOf([{ q: 5, r: 3 }], "stone") });
+    m.regions.push({ id: "pal", name: "The palisade", level: "pal", hexes: ["5,3"], revealed: false });
+    m.walls.push({ id: "pal-gap", level: "pal", kind: "wall", a: e[0], b: e[1] });
+  };
+  const r = twin(scenario, { hide: (w) => remap(w, hidden), plain: (w) => remap(w, gap), at: 0 });
+  assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "pal-gap") && !r.plain.w.state.map.walls.some((x) => x.id === "pal-gap"), "the hidden case happened: the hidden level's wall in one world only");
+  check(r);
+});
