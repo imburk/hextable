@@ -186,7 +186,8 @@ function hexSide(a, b) {
 // segment keeps the id of its first wall; short pieces keep it joined to what it met), the objects, where a door standing on a
 // run keeps its `edge` and gains a straight `seg`, and the ids of the walls that went into runs. Nothing given is changed; what is not in a run is returned as it
 // was: a wall that is not one hex side, one with anything but id, level, a, b and kind (a spell's panel, one with Hit Points), and a side under two kinds or a door.
-export function straightRuns(walls, objects = []) {
+// `reserved`: ids a new short piece must not take besides those of the walls and objects given (the rest of the map's walls, on other levels: an id is the map's).
+export function straightRuns(walls, objects = [], { reserved = [] } = {}) {
   const sides = new Map(), lines = new Map();
   const add = (level, a, b, field, item) => {
     const s = hexSide(a, b);
@@ -293,7 +294,7 @@ export function straightRuns(walls, objects = []) {
       pieces.set(first, { id: first.id, level: first.level, a: point(run, u(i)), b: point(run, u(j)), kind });
     }
   }
-  const used = new Set([...walls, ...objects].map((x) => x.id));
+  const used = new Set([...[...walls, ...objects].map((x) => x.id), ...reserved]);
   let next = 0;
   const freshId = () => { do next++; while (used.has(`j${next}`)); return `j${next}`; };
   return {

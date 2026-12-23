@@ -157,3 +157,25 @@ test('barriers do not change on many random maps of runs, doors and loose sides'
   }
   assert.ok(merged > 400 && doors > 10, `${merged} merged, ${doors} doors`);
 });
+
+test('straightening one level and then another takes no id used on the other level (review of #2064)', async () => {
+  const { straightenMap } = await import('../src/map.js');
+  const g = builder();
+  for (const level of ['ground', 'upper']) for (const n of [0, 1, 2, 3, 4, 5]) zigzag(5, -5, 11, n).forEach((s) => g.wall(level, s));
+  const doc = mapOf(g.walls, g.objects);
+  const ground = straightenMap(doc, { level: 'ground' });
+  assert.ok(ground.map.walls.some((w) => /^j\d+$/.test(w.id)), 'the room joins its corners with short pieces');
+  const both = straightenMap(ground.map, { level: 'upper' });
+  // The editor sends the second as `unwall` and `wall` ops by id (packages/client/editor.js #straighten): a reused id would take a ground wall away.
+  const byId = new Map(ground.map.walls.map((w) => [w.id, w]));
+  for (const w of ground.map.walls) if (w.level === 'upper' && !both.map.walls.some((x) => x.id === w.id)) byId.delete(w.id);
+  for (const w of both.map.walls) if (w.level === 'upper') byId.set(w.id, w);
+  const edited = [...byId.values()];
+  const count = (list, level) => list.filter((w) => w.level === level).length;
+  assert.equal(count(edited, 'ground'), count(ground.map.walls, 'ground'));
+  assert.equal(edited.length, both.map.walls.length);
+  const ids = both.map.walls.map((w) => w.id);
+  assert.equal(new Set(ids).size, ids.length, 'every wall id is used once');
+  assert.deepEqual(lintMap(both.map), []);
+  assert.deepEqual(lintMap(straightenMap(doc).map), []);
+});

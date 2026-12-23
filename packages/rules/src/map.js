@@ -751,7 +751,7 @@ export function straightenMap(doc, { level = null } = {}) {
   const mine = (x) => on.has(x.level);
   const none = { map: doc, level, before: doc.walls.filter(mine).length, after: doc.walls.filter(mine).length, merged: [], same: true, pairs: 0, changed: 0 };
   if (G.kind !== 'hex' || !levels.length) return none;
-  const r = straightRuns(doc.walls.filter(mine), doc.objects.filter(mine));
+  const r = straightRuns(doc.walls.filter(mine), doc.objects.filter(mine), { reserved: [...doc.walls, ...doc.objects].map((x) => x.id) });
   if (!r.merged.length) return none;
   const firstAt = doc.walls.findIndex(mine), walls = doc.walls.filter((w) => !mine(w));
   walls.splice(firstAt < 0 ? walls.length : doc.walls.slice(0, firstAt).filter((w) => !mine(w)).length, 0, ...r.walls);
