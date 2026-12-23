@@ -19,6 +19,7 @@ name: Smoke
 # windows 1.2
 # walkup 4.0 (#1856, measured: the phone and desk runs 4.3 minutes locally on a shared two-core machine; the far foe and the hosted table were counted at 7.0 once, the bin's own CI minutes are about 4); it also holds lobbywait: 4.0 + 1.5 + 0.5 = 6.0 of its 14-minute timeout (nametap has a job of its own since #1897)
 # classfeatures 2.5 (#1863, estimated from the druid's three runs: desk, phone and phone at Large text; measured locally on first run; added to g21, which has the room: 6.5 + 2.5 = 9.0)
+# grounds 1.0 (#2068, estimated: two sizes, four short steps, no fight; added to g21: 11 + 1 = 12)
 # labelheap 0.6 (#1845, one run at both sizes: 25 s; added to g19, the bin with the fewest planned minutes)
 # nametap 6.5 (#1881, estimated: two runs of nine steps with a meadow, a fight and a few taps; measured in CI: it takes over 6, about 6.5 minutes, not 1.5; moved from g21 to the walkup job, which had the room)
 # nametap 10.5 (#1897: three runs, phone, desk and phone at Large text, with three new steps for the height tag of a flier; measured locally on a shared two-core machine: 8.9 minutes before the doubt step and 12.1 after it, with the build; a job of its own, so that walkup and lobbywait are not over 12)
@@ -174,7 +175,7 @@ jobs:
           - {group: nextaims, minutes: 8.5, timeout: 17, passes: 'nextaims hands'}
           - {group: g18, minutes: 11.6, timeout: 23, passes: 'dmscreens editorbar glyph followfight'}
           - {group: g19, minutes: 12.0, timeout: 26, passes: 'fissures adventure pad labelheap'}
-          - {group: g21, minutes: 11, timeout: 17, passes: 'modelhost cancelaim tvsize classfeatures'}
+          - {group: g21, minutes: 12, timeout: 18, passes: 'modelhost cancelaim tvsize classfeatures grounds'}
           - {group: walkup, minutes: 10.0, timeout: 20, passes: 'walkup lobbywait turnsheet'}
           - {group: nametap, minutes: 10.5, timeout: 22, passes: 'nametap'}
           - {group: menu, minutes: 5.0, timeout: 13, passes: 'menu'}

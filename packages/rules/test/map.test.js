@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
+import { gridOf } from "../src/grid.js";
 import * as H from "../src/hex.js";
-import { EDITS, ENTRY_KINDS, lintMap, migrateMap, newMap } from "../src/map.js";
+import { EDITS, ENTRY_KINDS, lintMap, mapWarnings, migrateMap, newMap } from "../src/map.js";
 import { migrate } from "../src/migrate.js";
 import { view } from "../src/view.js";
 import { newGame } from "../src/scenario.js";
@@ -249,4 +250,63 @@ test("a delta that names what the map lacks, or is not a delta, is refused whole
   const out = applyMapDelta(m, { ops: [{ op: "set", path: ["__proto__"], value: { polluted: true } }] });
   assert.equal(({}).polluted, undefined);
   assert.equal(Object.hasOwn(out, "__proto__"), true);
+});
+
+// ---------- advice: a door with no floor beside it (#2067; docs/specs/buildings-look.md, Decision 4) ----------
+const NO_FLOOR = "A door opens onto no floor on its level; wall the far side or give it a floor.";
+const door = (over) => ({ id: "d1", def: "door-wooden", level: "ground", at: { q: 0, r: 0 }, state: "closed", edge: 0, ...over });
+
+test("mapWarnings tells of a door that opens onto no floor on its level, on a side or a traced line", () => {
+  const warn = (o) => mapWarnings(field({ objects: [o] }));
+  // Floor on both sides.
+  assert.deepEqual(warn(door()), []);
+  // The loft is a disc of radius 1: a door on its rim opens onto air, though the ground is under it.
+  const rim = door({ level: "loft", at: { q: 1, r: 0 } });
+  assert.deepEqual(warn(rim), [`${NO_FLOOR} (Object "d1".)`]);
+  assert.deepEqual(lintMap(field({ objects: [rim] })), [], "advice, not a problem: the map still loads");
+  // A traced door on the same side, and one in the middle of the floor.
+  const seg = ([a, b]) => ({ a, b });
+  const { edge, ...traced } = door({ level: "loft", at: { q: 1, r: 0 } });
+  assert.equal(warn({ ...traced, seg: seg(gridOf({}).edgeSegment({ q: 1, r: 0 }, edge)) }).length, 1);
+  assert.deepEqual(warn({ ...traced, at: { q: 0, r: 0 }, seg: seg(gridOf({}).edgeSegment({ q: 0, r: 0 }, edge)) }), []);
+  // Not a door, or a door that stands on no line: nothing to say.
+  assert.deepEqual(warn({ id: "c", def: "chest", level: "loft", at: { q: 1, r: 0 }, state: "closed" }), []);
+  assert.deepEqual(warn(traced), []);
+});
+
+test("mapWarnings tells of a door on a map with no entries, and reads a broken document without throwing", () => {
+  const { entries, ...plain } = field({ starts: [{ q: -4, r: 0 }], objects: [door({ at: { q: 5, r: 0 } })] });
+  assert.equal(mapWarnings(plain).length, 1);
+  for (const o of [null, door({ edge: 9 }), door({ at: null }), door({ edge: undefined, seg: { a: 1 } }), door({ level: "none" }), door({ def: "toString" })])
+    assert.deepEqual(mapWarnings({ ...plain, objects: [o] }), []);
+  assert.deepEqual(mapWarnings({ objects: [door()] }), []);
+});
+
+// B2 (docs/specs/buildings-look.md, Decision 1; #2068): the map tool "Straighten walls". A zigzag along a row becomes one wall, every step is blocked as before,
+// the document given is not changed, one level can be done alone, and the cover count is said.
+test("straightenMap makes a zigzag along a row one wall, keeps every step's barrier, and counts the pairs whose cover changed", async () => {
+  const { straightenMap, lintMap: lint, newMap: fresh } = await import("../src/map.js");
+  const { edgeSegment } = await import("../src/walls.js");
+  const tiles = Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.key(h), { t: "stone" }]));
+  const walls = [];
+  for (let q = -3; q <= 3; q++) for (const [dq, dr] of [[0, 1], [-1, 1]]) {        // the sides between row 0 and row 1
+    const at = { q, r: 0 }, edge = H.DIRS.findIndex(([a, b]) => a === dq && b === dr), [a, b] = edgeSegment(at, edge);
+    for (const level of ["ground", "up"]) walls.push({ id: `w${walls.length + 1}`, level, a, b, kind: "wall" });
+  }
+  const doc = fresh({ levels: [{ id: "ground", name: "Ground", z: 0, tiles }, { id: "up", name: "Up", z: 10, tiles }], walls, starts: [{ q: 0, r: -3, z: 0 }] });
+  const copy = structuredClone(doc);
+  const r = straightenMap(doc);
+  assert.deepEqual(doc, copy);
+  assert.equal(r.same, true);
+  assert.equal(r.before, 28);
+  assert.ok(r.after < 10, `${r.after} walls`);
+  assert.ok(r.merged.length >= 24);
+  assert.ok(r.pairs > 0 && r.changed >= 0 && r.changed <= r.pairs);
+  assert.deepEqual(lint(r.map), []);
+  const one = straightenMap(doc, { level: "up" });
+  assert.equal(one.map.walls.filter((w) => w.level === "ground").length, 14);
+  assert.ok(one.map.walls.filter((w) => w.level === "up").length < 5);
+  assert.equal(straightenMap(r.map).merged.length, 0);
+  const sq = fresh({ grid: "square", levels: [{ id: "ground", name: "Ground", z: 0, tiles: { "0,0": { t: "stone" } } }] });
+  assert.equal(straightenMap(sq).map, sq);
 });

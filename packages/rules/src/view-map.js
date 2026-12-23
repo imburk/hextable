@@ -35,6 +35,44 @@ const mapCache = new WeakMap();
 // of wall (its state is not told) until it is sent as an object, as a door is once a tile beside it is sent. A wall that does not run along the footprint's edge (through the middle of a hex) is not an outer wall by this test and is left out.
 // view-fields.js `SHELL_FIELDS` says it field by field.
 export const ROOF_CLEAR = 5;
+// Pieces of one level and kind that lie along one line and meet or overlap, as one piece from the lowest end to the highest (review of #2067). An undiscovered door
+// is a piece of wall here, so a straight wall with a secret door in it is sent as the one piece it would be without the door, not as pieces that end at the door's
+// edges. A piece that meets none of its line is returned as it was. Lines are told apart to a thousandth of a radian and a hundredth of a foot.
+const JOIN = 0.01;
+function joinLines(list) {
+  const groups = new Map(), out = [];
+  for (const w of list) {
+    const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], len = Math.hypot(dx, dy);
+    if (!len) { out.push(w); continue; }
+    let angle = Math.atan2(dy, dx);
+    if (angle < 0) angle += Math.PI;                                 // a line, not a direction: 0 to π, and π is 0
+    const k = Math.round(angle * 1000) % 3142;
+    const key = `${w.level}|${w.kind}|${k}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(w);
+  }
+  for (const g of groups.values()) {
+    if (g.length === 1) { out.push(g[0]); continue; }
+    const len = Math.hypot(g[0].b[0] - g[0].a[0], g[0].b[1] - g[0].a[1]), ux = (g[0].b[0] - g[0].a[0]) / len, uy = (g[0].b[1] - g[0].a[1]) / len;
+    const along = (p) => ux * p[0] + uy * p[1];
+    const items = g.map((w) => { const lo = along(w.a) <= along(w.b); return { w, off: -uy * w.a[0] + ux * w.a[1], p0: lo ? w.a : w.b, p1: lo ? w.b : w.a, t0: Math.min(along(w.a), along(w.b)), t1: Math.max(along(w.a), along(w.b)) }; })
+      .sort((p, q) => p.off - q.off);
+    for (let i = 0, j; i < items.length; i = j) {
+      for (j = i + 1; j < items.length && items[j].off - items[j - 1].off <= JOIN; j++);
+      const line = items.slice(i, j).sort((p, q) => p.t0 - q.t0);
+      let run = null;
+      const close = () => { if (run) out.push(run.n === 1 ? run.w : { ...run.w, a: run.p0, b: run.p1 }); };
+      for (const it of line) {
+        if (run && it.t0 <= run.t1 + JOIN) { if (it.t1 > run.t1) { run.t1 = it.t1; run.p1 = it.p1; } run.n++; continue; }
+        close();
+        run = { w: it.w, p0: it.p0, p1: it.p1, t1: it.t1, n: 1 };
+      }
+      close();
+    }
+  }
+  return out;
+}
+
 const WALL_FEET = 10, STEP = 2.5, SIDE = 1.5, EPS = 0.01, MAX_RINGS = 40;
 const r2 = (v) => Math.round(v * 100) / 100;
 function shellOf(map, G, sentLevels, objectIds) {
@@ -115,9 +153,10 @@ function shellOf(map, G, sentLevels, objectIds) {
     }
     close();
   };
-  for (const w of map.walls) if (WALL_KINDS[w.kind] && w.kind !== 'rail') consider(w.level, w.a, w.b, w.kind);
-  // A door not sent as an object is a piece of wall, as the doorway of a keep seen from outside (its state is not told); one that is sent leaves its doorway, with the wall over it. Nothing else is: a lever or a chest on an edge is no part of the outside.
-  for (const o of map.objects) { const seg = objectDef(o)?.kind === 'door' && objectSegment(o, G); if (seg) consider(o.level, seg[0], seg[1], 'wall', objectIds.has(o.id) ? WALL_FEET : 0); }
+  // A door not sent as an object is a piece of wall, as the doorway of a keep seen from outside (its state is not told), and is joined to the wall along its line (`joinLines`); one that is sent leaves its doorway, with the wall over it. Nothing else is: a lever or a chest on an edge is no part of the outside.
+  const doors = map.objects.filter((o) => objectDef(o)?.kind === 'door' && objectSegment(o, G)).map((o) => { const seg = objectSegment(o, G); return { level: o.level, kind: 'wall', a: seg[0], b: seg[1], sent: objectIds.has(o.id) }; });
+  for (const w of joinLines([...map.walls.filter((x) => WALL_KINDS[x.kind] && x.kind !== 'rail'), ...doors.filter((d) => !d.sent)])) consider(w.level, w.a, w.b, w.kind);
+  for (const d of doors) if (d.sent) consider(d.level, d.a, d.b, 'wall', WALL_FEET);
   // A piece that stands inside another of the same stretch is the same wall.
   const same = (p, q) => p.bld === q.bld && p.kind === q.kind && p.a[0] === q.a[0] && p.a[1] === q.a[1] && p.b[0] === q.b[0] && p.b[1] === q.b[1];
   const ordered = pieces.map((w) => (w.a[0] > w.b[0] || (w.a[0] === w.b[0] && w.a[1] > w.b[1]) ? { ...w, a: w.b, b: w.a } : w));
@@ -139,7 +178,8 @@ function shownMap(state) {
   const sig = `${rule}|${pv.n}|${barriers(map).sig}|${map.regions.map((r) => `${r.id}:${r.revealed ? 1 : 0}:${r.hexes.length}`).join()}|${map.levels.map((l) => `${Object.keys(l.tiles).length}:${l.name}:${l.z}:${l.image ? JSON.stringify(l.image) : ''}`).join()}` +
     (mem ? `|${[...mem.tiles.values()].reduce((a, x) => a + x.size, 0)}|${JSON.stringify(mem.objects)}|${JSON.stringify(mem.at)}` : '') +
     `|${map.objects.filter(isPile).map((o) => `${o.id}:${JSON.stringify(o.contents ?? null)}`).join()}` +      // what lies on a pile (E17)
-    `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${outlineColour(state, o)}`).join()}`;      // an outline (Faerie Fire) comes and goes without the party's sight changing
+    `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${outlineColour(state, o)}`).join()}` +      // an outline (Faerie Fire) comes and goes without the party's sight changing
+    (map.backdrop ? `|${JSON.stringify(map.backdrop)}` : '');
   const had = mapCache.get(map);
   if (had?.sig === sig) return had;
   const stateOf = (o) => (rule === 'rooms' || pv.objects.has(o.id) ? o.state : mem.objects[o.id]);       // undefined: not known
@@ -155,10 +195,13 @@ function shownMap(state) {
   const hiddenNow = (o) => { const st = stateOf(o) ?? o.state; return !!stateDef(o, st)?.hidden && ['move', 'sight'].every((w) => stateDef(o, st).blocks.includes(w)); };
   const doc = {
     format: map.format, id: map.id, name: map.name, grid: map.grid, cellFeet: map.cellFeet, levels,
+    // What is drawn round the map (#2067): presentation only, sent whole as the name is (`lintMap` closes its keys).
+    ...(map.backdrop && { backdrop: structuredClone(map.backdrop) }),
     // An undiscovered door is sent as the wall it passes for. Walls are sorted and renumbered so
     // that nothing about a wall's name or place in the list says which one is not a wall.
-    walls: [...map.walls, ...map.objects.filter((o) => objectSegment(o, G) && hiddenNow(o))
-      .map((o) => ({ id: o.id, level: o.level, kind: 'wall', a: objectSegment(o, G)[0], b: objectSegment(o, G)[1] }))]
+    // Joined along their lines first, so the pieces a hidden door would cut the wall into are not told (review of #2067).
+    walls: joinLines([...map.walls, ...map.objects.filter((o) => objectSegment(o, G) && hiddenNow(o))
+      .map((o) => ({ id: o.id, level: o.level, kind: 'wall', a: objectSegment(o, G)[0], b: objectSegment(o, G)[1] }))])
       .flatMap((w) => (centres.has(w.level) ? clipWall(w, centres.get(w.level), reachOf(G), G.kind === 'square' ? SQUARE_CLIP : 0) : []))
       // Every piece runs from its lower end to its higher one (x, then y), so its direction says
       // nothing of how it was drawn: a secret door's piece is the grid's, a wall's its drawer's

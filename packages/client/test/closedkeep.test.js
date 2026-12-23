@@ -75,7 +75,9 @@ test('nobody inside: every level is drawn, closed; a hero under the roof opens i
   const two = keep(); for (const l of two.levels) for (const k of Object.keys(l.tiles)) if (!k.startsWith('-')) l.tiles[`${+k.split(',')[0] + 20},${k.split(',')[1]}`] = { ...l.tiles[k] };
   const bl2 = F.buildings(two), here = B.keepOf({ state: game(two, { hero: party(1, 1, 0) }), bl: bl2 });
   assert.equal(bl2.count, 2);
-  assert.deepEqual([...here.open].sort(), [0, 1], 'one ceiling serves the map: a creature in one building opens both');
+  assert.deepEqual([...here.open].sort(), [0], 'only the building a creature is in opens (buildings-look.md, B4); the other stays closed');
+  const tB = B.buildTerrain({ map: two, enc: null, sight: null, theme, ceiling: here.ceiling }), tShut = B.buildTerrain({ map: two, enc: null, sight: null, theme, ceiling: here.ceiling, closed: (k) => bl2.at(k) === 1 });
+  assert.ok(tShut.terrain.count > tB.terrain.count, 'and the closed one keeps a lid where the ceiling lifts its floor above away');
   const valley = newMap(); valley.levels[0].tiles['0,0'] = { t: 'grass' };
   assert.equal(B.keepOf({ state: game(valley, {}), bl: F.buildings(valley), appCeiling: 9 }).ceiling, 9, 'a map with no building is drawn as before');
 });
@@ -136,4 +138,75 @@ test('the DM\'s desk sees everything; a player\'s eyes turn the unexplored part 
   const wallsOf = (mist) => B.buildWalls({ map: m, theme, ceiling: 9, floorData: grey.floorData, cut: new Set(), doors: new Map(), mist });
   assert.ok(wallsOf(eyes.grey).b.count < wallsOf(null).b.count, 'the walls inside the unexplored part are not drawn');
   assert.ok(wallsOf(eyes.grey).b.count > 0);
+});
+
+// Review of #2066 (B3): walls drawn as runs. A room traced along hex sides, its sides zigzags; a rail runs off one corner.
+const tracedRoom = ({ rail = false } = {}) => {
+  const m = newMap();
+  m.id = 'traced';
+  const tiles = block(0, 5, 0, 2);
+  m.levels = [{ id: 'g', name: 'Ground', z: 0, tiles: { ...block(-3, 8, -3, 5, 'grass'), ...tiles } }];
+  const dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]], seen = new Set();
+  for (const k of Object.keys(tiles)) {
+    const [q, r] = k.split(',').map(Number);
+    dirs.forEach(([dq, dr], d) => {
+      const nk = `${q + dq},${r + dr}`, id = [k, nk].sort().join('|');
+      if (tiles[nk] || seen.has(id)) return;
+      seen.add(id);
+      const [a, b] = HEXW.edgeSegment({ q, r }, d);
+      m.walls.push({ id: `w${m.walls.length}`, level: 'g', kind: 'wall', a, b });
+    });
+  }
+  if (rail) { const p = m.walls[0].a; m.walls.push({ id: 'rail', level: 'g', kind: 'rail', a: p, b: [p[0] + 6, p[1] - 9] }); }
+  return m;
+};
+const HEXW = await load('shared/walls.js');
+const tallest = (b) => { let y = -Infinity; for (let i = 0; i < b.d.length; i += 10) y = Math.max(y, b.d[i + 1]); return y; };
+
+test('B3: a lowered (cut) wall is mitred along its run like a standing one: no end face at a joint inside the run (review of #2066)', () => {
+  const m = tracedRoom(), t = B.buildTerrain({ map: m, enc: null, sight: null, theme, ceiling: Infinity });
+  const faces = t.floorData.flatMap((fl) => fl.walls), runs = t.floorData.flatMap((fl) => fl.runs);
+  assert.ok(faces.length >= 20 && runs.length <= 8, `${faces.length} sides in ${runs.length} runs`);
+  const cut = new Set(faces.map((f) => f.key)), b = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut, doors: new Map() }).b;
+  assert.ok(tallest(b) < 0.55 + 1.15 + 0.05, 'every wall is cut down');
+  // An end face is shaded 0.7 of the wall's colour; a wall piece draws one only at the end of its run, a post (a slab) four triangles a side.
+  const end = B.shade(theme.wall, 0.7), near = (i) => [0, 1, 2].every((k) => Math.abs(b.d[i + 6 + k] - end[k]) < 1e-9);
+  let ends = 0;
+  for (let i = 0; i < b.d.length; i += 10) if (near(i)) ends++;
+  const posts = t.floorData.reduce((n, fl) => n + fl.posts.length, 0), most = (posts * 8 + runs.length * 2 * 2) * 3;
+  assert.ok(ends <= most, `${ends / 3} end triangles for ${faces.length} sides, ${runs.length} runs and ${posts} posts (at most ${most / 3})`);
+  assert.ok(faces.length * 8 * 3 > most, 'a slab at every side would draw more');
+});
+
+test('B3: a post where a rail meets cut walls stands as low as the walls, not to the full height (review of #2066)', () => {
+  const m = tracedRoom({ rail: true }), t = B.buildTerrain({ map: m, enc: null, sight: null, theme, ceiling: Infinity });
+  const faces = t.floorData.flatMap((fl) => fl.walls), post = t.floorData.flatMap((fl) => fl.posts).find((p) => p.keys.includes('w:rail'));
+  assert.ok(post && post.keys.some((k) => k !== 'w:rail'), 'the rail meets the walls at a post');
+  const cut = new Set(faces.filter((f) => f.kind !== 'rail').map((f) => f.key));
+  assert.ok(!cut.has('w:rail'), 'a rail is never cut');
+  const b = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut, doors: new Map() }).b;
+  assert.ok(tallest(b) < 0.55 + 1.15 + 0.05, `nothing stands taller than a cut wall (${tallest(b).toFixed(2)})`);
+  const up = B.buildWalls({ map: m, theme, ceiling: Infinity, floorData: t.floorData, cut: new Set(), doors: new Map() }).b;
+  assert.ok(tallest(up) > 3, 'uncut, the walls and the post stand full height');
+});
+
+test("the closed keep's shell walls are the building's outside stone, faced outward, with coping and battlements; a cut one stands low and bare (#2068 look pass)", () => {
+  const w = { a: [0, 0], b: [30, 0], z0: 0, z1: 40, kind: 'wall' }, stone = B.outsideStone(theme);
+  assert.ok(stone.reduce((s, v) => s + v, 0) > theme.wall.reduce((s, v) => s + v, 0) + 0.3, 'the outside stone is lighter than the indoor wall colour');
+  const build = (opt) => { const b = new B.Builder(); B.shellWall(b, w, theme, opt); return b; };
+  const full = build(), low = build({ low: true, lowH: 1.15 });
+  const top = (b) => { let y = -Infinity; for (let i = 1; i < b.d.length; i += 10) y = Math.max(y, b.d[i]); return y; };
+  const wallTop = w.z1 * B.UNIT + 0.55;
+  assert.ok(top(full) > wallTop + B.MERLON_H * 0.9, 'merlons stand over the wall top');
+  assert.ok(Math.abs(top(low) - 1.7) < 0.01, 'a cut wall stands at the cut height, with nothing on it');
+  assert.equal(low.count, 30, 'one box with its two ends: five faces');
+  // Every upright face of the wall body faces away from the wall's middle line (no inward copy to fight with it), and is drawn in the stone, shaded.
+  let outward = 0;
+  for (let i = 0; i < low.d.length; i += 30) {
+    const nz = low.d[i + 5], z = (low.d[i + 2] + low.d[i + 12] + low.d[i + 22]) / 3;
+    if (Math.abs(nz) > 0.9) { assert.ok(Math.sign(nz) === Math.sign(z), 'a long face points outward'); outward++; }
+  }
+  assert.equal(outward, 4, 'two long faces, two triangles each');
+  const noBattlements = new B.Builder(); B.shellWall(noBattlements, w, { ...theme, battlements: false });
+  assert.ok(noBattlements.count < full.count && top(noBattlements) < wallTop + 0.1, 'a theme without battlements has none');
 });

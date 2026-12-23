@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url)), client = join(here, '..'), tmp = mkdtempSync(join(tmpdir(), 'render-three-'));
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
-for (const f of ['renderer.js', 'render-three.js', 'three-build.js', 'tilepick.js', 'nexttarget.js', 'floors.js', 'governor.js', 'models.js', 'breath.js', 'labels.js', 'uiscale.js']) cpSync(join(client, f), join(tmp, f));
+for (const f of ['renderer.js', 'render-three.js', 'three-build.js', 'tilepick.js', 'nexttarget.js', 'floors.js', 'governor.js', 'models.js', 'breath.js', 'labels.js', 'uiscale.js', 'symbols.js']) cpSync(join(client, f), join(tmp, f));
 cpSync(join(client, 'vendor'), join(tmp, 'vendor'), { recursive: true });
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -508,4 +508,22 @@ test('the shader takes the real lights only in a program that defines LIGHTS, so
   assert.match(src, /uniform vec4 uPts\[4\]/, 'a fixed array of four points');
   assert.ok(!/uPts\[[5-9]\]/.test(src));
   assert.match(src, /LIGHTS: ''/, 'the define is set only while a light is lit');
+});
+test('the renderer sets the waves\' clock on every frame, not only on frames the scenery asked for (review of #2068), and uses grounds.js for the scenery choice and the grounds\' signature', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(join(client, 'render-three.js'), 'utf8').replace(/\/\/.*$/gm, '');
+  const step = src.slice(src.indexOf('#groundsStep(lt, c) {'), src.indexOf('#buildTerrain() {'));
+  assert.ok(/GD\.sceneryClock\(/.test(step), 'the clock comes from grounds.js sceneryClock');
+  assert.ok(!/drawnAt\s*>=\s*IDLE_MODEL_S\)\s*\{\s*u\.time/.test(step), 'the clock is not set only when the idle time has passed');
+  assert.ok(!/const (groundsSig|sceneryMode)\s*=/.test(src), 'no copy of grounds.js groundsSig or sceneryMode');
+  assert.ok(/GD\.groundsSig\(map\)/.test(src) && /GD\.sceneryMode\(/.test(src));
+});
+test('the sky\'s light on upright faces and the sun of the hour are only a backdrop\'s; a map without one keeps the fixed sun and no fill (#2068 look pass)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(join(client, 'render-three.js'), 'utf8').replace(/\/\/.*$/gm, '');
+  assert.match(src, /uFill \* \(uLit \* \(1\.0 - abs\(n\.y\)\)\)/, 'the fill lights an upright face, and nothing unlit');
+  assert.match(src, /if \(!gs\) \{ this\.u\.light\.value\.set\(\.\.\.SUN\); this\.u\.fill\.value\.set\(0, 0, 0\); \}/, 'with no backdrop: the fixed sun, no fill');
+  assert.match(src, /uFill: flat \? R\.u\.noFill : R\.u\.fill/, 'a flat piece takes no fill');
+  const step = src.slice(src.indexOf('#groundsStep(lt, c) {'), src.indexOf('#buildTerrain() {'));
+  assert.ok(/GD\.sunAt\(/.test(step) && /u\.fill\.value\.set\(\.\.\.col\.fill\)/.test(step), 'the backdrop sets the sun of the hour and the fill');
 });

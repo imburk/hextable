@@ -107,4 +107,45 @@ export default async function editorbar(browser, url) {
       } finally { await ctx.close(); }
     });
   }
+  // #2068 (buildings-look.md, B2): "Straighten walls" in the Level tool, on a phone and a computer. A wall traced along a row of hexes as a zigzag of 14 sides becomes
+  // a few straight walls in one map edit; the line under the button says how many, and that every step is blocked as before. The button is on top where it is tapped.
+  for (const [name, opts] of SIZES.slice(0, 2)) {
+    await scenario(`Straighten walls from the editor at ${name}`, async (run) => {
+      const ctx = await browser.newContext(opts);
+      await ctx.addInitScript(() => { try { if (localStorage.getItem('hextable.seen.ring') === null) localStorage.setItem('hextable.seen.ring', 'true'); } catch { /* storage unavailable */ } });
+      const page = await ctx.newPage();
+      run.watch(page);
+      try {
+        await run.do('load a map with a zigzag wall along a row, open the editor, the Level tool', async () => {
+          await open(page, url); await playSolo(page); await closePanels(page);
+          await page.evaluate(async () => {
+            const ring = (n) => { const o = {}; for (let q = -n; q <= n; q++) for (let r = Math.max(-n, -q - n); r <= Math.min(n, -q + n); r++) o[`${q},${r}`] = { t: 'stone' }; return o; };
+            const { newMap } = await import('./shared/map.js'), H = await import('./shared/hex.js'), W = await import('./shared/walls.js');
+            const walls = [];
+            for (let q = -3; q <= 3; q++) for (const [dq, dr] of [[0, 1], [-1, 1]]) { const e = H.DIRS.findIndex(([a, b]) => a === dq && b === dr), [a, b] = W.edgeSegment({ q, r: 0 }, e); walls.push({ id: `w${walls.length + 1}`, level: 'ground', a, b, kind: 'wall' }); }
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'zz', name: 'Zigzag', starts: [{ q: 0, r: -3 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ring(6) }], walls }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'zz' && window.hextable.state.map.walls.length === 14);
+          await openTab(page, 'dm'); await waitShown(page, '#dm');
+          await page.click('#dm-edit'); await waitShown(page, '#editor');
+          await page.click('#ed-tools [data-tool="level"]');
+          await waitShown(page, '#ed-straight');
+        });
+        await run.do('the button is what a tap at its middle reaches; a tap straightens the zigzag and says so', async () => {
+          await page.evaluate(() => document.getElementById('ed-straight').scrollIntoView({ block: 'center' }));
+          const top = await page.evaluate(() => { const r = document.getElementById('ed-straight').getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return el?.id || el?.tagName; });
+          if (top !== 'ed-straight') throw new Error(`a tap on Straighten walls reaches ${top}`);
+          if (opts.hasTouch) { const r = await page.evaluate(() => { const b = document.getElementById('ed-straight').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }); await page.touchscreen.tap(r[0], r[1]); }
+          else await page.click('#ed-straight');
+          await wait(page, () => window.hextable.state.map.walls.length < 5);
+          const said = await page.evaluate(() => document.getElementById('ed-straightread').textContent);
+          if (!/^14 walls are \d+ now\. Every step is blocked as before; cover changed for \d+ of \d+ pairs/.test(said)) throw new Error(`said: ${said}`);
+        });
+        await run.do('a second tap finds nothing left to straighten', async () => {
+          await page.click('#ed-straight');
+          await wait(page, () => /No zigzag/.test(document.getElementById('ed-straightread').textContent));
+        });
+      } finally { await ctx.close(); }
+    });
+  }
 }

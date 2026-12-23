@@ -418,6 +418,11 @@ test("a map failing lintMap is refused with the map's sentence under its path", 
   refused(edit((m, d) => { d.maps.mill.levels[0].image = { asset: "a-nope", feet: [10, 10], origin: [0, 0] }; }), /^maps\/mill: level "ground" has a background that names no picture/);
   clean(edit((m, d) => { d.maps.mill.levels[0].image = { asset: "a-gate", feet: [10, 10], origin: [0, 0] }; d.scenes[0].image = "a-oswin"; d.npcs[0].portrait = "a-oswin"; }), { found: FOUND });
 });
+// B6 (#2068): a module's map may carry a backdrop, checked as lintMap checks it.
+test("a module's map may carry a backdrop; a bad one is refused with the map's sentence", () => {
+  clean(edit((m, d) => { d.maps.mill.backdrop = { land: { z: 0, kind: "grass" }, drop: { to: -80, face: "cliff", open: ["e", "se"] }, water: { z: -80, kind: "sea" }, sky: "clock" }; }), { found: FOUND });
+  refused(edit((m, d) => { d.maps.mill.backdrop = { drop: { to: -80, face: "cliff", open: ["east"] } }; }), /^maps\/mill: The backdrop's drop has open \["east"\]/);
+});
 test("creatures: too few cells, a wall of rock, or a taken cell is a problem, never a quiet move", () => {
   const rats = (n) => (m, d) => { d.encounters[0].creatures[0].count = n; };
   clean(edit((m, d) => rats(12)(m, d)), { found: FOUND });                           // the cellar has 12 cells

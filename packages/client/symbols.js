@@ -42,11 +42,16 @@ export const SYMBOLS = {
   eyeOff: svg('<path d="M4 4l16 16"/><path d="M9.5 6.4C10.3 6.1 11.1 6 12 6c4 0 7.2 2 9.5 6-.8 1.4-1.7 2.5-2.7 3.4"/><path d="M15.5 17.3c-1.1.5-2.2.7-3.5.7-4 0-7.2-2-9.5-6 1-1.7 2.1-3 3.4-4"/>'),
   up: svg('<path d="m6 14 6-6 6 6"/>'),
   down: svg('<path d="m6 10 6 6 6-6"/>'),
+  // #2022 (adventure-places.md, Decision 5): the marks of a module's places on the DM's map. A page with its corner folded: a note for the DM
+  note: svg('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6"/><path d="M9 16h4"/>'),
+  // a frame on a stand: a scene
+  scene: svg('<rect x="3.5" y="4" width="17" height="11" rx="1.5"/><path d="m7 12 3-3 2.5 2.5L15 9l2.5 3"/><path d="M12 15v5"/><path d="M8 20h8"/>'),
 };
 // The words a symbol is spoken as (a symbol alone is never the only name: every control that wears one carries an accessible name).
 export const SYMBOL_NAMES = {
   undo: 'Undo', redo: 'Redo', character: 'Character', turns: 'Turns', party: 'Party', dice: 'Dice', roll: 'Roll dice', log: 'Log and chat', handouts: 'Handouts', setup: 'Setup', dm: 'DM tools',
   characters: 'Characters', packs: 'Packs', help: 'Help', about: 'About', leave: 'Leave the table', more: 'More', arrange: 'Arrange the symbols', eye: 'Shown', eyeOff: 'Hidden', up: 'Move up', down: 'Move down',
+  note: 'Note', scene: 'Scene',
 };
 export const symbol = (key) => SYMBOLS[key] ?? '';
 
@@ -54,3 +59,6 @@ export const symbol = (key) => SYMBOLS[key] ?? '';
 // with its health ring; `sheet` is the Character screen of a table with no character row. Turns wears the campfire while nobody fights (`placeSymbol`).
 export const PLACE_SYMBOLS = { sheet: 'character', turns: 'turns', dice: 'dice', log: 'log', handouts: 'handouts', settings: 'setup', dm: 'dm', about: 'about', more: 'more' };
 export const placeSymbol = (place, { fight = true } = {}) => (place === 'turns' && !fight ? 'party' : PLACE_SYMBOLS[place] ?? null);
+
+// #2022 (Decision 5): the symbol each kind of a place's items wears on its mark: a note, a fight (the crossed swords of the fight's order), a scene, a handout (the scroll).
+export const MARK_SYMBOLS = { note: 'note', fight: 'turns', scene: 'scene', handout: 'handouts' };

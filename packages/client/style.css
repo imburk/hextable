@@ -687,3 +687,15 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
 #dm[data-flat] :is(select, input:not([type="checkbox"], [type="radio"]), textarea) { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 #dm[data-flat] .row > select { flex: 1 1 8em; }
 #dm[data-flat] .row { flex-wrap: wrap; }
+/* #2022 (adventure-places.md, Decision 5): the DM's mark of a module's place, a button over the map (render-three.js `setPlaceMarks`, placed each frame at its cell): a symbol for each kind the place
+   holds and a count where a kind has more than one, 44 px to the finger whatever its drawn size. Faint: behind and all used; lit: the party is there. Small (a fight, an armed action, the editor): no taps. */
+.place-mark { position: absolute; left: 0; top: 0; min-width: 44px; min-height: 44px; padding: 0; margin: 0; display: flex; align-items: flex-end; justify-content: center; background: none; border: 0; pointer-events: auto; cursor: pointer; will-change: transform; z-index: 0; color: #fff; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.place-mark .pm-in { display: flex; gap: 2px; align-items: center; padding: 2px 5px; border-radius: 9px; background: rgba(25, 32, 30, .82); border: 1px solid #e9c46a; box-shadow: 0 1px 3px #0009; }
+.place-mark .pm-s { display: inline-flex; align-items: center; gap: 1px; }
+.place-mark .pm-s .sym { width: 16px; height: 16px; }
+.place-mark .pm-s small { font: 700 10px/1 var(--body, sans-serif); }
+.place-mark.lit .pm-in { background: #e9c46a; color: #1d2622; border-color: #fff; }
+.place-mark.faint { opacity: .45; }
+.place-mark.small { pointer-events: none; min-width: 0; min-height: 0; }
+.place-mark.small .pm-in { padding: 1px 3px; transform-origin: bottom center; transform: scale(.7); }
+.place-mark:focus-visible .pm-in { outline: 2px solid var(--accent, #e9c46a); outline-offset: 2px; }

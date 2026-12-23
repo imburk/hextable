@@ -109,6 +109,23 @@ export function initSettings(ctx) {
     : 'Creatures are drawn with 3D models where the theme or the table\'s own model pack has one, and as pawns otherwise. Off draws every creature as a pawn, which is lighter for a slow phone. At most 12 creatures on a phone and 40 elsewhere are drawn with models, the nearest first.';
   models.onchange = (ev) => { prefs.set('hextable.models', ev.target.value); window.dispatchEvent(new CustomEvent('hextable-models', { detail: ev.target.value })); };
 
+  // Moving scenery (docs/specs/buildings-look.md, Decision 3, B6): the sea's waves, its foam and the drifting clouds of a map's backdrop. Automatic moves them unless the screen has fallen
+  // to its lowest quality step or the device asks for reduced motion; Off draws the scenery still, and a still table is not drawn again until something changes. The address
+  // `?scenery=` for one visit still wins. The renderer hears by the page event `hextable-scenery` and reads the stored preference itself when it starts.
+  const sceneryAddr = (() => { try { return new URLSearchParams(location.search).get('scenery'); } catch { return null; } })();
+  const scw = document.createElement('div');
+  scw.innerHTML = '<label class="assign">Moving scenery <select id="set-scenery"><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option></select></label>'
+    + '<p class="note" id="set-scenery-note"></p>';
+  $('set-look-note').before(...scw.children);
+  const scenery = $('set-scenery'), scSaved = prefs.get('hextable.scenery');
+  scenery.value = ['auto', 'on', 'off'].includes(scSaved) ? scSaved : 'auto';
+  scenery.disabled = ['auto', 'on', 'off'].includes(sceneryAddr);
+  if (scenery.disabled) scenery.value = sceneryAddr;
+  $('set-scenery-note').textContent = scenery.disabled
+    ? 'The address of this page sets the moving scenery for this visit, so that control is off.'
+    : 'Where a map has a sea or clouds round it, they move. Automatic stops them if the screen falls behind or the device asks for less motion; Off keeps them still, which saves a phone\'s battery.';
+  scenery.onchange = (ev) => { prefs.set('hextable.scenery', ev.target.value); window.dispatchEvent(new CustomEvent('hextable-scenery', { detail: ev.target.value })); };
+
   // The edge of a fight (docs/specs/renderer.md, arena-edge notes): hexes and squares. 'dim' is the lighting change alone.
   const ae = document.createElement('div');
   ae.innerHTML = '<label class="assign">Edge of a fight <select id="set-arena-edge"><option value="dim">Dimmed surroundings only</option><option value="edge">Dimmed, with a glowing edge</option></select></label>'
