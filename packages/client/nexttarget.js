@@ -52,12 +52,22 @@ export function nextOffscreen(ids, off, last) {
   return off[0];
 }
 
+// #2084 (#2029 item 10, the 20 Dec rehearsal): Next target brought a foe to the middle and chose no one ("No target yet" stayed). What it does once the creature is in view, from the aim armed:
+// 'take' where a tap on it would only choose it (a spell that waits for the die: one target, which another tap swaps, or the first of several), so the banner names it and the die casts;
+// 'mark' where a tap would send at once (an attack, an action) or would add to targets already chosen: it is marked as V marks it (the hint bar names it, its distance and cover, and a tap takes it).
+// `aim`: { kind, most, n, picked } (`most` and `n` as the die's `waitFor` has them, `picked` the ids chosen). Nothing is sent from here.
+export function nextTake(aim, id) {
+  const picked = aim?.picked ?? [];
+  if (aim?.kind !== 'spell' || !(aim.most >= 1) || picked.includes(id)) return 'mark';
+  return aim.most <= 1 || !aim.n ? 'take' : 'mark';
+}
+
 // What the button says: how many are out of view.
 export const nextWords = (n) => `Next target (${n} off the map)`;
 
 // The control. `lit()` gives the ids that wait for a tap now (or [] when the mode awaits no creature); `screenOf(id)` where one is drawn (a point, or a body: `bodyInView`); `covers()` the page's boxes;
-// `focus(id, rect)` brings it to the middle of the visible part of the map (`rect`, from `visibleRect`). `sync()` is called when what is lit changes and on a timer while something is lit (the camera moves without a refresh).
-export function initNextTarget({ button, lit, screenOf, covers, size, focus, setTimer = setInterval, clearTimer = clearInterval, every = 400 }) {
+// `focus(id, rect)` brings it to the middle of the visible part of the map (`rect`, from `visibleRect`); `took(id)` then chooses or marks it (#2084, `nextTake`). `sync()` is called when what is lit changes and on a timer while something is lit (the camera moves without a refresh).
+export function initNextTarget({ button, lit, screenOf, covers, size, focus, took = null, setTimer = setInterval, clearTimer = clearInterval, every = 400 }) {
   let last = null, timer = null, shown = [];
   const measure = () => {
     const ids = lit(), { vw, vh } = size(), rect = visibleRect({ vw, vh, covers: covers() }), points = {};
@@ -79,7 +89,7 @@ export function initNextTarget({ button, lit, screenOf, covers, size, focus, set
     const { ids, off } = measure(), id = nextOffscreen(ids, off, last);
     if (!id) { sync(); return; }
     const { vw, vh } = size();
-    last = id; focus(id, visibleRect({ vw, vh, covers: covers() })); setTimeout(sync, 0);      // #1823: it is brought to the middle of the part of the map that shows, clear of the bars
+    last = id; focus(id, visibleRect({ vw, vh, covers: covers() })); took?.(id); setTimeout(sync, 0);      // #1823: it is brought to the middle of the part of the map that shows, clear of the bars
   };
   return { sync, off: () => shown.slice() };
 }

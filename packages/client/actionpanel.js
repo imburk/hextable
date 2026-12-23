@@ -101,6 +101,15 @@ export function nearestAlly(S, e) {
 // Why a spell cannot be cast now, in the engine's words ('' if it can).
 // #1249 The one line for a caster whose gear bars every spell ('' when nothing does): the Cast group shows it even in a fight, where greyed rows are left out.
 export const untrainedLine = (e) => { const unfit = untrainedGear(e); return unfit.length ? `${unfit.join(' and ')} worn without training: ${e.name} can't cast spells.` : ''; };
+// #2084 (#2029 item 13): of the four Explore verbs, the two that are about the party (Follow or Following, Lead), drawn as a quieter pair beside the finders (actionpanel.css `.ap-party`).
+export const partyVerb = (id) => id === 'follow' || id === 'stopFollow' || id === 'lead';
+// #2084 (#2029 item 5, the 20 Dec rehearsal): two rows for one weapon, "Javelin (thrown)" and "Javelin", read as two Javelins, and the melee one was picked for a foe 10 ft away. A thrown form is named
+// "(throw)", and the plain form beside it, where the list has both, "(melee)". `names` are the list's names; the answer is the name to show for `name`. Words only: the attack sent is the same record.
+export function weaponLabel(name, names = []) {
+  const n = String(name ?? ''), m = /^(.*) \(thrown\)$/.exec(n);
+  if (m) return `${m[1]} (throw)`;
+  return names.includes(`${n} (thrown)`) ? `${n} (melee)` : n;
+}
 // #1249 The spell finder: rows whose name holds the typed text (case-insensitive substring); nothing typed keeps every row. It is offered only for a long list.
 export const FIND_MIN = 8;
 export const findSpells = (rows, q) => { const t = String(q ?? '').trim().toLowerCase(); return t ? rows.filter((r) => String(r.label ?? '').toLowerCase().includes(t)) : rows; };
@@ -373,7 +382,7 @@ function strikeRow(S, e, a, base, mode) {
   const what = [ch.use, ch.brutal, ch.cunning].filter(Boolean).map((o) => o.name).join(' or ');
   const bits = [ch.use ? `${ch.use.name} changes the weapon` : '', ch.brutal ? `${ch.brutal.dice} more damage and an effect, no Advantage` : '', ch.cunning ? `${ch.cunning.dice} dice of Sneak Attack${ch.cunning.dice ? ' for effects' : ''}` : ''].filter(Boolean);
   const offered = [ch.use, ch.brutal, ch.cunning].filter(Boolean), stuck = offered.every((o) => o.why);
-  return { id: `strike:${a.id}`, kind: 'strike', attack: a.id, label: `${a.name} with ${what}`, sub: bits.join(' · '), chip: base.chip, time: base.time, armed: armedBy(mode, 'attack', a.id) && !!mode.extra && !onlyFirst(mode.extra),
+  return { id: `strike:${a.id}`, kind: 'strike', attack: a.id, label: `${base.label} with ${what}`, sub: bits.join(' · '), chip: base.chip, time: base.time, armed: armedBy(mode, 'attack', a.id) && !!mode.extra && !onlyFirst(mode.extra),
     why: base.why || (stuck ? offered[0].why : '') };
 }
 
@@ -401,7 +410,7 @@ export function attackRows(S, e, { mode = null } = {}) {
       const reach = p.reach ? `reach ${p.reach} ft` : p.range ? `range ${p.range[0]}/${p.range[1]} ft` : '';
       const sub = [p.short, p.bonus !== undefined ? signed(p.bonus) : '', p.dc ? `DC ${p.dc}` : '', reach, p.recharge ? `recharge ${p.recharge[0]}–6${e.spent?.[def.id] ? ' (not yet)' : ''}` : '', p.uses ? `${e.charges?.[def.id] ?? p.uses.n}/day left` : ''].filter(Boolean).join(' · ');
       const sends = p.aim === 'multi' || p.aim === 'self' || p.aim === 'none';
-      rows.push({ id: `act:${def.id}`, label: def.name, sub, why, chip: pooled ? 'Multiattack' : CHIP[time], time: pooled ? null : time, armed,
+      rows.push({ id: `act:${def.id}`, label: weaponLabel(def.name, e.actions.map((x) => x.name)), sub, why, chip: pooled ? 'Multiattack' : CHIP[time], time: pooled ? null : time, armed,
         ...(sends ? { kind: 'send', send: { type: 'act', actor: e.id, action: def.id } }
           : { kind: 'arm', arm: { kind: 'action', id: def.id }, mode: { kind: 'action', id: def.id, area: p.aim === 'area', aim: null } }) });
     }
@@ -414,7 +423,7 @@ export function attackRows(S, e, { mode = null } = {}) {
     const reach = a.type === 'melee' ? `reach ${a.reach ?? 5} ft` : a.range ? `range ${a.range[0]}/${a.range[1]} ft` : '';
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
     const hf = drawFirst(S, e, a, { bonus: flurry || bonusTime });       // handsrow.js: the table holds attacks to the weapons in hand and this one is not ready
-    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : hf.short) : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
+    const row = { id: `atk:${a.id}`, kind: 'arm', label: weaponLabel(a.name, (e.attacks ?? []).map((x) => x.name)), ...(hf ? { unready: true } : {}), sub: [hf ? (hf.first ? hf.words : hf.short) : '', `${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
       chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && (!mode.extra || (!!hf?.first && onlyFirst(mode.extra))), arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id, ...(hf?.first ? { extra: { first: hf.first } } : {}) }, ranged: a.type === 'ranged' };
     if (hf && !hf.first) Object.assign(row, { kind: 'hands', handsWhy: hf.why, dim: true, arm: undefined, mode: undefined });       // nothing one change fixes: a tap opens the Hands row with the engine's sentence
     rows.push(row);
@@ -1504,7 +1513,7 @@ export function initActionPanel(ctx) {
   const picker = (r, e) => r.upTo > r.level && !r.targets.length ? levels(r) : `<div class="ap-pick" role="group" aria-label="Who is it for?"><span>Give it to</span><button type="button" data-pick="self">${esc(e.name)}</button>${
       r.targets.map((t) => `<button type="button" data-pick="${esc(t.id)}">${esc(t.name)}${t.down ? ' (down)' : ''}</button>`).join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;
   // Explore (Decision 6): the four verbs in one row, Lead's second line, a friend who is down, then the tiles and More.
-  const verbHtml = (r) => `<button type="button" class="ap-row ap-verb${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}" data-row="${esc(r.id)}" aria-disabled="${r.why ? 'true' : 'false'}"${r.why ? ` aria-describedby="ap-w-${esc(r.id)}"` : ''}><span class="ap-t">${esc(r.label)}</span>${r.why ? `<small class="ap-why" id="ap-w-${esc(r.id)}">${esc(r.why)}</small>` : `<small class="ap-s">${esc(r.sub ?? '')}</small>`}</button>`;
+  const verbHtml = (r) => `<button type="button" class="ap-row ap-verb${partyVerb(r.id) ? ' ap-party' : ''}${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}" data-row="${esc(r.id)}" aria-disabled="${r.why ? 'true' : 'false'}"${r.why ? ` aria-describedby="ap-w-${esc(r.id)}"` : ''}><span class="ap-t">${esc(r.label)}</span>${r.why ? `<small class="ap-why" id="ap-w-${esc(r.id)}">${esc(r.why)}</small>` : `<small class="ap-s">${esc(r.sub ?? '')}</small>`}</button>`;
   const lineHtml = (r) => `<div class="ap-lead2"><span>${esc(r.text)}</span> <button type="button" class="ap-row${r.why ? ' off' : ''}" data-row="${esc(r.id)}" aria-disabled="${r.why ? 'true' : 'false'}">${esc(r.label)}</button></div>`;
   const exploreHtml = (list) => `<div class="ap-verbs" role="group" aria-label="Explore">${list.filter((r) => r.verb).map(verbHtml).join('')}</div>${list.filter((r) => r.line).map(lineHtml).join('')}${list.some((r) => r.top) ? `<div class="ap-list ap-friend">${list.filter((r) => r.top).map(rowHtml).join('')}</div>` : ''}<div class="ap-grid">${list.filter((r) => r.grid && !r.verb && !r.line && !r.top).map(rowHtml).join('')}</div>${list.some((r) => !r.grid && !r.verb && !r.line && !r.top) ? `<details class="ap-more"${moreOpen ? ' open' : ''}><summary>More</summary><div class="ap-list">${list.filter((r) => !r.grid && !r.verb && !r.line && !r.top).map(rowHtml).join('')}</div></details>` : ''}`;
 

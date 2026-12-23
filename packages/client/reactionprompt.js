@@ -13,6 +13,22 @@ import { ownerOf } from './shared/engine.js';
 import { esc } from './esc.js';
 import { gainsFromSlot } from './upcast.js';
 
+// #2084 (#2029 item 4, the 20 Dec rehearsal): the question after a hit offered "Divine Smite" and "Divine Smite (Paladin's Smite, no slot)" and said nothing of how they differ. Where one spell is offered both with a
+// slot and as a feature's free cast, each is named by what it costs and carries a line that says the difference. `options` as the question has them; the answer is a copy with `name` and `diff` set
+// (the `reaction` each sends is the same). An option with no twin keeps its name and has no `diff`.
+export function hitOptions(options = []) {
+  const freeOf = (o) => /^(.*) \((.*), no slot\)$/.exec(String(o.name ?? ''));
+  const spellOf = (o) => String(o.reaction ?? '').split('@')[0];
+  return options.map((o) => {
+    const twin = options.find((x) => x !== o && spellOf(x) === spellOf(o) && x.kind === 'spell');
+    if (!twin || o.kind !== 'spell') return { ...o };
+    const f = o.free ? freeOf(o) : null, tf = !o.free && twin.free ? freeOf(twin) : null;
+    if (f) return { ...o, name: `${f[1]}, free (${f[2]})`, diff: `No spell slot: spends a use of ${f[2]} instead.` };
+    if (tf) return { ...o, name: `${o.name} with a spell slot`, diff: `Spends a spell slot and keeps the free use of ${tf[2]}.` };
+    return { ...o };
+  });
+}
+
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
 
 // #2001: whether a state holds a question this viewer is to answer (a player's `prompt`, not the waiting notice others get; the DM's `pending`).
@@ -221,16 +237,16 @@ export function initReactionPrompt({ act, state, isDM, bring = () => {}, hush = 
     if (q.trigger === 'save') return lrCard(q, who, dm);
     if (q.trigger === 'reroll') return rerollCard(q, who, dm);
     if (q.trigger === 'light') return lightCard(q, who, dm);
-    const opts = q.options.map((o, i) => {
+    const opts = (q.trigger === 'ownHit' ? hitOptions(q.options) : q.options).map((o, i) => {       // #2084: a smite offered both ways is named by its cost
       const slots = o.slots ?? [], pick = slots.includes(slotPick[`${q.n}:${o.reaction}`]) ? slotPick[`${q.n}:${o.reaction}`] : slots[0];
       // A higher slot that gives the spell nothing more (Shield: +5 AC at any level) is not a choice: one button uses the lowest slot, and "Another slot" opens the row for a player who wants to spare the low ones.
       const own = `${q.n}:${o.reaction}`, gains = gainsFromSlot(SPELLS[String(o.reaction).split('@')[0]], S()?.entities[q.reactor], slots);
       const pickers = slots.length < 2 ? '' : gains || slotMore[own] ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>`
         : `<button type="button" class="rp-more" data-more="${esc(o.reaction)}"${sent ? ' disabled' : ''}>Another slot</button>`;
       // The question after a hit: the level buttons are the answers (#1927), one tap, one way to choose the level.
-      if (levelButtons(q, slots, gains)) return `<div class="rp-opt rp-lv${slots.length > 3 ? ` rp-lv-many rp-cols-${levelColumns(slots.length)}` : ''}" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>
+      if (levelButtons(q, slots, gains)) return `<div class="rp-opt rp-lv${slots.length > 3 ? ` rp-lv-many rp-cols-${levelColumns(slots.length)}` : ''}" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${o.diff ? `<div class="rp-cost rp-diff">${esc(o.diff)}</div>` : ''}
         <div class="rp-levels" role="group" aria-label="Use ${esc(o.name)} with a spell slot of level">${slots.map((l) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}" data-slot-now="${l}" aria-label="Use ${esc(o.name)} (${l === 0 ? 'free use' : `level ${l}`})"${sent ? ' disabled' : ''}>${lv(l)}</button>`).join('')}</div></div>`;
-      return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${pickers}
+      return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${o.diff ? `<div class="rp-cost rp-diff">${esc(o.diff)}</div>` : ''}${pickers}
         <button type="button" class="rp-take${critNote(o, q) ? ' rp-plain' : ''}" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${q.trigger === 'ownHit' ? ` aria-label="Use ${esc(o.name)}"` : ''}${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Use' : `Use ${esc(o.name)}${critNote(o, q) ? ' anyway' : ''}`}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
     const dmLine = dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : '';

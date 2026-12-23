@@ -16,7 +16,8 @@ import { lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim } 
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
-import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // #1765, #1823
+import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
+import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
@@ -278,7 +279,7 @@ const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: 
 const pace = () => paceFor({ table: S?.settings?.pace, mine: prefs.get('hextable.pace'), reduced: reducedMotion() });
 let hurry = false;          // #1860 (pace.js): a skip pressed while a foe's turn plays shows the rest of the run of foe turns at once, until a hero's turn or the end of the fight. #1886: false, true, or 'held' (a question waits: nothing is hurried, and the hurry goes on once it is answered)
 let dicing = null;          // #1870: the state of the update whose dice are flying now (set in `received`), else null
-let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 };      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
+let tookBack = false, snapping = false, floatRun = { id: 0, n: 0 }; const floatFree = new Map();      // snapping: the update being pushed is shown at once (R4: the renderer then animates nothing)
 const played = [];          // the last beats played on this device with their times, for tests: window.hextable.played
 const LASTSEEN = newLastSeen(), lastSeen = (st, ev, o) => lastSeen_(LASTSEEN, st, ev, o);
 const TL = createTimeline({
@@ -558,6 +559,12 @@ const NT = initNextTarget({
   size: () => ({ vw: innerWidth, vh: innerHeight }),
   covers: mapCovers,
   focus: (id, rect) => { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); },       // to the middle of the part of the map that shows, clear of the hint bar
+  // #2084 (#2029 item 10): and chosen where a tap would only choose it (the die then casts), else marked as V marks it (the hint bar names it; a tap takes it). The tap is the map's own (`R.onTap`), so every refusal is the engine's.
+  took: (id) => {
+    const t = S?.entities[id]; if (!t?.pos) return;
+    if (nextTake({ kind: mode.kind, most: waitFor?.most, n: waitFor?.n, picked: mode.picked }, id) === 'take') return R.onTap({ hex: { ...t.pos }, id, along: [id], pointer: 'keyboard' });
+    keyMark = { id, aim: aimKey(mode), turn: turnKeyNow(), sel: selId, taken: false }; refresh();
+  },
 });
 // #1839: the same, for the creature a key marked (kept apart from the line above, which phone-turns-1837.test.js pins by its text).
 function bringIn(id, rect = clearMap()) { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); }
@@ -1096,7 +1103,7 @@ function beat(ev, ctx) {
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
-    R.floater(f[0], f[1], f[2], ctx.instant ? floatRun.n++ * 0.28 : 0);
+    R.floater(f[0], f[1], f[2], floatDelay(floatFree, f[0], performance.now() / 1000, ctx.instant ? floatRun.n++ * 0.28 : 0));       // #2084: two numbers over one creature do not overlap
   }
   // A commanded creature's turn is its player's (A2): say so, and hand the card to them. `commandedTurn` is sent to that player alone.
   // A foe the party's caster holds by a Dominate spell (#1703): the prompt may come before the view marks it theirs (`commanded`), so it is said and the creature selected either way.
