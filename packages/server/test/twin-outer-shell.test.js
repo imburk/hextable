@@ -3,12 +3,15 @@
 // a keep with a tower whose only floors are above the ground. The same script runs in two worlds that differ only in what is inside the keep: the layout of its rooms, a door in its outer wall,
 // a secret door, a creature. Every player must be sent the same bytes in both, and each is sent the keep's outside (the twin would otherwise prove nothing).
 // Tried without its guard: taking the walls of every level of a column (not only its lowest at or above the ground) fails the room layout case (the windows of the storey under the roof), and a door
-// not sent cut out of its wall (not joined into it as a piece of wall) fails the door and the secret door cases.
+// not sent cut out of its wall (not joined into it as a piece of wall) fails the door and the secret door cases. Review of #2072: letting a column's ground go under the backdrop's land, or a level under the
+// ground give a stretch its wall, fails the cellar case; taking the wall from the level of the column's lowest floor fails the pit and the sunken floor cases; not joining the pieces of a wall along
+// their line (`joinLines`) fails the straightened wall's case.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as H from "../../rules/src/hex.js";
 import { HEX } from "../../rules/src/grid.js";
-import { newMap } from "../../rules/src/map.js";
+import { newMap, straightenMap } from "../../rules/src/map.js";
+import { straightRuns } from "../../rules/src/walls.js";
 import { twin } from "./twin.js";
 
 const block = (q0, q1, r0, r1) => { const o = []; for (let r = r0; r <= r1; r++) for (let q = q0; q <= q1; q++) o.push({ q, r }); return o; };
@@ -117,4 +120,64 @@ test("the outer shell (twin): a creature in the keep, alive or dead, or in the t
     assert.ok(byName(r.hidden.w, "The Warden") && !byName(r.plain.w, "The Warden"), `the hidden case happened (${name}): the creature is in one world only`);
     check(r);
   }
+});
+
+// Review of #2072: below the ground and along the outer edge. Each edit is made on a copy of the map put in its place, so the view's cache (kept by the map) is not
+// read for a map that has changed under it (a tile's `h` is not in its signature).
+const remap = (w, edit) => { const m = structuredClone(w.state.map); edit(m); w.state.map = m; };
+// A cellar under the keep (30 ft down) whose walls the DM straightened: its south wall is one straight piece where the ground floor's is a zigzag of hex sides, so a
+// shell that took its walls from the cellar would be told of it.
+const keepCellar = (m) => {
+  m.levels.push({ id: "kcellar", name: "Undercroft", z: -30, tiles: tilesOf(KEEP, "stone") });
+  m.walls.push(...straightRuns(outline(KEEP, "kcellar")).walls);
+  m.regions.push({ id: "kcellar", name: "The undercroft", level: "kcellar", hexes: KEEP.map(H.col), revealed: false });
+};
+// A cellar under the yard the party knows of (a hero fell into it): columns sent only as a cellar, 30 ft under the land.
+const yardCellar = (m) => {
+  m.levels.push({ id: "ycellar", name: "Cellar", z: -30, tiles: tilesOf(YARD, "stone") });
+  m.regions.push({ id: "ycellar", name: "The cellar", level: "ycellar", hexes: YARD.map(H.col), revealed: true });
+};
+// The shell stands on the land: no building's ground is under the backdrop's land, and no wall starts below it.
+function onLand(r) {
+  for (const n of ["Pat", "Sam"]) {
+    const sh = r.hidden.raw[n].filter((m) => m.state?.map?.shell).at(-1).state.map.shell;
+    assert.ok(sh.tiles.every((t) => t.base === 0) && sh.walls.every((w) => w.z0 >= 0), `${n}: the shell stands on the land, not in the cellar`);
+  }
+}
+
+test("the outer shell (twin): a cellar under the keep is not told, whether or not the party knows a cellar beside it", () => {
+  for (const known of [false, true]) {
+    const both = (w) => remap(w, (m) => { if (known) yardCellar(m); });
+    const r = twin(scenario, { hide: (w) => remap(w, (m) => { if (known) yardCellar(m); keepCellar(m); }), plain: both, at: 0 });
+    assert.ok(r.hidden.w.state.map.levels.some((l) => l.id === "kcellar") && !r.plain.w.state.map.levels.some((l) => l.id === "kcellar"), "the hidden case happened: a cellar under the keep in one world only");
+    if (known) assert.ok(r.hidden.raw.Pat.at(-1) && r.hidden.raw.Pat.some((m) => m.state?.map?.levels?.some((l) => l.id === "ycellar")), "the party was sent the cellar under the yard");
+    check(r);
+    onLand(r);
+  }
+});
+
+test("the outer shell (twin): a pit just inside the keep's outer wall is not told", () => {
+  const r = twin(scenario, { hide: (w) => remap(w, (m) => { delete m.levels.find((l) => l.id === "ground").tiles[H.col({ q: 7, r: 2 })]; }), plain: (w) => remap(w, () => {}), at: 0 });
+  assert.ok(!r.hidden.w.state.map.levels[0].tiles["7,2"] && r.plain.w.state.map.levels[0].tiles["7,2"], "the hidden case happened: the ground at the keep's west wall is a pit in one world only");
+  check(r);
+});
+
+test("the outer shell (twin): a sunken floor along the keep's outer wall is not told", () => {
+  const r = twin(scenario, { hide: (w) => remap(w, (m) => { m.levels.find((l) => l.id === "ground").tiles[H.col({ q: 8, r: 3 })].h = -2; }), plain: (w) => remap(w, () => {}), at: 0 });
+  assert.ok(r.hidden.w.state.map.levels[0].tiles["8,3"].h === -2 && !r.plain.w.state.map.levels[0].tiles["8,3"].h, "the hidden case happened: a floor along the keep's south wall is sunk 2 ft in one world only");
+  check(r);
+});
+
+test("the outer shell (twin): a secret door in a straightened outer wall of the keep is not told by the pieces of the wall", () => {
+  // The keep's south wall straightened in both worlds; in one a side of it is a secret door, which straightening lays along the wall (`seg`). The shell joins the pieces along their line (`joinLines`).
+  const h = { q: 9, r: 3 }, side = HEX.DIRS.findIndex(([dq, dr]) => dq === 0 && dr === 1);
+  const straight = (secret) => (w) => remap(w, (m) => {
+    if (secret) { edgeWall({ state: { map: m } }, h, side); m.objects.push({ id: "secret1", def: "secret-door", level: "ground", at: h, edge: side, state: "secret" }); }
+    const s = straightenMap(m, { level: "ground" });
+    assert.ok(s.merged.length && s.same, "the ground floor's walls are straightened, blocking as before");
+    m.walls = s.map.walls; m.objects = s.map.objects;
+  });
+  const r = twin(scenario, { hide: straight(true), plain: straight(false), at: 0 });
+  assert.ok(r.hidden.w.state.map.objects.find((o) => o.id === "secret1")?.seg && !r.plain.w.state.map.objects.some((o) => o.id === "secret1"), "the hidden case happened: a secret door lies along the straight wall in one world only");
+  check(r);
 });

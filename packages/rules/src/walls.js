@@ -126,10 +126,21 @@ export const reachOf = (G) => G.cornerReach + 0.02;
 export const SQUARE_CLIP = 2.5 + 0.02;
 // The stretches of a wall that lie within `reach` of any of these cell centres, or, with
 // `box` set, within `box` feet of one along each axis (a square).
+// On hexes a straight wall half way between two strips of cells (walls.js `straightRuns`: along a hex axis, 3/4 of a corner's reach from the centres on either side) is
+// sent whole along each sent cell beside it: the stretch its two sides on that line cover, half a cell's width (2.5 ft) each way of the centre's foot on the line, which
+// a corner's reach (1.94 ft each way there) leaves short, so the pieces stood apart at every corner (#2072, DEBT T419 a). The next cell's stretch starts where this one
+// ends, so no more of the wall is sent beside a cell that is not.
+const STRIP_OFF = HEX.cornerReach * 0.75, STRIP_HALF = HEX.cornerReach * Math.sqrt(3) / 2, HEX_AXES = [[1, 0], [0.5, Math.sqrt(3) / 2], [-0.5, Math.sqrt(3) / 2]];
 export function clipWall(w, centres, reach = reachOf(HEX), box = 0) {
   const REACH = reach;
   const [ax, ay] = w.a, dx = w.b[0] - ax, dy = w.b[1] - ay, len2 = dx * dx + dy * dy, spans = [];
+  const len = Math.sqrt(len2), ux = dx / len, uy = dy / len;
+  const strip = !box && len > 0 && HEX_AXES.some(([x, y]) => Math.abs(ux * y - uy * x) < 1e-4);
   for (const [cx, cy] of centres) {
+    if (strip && Math.abs(Math.abs(ux * (cy - ay) - uy * (cx - ax)) - STRIP_OFF) < 0.01) {
+      const u = ux * (cx - ax) + uy * (cy - ay), t0 = Math.max(0, (u - STRIP_HALF) / len), t1 = Math.min(1, (u + STRIP_HALF) / len);
+      if (t1 - t0 > 1e-9) spans.push([t0, t1]);                    // a wall that only meets the stretch's end lies beside the next cell
+    }
     if (box) {                                                     // the segment's part inside the box round this centre
       let t0 = 0, t1 = 1;
       for (const [d, v, c] of [[dx, ax, cx], [dy, ay, cy]]) {

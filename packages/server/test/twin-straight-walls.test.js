@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as H from "../../rules/src/hex.js";
+import { HEX } from "../../rules/src/grid.js";
 import { newMap, straightenMap } from "../../rules/src/map.js";
 import { edgeSegment } from "../../rules/src/walls.js";
 import { twin } from "./twin.js";
@@ -76,4 +77,66 @@ test("a straightened wall of a building seen from outside (twin): an undiscovere
   assert.equal(shell?.tiles.length, HALL.length, "the building's shell was sent");
   const longest = Math.max(...shell.walls.map(len));
   assert.ok(longest > 35, `the shell's longest wall is ${longest.toFixed(1)} ft`);
+});
+
+// #2072 (DEBT T419 a): the front wall of a row of cells, straightened, seen from the corridor in front of them. The wall runs half way between the cells' row and the corridor's,
+// 2.17 ft from the corridor's centres, where a corner's reach (walls.js `clipWall`) covers only 1.94 ft each way of a centre's foot: the wall came as a row of pieces with gaps
+// at the corners. Now each corridor cell is sent the stretch its own two sides cover, 2.5 ft each way, so the wall along the corridor is one piece; and none of it past the
+// corridor's ends, where neither side is sent. The two worlds differ in what lies past the ends: the wall runs on there (as a wall, as a window, with a secret door in it), or
+// stops at the corridor's end. Tried without its guard (the reach alone): the worlds differ (the wall that stops at the corridor's end comes whole, the one that runs on is cut
+// at the reach, short of it) and the wall comes in pieces; with the stretch twice as wide, given to a centre at any distance from the line, or a wall that only meets a
+// stretch's end sent as a piece of no length, the worlds differ.
+const ROW = -2, C0 = -2, C1 = 3, CORRIDOR = Array.from({ length: C1 - C0 + 1 }, (_, i) => H.col({ q: C0 + i, r: ROW + 1 }));
+function gaolMap(beyond) {
+  const tiles = Object.fromEntries(H.range({ q: 0, r: 0 }, 9).map((h) => [H.col(h), { t: "stone" }]));
+  const walls = [], objects = [];
+  // The corridor's own sides: 2 to a cell. Past its ends, 3 cells' more each way (`beyond`: "wall", "window", "door"; or null, the wall stops at the corridor's ends).
+  const sides = beyond ? zigzag(ROW, C0 - 3, 2 * (C1 - C0 + 1) + 12) : zigzag(ROW, C0, 2 * (C1 - C0 + 1));
+  sides.forEach((s, i) => {
+    const past = beyond && (i < 6 || i >= sides.length - 6), [a, b] = edgeSegment(s.at, s.edge);
+    if (past && beyond === "door" && i === sides.length - 3) objects.push({ id: "sd", def: "secret-door", level: "ground", at: s.at, edge: s.edge, state: "secret" });
+    else walls.push({ id: `w${i}`, level: "ground", a, b, kind: past && beyond === "window" ? "window" : "wall" });
+  });
+  // The hall south of the corridor is seen from it (and revealed); the cells north of the wall and the corridor's row past its ends are not.
+  const hall = Object.keys(tiles).filter((k) => H.parse(k).r > ROW + 1), cells = Object.keys(tiles).filter((k) => H.parse(k).r <= ROW + 1 && !CORRIDOR.includes(k));
+  const doc = newMap({ id: "gaol", name: "Gaol", starts: [{ q: 0, r: ROW + 1 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles }], walls, objects,
+    regions: [{ id: "corridor", name: "Corridor", level: "ground", hexes: CORRIDOR, revealed: true }, { id: "hall", name: "Hall", level: "ground", hexes: hall, revealed: false },
+      { id: "cells", name: "Cells", level: "ground", hexes: cells, revealed: false }] });
+  const r = straightenMap(doc);
+  assert.ok(r.same && r.merged.length, "the front wall is straightened");
+  return r.map;
+}
+function gaolTwin(beyond) {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      w.state.entities.fighter.owner = w.ids.Pat;
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const id of Object.keys(w.state.entities)) if (id !== "fighter") delete w.state.entities[id];
+      w.state.entities.fighter.pos = { q: 0, r: ROW + 1, z: 0 };            // in the corridor when the map is loaded, so only the corridor is revealed
+    },
+    steps: [
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 1, r: ROW + 1 } } },
+      { by: "Pat", send: { t: "sync" } },
+      { by: "Pat", send: { t: "history", limit: 200 } },
+    ],
+  }, { hide: (w) => w.must({ type: "loadMap", map: gaolMap(beyond) }), plain: (w) => w.must({ type: "loadMap", map: gaolMap(null) }), at: 0 });
+  const views = r.hidden.raw.Pat.filter((m) => m.state?.map?.walls);
+  assert.ok(views.length, "Pat was sent the map");
+  return { r, map: views.at(-1).state.map };
+}
+// The stretch of the corridor's cells along the wall: from 2.5 ft west of the first's centre to 2.5 ft east of the last's.
+const along = () => { const c0 = HEX.center({ q: C0, r: ROW + 1 }), c1 = HEX.center({ q: C1, r: ROW + 1 }); return [c0[0] - 2.5, c1[0] + 2.5]; };
+
+test("a straightened front wall (twin): sent whole along the corridor, and nothing of it past the corridor's ends, whatever runs on there", () => {
+  for (const beyond of ["wall", "window", "door"]) {
+    const { r, map } = gaolTwin(beyond);
+    const [x0, x1] = along(), past = (m) => [...m.walls.map((w) => [w.a, w.b]), ...m.objects.filter((o) => o.seg).map((o) => [o.seg.a, o.seg.b])].some((ps) => ps.some((p) => p[0] < x0 - 1 || p[0] > x1 + 1));
+    assert.ok(past(r.hidden.w.state.map) && !past(r.plain.w.state.map), `the hidden case happened (${beyond}): the wall runs on past the corridor in one world only`);
+    if (beyond === "door") assert.ok(r.hidden.w.state.map.objects.some((o) => o.id === "sd" && o.seg), "the secret door lies along the straight wall past the corridor's end");
+    const front = map.walls.filter((w) => Math.abs(w.a[1] - w.b[1]) < 1e-6);
+    assert.equal(front.length, 1, `the front wall is sent as one piece, not ${front.length}`);
+    assert.ok(Math.abs(front[0].a[0] - x0) < 1e-6 && Math.abs(front[0].b[0] - x1) < 1e-6, `from ${x0} to ${x1}: sent ${front[0].a[0]} to ${front[0].b[0]}`);
+    assert.ok(!map.objects.some((o) => o.id === "sd") && !JSON.stringify(r.hidden.raw.Pat).includes("window"), "nothing past the corridor is sent");
+  }
 });

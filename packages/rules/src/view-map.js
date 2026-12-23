@@ -3,7 +3,7 @@
 import { gridOf, col, parse } from './grid.js';
 import { memoryOf, nameSent, partyView, rememberedAs, sightRule, tileSent } from './vision.js';
 import { lightAt, lightSources } from './sight.js';
-import { barriers, clipWall, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP, WALL_KINDS } from './walls.js';
+import { barriers, clipWall, crosses, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP, WALL_KINDS } from './walls.js';
 import { isPile, openContents, pileOpen } from './engine.js';
 import { pick } from './view-seen.js';
 
@@ -38,7 +38,9 @@ const mapCache = new WeakMap();
 //   - every building of the map is sent, not only one beside a tile that is sent;
 //   - each column has its own top, the highest surface of the map in it at or above its ground (a tower over a roof, a wall-walk over the gate): what is seen from above, never a floor under it;
 //   - a column whose top stands more than ROOF_CLEAR over its ground is roofed even with no floor under it (a roof or a wall-walk over air);
-//   - an outer wall comes from the lowest level of its own column at or above the ground, and stands from the building's ground to that column's top.
+//   - no column's ground is under the backdrop's land (`land.z`, else the datum): a cellar the party knows beside it does not take the ground down to the cellar, so a cellar under the building is never above the ground;
+//   - the wall of each stretch of the outline is that of the lowest level at or above the ground with a wall (or a door) across the line between the centres of the column inside and the cell outside, whatever floor
+//     the column has or lacks (a pit or a sunken floor just inside the wall is not told by a wall missing), and stands from the building's ground to that column's top.
 // What is inside is told no more than before: the rooms' walls, the doors (a door not sent is a piece of wall), a secret door, objects, creatures and the levels between the ground and the top are not in it.
 // A map without a backdrop has the shell as above.
 export const ROOF_CLEAR = 5;
@@ -87,6 +89,8 @@ function shellOf(map, G, sentLevels, objectIds) {
   // The ground the party knows of a sent column is the lowest surface it was sent a tile of there at or above the map's datum (z 0: the map format has no other, and a new map's first level stands at 0), and only when it has none at or above
   // the datum its highest: a lawn over an explored cellar is 0 (never -10), the floor under an explored upper room is the ground (never the room), a column sent only as a cellar is -10. Not the level with most tiles
   // (a cellar the party has seen that is larger than the lawn over it would be ground) and not the highest (two upper rooms over a hidden floor would raise it). It reads what was sent of that column alone, and what is hidden never.
+  // #2072 (review): in the open no ground is under the backdrop's land (the map's datum when it names none): a column sent only as a cellar is no ground to the columns round it.
+  const land = wide ? (map.backdrop.land?.z ?? 0) : -Infinity;
   const sent = new Map();
   for (const l of sentLevels) for (const k in l.tiles) {
     const z = l.z + (l.tiles[k].h ?? 0), at = sent.get(k);
@@ -114,7 +118,7 @@ function shellOf(map, G, sentLevels, objectIds) {
       ring = next;
     }
   }
-  const groundNear = (k) => near.get(k) ?? globalLo;
+  const groundNear = (k) => Math.max(near.get(k) ?? globalLo, land);
   // A column is roofed when its surfaces at or above its ground span more than ROOF_CLEAR.
   const cols = new Map();
   for (const [k, a] of all) {
@@ -142,6 +146,21 @@ function shellOf(map, G, sentLevels, objectIds) {
   tiles.sort((p, q) => (p.k < q.k ? -1 : p.k > q.k ? 1 : 0));
   const inB = (x, y) => of.get(col(G.cell(x, y))) ?? null;
   const pieces = [];
+  // A door not sent as an object is a piece of wall, as the doorway of a keep seen from outside (its state is not told), and is joined to the wall along its line (`joinLines`); one that is sent leaves its doorway, with the wall over it. Nothing else is: a lever or a chest on an edge is no part of the outside.
+  const doors = map.objects.filter((o) => objectDef(o)?.kind === 'door' && objectSegment(o, G)).map((o) => { const seg = objectSegment(o, G); return { level: o.level, kind: 'wall', a: seg[0], b: seg[1], sent: objectIds.has(o.id) }; });
+  const joined = joinLines([...map.walls.filter((x) => WALL_KINDS[x.kind] && x.kind !== 'rail'), ...doors.filter((d) => !d.sent)]);
+  // #2072 (review): in the open, the wall of a stretch is that of the lowest level at or above the ground of the column inside it that has a wall (or a door) across the line from that column's centre to the one outside it,
+  // whatever the column has or lacks of a floor (a pit or a sunken floor just inside the wall tells nothing), and a tower over air has the walls of its own lowest level. Memoised by the pair of columns.
+  const zOf = new Map(map.levels.map((l) => [l.id, l.z])), lowest = new Map(), across = [...joined, ...doors.filter((d) => d.sent)];
+  const lowestWall = (inK, outK, ground) => {
+    const key = `${inK}|${outK}`;
+    if (lowest.has(key)) return lowest.get(key);
+    const p = G.center(parse(inK)), q = G.center(parse(outK));
+    let z = Infinity;
+    for (const w of across) { const wz = zOf.get(w.level); if (wz !== undefined && wz >= ground - EPS && wz < z && crosses(p, q, w.a, w.b)) z = wz; }
+    lowest.set(key, z);
+    return z;
+  };
   // `lift`: the wall stands from that far over the ground (over a door that is sent as an object).
   const consider = (level, a, b, kind, lift = 0) => {
     const lv = map.levels.find((l) => l.id === level), dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
@@ -153,20 +172,20 @@ function shellOf(map, G, sentLevels, objectIds) {
       const t = (i + 0.5) / n, mx = a[0] + dx * t, my = a[1] + dy * t, b1 = inB(mx + nx * SIDE, my + ny * SIDE), b2 = inB(mx - nx * SIDE, my - ny * SIDE);
       let hit = null;
       if (b1 !== b2 && (b1 !== null || b2 !== null)) {
-        const bld = b1 ?? b2, at = G.cell(mx + (b1 !== null ? nx : -nx) * SIDE, my + (b1 !== null ? ny : -ny) * SIDE), f = info[bld];
+        const bld = b1 ?? b2, s = b1 !== null ? 1 : -1, at = G.cell(mx + s * nx * SIDE, my + s * ny * SIDE), f = info[bld];
         // Only the ground floor's wall is the building's (a level under the ground is dropped, an upper floor's or an attic's is inside), from the ground to the top.
-        // #2072: in the open, the ground floor and the top of the wall's own column.
-        const c = wide ? cols.get(col(at)) : null, floor = c ? c.lz : f.floor, top = c ? c.hi : f.top;
-        if (lv.tiles[col(at)] && Math.abs(lv.z - floor) < EPS && f.base + lift < top) hit = { bld, z0: f.base + lift, z1: top };
+        // #2072: in the open, the lowest wall of that stretch at or above the ground (`lowestWall`) and the top of the wall's own column.
+        if (wide) {
+          const c = cols.get(col(at)), out = G.cell(mx - s * nx * SIDE, my - s * ny * SIDE);
+          if (Math.abs(lv.z - lowestWall(col(at), col(out), c.g)) < EPS && f.base + lift < c.hi) hit = { bld, z0: f.base + lift, z1: c.hi };
+        } else if (lv.tiles[col(at)] && Math.abs(lv.z - f.floor) < EPS && f.base + lift < f.top) hit = { bld, z0: f.base + lift, z1: f.top };
       }
       if (hit && run && run.bld === hit.bld && run.z0 === hit.z0 && run.z1 === hit.z1 && run.kind === kind) run.b = [r2(a[0] + dx * ((i + 1) / n)), r2(a[1] + dy * ((i + 1) / n))];
       else { close(); if (hit) run = { a: [r2(a[0] + dx * (i / n)), r2(a[1] + dy * (i / n))], b: [r2(a[0] + dx * ((i + 1) / n)), r2(a[1] + dy * ((i + 1) / n))], z0: hit.z0, z1: hit.z1, kind, bld: hit.bld }; }
     }
     close();
   };
-  // A door not sent as an object is a piece of wall, as the doorway of a keep seen from outside (its state is not told), and is joined to the wall along its line (`joinLines`); one that is sent leaves its doorway, with the wall over it. Nothing else is: a lever or a chest on an edge is no part of the outside.
-  const doors = map.objects.filter((o) => objectDef(o)?.kind === 'door' && objectSegment(o, G)).map((o) => { const seg = objectSegment(o, G); return { level: o.level, kind: 'wall', a: seg[0], b: seg[1], sent: objectIds.has(o.id) }; });
-  for (const w of joinLines([...map.walls.filter((x) => WALL_KINDS[x.kind] && x.kind !== 'rail'), ...doors.filter((d) => !d.sent)])) consider(w.level, w.a, w.b, w.kind);
+  for (const w of joined) consider(w.level, w.a, w.b, w.kind);
   for (const d of doors) if (d.sent) consider(d.level, d.a, d.b, 'wall', WALL_FEET);
   // A piece that stands inside another of the same stretch is the same wall.
   const same = (p, q) => p.bld === q.bld && p.kind === q.kind && p.a[0] === q.a[0] && p.a[1] === q.a[1] && p.b[0] === q.b[0] && p.b[1] === q.b[1];

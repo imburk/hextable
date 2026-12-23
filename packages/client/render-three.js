@@ -260,18 +260,18 @@ export function levelTag({ lvl, here, selected = false, phone = false }) {
   return { label: other ? lvl.words : '', inline: true, corner: selected && !other ? lvl.words : '' };
 }
 
+// #2072: whether a creature's place changed level (5 ft or more up or down: a fall, a stair, a place), for the view to follow it; and whether a place is below the land of the map (its backdrop's, else z 0).
+export const levelChanged = (was, is) => !!was && !!is && Math.abs((is.z ?? 0) - (was.z ?? 0)) >= 5;
+export const belowLand = (pos, map) => !!pos && (pos.z ?? 0) < (map?.backdrop?.land?.z ?? 0);
+// #2072 (KT52 finding 2): the ground an open shell's mist stands on. The outer shell (a map with a backdrop's land) is the buildings on the land: view-map.js shellOf never gives
+// one a ground under the land (review of #2072), and the mist stands on the land whatever base it is sent, never as a grey floor at a cellar's height round a hero down there.
+export const shellMistBase = (t, map) => (map?.backdrop?.land ? Math.max(t.base, map.backdrop.land.z ?? 0) : t.base);
+
 // The surfaces of a column a tap may land on: those at or below the ceiling, the test three-build.js uses to hide a level (a floor drawn away must not take the tap meant for the one beneath).
 // The DM's own look through the players' eyes (#2032): his desk is sent the whole map and draws all of it; with `?look=players` on the address (or `hextable.look` = players kept in the browser)
 // the parts of a building the cut-away opens that the party has not explored are drawn as grey mist, as a player would have them.
 const playersLook = () => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('look') === 'players' || globalThis.localStorage?.getItem('hextable.look') === 'players'; } catch { return false; } };
 // The top of the shell a creature of the party (or the one the app looks at) is inside, in feet, else null: its column is one of the shell's, and its floor is more than 5 ft under the roof (#2034).
-// #2072: whether a creature's place changed level (5 ft or more up or down: a fall, a stair, a place), for the view to follow it; and whether a place is below the land of the map (its backdrop's, else z 0).
-export const levelChanged = (was, is) => !!was && !!is && Math.abs((is.z ?? 0) - (was.z ?? 0)) >= 5;
-export const belowLand = (pos, map) => !!pos && (pos.z ?? 0) < (map?.backdrop?.land?.z ?? 0);
-// #2072 (KT52 finding 2): the ground an open shell's mist stands on. The outer shell (a map with a backdrop's land) is the buildings on the land: a column whose ground the
-// view worked out from a cellar the party was sent (view-map.js shellOf: the ground nearest the tiles sent) is inside the rock, so its mist stands on the land, never as a
-// grey floor at the cellar's height round a hero down there (it is then over the ceiling and cut).
-export const shellMistBase = (t, map) => (map?.backdrop?.land ? Math.max(t.base, map.backdrop.land.z ?? 0) : t.base);
 function shellTop(s, selected, yard = null) {
   const sh = s.map.shell;
   if (!sh?.tiles.length) return null;

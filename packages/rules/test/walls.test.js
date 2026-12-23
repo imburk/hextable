@@ -8,7 +8,7 @@ import * as H from "../src/hex.js";
 import { lintMap, newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { viewEvents } from "../src/view.js";
-import { barriers, center, crosses, edgeSegment } from "../src/walls.js";
+import { barriers, center, clipWall, crosses, edgeSegment } from "../src/walls.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -194,4 +194,20 @@ test("the linter holds object definitions and placed objects to the vocabulary",
   assert.match(map((m) => { m.objects.push({ ...m.objects[0] }); }), /used twice/);
   assert.match(map((m) => { m.walls[0].a = [1, "x"]; }), /needs two points/);
   assert.match(map((m) => { m.objects[0].at = { q: 40, r: 0 }; }), /not on a hex of its level/);
+});
+
+test("a straight wall half way between two rows is sent whole along each sent cell beside it, and no further (#2072, DEBT T419 a)", () => {
+  // The line between rows -2 and -1 (2.17 ft from the centres of each), from x = -30 to 30. The cells (0,-1) and (1,-1) beside it are sent.
+  const y = center({ q: 0, r: -1 })[1] - 5 * Math.sqrt(3) / 4, wall = { id: "w", level: "ground", kind: "wall", a: [-30, y], b: [30, y] };
+  const near = (u, v) => Math.abs(u - v) < 1e-9;
+  const one = clipWall(wall, [center({ q: 0, r: -1 })]);
+  assert.equal(one.length, 1);
+  assert.ok(near(one[0].a[0], -5) && near(one[0].b[0], 0), `one cell: its own two sides' stretch, -5 to 0 (sent ${one[0].a[0]} to ${one[0].b[0]})`);
+  const two = clipWall(wall, [center({ q: 0, r: -1 }), center({ q: 1, r: -1 })]);
+  assert.ok(two.length === 1 && near(two[0].a[0], -5) && near(two[0].b[0], 5), "two cells side by side: one piece, no gap at the corner between them");
+  // A wall that only meets the end of a cell's stretch lies beside the next cell: nothing of it is sent, not even a piece of no length.
+  assert.deepEqual(clipWall({ ...wall, a: [-5, y], b: [20, y] }, [center({ q: -1, r: -1 })]), []);
+  // A wall at another distance (through the middle of the row) is clipped by the corner's reach as before.
+  const mid = clipWall({ ...wall, a: [-30, center({ q: 0, r: -1 })[1]], b: [30, center({ q: 0, r: -1 })[1]] }, [center({ q: 0, r: -1 })]);
+  assert.ok(mid.length === 1 && Math.abs(mid[0].b[0] - mid[0].a[0] - 2 * (5 / Math.sqrt(3) + 0.02)) < 1e-6, "a wall through the centre: the corner's reach each way");
 });
