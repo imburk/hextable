@@ -9,7 +9,7 @@
 // It shows only what the view gives; a creature's controller and the DM see these controls.
 import { CONTENT, SPELLS, rollLabel } from './shared/content/index.js';
 import { targetCount } from './shared/effects.js';
-import { blocked, current, FT, checkBonus, inFight, fromPool } from './shared/engine.js';
+import { blocked, current, FT, checkBonus, inFight, fromPool, targetsFor } from './shared/engine.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gridOf } from './shared/grid.js';
 import { conditionName, modifiers } from './shared/modifiers.js';
@@ -397,6 +397,18 @@ export function freeSpells(f) {
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 }
 
+// #2080: who a pool of healing (Lay On Hands) may be aimed at, in the order the card lists them. `list` are the creatures within reach (the engine's `targetsFor`); first an ally who is dying
+// (0 Hit Points, not Stable), then a Stable one at 0, then another hurt ally, then `e` itself, then the other allies, then everyone else; by name within each.
+const poolRank = (e, x) => {
+  const ally = x.id !== e.id && x.side === e.side;
+  if (ally && x.hp <= 0) return x.cond?.stable ? 1 : 0;
+  if (ally && x.hp < x.maxHp) return 2;
+  return x.id === e.id ? 3 : ally ? 4 : 5;
+};
+export const poolTargets = (e, list) => [...list].sort((a, b) => poolRank(e, a) - poolRank(e, b) || String(a.name).localeCompare(b.name));
+// The Hit Points the card starts with for this target: what brings a dying ally to 1 (never more than the pool has), else 0.
+export const poolFill = (e, x, left) => (x && x.side === e.side && x.hp <= 0 ? Math.min(left, 1) : 0);
+
 export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, castSpell }) {
   const S = () => state();
   const root = h('div', { id: 'cp', hidden: true });
@@ -481,18 +493,22 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
 
   // ---------- Lay On Hands: a number of Hit Points and conditions to remove ----------
   function poolPanel(e, f) {
-    const a = f.action, left = usesLeft(e, f), st = mem(`${e.id}:${f.id}`, () => ({ target: e.id, amount: 0, cure: [] }));
-    if (!S().entities[st.target]) st.target = e.id;
-    const sel = h('select', { id: 'cp-target', 'aria-label': 'Target', onchange: () => { st.target = sel.value; } },
-      ...creatures(e).map((x) => h('option', { value: x.id, text: `${x.id === e.id ? 'Yourself' : x.name}${seen(x)}`, selected: x.id === st.target })));
+    // `st.picked` and `st.typed`: the player chose a target or wrote a number. Until then the card takes the first of the list and what brings them to 1 (#2080).
+    const a = f.action, left = usesLeft(e, f), st = mem(`${e.id}:${f.id}`, () => ({ target: e.id, amount: 0, cure: [], picked: false, typed: false }));
+    const near = new Set(targetsFor(S(), e, { feature: f.id })), list = poolTargets(e, creatures(e).filter((x) => near.has(x.id)));       // #2080: only who is within reach, as the engine judges it
+    if (!st.picked || !near.has(st.target)) { st.target = list[0]?.id ?? e.id; st.picked = false; }
+    const fill = () => poolFill(e, S().entities[st.target], left);
+    if (!st.typed) st.amount = fill();
+    const sel = h('select', { id: 'cp-target', 'aria-label': 'Target', onchange: () => { st.target = sel.value; st.picked = true; if (!st.typed) { st.amount = fill(); amount.value = st.amount; } } },
+      ...list.map((x) => h('option', { value: x.id, text: `${x.id === e.id ? 'Yourself' : x.name}${seen(x)}`, selected: x.id === st.target })));
     const amount = h('input', { id: 'cp-amount', type: 'number', min: 0, max: left, step: 1, inputMode: 'numeric', value: st.amount, 'aria-label': 'Hit Points to restore',
-      oninput: () => { st.amount = Math.max(0, Math.floor(Number(amount.value) || 0)); } });
+      oninput: () => { st.typed = true; st.amount = Math.max(0, Math.floor(Number(amount.value) || 0)); } });
     const conds = a.cure?.conditions ?? [];
     return {
       key: `${e.id}:${f.id}`, title: f.name, note: `${left} Hit Points left in the pool. Reach 5 ft. ${TIME[a.time]}.`,
       body: [
         h('label', { class: 'cp-f' }, h('span', { text: 'Who' }), sel),
-        h('label', { class: 'cp-f' }, h('span', { text: 'Hit Points to restore' }), h('div', { class: 'cp-row' }, amount, h('button', { type: 'button', id: 'cp-all', text: 'All left', onclick: () => { st.amount = left; amount.value = left; } }))),
+        h('label', { class: 'cp-f' }, h('span', { text: 'Hit Points to restore' }), h('div', { class: 'cp-row' }, amount, h('button', { type: 'button', id: 'cp-all', text: 'All left', onclick: () => { st.typed = true; st.amount = left; amount.value = left; } }))),
         ...(conds.length ? [h('div', { class: 'cp-f' }, h('span', { text: `Remove a condition (${a.cure.cost} Hit Points each)` }), ...conds.map((c) => h('label', { class: 'cp-check' },
           h('input', { type: 'checkbox', 'data-cure': c, checked: st.cure.includes(c), onchange: (ev) => { st.cure = ev.target.checked ? [...st.cure, c] : st.cure.filter((x) => x !== c); } }), h('span', { text: conditionName(c) }))))] : []),
       ],
@@ -957,7 +973,9 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
   };
 
   // ---------- the buttons of the action bar ----------
-  const panelOf = (e, f, o) => ({ modes: modesPanel, choice: choicePanel, form: formPanel, pool: poolPanel, targets: targetsPanel, exchange: exchangePanel, swap: swapPanel, free: freePanel, evoker: evokerPanel, repel: repelPanel, prey: preyPanel, hurl: hurlPanel, slot: slotPanel })[kindOf(f)](e, f, o);
+  // #2080: a pool's card opened anew (not the one a refusal opens again, which keeps the choice) is filled afresh: who is dying may have changed.
+  const fresh = (e, f) => { const st = ui[`${e.id}:${f.id}`]; if (st && kindOf(f) === 'pool') st.picked = st.typed = false; };
+  const panelOf = (e, f, o) => (fresh(e, f), ({ modes: modesPanel, choice: choicePanel, form: formPanel, pool: poolPanel, targets: targetsPanel, exchange: exchangePanel, swap: swapPanel, free: freePanel, evoker: evokerPanel, repel: repelPanel, prey: preyPanel, hurl: hurlPanel, slot: slotPanel })[kindOf(f)](e, f, o));
   function buttons(e) {
     const out = chooserButtons(S(), e).map(({ label, sub, cls, why, feature, f }) => ({ label, sub, cls, why, feature, onClick: () => show(panelOf(e, f)) }));
     if (metamagicKnown(e).length && spellsToCast(e).length) {

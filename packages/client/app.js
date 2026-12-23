@@ -20,7 +20,7 @@ import { initNextTarget, visibleRect, inView } from './nexttarget.js';       // 
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows } from './hints.js';       // #1750, #1820, #1884, #1910
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
-import { tagTap, tagHit } from './armedtap.js';       // #1897
+import { tagTap, tagHit, meleeInstead, memoFor } from './armedtap.js';       // #1897
 import { aimableIn } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
@@ -32,12 +32,12 @@ import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fiss
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
-import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
+import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply, rollMode as attackRollMode } from './shared/engine.js';
 import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, baked, fitting, isWeapon, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt } from './shared/space.js';
-import { tapAttack, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
+import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
 import { SAVES_PAST_COVER } from './shared/effects.js';      // #1763: the saves the engine judges with no cover (Sacred Flame), so the aim hint names none
@@ -61,7 +61,7 @@ import { menuPlan } from './menuplan.js';       // docs/specs/menu.md: the rows 
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords, playsIt, poorStrike, reachWords, blockedDoor, imbuedAttack } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, removeAsk } from './givepanel.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
@@ -95,7 +95,7 @@ import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from '
 import { createTimeline, paceFor, settle, placingSkips, placingStays } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent } from './logview.js';
-import { weaponName as heldName } from './shared/weapons.js';
+import { weaponName as heldName, attackRefusal, spareStrike } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
@@ -437,6 +437,32 @@ function outsideHint(e) {
   if (!S.encounter || S.encounter.id !== o.enc || inFight(S, e.id) || !up(e)) { stoodOut.delete(e.id); return ''; }
   return o.text;
 }
+const tapMemos = {};       // #2080: the suggestion's own walk memos (armedtap.js `memoFor`), apart from the armed walk's `walkMemo`
+// #2080: the attack a tap on `foe` would rather make than a ranged one at Disadvantage (armedtap.js `meleeInstead`): { id, walk? } or null. A granted attack (Flurry of Blows) is left as picked.
+function meleeOver(e, foe, d, id) {
+  const pick = (e.attacks ?? []).find((a) => a.id === id);
+  if (!pick || pick.type !== 'ranged' || granted(S, e)) return null;
+  const melee = e.attacks.filter((a) => a.type === 'melee' && a.time !== 'bonus' && !spareStrike(e, a) && !attackRefusal(S, e, a, true))
+    .map((a) => ({ a, v: attackScore(S, e, a, d, foe).value })).sort((x, y) => y.v - x.v).map((x) => x.a);
+  return meleeInstead(pick, {
+    melee,
+    disadvantaged: (a, from) => {       // a melee attack whose roll cannot be judged is not offered
+      try {
+        const at = from ? { ...S, entities: { ...S.entities, [e.id]: { ...e, pos: { ...from } } } } : S, me = at.entities[e.id];
+        return attackRollMode(at, me, foe, imbued(at, me, a)).mode === 'dis';
+      } catch { return a.type !== 'ranged'; }
+    },
+    inReach: (a) => { try { return targetsFor(S, e, { attack: a.id }).includes(foe.id); } catch { return false; } },
+    walkTo: (a) => {
+      if (!walkOk(e)) return null;
+      const memo = memoFor(tapMemos, stamp, `${e.id}|${a.id}`, newWalkMemo, WALK_TRIES);
+      if (!memo) return null;
+      memo.until = performance.now() + walkBudgetMs(300, memo.retries);
+      const plan = walkPlan(e, foe.id, { id: a.id }, memo);
+      return plan.ok && !tapAsk(S, e, plan.hex, () => memo.opts) ? plan : null;
+    },
+  });
+}
 let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
 function tapHint(e) {
   tapNow = null;
@@ -450,7 +476,11 @@ function tapHint(e) {
   }
   if (!best) return '';
   if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, spell: best.plan.cantrip.id, words: cantripWords(best.plan.cantrip) };
-  return tapWords(best.plan, name(best.f.id));
+  const over = best.plan.weapon && meleeOver(e, best.f, best.d, best.plan.weapon.id);       // #2080
+  if (!over) return tapWords(best.plan, name(best.f.id));
+  const a = e.attacks.find((x) => x.id === over.id), w = imbuedAttack(S, e, a);
+  const words = tapWords({ ...best.plan, weapon: { id: a.id, name: a.name, bonus: w.bonus ?? 0, damage: w.damage } }, name(best.f.id));
+  return over.walk ? words.replace(': ', `: walk ${Math.round(over.walk.cost)} ft, then `) : words;
 }
 // #1846: a spell armed from the sheet that folded it (nothing to choose) gives it back on Cancel, open at the group it came from. `sheetBeforeAim` is set by that fold and forgotten when the aim ends or the menu is shut again (the person put it away).
 let sheetBeforeAim = false;
@@ -733,15 +763,15 @@ function walkAtk() {       // the melee attack armed for a walk offer, or null
   return a?.type === 'melee' ? a : null;
 }
 // The walk to a foe, asked once for each state of the table: the engine's own move options (the preview's) and its answer to the strike from each hex near the foe, cheapest first, on one copy.
-function walkSync(e) {       // the memo is for one state of the table, one hero and one attack
-  const m = walkMemo, sig = `${stamp}|${e.id}|${mode.id}|${JSON.stringify(mode.extra ?? null)}`;
+function walkSync(e, am = mode, m = walkMemo) {       // the memo is for one state of the table, one hero and one attack
+  const sig = `${stamp}|${e.id}|${am.id}|${JSON.stringify(am.extra ?? null)}`;
   if (m.sig !== sig) { m.sig = sig; m.opts = null; m.plans = new Map(); m.keys = null; m.retries = 0; m.asked = new Map(); }
   return m;
 }
-function walkPlan(e, foeId) {
-  const m = walkSync(e), sig = m.sig;
+function walkPlan(e, foeId, am = mode, memo = walkMemo) {       // `am`: the attack planned for, { id, extra? }: the armed one, or the one a tap would suggest, in its own memo (#2080)
+  const m = walkSync(e, am, memo), sig = m.sig;
   if (m.plans.has(foeId)) return m.plans.get(foeId);
-  const foe = S.entities[foeId], G = gridOf(S.map), reach = strikeOf(e, mode.id)?.reach ?? 5, ctx = { role: T.you.role, userId: T.you.userId };
+  const foe = S.entities[foeId], G = gridOf(S.map), reach = strikeOf(e, am.id)?.reach ?? 5, ctx = { role: T.you.role, userId: T.you.userId };
   if (performance.now() > m.until) return { ok: false, gaveUp: true, timedOut: true, probes: 0 };       // out of time: not kept, asked again at the next step
   let plan = { ok: false, gaveUp: true, probes: 0 }, work = null;
   try {
@@ -750,12 +780,12 @@ function walkPlan(e, foeId) {
     const probe = (h) => {
       work ??= structuredClone({ ...S, timeline: [] });
       work.entities[e.id].pos = { ...h };
-      try { const r = apply(work, { type: 'attack', actor: e.id, target: foeId, attack: mode.id, ...(mode.extra ?? {}) }, ctx); if (r.ok) work = null; return r.ok ? '' : r.error; } catch { work = null; return ''; }       // a refusal changes nothing; a copy that took the attack is dropped; a view that cannot run it is no answer, as `dry` has it
+      try { const r = apply(work, { type: 'attack', actor: e.id, target: foeId, attack: am.id, ...(am.extra ?? {}) }, ctx); if (r.ok) work = null; return r.ok ? '' : r.error; } catch { work = null; return ''; }       // a refusal changes nothing; a copy that took the attack is dropped; a view that cannot run it is no answer, as `dry` has it
     };
     plan = planWalk({ memo: m, foe: foeId, options: m.opts, near, probe, provokes: (h) => provokers(S, e, [e.pos, ...pathTo(m.opts, cellKey(h))]).map((o) => name(o.id)), now: () => performance.now() });
   } catch { /* no plan: the old words stand */ }
   if (!plan.timedOut) m.plans.set(foeId, plan);
-  else { const wait = walkTakeUp(m); if (wait !== null) setTimeout(() => { if (S && walkMemo === m && m.sig === sig) refresh(); }, wait); }       // #1874: what the clock cut off is taken up again by itself, from where it stopped, with more time each try
+  else { const wait = walkTakeUp(m); if (wait !== null) setTimeout(() => { if (S && m.sig === sig && sig.startsWith(`${stamp}|`)) refresh(); }, wait); }       // #1874: what the clock cut off is taken up again by itself, from where it stopped, with more time each try
   return plan;
 }
 // How far apart two creatures are, body to body (footprint to footprint, as `near` measures a hex), in feet: a Large foe that touches the hero is 5 ft away.
@@ -3091,11 +3121,14 @@ R.onTap = (raw0) => {
           toast(`${pl.cantrip.name} is ready. Tap the die to cast it, or tap ${pl.weapon.name} in the bar to strike.`, true, 4200);
           return setMode({ kind: 'spell', id: pl.cantrip.id, aim: null, keep: false, picked: [tapped.id], strike: { foe: tapped.id, attack: pl.weapon.id, name: pl.weapon.name } });
         } }
-      const a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
+      let a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
+      const over = a ? meleeOver(e, tapped, d, a) : null;       // #2080: not a ranged attack at Disadvantage while a melee one reaches or can be walked to
+      if (over) a = over.id;
       if (a) {
         // #1812 (item 7): nothing is armed, so the tap is a guess at what was meant. Not within half a second of the menu opening or closing (the tap that shut it may have been this one's twin); on a touch screen the
         // first tap says which attack at whom and the same foe tapped again within MOVE_ASK_MS sends it (a mouse, whose click is deliberate, sends at once).
         if (performance.now() - D.changedAt < DRAWER_QUIET_MS) return toast(TAP_WORDS.menuShut, true, 1200);       // #1820: said, not silent
+        if (over?.walk) { setMode({ kind: 'attack', id: over.id }); walkTap(e, tapped, null); return; }       // #2080: the melee attack armed, the walk lit: the tap again walks
         const touch = (hit.pointer === 'touch' || hit.pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
         if (touch) {
           if (!(asked && asked.id === e.id && asked.k === k && Date.now() - asked.at < MOVE_ASK_MS)) {
@@ -3893,7 +3926,7 @@ keepAboveKeyboard([['#dm-monster-search', '#dm-spawn'], ['#spell-search', '.ap-s
 // nothing opens; the shape is "Formation..." one tap on. Nothing waits for the table to answer, so a Lead that is dropped or refused leaves nothing behind.
 const leadTable = () => T?.you?.code ?? 'solo';
 const FM = initFormation({ state: () => S, act, isDM, mine, refresh: () => refresh(), remember: (shape) => rememberShape(prefs, leadTable(), shape) });
-// #1811: a player's Lead asks the heroes they do not control; the page of whoever does shows "X wants to lead. Follow with Y?" (formation.js). With nobody fallen in, the formation popup is not waited for.
+// #1811: a player's Lead asks the heroes they do not control; the page of whoever does shows one card, "Follow X?", for all of them (formation.js, #2083). With nobody fallen in, the formation popup is not waited for.
 const ASKS = initLeadAsks({ state: () => S, act, isDM, mine, toast, skipping, name: (e) => shownName(S, e)});
 const lead = (e) => act(leadAction(e.id, lastShape(prefs, leadTable())));
 const formationFor = (e) => { foldMenu(); if (!FM.open(e.id)) toast(whyNoFormation(S, e, { dm: isDM(), mine: mine(e) }) || 'Nobody can be placed yet.'); };

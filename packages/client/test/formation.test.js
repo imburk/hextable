@@ -14,6 +14,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const F = await import(pathToFileURL(join(tmp, 'formation.js')));
 const { apply } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
+const { describeStep } = await import(pathToFileURL(join(tmp, 'shared/history.js')));
 const { rankExplore } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 
 const DM = { role: 'dm', userId: 'dm' };
@@ -118,12 +119,126 @@ test('asks: one stands until the hero follows, a fight starts, or either is gone
   const h = structuredClone(s); delete h.entities.fighter;
   assert.ok(!F.askStands(h, ask), 'the leader is gone');
   assert.ok(!F.askStands(null, ask));
+  const i = structuredClone(s); i.entities.fighter.follow = 'cleric';
+  assert.ok(!F.askStands(i, ask), 'the leader stopped leading: it follows someone');
+  const j = structuredClone(s); j.entities.rogue.riding = { mount: 'x' };
+  assert.ok(!F.askStands(j, ask), 'a rider goes with its mount');
 });
 
 test('asks: the words', () => {
-  assert.equal(F.askWords('Jed', 'Sanator'), 'Jed wants to lead. Follow with Sanator?');
+  assert.equal(F.askWords('Jed'), 'Follow Jed?');
   assert.equal(F.askedWords(['Sanator']), 'Asked Sanator to follow.');
   assert.equal(F.askedWords(['Sanator', 'Pip', 'Mira']), 'Asked Sanator, Pip and Mira to follow.');
+  const ask = { leader: 'fighter', ids: ['rogue', 'cleric'], choosing: false, off: [] };
+  assert.equal(F.followLabel(ask), 'All follow');
+  assert.equal(F.followLabel({ ...ask, ids: ['rogue'] }), 'Follow');
+  assert.equal(F.followLabel({ ...ask, choosing: true, off: ['rogue'] }), 'Follow (1)');
+});
+
+// #2083: one card a screen for all its heroes asked, which does not lapse with time.
+const DMW = { dm: true, mine: () => true };
+const askEv = (leader, ids) => ({ type: 'followAsked', leader, ids });
+const owned = () => { const s = newGame(7); s.entities.fighter.owner = 'pat'; return s; };
+
+test('one ask: all of a screen\'s heroes on one card, one follow each, in the order asked', () => {
+  const s = owned(), card = F.nextAsk(s, null, askEv('fighter', ['rogue', 'cleric', 'wizard']), DMW);
+  assert.deepEqual(card, { leader: 'fighter', ids: ['rogue', 'cleric', 'wizard'], choosing: false, off: [] });
+  assert.deepEqual(F.followSends(card), ['rogue', 'cleric', 'wizard'].map((actor) => ({ type: 'follow', actor, leader: 'fighter' })));
+  assert.deepEqual(F.followSends({ ...card, off: ['cleric'] }).map((a) => a.actor), ['rogue', 'wizard']);
+  for (const a of F.followSends(card)) assert.ok(apply(s, a, DM).ok, a.actor);
+  assert.equal(F.stillAsked(s, card, DMW), null, 'all follow: the card goes');
+});
+
+test('one ask: a newer lead replaces it, the same leader asking again keeps what was unticked, others leave it alone', () => {
+  const s = owned(), first = { ...F.nextAsk(s, null, askEv('fighter', ['rogue', 'cleric']), DMW), choosing: true, off: ['cleric'] };
+  assert.equal(F.nextAsk(s, first, { type: 'follow', id: 'rogue', leader: 'fighter' }, DMW), first);
+  assert.deepEqual(F.nextAsk(s, first, askEv('fighter', ['rogue', 'cleric', 'wizard']), DMW), { leader: 'fighter', ids: ['rogue', 'cleric', 'wizard'], choosing: true, off: ['cleric'] });
+  assert.deepEqual(F.nextAsk(s, first, askEv('rogue', ['cleric']), DMW), { leader: 'rogue', ids: ['cleric'], choosing: false, off: [] });
+  const sam = { dm: false, mine: (e) => e.owner === 'sam' };
+  assert.equal(F.nextAsk(s, first, askEv('rogue', ['cleric']), sam), null, 'another leads and asks nothing of this screen: the old ask is over');
+});
+
+test('one ask: a hero who follows or falls drops off; a player\'s card drops a hero no longer theirs', () => {
+  const s = owned(); s.entities.rogue.owner = 'sam'; s.entities.cleric.owner = 'sam';
+  const sam = { dm: false, mine: (e) => e.owner === 'sam' };
+  const card = F.nextAsk(s, null, askEv('fighter', ['rogue', 'cleric', 'wizard']), sam);
+  assert.deepEqual(card.ids, ['rogue', 'cleric']);
+  s.entities.rogue.follow = 'fighter';
+  assert.deepEqual(F.stillAsked(s, card, sam).ids, ['cleric']);
+  delete s.entities.cleric.owner;
+  assert.equal(F.stillAsked(s, card, sam), null);
+});
+
+test('one ask: the DM\'s Undo of the lead ends it, by the line the engine\'s history writes; another Undo does not', () => {
+  const s = owned(), before = structuredClone(s), a = { type: 'partyFollow', leader: 'fighter' };
+  const r = apply(s, a, { role: 'player', userId: 'pat' });
+  assert.ok(r.ok, r.error);
+  const card = F.nextAsk(s, null, r.events.find((e) => e.type === 'followAsked'), DMW), line = describeStep(a, r.events, before, s);
+  for (const label of [line.label, line.shown]) assert.equal(F.nextAsk(s, card, { type: 'undone', label }, DMW), null, label);
+  for (const label of ['Brenna moved', 'Brenna asked to step away', 'Pip started following Brenna']) assert.equal(F.nextAsk(s, card, { type: 'undone', label }, DMW), card, label);
+  assert.equal(F.nextAsk(s, card, { type: 'redone', label: line.label }, DMW), card);
+});
+
+test('the card: a hero a player claims after the ask drops off the DM\'s card, and All follow leaves it', () => {
+  const p = page();
+  p.A.feed([askEv('fighter', ['rogue', 'cleric', 'wizard'])]);
+  p.s.entities.cleric.owner = 'sam';
+  p.tap({ follow: '' });      // before any redraw: the tap itself looks again
+  assert.deepEqual(p.acts.map((a) => a.actor), ['rogue', 'wizard']);
+  p.A.feed([askEv('fighter', ['rogue'])]);
+  p.s.entities.rogue.owner = 'sam';
+  p.A.sync();
+  assert.equal(p.root.hidden, true);
+});
+
+// The card itself, on a stand-in for the page: what a tap sends, and that nothing puts it away by time.
+function page({ sent = () => true } = {}) {
+  const s = owned(), acts = [], on = {};
+  const root = { hidden: true, innerHTML: '', setAttribute() {}, addEventListener: (k, f) => { on[k] = f; } };
+  globalThis.document = { getElementById: () => ({}), createElement: () => root, body: { append() {} } };
+  const A = F.initLeadAsks({ state: () => s, act: (a) => { const ok = sent(a); if (ok) acts.push(a); return ok; }, isDM: () => true, mine: () => true, name: (e) => e.name, toast() {}, skipping: () => false });
+  const tap = (data) => on.click({ target: { closest: () => ({ dataset: data }) } });
+  return { s, A, root, acts, tap };
+}
+
+test('the card: one for all, All follow sends a follow each and it goes', () => {
+  const p = page();
+  p.A.feed([askEv('fighter', ['rogue', 'cleric', 'wizard'])]);
+  assert.equal(p.root.hidden, false);
+  assert.equal(p.root.innerHTML.match(/class="la-card"/g).length, 1);
+  assert.match(p.root.innerHTML, /All follow.*Choose.*Not now/);
+  p.tap({ follow: '' });
+  assert.deepEqual(p.acts.map((a) => a.actor), ['rogue', 'cleric', 'wizard']);
+  assert.equal(p.root.hidden, true);
+});
+
+test('the card: Choose unticks a hero; Not now sends nothing', () => {
+  const p = page();
+  p.A.feed([askEv('fighter', ['rogue', 'cleric', 'wizard'])]);
+  p.tap({ choose: '' });
+  p.tap({ who: 'cleric' });
+  assert.match(p.root.innerHTML, /Follow \(2\)/);
+  p.tap({ follow: '' });
+  assert.deepEqual(p.acts.map((a) => a.actor), ['rogue', 'wizard']);
+  p.A.feed([askEv('fighter', ['cleric'])]);
+  p.tap({ no: '' });
+  assert.equal(p.acts.length, 2);
+  assert.equal(p.root.hidden, true);
+});
+
+test('the card: stays however long, goes when the leader stops leading; what could not be sent stays on it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page({ sent: (a) => a.actor !== 'cleric' });
+  p.A.feed([askEv('fighter', ['rogue', 'cleric', 'wizard'])]);
+  t.mock.timers.tick(3600000);
+  p.A.sync();
+  assert.equal(p.root.hidden, false);
+  p.tap({ follow: '' });
+  assert.deepEqual(p.A.card().ids, ['cleric', 'wizard']);
+  p.s.entities.fighter.follow = 'rogue';
+  p.A.sync();
+  assert.equal(p.root.hidden, true);
+  assert.equal(p.A.card(), null);
 });
 
 test('asks: a player\'s engine lead leaves the others where they are, and the prompt answers with the engine\'s own follow', () => {

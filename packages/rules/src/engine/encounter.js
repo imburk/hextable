@@ -87,10 +87,11 @@ export function placesOf(s, list) {
 // Foes a won fight would leave standing in its arena outside the order (#1719): awake (up and not unconscious), not merged with stone, not an object or a thing with no turn (the Unseen Servant), and not hidden: a foe the DM
 // hid is his own, unless a module staged it (`enc`, #2024) and the DM alone is asked (`known` false). With `known`, only those the party knew of when the fight was called (`encounter.knew`) and still knows of (not hidden, in a place shown): the only ones that hold a fight open. A foe found or shown later changes nothing players are sent, so a fight ends as it always did.
 // A foe hurt in the fight (`encounter.hurt`, resolve.js `damage`; #2057) counts too, inside the arena or beyond it, and whether or not the party knew of it at the call: with `known`, while they know of it now.
-export const standingOut = (s, known = false) => {
-  const hurt = new Set(s.encounter.hurt);
+// A creature a fight started from a staged encounter left out as another room's (`encounter.apart`, #2078) is not of this fight: never counted, unless the fight hurt it. `all`: count those too (what the DM may still bring in).
+export const standingOut = (s, known = false, all = false) => {
+  const hurt = new Set(s.encounter.hurt), apart = new Set(all ? [] : s.encounter.apart ?? []);
   return Object.values(s.entities).filter((e) => e.side === 'foe' && up(e) && !e.cond?.unconscious && (!e.hidden || (e.enc && !known)) && !e.melded && !e.object && !e.bond?.thing && e.bond?.turn !== 'none'
-    && (s.encounter.arena[col(e.pos)] || hurt.has(e.id)) && !s.encounter.order.some((o) => o.id === e.id)
+    && (s.encounter.arena[col(e.pos)] || hurt.has(e.id)) && (!apart.has(e.id) || hurt.has(e.id)) && !s.encounter.order.some((o) => o.id === e.id)
     && (!known || ((s.encounter.knew?.includes(e.id) || hurt.has(e.id)) && !e.hiding && !unseenCreature(s.map, e, (c) => aloft(s, c)) && !unknown(s, e))));
 };
 // The arena grows to hold those of `list` beyond it (hurt there, #2057), so that they can be brought in and fought. Named only creatures the party knows of: the arena is drawn to the players.

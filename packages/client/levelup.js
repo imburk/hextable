@@ -43,12 +43,15 @@ const goBtn = (S, e, why, id, { dm, me = null, label = 'Level up', aria = true }
 // The reason stays as words on the page, until the player has asked.
 const said = (e, why, dm) => !!why && !(!dm && askedFor(e));
 
+// #2080: the rewards card, the sheet and the character card show other people's heroes too: there a player is offered the ask for the hero they play only, not one nobody plays.
+const notMine = (e, dm, me) => !dm && me !== null && e.owner !== me;
+
 // The line and the button. `tag` is a prefix for the ids of the reason, so two on one page do not share one.
 export function levelUpHtml(S, e, { dm = false, tag = 'lu', me = null } = {}) {
   if (!levelReady(e)) return '';
   const why = levelUpWhy(S, e, { dm }), id = `${tag}-why-${e.id}`;
   return `<div class="lu" data-lu="${esc(e.id)}"><p class="lu-line">${esc(e.name)} can reach level ${levelNext(e)}.</p>`
-    + goBtn(S, e, why, id, { dm, me, label: `Level up ${esc(e.name)}`, aria: false })
+    + (notMine(e, dm, me) ? '' : goBtn(S, e, why, id, { dm, me, label: `Level up ${esc(e.name)}`, aria: false }))
     + (said(e, why, dm) ? `<p class="lu-why" id="${esc(id)}">${esc(why)}</p>` : '') + '</div>';
 }
 
@@ -58,7 +61,7 @@ export function levelUpChip(S, e, { dm = false, me = null } = {}) {
   if (!levelReady(e) || (S?.encounter?.order ?? []).some((o) => o.id === e.id)) return '';
   const why = levelUpWhy(S, e, { dm }), id = `chip-why-${e.id}`;
   return `<div class="lu lu-chip"><span class="lu-line">Level ${levelNext(e)} is ready</span>`
-    + goBtn(S, e, why, id, { dm, me })
+    + (notMine(e, dm, me) ? '' : goBtn(S, e, why, id, { dm, me }))
     + (said(e, why, dm) ? `<span class="lu-why" id="${esc(id)}">${esc(why)}</span>` : '') + '</div>';
 }
 

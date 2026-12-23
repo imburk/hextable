@@ -56,6 +56,9 @@ const FLICK = 0.5, SWIPE = 60;                 // px per ms, px: how far or fast
 const CHIPS_ROOM = 160;                        // px beside the die for Say, Undo and Redo in a row (three of 44, their gaps, the gap to the die)
 const SLIDE_MS = 720;                          // the longest slide (Decision 6, round 2); a panel stays drawn this long after it leaves
 
+// What the note about the health ring says (#2080): the creature's Hit Points as they are now.
+export const ringWords = (name, e) => `The ring round the die is ${name}'s health: ${e.hp} of ${e.maxHp} HP.`;
+
 export function initDrawer({ prefs, state, isDM, selected = () => null, change = () => {}, token: tokenOf = () => null, confirm = () => false, dieSheet = () => false, hasChar = () => true, myTurn = () => false, plan = () => null, charName = () => null, pickChar = () => {}, passTap = () => false, tapMap = () => {} }) {
   const el = $('drawer'), scrim = $('drawer-scrim'), token = $('btn-menu'), menuBtn = $('menu-open'), title = $('drawer-title'), live = $('drawer-live');
   const rootList = $('menu-root'), body = $('drawer-body');
@@ -423,10 +426,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     $('drawer-handle').hidden = shape === 'columns';
     const list = places();
     paintList(); markRows(list);
-    // The note about the health ring, once on a device: the first time the list is out with a creature whose health the die shows.
-    if (open && !fanOn && !leaf) {
-      const tk = tokenOf(), e = selected(), note = $('ring-note');
-      const say = tk?.hp != null && e && prefs.get('hextable.seen.ring') !== true ? `The ring round the die is ${charName() || e.name}'s health: ${e.hp} of ${e.maxHp} HP.` : '';
+    // The note about the health ring, once on a device: the first time the list is out with a creature whose health the die shows. Once written it is kept to the current Hit Points at every
+    // paint, list out or not (#2080: a page over the list, or a menu put away, must not leave the old figure standing in it).
+    const note = $('ring-note');
+    if ((open && !fanOn && !leaf) || !note.hidden) {
+      const tk = tokenOf(), e = selected();
+      const say = tk?.hp != null && e && prefs.get('hextable.seen.ring') !== true ? ringWords(charName() || e.name, e) : '';
       note.hidden = !say; if ($('ring-note-text').textContent !== say) $('ring-note-text').textContent = say;
     }
     paintArc(list.filter((p) => shows(hiddenPl, p.key, 'arc') && p.key !== 'about'), fanOn);       // About is a row of the list; on the fan it is in Setup, as it was

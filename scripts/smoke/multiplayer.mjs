@@ -55,27 +55,35 @@ async function multiplayer(browser, url) {
       });
 
       // #1811: a player leads only those who agreed. The phone's Lead takes nobody else's hero; the DM, who plays the heroes nobody plays, is asked.
-      await run.do("the phone leads: the DM's heroes are asked, not taken; the DM answers Follow for one and Not now for another", async () => {
+      await run.do("the phone leads: the DM's heroes are asked on one card, not taken; the DM chooses one, then says Not now", async () => {
         const nobody = await host.evaluate((me) => Object.values(window.hextable.state.entities).filter((x) => x.side === 'party' && x.kind === 'pc' && !x.dead && x.id !== me && !x.owner).map((x) => x.id), id);
-        if (nobody.length < 3) throw new Error(`the table has too few heroes nobody plays: ${nobody.length}`);      // one is answered Follow, one Not now, and one is left up for the fight to put away
-        await phone.evaluate((i) => window.hextable.act({ type: 'partyFollow', leader: i }), id);
+        if (nobody.length < 3) throw new Error(`the table has too few heroes nobody plays: ${nobody.length}`);
+        const lead = () => phone.evaluate((i) => window.hextable.act({ type: 'partyFollow', leader: i }), id);
+        const up = (on) => wait(host, (want) => !document.querySelector('#lead-asks').hidden === want, on);
+        await lead();
         await wait(phone, () => /^Asked .* to follow\./.test(document.querySelector('#toast')?.textContent ?? ''));
-        await wait(host, (n) => document.querySelectorAll('#lead-asks .la-row').length === n, nobody.length);
+        await up(true);
         const left = await host.evaluate((ids) => ids.map((i) => window.hextable.state.entities[i].follow ?? null), nobody);
         if (left.some((f) => f)) throw new Error(`a hero was taken without being asked: ${left}`);
-        if ((await phone.locator('#lead-asks .la-row').count()) !== 0) throw new Error('the player who asked was asked as well');
-        const text = await host.locator('#lead-asks .la-row .la-text').first().textContent();
-        if (!/wants to lead\. Follow with .+\?$/.test(text)) throw new Error(`the prompt reads: ${text}`);
-        await host.locator('#lead-asks .la-row').first().locator('.la-yes').click();
-        await wait(host, (n) => document.querySelectorAll('#lead-asks .la-row').length === n - 1, nobody.length);
-        await host.locator('#lead-asks .la-row').first().locator('.la-no').click();
-        await wait(host, (n) => document.querySelectorAll('#lead-asks .la-row').length === n - 2, nobody.length);
-        const now = await host.evaluate(([ids, me]) => ids.map((i) => window.hextable.state.entities[i].follow === me), [nobody, id]);
-        if (now.filter(Boolean).length !== 1) throw new Error(`exactly one should follow now: ${now}`);
+        if ((await phone.locator('#lead-asks .la-card').count()) !== 0) throw new Error('the player who asked was asked as well');
+        if ((await host.locator('#lead-asks .la-card').count()) !== 1) throw new Error('not one card for all the heroes asked');
+        const text = await host.locator('#lead-asks .la-text').textContent();
+        if (!/^Follow .+\?$/.test(text)) throw new Error(`the prompt reads: ${text}`);
+        await host.locator('#lead-asks [data-choose]').click();
+        const who = host.locator('#lead-asks .la-who');
+        if ((await who.count()) !== nobody.length) throw new Error('Choose does not list every hero asked');
+        for (let i = 1; i < nobody.length; i++) await who.nth(i).click();
+        await host.locator('#lead-asks [data-follow]').click();
+        await up(false);
         await wait(phone, ([ids, me]) => ids.filter((i) => window.hextable.state.entities[i].follow === me).length === 1, [nobody, id]);
         // Nobody who was asked is left following when the fight starts: the step below begins it.
         await host.evaluate(([ids, me]) => { for (const i of ids) if (window.hextable.state.entities[i].follow === me) window.hextable.act({ type: 'follow', actor: i, leader: null }); }, [nobody, id]);
-        await wait(host, ([ids, me]) => ids.every((i) => !window.hextable.state.entities[i].follow), [nobody, id]);
+        await wait(host, ([ids]) => ids.every((i) => !window.hextable.state.entities[i].follow), [nobody]);
+        await lead(); await up(true);
+        await host.locator('#lead-asks [data-no]').click(); await up(false);
+        await lead(); await up(true);
+        await host.evaluate(() => document.getElementById('btn-undo').click()); await up(false);      // the DM's Undo of the lead ends the card
+        await lead(); await up(true);      // left up for the fight to put away
       });
 
       await run.do("dice: the phone throws its attack and the DM sees the dice; a monster's d20 is not shown to the phone", async () => {
@@ -120,7 +128,7 @@ async function multiplayer(browser, url) {
       });
 
       await run.do('the asks are put away by themselves once a fight has begun', async () => {
-        if ((await host.locator('#lead-asks .la-row').count()) !== 0) throw new Error('a prompt to follow is still up in a fight');
+        if ((await host.locator('#lead-asks .la-card').count()) !== 0) throw new Error('a prompt to follow is still up in a fight');
       });
     } finally { await phoneCtx.close(); await hostCtx.close(); }
   });
