@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, levelChanged, belowLand, underCover, keepMiddle, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, levelChanged, belowLand, walkEnd, restOf, underCover, keepMiddle, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -538,6 +538,28 @@ test('a change of level is 5 ft or more up or down; below the land is under the 
   assert.equal(belowLand({ q: 0, r: 0, z: -30 }, { backdrop: { land: { z: -40 } } }), false, 'land lower than the cellar');
   assert.equal(belowLand({ q: 0, r: 0, z: -10 }, {}), true, 'no backdrop: under z 0');
   assert.equal(belowLand({ q: 0, r: 0 }, {}), false);
+});
+
+// #2079 (KT53 finding 1): a walk that ends in a fall through a pit ends at the rim's height (its steps are drawn where they were taken); the figure is then put on the floor it fell to.
+test('a walk that ends where the creature is needs nothing; one that ends above it is brought down there once it is done, and that is where it rests', () => {
+  const rim = { x: 1, y: 0.6, z: 2 }, floor = { x: 1, y: -9.79, z: 2 };
+  assert.equal(walkEnd(rim, { ...rim }), null, 'a plain walk ends where the creature stands');
+  assert.equal(walkEnd(rim, { x: 1.005, y: 0.605, z: 2 }), null, 'a hair off is the same place');
+  assert.equal(walkEnd(undefined, floor), null, 'no walk');
+  assert.deepEqual(walkEnd(rim, floor), { ...floor, drop: true }, 'a fall through a pit to the cellar: down to its floor');
+  assert.deepEqual(walkEnd(floor, rim), { ...rim, drop: false }, 'put up (a stair, a lift): no drop is played');
+  assert.deepEqual(walkEnd(rim, { x: 2, y: -9.79, z: 2 }), { x: 2, y: -9.79, z: 2, drop: true }, 'nudged to a free space at the bottom');
+  const a = { x: 0, y: 0.6, z: 0, way: [{ x: 0.5, y: 0.6, z: 1 }, rim] };
+  assert.equal(restOf(a), rim, 'still walking, nowhere else to go: the last step');
+  a.land = walkEnd(rim, floor);
+  assert.equal(restOf(a).y, floor.y, 'what the camera looks at and where a tap finds it: the floor it fell to');
+  assert.equal(restOf({ x: 3, y: 1, z: 4, way: [] }).x, 3, 'standing: where it is');
+  const src = readFileSync(join(here, '..', 'render-three.js'), 'utf8');
+  const frame = src.slice(src.indexOf('#frame(dt) {'), src.indexOf('this.#ride(dt);', src.indexOf('#frame(dt) {')));
+  assert.ok(/if \(!a\.way\.length && a\.land\) \{[^\n]*a\.fall = \{ from: a\.y, to: l\.y[^\n]*else a\.y = l\.y; \}/.test(frame), 'the frame puts a figure whose walk is done where it landed, with the drop played for a fall');
+  const set = src.slice(src.indexOf('setState(state, events'), src.indexOf('#syncTrace() {'));
+  assert.ok(/if \(a\.way\.length\) \{ const land = walkEnd\(a\.way\[a\.way\.length - 1\], \{ x: w\.x, y: yy, z: w\.z \}\)/.test(set), 'every update says where a walking figure ends');
+  assert.ok(/bodyOf\(id, C = this\.C\) \{\n[^\n]*\n\s*const end = restOf\(a\)/.test(src), 'bodyOf is where it rests');
 });
 
 // #2072 (KT52 finding 2), the cellar look: the grey floor of slabs round a hero in the cellars was the open shell's mist, stood on the ground view-map.js worked out from

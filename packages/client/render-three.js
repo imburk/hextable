@@ -263,6 +263,11 @@ export function levelTag({ lvl, here, selected = false, phone = false }) {
 // #2072: whether a creature's place changed level (5 ft or more up or down: a fall, a stair, a place), for the view to follow it; and whether a place is below the land of the map (its backdrop's, else z 0).
 export const levelChanged = (was, is) => !!was && !!is && Math.abs((is.z ?? 0) - (was.z ?? 0)) >= 5;
 export const belowLand = (pos, map) => !!pos && (pos.z ?? 0) < (map?.backdrop?.land?.z ?? 0);
+// #2079 (KT53 finding 1): a walk's steps are drawn where each step was taken, so a walk that ends in a fall (onto the rim of a pit) ends at the old height while the creature is already on the floor below.
+// `walkEnd(end, w)`: where a creature still walking must be put once its walk is done (`end`, the walk's last step; `w`, its true place), or null when the walk ends there. `drop`: it comes down.
+// `restOf(a)`: where a figure will stand once it has done its walk (that place, else its last step, else where it is): what the camera looks at and where a tap finds it.
+export const walkEnd = (end, w, eps = 0.01) => (!end || !w || (Math.abs(end.x - w.x) <= eps && Math.abs(end.y - w.y) <= eps && Math.abs(end.z - w.z) <= eps) ? null : { x: w.x, y: w.y, z: w.z, drop: w.y < end.y - eps });
+export const restOf = (a) => a.land ?? (a.way.length ? a.way[a.way.length - 1] : a);
 // #2072 (KT52 finding 2): the ground an open shell's mist stands on. The outer shell (a map with a backdrop's land) is the buildings on the land: view-map.js shellOf never gives
 // one a ground under the land (review of #2072), and the mist stands on the land whatever base it is sent, never as a grey floor at a cellar's height round a hero down there.
 // #2077 (look pass 3, item 4): the one cut-away rule. The creature looked at is under cover when, on the map as this screen was sent it, something stands over his own
@@ -542,6 +547,8 @@ export class ThreeRenderer {
       // a big creature is put at the middle of the cells it fills, on hexes and squares alike (#1219)
       if (!a.way.length && (Math.abs(a.x - w.x) > 0.01 || Math.abs(a.z - w.z) > 0.01)) Object.assign(a, w);
       const yy = e.melded ? w.y : spot(state.map, e, e.pos).y;
+      if (a.way.length) { const land = walkEnd(a.way[a.way.length - 1], { x: w.x, y: yy, z: w.z }); if (land) land.fall = !!a.land?.fall || (!snap && !a.unseen && this.fell.has(e.id)); a.land = land; }       // #2079: it is put there when its walk is done (#frame)
+      else a.land = null;
       if (!a.way.length && Math.abs(a.y - yy) > 0.01) {
         if (!snap && !a.unseen && this.fell.has(e.id) && yy < a.y) a.fall = { from: a.y, to: yy, t0: now, dur: SECS.drop, ease: accel };
         else if (!a.fall) { a.y = yy; }
@@ -872,7 +879,7 @@ export class ThreeRenderer {
     if (this.state) this.#buildOverlay(); }
   focus(id, snap = false) {
     const a = this.actors.get(id); if (!a) return false;      // false: it has no figure yet (app.js's first look tries again, #1737)
-    const end = a.way.length ? a.way[a.way.length - 1] : a; this.handAt = this.hand; this.look = { x: end.x, z: end.z };
+    const end = restOf(a); this.handAt = this.hand; this.look = { x: end.x, z: end.z };
     // The view goes to the creature's place at its height too (#1715), so a level above or below the ground is looked at, not past.
     if (snap) { this.cam.x = end.x; this.cam.y = end.y; this.cam.z = end.z; this.cam.goal = null; } else this.cam.goal = { x: end.x, y: end.y, z: end.z };
     return true;
@@ -914,7 +921,7 @@ export class ThreeRenderer {
   // null where it has no figure (or none the viewer is shown). `at` is the camera's matrices (the current ones by default).
   bodyOf(id, C = this.C) {
     const a = this.actors.get(id); if (!a || !C || a.unseen) return null;
-    const end = a.way.length ? a.way[a.way.length - 1] : a, y0 = end.y + (a.lift ?? 0), k = a.k ?? 1;
+    const end = restOf(a), y0 = end.y + (a.lift ?? 0), k = a.k ?? 1;
     const foot = this.#project(C, end.x, y0, end.z), head = this.#project(C, end.x, y0 + 1.7 * k, end.z); if (!foot || !head) return null;
     return { x: foot.x, y: foot.y, head, r: this.#fingerR(C, end.x, y0, end.z, k) };
   }
@@ -931,7 +938,7 @@ export class ThreeRenderer {
     if (refit && this.hand !== this.handAt) return false;
     if (refit) { const to = this.cam.goal ?? this.cam; if (!this.look || Math.hypot(to.x - this.look.x, to.z - this.look.z) > 0.3) return false; }       // the view stands somewhere else than that look left it (set there by anything but a look): it is kept
     if (!refit) this.handAt = this.hand;
-    const at = (a) => (a.way.length ? a.way[a.way.length - 1] : a), he = at(hero), c0 = this.cam;
+    const at = restOf, he = at(hero), c0 = this.cam;
     const keep = ids.filter((id, i) => { const a = this.actors.get(id); return i === 0 || (a && !a.unseen && !a.above && !a.melded && a.fade >= 1 && !this.state?.entities[id]?.dead); });
     const start = refit ? { x: c0.goal?.x ?? c0.x, y: he.y, z: c0.goal?.z ?? c0.z, dist: c0.distGoal ?? c0.dist, yaw: c0.yaw, pitch: c0.pitch }       // where the camera is going, or stands
       : { x: centre ? c0.x : he.x, y: he.y, z: centre ? c0.z : he.z, dist: c0.dist, yaw: c0.yaw, pitch: c0.pitch };
@@ -1504,6 +1511,7 @@ export class ThreeRenderer {
         if (d <= step) { Object.assign(a, { x: w.x, y: w.y, z: w.z }); a.way.shift(); step -= d; walked += d; }
         else { a.x += (dx / d) * step; a.z += (dz / d) * step; a.y += (w.y - a.y) * Math.min(1, step / d); walked += step; step = 0; }
       }
+      if (!a.way.length && a.land) { const l = a.land; a.land = null; a.x = l.x; a.z = l.z; if (l.fall && l.drop) a.fall = { from: a.y, to: l.y, t0: this.now, dur: SECS.drop, ease: accel }; else a.y = l.y; }       // #2079: the walk is done: down to the floor it fell to (or where the state has it)
       if (a.face !== undefined) { const turn = Math.atan2(Math.sin(a.face - a.yaw), Math.cos(a.face - a.yaw)); a.yaw += Math.abs(turn) < 0.0005 ? turn : turn * Math.min(1, dt * 16); }
       a.walk = a.way.length ? (a.walk ?? 0) + walked : 0;
       a.flash = Math.max(0, (a.flash ?? 0) - dt); a.shake = Math.max(0, (a.shake ?? 0) - dt);
@@ -1569,7 +1577,7 @@ export class ThreeRenderer {
       let want = 0;
       if (ma && ma !== a) {
         want = pawnHeight(this.theme, m, this.G) * Math.cos(Math.min(1.45, ma.tiltNow ?? 0));
-        if (!a.boarding) { a.x = ma.x; a.y = ma.y; a.z = ma.z; a.way.length = 0; a.fall = null; a.yaw = ma.yaw; a.face = ma.face; a.hop = ma.hop; a.walk = ma.walk; }
+        if (!a.boarding) { a.x = ma.x; a.y = ma.y; a.z = ma.z; a.way.length = 0; a.fall = null; a.land = null; a.yaw = ma.yaw; a.face = ma.face; a.hop = ma.hop; a.walk = ma.walk; }
         ma.carry = true;
       }
       a.rides = !!ma && ma !== a;
