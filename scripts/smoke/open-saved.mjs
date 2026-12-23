@@ -2,7 +2,7 @@
 // start page. The change is there, the code is new, the DM is told where it came from and sees the new code; a player joins the new table and claims a hero; the old table is
 // as it was. From the DM tools the same button opens the file as another table. A file that is not a saved table is refused in words and nothing is made. Desktop and a phone with touch.
 import { readFileSync } from 'node:fs';
-import { sleep, scenario, wait, waitShown, open, openTab, openMenu, closeMenu, freeHero } from './lib.mjs';
+import { sleep, scenario, wait, waitShown, open, openTab, openMenu, closeMenu } from './lib.mjs';
 
 const codeOf = (page) => page.evaluate(() => document.querySelector('#dm-table code')?.textContent ?? '');
 
@@ -58,9 +58,10 @@ export default async function openSaved(browser, url) {
           await b.click('#dm-table button:has-text("Let in")');
           await waitShown(p, '#lobby', false);
           await wait(p, () => window.hextable.state?.entities?.fighter);
-          const btn = await freeHero(p);
-          const id = btn.id;
-          await btn.claim(); await closeMenu(p);
+          await openMenu(p, []);
+          const btn = p.locator('#menu-root #party .pr:has-text("Play as")').first();
+          const id = await btn.getAttribute('data-id');
+          await btn.click(); await closeMenu(p);
           await wait(p, (i) => !!window.hextable.state.entities[i].owner, id);
           await wait(b, (i) => !!window.hextable.state.entities[i].owner, id);
           await closeMenu(b);

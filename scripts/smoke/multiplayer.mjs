@@ -1,5 +1,5 @@
 
-import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openTab, selectAndMove, diceDuel, openMenu, freeHero } from './lib.mjs';
+import { sleep, scenario, wait, state, shown, waitShown, open, closeMenu, openTab, selectAndMove, diceDuel, openMenu } from './lib.mjs';
 
 // ---------- multiplayer ----------
 async function multiplayer(browser, url) {
@@ -41,10 +41,10 @@ async function multiplayer(browser, url) {
 
       let id, name;
       await run.do('the phone claims a character', async () => {
-        const b = await freeHero(phone);
-        id = b.id;      // a character's row of the menu's list carries its id
+        await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
+        id = await b.getAttribute('data-id');      // a character's row of the menu's list carries its id
         name = await phone.evaluate((i) => window.hextable.state.entities[i].name, id);
-        await b.claim(); await closeMenu(phone);
+        await b.click(); await closeMenu(phone);
         await wait(phone, (i) => !!window.hextable.state.entities[i].owner, id);
         await wait(host, (i) => !!window.hextable.state.entities[i].owner, id);
       });

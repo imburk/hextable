@@ -334,19 +334,8 @@ export const chip = async (page, name) => {
   await closeMenu(page);
 };
 
-// Claiming a character (#2080): the one list of those nobody plays is "Pick who you play" (#pick-list), and a claim is two taps on its button. `freeHero` opens the menu on it and gives
-// back who the button is for and the claim (`name`: that character's; else the first).
-export const freeHero = async (page, name = '') => {
-  await openArc(page);
-  const all = page.locator('#pick-list button[data-pick]'), found = (name ? all.filter({ hasText: `Play as ${name}` }) : all).first();
-  await found.waitFor({ timeout: 8000 });
-  const id = await found.getAttribute('data-pick'), who = (await found.textContent()).replace('Play as ', '').trim();
-  const b = page.locator(`#pick-list button[data-pick="${id}"]`);       // its words change at the first tap
-  return { id, name: who, claim: async (how = 'click') => { for (let n = 0; n < 2; n++) await (how === 'tap' ? b.tap() : b.click()); } };
-};
-// The same for a row found by its words, tapped or clicked: "Play as ..." claims (the menu is then put away), anything else opens that character's row.
+// The same for a row found by its words (a player claiming a character: "Play as ..."), tapped or clicked.
 export const chipPick = async (page, text, how = 'click') => {
-  if (text.startsWith('Play as')) { await (await freeHero(page, text.slice(7).trim())).claim(how); await closeMenu(page); return; }
   await openArc(page);
   const b = page.locator(`#menu-root #party .pr:has-text("${text}")`).first();
   await (how === 'tap' ? b.tap() : b.click());

@@ -1,5 +1,5 @@
 // #2080: the small things of the KT53 dress rehearsal: who Lay On Hands lists, which attack a tap suggests, who may ask for a level, how a split bonus reads,
-// the ring note's Hit Points and the one pick list.
+// and the ring note's Hit Points.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
@@ -111,10 +111,4 @@ test('a split bonus says it is the total; a whole one says each; the card is dra
 test('the ring note says the Hit Points as they are, and is rewritten while it is not in view', () => {
   assert.equal(ringWords('Zaarth', { hp: 91, maxHp: 108 }), "The ring round the die is Zaarth's health: 91 of 108 HP.");
   assert.match(src('drawer.js'), /\(open && !fanOn && !leaf\) \|\| !note\.hidden/);
-});
-
-test('the characters nobody plays are listed once: the menu rows are only the viewer\'s own', () => {
-  const app = src('app.js');
-  assert.doesNotMatch(app, /<span class="pr-pre">/);
-  assert.match(app, /const mineRows = .*&& mine\(x\)\);/);
 });

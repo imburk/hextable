@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, closeMenu, openMenu, openFold, openArc, menuStill, settle, viewStill, onCanvas, calm, panelTab, freeHero } from './lib.mjs';
+import { sleep, spawnNear, spotsFor, scenario, wait, state, shown, waitShown, open, playSolo, tapAt, closeMenu, openMenu, openFold, openArc, menuStill, settle, viewStill, onCanvas, calm, panelTab } from './lib.mjs';
 
 // ---------- the drawer (docs/specs/table-ui.md, Decisions 2 and 3) ----------
 // The drawer opens and closes every way the spec lists, at both sizes; the side is a preference; About holds the SRD attribution
@@ -703,8 +703,8 @@ async function drawerTable(browser, url) {
         await openMenu(host, 'dm'); await host.click('#dm-table button:has-text("Let in")');
         await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
-        const b = await freeHero(phone);
-        await b.claim(); await closeMenu(phone);
+        await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
+        await b.click(); await closeMenu(phone);
         await wait(phone, () => Object.values(window.hextable.state.entities).some((e) => e.owner));
       });
       let secret;

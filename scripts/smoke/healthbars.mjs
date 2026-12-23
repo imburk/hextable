@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, open, closeMenu, openTab, openMenu, waitShown, diceDuel, calm, freeHero } from './lib.mjs';
+import { sleep, scenario, wait, open, closeMenu, openTab, openMenu, waitShown, diceDuel, calm } from './lib.mjs';
 
 // ---------- health bars over creatures (docs/specs/one-token-menu.md, Decision 7a, stage M7) ----------
 // A DM and a player at a table, a fight with a bloodied foe. For each table rule (Rough, Hidden) and each device preference (Always, In a
@@ -46,9 +46,9 @@ async function table(browser, url, label, dmSize, plSize) {
         await waitShown(pl, '#lobby', false);
         await wait(pl, () => window.hextable.state?.entities?.fighter);
         await closeMenu(dm);
-        const b = await freeHero(pl);
-        pc = b.id;
-        await b.claim(); await closeMenu(pl);
+        await openMenu(pl, []); const b = pl.locator('#menu-root #party .pr:has-text("Play as")').first();
+        pc = await b.getAttribute('data-id');
+        await b.click(); await closeMenu(pl);
         await wait(pl, (i) => !!window.hextable.state.entities[i].owner, pc);
         await wait(dm, (i) => !!window.hextable.state.entities[i].owner, pc);
       });
