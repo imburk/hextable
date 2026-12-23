@@ -1115,7 +1115,7 @@ export class ThreeRenderer {
     const map = this.state?.map, sig = !map?.backdrop ? '' : GD ? GD.groundsSig(map) : '\u0001';      // '\u0001': a backdrop, the module not loaded yet
     if (sig === this.gr.sig) return;
     if (sig && !GD) {                                      // the module comes first; then the grounds are built from the map as it is then
-      if (!this.gr.loading) this.gr.loading = import('./grounds.js').then((m) => { GD = m; this.gr.sig = '\u0000'; if (this.state && !this.dead) this.setState(this.state, []); this.dirty = true; })       // setState: the grounds, and the terrain with the rock below the land (#2072).catch(() => { this.gr.loading = null; });
+      if (!this.gr.loading) this.gr.loading = import('./grounds.js').then((m) => { GD = m; this.gr.sig = '\u0000'; if (this.state && !this.dead) this.setState(this.state, []); this.dirty = true; }).catch(() => { this.gr.loading = null; });       // setState: the grounds, and the terrain with the rock below the land (#2072)
       return;
     }
     this.#groundsFree(); this.gr.sig = sig; this.dirty = true;

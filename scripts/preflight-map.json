@@ -1610,5 +1610,26 @@
     "tests": [],
     "smoke": ["armed", "items", "dieconfirm", "nextaims"],
     "why": "#2063: the menu button, the turn chip, End turn and the die's name broke these four in CI only (PR #2070): a tap at the corner lands on the menu button, the sheet no longer says End turn, the die is called Your character, and a creature partly under the turn chip is still in view"
+  },
+  {
+    "when": [
+      "packages/rules/src/walls.js"
+    ],
+    "tests": [
+      "packages/rules/test/regions.test.js"
+    ],
+    "smoke": [],
+    "why": "#2072: regions.test.js pins the pieces of a wall a player is sent (clipWall); a longer stretch for a straightened wall failed it in branch CI and preflight did not pick it"
+  },
+  {
+    "when": [
+      "packages/client/render-three.js",
+      "packages/client/grounds.js"
+    ],
+    "tests": [
+      "packages/client/test/kt51-client.test.js"
+    ],
+    "smoke": [],
+    "why": "#2072: kt51-client.test.js reads render-three.js as text (which levels are cut over a hero below ground, KT51), so preflight's import scan misses it; caught by branch CI"
   }
 ]
