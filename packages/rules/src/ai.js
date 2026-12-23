@@ -506,38 +506,19 @@ function withActions(s, e, foes, lim = {}) {
   };
   const attackFrom = (list) => (h, only) => { const from = { ...e, pos: h }; return (only ? [only] : order).some((t) => list.some((x) => reachesFrom(x, t, h, from))) || (!only && all.some((x) => x.p.aim === 'area' && x.p.time === 'action' && areaFrom(x, h, from))); };
   const nothingHere = () => !strike(main(all).filter((x) => x.p.aim === 'creature')) && !areas.some((z) => z.x.p.time === 'action');
-  // To a place from which one of `list` makes a melee attack on `t` (any foe without it): a flight if one does, so that nothing is provoked on the way (Flyby), else the cheapest way there is. Null: no such place.
+  // To a place from which one of `list` makes a melee attack on `t` (any foe without it).
   const meleeFrom = (list, t) => (h) => { const from = { ...e, pos: h }; return (t ? [t] : order).some((o) => list.some((x) => x.p.roll === 'melee' && reachesFrom(x, o, h, from))); };
+  // The cheapest such place on its prey that it gets to by a flight, so that nothing is provoked on the way in (Flyby). Null: none.
   const swoopTo = (list, t) => {
     const reach = places(), can = meleeFrom(list, t);
-    const from = [...reach.values()].filter((v) => v.canStop && v.cost > 0 && can(v.h)).sort((x, y) => x.cost - y.cost);
-    const to = from.find((v) => flightTo(s, e, v.h, reach)) ?? from[0];
+    const to = [...reach.values()].filter((v) => v.canStop && v.cost > 0 && can(v.h)).sort((x, y) => x.cost - y.cost).find((v) => flightTo(s, e, v.h, reach));
     return to ? { type: 'move', actor: id, to: to.h } : null;
   };
-  // Flyby (#2096): its attacks made and still in a foe's reach, it flies out of every foe's reach, as far as a foe could not walk up to on its turn where it can (else as far as it can), and the cheapest way there.
-  // Only by a way that is a flight (`flightTo`), so nothing is provoked. Not after a Dash (it has not attacked), nor while it holds a creature.
-  const flyOff = () => {
-    if (!swoops || b.dashes > 0 || holdsOf(asked(s), e).length) return null;
-    const near = new Map(foes.map((f) => [f.id, foeReach(s, f)]));
-    const gap = (pos) => Math.min(...foes.map((f) => apartAt(s, e, pos, f, f.pos) - near.get(f.id)));
-    if (!(gap(e.pos) <= 0)) return null;
-    const enough = Math.max(...foes.map((f) => Math.ceil(speedOf(s, f) / FT))) + 1, reach = places();
-    let best = null;
-    for (const v of reach.values()) {
-      if (!v.canStop) continue;
-      const g = Math.min(gap(v.h), enough);
-      if (g <= 0 || (best && (g < best.g || (g === best.g && v.cost >= best.cost)))) continue;
-      if (flightTo(s, e, v.h, reach)) best = { g, cost: v.cost, h: v.h };
-    }
-    return best && { type: 'move', actor: id, to: best.h };
-  };
   const closeIn = (list) => {
-    if (!meleeIn(list) || stays() || moveLeft(s, e, b) < FT && !swoops) return null;
-    // Flyby: to its prey, though another foe is in reach from here; and once it is attacking, only to a place it can attack from (never back toward the foes it has just flown from).
-    if (swoops && prey.has(order[0]) && !list.some((x) => x.p.roll === 'melee' && reaches(x, order[0]))) { const mv = swoopTo(list, order[0]); if (mv) return mv; }
-    if (order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t)))) return null;
-    if (swoops && (b.attacks || b.action < 1)) return swoopTo(list);
-    if (moveLeft(s, e, b) < FT) return null;
+    if (!meleeIn(list) || stays()) return null;
+    // Flyby: before it attacks, it flies to its prey, though another foe is in reach from here. It does not fly off afterwards (playnotes-667.test.js, note 5).
+    if (prey.has(order[0]) && b.action > 0 && !b.attacks && !list.some((x) => x.p.roll === 'melee' && reaches(x, order[0]))) { const mv = swoopTo(list, order[0]); if (mv) return mv; }
+    if (moveLeft(s, e, b) < FT || order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t)))) return null;
     if (!lone(e) || !nothingHere()) return approach(s, e, foes);
     return closing(s, e, foes, (h, only) => meleeFrom(list, only)(h), 'walk');
   };
@@ -551,7 +532,7 @@ function withActions(s, e, foes, lim = {}) {
     if (hit) return hit;
     const area = areas.find((z) => left.includes(z.x));
     if (area) return act(area.x, area.at.extra);
-    return flyOff() || end;                          // whatever is left cannot reach anyone: it is lost
+    return end;                                      // whatever is left cannot reach anyone: it is lost
   }
   // A Bonus Action (a gaze, a nimbus) when it would catch two or more; then the turn goes on.
   const quick = areas.find((z) => z.x.p.time === 'bonus' && z.at.n >= 2);
@@ -570,7 +551,7 @@ function withActions(s, e, foes, lim = {}) {
     // It Dashed this turn and has feet left (#1482, DEBT T251 (2)): it walks on toward its foes as it walks in before its action, and as `withAttacks` does, by the same test
     // (a melee attack of its own that reaches nobody). Its turn ends when no move brings it nearer. Only in a turn with a Dash: a monster that has attacked, or breathed
     // from where it stood, does not walk afterwards (playnotes-667.test.js, note 5).
-    return flyOff() || (b.dashes > 0 && ((parts && closeIn(parts)) || closeIn(weapons))) || end;
+    return (b.dashes > 0 && ((parts && closeIn(parts)) || closeIn(weapons))) || end;
   }
   // Held, and nothing to hit from here: it gets out (escaping).
   const freed = escaping(s, e, order.some((t) => main(all).some((x) => x.p.aim === 'creature' && reaches(x, t))) || areas.some((z) => z.x.p.time === 'action'));

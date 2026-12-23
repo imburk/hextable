@@ -116,7 +116,7 @@ test("the same step along the ground, with the trait and no Fly Speed, is a walk
   assert.ok(plain.includes("disengage") || !opportunity(autoTurn(healer(30, 30, false), "dru")), json(plain));
 });
 
-// ---------- attack and away (#2096): a monster with Flyby that flies attacks and then flies out of reach; no opening Hide where it can reach a foe ----------
+// ---------- #2096: no opening Hide where it can reach a foe; a monster with Flyby that flies goes first for a foe with no ally beside it (it does not fly off afterwards: playnotes-667.test.js, note 5) ----------
 // A flat grass field in the dark, so no hero sees it and the engine would let it Hide where it stands (as in the hall of the rehearsal). The heroes stand at `heroes` (the wizard, then the cleric, then the rogue); the monster is spawned DM-hidden at `at`, so the fight shows it as it joins (a staged start).
 const HEROES = ["wizard", "cleric", "rogue"];
 function skies(heroes = [{ q: 0, r: 0 }], at = { q: 1, r: 0 }, { tweak = () => {} } = {}) {
@@ -137,29 +137,24 @@ function skies(heroes = [{ q: 0, r: 0 }], at = { q: 1, r: 0 }, { tweak = () => {
   return { s, id };
 }
 const struckAt = (sent) => sent.filter((x) => x.a.type === "act" && x.a.target).map((x) => x.a.target);
-const outOfReach = (s, id) => HEROES.filter((h) => s.entities[h]).every((h) => apart(s, s.entities[id], s.entities[h]) > 1);
+const movedAfterAttack = (sent) => types(sent).indexOf("act") >= 0 && types(sent).indexOf("move", types(sent).indexOf("act")) >= 0;
+// The wizard and the cleric stand together beside the Gargoyle; the rogue stands alone.
+const TRIO = [{ q: 0, r: 0 }, { q: -1, r: 0 }, { q: 4, r: 0 }];
 
-test("a Gargoyle shown as the fight starts, a lone hero in reach, does not Hide: it claws twice and flies out of reach, round after round", () => {
+test("a Gargoyle shown as the fight starts, a lone hero in reach, does not Hide: it claws twice and stays", () => {
   const { s, id } = skies();
-  for (let round = 0; round < 2; round++) {
-    const sent = autoTurn(s, id), t = types(sent);
-    assert.ok(!t.includes("hide"), json(t));
-    assert.deepEqual(struckAt(sent), ["wizard", "wizard"], json(t));
-    assert.deepEqual(t.slice(-2), ["move", "endTurn"], json(t));
-    assert.ok(!opportunity(sent), "no Opportunity Attack");
-    assert.ok(outOfReach(s, id), "out of the hero's reach");
-    assert.equal(s.entities.wizard.reactionUsed, false);
-    turnOf(s, id);
-  }
+  const sent = autoTurn(s, id), t = types(sent);
+  assert.ok(!t.includes("hide"), json(t));
+  assert.deepEqual(struckAt(sent), ["wizard", "wizard"], json(t));
+  assert.ok(!t.includes("move"), json(t));
 });
 
-test("a Gargoyle already hiding attacks from hiding and flies off", () => {
+test("a Gargoyle already hiding attacks from hiding", () => {
   const { s, id } = skies();
   s.entities[id].hiding = { dc: 30 };
   const sent = autoTurn(s, id);
   assert.deepEqual(struckAt(sent), ["wizard", "wizard"], json(types(sent)));
   assert.ok(!types(sent).includes("hide"));
-  assert.ok(outOfReach(s, id) && !opportunity(sent));
 });
 
 test("with no foe it can reach this turn, a Gargoyle may still open by hiding", () => {
@@ -167,20 +162,21 @@ test("with no foe it can reach this turn, a Gargoyle may still open by hiding", 
   assert.equal(aiStep(s, id).type, "hide");
 });
 
-test("it goes for the hero with no ally beside it, though another stands in its reach, and flies there so nothing is provoked", () => {
-  const { s, id } = skies([{ q: 0, r: 0 }, { q: -1, r: 0 }, { q: 4, r: 0 }]);
+test("it flies to the hero with no ally beside it, though another stands in its reach, provoking nothing, and does not fly off after", () => {
+  const { s, id } = skies(TRIO);
   const sent = autoTurn(s, id);
   assert.deepEqual(struckAt(sent), ["rogue", "rogue"], json(sent.map((x) => x.a)));
-  assert.ok(!opportunity(sent));
-  assert.ok(outOfReach(s, id));
+  assert.equal(types(sent)[0], "move");
+  assert.ok(!opportunity(sent), "no Opportunity Attack on the way in");
+  assert.ok(!movedAfterAttack(sent), json(types(sent)));
 });
 
-test("without the trait, or with no Speed to fly, it claws and stays where it is", () => {
+test("without the trait, or with no Speed to fly, it claws the foe beside it and stays where it is", () => {
   const trait = CONTENT.monsters.gargoyle.traits.find((t) => t.flyby);
   for (const how of ["no trait", "no wings"]) {
     try {
       if (how === "no trait") delete trait.flyby;
-      const { s, id } = skies(undefined, undefined, { tweak: (st, g) => { if (how === "no wings") st.entities[g].speeds = { walk: 30 }; } });
+      const { s, id } = skies(TRIO, undefined, { tweak: (st, g) => { if (how === "no wings") st.entities[g].speeds = { walk: 30 }; } });
       const sent = autoTurn(s, id);
       assert.ok(!types(sent).includes("move"), `${how}: ${json(types(sent))}`);
       assert.deepEqual(struckAt(sent), ["wizard", "wizard"], how);
