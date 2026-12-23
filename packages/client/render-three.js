@@ -17,7 +17,10 @@ import { tileAlongRay, namesUnder, floorHit, rayMeets } from './tilepick.js';   
 import { fitCamera, ZOOM } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
 import { chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
-import { buildGrounds, groundsSig, skyColours, sceneryMoves, sceneryMode, LAND_VS, LAND_FS, SEA_VS, SEA_FS, SKY_VS, SKY_FS } from './grounds.js';       // B6: the land, cliff, sea and sky of a map's backdrop
+// B6: the land, cliff, sea and sky of a map's backdrop (grounds.js) are loaded the first time a map has one, so a page with no backdrop never fetches them.
+let GD = null;
+const groundsSig = (map) => (map?.backdrop ? `${map.id}|${JSON.stringify(map.backdrop)}|${map.levels.map((l) => `${l.id}:${l.z}:${Object.keys(l.tiles).length}`).join(',')}` : '');
+const sceneryMode = (search = '', pref) => { let a = null; try { a = new URLSearchParams(search).get('scenery'); } catch { /* no address */ } return ['auto', 'on', 'off'].includes(a) ? a : ['auto', 'on', 'off'].includes(pref) ? pref : 'auto'; };
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, emptyPack, fit, makeBase, modelBudget, modelFor, modelsMode, sheetModel } from './models.js';
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lightAt, lightPoints, makeBlob, makePawn, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders } from './three-build.js';
@@ -1067,8 +1070,12 @@ export class ThreeRenderer {
   #syncGrounds() {
     const map = this.state?.map, sig = groundsSig(map);
     if (sig === this.gr.sig) return;
+    if (sig && !GD) {                                      // the module comes first; then the grounds are built from the map as it is then
+      if (!this.gr.loading) this.gr.loading = import('./grounds.js').then((m) => { GD = m; this.gr.sig = '\u0000'; if (this.state && !this.dead) this.#syncGrounds(); this.dirty = true; }).catch(() => { this.gr.loading = null; });
+      return;
+    }
     this.#groundsFree(); this.gr.sig = sig; this.dirty = true;
-    const t = this.theme?.tiles ?? {}, data = sig ? buildGrounds(map, { grass: t.grass, rock: t.rock }) : null;
+    const t = this.theme?.tiles ?? {}, data = sig ? GD.buildGrounds(map, { grass: t.grass, rock: t.rock }) : null;
     this.gr.data = data;
     if (!data) return;
     // A new map with a backdrop is first seen looking out to sea past the party, toward the side of the headland it stands on: drawn back to the farthest zoom and
@@ -1088,7 +1095,7 @@ export class ThreeRenderer {
       g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); g.setAttribute('aCol', new THREE.InterleavedBufferAttribute(ib, 3, 6));
       return g;
     };
-    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: LAND_VS, fragmentShader: LAND_FS, side: THREE.DoubleSide });
+    const landMat = new THREE.ShaderMaterial({ uniforms: { uLight: u.light, uGrade: u.grade, uFog: u.fog, uHorizon: u.horizon, uTime: u.time, uCloud: u.cloud }, vertexShader: GD.LAND_VS, fragmentShader: GD.LAND_FS, side: THREE.DoubleSide });
     this.gr.land = [];
     for (const arr of [data.land, data.fill, data.cliff]) if (arr.length) { const m = mesh(tris(arr), landMat, -2); m.layers.enable(1); this.gr.land.push(m); }       // the land and the cliff cast shadows into the map's sun as the walls do
     if (data.sea) {
@@ -1096,11 +1103,11 @@ export class ThreeRenderer {
       g.setAttribute('position', new THREE.BufferAttribute(data.sea.pos, 3)); g.setAttribute('aShore', new THREE.BufferAttribute(data.sea.shore, 1)); g.setIndex(data.sea.index);
       const lake = data.sea.kind === 'lake';
       this.gr.sea = mesh(g, new THREE.ShaderMaterial({ uniforms: { uTime: u.time, uAmp: { value: lake ? 0.06 : 0.16 }, uFoam: { value: lake ? 0.35 : 1 }, uFog: u.fog, uCloud: u.cloud, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uGrade: u.grade, uEye: u.eye,
-        uDeep: { value: new THREE.Vector3(...(lake ? [0.05, 0.16, 0.17] : [0.02, 0.14, 0.22])) }, uShallow: { value: new THREE.Vector3(...(lake ? [0.12, 0.28, 0.25] : [0.07, 0.36, 0.4])) } }, vertexShader: SEA_VS, fragmentShader: SEA_FS }), -1);
+        uDeep: { value: new THREE.Vector3(...(lake ? [0.05, 0.16, 0.17] : [0.02, 0.14, 0.22])) }, uShallow: { value: new THREE.Vector3(...(lake ? [0.12, 0.28, 0.25] : [0.07, 0.36, 0.4])) } }, vertexShader: GD.SEA_VS, fragmentShader: GD.SEA_FS }), -1);
     }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-    this.gr.sky = mesh(sg, new THREE.ShaderMaterial({ uniforms: { uInvVP: u.invVP, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uTime: u.time, uCloud: u.cloud }, vertexShader: SKY_VS, fragmentShader: SKY_FS, depthWrite: false, depthFunc: THREE.LessEqualDepth }), 999);
+    this.gr.sky = mesh(sg, new THREE.ShaderMaterial({ uniforms: { uInvVP: u.invVP, uHorizon: u.horizon, uZenith: u.zenith, uSun: u.sun, uLight: u.light, uTime: u.time, uCloud: u.cloud }, vertexShader: GD.SKY_VS, fragmentShader: GD.SKY_FS, depthWrite: false, depthFunc: THREE.LessEqualDepth }), 999);
   }
   #groundsFree() {
     const mats = new Set();
@@ -1114,12 +1121,12 @@ export class ThreeRenderer {
   #groundsStep(lt, c) {
     const d = this.gr.data;
     if (!d) return null;
-    const col = skyColours(lt, d.sky, this.state?.clock ?? 480), u = this.u;
+    const col = GD.skyColours(lt, d.sky, this.state?.clock ?? 480), u = this.u;
     u.horizon.value.set(...col.horizon); u.zenith.value.set(...col.zenith); u.sun.value.set(...col.sun);
     const start = Math.min(c.dist + 30, 120); u.fog.value.set(start, Math.max(40, 196 - start));
     const show = d.landZ === null || this.ceiling >= d.landZ;
     for (const m of this.gr.land) if (m.visible !== show) { m.visible = show; this.dirty = true; }
-    const moving = sceneryMoves(this.sceneryMode, this.gov.level, this.reduced) && !document.hidden;
+    const moving = GD.sceneryMoves(this.sceneryMode, this.gov.level, this.reduced) && !document.hidden;
     if (moving !== this.gr.moving) { this.gr.moving = moving; this.dirty = true; }
     if (moving && this.now - this.drawnAt >= IDLE_MODEL_S) { u.time.value = this.now - this.gr.t0; this.dirty = true; }
     return col.horizon;
