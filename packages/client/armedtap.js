@@ -33,13 +33,24 @@ export function tagHit(e, pointer = 'touch', doubt = null) {
   return { id: e.id, hex: { ...e.pos }, along: [e.id], pointer, ...(doubt ? { tagDoubt: doubt } : {}) };
 }
 
-// #2080: what a tap on a foe suggests where the attack picked (`pick`, flurry.js `tapAttack`) is a ranged one rolled at Disadvantage (`disadvantaged`, the engine's `rollMode`): a melee attack instead
-// (`melee`: those that may be made now, best first). One that reaches from here (`inReach`); else the first the hero can walk to with the movement left (`walkTo(a)`: walkup.js's plan, on a walk that
-// draws no Opportunity Attack and drops nobody: the page answers null for a drop). -> null (keep the pick), { id } or { id, walk: plan }.
+// #2080: what a tap on a foe suggests where the attack picked (`pick`, flurry.js `tapAttack`) is a ranged one rolled at Disadvantage: a melee attack instead, only where that one would not be
+// (`disadvantaged(a, from)`, the engine's `rollMode`, `from` the hex it is judged from, null where the hero stands). `melee`: those that may be made now, best first. One that reaches from here
+// (`inReach`); else the best one alone, walked to with the movement left (`walkTo(a)`: walkup.js's plan, on a walk that draws no Opportunity Attack and drops nobody: the page answers null for a
+// drop). -> null (keep the pick), { id } or { id, walk: plan }.
 export function meleeInstead(pick, { melee = [], disadvantaged = () => false, inReach = () => false, walkTo = () => null } = {}) {
-  if (!pick || pick.type !== 'ranged' || !disadvantaged(pick)) return null;
-  const near = melee.find((a) => inReach(a));
+  if (!pick || pick.type !== 'ranged' || !disadvantaged(pick, null)) return null;
+  const near = melee.find((a) => inReach(a) && !disadvantaged(a, null));
   if (near) return { id: near.id };
-  for (const a of melee) { const plan = walkTo(a); if (plan?.ok && !plan.provokers?.length) return { id: a.id, walk: plan }; }
-  return null;
+  const best = melee[0];       // one search a tap or a hint: a hero with several melee attacks is not planned for each
+  if (!best || inReach(best)) return null;
+  const plan = walkTo(best);
+  return plan?.ok && !plan.provokers?.length && !disadvantaged(best, plan.hex) ? { id: best.id, walk: plan } : null;
+}
+// The walk memo the suggestion searches in: one for each `key` (hero and attack) of one state of the table (`stamp`), so that looking at another attack does not reset the count of tries of the last (a
+// shared memo did, and a search that ran out of time then asked for a new drawing of the page for ever). null once the tries (`most`) are used up: nothing more is searched or asked for.
+export function memoFor(memos, stamp, key, make, most = Infinity) {
+  if (memos.stamp !== stamp) { memos.stamp = stamp; memos.by = new Map(); }
+  let m = memos.by.get(key);
+  if (!m) memos.by.set(key, (m = make()));
+  return m.retries > most ? null : m;
 }
