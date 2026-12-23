@@ -97,7 +97,7 @@ import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from '
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent } from './logview.js';
-import { weaponName as heldName, attackRefusal, spareStrike } from './shared/weapons.js';
+import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
@@ -486,7 +486,8 @@ function tapHint(e) {
   let best = null;
   for (const f of Object.values(S.entities)) {
     if (!tapsAt(e, f)) continue;
-    const d = gap(S, e.pos, f.pos) * FT, plan = tapPlan(S, e, d, f);
+    const d = gap(S, e.pos, f.pos) * FT, said = tapPlan(S, e, d, f);
+    const plan = said.weapon && reloadRefusal(S, e, e.attacks.find((a) => a.id === said.weapon.id)) ? { ...said, weapon: null } : said;      // an unloaded Sling is not promised (#2089)
     if (!plan.weapon && !plan.cantrip) continue;
     if (!best || (f.id === tapOver && best.f.id !== tapOver) || (best.f.id !== tapOver && f.id !== tapOver && d < best.d)) best = { f, d, plan };
   }
@@ -515,6 +516,7 @@ const autoMonsters = () => prefs.get('hextable.diceMonsters') !== false;       /
 const autoMine = () => prefs.get('hextable.diceAutoMine') === true;
 function rollsDice(a) {
   if (a.type === 'search' && a.mode === 'aura') return false;       // the Magic action of a Detect Magic rolls nothing (#1574)
+  if (a.type === 'act' && a.action === 'reload' && !S.entities[a.actor]?.actions) return false;      // a character's Reload rolls nothing (#2089)
   if (ROLLING.has(a.type)) return true;
   if (a.type === 'feature') return /\d+d\d+/.test(JSON.stringify(S.entities[a.actor]?.feats?.find((f) => f.id === a.feature)?.action?.effects ?? ''));
   if (a.type !== 'use') return false;

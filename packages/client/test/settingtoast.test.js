@@ -26,7 +26,7 @@ test('what players are sent: the sight rule', () => {
 });
 
 test('the house rule and Strike first have words too; a value written as its default is no change', () => {
-  assert.match(settingChangeWords({}, { loadBesideShield: 'on' }), /^The DM set a Sling or Hand Crossbow beside a Shield: allowed/);
+  assert.match(settingChangeWords({}, { loadBesideShield: 'on' }), /^The DM set a Sling or Hand Crossbow beside a Shield: one shot, then Reload takes the Action \(house rule\)$/);
   assert.equal(settingChangeWords({ strikeFirst: 'off' }, { strikeFirst: 'all' }), 'The DM set Strike first: spells and attacks');
   assert.equal(settingChangeWords({}, { weaponsInHand: 'off' }), '');
   assert.equal(settingChangeWords({ weaponsInHand: 'on' }, { weaponsInHand: 'on' }), '');

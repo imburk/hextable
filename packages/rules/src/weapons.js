@@ -68,6 +68,8 @@ const loadedAgain = (b, atk, pooled) => isLoading(atk) && !!b?.loaded?.includes(
 export function attackRefusal(s, e, atk, pooled = false, held = inHand(e)) {
   const hands = handsFull(s, e, atk, false, held);
   if (hands) return hands;
+  const load = reloadRefusal(s, e, atk);
+  if (load) return load;
   if (loadedAgain(s.encounter?.budget, atk, pooled)) return `${atk.name} is a Loading weapon: it fires one piece of ammunition each time ${e.name} uses ${atk.time === 'bonus' ? 'a Bonus Action' : 'an action'}, however many attacks ${e.name} can make. Attack with something else, or end the turn.`;
   return '';
 }
@@ -160,6 +162,32 @@ export function afterThrow(e, atk, hands = inHand(e)) {
 // Pistol) be loaded while the other arm carries a Shield? Off (the default, and when absent): no, the SRD's words ("you need a free hand to load a one-handed weapon"). On: a Shield is not in the way of
 // loading; a second weapon or a held creature still is. It matters only where the weapons in hand are asked (`handsHeld`).
 export const loadsBesideShield = (s) => s?.settings?.loadBesideShield === 'on';
+
+// What that house rule costs (#2089): beside a Shield such a weapon gives one shot from a load, and loading it again takes the creature's Action on its turn (`act` with `action: 'reload'`, engine/attacks.js).
+// `e.unloaded` lists the keys of the weapons shot and not loaded since (absent: loaded). It is read only in a fight (outside one a weapon reloads freely) and dropped when the fight ends (engine/encounter.js),
+// so a fight starts loaded. A weapon reloaded this turn does not shoot until the next: the turn's flag `reloaded:<creature>:<key>`.
+export function oneShot(s, e, atk) {
+  const w = weaponOf(atk);
+  return !!w && !atk.spell && !!e?.shield && loadsBesideShield(s) && handsHeld(s) && w.properties?.includes('ammunition') === true && !w.properties.includes('two-handed');
+}
+export const isUnloaded = (e, key) => Array.isArray(e?.unloaded) && e.unloaded.includes(key);
+// A shot paid for in a fight (an attack, or a spell's weapon attack) empties such a weapon beside a Shield; with no Shield in hand the creature loads as it shoots, as always.
+export function spendLoad(s, e, atk) {
+  if (!s.encounter) return;
+  const key = weaponKey(atk), one = oneShot(s, e, atk);
+  if (!one && !isUnloaded(e, key)) return;
+  const rest = (e.unloaded ?? []).filter((k) => k !== key);
+  if (one) rest.push(key);
+  if (rest.length) e.unloaded = rest; else delete e.unloaded;
+}
+// Why this attack's weapon is not ready to shoot, under that rule, or ''.
+export function reloadRefusal(s, e, atk) {
+  if (!s?.encounter || !oneShot(s, e, atk)) return '';
+  const key = weaponKey(atk), label = weaponName(e, key) ?? atk.name;
+  if (isUnloaded(e, key)) return `${label} is not loaded. With a Shield held, ${e.name} loads it again with Reload, which takes its Action (table rule).`;
+  if (s.encounter.flags?.[`reloaded:${e.id}:${key}`]) return `${label} was reloaded this turn. With a Shield held, it shoots again from ${e.name}'s next turn (table rule).`;
+  return '';
+}
 
 // What a new creature holds: the first weapon of its record (a held magic weapon before the sheet's plain ones), and with no Shield, when that
 // weapon is Light, another Light Melee weapon it carries; with no weapon, nothing.

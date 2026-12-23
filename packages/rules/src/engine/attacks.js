@@ -10,7 +10,7 @@ import { grantOf, rollMode, withGrant } from './rolls.js';
 import { targetable, aimAction, heldRefusal, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
-import { afterThrow, attackRefusal, carriesWeapon, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, looseName, looseOf, steadiest, weaponName } from '../weapons.js';
+import { afterThrow, attackRefusal, carriesWeapon, copiesOf, freshAction, handHolds, handsFull, inHand, isLoading, isUnarmed, isUnloaded, looseName, looseOf, oneShot, spendLoad, steadiest, weaponName } from '../weapons.js';
 import { looseFar, looseReach } from './characters.js';
 import { canSee } from '../sight.js';
 import { makesRangedWeapon, rangedBarred } from '../terrain.js';
@@ -131,6 +131,27 @@ function reactToAttacker(s, e, ev) {
     }
   }
   return true;
+}
+
+// { type: 'act', actor, action: 'reload', weapon? }: Reload, the Action that loads such a weapon again. `weapon`: its key ("sling"); left out, the first that is unloaded.
+function reload(s, e, a, ev) {
+  noStrikeFields(a);
+  up(e) || fail(`${e.name} is down.`);
+  able(e);
+  confusedOnly(s, e, 'Reload');
+  s.encounter || fail('Outside a fight a weapon reloads freely: there is nothing to do.');
+  const mine = (e.attacks ?? []).filter((x) => oneShot(s, e, x) && (a.weapon === undefined || weaponKey(x) === a.weapon));
+  const atk = mine.find((x) => isUnloaded(e, weaponKey(x))) ?? mine[0] ?? fail(`${e.name} has no weapon that needs Reload.`);
+  const key = weaponKey(atk);
+  isUnloaded(e, key) || fail(`${weaponName(e, key) ?? atk.name} is already loaded.`);
+  const hands = handsFull(s, e, atk);
+  if (hands) fail(hands);
+  need(s, e, 'action');
+  s.encounter.budget.action--;
+  const rest = e.unloaded.filter((k) => k !== key);
+  if (rest.length) e.unloaded = rest; else delete e.unloaded;
+  s.encounter.flags[`reloaded:${e.id}:${key}`] = true;
+  ev.push({ type: 'std', id: e.id, action: 'Reload' });
 }
 
 // Use an action: aim it, pay for it, run it. In a fight it costs the creature's action (or its
@@ -562,6 +583,7 @@ const base = {
     // Sacred Weapon and the like: "When you take the Attack action", paid and imbued before the roll, so this first attack has it.
     if (using) { featureHandlers.feature(s, { type: 'feature', actor: e.id, feature: using }, ctx, ev, { withAttack: true, weapon: weaponKey(atk) }); }
     if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);
+    spendLoad(s, e, atk);
     if (brutal) s.encounter.flags[`brutal:${e.id}`] = true;
     if (option === 'damage') throwAway(e, atk, ev);                 // the throw is begun and paid for: the weapon has left the hand even if a reaction below drops the thrower before the roll
     if (option === 'damage' && !reactToAttacker(s, e, ev)) return checkEnd(s, ev);              // addition I: a creature under an effect of a foe's attacks
@@ -630,6 +652,7 @@ const base = {
         }
         if (!flurry && !bonusTime) swapLeft(b, e, null);              // an attack of the Attack action: its change of weapon is left for after (hands.md, Decision 4)
         if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);
+        spendLoad(s, e, atk);
       }
       if (!def) throwAway(e, atk, ev);                               // thrown at the wall: it leaves the hand, whatever stops it, and before a reaction that could drop the thrower
       if (!reactToAttacker(s, e, ev)) return checkEnd(s, ev);
@@ -649,7 +672,9 @@ const base = {
   // monster's Bite, Fire Breath or Multiattack). Its effect steps run like a spell's.
   act(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
-    const def = e.actions?.find((x) => x.id === a.action) || fail(`${e.name} has no such action.`);
+    const own = e.actions?.find((x) => x.id === a.action);
+    if (!own && a.action === 'reload') return reload(s, e, a, ev);
+    const def = own || fail(`${e.name} has no such action.`);
     { const foe = confusedFoe(s, e); if (s.encounter?.flags?.[`confused:${e.id}`] && current(s) === e.id && !(foe !== null && foe === a.target && isAttack(def))) confusedOnly(s, e, 'take that action'); }
     noStrikeFields(a);
     !e.bond?.noAttack || !isAttack(def) || fail(`${e.name} can't attack.`);
