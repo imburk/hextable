@@ -74,7 +74,7 @@ export const LOAD_ASK = 'A Sling or Hand Crossbow beside a Shield?';
 export const LOAD_NAMES = { off: 'Refused: it needs a free hand (the SRD)', on: 'One shot, then Reload takes the Action (house rule)' };
 export const LOAD_LINE = {
   off: 'A one-handed Ammunition weapon needs a hand free of a Shield to load. Only while attacks need their weapon in hand.',
-  on: 'Beside a Shield: one shot, then Reload takes the Action. A house rule. Only while attacks need their weapon in hand.',
+  on: 'One shot with a Shield on the other arm, then Reload takes the Action. A house rule, only while attacks need a weapon in hand.',
 };
 export const loadRule = (settings) => {
   const v = SETTINGS.loadBesideShield.includes(settings?.loadBesideShield) ? settings.loadBesideShield : 'off';

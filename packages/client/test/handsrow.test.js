@@ -284,5 +284,5 @@ test('a shot beside a Shield: the Sling row is greyed with the engine\'s words, 
 
 test('the setting\'s words for the house rule say one shot and Reload (#2089)', () => {
   assert.match(LOAD_NAMES.on, /One shot, then Reload takes the Action/);
-  assert.match(LOAD_LINE.on, /one shot, then Reload takes the Action.*house rule/i);
+  assert.match(LOAD_LINE.on, /one shot with a Shield on the other arm, then Reload takes the Action.*house rule/i);
 });
