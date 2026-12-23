@@ -164,7 +164,7 @@ function shellOf(map, G, sentLevels, objectIds) {
   // #2082 (DEBT T419 c): in the open, a court (a yard open to the sky, a pen, a garden) has a curtain wall that no building stands beside, seen from afar as a building's outer wall is.
   // Which side of a wall is out is read from walls and the shell alone, never from a tile: from beyond everything the map has, a flood across the line between neighbouring centres, stopped by a wall or a door
   // (any door, shut or open, sent or not) of a level on the land (from the land to ROOF_CLEAR over it) and by the columns of a building. A piece of wall with a column the flood reached on one side and on the
-  // other one it did not reach that is of no building is a curtain: it is sent from its level to WALL_FEET over it, as `bld: null`, when its level is the stretch's lowest at or above the land (`lowestWall`).
+  // other one it did not reach that is of no building is a curtain: it is sent from its level to WALL_FEET over it, as `bld: null`, when its level is the stretch's lowest at or above the land (`lowestWall`) and the party was sent no tile of the court's column (then the wall itself is sent, as a building's column with a tile sent is no part of the shell).
   // A wall with both sides shut in (the inside of a yard, a wall between pens in it, a room's) is never reached, so it is not told, nor is anything on the far side of the curtain: the yard's floor, a pit or a
   // cellar under it, a door or a creature in it. A curtain with a gap in it (a gateway, no door) lets the flood in, and the yard is the outside: no wall of it is sent, rather than one too many.
   const out = new Set();
@@ -215,7 +215,7 @@ function shellOf(map, G, sentLevels, objectIds) {
         const k1 = col(G.cell(mx + nx * SIDE, my + ny * SIDE)), k2 = col(G.cell(mx - nx * SIDE, my - ny * SIDE));
         if (out.has(k1) !== out.has(k2) && lv.z <= land + ROOF_CLEAR + EPS && lift < WALL_FEET) {
           const [inK, outK] = out.has(k1) ? [k2, k1] : [k1, k2];
-          if (Math.abs(lv.z - lowestWall(inK, outK)) < EPS) hit = { bld: null, z0: lv.z + lift, z1: lv.z + WALL_FEET };
+          if (!sent.has(inK) && Math.abs(lv.z - lowestWall(inK, outK)) < EPS) hit = { bld: null, z0: lv.z + lift, z1: lv.z + WALL_FEET };
         }
       }
       if (hit && run && run.bld === hit.bld && run.z0 === hit.z0 && run.z1 === hit.z1 && run.kind === kind) run.b = [r2(a[0] + dx * ((i + 1) / n)), r2(a[1] + dy * ((i + 1) / n))];

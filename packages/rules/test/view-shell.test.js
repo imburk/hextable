@@ -359,3 +359,11 @@ test("the outer shell: a hidden level between the land and a raised keep's floor
     assert.equal(json(s), pj, `a hidden level at 4 ft with ${kind}s round it`);
   }
 });
+
+test("the outer shell: once the court is shown, its curtain is sent as the walls beside its tiles, not again as the shell", () => {
+  const s = table({}, court({ edit: (st) => { st.map.regions.find((r) => r.id === "court").revealed = true; } }));
+  const v = view(s, PAT).map;
+  assert.ok(v.levels[0].tiles["9,1"], "the court is sent");
+  assert.equal(curtainOf(v.shell).length, 0, "no curtain piece in the shell");
+  assert.ok(v.walls.length >= courtEdges().length, "the curtain's walls are sent as walls");
+});
