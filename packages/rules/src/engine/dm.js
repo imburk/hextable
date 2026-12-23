@@ -20,7 +20,7 @@ import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
 import { able, ARENA_RADIUS, control, controllerOf, current, ent, fail, inFight, living, need, ownerOf, payAction, pocketOf, RuleError, spot, up } from './shared.js';
-import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
+import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
@@ -176,7 +176,7 @@ export const handlers = {
     !s.encounter || fail('A fight is already under way.');
     spot(a.center, 'where the fight is centred');
     (a.radius === undefined || a.radius === null || (Number.isInteger(a.radius) && a.radius >= 1 && a.radius <= 100)) || fail('The fight\'s radius is a whole number of hexes, 1 to 100.');
-    startEncounter(s, a.center, ev, a.radius || ARENA_RADIUS, null, { dm: true });   // the DM's own call: foes left out for standing where the party has not been shown are named to the DM (#1719)
+    startEncounter(s, a.center, ev, a.radius || ARENA_RADIUS, null, { dm: true, ...stagedFight(s, a) });   // the DM's own call: foes left out for standing where the party has not been shown are named to the DM (#1719)
   },
   endEncounter(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can end the fight.');
@@ -238,7 +238,7 @@ export const handlers = {
     if (a.foes !== undefined) {
       Array.isArray(a.foes) && a.foes.length && a.foes.length <= 60 && a.foes.every((id) => typeof id === 'string') || fail('Name the foes to bring in.');
       const list = [...new Set(a.foes)].map((id) => ent(s, id));
-      const out = new Set(standingOut(s).map((e) => e.id));
+      const out = new Set(standingOut(s, false, true).map((e) => e.id));        // with those a staged fight left out as another room's (#2078): the DM may add them
       for (const e of list) out.has(e.id) || fail(`${e.name} is not a foe left out of this fight.`);
       for (const e of list) reveal(s, e, ev);
       for (const e of list) {
@@ -397,6 +397,7 @@ export const handlers = {
       (e.hidden || e.hiding) || fail(`${e.name} isn't hidden.`);
       unhide(s, e, ev, 'noise');                                         // one that took the Hide action made itself heard
       reveal(s, e, ev);
+      leaveApart(s, e);                                                  // one a staged fight left out as another room's is a foe left out now, which the desk offers (#2078)
     }
   },
   // Put a condition on a creature or take it off. { type: 'condition', actor, condition, on: true|false, level? }
@@ -755,6 +756,32 @@ export function placeAt(P, map, level, h, body, taken) {
   if (!to) return { ok: false, error: `Nothing of that size can stand at ${h.q},${h.r} on level ${quote(level.id)}.` };
   if (taken.some((o, i) => overlapAt({ id: `t${i}`, ...o }, o.pos, { id: 'new', ...body }, to, G))) return { ok: false, error: `The cell ${h.q},${h.r} is taken by another creature.` };
   return { ok: true, at: [to] };
+}
+
+// A fight the DM starts from a staged encounter's card (#2078): `{ type: 'startEncounter', center, radius?, encounters: ['alias/id', ...], rooms?: [region id, ...] }`.
+// The creatures that may join are those the encounters staged (`enc`) and those standing in their rooms: `rooms` (what the module says of where each encounter is, filled by the table from its own copy: the engine
+// never reads a module) and the regions the encounters' own living creatures stand in. The party joins from the arena on those rooms' levels (and its own creatures'); anyone else there is left as it was (resolve.js
+// `startEncounter`, `opts.only`).
+// Its hidden creatures are shown as every call shows them (hidden-information.md section 5; the card says so before it sends this). Checked whole before anything changes.
+function stagedFight(s, a) {
+  if (a.encounters === undefined) {
+    a.rooms === undefined || fail('`rooms` go with `encounters`: the staged encounters the fight is started for.');
+    return {};
+  }
+  (Array.isArray(a.encounters) && a.encounters.length >= 1 && a.encounters.length <= 20) || fail('Name 1 to 20 staged encounters to start the fight for.');
+  for (const k of a.encounters) {
+    const ref = campaignRef(s, k) ?? fail('No such encounter in this campaign.');
+    isRec(ref.rec.staged) && Object.hasOwn(ref.rec.staged, ref.id) || fail(`The encounter "${ref.id}" has not been staged.`);
+  }
+  a.rooms === undefined || (Array.isArray(a.rooms) && a.rooms.length <= 40 && a.rooms.every((id) => typeof id === 'string' && (s.map?.regions ?? []).some((r) => r?.id === id))) || fail('`rooms` names regions of the map in play, at most 40.');
+  const keys = new Set(a.encounters), surf = (e) => (e.pos ? under(s.map, e.pos) : null), roomOf = (e) => { const sf = surf(e); return sf ? regionAt(s.map, sf.level.id, e.pos)?.id ?? null : null; };
+  const rooms = new Set(a.rooms ?? []), levels = new Set();
+  for (const e of Object.values(s.entities)) if (keys.has(e.enc) && !e.dead && e.pos) { const sf = surf(e), r = roomOf(e); if (r) rooms.add(r); if (sf) levels.add(sf.level.id); }
+  for (const r of s.map?.regions ?? []) if (rooms.has(r?.id) && typeof r.level === 'string') levels.add(r.level);
+  // KT53 (finding 4): the party members of the fight are those in the arena on a level of its rooms (or of its own creatures); one on another level (the cellar under the yard) is not pulled in: the desk offers
+  // the party members outside a fight to the DM (`joinFight`, #671), and `joinFight` takes only those the fight can reach by the rules.
+  const partyIn = (e) => !levels.size || levels.has(surf(e)?.level.id);
+  return { only: (e) => (e.side === 'party' ? partyIn(e) : keys.has(e.enc) || rooms.has(roomOf(e))) };
 }
 
 // ---------- the campaign: adventure modules added to a game (docs/specs/adventure-module.md, Decisions 3, 7, 8 and 11; stage A2) ----------
