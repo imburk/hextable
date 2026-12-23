@@ -3916,7 +3916,7 @@ keepAboveKeyboard([['#dm-monster-search', '#dm-spawn'], ['#spell-search', '.ap-s
 // nothing opens; the shape is "Formation..." one tap on. Nothing waits for the table to answer, so a Lead that is dropped or refused leaves nothing behind.
 const leadTable = () => T?.you?.code ?? 'solo';
 const FM = initFormation({ state: () => S, act, isDM, mine, refresh: () => refresh(), remember: (shape) => rememberShape(prefs, leadTable(), shape) });
-// #1811: a player's Lead asks the heroes they do not control; the page of whoever does shows "X wants to lead. Follow with Y?" (formation.js). With nobody fallen in, the formation popup is not waited for.
+// #1811: a player's Lead asks the heroes they do not control; the page of whoever does shows one card, "Follow X?", for all of them (formation.js, #2083). With nobody fallen in, the formation popup is not waited for.
 const ASKS = initLeadAsks({ state: () => S, act, isDM, mine, toast, skipping, name: (e) => shownName(S, e)});
 const lead = (e) => act(leadAction(e.id, lastShape(prefs, leadTable())));
 const formationFor = (e) => { foldMenu(); if (!FM.open(e.id)) toast(whyNoFormation(S, e, { dm: isDM(), mine: mine(e) }) || 'Nobody can be placed yet.'); };

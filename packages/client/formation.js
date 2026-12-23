@@ -247,11 +247,11 @@ export function initFormation(ctx) {
   };
 }
 
-// ---------- "X wants to lead. Follow with Y?" (#1811) ----------
+// ---------- "Follow X?" (#1811; one ask a screen, #2083) ----------
 // A player's Lead takes only the heroes that player controls and asks the rest (engine `partyFollow`, one `followAsked` event naming them). The page of whoever
-// controls an asked hero (the DM for a hero nobody plays) shows a small prompt: Follow sends the engine's own `follow`, Not now only puts the prompt away. Nothing
-// is kept in the game: the prompt goes by itself when the hero follows, when a fight starts, when the leader or the hero cannot take part, or after a while.
-export const ASK_MS = 45000;
+// controls asked heroes (the DM for those nobody plays) shows ONE card for all of them: All follow sends the engine's own `follow` for each, Choose unticks
+// those who stay, Not now only puts the card away. Nothing is kept in the game, and the card does not lapse with time: it stays until it is answered or the
+// leader stops leading (the leader follows someone, is down or gone, a fight starts, or a newer lead asks), and a hero drops off it once it follows or cannot.
 
 // Who answers for an asked hero on this page: its player, or the DM when nobody plays it. `dm`: the viewer is the DM; `mine(e)`: the viewer controls `e`.
 export const answers = (S, e, { dm = false, mine = () => false } = {}) => !!S && !!e && (dm ? !ownerOf(S, e) : mine(e));
@@ -262,17 +262,36 @@ export function asksIn(S, ev, who) {
   if (!l || l.side !== 'party') return [];
   return ev.ids.filter((id) => typeof id === 'string' && answers(S, S.entities[id], who)).map((id) => ({ leader: ev.leader, id }));
 }
-// Whether an ask still stands: a hero that follows already, a fight, or either of them gone or down ends it.
+// Whether an ask still stands for a hero: one that follows already or rides, a fight, either of them gone or down, or a leader who now follows someone ends it.
 export function askStands(S, ask) {
   const l = S?.entities[ask.leader], x = S?.entities[ask.id];
-  return !!l && !!x && !S.encounter && l.side === 'party' && x.side === 'party' && !l.dead && !x.dead && up(x) && up(l) && x.follow !== l.id && l.follow !== x.id;
+  return !!l && !!x && !S.encounter && l.side === 'party' && x.side === 'party' && !l.dead && !x.dead && up(x) && up(l) && !l.follow && !x.riding && x.follow !== l.id;
 }
+// This page's one card: { leader, ids (marching order, as asked), choosing, off (ids unticked) } or null. A `followAsked` replaces it: the newest lead is the one
+// that stands, and it names everyone it asks. The same leader asking again keeps what was unticked.
+export function nextAsk(S, ask, ev, who) {
+  if (ev?.type !== 'followAsked') return ask;
+  const ids = asksIn(S, ev, who).map((a) => a.id), same = ask?.leader === ev.leader;
+  return ids.length ? { leader: ev.leader, ids, choosing: same && ask.choosing, off: same ? ask.off : [] } : null;
+}
+// The card as the state has it now; null when nobody on it is left to answer for. A player's card holds only heroes that player still controls.
+export function stillAsked(S, ask, { dm = false, mine = () => false } = {}) {
+  if (!ask) return null;
+  const ids = ask.ids.filter((id) => askStands(S, { leader: ask.leader, id }) && (dm || mine(S.entities[id])));
+  return ids.length ? { ...ask, ids } : null;
+}
+// What the card's main button sends: the engine's own `follow`, one for each hero ticked, in the order asked.
+export const followSends = (ask) => ask.ids.filter((id) => !ask.off.includes(id)).map((id) => ({ type: 'follow', actor: id, leader: ask.leader }));
 const listOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 export const askedWords = (names) => `Asked ${listOf(names)} to follow.`;
-export const askWords = (leader, hero) => `${leader} wants to lead. Follow with ${hero}?`;
+export const askWords = (leader) => `Follow ${leader}?`;
+export const followLabel = (ask) => {
+  if (ask.ids.length === 1) return 'Follow';
+  return ask.choosing ? `Follow (${followSends(ask).length})` : 'All follow';
+};
 
-// ctx: { state(), act(action), isDM(), mine(e), name(e), toast(text, quiet), skipping(), asked(ev) (called for an event whose leader this viewer controls), ttl? }.
-// Returns { feed(events, fresh), sync(), asked (Map: leader id -> Set of ids this page was told of), rows() }.
+// ctx: { state(), act(action), isDM(), mine(e), name(e), toast(text, quiet), skipping(), asked(ev) (called for an event whose leader this viewer controls) }.
+// Returns { feed(events, fresh), sync(), asked (Map: leader id -> Set of ids this page was told of), card() }.
 export function initLeadAsks(ctx) {
   if (!document.getElementById('fm-css')) {
     const l = document.createElement('link'); l.id = 'fm-css'; l.rel = 'stylesheet'; l.href = './formation.css'; document.head.append(l);
@@ -280,36 +299,63 @@ export function initLeadAsks(ctx) {
   const root = document.createElement('div');
   root.id = 'lead-asks'; root.hidden = true; root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Asked to follow'); root.setAttribute('aria-live', 'polite');
   document.body.append(root);
-  const asked = new Map(), rows = new Map();     // rows: `${leader}>${id}` -> { leader, id, timer }
+  const asked = new Map();
+  let ask = null, drawn = '';
   const who = () => ({ dm: ctx.isDM(), mine: ctx.mine });
-  const key = (a) => `${a.leader}>${a.id}`;
-  const drop = (k) => { const r = rows.get(k); if (r) { clearTimeout(r.timer); rows.delete(k); } };
 
   function draw() {
     const S = ctx.state();
-    for (const [k, r] of [...rows]) if (!askStands(S, r)) drop(k);
-    root.hidden = rows.size === 0;
-    root.innerHTML = [...rows.entries()].map(([k, r]) => `<div class="la-row" data-key="${esc(k)}"><span class="la-text">${esc(askWords(ctx.name(S.entities[r.leader]), ctx.name(S.entities[r.id])))}</span>`
-      + `<button type="button" class="la-yes" data-follow>Follow</button><button type="button" class="la-no" data-no>Not now</button></div>`).join('');
-  }
-  root.addEventListener('click', (ev) => {
-    const row = ev.target.closest('.la-row'), r = row && rows.get(row.dataset.key);
-    if (!r || !ev.target.closest('button')) return;
-    if (ev.target.closest('[data-follow]')) {
-      if (ctx.skipping?.()) return;                       // the beats are playing: the prompt stays, for a tap that counts
-      const S = ctx.state();
-      if (askStands(S, r)) ctx.act({ type: 'follow', actor: r.id, leader: r.leader });
+    ask = stillAsked(S, ask, who());
+    let html = '';
+    if (ask) {
+      const many = ask.ids.length > 1, choosing = many && ask.choosing, name = (id) => esc(ctx.name(S.entities[id]));
+      html = `<div class="la-card"><p class="la-text">${esc(askWords(ctx.name(S.entities[ask.leader])))}</p>`
+        + (choosing
+          ? `<div class="la-pick" role="group" aria-label="Who follows">${ask.ids.map((id) => `<button type="button" class="la-who" data-who="${esc(id)}" aria-pressed="${!ask.off.includes(id)}">${name(id)}</button>`).join('')}</div>`
+          : `<p class="la-names">${ask.ids.map(name).join(', ')}</p>`)
+        + `<div class="la-acts"><button type="button" class="la-yes" data-follow${followSends(ask).length ? '' : ' disabled'}>${followLabel(ask)}</button>`
+        + (many ? `<button type="button" class="la-choose" data-choose aria-expanded="${choosing}">Choose</button>` : '')
+        + '<button type="button" class="la-no" data-no>Not now</button></div></div>';
     }
-    drop(row.dataset.key); draw();
+    root.hidden = !ask;
+    if (html === drawn) return;                           // an update that changes nothing here keeps the focus, and is not read out again
+    drawn = html; root.innerHTML = html;
+  }
+
+  function follow() {
+    if (ctx.skipping?.()) return;                         // the beats are playing: the card stays, for a tap that counts
+    const card = stillAsked(ctx.state(), ask, who());
+    if (!card) return draw();
+    const sends = followSends(card);
+    if (!sends.length) return;
+    ask = null;                                           // before sending: an update may come back inside `act`
+    for (let i = 0; i < sends.length; i++) {
+      if (!ctx.act(sends[i])) { ask = { ...card, ids: sends.slice(i).map((a) => a.actor), off: [] }; break; }      // not sent (the link is down): those left stay on the card
+    }
+    draw();
+  }
+
+  root.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button');
+    if (!b || !ask) return;
+    if (b.dataset.who !== undefined) {
+      const id = b.dataset.who;
+      ask = { ...ask, off: ask.off.includes(id) ? ask.off.filter((x) => x !== id) : [...ask.off, id] };
+      draw(); root.querySelector?.(`[data-who="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    } else if (b.dataset.choose !== undefined) {
+      ask = { ...ask, choosing: !ask.choosing, off: [] };
+      draw(); root.querySelector?.('[data-choose]')?.focus({ preventScroll: true });
+    } else if (b.dataset.follow !== undefined) follow();
+    else if (b.dataset.no !== undefined) { ask = null; draw(); }
   });
 
   return {
     asked,
-    rows: () => [...rows.values()].map((r) => ({ leader: r.leader, id: r.id })),
+    card: () => ask && { ...ask },
     // The events of an update. A page that was only just opened is not told what happened before it.
     feed(events, fresh) {
       const S = ctx.state();
-      if (fresh) { for (const k of [...rows.keys()]) drop(k); asked.clear(); root.hidden = true; root.innerHTML = ''; }      // a table that was just opened (or opened again) has asked nobody
+      if (fresh) { asked.clear(); ask = null; drawn = ''; root.hidden = true; root.innerHTML = ''; }      // a table that was just opened (or opened again) has asked nobody
       if (!S || fresh) return;
       for (const ev of events) {
         if (ev?.type !== 'followAsked') continue;
@@ -319,14 +365,11 @@ export function initLeadAsks(ctx) {
           ctx.toast(askedWords(ev.ids.map((id) => S.entities[id]).filter(Boolean).map((x) => ctx.name(x))), true, 3600);
           ctx.asked?.(ev);
         }
-        for (const a of asksIn(S, ev, who())) {
-          drop(key(a));
-          rows.set(key(a), { ...a, timer: setTimeout(() => { drop(key(a)); draw(); }, ctx.ttl ?? ASK_MS) });
-        }
+        ask = nextAsk(S, ask, ev, who());
       }
       draw();
     },
     // The state changed: what no longer stands goes. A fight also forgets who was asked.
-    sync() { if (ctx.state()?.encounter) asked.clear(); if (rows.size || !root.hidden) draw(); },
+    sync() { if (ctx.state()?.encounter) asked.clear(); if (ask || !root.hidden) draw(); },
   };
 }
