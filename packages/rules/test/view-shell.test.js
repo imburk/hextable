@@ -434,3 +434,20 @@ test("the outer shell: an explored cellar under the keep leaves its wall the kee
   const shut = shellOf(make(false));
   assert.ok(!shut.tiles.some((t) => cellarKeys.has(t.k)), "without a backdrop the columns over the cellar are no part of the footprint");
 });
+
+// Review of #2092: on raised ground (the lawn and the keep 10 ft up on the ground level) the columns over the explored cellar take their ground from the lawn, as they do unexplored: the same bytes.
+test("the outer shell: on raised ground an explored cellar under the keep gives the shell it gives unexplored", () => {
+  const CELLAR = KEEP.filter((h) => h.q <= 1);
+  const make = (shown) => table({}, (s) => {
+    s.map.backdrop = { land: { z: 0, kind: "grass" }, drop: { to: -60, face: "cliff" }, sky: "day" };
+    const l = s.map.levels.find((x) => x.id === "ground");
+    l.tiles = Object.fromEntries(Object.entries(l.tiles).map(([k, t]) => [k, { ...t, h: 10 }]));
+    s.map.levels.find((x) => x.id === "upper").z = 20; s.map.levels.find((x) => x.id === "roof").z = 30;
+    level("cellar", -20, CELLAR, { walls: "wall" })(s);
+    s.map.regions.find((r) => r.id === "cellar").revealed = shown;
+  });
+  const s = make(true), sh = shellOf(s);
+  assert.ok(view(s, PAT).map.levels.some((l) => l.id === "cellar"), "the cellar is sent");
+  assert.ok(sh.tiles.length > 0 && sh.tiles.every((t) => t.base === 10), "every column of the keep stands on the raised ground");
+  assert.equal(JSON.stringify(sh), json(make(false)), "the same shell as with the cellar not explored");
+});

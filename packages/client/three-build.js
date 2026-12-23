@@ -908,10 +908,10 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const c = outside ? stone : col[kind] ?? col.wall;
     const ends = j.map((t, i) => { const o = t !== null && faceOf.get(f.next?.[i]); return t === null || !o || drawnAs(levelOfKey.get(o.key) ?? level, o.key, o.a, o.b) !== as; });
     // Merlons along the top at height `top`, on a building's outer wall or parapet with open air over it (a run's, or a rail's own).
-    const crenel = (top, lip, pa = p, qa = q) => {
+    const crenel = (top, lip, pa = p, qa = q, out = outside) => {
       const r = f && (f.run !== undefined ? runOf.get(f.run) : f), bld = f?.building ?? r?.building;
       if (!th.battlements || !rise || !r?.outer || !r.sky || bld === null || bld === undefined || rise(level, [(pa[0] + qa[0]) / 2, (pa[1] + qa[1]) / 2])) return;       // `rise` is given only where the map has buildings
-      merlons(b, pa, qa, top, lip, outside ? merlonOut : merlon);
+      merlons(b, pa, qa, top, lip, out ? merlonOut : merlon);
     };
     if (kind === 'rail') { b.wall(p, q, base, LOW.rail, half, c, { ext, ends }); return crenel(base + LOW.rail - 0.01, half + 0.01); }
     if (lowered) return b.wall(p, q, base, LOW[kind] ?? LOW.wall, half, c, { cap: high(level) ? capped(c) : null, ext, ends });
@@ -922,11 +922,14 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
       const lip = half + 0.035;
       parts.forEach((pc, i) => {
         const first = i === 0, last = i === parts.length - 1, Hp = pc.feet ? pc.feet * FT : FULL;
-        const e = [first ? ext[0] : 0, last ? ext[1] : 0], en = [first ? ends[0] : true, last ? ends[1] : true];
-        b.wall(pc.a, pc.b, base, Hp, half, c, { ext: e, ends: en });
+        // Review of #2092: each piece is judged on its own: outside or not at its own middle, and an end of the wall whose piece stands at another height than the one its
+        // neighbour was matched against (the wall's middle) is closed.
+        const own = Hp.toFixed(3) !== H.toFixed(3), po = kind === 'wall' && outsideFace(f, level, [(pc.a[0] + pc.b[0]) / 2, (pc.a[1] + pc.b[1]) / 2]), pcol = po ? stone : col[kind] ?? col.wall;
+        const e = [first ? ext[0] : 0, last ? ext[1] : 0], en = [first ? ends[0] || own : true, last ? ends[1] || own : true];
+        b.wall(pc.a, pc.b, base, Hp, half, pcol, { ext: e, ends: en });
         if (kind !== 'wall') return;
-        b.wall(pc.a, pc.b, base + Hp - 0.05, 0.09, lip, outside ? copeOut : cope, { ext: [first && j[0] !== null ? (lip / UNIT) * Math.min(j[0], 2) : 0.035 / UNIT, last && j[1] !== null ? (lip / UNIT) * Math.min(j[1], 2) : 0.035 / UNIT], ends: en });
-        crenel(base + Hp + 0.04, lip - 0.01, pc.a, pc.b);
+        b.wall(pc.a, pc.b, base + Hp - 0.05, 0.09, lip, po ? copeOut : cope, { ext: [first && j[0] !== null ? (lip / UNIT) * Math.min(j[0], 2) : 0.035 / UNIT, last && j[1] !== null ? (lip / UNIT) * Math.min(j[1], 2) : 0.035 / UNIT], ends: en });
+        crenel(base + Hp + 0.04, lip - 0.01, pc.a, pc.b, po);
       });
       return;
     }

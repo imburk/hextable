@@ -101,7 +101,7 @@ function shellOf(map, G, sentLevels, objectIds) {
   if (!sent.size) return null;
   // #2092 (DEBT T420 b): in the open, a column the party was sent tiles of only under the land (an explored cellar) is seen from outside as one nothing was sent of: what stands on the land over
   // it is a column of the footprint like any other (its surfaces under its ground are dropped, so the cellar is never a floor of it), and the keep's wall over it is the keep's, to its top, not a
-  // court's 10 ft curtain. Its own tiles still give the ground of the columns round it (`near`), as before.
+  // court's 10 ft curtain. Its own tiles give no ground (review): its ground and its neighbours' are read from the columns sent on or over the land, as if it were unexplored.
   const under = (k) => wide && sent.get(k).hi < land - EPS;
   // The surfaces of the columns nothing was sent of, as the map has them.
   const all = new Map();
@@ -109,13 +109,15 @@ function shellOf(map, G, sentLevels, objectIds) {
   // Only a column that might be roofed needs its ground: one pass outward from the sent columns (all the rings at once) gives each such column the lowest ground of the nearest columns that have one, to MAX_RINGS away.
   const need = new Set();
   let globalLo = Infinity;
-  for (const v of sent.values()) if (v.z < globalLo) globalLo = v.z;
+  // #2092 (review): a column sent only under the land (`under`) gives no ground, as one nothing was sent of: not the lowest ground sent (unless every column sent is such) nor a seed of the search outward.
+  const grounds = [...sent].filter(([k]) => !under(k)), seeds = grounds.length ? grounds : [...sent];
+  for (const [, v] of seeds) if (v.z < globalLo) globalLo = v.z;
   // #2072: in the open a column may be a roof over air, so any column that reaches more than ROOF_CLEAR over the lowest ground sent may be roofed.
   for (const [k, a] of all) { let lo = Infinity, hi = -Infinity; for (const x of a) { if (x.z < lo) lo = x.z; if (x.z > hi) hi = x.z; } if (hi - lo > ROOF_CLEAR || (wide && hi - globalLo > ROOF_CLEAR)) need.add(k); }
   const near = new Map();
   if (need.size) {
-    const seen = new Set(sent.keys());
-    let ring = new Map([...sent].map(([k, v]) => [k, v.z])), left = need.size;
+    const seen = new Set(grounds.map(([k]) => k));
+    let ring = new Map(grounds.map(([k, v]) => [k, v.z])), left = need.size;
     for (let i = 0; i < MAX_RINGS && ring.size && left; i++) {
       const next = new Map();
       for (const [c, z] of ring) for (const n of G.neighbors(parse(c))) { const nk = col(n); if (seen.has(nk)) continue; const at = next.get(nk); if (at === undefined || z < at) next.set(nk, z); }
