@@ -14,6 +14,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const F = await import(pathToFileURL(join(tmp, 'formation.js')));
 const { apply } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
+const { describeStep } = await import(pathToFileURL(join(tmp, 'shared/history.js')));
 const { rankExplore } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 
 const DM = { role: 'dm', userId: 'dm' };
@@ -166,6 +167,16 @@ test('one ask: a hero who follows or falls drops off; a player\'s card drops a h
   assert.deepEqual(F.stillAsked(s, card, sam).ids, ['cleric']);
   delete s.entities.cleric.owner;
   assert.equal(F.stillAsked(s, card, sam), null);
+});
+
+test('one ask: the DM\'s Undo of the lead ends it, by the line the engine\'s history writes; another Undo does not', () => {
+  const s = owned(), before = structuredClone(s), a = { type: 'partyFollow', leader: 'fighter' };
+  const r = apply(s, a, { role: 'player', userId: 'pat' });
+  assert.ok(r.ok, r.error);
+  const card = F.nextAsk(s, null, r.events.find((e) => e.type === 'followAsked'), DMW), line = describeStep(a, r.events, before, s);
+  for (const label of [line.label, line.shown]) assert.equal(F.nextAsk(s, card, { type: 'undone', label }, DMW), null, label);
+  for (const label of ['Brenna moved', 'Brenna asked to step away', 'Pip started following Brenna']) assert.equal(F.nextAsk(s, card, { type: 'undone', label }, DMW), card, label);
+  assert.equal(F.nextAsk(s, card, { type: 'redone', label: line.label }, DMW), card);
 });
 
 // The card itself, on a stand-in for the page: what a tap sends, and that nothing puts it away by time.

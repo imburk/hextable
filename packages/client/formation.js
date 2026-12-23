@@ -251,7 +251,7 @@ export function initFormation(ctx) {
 // A player's Lead takes only the heroes that player controls and asks the rest (engine `partyFollow`, one `followAsked` event naming them). The page of whoever
 // controls asked heroes (the DM for those nobody plays) shows ONE card for all of them: All follow sends the engine's own `follow` for each, Choose unticks
 // those who stay, Not now only puts the card away. Nothing is kept in the game, and the card does not lapse with time: it stays until it is answered or the
-// leader stops leading (the leader follows someone, is down or gone, a fight starts, or a newer lead asks), and a hero drops off it once it follows or cannot.
+// leader stops leading (the leader follows someone, is down or gone, a fight starts, a newer lead asks, or the DM undoes a lead), and a hero drops off it once it follows or cannot.
 
 // Who answers for an asked hero on this page: its player, or the DM when nobody plays it. `dm`: the viewer is the DM; `mine(e)`: the viewer controls `e`.
 export const answers = (S, e, { dm = false, mine = () => false } = {}) => !!S && !!e && (dm ? !ownerOf(S, e) : mine(e));
@@ -267,9 +267,12 @@ export function askStands(S, ask) {
   const l = S?.entities[ask.leader], x = S?.entities[ask.id];
   return !!l && !!x && !S.encounter && l.side === 'party' && x.side === 'party' && !l.dead && !x.dead && up(x) && up(l) && !l.follow && !x.riding && x.follow !== l.id;
 }
+// The line of an undo step (history.js) that took back a lead which asked. Undo goes newest first, so that lead is the one the card is for.
+const UNDONE_LEAD = /\basked .+ to follow$/;
 // This page's one card: { leader, ids (marching order, as asked), choosing, off (ids unticked) } or null. A `followAsked` replaces it: the newest lead is the one
 // that stands, and it names everyone it asks. The same leader asking again keeps what was unticked.
 export function nextAsk(S, ask, ev, who) {
+  if (ev?.type === 'undone' && UNDONE_LEAD.test(ev.label)) return null;      // the DM took back a lead that asked: as Not now
   if (ev?.type !== 'followAsked') return ask;
   const ids = asksIn(S, ev, who).map((a) => a.id), same = ask?.leader === ev.leader;
   return ids.length ? { leader: ev.leader, ids, choosing: same && ask.choosing, off: same ? ask.off : [] } : null;
@@ -358,7 +361,7 @@ export function initLeadAsks(ctx) {
       if (fresh) { asked.clear(); ask = null; drawn = ''; root.hidden = true; root.innerHTML = ''; }      // a table that was just opened (or opened again) has asked nobody
       if (!S || fresh) return;
       for (const ev of events) {
-        if (ev?.type !== 'followAsked') continue;
+        if (ev?.type !== 'followAsked') { ask = nextAsk(S, ask, ev, who()); continue; }
         noteAsked(asked, ev);
         const l = S.entities[ev.leader];
         if (l && !ctx.isDM() && ctx.mine(l)) {
