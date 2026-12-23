@@ -4,7 +4,8 @@ import { col, gridOf } from './grid.js';
 import { TILES, WATER_DEPTH, depthOk } from './content/terrain.js';
 import { CONTENT } from './content/index.js';
 import { CREATURE_TYPES, OBJECT_SIZES } from './content/schema.js';
-import { WALL_KINDS } from './walls.js';
+import { WALL_KINDS, barriers, straightRuns } from './walls.js';
+import { coverOf } from './sight.js';
 import { AMBIENT } from './content/lights.js';
 
 // Format 2 (docs/specs/square-grid.md, Decision 3): the map says which grid it is drawn on, `grid`
@@ -23,6 +24,63 @@ export const ENTRY_KINDS = ['gate', 'dock', 'circle', 'landing', 'near', 'far', 
 // A permanent circle's sigil (docs/specs/rules-expansion.md, C4): the DM's own words, 1 to 40 letters, on a `circle` entry only.
 export const SIGIL_MAX = 40;
 export const sigilKey = (s) => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
+
+// What stands round a map, for drawing only (docs/specs/buildings-look.md, Decision 3): no rule reads `backdrop`, and every
+// player sent the map is sent it. Each part is optional; a part that is there has both its fields, a height in feet and a choice.
+export const BACKDROP_PARTS = {
+  land: { height: 'z', choice: 'kind', of: ['grass', 'rock', 'sand'] },
+  drop: { height: 'to', choice: 'face', of: ['cliff', 'slope'], list: 'open' },
+  water: { height: 'z', choice: 'kind', of: ['sea', 'lake'] },
+};
+export const BACKDROP_SKIES = ['day', 'clock'];
+// Which sides of the map end in the drop (B6): `drop.open`, compass points seen from the middle of the map's ground, north the top of the map (less y).
+// Each names the eighth of the turn round it. Left out, the land ends in the drop on every side; given, the land on the other sides runs on past the view.
+export const BACKDROP_SIDES = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
+// The land's outline (review of #2068, lead ruling V133): `backdrop.outline` { centre: [x, y], reach: [...], under: [...] }, in feet. Seen from `centre` (the middle of
+// the map's ground), spoke i of reach.length (spoke 0 east, turning toward more y) reaches `reach[i]` feet over the map's ground at the land's height, and `under[i]`
+// over that and the levels above it. Levels below the ground never shape it (a cellar or tunnel is inside the cliff, not a bulge in it). It is the outside shape of the headland and nothing inside it; the module script works it out from the whole map at authoring
+// time (`landOutline`), so the coast a player is drawn does not follow the tiles revealed to him. Without one, the grounds follow the tiles sent (docs/DEBT.md).
+export const OUTLINE_SPOKES = 144, OUTLINE_MIN = 8, OUTLINE_MAX = 360;
+
+// The map's ground at the land's height `z` (levels within 2.5 ft of it; the whole map when none is), with its holes (a stair well, a pit: cells with no tile that
+// the outside cannot reach): { cells, filled, centre, reach, under } as `backdrop.outline` has them (unrounded), plus the cells as Sets of "q,r" keys. `centre` is the
+// middle of the filled ground, so a hole inside it moves nothing. A map with no level at the land's height takes the levels above it, else every level. Pure.
+export function landShape(map, z = 0, n = OUTLINE_SPOKES) {
+  const G = gridOf(map), cells = new Set();
+  for (const l of map.levels) if (Math.abs(l.z - z) <= 2.5) for (const k of Object.keys(l.tiles)) cells.add(k);
+  if (!cells.size) for (const l of map.levels) if (l.z > z) for (const k of Object.keys(l.tiles)) cells.add(k);
+  if (!cells.size) for (const l of map.levels) for (const k of Object.keys(l.tiles)) cells.add(k);
+  const parse = (k) => { const [q, r] = k.split(',').map(Number); return { q, r }; };
+  let q0 = Infinity, q1 = -Infinity, r0 = Infinity, r1 = -Infinity;
+  for (const k of cells) { const h = parse(k); q0 = Math.min(q0, h.q); q1 = Math.max(q1, h.q); r0 = Math.min(r0, h.r); r1 = Math.max(r1, h.r); }
+  const out = new Set(), todo = [{ q: q0 - 1, r: r0 - 1 }], inBox = (h) => h.q >= q0 - 1 && h.q <= q1 + 1 && h.r >= r0 - 1 && h.r <= r1 + 1;
+  out.add(col(todo[0]));
+  while (todo.length) { const h = todo.pop(); for (const nb of G.neighbors(h)) { const k = col(nb); if (inBox(nb) && !cells.has(k) && !out.has(k)) { out.add(k); todo.push(nb); } } }
+  const filled = new Set(cells);
+  for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) { const k = col({ q, r }); if (!out.has(k)) filled.add(k); }
+  let cx = 0, cy = 0;
+  for (const k of filled) { const c = G.center(parse(k)); cx += c[0]; cy += c[1]; }
+  cx /= filled.size || 1; cy /= filled.size || 1;
+  const reach = G.cornerReach, TAU = Math.PI * 2;
+  const profile = (keys) => {
+    const r = new Float64Array(n);
+    for (const k of keys) {
+      const c = G.center(parse(k)), dx = c[0] - cx, dy = c[1] - cy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      const half = d > reach ? Math.asin(Math.min(1, reach / d)) : Math.PI, far = d + reach;
+      const i0 = Math.floor(((a - half) / TAU) * n), i1 = Math.ceil(((a + half) / TAU) * n);
+      for (let i = i0; i <= i1; i++) { const j = ((i % n) + n) % n; if (far > r[j]) r[j] = far; }
+    }
+    return r;
+  };
+  const above = new Set(filled);
+  for (const l of map.levels) if (l.z > z + 2.5) for (const k of Object.keys(l.tiles)) above.add(k);
+  return { cells, filled, centre: [cx, cy], reach: profile(filled), under: profile(above) };
+}
+// `backdrop.outline` for a map, from the tiles of the ground and the levels above it (the module script's straighten step), to a hundredth of a foot.
+export function landOutline(map, z = map.backdrop?.land?.z ?? 0, n = OUTLINE_SPOKES) {
+  const s = landShape(map, z, n), r2 = (v) => Math.round(v * 100) / 100 + 0;
+  return { centre: s.centre.map(r2), reach: [...s.reach].map(r2), under: [...s.under].map(r2) };
+}
 
 export const newMap = (over = {}) => ({
   format: MAP_FORMAT, id: 'map', name: 'Untitled map', grid: 'hex', cellFeet: 5,
@@ -127,16 +185,57 @@ function tileProblem(t, k, id, nested) {
   return null;
 }
 
-// What is wrong with a map document, as a list of sentences. Empty means it can be played.
-// Later parts of the spec (walls, objects, regions) add their own checks through `extra`.
+// What is wrong with a backdrop's outline (OUTLINE_SPOKES): a centre of two numbers, and `reach` and `under`, lists of one length of feet, `under` never short of `reach`.
+function outlineProblems(o, record, said) {
+  if (!record(o)) return ["The backdrop's outline is not a record."];
+  const bad = [], other = Object.keys(o).find((k) => !['centre', 'reach', 'under'].includes(k)), feet = (v) => num(v) && Math.abs(v) <= 100000;
+  if (other !== undefined) bad.push(`The backdrop's outline has ${said(other)}, which is not centre, reach or under.`);
+  if (!(Array.isArray(o.centre) && o.centre.length === 2 && o.centre.every(feet))) bad.push(`The backdrop's outline has centre ${said(o.centre)}; it is [x, y] in feet, each within 100,000.`);
+  for (const k of ['reach', 'under']) if (!(Array.isArray(o[k]) && o[k].length >= OUTLINE_MIN && o[k].length <= OUTLINE_MAX && o[k].every((v) => feet(v) && v >= 0)))
+    bad.push(`The backdrop's outline has ${k} ${said(o[k])}; it is a list of ${OUTLINE_MIN} to ${OUTLINE_MAX} distances in feet, none below 0 or over 100,000.`);
+  if (!bad.length && o.reach.length !== o.under.length) bad.push(`The backdrop's outline has ${o.reach.length} reaches and ${o.under.length} unders; they are one to a spoke.`);
+  else if (!bad.length && o.under.some((v, i) => v < o.reach[i])) bad.push("The backdrop's outline has an under short of its reach somewhere; under is never short of reach.");
+  return bad;
+}
+
+// What is wrong with a map's backdrop, as a list of sentences. A value is quoted as JSON and cut short: it came from a file.
+function backdropProblems(bd) {
+  const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), said = (v) => String(JSON.stringify(v)).slice(0, 40);
+  if (!record(bd)) return ['The backdrop is not a record.'];
+  const bad = [];
+  for (const [name, part] of Object.entries(bd)) {
+    if (name === 'outline') { bad.push(...outlineProblems(part, record, said)); continue; }
+    if (name === 'sky') {
+      if (!BACKDROP_SKIES.includes(part)) bad.push(`The backdrop's sky is ${said(part)}; it can be ${BACKDROP_SKIES.join(' or ')}.`);
+      continue;
+    }
+    if (!Object.hasOwn(BACKDROP_PARTS, name)) { bad.push(`The backdrop has ${said(name)}, which is not one of ${[...Object.keys(BACKDROP_PARTS), 'sky', 'outline'].join(', ')}.`); continue; }
+    const { height, choice, of, list } = BACKDROP_PARTS[name];
+    if (!record(part)) { bad.push(`The backdrop's ${name} is not a record.`); continue; }
+    const other = Object.keys(part).find((k) => k !== height && k !== choice && k !== list);
+    if (other !== undefined) bad.push(`The backdrop's ${name} has ${said(other)}, which is not ${[height, choice, list].filter(Boolean).join(' or ').replace(/ or (?=.* or )/, ', ')}.`);
+    if (list && part[list] !== undefined && !(Array.isArray(part[list]) && part[list].length && part[list].length <= BACKDROP_SIDES.length && part[list].every((x) => BACKDROP_SIDES.includes(x)) && new Set(part[list]).size === part[list].length))
+      bad.push(`The backdrop's ${name} has ${list} ${said(part[list])}; it is a list of different sides from ${BACKDROP_SIDES.join(', ')}.`);
+    if (!num(part[height]) || Math.abs(part[height]) > 100000) bad.push(`The backdrop's ${name} needs a height "${height}" in feet, within 100,000.`);
+    if (!of.includes(part[choice])) bad.push(`The backdrop's ${name} has ${choice} ${said(part[choice])}; it can be ${of.join(', ')}.`);
+  }
+  return bad;
+}
+
 // What is odd about a map but does not stop it loading (old maps must load): a circle entry whose starts are not all within 5 feet
-// of its circle's object, where a creature through a portal would be set down (docs/specs/rules-expansion.md, C4 decision 7).
-// Plain sentences, [] when nothing is. Reads the document and changes nothing.
+// of its circle's object, where a creature through a portal would be set down (docs/specs/rules-expansion.md, C4 decision 7), and
+// a door with no floor on one side of it on its level (docs/specs/buildings-look.md, Decision 4): it is drawn into the open air.
+// Plain sentences, [] when nothing is. Reads the document and changes nothing; the document may be one `lintMap` refuses.
 export function mapWarnings(doc) {
-  const out = [];
-  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.entries) || !Array.isArray(doc.starts) || !Array.isArray(doc.objects)) return out;
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.objects)) return [];
   let G;
-  try { G = gridOf(doc); } catch { return out; }
+  try { G = gridOf(doc); } catch { return []; }
+  return [...circleWarnings(doc, G), ...doorWarnings(doc, G)];
+}
+
+function circleWarnings(doc, G) {
+  const out = [];
+  if (!Array.isArray(doc.entries) || !Array.isArray(doc.starts)) return out;
   const feet = Number.isFinite(doc.cellFeet) ? doc.cellFeet : 5;
   for (const en of doc.entries) {
     if (!en || en.kind !== 'circle') continue;
@@ -148,6 +247,33 @@ export function mapWarnings(doc) {
   return out;
 }
 
+// The two cells beside a door: across its side (`edge`, which a door with a traced line too keeps), else on each side of the middle
+// of its line, 1.5 feet out. An object that is no door, or stands on no line, has none.
+function doorSides(o, G) {
+  if (Number.isInteger(o.edge)) {
+    const d = G.DIRS[o.edge];
+    return d && Number.isInteger(o.at?.q) && Number.isInteger(o.at?.r) ? [o.at, { q: o.at.q + d[0], r: o.at.r + d[1] }] : [];
+  }
+  const a = o.seg?.a, b = o.seg?.b;
+  if (!Array.isArray(a) || !Array.isArray(b) || ![a[0], a[1], b[0], b[1]].every(num)) return [];
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+  if (!len) return [];
+  return [1.5, -1.5].map((s) => G.cell((a[0] + b[0]) / 2 - (dy / len) * s, (a[1] + b[1]) / 2 + (dx / len) * s));
+}
+
+function doorWarnings(doc, G) {
+  const out = [];
+  if (!Array.isArray(doc.levels)) return out;
+  for (const o of doc.objects) {
+    if (!o || !Object.hasOwn(CONTENT.objects, o.def) || CONTENT.objects[o.def].kind !== 'door') continue;
+    const tiles = doc.levels.find((l) => l?.id === o.level)?.tiles;
+    if (tiles && doorSides(o, G).some((h) => !Object.hasOwn(tiles, col(h)))) out.push(`A door opens onto no floor on its level; wall the far side or give it a floor. (Object "${o.id}".)`);
+  }
+  return out;
+}
+
+// What is wrong with a map document, as a list of sentences. Empty means it can be played.
+// Later parts of the spec (walls, objects, regions) add their own checks through `extra`.
 export function lintMap(doc, extra = []) {
   const bad = [];
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return ['It is not a map document.'];
@@ -186,6 +312,7 @@ export function lintMap(doc, extra = []) {
   else if (doc.entries?.length > MAP_LIMITS.entries) bad.push(`It has more than ${MAP_LIMITS.entries} entries.`);
   if (doc.areas !== undefined && !Array.isArray(doc.areas)) bad.push('"areas" must be a list.');
   else if (doc.areas?.length > MAP_LIMITS.areas) bad.push(`It has more than ${MAP_LIMITS.areas} shop areas.`);
+  if (doc.backdrop !== undefined) bad.push(...backdropProblems(doc.backdrop));
   for (const st of Array.isArray(doc.starts) ? doc.starts : []) {
     if (!st || !Number.isInteger(st.q) || !Number.isInteger(st.r)) bad.push(`A start is not a ${G.word.one}.`);
     else if (st.level !== undefined && !ids.has(st.level)) bad.push(`The start at ${st.q},${st.r} is on a level that does not exist: "${st.level}".`);
@@ -669,3 +796,55 @@ export function applyMapDelta(prepared, delta) {
   return root.doc;
 }
 
+
+// B2 (docs/specs/buildings-look.md, Decision 1): the map tool "Straighten walls" (the editor's button, `adventure.mjs straighten`). The map with every zigzag run of
+// hex sides along a hex axis made one straight wall (walls.js `straightRuns`), on one level (`level`) or every level, and what it changed:
+//   { map, level, before, after, merged, same, pairs, changed }: the walls on those levels before and after, the ids that went into runs, whether `barriers`
+//   answers every step between neighbouring cells with a tile the same (move and sight, both ways: it must, and the tool refuses the result otherwise), and of
+//   the pairs of tiled cells within COVER_REACH of each other with one of them by a changed wall, how many `coverOf` answers differently (it may: sight.js
+//   reads lines to a cell's corners, which can graze a zigzag's corner and miss the straight line, or the other way).
+// Hex maps only; a square map is returned as it is. Pure: the document given is not changed.
+export const COVER_REACH = 3;
+export function straightenMap(doc, { level = null } = {}) {
+  const G = gridOf(doc), levels = doc.levels.filter((l) => level === null || l.id === level).map((l) => l.id), on = new Set(levels);
+  const mine = (x) => on.has(x.level);
+  const none = { map: doc, level, before: doc.walls.filter(mine).length, after: doc.walls.filter(mine).length, merged: [], same: true, pairs: 0, changed: 0 };
+  if (G.kind !== 'hex' || !levels.length) return none;
+  const r = straightRuns(doc.walls.filter(mine), doc.objects.filter(mine), { reserved: [...doc.walls, ...doc.objects].map((x) => x.id) });
+  if (!r.merged.length) return none;
+  const firstAt = doc.walls.findIndex(mine), walls = doc.walls.filter((w) => !mine(w));
+  walls.splice(firstAt < 0 ? walls.length : doc.walls.slice(0, firstAt).filter((w) => !mine(w)).length, 0, ...r.walls);
+  const byId = new Map(r.objects.map((o) => [o.id, o]));
+  const map = { ...doc, walls, objects: doc.objects.map((o) => byId.get(o.id) ?? o) };
+  const was = barriers(doc), now = barriers(map);
+  let same = true;
+  const near = new Map(levels.map((l) => [l, new Set()]));
+  const key = (w) => `${w.level}|${w.kind}|${w.a}|${w.b}`, keep = new Set(map.walls.filter(mine).map(key));
+  const old = new Set(doc.walls.filter(mine).map(key));
+  for (const w of [...doc.walls.filter(mine).filter((x) => !keep.has(key(x))), ...map.walls.filter(mine).filter((x) => !old.has(key(x)))]) {
+    const n = Math.max(1, Math.ceil(Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) / 2.5));
+    for (let i = 0; i <= n; i++) { const c = G.cell(w.a[0] + ((w.b[0] - w.a[0]) * i) / n, w.a[1] + ((w.b[1] - w.a[1]) * i) / n); for (const h of [c, ...G.neighbors(c)]) near.get(w.level).add(col(h)); }
+  }
+  const sOld = { map: doc, settings: {}, entities: {} }, sNew = { map, settings: {}, entities: {} };
+  let pairs = 0, changed = 0;
+  for (const l of doc.levels.filter((x) => on.has(x.id))) {
+    for (const k of Object.keys(l.tiles)) {
+      const [q, r0] = k.split(',').map(Number), h = { q, r: r0 };
+      for (const n of G.neighbors(h)) for (const what of ['move', 'sight']) if (was.blocked(l.id, h, n, what) !== now.blocked(l.id, h, n, what)) same = false;
+    }
+    const seen = new Set();
+    for (const k of near.get(l.id)) {
+      if (!l.tiles[k]) continue;
+      const [q, r0] = k.split(',').map(Number), a = { q, r: r0, z: l.z + (l.tiles[k].h ?? 0) };
+      for (const b0 of G.range(a, COVER_REACH)) {
+        const kb = col(b0), pk = k < kb ? `${k}|${kb}` : `${kb}|${k}`;
+        if (kb === k || !l.tiles[kb] || seen.has(pk)) continue;
+        seen.add(pk);
+        const b = { pos: { q: b0.q, r: b0.r, z: l.z + (l.tiles[kb].h ?? 0) }, size: 'medium' };
+        pairs++;
+        if (coverOf(sOld, a, b) !== coverOf(sNew, a, b)) changed++;
+      }
+    }
+  }
+  return { map, level, before: doc.walls.filter(mine).length, after: map.walls.filter(mine).length, merged: r.merged, same, pairs, changed };
+}

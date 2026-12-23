@@ -2,6 +2,8 @@
 // and touches no rules. Add a theme by adding an entry; later a theme can also point at
 // model packs and animation sets for its presenters.
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+// A theme's battlements (buildings-look.md, B3): `battlements: true` puts merlons along the top of a building's outer walls under open sky (three-build.js `buildWalls`).
+// A theme's outside stone (#2068 look pass): `stone`, the colour of a building's outside under open sky (its shell, its outer walls and battlements); indoor walls keep `wall`.
 // A theme's windows (#2033): `wallWindow` the glass, `windowFrame` the frame and its bars, `windowStyle` 'glass' or 'shutters' (leaves in the door's colour at either side of the pane).
 // The look of floors and walls. Three client preferences (hextable.floors, hextable.cutaway, hextable.caves, kept by Settings), and
 // an address parameter still wins for one visit, so a test or a bug report can force a look:
@@ -62,7 +64,7 @@ export const THEMES = {
     models: STARTER_MODELS,
     sky: rgb('#1d2622'), fog: [40, 34],
     tiles: { grass: rgb('#6f8f55'), forest: rgb('#4f7446'), stone: rgb('#9a978c'), water: rgb('#3f6f8c'), rock: rgb('#77736a') },
-    tree: rgb('#2f5a35'), shadow: { a: 0.42 }, wall: rgb('#7d766a'), wallWindow: rgb('#8fb4c8'), windowFrame: rgb('#33291f'), windowStyle: 'glass', door: rgb('#8a5a2b'), curtain: rgb('#6d4a7c'), rim: 0.8, side: 0.58, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#e9c46a'),
+    tree: rgb('#2f5a35'), shadow: { a: 0.42 }, wall: rgb('#7d766a'), stone: rgb('#a89f8f'), wallWindow: rgb('#8fb4c8'), windowFrame: rgb('#33291f'), windowStyle: 'glass', battlements: true, door: rgb('#8a5a2b'), curtain: rgb('#6d4a7c'), rim: 0.8, side: 0.58, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#e9c46a'),
     sides: { party: rgb('#e6dcc0'), foe: rgb('#8c2f2a') }, foeBody: rgb('#7a5a4a'),
     pawn: { sides: 14, profile: [[0.6, 0], [0.6, 0.12], [0.42, 0.14], [0.2, 1.0], [0.3, 1.12], [0.31, 1.32], [0.2, 1.5], [0, 1.55]] },
     terrain: { fog: [0.8, 0.82, 0.86], dark: [0.04, 0.02, 0.09], hatch: [0.72, 0.52, 0.22], hush: [0.72, 0.86, 1] },       // a lasting spell's terrain: fog, magical Darkness, Difficult Terrain bars, the ring of Silence (three-build.js, `buildMist`)
@@ -80,7 +82,7 @@ export const THEMES = {
     models: STARTER_MODELS,
     sky: rgb('#8fd0e8'), fog: [44, 40],
     tiles: { grass: rgb('#8ed65a'), forest: rgb('#58b558'), stone: rgb('#d8cfae'), water: rgb('#4fb5e6'), rock: rgb('#a89b84') },
-    tree: rgb('#2f8f4c'), shadow: { a: 0.3 }, wall: rgb('#b89a72'), wallWindow: rgb('#b9e8f7'), windowFrame: rgb('#fbf6e6'), windowStyle: 'glass', door: rgb('#c27a38'), curtain: rgb('#ee7c9a'), rim: 0.9, side: 0.7, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#fff27a'),
+    tree: rgb('#2f8f4c'), shadow: { a: 0.3 }, wall: rgb('#b89a72'), stone: rgb('#d6c4a0'), wallWindow: rgb('#b9e8f7'), windowFrame: rgb('#fbf6e6'), windowStyle: 'glass', battlements: true, door: rgb('#c27a38'), curtain: rgb('#ee7c9a'), rim: 0.9, side: 0.7, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#fff27a'),
     sides: { party: rgb('#ffffff'), foe: rgb('#d9483b') }, foeBody: rgb('#8b5fb0'),
     pawn: { sides: 16, profile: [[0.58, 0], [0.58, 0.1], [0.4, 0.12], [0.3, 0.8], [0.36, 0.95], [0.42, 1.25], [0.3, 1.52], [0, 1.6]] },
     terrain: { fog: [0.62, 0.67, 0.74], dark: [0.06, 0.03, 0.14], hatch: [0.45, 0.28, 0.1], hush: [0.2, 0.45, 0.85] },
@@ -98,7 +100,7 @@ export const THEMES = {
     models: STARTER_MODELS,
     sky: rgb('#c7e8c1'), fog: [46, 40],
     tiles: { grass: rgb('#9bdc7c'), forest: rgb('#6cc070'), stone: rgb('#e6dcc2'), water: rgb('#6ac3f0'), rock: rgb('#b9a98f') },
-    tree: rgb('#3f9a5a'), shadow: { a: 0.32, sides: 4, hard: true }, wall: rgb('#8d6e63'), wallWindow: rgb('#7fd1ff'), windowFrame: rgb('#4a2f27'), windowStyle: 'shutters', door: rgb('#ffa94d'), curtain: rgb('#b57edc'), rim: 0.86, side: 0.66, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#ffd23f'),
+    tree: rgb('#3f9a5a'), shadow: { a: 0.32, sides: 4, hard: true }, wall: rgb('#8d6e63'), stone: rgb('#b8a08e'), wallWindow: rgb('#7fd1ff'), windowFrame: rgb('#4a2f27'), windowStyle: 'shutters', door: rgb('#ffa94d'), curtain: rgb('#b57edc'), rim: 0.86, side: 0.66, floors: FLOORS, cutaway: CUTAWAY, caves: CAVES, arenaEdge: ARENA_EDGE, grid: 0.95, arenaRim: rgb('#ffd23f'),
     sides: { party: rgb('#2b2d42'), foe: rgb('#ff6b6b') }, foeBody: rgb('#f08a5d'),
     pawn: { sides: 4, profile: [[0.6, 0], [0.6, 0.14], [0.42, 0.14], [0.42, 0.85], [0.5, 0.85], [0.5, 1.5], [0, 1.5]] },
     terrain: { fog: [0.7, 0.66, 0.82], dark: [0.07, 0.03, 0.16], hatch: [0.5, 0.3, 0.12], hush: [0.25, 0.45, 0.9] },

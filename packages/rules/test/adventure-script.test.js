@@ -258,3 +258,52 @@ test("lint, read and build name the handouts and scenes with no place, and still
     assert.ok(r.out.includes("scenes/gate: no place given.\nhandouts/ledger: no place given."), `${args[0]}\n${r.out}`);
   }
 });
+
+// Review of #2068 (docs/specs/buildings-look.md, B2): `straighten` rewrites a folder's maps, says what changed, works out a backdrop's land outline from the whole map,
+// leaves a straight map as it is, and writes a zip or JSON form only to a new file named with -o.
+test("straighten makes a zigzag of walls straight in a folder's map file, outlines its backdrop, and writes a zip only to -o", async () => {
+  const { cpSync, existsSync: has } = await import("node:fs");
+  const { edgeSegment } = await import("../src/walls.js");
+  const { DIRS } = await import("../src/hex.js");
+  const { landOutline } = await import("../src/map.js");
+  const dir = join(root, "straighten-me");
+  cpSync(folder, dir, { recursive: true });
+  const file = join(dir, "maps", "mill.json"), mill = JSON.parse(readFileSync(file, "utf8"));
+  // The sides between rows 1 and 2, west to east: a zigzag of eight hex sides along the row.
+  for (let i = 0; i < 8; i++) {
+    const at = { q: 1 + Math.ceil(i / 2), r: 1 }, to = { q: at.q + (i % 2 ? -1 : 0), r: 2 }, [a, b] = edgeSegment(at, DIRS.findIndex(([dq, dr]) => at.q + dq === to.q && at.r + dr === to.r));
+    mill.walls.push({ id: `z${i}`, level: "ground", kind: "wall", a, b });
+  }
+  mill.backdrop = { land: { z: 0, kind: "grass" }, drop: { to: -60, face: "cliff" }, water: { z: -55, kind: "sea" } };
+  writeFileSync(file, JSON.stringify(mill, null, 2) + "\n");
+  assert.equal(adventure("lint", dir).code, 0);
+  const r = adventure("straighten", dir);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^maps\/mill: 8 walls are 1 now \(8 went into straight runs\)\. Every step between neighbouring cells is blocked as before\. Cover: \d+ of \d+ pairs/m);
+  assert.match(r.out, /maps\/mill: the backdrop's land outline is worked out from the ground level and the levels above it \(144 spokes\)\./);
+  assert.ok(r.out.includes(`Wrote ${file}`));
+  const now = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(now.walls.length, 1);
+  assert.deepEqual(now.backdrop.outline, landOutline(mill), "the outline as landOutline works it out");
+  assert.equal(adventure("lint", dir).code, 0, "the folder still lints");
+  // Once more: nothing left to do, nothing written.
+  const again = adventure("straighten", dir);
+  assert.equal(again.code, 0, again.err);
+  assert.match(again.out, /maps\/mill: no zigzag run of walls along a hex axis; nothing changed\./);
+  assert.ok(!again.out.includes("Wrote"));
+  // A zip is written to a new file only.
+  const zip = join(root, "to-straighten.zip");
+  writeFileSync(file, JSON.stringify(mill, null, 2) + "\n");
+  assert.equal(adventure("build", dir, "-o", zip).code, 0);
+  assert.equal(adventure("straighten", zip).code, 2, "a zip with no -o is refused");
+  assert.equal(adventure("straighten", dir, "-o", join(root, "x.zip")).code, 2, "a folder with -o is refused");
+  const outZip = join(root, "straightened.zip"), z = adventure("straighten", zip, "-o", outZip);
+  assert.equal(z.code, 0, z.err);
+  const back = await readModuleZip(new Uint8Array(readFileSync(outZip)));
+  assert.equal(back.data.maps.mill.walls.length, 1);
+  assert.ok(back.data.maps.mill.backdrop.outline);
+  const over = adventure("straighten", zip, "-o", outZip);
+  assert.equal(over.code, 1);
+  assert.match(over.err, /The file exists; straighten writes a new one\./);
+  assert.ok(has(outZip));
+});

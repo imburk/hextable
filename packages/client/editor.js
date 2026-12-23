@@ -6,7 +6,7 @@ import { symbol } from './symbols.js';
 import { TILES, WATER_DEPTH } from './shared/content/terrain.js';
 import { CONTENT } from './shared/content/index.js';
 import { WALL_KINDS, barriers, objectHexes, objectSegment } from './shared/walls.js';
-import { newMap, lintMap, migrateMap, firings } from './shared/map.js';
+import { newMap, lintMap, migrateMap, firings, straightenMap, COVER_REACH } from './shared/map.js';
 import { UvttError, importUvtt } from './shared/import-uvtt.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { escStrict as esc } from './esc.js';
@@ -258,10 +258,12 @@ export class Editor {
     this.pending = null;
     this.edit(make({ q: p.q, r: p.r }, e));
   }
+  // Truthy when the edit went out (app.js `act`: falsy when it was dropped, offline or while beats play).
   edit(ops) {
-    if (ops.length > 2000) return this.toast('That is too many changes at once.');
-    this.act({ type: 'mapEdit', ops });
+    if (ops.length > 2000) { this.toast('That is too many changes at once.'); return false; }
+    const sent = this.act({ type: 'mapEdit', ops });
     this.refresh();
+    return sent;
   }
 
   // Walls on every edge between a hex in `inside` and one not in it, where there is no wall or door yet.
@@ -816,11 +818,31 @@ export class Editor {
     return bars;
   }
 
+  // B2 (docs/specs/buildings-look.md, Decision 1): "Straighten walls" on the level being edited. Every zigzag of hex sides along a hex axis becomes one straight wall
+  // (shared/map.js `straightenMap`); every step between neighbouring cells is blocked as before (checked: the edit is not sent otherwise), and the number of pairs
+  // of cells whose cover changed is said. One mapEdit, so Undo takes it back whole.
+  #straighten() {
+    const l = this.level(), map = this.S.map, out = $('ed-straightread');
+    if (this.G.kind !== 'hex') { out.textContent = 'Only walls on hexes are straightened.'; return; }
+    const r = straightenMap(map, { level: l.id });
+    if (!r.merged.length) { out.textContent = 'No zigzag of walls along a row of hexes on this level.'; return; }
+    if (!r.same) { out.textContent = 'Straightening here would change which steps are blocked, so nothing was changed.'; return; }
+    const was = new Map(map.walls.map((w) => [w.id, w])), now = new Map(r.map.walls.map((w) => [w.id, w])), ops = [];
+    for (const w of map.walls) if (w.level === l.id && !now.has(w.id)) ops.push({ op: 'unwall', id: w.id });
+    for (const w of r.map.walls) if (w.level === l.id && JSON.stringify(was.get(w.id)) !== JSON.stringify(w)) ops.push({ op: 'wall', wall: w });
+    const objs = new Map(map.objects.map((o) => [o.id, o]));
+    for (const o of r.map.objects) if (JSON.stringify(objs.get(o.id)) !== JSON.stringify(o)) ops.push({ op: 'object', object: o });
+    if (ops.length > 2000) { out.textContent = 'That is too many changes at once; straighten the module with the module script instead.'; return; }
+    if (!this.edit(ops)) { out.textContent = 'The edit was not sent, so nothing was changed.'; return; }
+    out.textContent = `${r.before} walls are ${r.after} now. Every step is blocked as before; cover changed for ${r.changed} of ${r.pairs} pairs of cells within ${COVER_REACH} of a changed wall.`;
+  }
+
   // ---------- a level's background picture ----------
   // The picture is an asset (the table's file store, or this browser's in solo play) named by
   // `level.image: { asset, feet: [w, h], origin: [x, y] }`. Every change is one `level` edit.
   #buildBackground() {
     $('ed-opts').insertAdjacentHTML('beforeend', `
+      <div class="ed-row" data-for="level" id="ed-straightrow"><button type="button" id="ed-straight">Straighten walls</button><span id="ed-straightread" role="status"></span></div>
       <div class="ed-row" data-for="level" id="ed-bg"><span id="ed-bgstate"></span>
         <button type="button" id="ed-setbg">Set background</button><select id="ed-bgpick" aria-label="Use a picture already uploaded"></select>
         <input type="file" id="ed-bgfile" accept="image/png,image/jpeg,image/webp" hidden></div>
@@ -838,6 +860,7 @@ export class Editor {
         <button type="button" data-nudge="left" aria-label="Nudge left">&larr;</button><button type="button" data-nudge="up" aria-label="Nudge up">&uarr;</button><button type="button" data-nudge="down" aria-label="Nudge down">&darr;</button><button type="button" data-nudge="right" aria-label="Nudge right">&rarr;</button>
         <select id="ed-nudgestep" aria-label="How far"><option value="1">1 ft</option><option value="5">5 ft</option><option value="0.25">3 in</option><option value="0.05">0.05 ft</option></select>
         <button type="button" id="ed-clearbg">Clear background</button></div>`);
+    $('ed-straight').onclick = () => this.#straighten();
     $('ed-setbg').onclick = () => $('ed-bgfile').click();
     $('ed-bgfile').onchange = async (ev) => {
       const f = ev.target.files[0]; ev.target.value = '';
