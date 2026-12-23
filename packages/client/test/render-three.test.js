@@ -3,7 +3,7 @@
 // every member of the interface. Like the other client tests it lays the files and the rules side by side as the build does.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, levelChanged, belowLand, shellMistBase, firstSeenStep, shadowMode, lightsMode, isPhone, shadowBox, stepCamera, panBy, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels, chooseLights, fadeStep, lightCap, LIGHT_CAP } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -526,4 +526,37 @@ test('the sky\'s light on upright faces and the sun of the hour are only a backd
   assert.match(src, /uFill: flat \? R\.u\.noFill : R\.u\.fill/, 'a flat piece takes no fill');
   const step = src.slice(src.indexOf('#groundsStep(lt, c) {'), src.indexOf('#buildTerrain() {'));
   assert.ok(/GD\.sunAt\(/.test(step) && /u\.fill\.value\.set\(\.\.\.col\.fill\)/.test(step), 'the backdrop sets the sun of the hour and the fill');
+});
+
+// #2072 (KT52 finding 2): the view follows the creature looked at to another level (a fall into the cellars), and a hero below the land cuts what is over him (the sea, the land, the shell's mist).
+test('a change of level is 5 ft or more up or down; below the land is under the backdrop\'s land, else under z 0', () => {
+  assert.equal(levelChanged({ q: 0, r: 0, z: 0 }, { q: 0, r: 1, z: -30 }), true, 'a fall through a pit');
+  assert.equal(levelChanged({ q: 0, r: 0, z: -30 }, { q: 0, r: 1, z: -17.5 }), true, 'halfway up a stair');
+  assert.equal(levelChanged({ q: 0, r: 0 }, { q: 1, r: 0, z: 2.5 }), false, 'a step onto a raised tile');
+  assert.equal(levelChanged(undefined, { q: 0, r: 0, z: -30 }), false, 'a creature just placed has no level to change from');
+  assert.equal(belowLand({ q: 0, r: 0, z: -30 }, { backdrop: { land: { z: 0 } } }), true);
+  assert.equal(belowLand({ q: 0, r: 0, z: -30 }, { backdrop: { land: { z: -40 } } }), false, 'land lower than the cellar');
+  assert.equal(belowLand({ q: 0, r: 0, z: -10 }, {}), true, 'no backdrop: under z 0');
+  assert.equal(belowLand({ q: 0, r: 0 }, {}), false);
+});
+
+// #2072 (KT52 finding 2), the cellar look: the grey floor of slabs round a hero in the cellars was the open shell's mist, stood on the ground view-map.js worked out from
+// the cellar tiles sent (-30 ft); with a backdrop the shell is the buildings on the land, so its mist stands on the land and is cut with the levels over the hero.
+test('an open shell\'s mist stands on the land of a backdrop, never under it; with no backdrop on the shell\'s own ground', () => {
+  const land = { backdrop: { land: { z: 0 } } };
+  assert.equal(shellMistBase({ base: -30 }, land), 0, 'a column whose ground came from the cellar sent');
+  assert.equal(shellMistBase({ base: 20 }, land), 20);
+  assert.equal(shellMistBase({ base: -30 }, { backdrop: { land: { z: -40 } } }), -30);
+  assert.equal(shellMistBase({ base: -30 }, {}), -30, 'no backdrop: as before');
+  assert.equal(shellMistBase({ base: -30 }, { backdrop: { sky: 'day' } }), -30, 'a backdrop with no land');
+  const src = readFileSync(join(here, '..', 'render-three.js'), 'utf8'), parts = src.slice(src.indexOf('#shellParts() {'), src.indexOf('#shellCutStep() {'));
+  assert.ok(/const base = shellMistBase\(t, s\.map\);[^\n]*base > this\.ceiling\) continue; const y = base \* UNIT/.test(parts), 'the open mist is drawn from that ground, and cut over the ceiling');
+});
+test('below the land the sky is not drawn, the clear and fog colour is the rock\'s dark, the sun is the fixed one, and the terrain carries the rock (#2072)', () => {
+  const src = readFileSync(join(here, '..', 'render-three.js'), 'utf8'), step = src.slice(src.indexOf('#groundsStep(lt, c) {'), src.indexOf('#buildTerrain() {'));
+  assert.ok(/col = show \? GD\.skyColours\(lt, d\.sky, clk\) : GD\.underColours\(\)/.test(step), 'the colours below the land');
+  assert.ok(/\(show && GD\.sunAt\(clk, d\.sky\)\) \|\| SUN/.test(step), 'no sun of the hour inside the rock');
+  assert.ok(/this\.gr\.sky\.visible !== show/.test(step), 'no sky inside the rock');
+  assert.ok(/GD\.rockAround\(this\.state\.map, this\.ceiling\)/.test(src) && /rock: this\.#rock\(\)/.test(src), 'buildTerrain is given the rock');
+  assert.ok(/:\$\{GD && state\.map\.backdrop \? 'rock' : ''\}`;/.test(src), 'the terrain is built again once grounds.js is loaded');
 });

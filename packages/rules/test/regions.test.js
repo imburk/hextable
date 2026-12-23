@@ -63,8 +63,8 @@ test("a wall is sent only where it runs beside what has been shown", () => {
   const { s } = delve();
   const north = (w) => w.a[1] === -6.5 && w.b[1] === -6.5;
   const pieces = view(s, PAT).map.walls.filter(north);
-  assert.equal(pieces.length, 4);                                         // one stretch beside each hall hex of the top row
-  for (const w of pieces) assert.ok(Math.max(w.a[0], w.b[0]) < 0, JSON.stringify(w));
+  // #2072: each of the hall's four hexes of the top row is sent the 5 ft its own sides cover, so they join: from the wall's west end to the side of (0,-1), where the vault's (1,-1) begins.
+  assert.deepEqual(pieces.map((w) => [w.a[0], w.b[0]].map((x) => Math.round(x * 1000) / 1000 + 0)), [[-20, 0]]);
   assert.deepEqual(clipWall({ id: "w", level: "g", kind: "wall", a: [-10, 0], b: [10, 0] }, [[0, 1]]).map((w) => [w.id, Math.round(w.a[0] * 100) / 100, Math.round(w.b[0] * 100) / 100]), [["w~0", -2.73, 2.73]]);
   assert.deepEqual(clipWall({ id: "w", level: "g", kind: "wall", a: [-1, 0], b: [1, 0] }, [[0, 1]]), [{ id: "w", level: "g", kind: "wall", a: [-1, 0], b: [1, 0] }]);
   assert.deepEqual(clipWall({ id: "w", level: "g", kind: "wall", a: [-1, 0], b: [1, 0] }, [[0, 9]]), []);

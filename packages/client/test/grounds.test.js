@@ -9,11 +9,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'grounds-'));
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
-for (const f of ['floors.js', 'grounds.js']) cpSync(join(here, '..', f), join(tmp, f));
+for (const f of ['floors.js', 'grounds.js', 'three-build.js']) cpSync(join(here, '..', f), join(tmp, f));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const Gd = await import(pathToFileURL(join(tmp, 'grounds.js')).href);
 const H = await import(pathToFileURL(join(tmp, 'shared/hex.js')).href);
+const B = await import(pathToFileURL(join(tmp, 'three-build.js')).href);
 const { newMap, lintMap } = await import(pathToFileURL(join(tmp, 'shared/map.js')).href);
 
 const tiles = (n = 6) => Object.fromEntries(H.range({ q: 0, r: 0 }, n).map((h) => [H.key(h), { t: 'grass' }]));
@@ -213,4 +214,60 @@ test('the first view of a backdrop stands behind the party, looking over it at t
   }
   const mid = Gd.firstYaw(data, [0.5, 0.5], west);
   assert.ok(Math.cos(mid) > 0.9, 'a party at the middle is looked at from the mainland\'s side');
+});
+
+// #2072 (KT52 finding 2): below the land the view is inside the rock: a block of matte rock round the level looked at, dark beyond, no sky.
+const cellarMap = (extra = {}) => {
+  const room = Object.fromEntries(H.range({ q: 0, r: 0 }, 2).map((h) => [H.key(h), { t: 'stone' }]));
+  return newMap({ id: 'c', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: tiles() }, { id: 'cellar', name: 'Cellar', z: -30, tiles: room }, { id: 'crypt', name: 'Crypt', z: -60, tiles: room }], backdrop: CLIFF, ...extra });
+};
+test('rockAround gives the level looked at below the land and the cells round its tiles by ring; none at or over the land, without a backdrop or its land', () => {
+  const m = cellarMap(), r = Gd.rockAround(m, -21);
+  assert.equal(r.level, 'cellar', 'the highest level at or under the ceiling and under the land');
+  assert.equal(r.z, -30);
+  const cellar = m.levels[1].tiles, at = new Map(r.cells);
+  assert.ok(r.cells.every(([k]) => !cellar[k]), 'no rock on a tile of the level');
+  assert.equal(at.size, H.range({ q: 0, r: 0 }, 2 + Gd.ROCK_RINGS).length - Object.keys(cellar).length, 'every cell out to ROCK_RINGS hexes');
+  for (const [k, i] of r.cells) { const [q, rr] = k.split(',').map(Number); assert.equal(i, H.dist({ q: 0, r: 0 }, { q, r: rr }) - 2, `${k} is ring ${i}`); }
+  assert.equal(Gd.rockAround(m, -51).level, 'crypt', 'the crypts with the cellar cut');
+  assert.equal(Gd.rockAround(m, 9), null, 'a hero on the land');
+  assert.equal(Gd.rockAround(m, 0), null, 'at the land');
+  assert.equal(Gd.rockAround(cellarMap({ backdrop: undefined }), -21), null, 'no backdrop: a dungeon stands in its void as before');
+  assert.equal(Gd.rockAround(cellarMap({ backdrop: { sky: 'clock' } }), -21), null, 'a backdrop with no land');
+  assert.deepEqual(Gd.rockColour(1), Gd.ROCK_NEAR, 'beside the rooms');
+  Gd.rockColour(Gd.ROCK_RINGS).forEach((v, i) => assert.ok(Math.abs(v * 0.97 - Gd.ROCK_DARK[i]) < 1e-9, 'the far ring, lit, is the clear colour'));
+  const u = Gd.underColours();
+  assert.deepEqual(u.horizon, Gd.ROCK_DARK, 'the clear and fog colour is the dark of the rock');
+  assert.deepEqual([u.grade, u.fill, u.warm], [[1, 1, 1], [0, 0, 0], 0], 'neither the hour\'s light nor the sky\'s');
+});
+
+test('the rock is a block to just under the cut-wall height, with a face down to the floor beside each tile; a wall\'s line through a hex keeps the rock on its own side', async () => {
+  const theme = (await import(pathToFileURL(join(here, '..', 'themes.js')).href)).THEMES.classic;
+  const m = cellarMap(), r = Gd.rockAround(m, -21), rock = { ...r, colour: (i) => Gd.rockColour(i, r.rings) };
+  const plain = B.buildTerrain({ map: m, enc: null, sight: null, theme, ceiling: -21 }), none = B.buildTerrain({ map: m, enc: null, sight: null, theme, ceiling: -21, rock: null });
+  assert.equal(none.terrain.count, plain.terrain.count, 'no rock: as before');
+  const b = new B.Builder(), G = (await import(pathToFileURL(join(tmp, 'shared/grid.js')).href)).gridOf(m);
+  assert.equal(B.buildRock(b, G, m, rock), r.cells.length);
+  const ys = new Set(); for (let i = 1; i < b.d.length; i += 10) ys.add(+b.d[i].toFixed(4));
+  const top = B.surfY(-30) + B.MIST_H - B.ROCK_DROP;
+  assert.ok(ys.has(+top.toFixed(4)) && Math.max(...ys) <= top + 1e-4, 'the top stands just under the cut walls\' coping');
+  assert.ok(Math.min(...ys) < B.surfY(-30), 'faces go down to the floor beside the room');
+  // A straight wall along the room's north edge, half way between the rows (as straightenMap leaves it): no rock vertex stands on the room's side of it.
+  const cy = G.center({ q: 0, r: -2 })[1], ny = G.center({ q: 0, r: -3 })[1], wy = (cy + ny) / 2, walled = structuredClone(m);
+  walled.walls = [{ id: 'w1', level: 'cellar', kind: 'wall', a: [G.center({ q: 0, r: -2 })[0] - 2.5, wy], b: [G.center({ q: 2, r: -2 })[0] + 2.5, wy] }];       // along the room's edge row (q 0 to 2)
+  const bw = new B.Builder();
+  B.buildRock(bw, G, walled, rock);
+  const UNIT = Math.sqrt(3) / 5, xs = [G.center({ q: 0, r: -2 })[0] * UNIT, G.center({ q: 2, r: -2 })[0] * UNIT];
+  let poking = 0;
+  for (let i = 0; i < bw.d.length; i += 10) { const x = bw.d[i], z = bw.d[i + 2]; if (x > xs[0] && x < xs[1] && z > wy * UNIT + 1e-6 && z < cy * UNIT) poking++; }
+  assert.equal(poking, 0, 'no tooth of rock on the room\'s side of the wall');
+  let before = 0; for (let i = 0; i < b.d.length; i += 10) { const x = b.d[i], z = b.d[i + 2]; if (x > xs[0] && x < xs[1] && z > wy * UNIT + 1e-6 && z < cy * UNIT) before++; }
+  assert.ok(before > 0, 'without the wall the hexes beyond the room\'s edge do reach past its line');
+});
+
+test('clipPoly keeps the side of a line a polygon\'s middle is on and labels the new edge', () => {
+  const sq = [[0, 0], [2, 0], [2, 2], [0, 2]], cut = B.clipPoly(sq, [0, 1, 2, 3], (p) => 1 - p[1]);
+  assert.deepEqual(cut.pts, [[0, 0], [2, 0], [2, 1], [0, 1]]);
+  assert.deepEqual(cut.lab, [0, 1, 'clip', 3]);
+  assert.equal(B.clipPoly(sq, [0, 1, 2, 3], () => 1).pts.length, 4, 'a line that misses it');
 });

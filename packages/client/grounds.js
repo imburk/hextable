@@ -247,6 +247,36 @@ export function groundsSig(map) {
   return `${map.id}|${JSON.stringify(bd)}|${map.levels.map((l) => (l.z >= z - 2.5 ? Object.keys(l.tiles).length + ':' + l.id : '')).join(',')}`;
 }
 
+// #2072 (KT52 finding 2): below the land (a cellar, the crypts) the view is inside the rock. `rockAround` gives the level looked at there (the highest level
+// at or under `ceiling` and under the land) and the cells round its tiles out to `rings` hexes, each with its ring (1 beside a tile); the renderer draws them
+// as a block of matte rock to the cut-wall height (three-build.js buildTerrain), its colour going from ROCK_NEAR beside the rooms to the dark of the rock
+// beyond (ROCK_DARK, also the clear and fog colour below the land), so no edge shows. Null with the view at or over the land, or no land in the backdrop.
+// Only the tiles sent of that level shape it: what a player was not sent of it is rock.
+export const ROCK_RINGS = 12;
+export const ROCK_NEAR = [0.2, 0.185, 0.17];
+export const ROCK_DARK = [0.035, 0.032, 0.03];
+export function rockAround(map, ceiling, rings = ROCK_RINGS) {
+  const land = map?.backdrop?.land;
+  if (!land || !(ceiling < (land.z ?? 0))) return null;
+  let lv = null;
+  for (const l of map.levels ?? []) if (l.z <= ceiling && l.z < (land.z ?? 0) && Object.keys(l.tiles).length && (!lv || l.z > lv.z)) lv = l;
+  if (!lv) return null;
+  const G = gridOf(map), at = new Map();
+  let ring = Object.keys(lv.tiles).map((k) => { const [q, r] = k.split(',').map(Number); return { q, r }; });
+  for (let i = 1; i <= rings && ring.length; i++) {
+    const next = [];
+    for (const h of ring) for (const n of G.neighbors(h)) { const k = col(n); if (lv.tiles[k] || at.has(k)) continue; at.set(k, i); next.push(n); }
+    ring = next;
+  }
+  return { level: lv.id, z: lv.z, rings, cells: [...at].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)) };
+}
+// The colour lit below the land: a cell of rock at ring `i` of `rings` (the far ring is ROCK_DARK under the floors' light of an upward face, 0.97, so it meets the clear colour).
+export const rockColour = (i, rings = ROCK_RINGS) => { const t = smooth(1, rings, i); return ROCK_NEAR.map((v, j) => v + (ROCK_DARK[j] / 0.97 - v) * t); };
+
+// #2072: the colours below the land, in skyColours' shape: the clear and fog colour is the dark of the rock, the light is neither the hour's nor warmed (the rooms are
+// lit as a map with no backdrop is), and no sky light on an upright face.
+export const underColours = () => ({ horizon: ROCK_DARK.slice(), zenith: ROCK_DARK.slice(), sun: [0, 0, 0], warm: 0, grade: [1, 1, 1], fill: [0, 0, 0] });
+
 // The sky's colours for the hour: `lt` is three-build.js lightAt's { light, sky } (as the renderer eases it), or a full day for `sky: 'day'`.
 // Returns { horizon, zenith, sun } as [r, g, b]: the horizon is also the fog colour of everything drawn, so the sea fades into the sky.
 export function skyColours(lt, mode = 'clock', clock = 720) {

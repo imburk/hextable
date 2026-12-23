@@ -260,6 +260,13 @@ export function levelTag({ lvl, here, selected = false, phone = false }) {
   return { label: other ? lvl.words : '', inline: true, corner: selected && !other ? lvl.words : '' };
 }
 
+// #2072: whether a creature's place changed level (5 ft or more up or down: a fall, a stair, a place), for the view to follow it; and whether a place is below the land of the map (its backdrop's, else z 0).
+export const levelChanged = (was, is) => !!was && !!is && Math.abs((is.z ?? 0) - (was.z ?? 0)) >= 5;
+export const belowLand = (pos, map) => !!pos && (pos.z ?? 0) < (map?.backdrop?.land?.z ?? 0);
+// #2072 (KT52 finding 2): the ground an open shell's mist stands on. The outer shell (a map with a backdrop's land) is the buildings on the land: view-map.js shellOf never gives
+// one a ground under the land (review of #2072), and the mist stands on the land whatever base it is sent, never as a grey floor at a cellar's height round a hero down there.
+export const shellMistBase = (t, map) => (map?.backdrop?.land ? Math.max(t.base, map.backdrop.land.z ?? 0) : t.base);
+
 // The surfaces of a column a tap may land on: those at or below the ceiling, the test three-build.js uses to hide a level (a floor drawn away must not take the tap meant for the one beneath).
 // The DM's own look through the players' eyes (#2032): his desk is sent the whole map and draws all of it; with `?look=players` on the address (or `hextable.look` = players kept in the browser)
 // the parts of a building the cut-away opens that the party has not explored are drawn as grey mist, as a player would have them.
@@ -418,7 +425,7 @@ export class ThreeRenderer {
     this.#syncVeils(events, snap, now);
     this.#keep(); this.#buildShell();
     this.#syncGrounds();
-    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}`;
+    const tk = `${state.encounter?.id ?? 0}:${state.map.id}:${state.map.levels.map((l) => Object.keys(l.tiles).length).join()}:${tileSig(state.map)}:${barriers(state.map).sig}:${state.map.regions.map((r) => (r.revealed ? 1 : 0)).join('')}:${this.ceiling}:${this.greySig}:${this.#pictureSig()}:${sightSig(state.sight)}:${sourceSig(state.map, state.sight, state.entities)}:${outlineSig(state.map)}:${GD && state.map.backdrop ? 'rock' : ''}`;
     this.#fetchPictures();
     if (tk !== this.terrainKey) { this.terrainKey = tk; this.#buildTerrain(); }
     else if (this.wallsDirty) { this.wallsDirty = false; this.#buildWalls(true); }
@@ -518,6 +525,12 @@ export class ThreeRenderer {
         if (!snap && !a.unseen && this.fell.has(e.id) && yy < a.y) a.fall = { from: a.y, to: yy, t0: now, dur: SECS.drop, ease: accel };
         else if (!a.fall) { a.y = yy; }
       }
+    }
+    // #2072 (KT52 finding 2): the view follows the creature looked at (a player's own hero) to another level, a fall through a pit, a stair or a place, so it is not left off the screen.
+    const sel = this.hl?.selected, was = prev?.entities?.[sel]?.pos, is = state.entities?.[sel]?.pos;
+    if (!snap && levelChanged(was, is) && this.focus(sel, this.reduced)) {
+      const w = spot(state.map, state.entities[sel], is);
+      if (this.cam.goal) this.cam.goal = { x: w.x, y: w.y, z: w.z }; else Object.assign(this.cam, { x: w.x, y: w.y, z: w.z });       // where it lands, not where a fall starts
     }
     this.#buildMist();
     this.#buildOverlay();
@@ -816,7 +829,8 @@ export class ThreeRenderer {
     // #2034: a player is sent the shell of a keep, not the rooms nor the roof over them, so a hero standing in a room of it stands under no roof the map sent. He is inside by the shell: the building is open, as if it were.
     const top = shellTop(s, this.hl?.selected, this.yard);
     // #2058 (KT51, finding 6): under Light a hero below ground may be sent no floor above his own column, so he is inside no building the map shows and every level was drawn over him. The levels above his own are cut, as under Rooms.
-    const deep = top === null && s.settings?.sight === 'light' && this.appCeiling !== Infinity && s.entities[this.hl?.selected]?.pos?.z < 0;
+    // #2072 (KT52 finding 2): on a map with a backdrop, under every rule: a player is sent the cellar he stands in and no floor over it (the outer shell leaves out a column he has a tile of), so the same holds under Rooms.
+    const deep = top === null && (s.settings?.sight === 'light' || !!s.map.backdrop) && this.appCeiling !== Infinity && belowLand(s.entities[this.hl?.selected]?.pos, s.map);
     this.shellOpen = k.open.size > 0 || top !== null || deep;
     if ((top !== null || deep) && !k.open.size) {
       const open = new Set(); for (let i = 0; i < this.bld.count; i++) open.add(i);
@@ -1101,7 +1115,7 @@ export class ThreeRenderer {
     const map = this.state?.map, sig = !map?.backdrop ? '' : GD ? GD.groundsSig(map) : '\u0001';      // '\u0001': a backdrop, the module not loaded yet
     if (sig === this.gr.sig) return;
     if (sig && !GD) {                                      // the module comes first; then the grounds are built from the map as it is then
-      if (!this.gr.loading) this.gr.loading = import('./grounds.js').then((m) => { GD = m; this.gr.sig = '\u0000'; if (this.state && !this.dead) this.#syncGrounds(); this.dirty = true; }).catch(() => { this.gr.loading = null; });
+      if (!this.gr.loading) this.gr.loading = import('./grounds.js').then((m) => { GD = m; this.gr.sig = '\u0000'; if (this.state && !this.dead) this.setState(this.state, []); this.dirty = true; }).catch(() => { this.gr.loading = null; });       // setState: the grounds, and the terrain with the rock below the land (#2072)
       return;
     }
     this.#groundsFree(); this.gr.sig = sig; this.dirty = true;
@@ -1151,13 +1165,17 @@ export class ThreeRenderer {
   #groundsStep(lt, c) {
     const d = this.gr.data;
     if (!d) return null;
-    const clk = this.state?.clock ?? 480, col = GD.skyColours(lt, d.sky, clk), u = this.u;
+    const show = d.landZ === null || this.ceiling >= d.landZ;
+    const clk = this.state?.clock ?? 480, col = show ? GD.skyColours(lt, d.sky, clk) : GD.underColours(), u = this.u;
     u.horizon.value.set(...col.horizon); u.zenith.value.set(...col.zenith); u.sun.value.set(...col.sun);
     // The sun of the hour (low and warm late in the day), the sky's light on upright faces, and the warmth of a low sun on everything: only while a backdrop is drawn.
-    u.light.value.set(...(GD.sunAt(clk, d.sky) ?? SUN)); u.fill.value.set(...col.fill);
+    // #2072: below the land none of it: the fixed sun of a map with no backdrop, no sky light, no warmth, and the dark of the rock for the clear and fog colour.
+    u.light.value.set(...((show && GD.sunAt(clk, d.sky)) || SUN)); u.fill.value.set(...col.fill);
     const start = Math.min(c.dist + 30, 120); u.fog.value.set(start, Math.max(40, 196 - start));
-    const show = d.landZ === null || this.ceiling >= d.landZ;
+    if (this.gr.sky && this.gr.sky.visible !== show) { this.gr.sky.visible = show; this.dirty = true; }       // #2072: no sky inside the rock
     for (const m of this.gr.land) if (m.visible !== show) { m.visible = show; this.dirty = true; }
+    // #2072 (KT52 finding 2): nor the sea: a cellar is inside the rock, not a platform over open water.
+    if (this.gr.sea && this.gr.sea.visible !== show) { this.gr.sea.visible = show; this.dirty = true; }
     this.sceneryMode ??= GD.sceneryMode(...this.sceneryAsked);
     const moving = GD.sceneryMoves(this.sceneryMode, this.gov.level, this.reduced) && !document.hidden;
     if (moving !== this.gr.moving) { this.gr.moving = moving; this.dirty = true; }
@@ -1166,8 +1184,13 @@ export class ThreeRenderer {
     return col;
   }
 
+  // #2072 (KT52 finding 2): below the land of a backdrop, the rock round the level looked at (grounds.js rockAround), for buildTerrain; null otherwise or before grounds.js is loaded.
+  #rock() {
+    const r = GD && this.state?.map.backdrop ? GD.rockAround(this.state.map, this.ceiling) : null;
+    return r && { ...r, colour: (i) => GD.rockColour(i, r.rings) };
+  }
   #buildTerrain() {
-    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
+    const s = this.state, built = buildTerrain({ map: s.map, enc: s.encounter, sight: s.sight, entities: s.entities, theme: this.theme, ceiling: this.ceiling, rock: this.#rock(), hasPicture: (id) => this.hasPicture(id), mist: this.grey, closed: this.bld?.count ? (k) => { const b = this.bld.at(k); return b !== null && !this.open.has(b); } : null });
     this.#clearPictures();
     for (const p of built.pictures) {                                      // a level's picture: a textured quad, lit by the hour and fogged like the rest
       const g = new THREE.BufferGeometry(), { x0, x1, z0, z1, y } = p;
@@ -1211,6 +1234,7 @@ export class ThreeRenderer {
   // the roof over all), where the map sent no tile of its own; once someone is inside, the roof and the walls lift away and a column of it that nothing was sent of is a block of grey mist, as the cut-away does for a room not explored.
   // The blocks and wall pieces of the shell as they stand now, in drawing units: what hides a creature that is drawn (#2034). Closed, a roof slab over each column and the walls up to it; open, the low mist of
   // each column nothing was sent of. `at` and `cut` are the same for the drawing and for the test of what stands in the way.
+  // #2072: open, a column whose ground is over the ceiling (a hero in the cellars under it) is cut with the levels above him: no slab of mist hangs over the cellar.
   #shellParts() {
     const s = this.state, sh = s.map.shell;
     if (!sh?.tiles.length || !this.theme) return null;
@@ -1218,7 +1242,7 @@ export class ThreeRenderer {
     const sentAt = (k, z) => s.map.levels.some((l) => l.tiles[k] && l.z + (l.tiles[k].h ?? 0) >= z);       // a surface this high is in the map: it is drawn as sent
     for (const t of sh.tiles) {
       const [q, r] = t.k.split(',').map(Number), w = G.toWorld({ q, r });
-      if (this.shellOpen) { if (s.map.levels.some((l) => l.tiles[t.k])) continue; const y = t.base * UNIT + 0.6; blocks.push({ k: t.k, x: w.x, z: w.z, base: y - 0.35, top: y + MIST_H, w, y }); }
+      if (this.shellOpen) { const base = shellMistBase(t, s.map); if (s.map.levels.some((l) => l.tiles[t.k]) || base > this.ceiling) continue; const y = base * UNIT + 0.6; blocks.push({ k: t.k, x: w.x, z: w.z, base: y - 0.35, top: y + MIST_H, w, y }); }
       else { if (sentAt(t.k, t.top)) continue; const y = t.top * UNIT + 0.6; blocks.push({ k: t.k, x: w.x, z: w.z, base: y - 0.35, top: y, w, y, low: t.base * UNIT + 0.6 + MIST_H }); }
     }
     if (!this.shellOpen) sh.walls.forEach((w, i) => walls.push({ i, a: [w.a[0] * UNIT, w.a[1] * UNIT], b: [w.b[0] * UNIT, w.b[1] * UNIT], base: w.z0 * UNIT + 0.55, top: w.z0 * UNIT + 0.55 + (w.z1 - w.z0) * UNIT, w }));
@@ -1240,13 +1264,15 @@ export class ThreeRenderer {
   }
   #buildShell() {
     const s = this.state, sh = s.map.shell, th = this.theme;
-    const sig = sh && th ? `${s.map.id}|${sh.tiles.length}:${sh.walls.length}|${[...new Set(sh.tiles.map((t) => `${t.b}:${t.base}:${t.top}`))].join()}|${sh.walls.reduce((n, w) => n + w.z0 + w.z1, 0)}|${this.shellOpen ? 1 : 0}|${s.map.levels.map((l) => Object.keys(l.tiles).length).join()}|${this.shellCut.key}` : '';
+    const sig = sh && th ? `${s.map.id}|${sh.tiles.length}:${sh.walls.length}|${[...new Set(sh.tiles.map((t) => `${t.b}:${t.base}:${t.top}`))].join()}|${sh.walls.reduce((n, w) => n + w.z0 + w.z1, 0)}|${this.shellOpen ? `1:${this.ceiling}` : 0}|${s.map.levels.map((l) => Object.keys(l.tiles).length).join()}|${this.shellCut.key}` : '';
     if (sig === this.shellKey) return;
     this.shellKey = sig;
     const b = new Builder(gridOf(s.map));
     if (sig) {
       const stone = outsideStone(th), roof = [stone[0] * 0.8, stone[1] * 0.8, stone[2] * 0.84, 1], mist = [...MIST, 1];       // #2068 look pass: the roof a flagstone a shade under the walls' stone
-      const parts = this.#shellParts(), cut = this.shellCut;
+      const parts = this.#shellParts(), cut = this.shellCut, G = gridOf(s.map);
+      // #2072: the drawn height of each closed roof of the footprint that is not cut (a cut column is low mist: the face over it goes down to its ground).
+      const lowerTop = new Map((parts?.blocks ?? []).map((c) => [c.k, this.shellOpen ? null : cut.cols.has(c.k) ? c.low - MIST_H : c.y]).filter(([, y]) => y !== null));
       // A column of grey mist: low, the cut-wall height the shown rooms use, never to the roof; flat where it would hide a creature.
       const block = (c, y, h) => {
         const top = b.cellRing(c.w.x, c.w.z, 1.02, y + h), bot = b.cellRing(c.w.x, c.w.z, 1.02, y - 0.35);
@@ -1264,6 +1290,14 @@ export class ThreeRenderer {
           const [q, r] = c.k.split(',').map(Number), f = 0.94 + 0.1 * jitter(q, r), slate = [roof[0] * f, roof[1] * f, roof[2] * f, 1];       // each column's flagstones a little lighter or darker
           b.flatHex(c.w.x, c.w.z, c.y, 0, 1.01, slate);
           for (let i = 0; i < top.length; i++) { const n = (i + 1) % top.length; b.quad(top[i], top[n], bot[n], bot[i], roof); }
+          // #2072: the outer shell has a top for each column (a tower over a roof, a wall-walk over the gate): the side of a column over a lower one of the footprint is a face of the outside stone, down to the lower roof.
+          // (The footprint's own edge has the shell's walls; a face there would stand out of a straightened wall as a saw.)
+          for (let i = 0; i < top.length; i++) {
+            const n = (i + 1) % top.length, mx = (top[i][0] + top[n][0]) / 2, mz = (top[i][2] + top[n][2]) / 2;
+            const nb = lowerTop.get(cellCol(G.cell((c.w.x + 1.6 * (mx - c.w.x)) / UNIT, (c.w.z + 1.6 * (mz - c.w.z)) / UNIT)));
+            if (nb === undefined || nb > c.y - 0.3) continue;
+            b.quad(top[i], top[n], [top[n][0], nb, top[n][2]], [top[i][0], nb, top[i][2]], stone);
+          }
         }
       }
       for (const pw of parts?.walls ?? []) {
