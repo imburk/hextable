@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '../tilepick.js'), join(tmp, 'tilepick.js'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind, objectUnderFinger, objectWhy, OBJECT_NEAR_PX, pastOpenWay, pastWays, PAST_NEAR_PX, pastEdge, PAST_EDGE_WORDS } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
+const { tileAlongRay, takeName, markBehind, markUnder, bodyBehind, objectUnderFinger, objectWhy, OBJECT_NEAR_PX, pastOpenWay, pastWays, PAST_NEAR_PX, pastEdge, PAST_EDGE_WORDS, marginTap, walkSpot } = await import(pathToFileURL(join(tmp, 'tilepick.js')));
 const { HEX } = await import(pathToFileURL(join(tmp, 'shared/grid.js')));
 
 const UNIT = Math.sqrt(3) / 5, topOf = (t) => (t.h ?? 0) * UNIT + 0.6, planeAt = 0.6 + 0.035;
@@ -210,4 +210,32 @@ test('#2035: a tap near the hexes no tile was sent for is told they are not show
   assert.equal(pastEdge(spots, { at: null }), '');
   assert.equal(pastEdge([{ x: NaN, y: 1 }, null], { at: [1, 1] }), '', 'a spot off screen is not one');
   assert.ok(!/nothing|rock|room|wall|empty/i.test(PAST_EDGE_WORDS), 'the words say nothing of what lies there');
+});
+
+// #2090 (dress rehearsal KT53, item 2): a finger's margin beside a hero's figure took a tap meant for the gate passage behind it. A figure 60 px tall on a phone, with the renderer's 22 px either side.
+const fig = { x: 200, y: 400, head: { x: 200, y: 340 }, r: 22 };
+const tap = (at, more = {}) => ({ id: 'z', hex: { q: 0, r: 0, z: 0 }, ground: { q: 2, r: -1, z: 0 }, at, pointer: 'touch', ...more });
+const opts = { party: true, body: fig, own: (h) => h.q === 0 && h.r === 0 };
+
+test('marginTap: a finger past the drawn figure is in the margin; the figure, a mouse and the hero\'s own name are not', () => {
+  const who = { id: 'z', pointer: 'touch' };
+  assert.equal(marginTap([210, 385], fig, who), false, 'on the figure');
+  assert.equal(marginTap([220, 385], fig, who), true, 'beside it, within the finger\'s width');
+  assert.equal(marginTap([220, 385], fig, { id: 'z', pointer: 'mouse' }), false);
+  assert.equal(marginTap([220, 385], fig, { ...who, named: [{ id: 'z', exact: true }] }), false);
+  assert.equal(marginTap([220, 385], fig, { ...who, named: [{ id: 'z', exact: false }] }), true);
+  assert.equal(marginTap([209, 398], { ...fig, head: { x: 200, y: 396 } }, who), false, 'seen from above: never under FIGURE_MIN_PX');
+  assert.equal(marginTap([210, 398], { ...fig, head: { x: 200, y: 340 }, r: 8 }, who), true, 'never past the body\'s own width');
+  assert.equal(marginTap([220, 385], null, who), false);
+});
+
+test('walkSpot: the Party walk goes to the floor under a finger beside a figure or over its head, and to the figure\'s space on the figure itself', () => {
+  assert.deepEqual(walkSpot(tap([220, 385]), opts), { q: 2, r: -1, z: 0 }, 'beside');
+  assert.deepEqual(walkSpot(tap([200, 350]), opts), { q: 2, r: -1, z: 0 }, 'the upper body, over the floor behind');
+  assert.deepEqual(walkSpot(tap([200, 390]), opts), { q: 0, r: 0, z: 0 }, 'the figure itself');
+  assert.deepEqual(walkSpot(tap([220, 385], { ground: { q: 0, r: 0, z: 0 } }), opts), { q: 0, r: 0, z: 0 }, 'its own space');
+  assert.equal(walkSpot(tap([220, 385], { ground: undefined }), opts), null, 'beside it over the black: no floor to walk to');
+  assert.deepEqual(walkSpot(tap([200, 390], { ground: undefined }), opts), { q: 0, r: 0, z: 0 });
+  assert.deepEqual(walkSpot(tap([220, 385]), { ...opts, party: false }), { q: 0, r: 0, z: 0 }, 'a creature not of the party: as it was');
+  assert.deepEqual(walkSpot({ id: null, hex: { q: 5, r: 5 } }, opts), { q: 5, r: 5 }, 'a floor tap');
 });
