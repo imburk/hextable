@@ -193,7 +193,7 @@ export function initMill(ctx) {
     if (busy && !pump) wait();
     if (!show) return;
     const html = `<h2 id="mill-title" tabindex="-1">${esc(card.title)}</h2>${card.aloud ? `<p class="mill-aloud">${esc(card.aloud)}</p>` : ''}${card.text ? `<p>${esc(card.text)}</p>` : ''}
-      ${step === 'end' ? '' : `<p class="mill-goal"><b>Goal</b> ${esc(card.goal)}${/[?.!]$/.test(card.goal) ? '' : '.'}</p>`}<div class="row">${card.buttons.map((b) => `<button type="button" data-mill="${b.do}"${b.quiet ? ' class="quiet"' : ''}>${esc(b.label)}</button>`).join('')}</div>`;
+      ${step === 'end' || step === 'fallen' ? '' : `<p class="mill-goal"><b>Goal</b> ${esc(card.goal)}${/[?.!]$/.test(card.goal) ? '' : '.'}</p>`}<div class="row">${card.buttons.map((b) => `<button type="button" data-mill="${b.do}"${b.quiet ? ' class="quiet"' : ''}>${esc(b.label)}</button>`).join('')}</div>`;
     if (html === drawn && box.dataset.step === step) return;
     const fresh = box.dataset.step !== step || !drawn; drawn = html; box.dataset.step = step; box.innerHTML = html; box.scrollTop = 0;
     if (fresh && !document.body.classList.contains('drawer-open')) $('mill-title').focus({ preventScroll: true });
