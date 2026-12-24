@@ -1,11 +1,11 @@
-// The storefront: the screen a player buys from (docs/specs/shops.md, Decisions 3, 4, 8 and 9; #2120, look and buy, sell).
+// The storefront: the screen a player buys from (docs/specs/shops.md, Decisions 3, 4, 8 and 9; #2120, look and buy, sell, take).
 // The first half is pure (rows, words, which buttons), read from the shops a player is sent (`state.shops`, rules view-shops.js) and tested in
 // Node; `initShop` at the foot draws it. Every price, coin and refusal is the engine's: prices come with the view, sums are written by its own
 // `formatCp` and `formatCoins`, and whether Buy goes through is asked of `apply()` itself on a copy (`buyWhy`).
 // Not here yet: buying with help, haggling, and the DM's own storefront (part 3 of the issue).
 import { escStrict as esc } from './esc.js';
 import { apply, ownerOf } from './shared/engine.js';
-import { formatCoins, formatCp, parsePrice } from './shared/market.js';
+import { COINS, formatCoins, formatCp, parsePrice } from './shared/market.js';
 import { col } from './shared/grid.js';
 import { under } from './shared/space.js';
 import { itemName } from './shared/derive.js';
@@ -13,9 +13,11 @@ import { CONTENT } from './shared/content/index.js';
 
 // ---------- pure ----------
 // "the Outfitter", but a name with its own article or an owner as it is: the engine's rule (engine/trade.js `the`, which engine.js does not pass on).
-export const theShop = (n) => (/^(the|a|an) /i.test(n) || /\S's\b/.test(n) ? n : `the ${n}`);
+// Its own article is written small, since the words here put it inside a sentence ("from a strongbox").
+export const theShop = (n) => (/^(the|a|an) /i.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : /\S's\b/.test(n) ? n : `the ${n}`);
 const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-export const storesOf = (state) => (state?.shops ?? []).filter((x) => x.kind === 'store');
+export const shopsOf = (state) => state?.shops ?? [];
+export const storesOf = (state) => shopsOf(state).filter((x) => x.kind === 'store');
 const KIND = { weapon: 'Weapon', armour: 'Armour', magic: 'Magic item', gear: 'Gear', trade: 'Trade goods', valuable: 'Valuable' };
 const PACK = () => [...Object.values(CONTENT.weapons).map((d) => [d, 'weapon']), ...Object.values(CONTENT.armour).map((d) => [d, 'armour']), ...Object.values(CONTENT.items).map((d) => [d, 'magic'])];
 export const kindWord = (k) => KIND[k] ?? KIND.gear;
@@ -30,8 +32,8 @@ const offerFor = (shop, line, who) => (shop.quotes ?? []).find((q) => !q.sell &&
 export function rowsOf(shop, who = null, fresh = new Set()) {
   return (shop?.lines ?? []).map((l) => {
     const q = offerFor(shop, l, who), price = q ? q.price : l.price;
-    return { id: l.id, name: l.name, kind: l.kind, price, priceText: formatCp(price), ...(q && q.price !== l.price ? { was: formatCp(l.price) } : {}),
-      ...(l.qty !== undefined ? { left: l.qty } : {}), stock: l.qty === undefined ? '' : l.qty <= 0 ? 'Sold out' : `${l.qty} left`, out: l.qty !== undefined && l.qty <= 0, fresh: fresh.has(l.id),
+    return { id: l.id, name: l.name, kind: l.kind, ...(price !== undefined ? { price, priceText: formatCp(price) } : { priceText: '' }), ...(q && q.price !== l.price ? { was: formatCp(l.price) } : {}),
+      ...(l.qty !== undefined ? { left: l.qty } : {}), stock: l.qty === undefined ? '' : shop.kind === 'loot' ? (l.qty > 1 ? `${l.qty} here` : '') : l.qty <= 0 ? 'Sold out' : `${l.qty} left`, out: l.qty !== undefined && l.qty <= 0, fresh: fresh.has(l.id),
       ...(l.art !== undefined ? { art: l.art } : {}), ...(l.note !== undefined ? { note: l.note } : {}) };
   }).sort((a, b) => Number(b.fresh) - Number(a.fresh) || kindWord(a.kind).localeCompare(kindWord(b.kind)) || a.name.localeCompare(b.name));
 }
@@ -55,7 +57,7 @@ function ask(state, shop, lines, action, userId, anywhere = false) {
   const me = state?.entities?.[action.actor]; if (!me) return null;
   const area = !anywhere && shop.area ? shop.area : state.map && me.pos ? { level: under(state.map, me.pos)?.level.id, hexes: [col(me.pos)] } : null;
   const typedOne = (l) => l.item !== undefined && CONTENT.items[l.item]?.variant === 'damageType';
-  const probe = { id: 's1', kind: shop.kind, name: shop.name, from: null, lists: [], markup: 100, buys: shop.buys ?? {}, haggle: {}, shown: 'all', quotes: (shop.quotes ?? []).filter((q) => q.for === me.id), joint: [], waits: {}, seq: 0, at: { area: 'here' },
+  const probe = { id: 's1', kind: shop.kind, name: shop.name, from: null, lists: [], markup: 100, buys: shop.buys ?? {}, haggle: {}, shown: 'all', quotes: (shop.quotes ?? []).filter((q) => q.for === me.id), joint: [], waits: {}, seq: 0, ...(shop.kind === 'loot' ? { coins: shop.coins ?? {} } : { at: { area: 'here' } }),
     lines: lines.map((l) => ({ id: l.id, name: l.name, kind: l.kind, ...(l.item !== undefined && !typedOne(l) ? { item: l.item } : {}), ...(l.base !== undefined ? { base: l.base } : {}), ...(l.spell !== undefined ? { spell: l.spell } : {}) })),
     overrides: Object.fromEntries(lines.map((l) => [l.id, { ...(l.price !== undefined ? { price: l.price } : {}), ...(l.qty !== undefined ? { qty: l.qty } : {}) }])) };
   try {
@@ -100,6 +102,36 @@ export function buyButton(state, shop, lineId, who, qty, userId) {
   const why = who ? buyWhy(state, shop, line, who, n, userId) : 'You have no character to buy with.';
   return { qty: n, most, words: `Buy${n > 1 ? ` ${n}` : ''} for ${formatCp(row.price * n)}`, why, action: { type: 'buy', actor: who, shop: shop.id, line: line.id, qty: n } };
 }
+// ---------- a loot package (Decision 7): the same shelf with Take in place of Buy, and its coins as one card ----------
+export const COIN_CARD = '$coins';
+const COIN_KINDS = [...COINS].reverse();
+export const hasCoins = (shop) => COIN_KINDS.some((k) => shop?.coins?.[k] > 0);
+export function lootRows(shop, fresh) {
+  const coins = hasCoins(shop) ? [{ id: COIN_CARD, name: 'Coins', kind: 'valuable', priceText: formatCoins(shop.coins), stock: '', out: false, fresh: false }] : [];
+  return [...coins, ...rowsOf(shop, null, fresh)];
+}
+// The coins asked for, of those there: `want` is { gp: '30', ... } as typed; a kind not typed is all of it. Whole numbers only; more than there are is sent as it is, for the engine to refuse.
+export function coinsWanted(shop, want = {}) {
+  const out = {};
+  for (const k of COIN_KINDS) if (shop?.coins?.[k] > 0) { const n = want[k] === undefined ? shop.coins[k] : Math.max(0, Math.trunc(Number(want[k])) || 0); if (n) out[k] = n; }
+  return out;
+}
+// The Take button for a line (or the coins). A package tied to an object says nowhere that it is, so whether the character stands near it is the table's to answer.
+export function takeButton(state, shop, id, who, { qty = 1, coins } = {}, userId) {
+  const mine = who ? '' : 'You have no character to take it with.';
+  if (id === COIN_CARD) {
+    const c = coinsWanted(shop, coins), action = { type: 'take', actor: who, shop: shop.id, coins: c };
+    return { words: Object.keys(c).length ? `Take ${formatCoins(c)}` : 'Take', why: mine || whyOf(ask(state, shop, shop.lines, action, userId)), action };
+  }
+  const line = shop.lines.find((l) => l.id === id); if (!line) return null;
+  const most = Math.max(1, Math.min(99, line.qty ?? 1)), n = Math.max(1, Math.min(most, Math.trunc(qty) || 1)), action = { type: 'take', actor: who, shop: shop.id, line: id, qty: n };
+  return { qty: n, most, words: `Take${n > 1 ? ` ${n}` : ''}`, why: mine || whyOf(ask(state, shop, shop.lines, action, userId)), action };
+}
+export function tookWords(ev, n, shops = []) {
+  const shop = shops.find((x) => x.id === ev.shop), from = shop ? ` from ${theShop(shop.name)}` : '';
+  if (ev.split) return `The DM shares out ${shop ? theShop(shop.name) : 'the coins'}: ${formatCoins(ev.each)} each to ${ev.split.map(n).join(', ')}${ev.left && Object.keys(ev.left).length ? `; ${formatCoins(ev.left)} left` : ''}.`;
+  return `${n(ev.id)} takes ${ev.coins ? formatCoins(ev.coins) : ev.qty > 1 ? `${ev.name} x${ev.qty}` : ev.name}${from}.`;
+}
 // The log line of a purchase (Decision 9). `n(id)`: a creature's name.
 export function boughtWords(ev, n, shops = []) {
   const shop = shops.find((x) => x.id === ev.shop), at = shop ? ` at ${theShop(shop.name)}` : '';
@@ -124,9 +156,9 @@ const TOAST_MS = 12000, SENT_MS = 1200;        // SENT_MS: a second tap on Buy o
 // `row`: the menu's row; `foldMenu` puts the menu away; `busy()` is true when a tap only skipped what is playing (app.js `skippedBy`).
 export function initShop({ act, state, me, isPlayer, selected, foldMenu, busy, assetUrl }) {
   const $ = (id) => document.getElementById(id), wrap = $('shop'), note = $('shop-toast'), row = $('menu-shops');
-  let selling = false, sellMemo = null, open = null, who = null, line = null, qty = 1, from = null, told = null, timer = null, sent = 0;
+  let selling = false, sellMemo = null, open = null, who = null, line = null, qty = 1, want = {}, from = null, told = null, timer = null, sent = 0;
   const fresh = new Map();                                  // shop id -> Set of line ids revealed while this page was open
-  const now = () => (isPlayer() ? storesOf(state()) : []);
+  const now = () => (isPlayer() ? shopsOf(state()) : []);
   const shopNow = () => now().find((x) => x.id === open) ?? null;
   const hush = () => { clearTimeout(timer); told = null; note.hidden = true; };
 
@@ -146,22 +178,23 @@ export function initShop({ act, state, me, isPlayer, selected, foldMenu, busy, a
     const shop = shopNow(); if (!shop) return close();
     const s = state(), mine = shoppers(s, me());
     if (!mine.some((e) => e.id === who)) who = (mine.find((e) => e.id === selected()) ?? mine[0])?.id ?? null;
-    const e = s.entities[who], rows = selling ? goods(shop, e).map((r) => ({ ...r, priceText: r.priceText ?? 'No offer', stock: r.count > 1 ? `${r.count} carried` : '', out: r.price === undefined })) : rowsOf(shop, who, fresh.get(shop.id)), at = rows.find((r) => r.id === line);
+    const loot = shop.kind === 'loot', e = s.entities[who], rows = loot ? lootRows(shop, fresh.get(shop.id)) : selling ? goods(shop, e).map((r) => ({ ...r, priceText: r.priceText ?? 'No offer', stock: r.count > 1 ? `${r.count} carried` : '', out: r.price === undefined })) : rowsOf(shop, who, fresh.get(shop.id)), at = rows.find((r) => r.id === line);
     if (!at) line = null;
-    const b = !at ? null : selling ? sellButton(s, shop, goods(shop, e).find((r) => r.id === line), who, me()) : buyButton(s, shop, line, who, qty, me()), about = !at ? null : selling ? { sub: kindWord(at.kind), text: '' } : aboutLine(shop.lines.find((l) => l.id === line));
+    const b = !at ? null : loot ? takeButton(s, shop, line, who, { qty, coins: want }, me()) : selling ? sellButton(s, shop, goods(shop, e).find((r) => r.id === line), who, me()) : buyButton(s, shop, line, who, qty, me()), about = !at ? null : line === COIN_CARD ? { sub: `${formatCoins(shop.coins)} here`, text: '' } : selling ? { sub: kindWord(at.kind), text: '' } : aboutLine(shop.lines.find((l) => l.id === line));
     if (b?.qty) qty = b.qty;
     const html = `<div class="sh-card" role="dialog" aria-modal="true" aria-labelledby="sh-name">
       <header><h2 id="sh-name" tabindex="-1">${esc(shop.name)}</h2><button type="button" class="sh-x" data-sh="close" aria-label="Close">&times;</button></header>
       ${shop.blurb ? `<p class="sh-blurb">${esc(shop.blurb)}</p>` : ''}
-      <div class="sh-purse">${mine.length > 1 ? `<select id="sh-who" aria-label="Who is buying">${mine.map((x) => `<option value="${esc(x.id)}"${x.id === who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : `<b>${esc(e?.name ?? 'No character')}</b>`}
-        ${e ? `<span id="sh-coins">${esc(purseText(e))}</span><span class="sh-tabs" role="group" aria-label="Buy or sell"><button type="button" data-sh="buying" aria-pressed="${!selling}">Buy</button><button type="button" data-sh="selling" aria-pressed="${selling}">Sell</button></span>` : ''}</div>
+      <div class="sh-purse">${mine.length > 1 ? `<select id="sh-who" aria-label="${loot ? 'Who takes it' : 'Who is buying'}">${mine.map((x) => `<option value="${esc(x.id)}"${x.id === who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : `<b>${esc(e?.name ?? 'No character')}</b>`}
+        ${e ? `<span id="sh-coins">${esc(purseText(e))}</span>${loot ? '' : `<span class="sh-tabs" role="group" aria-label="Buy or sell"><button type="button" data-sh="buying" aria-pressed="${!selling}">Buy</button><button type="button" data-sh="selling" aria-pressed="${selling}">Sell</button></span>`}` : ''}</div>
       ${placeWords(shop, e) ? `<p class="sh-place">${esc(placeWords(shop, e))}</p>` : ''}
-      <ul class="sh-grid">${rows.map((r) => `<li><button type="button" class="sh-item${r.out ? ' out' : ''}" data-line="${esc(r.id)}" aria-pressed="${r.id === line}"><span class="sh-art">${art(r)}</span><b>${esc(r.name)}</b><span class="sh-price">${price(r)}</span>${r.fresh || r.stock ? `<small>${[r.fresh ? 'New' : '', r.stock].filter(Boolean).join(', ')}</small>` : ''}</button></li>`).join('') || `<li class="note">${selling ? `${esc(e.name)} carries nothing to sell.` : 'Nothing is on the shelf.'}</li>`}</ul>
+      <ul class="sh-grid">${rows.map((r) => `<li><button type="button" class="sh-item${r.out ? ' out' : ''}" data-line="${esc(r.id)}" aria-pressed="${r.id === line}"><span class="sh-art">${art(r)}</span><b>${esc(r.name)}</b><span class="sh-price">${r.priceText ? price(r) : ''}</span>${r.fresh || r.stock ? `<small>${[r.fresh ? 'New' : '', r.stock].filter(Boolean).join(', ')}</small>` : ''}</button></li>`).join('') || `<li class="note">${selling ? `${esc(e.name)} carries nothing to sell.` : loot ? 'Empty' : 'Nothing is on the shelf.'}</li>`}</ul>
       ${b ? `<section class="sh-detail" aria-label="${esc(at.name)}"><div class="sh-dhead"><span class="sh-art">${art(at)}</span><div><h3>${esc(at.name)}</h3><small>${esc(about.sub)}</small></div><button type="button" class="sh-x" data-sh="back" aria-label="Back to the shelf">&times;</button></div>
         ${about.text ? `<p class="sh-text">${esc(about.text)}</p>` : ''}
-        <div class="sh-buy">${selling ? '' : `<span class="sh-step" role="group" aria-label="How many"><button type="button" data-sh="less" aria-label="One fewer"${b.qty <= 1 ? ' disabled' : ''}>&minus;</button><b aria-live="polite">${b.qty}</b><button type="button" data-sh="more" aria-label="One more"${b.qty >= b.most ? ' disabled' : ''}>+</button></span>`}
+        ${line === COIN_CARD ? `<div class="sh-coinsin">${COIN_KINDS.filter((k) => shop.coins[k] > 0).map((k) => `<label>${k.toUpperCase()} <input id="sh-c-${k}" data-coin="${k}" type="number" inputmode="numeric" min="0" max="${shop.coins[k]}" value="${esc(want[k] ?? shop.coins[k])}"></label>`).join('')}</div>` : ''}
+        <div class="sh-buy">${selling || line === COIN_CARD ? '' : `<span class="sh-step" role="group" aria-label="How many"><button type="button" data-sh="less" aria-label="One fewer"${b.qty <= 1 ? ' disabled' : ''}>&minus;</button><b aria-live="polite">${b.qty}</b><button type="button" data-sh="more" aria-label="One more"${b.qty >= b.most ? ' disabled' : ''}>+</button></span>`}
         <button type="button" class="sh-go" data-sh="go"${b.why ? ' disabled aria-describedby="sh-why"' : ''}>${esc(b.words)}</button></div>
-        ${b.why ? `<p id="sh-why" class="sh-why">${esc(b.why)}</p>` : ''}</section>` : ''}</div>`;
+        <p id="sh-why" class="sh-why"${b.why ? '' : ' hidden'}>${esc(b.why)}</p></section>` : ''}</div>`;
     if (wrap.dataset.sig === html) return;
     // Drawn again under a finger or a reader: the scroll and the focus stay where they were.
     const f = wrap.contains(document.activeElement) ? document.activeElement : null, sel = f?.id ? `#${f.id}` : f?.dataset.line ? `[data-line="${CSS.escape(f.dataset.line)}"]` : f?.dataset.sh ? `[data-sh="${f.dataset.sh}"]` : null;
@@ -173,7 +206,7 @@ export function initShop({ act, state, me, isPlayer, selected, foldMenu, busy, a
   function show(id) {
     if (!now().some((x) => x.id === id) || state().encounter) return;
     from = document.activeElement; hush(); foldMenu();
-    open = id; selling = false; line = null; qty = 1; who = null; wrap.hidden = false;
+    open = id; selling = false; line = null; qty = 1; want = {}; who = null; wrap.hidden = false;
     draw(); $('sh-name')?.focus({ preventScroll: true });
   }
   function close() {
@@ -187,7 +220,7 @@ export function initShop({ act, state, me, isPlayer, selected, foldMenu, busy, a
   wrap.addEventListener('click', (ev) => {
     if (ev.target === wrap) return close();
     const item = ev.target.closest('[data-line]'), b = ev.target.closest('[data-sh]');
-    if (item) { line = item.dataset.line; qty = 1; draw(); wrap.querySelector(`[data-line="${CSS.escape(line)}"]`)?.scrollIntoView({ block: 'nearest' }); return; }
+    if (item) { line = item.dataset.line; qty = 1; want = {}; draw(); wrap.querySelector(`[data-line="${CSS.escape(line)}"]`)?.scrollIntoView({ block: 'nearest' }); return; }
     if (!b) return;
     if (b.dataset.sh === 'close') close();
     else if (b.dataset.sh === 'back') back();
@@ -196,15 +229,22 @@ export function initShop({ act, state, me, isPlayer, selected, foldMenu, busy, a
     else if (b.dataset.sh === 'go') {
       if (Date.now() - sent < SENT_MS || busy()) return;
       const s = state(), shop = shopNow(), row = selling ? goods(shop, s.entities[who]).find((r) => r.id === line) : null;
-      const go = selling ? row && sellButton(s, shop, row, who, me()) : buyButton(s, shop, line, who, qty, me());
+      const go = shop.kind === 'loot' ? takeButton(s, shop, line, who, { qty, coins: want }, me()) : selling ? row && sellButton(s, shop, row, who, me()) : buyButton(s, shop, line, who, qty, me());
       if (go && !go.why && act(go.action)) sent = Date.now(); }
   });
   wrap.addEventListener('change', (ev) => { if (ev.target.id === 'sh-who') { who = ev.target.value; draw(); } });
+  // Typing how many coins changes the button's words and reason in place, so the field under the finger is not drawn again.
+  wrap.addEventListener('input', (ev) => {
+    const k = ev.target.dataset.coin; if (!k) return;
+    want[k] = ev.target.value;
+    const b = takeButton(state(), shopNow(), line, who, { coins: want }, me()), go = wrap.querySelector('.sh-go'), why = $('sh-why');
+    go.textContent = b.words; go.disabled = !!b.why; why.textContent = b.why; why.hidden = !b.why; delete wrap.dataset.sig;
+  });
   wrap.addEventListener('keydown', (ev) => {
     ev.stopPropagation();                                   // the map's keys do not walk the party behind the counter
     if (ev.key === 'Escape') { ev.preventDefault(); if (line) back(); else close(); }
     if (ev.key !== 'Tab') return;
-    const all = [...wrap.querySelectorAll('button, select')].filter((x) => !x.disabled), first = all[0], last = all.at(-1);
+    const all = [...wrap.querySelectorAll('button, select, input')].filter((x) => !x.disabled), first = all[0], last = all.at(-1);
     if (ev.shiftKey && (ev.target === first || ev.target.id === 'sh-name')) { ev.preventDefault(); last.focus(); } else if (!ev.shiftKey && ev.target === last) { ev.preventDefault(); first.focus(); }
   });
   row.addEventListener('click', (ev) => { const b = ev.target.closest('[data-shop]'); if (b) show(b.dataset.shop); });
@@ -220,11 +260,11 @@ export function initShop({ act, state, me, isPlayer, selected, foldMenu, busy, a
       told = ev.shop; $('shop-says').textContent = openWords(ev.name); note.hidden = false;
       clearTimeout(timer); timer = setTimeout(hush, TOAST_MS);
     }
-    if ((evs ?? []).some((ev) => ['bought', 'sold'].includes(ev.type) && ev.id === who)) { sent = 0; qty = 1; }
+    if ((evs ?? []).some((ev) => ['bought', 'sold', 'took'].includes(ev.type) && ev.id === who)) { sent = 0; qty = 1; want = {}; }
   }
   function refresh() {
     const s = state(), fight = !!s?.encounter, list = fight ? [] : now();
-    const html = list.map((x) => `<button type="button" class="menu-row" data-shop="${esc(x.id)}"><span class="mr-sym" aria-hidden="true">${icon('gear')}</span><span class="mr-name">${esc(x.name)}</span><span class="mr-sum">Shop</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`).join('');
+    const html = list.map((x) => `<button type="button" class="menu-row" data-shop="${esc(x.id)}"><span class="mr-sym" aria-hidden="true">${icon(x.kind === 'loot' ? 'valuable' : 'gear')}</span><span class="mr-name">${esc(x.name)}</span><span class="mr-sum">${x.kind === 'loot' ? 'Things to take' : 'Shop'}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`).join('');
     if (row.dataset.sig !== html) { row.dataset.sig = html; row.innerHTML = html; }
     row.hidden = !list.length;
     if (told && !list.some((x) => x.id === told)) hush();

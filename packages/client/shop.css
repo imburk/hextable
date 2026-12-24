@@ -36,3 +36,4 @@
 .sh-tabs { display: flex; gap: 0; margin-left: 4px; } .sh-tabs button { min-height: 44px; min-width: 60px; border-radius: 0; } .sh-tabs button:first-child { border-radius: var(--radius) 0 0 var(--radius); } .sh-tabs button:last-child { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
 .sh-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 .sh-purse > :first-child { margin-right: auto; }
+.sh-coinsin { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; } .sh-coinsin label { display: flex; align-items: center; gap: 8px; font-weight: 700; } .sh-coinsin input { width: 96px; min-height: 44px; flex: none; background: var(--panel-solid); }

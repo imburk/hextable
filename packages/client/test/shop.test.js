@@ -146,3 +146,24 @@ test('Sell: a weapon on a marked-up shelf has no number (the markup is not sent)
   const b = seen(s);
   assert.equal(SH.sellRows(b.v, b.shop, 'fighter', 'pat').find((r) => r.name === 'Longsword').priceText, '8 GP');
 });
+
+test('a loot package: its lines and coins, Take as the engine takes it, and the words of the log', () => {
+  const { s } = table({ to: null });
+  const id = ok(apply(s, { type: 'openShop', kind: 'loot', name: 'A strongbox' }, DM)).events[0].shop;
+  ok(apply(s, { type: 'shopEdit', shop: id, add: [{ id: 'dagger', item: 'dagger', qty: 2 }], coins: { gp: 120, sp: 41 } }, DM));
+  assert.deepEqual(SH.shopsOf(seen(s).v), []);
+  ok(apply(s, { type: 'showShop', shop: id, to: 'all' }, DM));
+  const v = seen(s).v, box = SH.shopsOf(v)[0];
+  assert.deepEqual(SH.lootRows(box).map((r) => [r.name, r.priceText, r.stock]), [['Coins', '120 GP 41 SP', ''], ['Dagger', '', '2 here']]);
+  assert.equal(SH.takeButton(v, box, SH.COIN_CARD, 'fighter', {}, 'pat').words, 'Take 120 GP 41 SP');
+  const some = SH.takeButton(v, box, SH.COIN_CARD, 'fighter', { coins: { gp: '30', sp: '' } }, 'pat');
+  assert.deepEqual([some.words, some.why, some.action.coins], ['Take 30 GP', '', { gp: 30 }]);
+  for (const coins of [{ gp: '500', sp: '0' }, { gp: '0', sp: '0' }]) { const b = SH.takeButton(v, box, SH.COIN_CARD, 'fighter', { coins }, 'pat'); assert.ok(b.why); assert.equal(b.why, engineSays(s, PAT, b.action)); }
+  const heard = (a, ctx) => viewEvents(ok(apply(s, a, ctx)).events, s, PAT).find((e) => e.type === 'took'), n = (x) => s.entities[x].name;
+  assert.match(SH.tookWords(heard(some.action, PAT), n, v.shops), /^\S+ takes 30 GP from a strongbox\.$/);
+  const both = SH.takeButton(v, box, 'dagger', 'fighter', { qty: 5 }, 'pat');
+  assert.deepEqual([both.words, both.why, both.most], ['Take 2', '', 2]);
+  const took = heard(both.action, PAT); assert.match(SH.tookWords(took, n, v.shops), /takes Dagger x2 from a strongbox\.$/); assert.equal(kindOf(took), 'loot');
+  assert.match(SH.tookWords(heard({ type: 'take', shop: id, split: ['fighter', 'rogue'] }, DM), n, v.shops), /^The DM shares out a strongbox: 45 GP 20 SP each to .+, .+; 1 SP left\.$/);
+  assert.equal(SH.lootRows(SH.shopsOf(seen(s).v)[0]).length, 1, 'only the odd coin is left');
+});
