@@ -1,5 +1,4 @@
 # Working on Hextable as a coding agent
-
 **Our mission is the DM experience; the DM's mission is the player's story.**
 
 Layout last checked 2026-11-20; `packages/rules/test/guides.test.js` fails if a rules module is missing from it.

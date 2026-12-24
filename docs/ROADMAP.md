@@ -1,5 +1,4 @@
 # Roadmap
-
 **Our mission is the DM experience; the DM's mission is the player's story.**
 
 Last checked against the code: 2026-11-20 (the counts are tested by `packages/rules/test/guides.test.js`). What is known to be missing is in [DEBT.md](DEBT.md); designs are in [specs](specs/README.md), each spec's status line says which of its stages are built. A deep dive and a proposed `v0.2`: [PATH-TO-0.2.md](PATH-TO-0.2.md).

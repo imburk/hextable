@@ -1,5 +1,4 @@
 # Hextable design
-
 **Our mission is the DM experience; the DM's mission is the player's story.**
 
 Last checked against the code: 2026-11-20 (the counts below are tested by `packages/rules/test/guides.test.js`). What is built, and what is next: [ROADMAP](ROADMAP.md); what is missing: [DEBT](DEBT.md); the detail of each part: [specs](specs/README.md).
