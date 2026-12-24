@@ -14,3 +14,16 @@ test('a new press on the handle or header clears the drag flag before anything e
 test('the click handler still ignores the click that ends a drag', () => {
   assert.match(drawer, /handle\.addEventListener\('click', \(\) => \{ if \(!dragged\) close\(\); \}\)/);
 });
+
+// #2098 (KT54 small thing 5): DM tools starts folded but for the section last used on this device, and on a map of a module with places the section holding them is first.
+// What a browser does with it is the smoke pass drawer; this pins the wiring.
+test('the DM tools section last used is kept through prefs and opened again, and shutting it forgets it', () => {
+  assert.match(drawer, /prefs\.get\('hextable\.dmSection'\); if \(isFlat\('dm'\) && ACC\.dm\.includes\(last\)\) openSet\('dm'\)\.add\(last\)/);
+  assert.match(drawer, /set\.delete\(sec\); unused\(at0, sec\)/);
+  assert.match(drawer, /noReveal = true; used\(at0, sec\);/);
+});
+test('on a module map with places the Scenes and handouts section goes first, and back before Table file otherwise', () => {
+  assert.match(drawer, /ap-tab\[data-part="places"\]/);
+  assert.match(drawer, /secEl\('dm', up \? 'fight' : 'file'\)/);
+  assert.match(drawer, /placesFirst\(\);/);
+});

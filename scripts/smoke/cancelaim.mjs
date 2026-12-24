@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, open, playSolo, tapAt, closePanels, closeMenu, openMenu, waitShown, panelTab, chip, selectAndMove } from './lib.mjs';
+import { sleep, scenario, wait, open, playSolo, tapAt, closePanels, closeMenu, openMenu, waitShown, panelTab, chip, selectAndMove, chipPick } from './lib.mjs';
 
 // ---------- cancelling a spell's aim gives the turn's bars back at once (issue #1846) ----------
 // At 390x844 with touch. A spell armed from the sheet folds it when it has nothing to choose (a level 9 wizard's Cone of Cold) and, since #2049, when every choice has an answer (a level 13 wizard's slot: the lowest that casts it; the die brings the sheet back over the aim); the sheet may also be folded to its handle by a drag. Where arming folded the sheet, Cancel (the hint bar's, or Escape,
@@ -99,7 +99,7 @@ export default async function cancelaim(browser, url) {
         await waitShown(phone, '#lobby', false); await wait(phone, () => window.hextable.state?.entities?.fighter);
         await closeMenu(host);
         await wait(phone, (n) => Object.values(window.hextable.state.entities).some((e) => e.name === n), name);
-        await openMenu(phone, []); await phone.locator(`#menu-root #party .pr:has-text("${name}")`).first().click(); await closeMenu(phone);
+        await chipPick(phone, `Play as ${name}`);
         await wait(phone, (n) => Object.values(window.hextable.state.entities).some((e) => e.name === n && e.owner), name);
         await chip(phone, name);
       });

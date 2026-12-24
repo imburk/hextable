@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, shown, waitShown, open, closeMenu, openTab, openMenu } from './lib.mjs';
+import { sleep, scenario, wait, shown, waitShown, open, closeMenu, openTab, openMenu, freeHero } from './lib.mjs';
 
 // ---------- the connection (issue #246; docs/specs/menu.md, Decision 5: a line at the foot of the menu, a mark on the menu button when it is not good) ----------
 // A DM on a desktop and a phone player at one table. The address says ?link=fast, which shortens the link thresholds (linkquality.js,
@@ -58,9 +58,9 @@ async function link(browser, url) {
         await waitShown(phone, '#lobby', false);
         await closeMenu(host);
         await wait(phone, () => window.hextable.state?.entities?.fighter);
-        await openMenu(phone, []); const b = phone.locator('#menu-root #party .pr:has-text("Play as")').first();
-        id = await b.getAttribute('data-id');
-        await b.click(); await closeMenu(phone);
+        const b = await freeHero(phone);
+        id = b.id;
+        await b.claim(); await closeMenu(phone);
         await wait(host, (i) => !!window.hextable.state.entities[i].owner, id);
       });
 
