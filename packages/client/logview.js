@@ -13,6 +13,7 @@
 import { foeLine, shares } from './conclusion.js';
 import { decorateLine, initSpellCards } from './spellcard.js';
 import { esc } from './esc.js';
+import { properName } from './shared/walls.js';
 
 export const CHIPS = [['combat', 'Fights'], ['explore', 'Exploring'], ['loot', 'Loot and trades'], ['talk', 'Talk'], ['dm', 'DM only']];
 const FILTER = 'hextable.logFilter';
@@ -79,8 +80,10 @@ const REWARD = new Set(['conclusionReady', 'conclusion', 'conclusionSkipped', 'l
 // `moved` is a push (Thunderwave; view.js sends only the ends the party sees, so `from` or `to` may be missing), `disintegrated` carries `gone: true`.
 // `outlined` (Faerie Fire) is never sent as an event: the mark is on the object. Any other verb with a state reads as the state it is now; nothing at all is never the answer.
 // `dist` is the grid's distance between two cells, in cells (`gridOf(map).dist`); `n` names a creature.
+// A name that reads as a proper name ("Cell door 2": walls.js `properName`) is kept as written; any other reads "the wooden door" mid-line (#2102, 5).
 export function objectLogWords(ev, n, dist) {
-  const the = `The ${String(ev.name ?? 'object').toLowerCase()}`;
+  const name = String(ev.name ?? 'object'), own = properName(ev.name);
+  const the = own ? name : `The ${name.toLowerCase()}`, mid = own ? name : the.toLowerCase();
   if (ev.verb === 'disintegrated') return `${the} is disintegrated.`;
   if (ev.verb === 'moved') {
     if (ev.from && ev.to) { const ft = (dist ? dist(ev.from, ev.to) : 0) * 5; return ft > 0 ? `${the} is pushed ${ft} ft.` : `${the} is pushed.`; }
@@ -89,7 +92,7 @@ export function objectLogWords(ev, n, dist) {
   if (ev.stateName === undefined) return `${the} is changed.`;
   // #1726: out of `locked` into `closed` is an unlock, and into `locked` a lock: "closed" alone reads as a chest being shut. `was` is the state it left (never a hidden one: the engine leaves it out).
   const is = ev.was === 'locked' && ev.state === 'closed' ? 'is unlocked' : ev.state === 'locked' && ev.was !== undefined ? 'is locked' : `is now ${ev.stateName}`;
-  return ev.actor ? `${n(ev.actor)}: ${the.toLowerCase()} ${is}.` : `${the} ${is}.`;
+  return ev.actor ? `${n(ev.actor)}: ${mid} ${is}.` : `${the} ${is}.`;
 }
 // A fall (#2010). Through a map object the event names the object (`name`, only where the viewer was sent it) and the level landed on (`level`, its name, only where the viewer is sent that level): "Gate pit 1 opens under
 // Zaarth: Zaarth falls 30 ft into the Cellars." Neither field, or only the level: "Zaarth falls 30 ft." / "Zaarth falls 30 ft into the Cellars." `n` names a creature. `fellToast` says whether the line is one to toast: a fall through an object.

@@ -4,7 +4,7 @@
 import { gridOf, col as cellCol, key as cellKey } from './shared/grid.js';
 import { FT, clear, objectName } from './shared/engine.js';
 import { objectDef, objectHexes } from './shared/walls.js';
-import { measure } from './shared/space.js';
+import { floorBetween, gap, measure } from './shared/space.js';
 import { rangeAt } from './shared/effects.js';
 
 export const OBJECT_USE = 'unlock';
@@ -19,12 +19,14 @@ export function objectsWhere(S, e, range, keep) {
   for (const o of S.map.objects ?? []) {
     if (!keep(o)) continue;
     const level = S.map.levels.find((l) => l.id === o.level);
-    const cells = level ? objectHexes(o, G).filter((h) => level.tiles[cellCol(h)]).sort((a, b) => m(a, e.pos) - m(b, e.pos)) : [];
+    // As the engine's `aimObject` judges it (#2102, 4): measured in three dimensions by the table's rule for height (`gap`), and not seen through a floor (`floorBetween`).
+    const at = (h) => ({ q: h.q, r: h.r, z: level.z + (level.tiles[cellCol(h)].h ?? 0) });
+    const cells = level ? objectHexes(o, G).filter((h) => level.tiles[cellCol(h)]).map(at).sort((a, b) => gap(S, a, e.pos) - gap(S, b, e.pos) || m(a, e.pos) - m(b, e.pos)) : [];
     const near = cells[0];
     if (!near) continue;
-    const feet = m(near, e.pos) * FT;
-    if (!(feet <= range) || !clear(S, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[cellCol(near)].h ?? 0) })) continue;
-    out.push({ id: o.id, name: objectName(o), state: objectDef(o).states[o.state]?.name ?? o.state, feet, near: { q: near.q, r: near.r }, hexes: cells.map(cellKey) });
+    const feet = gap(S, near, e.pos) * FT;
+    if (!(feet <= range) || floorBetween(S.map, e.pos, near) || !clear(S, e.pos, near)) continue;
+    out.push({ id: o.id, name: objectName(o), state: objectDef(o).states[o.state]?.name ?? o.state, feet, near: { q: near.q, r: near.r }, hexes: cells.map((h) => cellKey({ q: h.q, r: h.r })) });
   }
   return out.sort((a, b) => a.feet - b.feet || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.id < b.id ? -1 : 1));
 }

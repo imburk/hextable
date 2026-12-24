@@ -69,9 +69,9 @@ test("a named door between two cells they are shown, a door on the map's edge, a
 test("a refusal names the door to a player by its kind, and to the DM by the name it was given", () => {
   const s = scene();
   assert.equal(no(s, { type: "use", actor: "rogue", object: "dx", verb: "open" }), "The wooden door is locked.");
-  assert.equal(no(s, { type: "use", actor: "rogue", object: "dx", verb: "open" }, DM), "Treasury door is locked.", "a map's own name is not lowercased (#2102, 5)");
+  assert.equal(no(s, { type: "use", actor: "rogue", object: "dx", verb: "open" }, DM), "The treasury door is locked.");
   assert.equal(no(s, { type: "use", actor: "fighter", object: "dx", verb: "unlock" }), "Brenna is too far from the wooden door.");
-  assert.equal(no(s, { type: "use", actor: "fighter", object: "dx", verb: "unlock" }, DM), "Brenna is too far from Treasury door.");
+  assert.equal(no(s, { type: "use", actor: "fighter", object: "dx", verb: "unlock" }, DM), "Brenna is too far from the treasury door.");
   assert.equal(no(s, { type: "use", actor: "rogue", object: "dx", verb: "close" }), "The wooden door is locked.");
   // A spell aimed at it (Knock, world.js `aimObject`).
   const wiz = s.entities.wizard;
@@ -80,7 +80,7 @@ test("a refusal names the door to a player by its kind, and to the DM by the nam
   assert.equal(no(s, { type: "cast", actor: "wizard", spell: "knock", object: "dx" }), `${wiz.name} is Blinded and can't see the wooden door.`);
   assert.equal(no(s, { type: "cast", actor: "wizard", spell: "knock", object: "dx" }, DM), `${wiz.name} is Blinded and can't see the treasury door.`);
   must(s, { type: "revealRegion", region: "east" });
-  assert.equal(no(s, { type: "use", actor: "rogue", object: "dx", verb: "open" }), "Treasury door is locked.", "once the room is revealed a player is told by its name too, as written (#2102, 5)");
+  assert.equal(no(s, { type: "use", actor: "rogue", object: "dx", verb: "open" }), "The treasury door is locked.", "once the room is revealed a player is told by its name too");
 });
 
 test("in a fight, a move the door bars is refused to a player as the wooden door in the way", () => {
@@ -137,5 +137,9 @@ test("the failed tries and the try that breaks a door open give players one name
   const later = must(s, { type: "setObject", object: "dx", state: "closed" }, DM);
   assert.equal(viewEvents(later.events, s, PAT).find((e) => e.type === "object").name, "Iron door", "once named, players are told the name without the DM's note");
   assert.ok(!JSON.stringify(viewEvents(later.events, s, PAT)).includes("keeper"), "the note in brackets is not sent");
-  assert.equal(no(s, { type: "use", actor: "fighter", object: "dx", verb: "close" }), "Brenna is too far from Iron door.", "a refusal tells the same name, not lowercased");
+  assert.equal(sentDoor(s).name, "Iron door", "nor in the map players are sent");
+  assert.equal(sentDoor(s, DM).name, "Iron door (the keeper's key opens it)", "the DM keeps it");
+  assert.equal(no(s, { type: "use", actor: "fighter", object: "dx", verb: "close" }), "Brenna is too far from the iron door.", "a refusal tells the same name");
+  s.map.objects[0].name = "Cell door 2";
+  assert.equal(no(s, { type: "use", actor: "fighter", object: "dx", verb: "close" }), "Brenna is too far from Cell door 2.", "a proper name (a number in it) is not lowercased");
 });

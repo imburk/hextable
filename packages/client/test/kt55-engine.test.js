@@ -1,0 +1,56 @@
+// KT55 dress rehearsal, the client's parts of #2102. Knock's list (objectaim.js `objectsWhere`, minor 5): an object on the floor above, behind the floor between, is not offered, and
+// distance counts height, as the engine's `aimObject` judges a cast. The log's line of an object (logview.js `objectLogWords`, small thing 1): a proper map name is not lowercased.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'kt55-engine-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const imp = (f) => import(pathToFileURL(join(tmp, f)));
+const { objectsFor } = await imp('objectaim.js');
+const { objectLogWords } = await imp('logview.js');
+const { SPELLS } = await imp('shared/content/index.js');
+const { apply } = await imp('shared/engine.js');
+const { newMap } = await imp('shared/map.js');
+const { newGame } = await imp('shared/scenario.js');
+
+const DM = { role: 'dm', userId: 'dm' };
+// Two whole floors, the cellar 30 ft under the ground; a locked door on each, 15 ft across on the cellar and 25 ft across on the ground.
+function cellars() {
+  const ground = {}, cellar = {};
+  for (let q = -6; q <= 6; q++) for (let r = -4; r <= 4; r++) { ground[`${q},${r}`] = { t: 'stone' }; cellar[`${q},${r}`] = { t: 'stone' }; }
+  const s = newGame(4);
+  const r = apply(s, { type: 'loadMap', map: newMap({ id: 'c', name: 'Cellars', starts: [{ q: 0, r: 2 }],
+    levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: ground }, { id: 'cellar', name: 'Cellar', z: -30, tiles: cellar }],
+    objects: [
+      { id: 'iron', def: 'door-wooden', level: 'cellar', at: { q: 3, r: 0 }, edge: 0, state: 'locked' },
+      { id: 'case', def: 'door-wooden', level: 'ground', at: { q: 5, r: 0 }, edge: 0, state: 'locked' },
+    ] }) }, DM);
+  assert.ok(r.ok, r.error);
+  const e = s.entities.wizard;
+  e.pos = { q: 0, r: 0, z: -30 };
+  return { s, e };
+}
+
+test('Knock\'s list leaves out a locked thing on the floor above, and gives the distance with height', () => {
+  const { s, e } = cellars();
+  assert.deepEqual(objectsFor(s, e, SPELLS.knock).map((o) => [o.id, o.feet]), [['iron', 15]], 'only the door on the caster\'s own floor');
+  // In the open air, no floor between: the thing above is offered, at its distance counting height.
+  for (const k of Object.keys(s.map.levels[0].tiles)) delete s.map.levels[0].tiles[k];
+  s.map.levels[0].tiles['5,0'] = { t: 'stone' }; s.map.levels[0].tiles['6,0'] = { t: 'stone' };
+  const got = objectsFor(s, e, SPELLS.knock).find((o) => o.id === 'case');
+  assert.ok(got, 'with nothing between, it is offered');
+  assert.equal(got.feet, 30, '25 ft across and 30 ft up is 30 ft by the table\'s rule (the greater)');
+});
+
+test('the log keeps a proper map name as written and lowercases a common one', () => {
+  const n = (id) => id;
+  assert.equal(objectLogWords({ name: 'Cell door 2', state: 'broken', stateName: 'broken open', actor: 'jed' }, n), 'jed: Cell door 2 is now broken open.');
+  assert.equal(objectLogWords({ name: 'Cell door 2', state: 'broken', stateName: 'broken open' }, n), 'Cell door 2 is now broken open.');
+  assert.equal(objectLogWords({ name: 'Iron door', state: 'open', stateName: 'open', actor: 'jed' }, n), 'jed: the iron door is now open.');
+});
