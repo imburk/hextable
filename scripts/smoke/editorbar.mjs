@@ -184,6 +184,10 @@ export default async function editorbar(browser, url) {
           await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'lightBand' && e.band === 'night'));
           const n = await page.evaluate(() => window.hextable.state.timeline.filter((e) => e.type === 'lightBand').length);
           if (n !== 1) throw new Error(`told ${n} times`);
+          await page.evaluate(() => window.hextable.editor?.stop?.()); await openTab(page, 'log');
+          await wait(page, () => /Night falls\./.test(document.querySelector('#log-list')?.textContent ?? ''));
+          const lines = await page.evaluate(() => (document.querySelector('#log-list').textContent.match(/Night falls\./g) ?? []).length);
+          if (lines !== 1) throw new Error(`the log has the line ${lines} times`);
         });
       } finally { await ctx.close(); }
     });

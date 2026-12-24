@@ -1218,10 +1218,10 @@ of them count. A journey that moves the clock through `apply()` needs nothing mo
   before, whatever the hour. No state version changed: the flag and the setting are optional.
 - **The event** is `lightBand { band }` with the band the clock ends in: `dusk`, `night`, `dawn` or `day` (not `bright`, `dim`, `dark`,
   since dawn and dusk are both dim and are said differently). It comes once for an action, however many bands it passed, and not for a clock that
-  ends in the band it began in, nor for undo, a map edit or a change of the rule `night`. **The log's line is not drawn yet**
-  ("Dusk falls.", "Night falls.", "Dawn breaks.", "It is full day."): a new kind of line must be classified in `feedback.js` and `feedback.md`, which were not in this stage's files.
-- **Who is told.** The DM always; players only where they are sent some place lit by the hour, in view or remembered. Decision 14
-  said every player; but a line saying night fell, on a map whose only outdoor place is a yard they have not found, would tell them of the yard.
+  ends in the band it began in, nor for undo, a map edit or a change of the rule `night`. The log says "Dusk falls.", "Night falls.", "Dawn breaks." and
+  "It is full day.", and a report may keep the line (`feedback.md`: the game's own words).
+- **Who is told: a change from the spec.** The DM always; players only where they are sent some place lit by the hour, in view or
+  remembered. Decision 14 said every player; but a line saying night fell, on a map whose only outdoor place is a yard they have not found, would tell them of the yard.
   The flag itself is never sent. Twins: `packages/server/test/twin-daylight.test.js`.
 - **The stock maps: not flagged yet.** The Old Road (`forest-road`) is the one map of the kinds Decision 14 names. `scripts/gen-maps.mjs`
   writes the flag when a level's or a room's light is `'daylight'`, so tagging it is one word there; but every stock map must also pass as a module's
