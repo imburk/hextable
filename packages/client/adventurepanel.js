@@ -359,9 +359,20 @@ export function roomsShown(s, ids, plan) {
   return out;
 }
 // What the card asks before a staged start, or '' when it shows nothing new (no hidden creature of its own, no room): the hidden ones and the rooms it shows (#2078, #2093).
+// The count is of every creature the start will show (#2102, 2: the card said 2 where 6 were shown): the hidden ones, and the others that stand, in the arena, where the party has not been shown (in a room the start shows).
 export function startAsk(s, fights) {
-  const ids = fights.flatMap((f) => f.ids), n = hiddenOf(s, ids).length, rooms = roomsShown(s, ids, stagedFight(s, fights).plan);
+  const ids = fights.flatMap((f) => f.ids), plan = stagedFight(s, fights).plan, n = shownOf(s, ids, plan).length, rooms = roomsShown(s, ids, plan);
   return n || rooms.length ? askWords(n, rooms) : '';
+}
+// Every living creature among `ids` that a staged start will show the players: one the DM hid, or one in the arena where the party has not been shown. -> ids.
+export function shownOf(s, ids, plan) {
+  const map = s?.map, G = map ? gridOf(map) : null;
+  return list(ids).filter((id) => {
+    const e = s?.entities?.[id];
+    if (!e || e.dead) return false;
+    if (e.hidden) return true;
+    return !!(plan && e.pos && !e.melded && G.dist(plan.center, e.pos) <= plan.radius && unseenCreature(map, e));
+  });
 }
 // The hidden ones among a staged fight's living creatures: the card says that starting shows them, and asks first (#2078).
 export const hiddenOf = (s, ids) => list(ids).filter((id) => s?.entities?.[id]?.hidden && !s.entities[id].dead);
