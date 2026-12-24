@@ -1097,7 +1097,7 @@
       "packages/client/test/kt55-client.test.js"
     ],
     "smoke": [
-      "joincard"
+      "followfight"
     ],
     "why": "#2103: the join bar beside the DM tools and the Turns head, measured on the page"
   },
