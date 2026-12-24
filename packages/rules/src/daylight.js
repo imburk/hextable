@@ -25,7 +25,7 @@ const LIGHT = { day: 'bright', dawn: 'dim', dusk: 'dim', night: 'dark' };
 // The table rule `night`: how light a night outdoors is. Absent means the first.
 export const NIGHTS = ['dark', 'moon'];
 
-const minuteOf = (clock) => (Number.isFinite(clock) ? ((clock % DAY) + DAY) % DAY : 720);       // no clock: noon
+const minuteOf = (clock) => (Number.isFinite(clock) ? (((clock + 1e-6) % DAY) + DAY) % DAY : 720);       // no clock: noon. A fight's rounds are tenths of a minute, and ten of them fall a hair short of one
 // 'day', 'dusk', 'night' or 'dawn'.
 export function bandAt(clock) {
   const m = minuteOf(clock);

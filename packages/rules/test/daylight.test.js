@@ -176,3 +176,8 @@ test("a module's map may be outdoors, on a level or a region; the start's own li
   const plain = start(mill()); assert.equal(hasDaylight(plain.map), false);
   assert.ok(!pass(plain, 300).some((e) => e.type === "lightBand"));
 });
+
+test("ten rounds of a fight are a minute: dusk comes on time", () => {
+  let c = 1079; for (let i = 0; i < 10; i++) c += 0.1;
+  assert.ok(c < 1080, "the sum falls short"); assert.equal(bandAt(c), "dusk"); assert.equal(bandAt(1079.9), "day");
+});
