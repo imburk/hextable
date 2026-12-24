@@ -88,6 +88,7 @@ import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
+import { hostMill, initMill, millAt, soloMill } from './millstart.js';       // #2112: The Flooded Mill in one tap, and its guide for one player
 import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
 import { initScenes } from './scenes.js';
@@ -2388,7 +2389,7 @@ function refresh() {
   if (isDM()) renderDM();
   TD.sync(); TD.waiting(); LG.sync();
   HO.refresh(); syncSay();
-  ADV.sync(S); MP?.sync(); MODELS.sync(S);
+  ADV.sync(S); MILL.sync(); MP?.sync(); MODELS.sync(S);
   renderWaiting(); renderPick();
   SC.refresh();
   RP.refresh();
@@ -3816,7 +3817,7 @@ function reallyLeave() {
   D.close(false); D.reset();
   for (const id of ['card', 'viewer']) $(id).hidden = true;
   $('btn-leave').hidden = $('set-sec-leave').hidden = $('btn-undo').hidden = $('btn-redo').hidden = $('turn-chip').hidden = $('turn-end').hidden = true; document.body.classList.remove('menu-on', 'end-on'); turnChipSig = '';
-  D.sync(null);
+  D.sync(null); MILL.sync();
   lobbyBusy(false); showLobby('You left the table.');
 }
 $('btn-leave').onclick = (ev) => leaveTable(ev.currentTarget);
@@ -4020,8 +4021,10 @@ function chatSend() {
   $('qchat').addEventListener('focusout', (ev) => { if (!$('qchat').contains(ev.relatedTarget) && !$('qchat-text').value.trim()) setTimeout(() => { if (!$('qchat').contains(document.activeElement)) chatOpen(false); }, 0); });
   for (const sel of [$('say-as'), $('qchat-as')]) sel.addEventListener('change', () => { prefs.set(SAY_KEY, sel.value); syncSay(); });
 }
-const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => placeMarks() });      // the DM's module panel (adventurepanel.js, A6)
+const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on() });      // the DM's module panel (adventurepanel.js, A6)
 placeMarksOf = () => ADV.marks();
+// #2112: the guide of the Flooded Mill played solo from Play (millstart.js): the goal beside the menu button and a card for each part of the story. In any other game it draws nothing. `busy` only asks (`skipping()` would skip the beats, and it is asked in the middle of one).
+const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, again: () => playMill(), leave: () => reallyLeave() });
 // #2022 (adventure-places.md, Decision 5): the marks of the module's places, for the DM alone (the renderer draws none in the players' look). Small and taking no taps in a fight, while an action is armed or the editor is open.
 function placeMarks() { R.setPlaceMarks(S && isDM() ? placeMarksOf() : [], { small: !!S?.encounter || mode !== MOVE || ED.on }); }
 // A tap on a mark opens the Adventure box at that place; a mouse over it, or a press, names what is there in the #2023 box.
@@ -4538,7 +4541,7 @@ async function runHostModule() {
     });
   } catch (err) { out = { ok: false, text: `${pick.title} could not be hosted: ${String(err?.message ?? err).slice(0, 200)}` }; }
   moduleWait = null; uncoverTable();
-  if (out.ok) { keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
+  if (out.ok) { for (const a of pick.opening ?? []) T.send(a); keepHostLast(out.title); syncHost(); if (out.notes.length) toast(out.notes.join(' '), true, 12000); }
   else toast(out.text, false, 15000);
 }
 // The Host choices lead with the module, always, as the filled button (#2039); once this device has hosted one the starter valley's button goes quiet. The valley and a saved table are still there, one tap each.
@@ -4566,6 +4569,18 @@ $('open-file').onchange = async () => {
   MODELS.keepSaved(res.body.code, res.body.modelPack);
   const was = T.on.welcome; T.on.welcome = (you) => { was?.(you); toast(savedNotes(res.body).join(' '), true, 15000); };
 };
+// #2112: the example adventure, in one tap. Solo it replaces the saved game (asked with a second tap, as New game is); hosted it goes the way a chosen module's file goes. The buttons show only in a build that has it.
+let millBusy = false;
+async function millGo(go) {
+  if (millBusy) return;
+  millBusy = true; $('lobby-mill').disabled = $('host-mill').disabled = true; $('lobby-msg').textContent = 'Opening The Flooded Mill\u2026';
+  try { await go(); $('lobby-msg').textContent = ''; } catch (err) { $('lobby-msg').textContent = String(err?.message ?? err); }
+  millBusy = false; $('lobby-mill').disabled = $('host-mill').disabled = false;
+}
+const playMill = () => millGo(async () => { const key = await soloGuard(); if (!key) return; await soloMill(); $('lobby').hidden = true; start(localTransport({ saveKey: key })); });
+$('lobby-mill').onclick = (ev) => (hasSoloGame(windowSoloKey()) ? twoTap(ev.currentTarget, 'Tap again to replace the saved game', '', playMill) : playMill());
+$('host-mill').onclick = () => millGo(async () => hostWithModule(await hostMill()));
+for (const id of ['mill-play', 'host-opt-mill']) $(id).hidden = !millAt();
 function askToJoin(code, name) { $('lobby-withdrawn').hidden = true; lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name })); asked = { code: code.toUpperCase(), name }; }
 $('lobby-ask-again').onclick = () => { const m = askAgain(asked); if (m && !$('lobby-join').disabled) askToJoin(m.code, m.name); };
 $('lobby-join').onclick = () => { const code = $('lobby-code').value.trim(); if (code) askToJoin(code, lobbyName()); else $('lobby-msg').textContent = 'Enter the table code your DM gave you.'; };

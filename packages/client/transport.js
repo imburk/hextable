@@ -282,12 +282,16 @@ export async function forgetModule(kept, { keepRecord = false } = {}) {
 // the save (another window plays it) has not touched it. Resolves { ok, problems } or { ok: true, title }.
 let pending = null;
 const PENDING_MS = 60000;
-export async function startFromModule(read, { party, seed = (Math.random() * 1e9) | 0, progress } = {}) {
+// `alias` is the name the module is added under (its id without it); `then(state)` gives actions taken as the DM once the game is made (millstart.js), a refusal of one refusing the start.
+export async function startFromModule(read, { party, seed = (Math.random() * 1e9) | 0, progress, alias, then = () => [] } = {}) {
   pending = null;
-  const kept = await keepModule(read, { progress });
+  const kept = await keepModule(read, { progress, alias });
   if (!kept.ok) return kept;
   let state;
-  try { state = startAdventure(kept.unpacked, seed, { hash: kept.hash, party, alias: kept.alias, assets: kept.ids }); }
+  try {
+    state = startAdventure(kept.unpacked, seed, { hash: kept.hash, party, alias: kept.alias, assets: kept.ids });
+    for (const a of then(state)) { const r = apply(state, a, { role: 'dm', userId: 'local' }); if (!r.ok) throw new Error(r.error); }
+  }
   catch (err) { await forgetModule(kept); return { ok: false, problems: [String(err?.message ?? err).slice(0, 300)] }; }
   pending = { state, at: Date.now() };
   return { ok: true, title: read.manifest.module.title };

@@ -633,6 +633,24 @@
   },
   {
     "when": [
+      "packages/client/millstart.js",
+      "packages/client/startflow.js",
+      "packages/client/startscreen.js",
+      "examples/adventures/**",
+      "scripts/adventure.mjs",
+      "scripts/build.mjs",
+      "scripts/smoke/millstart.mjs"
+    ],
+    "tests": [
+      "packages/client/test/millstart.test.js"
+    ],
+    "smoke": [
+      "newgame"
+    ],
+    "why": "#2112: The Flooded Mill is built into dist/ and started in one tap; its guide (millstart.js) names cells, regions, encounters and the lever of the example's own map, so a change there can strand a solo player. The pass that plays it to the end runs with newgame"
+  },
+  {
+    "when": [
       "scripts/adventure.mjs",
       "packages/client/modulezip.js"
     ],

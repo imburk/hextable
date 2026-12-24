@@ -75,7 +75,7 @@ const REGISTRY = {
   overgrowth: ['overgrowth'],
   pinch: ['pinch'],
   ping: ['ping'],
-  newgame: ['newgame'],
+  newgame: ['newgame', 'millstart'],       // #2112: the example adventure's one-tap start is a start screen pass too
   actionpanel: ['actionpanel', 'restcard'],
   paneltabs: ['paneltabs'],
   items: ['items'],
