@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { keepSpellLevels, spellChanges, validate } from "../src/derive.js";
 import { migrate } from "../src/migrate.js";
+import { CONTENT } from "../src/content/index.js";
 import { newGame } from "../src/scenario.js";
 import { view, viewEvents } from "../src/view.js";
 import { SHEETS } from "./fixtures/sheets.js";
@@ -247,4 +248,33 @@ test("players are sent the window and the events of a character of the party; ne
   assert.ok(viewEvents(c.events, g.s, SAM).some((x) => x.type === "corrected"));
   g.e().hidden = true; g.e().side = "foe";
   assert.ok(![...viewEvents(r.events, g.s, SAM), ...viewEvents(c.events, g.s, SAM)].some((x) => ["respell", "corrected"].includes(x.type)));
+});
+
+test("today's client can level every casting class from 1 to 20, filling each new place and changing nothing: no rule here refuses it", () => {
+  for (const c of Object.values(CONTENT.classes).filter((x) => x.casting)) {
+    const S = Object.values(CONTENT.spells).filter((x) => x.classes.includes(c.id)), cast = c.casting, subclass = c.subclass.id, always = new Set(Object.values(c.subclass.spells ?? {}).flat());
+    const fill = (level, had) => {
+      const top = cast.kind === "pact" ? cast.slotLevel[level - 1] : cast.slots[level - 1].length, out = [...had];
+      const add = (n, list) => { for (const x of list) if (n > 0 && !out.includes(x.id)) { out.push(x.id); n--; } };
+      const count = (zero) => out.filter((id) => (CONTENT.spells[id].level === 0) === zero).length;
+      add(cast.cantrips[level - 1] - count(true), S.filter((x) => x.level === 0));
+      add(cast.prepared[level - 1] - count(false), S.filter((x) => x.level > 0 && x.level <= top && !always.has(x.id)).sort((a, b) => b.level - a.level));
+      return out;
+    };
+    let was = of(c.id, 1, fill(1, []));
+    for (let level = 2; level <= 20; level++) {
+      const sent = of(c.id, level, fill(level, was.spells), level >= 3 ? { subclass } : {});        // neither `spellsAt` nor `book`, as today's client sends it
+      allowed(was, sent, "level");
+      const kept = keepSpellLevels(was, sent, "level");
+      assert.deepEqual(validate(kept).filter((x) => /spell|book|cantrip/i.test(x) && !/^Choose an option/.test(x)), [], `${c.id} ${level}`);
+      was = kept;
+    }
+    assert.ok(Object.values(was.spellsAt).some((n) => n === 20) || c.id === "warlock" || cast.prepared[19] === cast.prepared[18]);
+  }
+});
+test("a second class: the first class's levels and book move with it into `classes`", () => {
+  const w = of("wizard", 1, ["light", "alarm"], { spellsAt: { alarm: 1 }, book: [{ id: "alarm", at: 1 }, { id: "sleep", at: 1 }] });
+  const up = { name: "Wren", abilities: SCORES, skills: [], classes: [{ class: "wizard", level: 1, spells: ["light", "alarm"] }, { class: "cleric", level: 1, spells: ["bless"] }] };
+  allowed(w, up, "level");
+  assert.deepEqual(keepSpellLevels(w, up, "level").classes, [{ class: "wizard", level: 1, spells: ["light", "alarm"], spellsAt: { alarm: 1 }, book: w.book }, { class: "cleric", level: 1, spells: ["bless"], spellsAt: { bless: 2 } }]);
 });
