@@ -18,7 +18,7 @@ import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, nextTake } from './nexttarget.js';       // #1765, #1823; #2084
 import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
-import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095
+import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, TURN_HELP, foldAnswered, provokeWords, saveHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, strikeFollows, goneWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, memoFor } from './armedtap.js';       // #1897
@@ -84,7 +84,7 @@ import { waysIntoUnseen } from './objectstate.js';       // #2009
 import { roomsNearParty, unsentBeside, revealAction } from './objectstate.js';       // #2035
 import { marginTap, walkSpot } from './tilepick.js';       // #2090
 import { pastEdge } from './tilepick.js';       // #2035
-import { foeFigure, pastWayWords, otherStorey } from './tilepick.js';       // #2009, #2103
+import { foeFigure, pastWayWords, otherStorey, wayStep, STEP_CLOSER_WORDS, PAST_FAR_WORDS } from './tilepick.js';       // #2009, #2103, #2108
 import { crosses, distToSegment, objectHexes, objectSegment } from './shared/walls.js';       // #2103
 import { initHandouts } from './handouts.js';
 import { initAdventurePanel } from './adventurepanel.js';
@@ -97,7 +97,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine } from './logview.js';
+import { initLogView, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
 import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
 import { sheetHandsHtml } from './handsrow.js';
 import * as LL from './lastline.js';
@@ -486,7 +486,7 @@ function tapHint(e) {
   if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly) return '';
   let best = null;
   for (const f of Object.values(S.entities)) {
-    if (!tapsAt(e, f)) continue;
+    if (!tapsAt(e, f) || !ofThisFight(S, f.id)) continue;       // #2108: not a creature that stands apart from the fight
     const d = gap(S, e.pos, f.pos) * FT, said = tapPlan(S, e, d, f);
     const plan = said.weapon && reloadRefusal(S, e, e.attacks.find((a) => a.id === said.weapon.id)) ? { ...said, weapon: null } : said;      // an unloaded Sling is not promised (#2089)
     if (!plan.weapon && !plan.cantrip) continue;
@@ -576,6 +576,7 @@ const NT = initNextTarget({
   screenOf: (id) => { const e = S?.entities[id]; return e?.pos ? (R.bodyOf(id) ?? R.screenOf(e.pos)) : null; },
   size: () => ({ vw: innerWidth, vh: innerHeight }),
   covers: mapCovers,
+  drawn: () => { const c = R.cameraAngles(); return !!c.at && !!c.project?.(...c.at); },       // #2108: a camera draws the point it looks at
   focus: (id, rect) => { turnFramed = null; if (!R.frame([id], rect, { centre: true, zoom: false })) R.focus(id); },       // to the middle of the part of the map that shows, clear of the hint bar
   // #2084 (#2029 item 10): and chosen, for a spell at one creature (a tap would only choose it; the die then casts). The tap is the map's own (`R.onTap`), so every refusal is the engine's.
   took: (id) => {
@@ -1016,7 +1017,7 @@ function words(ev) {
       return [`${n(ev.id)} ${what}${how}: ${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''}${ev.search ? '' : '.'}${end}${floor}${mark}`];
     }
     case 'noticed': return [`${n(ev.id)} notices a ${ev.name.toLowerCase()}.`];
-    case 'triggered': return [ev.open ? `${n(ev.id)} jumps down into a ${ev.name.toLowerCase()}.` : `${n(ev.id)} sets off a ${ev.name.toLowerCase()}!`];       // #2095: an open pit sets nothing off
+    case 'triggered': return [setOffWords(n(ev.id), ev)];       // #2108       // #2095: an open pit sets nothing off
     case 'fell': return [fallLine(ev, n)];
     case 'size': return [`${n(ev.id)} is now ${ev.size[0].toUpperCase()}${ev.size.slice(1)}.`];
     case 'speed': return [ev.feet ? `${n(ev.id)} now has a ${ev.mode === 'walk' ? '' : `${ev.mode[0].toUpperCase()}${ev.mode.slice(1)} `}Speed of ${ev.feet} ft.` : `${n(ev.id)} no longer has a ${ev.mode} speed.`];
@@ -1956,7 +1957,14 @@ function breathLine(e) {
 function sizeDock() { const t = pageRect($('btn-menu')); R.inset = Math.max((t.height ? Math.max(0, innerHeight - t.top + 12) * 0.85 : 0), rpInset) - 2 * flyNudge; }      // a flyer's column slides the picture down (an inset of 2 px moves it 1 px) so its top is on the screen      // the dock is gone (M4): the map keeps clear of the token's strip, as it did of the empty dock
 let joinNo = null;               // the fight whose "Bring the others in?" was put off
 // The party members a running fight has left outside, who could be brought in: alive, able, on their own feet (a rider goes with its mount).
-const outsiders = (st) => Object.values(st.entities).filter((x) => x.side === 'party' && !x.dead && up(x) && !x.riding && !x.hidden && !st.encounter.order.some((o) => o.id === x.id));
+const outsiders = (st) => Object.values(st.entities).filter((x) => x.side === 'party' && !x.dead && up(x) && !x.riding && !x.hidden && x.bond?.turn !== 'none' && !st.encounter.order.some((o) => o.id === x.id));
+// #2108: of those, whom the engine would bring in now, asked once for each state of the table.
+let joinAsked = null;
+function joinable(out) {
+  const key = `${stamp}|${S.encounter.id}|${out.map((x) => x.id)}`;
+  if (joinAsked?.key !== key) joinAsked = { key, who: whoJoins(S, out.map((x) => x.id), apply) };
+  return joinAsked.who;
+}
 // The open Short Rest's chip (#1255): shown to whoever controls a creature the rest names with a die to spend, until it closes. The DM at a table has the card and the Rest group instead.
 function restChip() {
   const who = S && (!isDM() || T.solo) ? Object.values(S.entities).filter((x) => restOpenFor(S, x) && mine(x) && x.hp > 0 && (x.hd ?? 0) > 0) : [];
@@ -1981,7 +1989,13 @@ function refresh() {
   // #2040: the foes' card (adventurepanel.css `.ap-ask`) stands above this bar, not over it: where the bar's top is, measured once it is up.
   document.body.classList.toggle('join-up', !!out.length);
   if (!out.length) document.body.style.removeProperty('--join-top');
-  if (out.length) { const w = joinWords(out.map((x) => shownName(S, x))); if ($('join-text').textContent !== w.ask) $('join-text').textContent = w.ask; $('join-yes').textContent = `Bring ${w.who} in`; $('join-no').setAttribute('aria-label', `Not now: leave ${w.who} out of the fight`); joinTop(); }
+  if (out.length) {       // #2108: the button offers only those who can be brought in; the rest are named, with the engine's reason
+    const who = joinable(out), can = who ? out.filter((x) => who.can.includes(x.id)) : out, w = joinWords(can.map((x) => shownName(S, x))), all = joinWords(out.map((x) => shownName(S, x))).who;
+    const why = cannotWords((who?.cannot ?? []).map((c) => ({ name: S.entities[c.id].name, why: c.why })));
+    const ask = can.length ? `${w.ask}${why ? ` ${why}` : ''}` : `Nobody can be brought into the fight. ${why}`;
+    if ($('join-text').textContent !== ask) $('join-text').textContent = ask;
+    $('join-yes').hidden = !can.length; $('join-yes').textContent = `Bring ${w.who} in`; $('join-no').setAttribute('aria-label', `Not now: leave ${all} out of the fight`); joinTop();
+  }
   showTurn(); turnStarts(); showOffline(); hpNote(); deadLine(e); WAIT.refresh();
   // Setup's last section: leaving this game for the starting screen (a solo game stays saved on this device; a new one starts from the lobby).
   $('btn-leave').hidden = false; $('set-sec-leave').hidden = !!T.readOnly;
@@ -2752,7 +2766,25 @@ function wayBetween(e, at, id) {
 function pastWords(e, at) {
   if (isDM() || !e?.pos || !at) return '';
   const ways = waysIntoUnseen(onLevelShown(S, e, null)).map((w) => ({ id: w.id, name: w.name, spots: w.hexes.map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })) }));
-  return pastWayWords(ways, { at, between: (w) => wayBetween(e, at, w.id) }) || askTheDm(pastEdge(unsentBeside(onLevelShown(S, e, null), e).map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })), { at }));       // #2035; #2041: and who to ask: no way between: the same words for a room, rock or nothing, said of what the player was sent alone
+  const way = pastWayWords(ways, { at, between: (w) => wayBetween(e, at, w.id) });       // #2108: a way between is one to step closer to
+  return (way && way !== PAST_FAR_WORDS ? STEP_CLOSER_WORDS : way) || askTheDm(pastEdge(unsentBeside(onLevelShown(S, e, null), e).map((h) => R.screenOf({ q: h.q, r: h.r, z: e.pos.z })), { at }));       // #2035; #2041: and who to ask: no way between: the same words for a room, rock or nothing, said of what the player was sent alone
+}
+// #2108: past an open way, the seen cell to walk to on the way to the tapped one (tilepick.js `wayStep`), or null. Only the player's own state is read, so a thing not shown changes nothing.
+function stepToward(e, at) {
+  if (!mine(e)) return null;
+  try {
+    const cells = [...moveOptions(previewState(S, e), e).values()].filter((v) => v.canStop).map((v) => v.h);
+    return wayStep(gridOf(S.map), e.pos, R.planeHex(at[0], at[1], e.pos.z), cells);
+  } catch { return null; }
+}
+// A player's tap past what has been shown: it walks up where it can (the walk asks what any walk asks), else its words stay long enough to be read. False where it is no such tap.
+function pastTap(e, raw0) {
+  const past = pastWords(e, raw0.at);
+  if (!past) return false;
+  const to = past === STEP_CLOSER_WORDS ? stepToward(e, raw0.at) : null;
+  if (to) R.onTap({ hex: { q: to.q, r: to.r, z: to.z }, id: null, along: [], pointer: raw0.pointer, noObject: true });
+  else toast(past, true, 3200);
+  return true;
 }
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
 // #2058: unless the area harms and a friend is in it (`mode.tapCasts`, set with the hint): then only the die casts.
@@ -3030,10 +3062,10 @@ function namesWanted(raw0) {
   }
   return { may: (id) => known(id) && nameMay(id, { self: selId, ids }), margin: true, ...(mode.kind === 'feature' ? { aim: (id) => ids.includes(id) } : { marked: mode.picked ?? [], bodyWins: spellMost(e, SPELLS[mode.id]) <= 1 }) };       // #1884: a feature goes on the tap as an attack does; a spell marks first and the die casts; #1938: a spell that marks one creature lets the body under the finger beat a nearer name (`bodyWins`); #1929: and its second tap on the creature a name took is for the body under the finger (tilepick.js `markBehind`, asked by `takeName`)
 }
-// #2103: with nothing armed, a finger on a foe's drawn figure is the foe's, though a hero stands in front of it (tilepick.js `foeFigure`). A tap a name took, and a mouse (which has no margin), are as they were.
+// #2103: with nothing armed, a finger or a pointer on a foe's drawn figure is the foe's, though a hero stands in front of it (tilepick.js `foeFigure`). A tap a name took is as it was.
 function figureTap(hit, id, named) {
   const picked = S.entities[id];
-  if (mode.kind !== 'move' || named || picked?.side !== 'party' || (hit.pointer !== 'touch' && hit.pointer !== 'pen')) return id;
+  if (mode.kind !== 'move' || named || picked?.side !== 'party' || !['touch', 'pen', 'mouse'].includes(hit.pointer)) return id;       // #2108: a desk's click too
   return foeFigure(id, { along: hit.along, under: hit.under, at: hit.at, body: (x) => R.bodyOf(x), foe: (x) => { const f = S.entities[x]; return !!f && f.side !== 'party' && !f.dead && !f.melded && hostile(f, picked); } });
 }
 // #2049: an armed aim that takes a spot of the map (an area spell, a feature's or an action's area), as the shell's roof may be tapped for: not a walk, not a creature's aim.
@@ -3051,8 +3083,8 @@ R.onTap = (raw0) => {
   if (raw0.none && raw0.shellHex && spotAimed()) { const { none, shellHex, ...rest } = raw0; raw0 = { ...rest, hex: shellHex, shell: true }; }       // #2049: a tap on the closed keep's shell aims an armed area at the floor under it (a hex the table sent; never a walk)
   const names = raw0.named?.length ? namesWanted(raw0) : null, raw = names ? takeName(raw0, (id) => (S.entities[id] && !S.entities[id].dead && !S.entities[id].melded ? S.entities[id].pos : null), names) : raw0;       // #1881
   const doubt = raw.tagDoubt ?? (raw.byName && names.aim ? nameDoubt(raw0, names) : null);       // #1884: a name that took the tap from another body or name, where the armed action could be aimed at either: asked first
-  if (raw.none && mode.kind === 'move') { if (UC.tap(raw0, raw, null)) return; const past = pastWords(S.entities[selId], raw0.at); if (past) return toast(past, true); }       // #2009: a tap past an open way into a room nobody was sent says why, after the object card had its turn
-  if (raw.none && mode.kind === 'party') { const past = pastWords(S.entities[mode.id], raw0.at); if (past) return toast(past, true); }       // #2090: the Party walk's tap on a place not shown says so too
+  if (raw.none && mode.kind === 'move') { if (UC.tap(raw0, raw, null) || pastTap(S.entities[selId], raw0)) return; }       // #2009: a tap past an open way into a room nobody was sent says why, after the object card had its turn; #2108: or walks up to it
+  if (raw.none && mode.kind === 'party' && pastTap(S.entities[mode.id], raw0)) return;       // #2090: the Party walk's tap on a place not shown says so too
   if (raw.none) return mode.kind === 'move' && UC.tap(raw0, raw, null) ? undefined : toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
   const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
@@ -3332,7 +3364,14 @@ function endOrSkip(id) {
   if (!isOffline() && !askedWords()) toast(`Not skipped: the table was still playing. Tap again to skip ${shownName(S, e)}'s turn.`, true, 3200);       // the ask stays as it was (it ends by itself at SKIP_ASK_MS)
 }
 $('turn-end').onclick = () => { const now = endNow(); if (now && endsTurn()) endOrSkip(now.id); };       // End turn beside the die: the creature up, which this person runs (Self-Restoration with a choice asks first, in `endTurn`)
-$('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
+// #2108: the card goes only when the click brings somebody in: a tap dropped while the table plays, or one with nobody to bring, keeps it up.
+$('join-yes').onclick = () => {
+  if (!S?.encounter) return;
+  const out = outsiders(S), who = joinable(out), id = S.encounter.id;
+  if (who && !who.can.length) return refresh();
+  if (act({ type: 'joinFight' })) { if (!S.pending) joinNo = id ?? null; } else if (!isOffline() && !askedWords()) toast('The table was still playing. Tap again to bring them in.', true, 3200);
+  refresh();
+};
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : owedUi === 'wait' && owedDesk.length ? owedDesk.forEach((id) => act({ type: 'forgoMove', actor: id })) : cancelAim());
 $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
@@ -3440,7 +3479,7 @@ function partySpot(hit, raw0) {
 function partyTap(asked, hex, at) {
   const lead = S.entities[mode.id];
   if (!lead) return;
-  if (!hex) return toast(pastWords(lead, at) || TAP_WORDS.void, true);
+  if (!hex) return toast(pastWords(lead, at) || TAP_WORDS.void, true, 3200);
   const to = { q: hex.q, r: hex.r, z: hex.z ?? lead.pos.z ?? 0 };
   if (!aloft(S, lead) && (to.z === (lead.pos.z ?? 0)) && to.q === lead.pos.q && to.r === lead.pos.r) return toast(`${shownName(S, lead)} is already there. Tap another hex.`, true);
   const p = GM.plan(S, lead, to, { role: T.you.role, userId: T.you.userId }, ASKS.asked);

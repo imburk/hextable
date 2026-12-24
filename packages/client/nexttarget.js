@@ -63,14 +63,15 @@ export function nextTake(aim, id) {
 // What the button says: how many are out of view.
 export const nextWords = (n) => `Next target (${n} off the map)`;
 
-// The control. `lit()` gives the ids that wait for a tap now (or [] when the mode awaits no creature); `screenOf(id)` where one is drawn (a point, or a body: `bodyInView`); `covers()` the page's boxes;
+// The control. `lit()` gives the ids that wait for a tap now (or [] when the mode awaits no creature); `screenOf(id)` where one is drawn (a point, or a body: `bodyInView`); `covers()` the page's boxes; `drawn()` whether there is a camera to ask (#2108);
 // `focus(id, rect)` brings it to the middle of the visible part of the map (`rect`, from `visibleRect`); `took(id)` then chooses it where a tap would only choose it (#2084, `nextTake`). `sync()` is called when what is lit changes and on a timer while something is lit (the camera moves without a refresh).
-export function initNextTarget({ button, lit, screenOf, covers, size, focus, took = null, setTimer = setInterval, clearTimer = clearInterval, every = 400 }) {
+export function initNextTarget({ button, lit, screenOf, covers, size, focus, drawn = () => false, took = null, setTimer = setInterval, clearTimer = clearInterval, every = 400 }) {
   let last = null, timer = null, shown = [];
   const measure = () => {
     const ids = lit(), { vw, vh } = size(), rect = visibleRect({ vw, vh, covers: covers() }), points = {};
     for (const id of ids) points[id] = screenOf(id);
-    if (ids.length && ids.every((id) => !points[id])) return { ids, off: [] };       // no camera yet (or a renderer that draws nothing): where they are is not known, so nothing is said
+    // #2108: with no camera yet (or a renderer that draws nothing) where they are is not known, so nothing is said. With one, no point means behind the eye: every one is off the screen.
+    if (ids.length && ids.every((id) => !points[id]) && !drawn()) return { ids, off: [] };
     return { ids, off: outOfView(ids, points, rect) };
   };
   function sync() {

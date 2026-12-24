@@ -10,7 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf, col as cellCol } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER } from './labels.js';
+import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
@@ -1094,7 +1094,7 @@ export class ThreeRenderer {
     const el = document.createElement('div');
     el.className = `floater ${cls}`; el.textContent = text; el.style.visibility = 'hidden';
     this.labels.append(el);
-    this.floaters.push({ id, el, t: -delay, life: 1.5 });
+    this.floaters.push({ id, el, t: -delay, life: 1.5, once: text === 'Spotted!' });
   }
 
   // ---------- building ----------
@@ -1726,12 +1726,18 @@ export class ThreeRenderer {
     }
     (this.traceSpots ?? []).forEach((t, i) => { const el = this.traceEls[i], p = el && this.#project(C, t.x, t.y, t.z); if (el) { el.style.display = p ? '' : 'none'; if (p) el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`; } });
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
+    const spotted = this.floaters.filter((f) => f.spot).map((f) => f.spot);       // #2108: where "Spotted!" is up
     this.floaters = this.floaters.filter((f) => {
       f.t += dt;
       if (f.t < 0) return true;
       const a = this.actors.get(f.id), k = f.t / f.life;
       const p = a && this.#project(C, a.x, a.y + (a.lift ?? 0) + 2.3 + k * 1.2, a.z);
       if (k >= 1 || !p) { f.el.remove(); return false; }
+      if (f.once && !f.spot) {       // drawn once to a spot: a second on the same one goes unseen
+        const at = this.#project(C, a.x, a.y + (a.lift ?? 0) + 2.3, a.z);
+        if (at && onSpot(spotted, at)) { f.el.remove(); return false; }
+        if (at) spotted.push((f.spot = at));
+      }
       f.el.style.visibility = 'visible'; f.el.style.opacity = String(Math.min(1, (1 - k) * 2.5));
       // #2098: a label with a badge ("Prone", "Dying") is not written over: the number rises from above it.
       const top = a.at && a.box && !a.carry && a.el.querySelector('.marks b:not(.following)') ? a.at.y - a.box.h : null;
