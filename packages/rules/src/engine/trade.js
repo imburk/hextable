@@ -17,7 +17,7 @@ import { spellItems } from '../content/srd52/spell-items.js';
 import { itemName } from '../derive.js';
 import { shownTo } from '../handouts.js';
 import { inArea } from '../space.js';
-import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, haggle, haggleDc, haggleOf, lintMarket, listPrice,
+import { buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
 import { able, control, ent, fail, ownerOf, up } from './shared.js';
 import { nearObject } from './world.js';
@@ -108,6 +108,19 @@ const withQty = (name, qty) => (qty > 1 ? `${name} x${qty}` : name);
 function unitPrice(s, shop, line, who) {
   const q = (shop.quotes ?? []).find((x) => !x.sell && x.line === line.id && x.for === who);
   return q ? q.price : listPrice(line, shop, marketOfShop(s, shop), marketEnv());
+}
+// What a player's storefront is made of (what `viewShops` shows of the shelf), as one string: `shopChanged` is said only when it differs, so
+// that a change to a hidden line, or to one taken off, tells nobody that there is one.
+function onView(s, shop) {
+  const m = marketOfShop(s, shop), env = marketEnv(), store = shop.kind === 'store', ids = new Set(), lines = [];
+  for (const l of [...(shop.lines ?? []), ...(shop.lists ?? []).flatMap((lid) => (m?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])]) {
+    if (!l || ids.has(l.id) || !onShelf(shop, l)) continue;
+    ids.add(l.id);
+    const price = store ? listPrice(l, shop, m, env) : null, left = leftOf(shop, l);
+    if (store ? price === null : left <= 0) continue;
+    lines.push([l.id, lineName(l), l.item, l.base, l.spell, kindOf(l, env), l.art, l.note, price, left]);
+  }
+  return JSON.stringify([shop.name, shop.blurb, shop.art, shop.at, store ? buysOf(shop.buys) : shop.coins, lines]);
 }
 // The audience of a shop's events: who it is shown to now.
 const heard = (shop) => ({ to: shop.shown === 'all' ? 'all' : Array.isArray(shop.shown) ? [...shop.shown] : 'none' });
@@ -361,15 +374,13 @@ export const handlers = {
   // { type: 'shopEdit', shop, set?, add?, remove?, override?, coins? }: every change the DM makes to one shop (Decision 4). All checked first.
   shopEdit(s, a, ctx, ev) {
     dmOnly(ctx, 'change a shop');
-    const shop = shopFor(s, a.shop, ctx), next = structuredClone(shop);
-    let seen = false;
+    const shop = shopFor(s, a.shop, ctx), next = structuredClone(shop), before = onView(s, shop);
     if (a.set !== undefined) {
       isRec(a.set) || fail('Say what to set.');
       for (const [k, v] of Object.entries(a.set)) {
         (shop.kind === 'store' ? STORE_SET : LOOT_SET).includes(k) || fail(`A ${shop.kind === 'store' ? 'store' : 'loot package'} has no "${k}" to set.`);
         const val = checkSet(s, shop, k, v);
         if (val === null) delete next[k]; else next[k] = val;
-        if (!['keeper', 'notes', 'haggle'].includes(k)) seen = true;
       }
     }
     if (a.remove !== undefined) {
@@ -378,7 +389,6 @@ export const handlers = {
       next.lines = next.lines.filter((l) => !a.remove.includes(l.id));
       for (const id of a.remove) delete next.overrides[id];
       next.quotes = next.quotes.filter((q) => !a.remove.includes(q.line));
-      seen = true;
     }
     if (a.set?.lists !== undefined) {                 // after `remove`: a line taken out in the same edit is no clash
       const m = marketOfShop(s, shop), listed = new Set(next.lists.flatMap((lid) => m?.lists?.find((l) => l.id === lid)?.lines?.map((l) => l.id) ?? []));
@@ -390,10 +400,10 @@ export const handlers = {
       const taken = lineIds(s, next);
       for (const l of a.add) (isRec(l) && typeof l.id === 'string' && !taken.has(l.id)) || fail(isRec(l) && typeof l.id === 'string' ? `${shop.name} has a line "${l.id.slice(0, 60)}" already.` : 'A line needs an id.');
       next.lines = [...next.lines, ...structuredClone(a.add)];
-      const bad = lintLines(next.lines, shop.kind);
+      // Only the new lines are checked: one already there may have sold out (`qty` 0) or be from an older build.
+      const bad = lintLines(structuredClone(a.add), shop.kind);
       bad.length === 0 || fail(`That line can't be added. ${bad[0]}`);
       next.lines.length <= (shop.kind === 'store' ? TRADE_LIMITS.lines : TRADE_LIMITS.lootLines) || fail(`A shop has at most ${shop.kind === 'store' ? TRADE_LIMITS.lines : TRADE_LIMITS.lootLines} lines of its own.`);
-      seen = true;
     }
     if (a.override !== undefined) {
       isRec(a.override) || fail('Say which lines to change.');
@@ -407,20 +417,18 @@ export const handlers = {
         (o.gone === undefined || o.gone === true) || fail('A line is gone, or the change says nothing of it.');
         next.overrides[id] = { ...o };
       }
-      seen = true;
     }
     if (a.coins !== undefined) {
       shop.kind === 'loot' || fail('Only a loot package holds coins.');
       const p = a.coins === null ? {} : cleanPurse(a.coins);
       (p && COINS.every((k) => (p[k] ?? 0) <= TRADE_LIMITS.coins)) || fail('Coins are whole numbers of cp, sp, ep, gp and pp.');
       next.coins = p;
-      seen = true;
     }
     (a.set ?? a.add ?? a.remove ?? a.override ?? a.coins) !== undefined || fail('Say what to change.');
     Object.assign(shop, next);
     for (const k of Object.keys(shop)) if (!own(next, k)) delete shop[k];
     ev.push({ type: 'shopEdited', shop: shop.id, name: shop.name });
-    if (seen) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
+    if (onView(s, shop) !== before) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
   },
   // { type: 'showShop', shop, to: 'none' | 'all' | [userIds] } (Decision 3): who sees it, as a handout is shown.
   showShop(s, a, ctx, ev) {
@@ -448,10 +456,12 @@ export const handlers = {
     const shop = shopFor(s, a.shop, ctx);
     const line = (shop.lines ?? []).find((l) => l.id === a.line) || fail('No such item.');
     if (a.hide === true) {
+      shop.kind === 'store' || fail("A package's line is not hidden: take it off the shelf instead.");
       line.hidden !== true || fail(`${lineName(line)} is hidden already.`);
+      const before = onView(s, shop);
       line.hidden = true;
       shop.quotes = (shop.quotes ?? []).filter((q) => q.line !== line.id);
-      ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
+      if (onView(s, shop) !== before) ev.push({ type: 'shopChanged', shop: shop.id, ...heard(shop) });
       return;
     }
     line.hidden === true || fail(`${lineName(line)} is on the shelf already.`);

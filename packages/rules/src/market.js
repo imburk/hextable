@@ -419,6 +419,7 @@ export function lintMarket(doc, env) {
         if (!needs.includes(k) && l[k] !== undefined) flaw(`${it.name ?? l.item} does not take a ${k}.`);
       }
       if (l.type !== undefined && !needs.includes('type')) flaw(`${it.name ?? l.item} does not take a type.`);
+      if (l.type === undefined && needs.includes('type')) flaw(`${it.name ?? l.item} needs a damage type.`);
       if (typeof l.base === 'string' && needs.includes('base') && !['weapon', 'armour'].includes(env.item(l.base)?.kind)) flaw(`base ${JSON.stringify(l.base)} is not a weapon or armour of the table.`);
       if (typeof l.spell === 'string' && needs.includes('spell') && env.spellLevel && !Number.isInteger(env.spellLevel(l.spell))) flaw(`no such spell ${JSON.stringify(l.spell)}`);
     }

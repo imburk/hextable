@@ -143,8 +143,7 @@ export function addLine(state, shop, f, id = newLineId()) {
   if (f.hide && store) line.hidden = true;
   const words = f.hide ? 'Add it, hidden from players' : isShown(shop) ? 'Add it: players see it at once' : 'Add it', go = button(state, words, { type: 'shopEdit', shop: shop.id, add: [line], ...(f.hide && !store ? { override: { [id]: { gone: true } } } : {}) });
   go.why = go.why.replace(`${id}: `, '');       // the engine names the line by its id, which says nothing here
-  // The one thing the engine's linter lets by: an item with a damage type to choose and none chosen, which nobody could then buy.
-  return !go.why && choicesFor(f.item).some((n) => n.key === 'damageType') && line.type === undefined ? { ...go, why: `${CONTENT.items[f.item].name} needs a damage type.` } : go;
+  return go;
 }
 // A package's coins: only the kinds typed are set, so what was taken meanwhile stays taken.
 export function saveCoins(state, shop, typed) {
