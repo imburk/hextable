@@ -1201,3 +1201,30 @@ A world pack inside an adventure module takes its maps and assets from the modul
 `trail` is a field of a creature (the leader): the map and place it was walked on (`@id|place`, so a change of map or place starts a trail of its own), then at most 16 keys (`"q,r"` or `"q,r,z"`, the height included), the last the place the leader stood when its walk ended. It is kept at the end of a walk, used only by a walk that begins on its last cell (so a teleport, a push, a Travel or a map change leaves it unused, and the next walk replaces it), and dropped when nobody follows the leader. It is withheld from players (`view-fields.js`: a field the DM alone is sent) and is in no event. State version 35, `migrate.js` drops a trail that is not whole (a table saved before has none and plays as it did). There was precedent for no version (`formation`, riding), and the lead settled one on the issue.
 
 Left (see DEBT T410): the places a formation lays out at the end of a walk are walked to by the shortest way; a follower that joins the trail from where it stands, with none of its cells between, goes by the shortest way to the first it can reach; and a leader that turns back through its column makes room by stepping aside onto cells nobody stood on.
+
+## Build notes: the light of the hour (W6b, #2132)
+
+Built ahead of W6 (journeys): the clock is moved by rests, the DM's time control, long castings and the rounds of a fight, and all
+of them count. A journey that moves the clock through `apply()` needs nothing more.
+
+- **The table** is `HOURS` in `packages/rules/src/daylight.js`: the bands (`night`, `dawn` from 04:30, `day` from 06:00, `dusk` from
+  18:00, `night` from 20:00) and the renderer's colour stops in one list. `three-build.js` re-exports `gradeAt` as its `lightAt`; the
+  colours are what they were.
+- **The flag.** `daylight` is `true` or left out; the linter refuses it beside a `light`. In the `level` map edit the last one set
+  counts: `daylight: true` takes the light away, and any `light` (`null`, bright again, too) takes `daylight` away. A module's
+  `stage.light` for a level wins over its `daylight`. The order is the region's light, the region's `daylight`, the level's light, the level's
+  `daylight`, bright.
+- **The cache.** The party's view counts a place by the light it has now, so a map with no `daylight` has the same signature text as
+  before, whatever the hour. No state version changed: the flag and the setting are optional.
+- **The event** is `lightBand { band }` with the band the clock ends in: `dusk`, `night`, `dawn` or `day` (not `bright`, `dim`, `dark`,
+  since dawn and dusk are both dim and are said differently). It comes once for an action, however many bands it passed, and not for a clock that
+  ends in the band it began in, nor for undo, a map edit or a change of the rule `night`. The log says "Dusk falls.", "Night falls.", "Dawn breaks." and
+  "It is full day.", and a report may keep the line (`feedback.md`: the game's own words).
+- **Who is told: a change from the spec.** The DM always; players only where they are sent some place lit by the hour, in view or
+  remembered. Decision 14 said every player; but a line saying night fell, on a map whose only outdoor place is a yard they have not found, would tell them of the yard.
+  The flag itself is never sent. Twins: `packages/server/test/twin-daylight.test.js`.
+- **The stock maps.** The Old Road (`forest-road`) is flagged, the one map of the kinds Decision 14 names; `scripts/gen-maps.mjs` writes the flag
+  where a level's or a room's light is `'daylight'`. The rest are indoors, underground or a keep. A game already on that map keeps the copy it has. The
+  stock maps of W7 are to be flagged as they are made.
+- **Modules.** A module's map may say `daylight` on a level or a region (`adventure.js`, `docs/adventures.md`). The Flooded Mill does not, and plays as before.
+- **The DM's screen** has the choice in the editor's Level and Room tools and in Sight and light, with "Night outdoors" beside it.

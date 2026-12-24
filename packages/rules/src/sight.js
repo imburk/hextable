@@ -1,5 +1,6 @@
 // Sight: line of sight and cover, worked out on hexes from the centre and the corners, and light.
 // Design: docs/specs/sight.md, decisions 1 to 3.
+import { lightNow, ownLight } from './daylight.js';
 import { gridOf, col, clipToCell } from './grid.js';
 import { FT, WALL_HEIGHT, allSent, apart, areaCut, cutOff, floorBetween, footprint, gap, landing, regionAt, rise, shapeOf, surfaces, under } from './space.js';
 import { barriers, objectBlocks, objectDef, objectSegment } from './walls.js';
@@ -369,11 +370,12 @@ function obstacleCover(s, from, target, others) {
 // Light to `bright` feet, then Dim Light for `dim` feet more. Design: docs/specs/sight.md, decision 3.
 export const LIGHT = ['dark', 'dim', 'bright'];
 const LEVEL = { dark: 0, dim: 1, bright: 2 };
-// The light a place has with nothing lit in it: its region's, else its level's, else bright.
-export function ambientAt(map, pos) {
+// The light a place has with nothing lit in it: its region's, else its level's, else bright. A region or a level that says
+// `daylight` instead of a light is outdoors and has `hour`, the hour's light (daylight.js `lightNow`; docs/specs/travel.md, Decision 14).
+export function ambientAt(map, pos, hour = 'bright') {
   const sf = under(map, pos);
   if (!sf) return 'bright';
-  return regionAt(map, sf.level.id, pos)?.light ?? sf.level.light ?? 'bright';
+  return ownLight(regionAt(map, sf.level.id, pos), hour) ?? ownLight(sf.level, hour) ?? 'bright';
 }
 // Everything giving light: things on the map in a state that is lit, and creatures carrying a light.
 // `party: true` builds what the party's view is lit by: the light of a creature the DM keeps hidden from the players (`hidden`, not of the party)
@@ -427,7 +429,7 @@ const pastFloors = (map, a, b) => { const ab = sightline(map, a, b, 'sight', fal
 // places are asked about at once.
 export function lightAt(s, pos, sources = lightSources(s)) {
   if (s.effects?.length && darkAt(s, pos)) return 'dark';       // magical Darkness (terrain.js): nonmagical light cannot illuminate it
-  let best = LEVEL[ambientAt(s.map, pos)];
+  let best = LEVEL[ambientAt(s.map, pos, lightNow(s))];
   for (const src of sources) { if (best === 2) break; best = Math.max(best, shine(s, src, pos)); }
   return LIGHT[best];
 }

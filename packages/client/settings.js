@@ -25,6 +25,7 @@ export function rulesLines(settings = {}) {
   return [
     `Dice: ${(settings.diceThrow ?? 'auto') === 'throw' ? 'thrown by whoever acts' : 'rolled as soon as someone acts'}.`,
     `Sight: ${SIGHT[settings.sight ?? 'rooms'] ?? settings.sight}.`,
+    `Nights outdoors, on maps that follow the hour: ${settings.night === 'moon' ? 'dim, by the moon' : 'dark'}.`,
     `An unseen creature's turn: ${(settings.unseenTurns ?? 'say') === 'quiet' ? 'nothing is said' : 'the table says something moves unseen'}.`,
     `Foes' health bars for players: ${(settings.foeHealth ?? 'rough') === 'hidden' ? 'none' : 'rough (full, half with a notch, empty)'}. The DM sees exact bars.`,
     `A fight starts when the party comes within ${settings.engageRange ?? 10} ft of enemies: ${on(settings.autoEngage ?? true) ? 'yes' : 'no, the DM calls it'}.`,

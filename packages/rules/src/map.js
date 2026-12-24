@@ -272,6 +272,12 @@ function doorWarnings(doc, G) {
   return out;
 }
 
+// `daylight: true` on a level or a region: outdoors, its light the hour's (daylight.js). It takes the place of a `light`, so the two never stand together.
+function outdoors(x, what, bad) {
+  if (x.daylight === undefined) return;
+  if (x.daylight !== true) bad.push(`${what}: daylight can only be true (outdoors); leave it out otherwise.`);
+  else if (x.light !== undefined) bad.push(`${what} has both daylight and a light. A place is either outdoors or lit as it is set.`);
+}
 // What is wrong with a map document, as a list of sentences. Empty means it can be played.
 // Later parts of the spec (walls, objects, regions) add their own checks through `extra`.
 export function lintMap(doc, extra = []) {
@@ -294,6 +300,7 @@ export function lintMap(doc, extra = []) {
     if (!num(l.z)) bad.push(`Level "${l.id}" has no height.`);
     if (l.image !== undefined) { const p = imageProblem(l.image, `Level "${l.id}"`); if (p) bad.push(p); }
     if (l.light !== undefined && !AMBIENT.includes(l.light)) bad.push(`Level "${l.id}" has light "${l.light}"; it can be ${AMBIENT.join(', ')}.`);
+    outdoors(l, `Level "${l.id}"`, bad);
     if (!l.tiles || typeof l.tiles !== 'object' || Array.isArray(l.tiles)) { bad.push(`Level "${l.id}" has no tiles.`); continue; }
     for (const [k, t] of Object.entries(l.tiles)) {
       count++;
@@ -443,6 +450,7 @@ export function lintMap(doc, extra = []) {
     }
     if (r.revealed !== undefined && typeof r.revealed !== 'boolean') bad.push(`Region "${r.id}": revealed must be true or false.`);
     if (r.light !== undefined && !AMBIENT.includes(r.light)) bad.push(`Region "${r.id}" has light "${r.light}"; it can be ${AMBIENT.join(', ')}.`);
+    outdoors(r, `Region "${r.id}"`, bad);
   }
   // Shop areas (docs/specs/shops.md, Decision 4): a named set of cells on one level that a store points at
   // by id. Unlike a region an area reveals nothing and may overlap a region, several regions or another area.
@@ -526,13 +534,16 @@ export const EDITS = {
     const had = map.levels.find((x) => x.id === level.id);
     // `image: null` takes a level's background away; leaving `image` out keeps what it had.
     const image = level.image === null ? undefined : level.image !== undefined ? structuredClone(level.image) : had?.image;
-    // Light likewise: `light: null` goes back to the default (bright); leaving it out keeps what it had.
-    const light = level.light === null ? undefined : level.light !== undefined ? level.light : had?.light;
+    // Light likewise: `light: null` goes back to the default (bright); leaving it out keeps what it had. `daylight: true` (outdoors, lit by the hour) takes the place of a light,
+    // and naming a light, null too, takes the place of it: the last one set counts. Both named at once stay both, and the linter refuses the edit.
+    const daylight = level.daylight === null ? undefined : level.daylight !== undefined ? level.daylight : level.light !== undefined ? undefined : had?.daylight;
+    const light = level.light === null ? undefined : level.light !== undefined ? level.light : level.daylight ? undefined : had?.light;
     if (had) {
       Object.assign(had, { name: level.name ?? had.name, z: level.z ?? had.z });
       if (image === undefined) delete had.image; else had.image = image;
       if (light === undefined) delete had.light; else had.light = light;
-    } else map.levels.push({ id: level.id, name: level.name ?? level.id, z: level.z, tiles: structuredClone(level.tiles ?? {}), ...(image !== undefined && { image }), ...(light !== undefined && { light }) });
+      if (daylight === undefined) delete had.daylight; else had.daylight = daylight;
+    } else map.levels.push({ id: level.id, name: level.name ?? level.id, z: level.z, tiles: structuredClone(level.tiles ?? {}), ...(image !== undefined && { image }), ...(light !== undefined && { light }), ...(daylight !== undefined && { daylight }) });
   },
   unlevel(map, { id }) {
     if (map.levels.length < 2) return 'A map needs one level or more.';

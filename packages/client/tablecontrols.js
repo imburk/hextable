@@ -137,6 +137,7 @@ export const SETTING_WORDS = {
   weaponsInHand: { label: 'Weapons in hand', value: (v) => afterColon(HANDS_NAMES[v] ?? v) },
   loadBesideShield: { label: 'a Sling or Hand Crossbow beside a Shield', value: (v) => lower(LOAD_NAMES[v] ?? v) },
   sight: { label: 'what players see', value: (v) => sightWords[v] ?? v },
+  night: { label: 'nights outdoors', value: (v) => (v === 'moon' ? 'moonlit, dim' : 'full darkness') },
   strikeFirst: { label: 'Strike first', value: (v) => lower(STRIKE_FIRST_NAMES[v] ?? v) },
   pace: { label: 'the pace', value: (v) => PACE_NAME[v] ?? v },
   ...Object.fromEntries(SQUARE_RULES.map((r) => [r.key, { label: lower(r.ask), value: (v) => lower(r.names[v] ?? v) }])),
@@ -154,7 +155,7 @@ export function settingChangeWords(before, after) {
 // #2016: the controls that app.js builds (the desk's fight, sight and light choices, the characters rule) are held by the same sender. Where each setting's control is, and for a
 // tick box how a held value reads as a tick (the value sent is the setting's own: 'on' and 'off', or a plain true and false).
 export const APP_CONTROL = { autoEngage: 'dm-engage', vertical: 'dm-vertical', cover: 'dm-cover', creatureCover: 'dm-creature-cover', legendaryWindows: 'dm-legendary-windows', legendaryResistance: 'dm-legendary-resistance',
-  climbing: 'dm-climb', engageRange: 'dm-engage-range', passiveFind: 'dm-passive', sight: 'dm-sight', unseenTurns: 'dm-unseen-turns', foeHealth: 'dm-foe-health', diceThrow: 'dm-dice-throw', characters: 'dm-characters' };
+  climbing: 'dm-climb', engageRange: 'dm-engage-range', passiveFind: 'dm-passive', sight: 'dm-sight', night: 'dm-night', unseenTurns: 'dm-unseen-turns', foeHealth: 'dm-foe-health', diceThrow: 'dm-dice-throw', characters: 'dm-characters' };
 export const TICKED = { autoEngage: (v) => !!v, creatureCover: (v) => v !== 'off', climbing: (v) => v !== 'off', legendaryWindows: (v) => v !== false, legendaryResistance: (v) => v !== false };
 // Show a held value on its control: a tick box ticked or not, a choice set to the value.
 export function showHeld(el, key, value) { if (key in TICKED) el.checked = TICKED[key](value); else el.value = String(value); }

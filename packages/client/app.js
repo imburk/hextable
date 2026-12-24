@@ -77,7 +77,7 @@ import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
 import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey, openSavedTable } from './transport.js';
 import { claimWriter } from './solowriter.js';
-import { Editor } from './editor.js';
+import { Editor, lightEdit, lightShown } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
 import { initWater, tideWords } from './water.js';
 import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
@@ -1010,6 +1010,7 @@ function words(ev) {
     case 'stood': return [`${n(ev.id)} stands up${ev.free ? '' : ' (half their Speed)'}.`];
     case 'chronicle': return [`Chronicle: ${ev.title}`, 'head'];
     case 'time': return [`Time passes. It is now ${clockText(ev.t ?? S.clock)}.`];
+    case 'lightBand': { const w = { dusk: 'Dusk falls.', night: 'Night falls.', dawn: 'Dawn breaks.', day: 'It is full day.' }[ev.band]; return w ? [w, 'head'] : null; }       // #2132: the light outdoors changed with the hour (docs/specs/travel.md, Decision 14)
     case 'rest': case 'restClosed': return [restLine(ev), 'good'];                    // #1582: `open` says a Short Rest stays open for Hit Point Dice (it begins, and `restClosed` finishes it); any other is finished as it is told
     case 'tempHp': return ev.kept ? [`${n(ev.id)} keeps ${ev.tempHp} Temporary Hit Points.`, ''] : ev.amount > 0 ? [`${n(ev.id)} gains ${ev.amount} Temporary Hit Points.`, 'good'] : [`${n(ev.id)} loses their Temporary Hit Points.`, ''];
     case 'claimed': return [`${ev.userName || 'The DM'} now plays ${n(ev.id)}.`];
@@ -2602,10 +2603,10 @@ function renderDM() {
   { const box = $('dm-legendary'), html = creaturesHtml(S); if (box.dataset.sig !== html && !box.contains(document.activeElement)) { box.dataset.sig = html; box.innerHTML = html; } }
   $('dm-legendary-windows').checked = S.settings.legendaryWindows !== false; $('dm-legendary-resistance').checked = S.settings.legendaryResistance !== false;
   $('dm-sight').value = S.settings.sight ?? 'rooms';
-  $('dm-unseen-turns').value = S.settings.unseenTurns ?? 'say';
+  $('dm-unseen-turns').value = S.settings.unseenTurns ?? 'say'; $('dm-night').value = S.settings.night ?? 'dark';
   $('dm-foe-health').value = S.settings.foeHealth ?? 'rough';
   $('dm-dice-throw').value = S.settings.diceThrow ?? 'auto';
-  const lvl = dmLevel(); $('dm-ambient').value = lvl?.light ?? 'bright'; $('dm-ambient-level').textContent = lvl ? lvl.name : '';
+  const lvl = dmLevel(); $('dm-ambient').value = lightShown(lvl); $('dm-ambient-level').textContent = lvl ? lvl.name : '';
   const lit = S.entities[selId]?.light; $('dm-torch').disabled = !S.entities[selId]; $('dm-torch').textContent = lit ? 'Put out selected\'s light' : 'Give selected a torch';
   $('dm-vertical').value = S.settings.vertical ?? 'max'; $('dm-cover').value = S.settings.cover ?? 'on'; $('dm-creature-cover').checked = S.settings.creatureCover !== 'off'; $('dm-climb').checked = S.settings.climbing !== 'off';
   const picked = S.entities[selId], hideable = picked && picked.side !== 'party' && !picked.dead;
@@ -3812,10 +3813,11 @@ $('dm-passive').onchange = (ev) => held('passiveFind', ev.target.value);
 // Sight and light (docs/specs/sight.md). Ambient light is set on the level the selected creature stands on, or the first level.
 function dmLevel() { const e = S?.entities[selId]; return (e && under(S.map, e.pos)?.level) || S?.map.levels[0] || null; }
 $('dm-sight').onchange = (ev) => held('sight', ev.target.value);
+$('dm-night').onchange = (ev) => held('night', ev.target.value);
 $('dm-unseen-turns').onchange = (ev) => held('unseenTurns', ev.target.value);
 $('dm-foe-health').onchange = (ev) => held('foeHealth', ev.target.value);
 $('dm-dice-throw').onchange = (ev) => held('diceThrow', ev.target.value);
-$('dm-ambient').onchange = (ev) => { const l = dmLevel(); if (l) act({ type: 'mapEdit', ops: [{ op: 'level', level: { id: l.id, light: ev.target.value === 'bright' ? null : ev.target.value } }] }); };
+$('dm-ambient').onchange = (ev) => { const l = dmLevel(); if (l) act({ type: 'mapEdit', ops: [{ op: 'level', level: { id: l.id, ...lightEdit(ev.target.value) } }] }); };
 $('dm-torch').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'setLight', actor: e.id, item: e.light ? null : 'torch' }); };
 $('dm-auto').onchange = () => S && onUpdate(S, []);
 $('dm-export').onclick = () => T.export().then((table) => {

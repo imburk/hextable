@@ -12,7 +12,7 @@ export default {
       id: "ground",
       name: "The road",
       z: 0,
-      light: "bright",
+      daylight: true,
       tiles: {
         "-13,-12": { t: "forest" },
         "-12,-12": { t: "forest" },
