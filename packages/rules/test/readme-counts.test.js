@@ -12,7 +12,7 @@ const MARK = /<!-- count:([\w.]+) -->(\d+)<!-- \/count -->/g;
 
 function counts() {
   const p = PACKS[0], out = { maps: STOCK_MAPS.length };
-  for (const k of ["spells", "monsters", "feats", "items", "species", "classes", "pregens"]) out[k] = p[k].length;
+  for (const k of ["spells", "monsters", "objects", "feats", "items", "species", "classes", "pregens"]) out[k] = p[k].length;
   const tiers = coverage({ spells: p.spells, monsters: p.monsters, feats: p.feats, items: p.items, species: p.species });
   for (const [k, row] of Object.entries(tiers)) {
     for (const t of ["auto", "assist", "manual"]) out[`${k}.${t}`] = row[t];
