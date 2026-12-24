@@ -1029,6 +1029,17 @@ and marks the proposal "(design choice, lead's proposal)" for the owner to confi
 
 A market pack can also reach a table inside an adventure module, through the same linter and import: see [adventure-module.md](adventure-module.md) (Decision 2 and "Where this spec changes or meets existing specs", item 3).
 
+## Build notes: P4 (server; #2119)
+
+`market` is in `MAP_ACTIONS` (`packages/server/src/tables.js`): the DM may send up to 1 MiB of it, a player 4 KB, and every other shop action
+keeps the 4 KB cap (listed in the server's README). Tests: `packages/server/test/shops.test.js`.
+
+- **A document near the cap is mostly pictures.** Without `assets` the linter holds a market to 128 KB (`MARKET_LIMITS.lineBytes`), so the test's
+  900 KB market carries its weight in one. The pictures may decode to 1 MiB (`artBytes`), which as base64 is more than the action cap: a document
+  the linter accepts can still be too large to send, and is refused with `That action is too large.`
+- **Pictures of a market (`assets`) are still dropped on import**; `art` ids stay. Moving the bytes into the table's assets is not part of this
+  issue.
+
 ## Build notes: P1, the SRD's prices as data (#563)
 
 What was built: `packages/rules/src/content/srd52/prices.js` (new), `content/index.js` (the file joins `PACKS[0]` as `prices` and `CONTENT.prices`, as `advancement` does), `content/schema.js` (`lintPrices`, called by `lintPack`) and `packages/rules/test/prices.test.js` (new; this spec's "tests/" is `packages/rules/test/`). Nothing else changed: no engine file, no state, no version.

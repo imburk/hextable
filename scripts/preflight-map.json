@@ -1928,5 +1928,16 @@
     ],
     "smoke": [],
     "why": "#2118: the front page's sentence, picture, Try it now, secondary Join and the seat-code link are pinned by reading index.html, style.css and app.js"
+  },
+  {
+    "when": [
+      "packages/server/src/tables.js",
+      "packages/rules/src/market.js"
+    ],
+    "tests": [
+      "packages/server/test/shops.test.js"
+    ],
+    "smoke": [],
+    "why": "#2119: shops at a networked table: the per-player view of them, and the DM's `market` under the large action cap"
   }
 ]
