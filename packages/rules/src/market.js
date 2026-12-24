@@ -201,6 +201,33 @@ export function listPrice(line, shop, market, env) {
 const bucket = (kind) => (kind === 'magic' ? 'magic' : kind === 'trade' || kind === 'valuable' ? 'trade' : 'equipment');
 const sameGoods = (l, thing) => (l.item ? l.item === thing.item : !thing.item && typeof thing.name === 'string' && typeof l.name === 'string' && l.name.toLowerCase() === thing.name.toLowerCase());
 
+// The goods of a shop that a player is shown: its own lines and its lists', without the hidden ones and those taken off.
+export const shownLines = (shop, market) => [...(shop?.lines ?? []), ...(shop?.lists ?? []).flatMap((lid) => (market?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])]
+  .filter((l) => l && l.hidden !== true && !shop?.overrides?.[l.id]?.gone);
+
+// What a name in `gear` is to a store: { thing, unit, count, rest? }: `thing` as `sellOffer` takes one of it, `unit` what one is called, `count` how many the name stands
+// for, `rest(k)` the name when `k` are left. `env.named(name)` is the id of the pack item of that name, or a falsy value. The whole name comes first: a pack item,
+// or goods of the shop's own that call themselves so. Failing that it may be a stack: "Rope x3" (as the engine writes what is bought) of a name either of those
+// knows, or "4 Javelins" (as a starting kit writes it) of a pack item only, since a shop's "Arrows" may be a price for a bundle.
+export function gearThing(name, shop, market, env) {
+  const low = name.toLowerCase(), lines = shownLines(shop, market);
+  const goods = (n) => !!env?.named?.(n) || lines.some((l) => !l.item && typeof l.name === 'string' && l.name.toLowerCase() === n.toLowerCase());
+  const as = (unit, count, rest) => { const id = env?.named?.(unit); return { thing: id ? { item: id } : { name: unit }, unit, count, ...(rest && { rest }) }; };
+  if (!goods(low)) {
+    const x = /^(.+) x(\d{1,4})$/.exec(name), n = /^(\d{1,4}) (.+)s$/.exec(name);
+    if (x && Number(x[2]) > 1 && goods(x[1])) return as(x[1], Number(x[2]), (k) => (k > 1 ? `${x[1]} x${k}` : x[1]));
+    if (n && Number(n[1]) > 1 && env?.named?.(n[2])) return as(n[2], Number(n[1]), (k) => (k > 1 ? `${k} ${n[2]}s` : n[2]));
+  }
+  return as(name, 1);
+}
+
+// What a store would pay this creature for one of each thing it carries, by the DM's offer where there is one: { [sheet key or gear name]: copper }; what gets no offer is left out.
+export function offersTo(e, shop, market, env) {
+  const one = (key, thing) => { const q = (shop?.quotes ?? []).find((x) => x.sell && x.for === e.id && x.item === key), cp = q ? q.price : sellOffer(thing, shop, market, env)?.cp; return cp === undefined ? [] : [[key, cp]]; };
+  return Object.fromEntries([...(e.sheet?.items ?? []).flatMap((x) => one(x.id, { item: x.item, base: x.base, spell: x.spell })),
+    ...(e.gear ?? []).flatMap((g) => one(String(g), gearThing(String(g), shop, market, env).thing))]);
+}
+
 // What a store offers by itself for something the party carries: `thing` is { item?, name?, base?, spell?, kind? }.
 // Magic items: `buys.magic` percent of the SRD value (never the shop's markup or a line's own price; no offer when `buys.magic` is null or
 // the item has no value, as an Artifact). Otherwise a line of the shop for the same goods: its price before markup times `buys` for its kind;
@@ -220,8 +247,7 @@ export function sellOffer(thing, shop, market, env) {
     const v = unitValue({ item: thing.item, base: thing.base, spell: thing.spell }, env);
     return out(buys.magic, v, v, 'magic');
   }
-  const lines = [...(shop?.lines ?? []), ...(shop?.lists ?? []).flatMap((lid) => (market?.lists ?? []).find((x) => x?.id === lid)?.lines ?? [])];
-  const line = lines.find((l) => l && !shop?.overrides?.[l.id]?.gone && sameGoods(l, thing));
+  const line = shownLines(shop, market).find((l) => sameGoods(l, thing));   // only goods a player is shown: a hidden line must not move the offer
   if (line) {
     const b = basePrice(line, shop, market, env);
     return b && out(buys[bucket(kindOf(line, env))], b.cp, listPrice(line, shop, market, env), 'line');
@@ -419,6 +445,7 @@ export function lintMarket(doc, env) {
         if (!needs.includes(k) && l[k] !== undefined) flaw(`${it.name ?? l.item} does not take a ${k}.`);
       }
       if (l.type !== undefined && !needs.includes('type')) flaw(`${it.name ?? l.item} does not take a type.`);
+      if (l.type === undefined && needs.includes('type')) flaw(`${it.name ?? l.item} needs a damage type.`);
       if (typeof l.base === 'string' && needs.includes('base') && !['weapon', 'armour'].includes(env.item(l.base)?.kind)) flaw(`base ${JSON.stringify(l.base)} is not a weapon or armour of the table.`);
       if (typeof l.spell === 'string' && needs.includes('spell') && env.spellLevel && !Number.isInteger(env.spellLevel(l.spell))) flaw(`no such spell ${JSON.stringify(l.spell)}`);
     }

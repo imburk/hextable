@@ -148,4 +148,91 @@ export default async function editorbar(browser, url) {
       } finally { await ctx.close(); }
     });
   }
+  // #2125 (shops.md, Decision 4 and 8): the Shop area brush, on hexes with the mouse and on squares with a finger. An area is painted, named and renamed, partly rubbed out and deleted; each change is in the
+  // map the engine keeps. Its name stands on the map, dashed until a store there is shown, over nobody's figure, and a tap on it reaches the map.
+  for (const [i, [name, opts]] of SIZES.slice(0, 2).entries()) {
+    const grid = i ? 'square' : 'hex';
+    await scenario(`a shop area painted in the editor on a ${grid} map at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      await ctx.addInitScript(() => { try { if (localStorage.getItem('hextable.seen.ring') === null) localStorage.setItem('hextable.seen.ring', 'true'); } catch { /* storage unavailable */ } });
+      const page = await ctx.newPage();
+      run.watch(page);
+      const areas = () => state(page, (S) => S.map.areas ?? []);
+      const at = (q, r) => page.evaluate(([q, r]) => window.hextable.R.screenOf({ q, r, z: 0 }), [q, r]);
+      const press = (sel) => (touch ? page.locator(sel).tap() : page.click(sel));
+      const nameOnMap = () => page.evaluate(() => [...document.querySelectorAll('.area-name')].map((e) => ({ text: e.textContent, dashed: e.classList.contains('dashed'), shown: e.style.display !== 'none' })));
+      // Paint over these cells in one stroke with the mouse; with a finger, a tap on each.
+      const paint = async (cells) => {
+        const ps = []; for (const [q, r] of cells) ps.push(await at(q, r));
+        if (touch) { for (const p of ps) { await page.touchscreen.tap(p.x, p.y); await sleep(250); } return; }
+        await page.mouse.move(ps[0].x, ps[0].y); await page.mouse.down();
+        for (const p of ps.slice(1)) await page.mouse.move(p.x, p.y, { steps: 6 });
+        await page.mouse.up();
+      };
+      try {
+        await run.do('load a map, open the editor, the Shop area tool', async () => {
+          await open(page, url, { grid }); await playSolo(page); await closePanels(page);
+          await page.evaluate(async (g) => {
+            const tiles = {}; for (let q = -4; q <= 4; q++) for (let r = -4; r <= 4; r++) if (g === 'square' || Math.abs(q + r) <= 4) tiles[`${q},${r}`] = { t: 'stone' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'sa', name: 'Quay', grid: g, starts: [{ q: 0, r: 3 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }] }) });
+          }, grid);
+          await wait(page, () => window.hextable.state.map.id === 'sa');
+          await openTab(page, 'dm'); await waitShown(page, '#dm');
+          await page.click('#dm-edit'); await waitShown(page, '#editor');
+          await press('#ed-tools [data-tool="shop"]'); await waitShown(page, '#ed-saname');
+          for (let n = 0; n < 3; n++) {      // the cells to paint, to the middle of the strip above the editor
+            await page.evaluate(() => {
+              const R = window.hextable.R, s = R.screenOf({ q: 0, r: -1, z: 0 }), top = document.querySelector('#editor').getBoundingClientRect().top;
+              const a = R.planePoint(s.x, s.y, 0), b = R.planePoint(innerWidth / 2, Math.min(top, innerHeight) / 2, 0);
+              R.cam.x += (a[0] - b[0]) * Math.sqrt(3) / 5; R.cam.z += (a[1] - b[1]) * Math.sqrt(3) / 5; R.cam.goal = null;
+            });
+            await sleep(400);
+          }
+        });
+        await run.do('with no name nothing is painted; named, the cells are in the map', async () => {
+          await paint([[-1, -1]]); await sleep(300);
+          if ((await areas()).length) throw new Error('an area with no name was made');
+          await page.fill('#ed-saname', 'Quay stall'); await paint([[-1, -1], [0, -1], [1, -1]]);
+          await wait(page, () => window.hextable.state.map.areas?.[0]?.hexes.length === 3);
+          const [a] = await areas();
+          if (a.name !== 'Quay stall' || a.level !== 'ground' || a.hexes.join(' ') !== '-1,-1 0,-1 1,-1') throw new Error(JSON.stringify(a));
+        });
+        await run.do('its name is on the map, dashed, and a tap there reaches the map', async () => {
+          await wait(page, () => { const e = document.querySelector('.area-name'); return e && e.style.display !== 'none' && e.textContent === 'Quay stall' && e.classList.contains('dashed'); });
+          const top = await page.evaluate(() => { const r = document.querySelector('.area-name').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id; });
+          if (top !== 'gl') throw new Error(`a tap on the name reaches ${top}`);
+        });
+        await run.do('renamed, and a stroke from inside it rubs out', async () => {
+          await page.fill('#ed-saname', 'Fish stall'); await page.locator('#ed-saname').blur();
+          await wait(page, () => window.hextable.state.map.areas[0].name === 'Fish stall');
+          await paint([[1, -1]]);
+          await wait(page, () => window.hextable.state.map.areas[0].hexes.length === 2);
+        });
+        await run.do('the store shown there gives the outline its name and takes the dashes away; the editor says who stands there', async () => {
+          await page.evaluate(async () => {
+            const { act } = window.hextable;
+            await act({ type: 'openShop', kind: 'store', name: 'The Outfitter', at: { area: window.hextable.state.map.areas[0].id } });
+            await act({ type: 'showShop', shop: window.hextable.state.shops[0].id, to: 'all' });
+          });
+          await wait(page, () => { const e = document.querySelector('.area-name'); return e?.textContent === 'The Outfitter' && !e.classList.contains('dashed'); });
+          await wait(page, () => /The Outfitter/.test(document.getElementById('ed-sastores').textContent));
+          if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/shoparea-${grid}.png` });
+        });
+        await run.do('every control of the tool is 44px to tap and nothing scrolls sideways', async () => {
+          const bad = await page.evaluate(() => {
+            const out = [...document.querySelectorAll('#ed-opts [data-for~="shop"] :is(button, select, input)')].filter((e) => e.getBoundingClientRect().height < 43 || e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.id || e.textContent);
+            if (document.documentElement.scrollWidth > innerWidth + 1) out.push('page scrolls sideways');
+            return out;
+          });
+          if (bad.length) throw new Error(bad.join('; '));
+        });
+        await run.do('Delete, a second tap, and the area and its name are gone', async () => {
+          await press('#ed-unarea'); await press('#ed-unarea');
+          await wait(page, () => !window.hextable.state.map.areas && !document.querySelector('.area-name'));
+          const left = await nameOnMap(); if (left.length) throw new Error(JSON.stringify(left));
+        });
+      } finally { await ctx.close(); }
+    });
+  }
 }

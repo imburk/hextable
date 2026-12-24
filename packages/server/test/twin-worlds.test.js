@@ -8129,3 +8129,34 @@ const undoneUnseen = (kind) => {
 };
 test("undo (twin): the DM's move of a creature the party does not know of, undone, is sent to the players the same as no creature there", () => { undoneUnseen("alive"); });
 test("undo (twin): the DM's damage to a creature the party does not know of, undone, is sent to the players the same as no creature there", () => { undoneUnseen("dead"); });
+
+// ---- shops (#2122, docs/specs/shops.md, Decision 3): a special the DM keeps hidden pays nobody, and putting one there tells nobody ----
+const stallTwin = (steps) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state, f = s.entities.fighter;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    s.map.areas = [{ id: "stall", name: "Stall", level: s.map.levels[0].id, hexes: [H.key(f.pos)] }];
+    Object.assign(f, { owner: w.ids.Pat, ownerName: "Pat", gear: ["Silver Idol"] });
+    w.must({ type: "openShop", kind: "store", name: "Stall", at: { area: "stall" } });
+    w.must({ type: "showShop", shop: w.state.shops[0].id, to: "all" });
+  },
+  steps,
+}, {
+  hide: (w) => w.must({ type: "shopEdit", shop: w.state.shops[0].id, add: [{ id: "idol", name: "Silver Idol", price: "200 GP", kind: "valuable", hidden: true }] }),
+  plain: (w) => w.must({ type: "shopEdit", shop: w.state.shops[0].id, set: { notes: "nothing there" } }),
+});
+
+test("shops (twin): a player selling a thing that only a hidden special names is sent the same as with no such special", () => {
+  const said = [];
+  stallTwin([(w) => { said.push(w.act("Pat", { type: "sell", actor: "fighter", shop: "sh1", item: "Silver Idol" })); }]);
+  assert.equal(said.length, 2);
+  for (const e of said) assert.match(String(e), /makes no offer/);
+});
+
+test("shops (twin): adding, changing and removing a hidden special sends a player what a change to the DM's notes does", () => {
+  stallTwin([
+    (w) => w.must(w.variant === "hidden" ? { type: "shopEdit", shop: w.state.shops[0].id, override: { idol: { price: "300 GP" } } } : { type: "shopEdit", shop: w.state.shops[0].id, set: { notes: "still nothing" } }),
+    (w) => w.must(w.variant === "hidden" ? { type: "shopEdit", shop: w.state.shops[0].id, remove: ["idol"] } : { type: "shopEdit", shop: w.state.shops[0].id, set: { notes: null } }),
+  ]);
+});

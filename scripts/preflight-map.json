@@ -1945,17 +1945,35 @@
   {
     "when": [
       "packages/client/shop.js",
+      "packages/client/shops-dm.js",
       "packages/client/shop.css",
       "packages/rules/src/engine/trade.js",
       "packages/rules/src/view-shops.js",
       "packages/rules/src/market.js"
     ],
     "tests": [
-      "packages/client/test/shop.test.js"
+      "packages/client/test/shop.test.js",
+      "packages/client/test/shops-dm.test.js"
     ],
     "smoke": [
       "shop"
     ],
     "why": "#2120: the storefront lays what a player was sent out as a shop and asks the engine about it, so a change to the trade actions, the shop view or the money arithmetic shows there; the shop pass buys, sells, pays together, haggles and takes at a hosted table"
+  },
+  {
+    "when": [
+      "packages/client/shopareas.js",
+      "packages/client/editor.js",
+      "packages/rules/src/view-shops.js"
+    ],
+    "tests": [
+      "packages/client/test/shopareas.test.js",
+      "packages/client/test/editor-links.test.js"
+    ],
+    "smoke": [
+      "editorbar",
+      "shop"
+    ],
+    "why": "#2125: shopareas.js makes the lists the editor's Shop area brush sends and the outlines the map draws, from the map's `areas` (the DM) or the shops' `area` (a player); editorbar paints one on both grids, shop walks a player in and out of one at a hosted table; editor-links.test.js copies editor.js with the files it imports"
   }
 ]
