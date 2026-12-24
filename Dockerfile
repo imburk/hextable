@@ -4,7 +4,9 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json ./
-COPY scripts/build.mjs scripts/
+# scripts/adventure.mjs and the example module: the build makes The Flooded Mill into dist/ (#2112)
+COPY scripts/build.mjs scripts/adventure.mjs scripts/
+COPY examples/adventures/flooded-mill examples/adventures/flooded-mill
 COPY packages/client packages/client
 COPY packages/rules/src packages/rules/src
 COPY assets/models assets/models

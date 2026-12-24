@@ -23,7 +23,7 @@ The licence file in the Quaternius pack is headed "Ultimate Platformer Pack" (th
 
 The game's starter pack (`packages/client/themes.js`, `STARTER_MODELS`) draws the Fighter and the Monk with the Barbarian, the Cleric and the
 Paladin with the Knight, the Rogue, Ranger and Bard with the Rogue, the Wizard, Sorcerer, Warlock and Druid with the Mage; a skeleton with the
-Skeleton Minion; goblins with the small orc; an ogre with the big orc. Everything else is still a pawn.
+Skeleton Minion; goblins with the small orc; an ogre with the big orc. Every other monster is a shape built in code (`packages/client/figures.js`), with no model file.
 
 ## Not here
 
