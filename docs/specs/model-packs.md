@@ -162,7 +162,7 @@ was not already sent:
 
 ## Decision 6: open and closed hands, and what they hold (#2128)
 
-Isaac, 24 December 2026. **The format is settled; nothing is built yet** (the build waits for his first Cliff Keep session). Each hand of a figure is open or closed, left and
+Isaac, 24 December 2026. The page for whoever makes the models is [hands-and-held-items.md](../art/hands-and-held-items.md). Each hand of a figure is open or closed, left and
 right separately: two shapes, no finger bones, no blend. A held item is fixed to the hand and moves with it.
 
 ### The hero's file
@@ -172,7 +172,8 @@ right separately: two shapes, no finger bones, no blend. A held item is fixed to
 - Each is skinned to the figure's one skeleton, as its other parts are, and uses the figure's own material and picture. The arm ends at the wrist: no other mesh holds a hand.
 - Bones `handslot.l` and `handslot.r`, children of `hand.l` and `hand.r`, as in KayKit's Rig Medium. Clips move the bones and never name a hand mesh.
 - All four are drawn in the file; the game shows one a side. The hidden two still count in the triangle and memory limits.
-- A side with both shapes switches. **A side with neither, or only one, is drawn exactly as it is today, and nothing is put in that hand.** So every model there is now looks the same.
+- A side with both shapes switches. **A side with one shape, or with the hand still part of the arm, uses it for open and closed alike** (Isaac, 24 December), and a held item is still fixed to its `handslot` bone.
+  A figure with no such bone holds nothing. The starter pack has no item files, so its figures look as they did.
 
 ### The held items' files
 
@@ -224,7 +225,7 @@ gains `items: { key: index }`, made from that player's own view: what the party'
 | M2 | Solo: the store, the DM's panel and report, the Models setting, `source`, `byName`, `scale`/`turn`/`height`, the cap, the eviction, the governor step | `packages/client/modelstore.js`, `modelpanel.js`, `models.js`, `render-three.js`, `governor.js`, `settings.js`, `app.js`, `scripts/smoke/models.mjs`, client tests | a solo game draws the owner's models; the smoke pass at 1280 x 800 and 390 x 844 with touch; 40 creatures of 30 kinds stay under the budgets; a refused file is a pawn |
 | M3 | Hosted: the routes, the store, the limits, the DM's upload loop, the `models` frame, the fetch, the export key, backup skip, the twin tests | `packages/server/src/modelpack-http.js`, `modelfiles.js`, `limits.js`, `index.js`, `tables.js`, `table-import.js`, `backup.js`, `packages/client/transport.js`, `README.md` (protocol), tests, `twin-worlds.test.js` | two browsers, one DM with the pack and one player: the player is sent only what their view holds, and the twin passes. M3 may be cut in two (store and routes, then the frame) |
 | M4 | Optional: objects (`byObject`, a static mesh at an object's hex, hidden objects as today) and `needs.models` in modules | `three-build.js`, `render-three.js`, `models.js`, `adventure.js` | a chest is a chest |
-| M5 | Open and closed hands, and what they hold (Decision 6), after the first Cliff Keep session | the list in #2128 | a weapon drawn, stowed, thrown or dropped changes that hand alone, at once; a model with one hand shape looks as it did; the twin passes |
+| M5 | Open and closed hands, and what they hold (Decision 6) | the list in #2128 | a weapon drawn, stowed, thrown or dropped changes that hand alone, at once; a model with one hand shape looks as it did; the twin passes |
 
 ## Build notes, M2a (#1832: the store and the loader for a solo game)
 
