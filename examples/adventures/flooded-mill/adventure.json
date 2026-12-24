@@ -125,7 +125,7 @@
       "present": [
         "miller"
       ],
-      "notes": "Oswin pays 10 GP each if the cellar is cleared. He will not mention the loft unless pressed (Insight).",
+      "notes": "Oswin pays 10 GP each if the cellar is cleared, and lends a hooded lantern: the cellar is dark, and the rats see in the dark. He will not mention the loft unless pressed (Insight).",
       "readAloud": "@text/gate.txt"
     },
     {

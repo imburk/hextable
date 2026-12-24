@@ -707,3 +707,17 @@ body.menu-on.offline #hint { top: calc(max(8px, var(--safe-t)) + 44px + 6px + 54
 .place-mark.small { pointer-events: none; min-width: 0; min-height: 0; }
 .place-mark.small .pm-in { padding: 1px 3px; transform-origin: bottom center; transform: scale(.7); }
 .place-mark:focus-visible .pm-in { outline: 2px solid var(--accent, #e9c46a); outline-offset: 2px; }
+/* The Flooded Mill (#2112, millstart.js): the start screen's one tap, and the guide of a solo game: the goal beside the menu button, and a card above the dock for each part of the story. */
+.mill-offer > button { width: 100%; min-height: 48px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+#mill-play { margin: 0 0 8px; order: -1; } .mill-offer .note { margin: 6px 0 0; }
+#mill-goal { flex: 0 1 auto; min-width: 0; min-height: 44px; max-width: 620px; padding: 4px 12px; display: inline-flex; gap: 8px; align-items: center; background: var(--panel); text-align: left; line-height: 1.2; }
+#mill-goal[hidden], body.in-scene #mill-goal { display: none; } #mill-goal:disabled { opacity: 1; }
+#mill-goal b { flex: none; color: var(--accent); } #mill-goal span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+@media (max-width: 640px) { #mill-goal { font-size: 14px; } #mill-goal.fight { display: none; } }       /* a phone in a fight: the row is the turn chip's */
+#mill-card { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); box-sizing: border-box; bottom: calc(var(--dock-h, 80px) + 12px); max-height: min(60vh, 460px); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--panel-solid, var(--panel-2)); color: var(--ink); border: 2px solid var(--accent); border-radius: var(--radius); padding: 14px 16px; box-shadow: 0 8px 40px #000a; }
+#mill-card[hidden], body:is(.drawer-open, .in-scene, .df-open) #mill-card, body:has(#cc:not([hidden])) #mill-card { display: none; }
+#mill-card h2 { margin: 0 0 8px; font-size: 1.25rem; outline: none; } #mill-card p { margin: 0 0 10px; overflow-wrap: anywhere; }
+#mill-card .mill-aloud { font-size: 1.05rem; line-height: 1.45; border-left: 3px solid var(--accent); padding-left: 10px; } #mill-card .mill-goal b { color: var(--accent); }
+#mill-card .row { display: flex; gap: 8px; flex-wrap: wrap; } #mill-card .row button { flex: 1 1 150px; min-height: 48px; }
+#mill-card .row button:not(.quiet) { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
