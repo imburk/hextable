@@ -1926,8 +1926,10 @@
       "packages/client/test/startscreen.test.js",
       "packages/client/test/millstart.test.js"
     ],
-    "smoke": [],
-    "why": "#2118: the front page's sentence, picture, Try it now, secondary Join and the seat-code link are pinned by reading index.html, style.css and app.js"
+    "smoke": [
+      "lobbywait"
+    ],
+    "why": "#2118: the front page's sentence, picture, Try it now, secondary Join and the seat-code link are pinned by reading index.html, style.css and app.js; lobbywait (firststeps.mjs) counts the pictures on the front page"
   },
   {
     "when": [
