@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { writeModelZip } from '../../packages/client/modulezip.js';
+import { KNIGHT, SHIELD, SWORD, TORCH, withHands } from '../../packages/server/test/modelpack-fixtures.js';
 import { scenario, wait, sleep, open, playSolo, calm, placeBeside, spawnNear, tapAt, closePanels, openMenu, openFold } from './lib.mjs';
 
 // ---------- creature models (docs/specs/renderer.md, Decision 4 and R12) ----------
@@ -376,6 +377,107 @@ async function panel(browser, url, label, opts) {
     } finally { await ctx.close(); }
   });
 }
+// Open and closed hands, and what they hold (#2128; model-packs.md, Decision 6), on a figure with both shapes and a sword, a shield and a torch made by code
+// (packages/server/test/modelpack-fixtures.js): the fighter is that figure. Each change is one action of the game, and the hand is read off the drawn model.
+const HANDS_PACK = {
+  format: 'hextable-models', v: 1, id: 'hands-pack', name: 'Hands pack', version: 1, defaults: { clips: CLIPS }, rigs: { medium: 'rig-medium.glb' },
+  models: { hero: { file: 'hero.glb', rig: 'medium' }, sword: { file: 'sword.glb' }, shield: { file: 'shield.glb' }, torch: { file: 'torch.glb' } },
+  byClass: { fighter: 'hero' }, byItem: { longsword: 'sword', shield: 'shield', torch: 'torch' },
+};
+async function hands(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, files = { 'hero.glb': withHands(KNIGHT), 'sword.glb': SWORD, 'shield.glb': SHIELD, 'torch.glb': TORCH, 'rig-medium.glb': shipped('kaykit-rig-medium/Rig_Medium.glb') };
+    const zip = Buffer.from(await writeModelZip({ manifest: HANDS_PACK, files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, new Uint8Array(v)])) })).toString('base64');
+    const ctx = await browser.newContext(opts, { pace: 'flow' });
+    await ctx.addInitScript(HELP);
+    try {
+      // What each hand of the fighter's model shows: "open" or "closed", and the item in it.
+      await ctx.addInitScript(() => { window.__look = () => {
+        const R1 = window.__R(), p = R1.actors.get('fighter')?.pup, m = R1.tbl?.manifest.models ?? {};
+        if (!p?.hands) return 'no model';
+        const name = (h) => (h ? Object.keys(m).find((k) => m[k].sha256 === h.id) : 'nothing');
+        return ['l', 'r'].map((x) => { const h = p.hands[x], o = h.open?.visible, c = h.closed?.visible; return `${o === c ? 'BOTH' : c ? 'closed' : 'open'} ${name(p.held[x])}`; }).join(', ');
+      }; });
+      const page = await ctx.newPage();
+      run.watch(page);
+      if (process.env.SMOKE_THROTTLE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SMOKE_THROTTLE });
+      const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-hands-${touch ? 'phone' : 'desktop'}-${n}.png` }); };
+      const near = async (yaw) => { await page.evaluate((y) => { const R1 = window.__R(); R1.focus('fighter', true); R1.cam.dist = 4.6; R1.cam.pitch = 0.42; R1.cam.yaw = R1.actors.get('fighter').yaw + y; R1.dirty = true; }, yaw); await sleep(400); };
+      const becomes = async (want, why) => { await wait(page, (w) => window.__look() === w, want, 40000).catch(async () => { throw new Error(`${why}: ${await page.evaluate(() => window.__look())}, not ${want}; ${await page.evaluate(() => { const t = window.__R().tbl; return JSON.stringify([...(t?.models?.entries ?? [])].map(([k, v]) => [k.slice(0, 6), v.state, v.error])) + JSON.stringify(t?.sheet?.items ?? null) + !!t?.sheet; })}; hands ${await page.evaluate(() => JSON.stringify(window.hextable.state.entities.fighter.hands))}`); }); };
+      const act = async (a) => { const r = await page.evaluate((x) => { const h = window.hextable, was = document.getElementById('toast')?.textContent; h.act(x); return { was, now: document.getElementById('toast')?.textContent }; }, a); await calm(page, 30000); return r; };
+      await run.do('the fighter is the figure: the Shield in the left fist, the sword in the right', async () => {
+        await open(page, url); await playSolo(page); await pin(page);
+        await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; h.act({ type: 'setting', key: 'autoEngage', value: false }); h.act({ type: 'setting', key: 'diceThrow', value: 'auto' }); });
+        const rep = await page.evaluate(async (b64) => window.hextable.models.load(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))), zip);
+        if (!rep.ok || rep.leftOut.length) throw new Error(`not loaded whole: ${JSON.stringify(rep)}`);
+        await becomes('closed shield, closed sword', 'at first');
+        await closePanels(page); await calm(page, 30000);
+        await near(0.5); await shot('1-idle');
+        await near(-0.9); await shot('1b-idle-left');
+      });
+      await run.do('stowed, the right hand opens and is empty; drawn, it closes on the sword; the left does not change', async () => {
+        await act({ type: 'wield', actor: 'fighter', stow: 'longsword', free: true });
+        await becomes('closed shield, open nothing', 'stowed');
+        await near(0.5); await shot('2-stowed');
+        await act({ type: 'wield', actor: 'fighter', draw: 'longsword', free: true });
+        await becomes('closed shield, closed sword', 'drawn');
+      });
+      await run.do('the Shield put away opens the left hand; a lit torch takes it; put out, it is empty', async () => {
+        await act({ type: 'shield', actor: 'fighter', on: false });
+        await becomes('open nothing, closed sword', 'the Shield put away');
+        await act({ type: 'setLight', actor: 'fighter', item: 'torch' });
+        await becomes('closed torch, closed sword', 'the torch lit');
+        await near(0.5); await shot('3-torch');
+        await act({ type: 'setLight', actor: 'fighter', item: null });
+        await becomes('open nothing, closed sword', 'the torch out');
+        await act({ type: 'shield', actor: 'fighter', on: true });
+        await becomes('closed shield, closed sword', 'the Shield taken up');
+      });
+      await run.do('in the middle of an attack clip a change shows at once, and the clip goes on', async () => {
+        await page.evaluate(() => { const p = window.__R().actors.get('fighter').pup; p.once('attack'); });
+        await wait(page, () => { const p = window.__R().actors.get('fighter').pup; return p.curKey === 'attack' && p.cur.time > 0.25; }, null, 10000);
+        await near(0.5); await shot('4-attack');
+        const r = await page.evaluate(() => {
+          const h = window.hextable, p = window.__R().actors.get('fighter').pup; p.once('attack');
+          const cur = p.cur, closed = () => p.hands.r.closed.visible && !p.hands.r.open.visible, before = closed();
+          h.act({ type: 'wield', actor: 'fighter', stow: 'longsword', free: true });
+          return { before, after: closed(), held: !!p.held.r, same: p.cur === cur, key: p.curKey };
+        });
+        await becomes('closed shield, open nothing', 'stowed in the attack');
+        if (!r.before || !r.same || r.key !== 'attack') throw new Error(`the clip did not go on: ${JSON.stringify(r)}`);
+        await act({ type: 'wield', actor: 'fighter', draw: 'longsword', free: true });
+        await becomes('closed shield, closed sword', 'drawn again');
+      });
+      await run.do('a javelin with no file closes the hand on nothing; thrown, the hand opens', async () => {
+        await act({ type: 'wield', actor: 'fighter', stow: 'longsword', free: true });
+        await act({ type: 'wield', actor: 'fighter', draw: 'javelin', free: true });
+        await becomes('closed shield, closed nothing', 'the javelin drawn');
+        await placeBeside(page, 'fighter', 'm1'); await calm(page, 30000);
+        await page.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'm1', hp: 7 }));
+        for (let i = 0; i < 60 && (await page.evaluate(() => window.hextable.state.entities.fighter.hands.includes('javelin'))); i++) {
+          await page.evaluate(() => { const h = window.hextable, S = h.state, cur = S.encounter?.order[S.encounter.turn]?.id; if (h.waiting || h.timeline.busy()) return; if (S.entities.fighter.hp < 9) h.act({ type: 'setHp', actor: 'fighter', hp: 12 }); if (!S.encounter || cur === 'fighter') h.act({ type: 'attack', actor: 'fighter', target: 'm1', attack: 'javelin-thrown' }); else if (S.entities[cur]?.side === 'party') h.act({ type: 'endTurn', actor: cur }); });
+          await sleep(500);
+        }
+        await becomes('closed shield, open nothing', 'thrown');
+      });
+      await run.do('it falls with the sword in hand by the DM\'s word, and at 0 Hit Points drops it: the hand opens, the Shield stays', async () => {
+        await page.evaluate(() => { const h = window.hextable; if (h.state.encounter) h.act({ type: 'endEncounter' }); }); await calm(page, 30000);
+        await act({ type: 'wield', actor: 'fighter', draw: 'longsword', free: true });
+        await becomes('closed shield, closed sword', 'drawn before the fall');
+        // The fall's clip with the sword still held, for the picture: the clip alone, no rule.
+        await page.evaluate(() => { window.__R().actors.get('fighter').pup.go('die', { hold: true }); });
+        await sleep(1500); await near(0.5); await page.evaluate(() => { window.__R().cam.pitch = 0.8; window.__R().dirty = true; }); await sleep(300); await shot('5-fall');
+        await act({ type: 'harm', actor: 'fighter', amount: await page.evaluate(() => window.hextable.state.entities.fighter.hp + (window.hextable.state.entities.fighter.tempHp ?? 0)) });
+        await becomes('closed shield, open nothing', 'dropped');
+        await shot('6-dropped');
+      });
+      await run.do('Remove takes the items away with the figure', async () => {
+        await page.evaluate(() => window.hextable.models.remove());
+        await wait(page, () => { const R1 = window.__R(), p = R1.actors.get('fighter').pup; return !R1.tbl && p?.id === 'barbarian' && !p.held.l && !p.held.r; }, null, 30000);
+      });
+    } finally { await ctx.close(); }
+  });
+}
 const closeMenuSafe = async (page) => { try { await closePanels(page); } catch { /* it was shut */ } };
 
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=models.
@@ -386,5 +488,7 @@ export default async function (browser, url) {
   await pack(browser, url, 'a DM\'s model pack at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await panel(browser, url, 'the DM\'s model panel, setting and cap at 1280x800', { viewport: { width: 1280, height: 800 } });
   await panel(browser, url, 'the DM\'s model panel, setting and cap at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await hands(browser, url, 'open and closed hands, and held items, at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await hands(browser, url, 'open and closed hands, and held items, at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await off(browser, url, 'models off at 1280x800', { viewport: { width: 1280, height: 800 } });
 }

@@ -112,8 +112,8 @@ export const SWORD = itemGlb([
 ], "Sword");
 // The painted face (blue, a white bar at its top) along +Z, its top along +Y.
 export const SHIELD = itemGlb([
-  { lo: [-G, -0.08, -G], hi: [G, 0.08, G], colour: [0.35, 0.2, 0.1] }, { lo: [-0.28, -0.34, 0.05], hi: [0.28, 0.34, 0.08], colour: [0.4, 0.28, 0.15] },
-  { lo: [-0.26, -0.32, 0.08], hi: [0.26, 0.2, 0.09], colour: [0.1, 0.3, 0.9] }, { lo: [-0.26, 0.2, 0.08], hi: [0.26, 0.32, 0.09], colour: [1, 1, 1] },
+  { lo: [-G, -0.08, -G], hi: [G, 0.08, G], colour: [0.35, 0.2, 0.1] }, { lo: [-0.28, -0.34, 0.17], hi: [0.28, 0.34, 0.2], colour: [0.4, 0.28, 0.15] },
+  { lo: [-0.26, -0.32, 0.2], hi: [0.26, 0.2, 0.21], colour: [0.1, 0.3, 0.9] }, { lo: [-0.26, 0.2, 0.2], hi: [0.26, 0.32, 0.21], colour: [1, 1, 1] },
 ], "Shield");
 export const TORCH = itemGlb([{ lo: [-G, -0.15, -G], hi: [G, 0.35, G], colour: [0.4, 0.25, 0.1] }, { lo: [-0.05, 0.35, -0.05], hi: [0.05, 0.52, 0.05], colour: [1, 0.6, 0.1], glow: true }], "Torch");
 
