@@ -279,7 +279,7 @@ export function initShopsDM({ mount, act, state, isDM, players, open, mine = nul
     if (back && !back.disabled) { back.focus({ preventScroll: true }); if (caret !== null) back.setSelectionRange(caret, caret); }
     if (look) { const li = body.querySelector(`[data-shop-row="${CSS.escape(look)}"]`); look = null; if (li?.getClientRects().length) { li.scrollIntoView({ block: 'nearest' }); li.querySelector('b').focus({ preventScroll: true }); } }
   }
-  const send = (action) => { if (!act(action)) return false; sent = Date.now(); answered = false; return true; };
+  const send = (action) => { const was = [sent, answered]; sent = Date.now(); answered = false; if (act(action)) return true; [sent, answered] = was; return false; };       // marked before it goes: a game in this tab answers inside `act`
   const say = (words, bad = false, list = null) => { said = { words, bad, list }; };
   const top = () => body.querySelector('.sd-said, .sd-ask')?.scrollIntoView({ block: 'nearest' });
 

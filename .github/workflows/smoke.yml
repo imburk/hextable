@@ -30,6 +30,7 @@ name: Smoke
 # menu 5.0 (#2063, docs/specs/menu.md M1 and M2, estimated: two solo runs of six steps and two hosted tables of six, one of them with a link cut and restored; a job of its own)
 # Train V136b (24 Dec 2026): models also runs figures (#2111), newgame also runs millstart (#2112), lobbywait also runs firststeps (#2109). Their minutes are not yet measured in CI, so the timeouts of g08, g11 and walkup are raised until they are.
 # shop 3.0 (#2120, measured locally, 24 Dec 2026, one run with the build on a shared two-core machine: 2 min 58 s; not yet measured in CI; added to the menu job; a job of its own since #2133, where the two together ran past 17 minutes)
+# markets 3.0 (#2134, estimated from local runs of about 2 minutes with the build on a shared two-core machine, 24 Dec 2026; not yet measured in CI; a job of its own)
 # lobbywait 1.5 (#1889, estimated: a phone and a desk, two waits of 2.5 s, one 4 s cut-off; measured locally on first run: 1 minute 20 s with the build; it never ran in g21, which ran over its 17 minutes; moved to the walkup job with nametap)
 # aimrange 9.7, keys 2.0 (run 49712900454, 16 Dec, job 153137552311: aimrange has grown from 1.2 with its Next target scenes, and g17 was cut off at 23 minutes in its retry): aimrange has a job of its own.
 # aimrange 5.8, nextaims 4.9 (#1896, run 50032366348, 17 Dec, job 154233301349: the one pass took 10.3 minutes, and in its retry on a slow runner it was cut off at its 22-minute limit twice; the pass is split in two jobs of about 5 minutes, so that a pass and its retry fit in the limit. Measured from that log: aimrange is the two aims, the phone turns and the edge counts, 10:32:42 to 10:38:18 and the edge step; nextaims is the Next target scenes after them, 10:38:18 to 10:43:02.)
@@ -183,6 +184,7 @@ jobs:
           - {group: nametap, minutes: 10.5, timeout: 22, passes: 'nametap'}
           - {group: menu, minutes: 11.0, timeout: 22, passes: 'menu'}
           - {group: shop, minutes: 5.0, timeout: 15, passes: 'shop'}
+          - {group: markets, minutes: 3.0, timeout: 12, passes: 'markets'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.

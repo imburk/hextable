@@ -1,0 +1,19 @@
+/* My markets and the market editor (markets.js; docs/specs/shops.md, stage P7). The rows, fields and cards are shop.css's, the panel mycharacters.css's. */
+.panel.mk { background: var(--panel-solid); } .panel.mk.mk-open { width: min(1080px, 100%); }
+.panel.mk .sf-bar { background: var(--panel-solid); }
+.mk .row button, .mk .sd-goods button, .mk .mc-rename button { min-height: 44px; min-width: 44px; }
+.mk .sd-goods button { text-align: left; overflow-wrap: anywhere; }
+.mk .sd-go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.mk .sd-what { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: 100%; min-height: 44px; padding: 6px 4px; text-align: left; background: none; border: 0; } .mk .sd-line .sd-tick { margin: 0; }
+.mk .mc-row .sd-go { flex-grow: 2; }
+.mk .sd-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } .mk .sd-coins { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mk-two { display: grid; gap: 20px; } .mk-edit, .mk-side { min-width: 0; }
+@media (min-width: 900px) { .mk-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .mk-side { position: sticky; top: 92px; } .mk-side .sh-grid { max-height: calc(100dvh - 300px); } }
+.mk-parts button[aria-pressed="true"] { border: 2px solid var(--accent); font-weight: 700; } .panel.mc .mk-parts > button { flex: 0 1 auto; overflow-wrap: anywhere; }
+.mk-bad { margin: 0 0 8px; padding: 6px 10px; border-left: 4px solid var(--bad); overflow-wrap: anywhere; } .mk-bad p { margin: 0; } .mk-bad p + p { margin-top: 6px; }
+.mk-sum { margin: 0 0 8px; font-weight: 700; } .mk-far { display: block; width: 100%; min-height: 44px; margin: 0 0 6px; text-align: left; border-left: 4px solid var(--bad); overflow-wrap: anywhere; }
+.mk-saidline { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; min-height: 44px; } .mk-saidline button { flex: none; min-height: 44px; }
+.mk-lists { margin: 0 0 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; } .mk-lists legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
+.mk-deep { margin: 0 0 8px; } .mk-deep summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; } .mk-deep summary::before { content: '\25B8'; margin-right: 8px; } .mk-deep[open] summary::before { content: '\25BE'; }
+.mk-shop { margin-bottom: 8px; border: 1px solid var(--line); border-top: 4px solid var(--accent); border-radius: var(--radius); overflow: hidden; } .mk-shop h2 { margin: 0; padding: 12px 16px 4px; font-size: 22px; overflow-wrap: anywhere; } .mk-shop .sh-blurb { overflow-wrap: anywhere; }
+@media (max-width: 600px) { .mk-shop .sh-grid { overflow: visible; } }

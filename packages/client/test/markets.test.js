@@ -86,7 +86,7 @@ test('a line is changed field by field, and what cannot be read stays as typed w
   assert.equal(sword(M.setLine(doc, GOODS, 'own-sword', 'price', '20 GP')).price, '20 GP');
   assert.deepEqual(sword(M.setLine(M.setLine(doc, GOODS, 'own-sword', 'price', '20 GP'), GOODS, 'own-sword', 'price', ' ')), { id: 'own-sword', item: 'longsword' });
   const bad = M.setLine(M.setLine(doc, GOODS, 'own-sword', 'price', 'lots'), GOODS, 'own-rope', 'name', '');
-  assert.deepEqual(M.problemsOf(bad).map((p) => [p.at, p.where]), [['lists/goods/lines/own-rope', 'Goods'], ['lists/goods/lines/own-sword', 'Goods, Longsword']]);
+  assert.deepEqual(M.problemsOf(bad).map((p) => [p.at, p.where]), [['lists/goods/lines/own-rope', 'Standard goods'], ['lists/goods/lines/own-sword', 'Standard goods, Longsword']]);
   assert.match(M.problemsOf(bad)[1].words, /^Price "lots" is not a price/);
   assert.deepEqual(M.linesAt(M.dropLine(doc, GOODS, 'own-rope'), GOODS).map((l) => l.id), ['own-sword']);
   assert.equal(M.linesAt(M.setLine(ok(M.addLine(doc, OWN, { item: 'dagger' }, 'own-d')), OWN, 'own-d', 'qty', 'many'), OWN)[0].qty, 'many');
@@ -123,4 +123,8 @@ test('the preview is what a player shown the store is sent, and a market made he
   assert.equal(D.mineRows(s, [doc])[0].why, 'Port goods is in the game already.'); assert.equal(D.mineRows(s, [{ ...doc, version: 2 }])[0].words, 'Bring in Port goods, version 2');
   const id = go(D.marketRows(s)[0].stores[0].action)[0].shop; go(D.showAll(id));
   const shop = view(s, { role: 'player', userId: 'pat' }).shops[0]; assert.deepEqual(shop.lines.map((l) => [l.name, l.price]).sort(), [['Longsword', 3000], ['Rope', 100]]);
+});
+test('the start page has its button under Prep, and the page its styles', () => {
+  const html = readFileSync(join(here, '../index.html'), 'utf8'), at = html.indexOf('id="markets-open"');
+  assert.ok(at > html.indexOf('id="start-prep-panel"') && at < html.indexOf('id="start-prep-homebrew"')); assert.match(html, /href="\.\/markets\.css"/);
 });

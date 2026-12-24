@@ -136,6 +136,7 @@ const REGISTRY = {
   labelheap: ['labelheap'],
   hands: ['hands'],       // #1998
   shop: ['shop'],       // #2120
+  markets: ['markets'],       // #2134
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
