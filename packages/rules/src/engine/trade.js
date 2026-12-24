@@ -293,6 +293,21 @@ function pointsPrice(was, points, sell, cap) {
   const p = Math.ceil((was * (100 + points)) / 100);
   return Number.isSafeInteger(cap) ? Math.max(was, Math.min(p, cap)) : p;
 }
+// The suit and Shield of a creature's own sheet are only names in its gear. Selling the last of one that is worn or held is refused; one only carried (`armourCarried`,
+// `shieldStowed`) goes off the sheet with the sale, or it could be put on again. Returns the sheet to make the creature from, or null when the sheet stays.
+function sheetAfter(e, c, qty, shop, market) {
+  const id = c.x ? null : c.thing.item, sheet = e.sheet;
+  if (!id || !sheet) return null;
+  const shield = sheet.shield === true ? 'shield' : sheet.shield;
+  if (![sheet.armour, sheet.armourCarried, shield].includes(id)) return null;
+  const have = (e.gear ?? []).map((g) => gearThing(String(g), shop, market, marketEnv())).reduce((n, t) => n + (t.thing.item === id ? t.count : 0), 0);
+  if (have > qty) return null;
+  (sheet.armour !== id && !(shield === id && sheet.shieldStowed !== true)) || fail(`Take ${c.name} off first.`);
+  const next = structuredClone(sheet);
+  if (next.armourCarried === id) delete next.armourCarried;
+  if (shield === id) { delete next.shield; delete next.shieldStowed; }
+  return next;
+}
 // What a character carries that may be sold: a magic item on its sheet by key, else a name in `gear`.
 function carried(e, item, shop, market) {
   (typeof item === 'string' && item.trim() && item.length <= 80) || fail('Name the item.');
@@ -617,6 +632,7 @@ export const handlers = {
     const named = (g) => String(g).toLowerCase() === c.key?.toLowerCase();
     const qty = c.x ? qtyArg(a.qty, 1) : qtyArg(a.qty, c.rest ? c.count : (e.gear ?? []).filter(named).length);   // a stack is sold out of one name
     if (c.x) (c.x.equipped !== true && c.x.attuned !== true) || fail(`Take ${c.name} off first.`);
+    const stripped = sheetAfter(e, c, qty, shop, marketOfShop(s, shop));
     const q = (shop.quotes ?? []).find((x) => x.sell && x.for === e.id && x.item === c.key);
     const unit = q ? q.price : sellOffer(c.thing, shop, marketOfShop(s, shop), marketEnv())?.cp ?? null;
     unit !== null || fail(`${The(shop.name)} makes no offer for ${c.name}. Ask the DM.`);
@@ -635,6 +651,7 @@ export const handlers = {
     } else {
       for (let n = 0; n < qty; n++) me.gear.splice(me.gear.findIndex(named), 1);
     }
+    if (stripped) { resheet(s, me, stripped, ev); me = s.entities[e.id]; }
     setPurse(me, after);
     quoteGone(shop, me.id, c.key, true);
     ev.push({ type: 'sold', shop: shop.id, id: me.id, item: c.key, name: c.name, qty, price: total, ...heard(shop) });

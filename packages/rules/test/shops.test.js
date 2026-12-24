@@ -569,3 +569,16 @@ test("sell: a stack is sold one or several at a time, as the engine or a startin
   assert.deepEqual(f().gear, ["Javelin", "20 Arrows"]);
   no(apply(s, { type: "sell", actor: "fighter", shop: id, item: "20 Arrows" }, PAT));     // no pack item is one arrow: a bundle is not a stack
 });
+
+test("sell: armour and a Shield worn from the start are taken off first, and one sold while carried cannot be put on again (#2122)", () => {
+  const s = table(), id = outfitter(s);
+  s.entities.fighter = structuredClone(newGame(5).entities.fighter);
+  Object.assign(s.entities.fighter, { owner: "pat", ownerName: "pat" });
+  const sell = (item) => apply(s, { type: "sell", actor: "fighter", shop: id, item }, PAT), f = () => s.entities.fighter;
+  no(sell("Chain Mail"), "Take Chain Mail off first.");
+  no(sell("Shield"), "Take Shield off first.");
+  ok(apply(s, { type: "equip", actor: "fighter", item: "chain-mail", on: false }, PAT));
+  ok(sell("Chain Mail"));
+  assert.ok(!f().gear.includes("Chain Mail") && !f().sheet.armourCarried && !f().sheet.armour);
+  no(apply(s, { type: "equip", actor: "fighter", item: "chain-mail", on: true }, PAT));
+});
