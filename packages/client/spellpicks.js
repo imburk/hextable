@@ -313,7 +313,7 @@ export function spellList({ kit, model, tap, idOf, head = [], say = '', pre = 'q
       else if (still) x.pick = el('div', { class: 'pick', role: 'group' }, x.box = el('span', { class: 'box', 'aria-hidden': 'true' }, x.num), el('span', { class: 'txt' }, name, x.sub));
       else x.pick = el('button', { type: 'button', role: 'checkbox', class: 'pick', id: idOf(g.id, r.id), onclick: () => press(r, false) }, x.box = el('span', { class: 'box' }, x.num), el('span', { class: 'txt' }, name, x.sub));
       if (r.star) x.star = still ? el('span', { class: 'star', role: 'img', 'aria-label': r.star.on ? 'Prepared' : 'Not prepared' }) : el('button', { type: 'button', class: 'star', id: `${idOf(g.id, r.id)}-star`, 'aria-label': `Prepare ${r.name}`, onclick: () => press(r, true) });
-      const row = el('div', { class: 'sp-row', 'data-row': `${g.id}/${r.id}` }, x.pick, x.star);
+      const row = el('div', { class: 'sp-row', 'data-sprow': `${g.id}/${r.id}` }, x.pick, x.star);
       if (spell) { kit.mark(x.pick, r.id); row.append(kit.info(row, spell)); }
       box.append(row); rows.push(x);
     }

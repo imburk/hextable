@@ -73,7 +73,7 @@ async function pass(browser, url, label, opts, grid) {
           await openSec(page, 'who'); await page.selectOption('#qb-class', cls);
           await openSec(page, 'spells'); await wait(page, () => document.querySelector('#qb-spell-need'));
           const got = await page.evaluate(() => ({ counts: document.querySelector('#qb-spells [data-group^="class:"] > h3').textContent, chosen: document.querySelectorAll('#qb-spells [aria-checked="true"]').length,
-            always: [...document.querySelectorAll('#sp-g-always [data-row]')].map((r) => ({ id: r.dataset.row.slice(7), box: !!r.querySelector('[role="checkbox"]') })),
+            always: [...document.querySelectorAll('#sp-g-always [data-sprow]')].map((r) => ({ id: r.dataset.sprow.slice(7), box: !!r.querySelector('[role="checkbox"]') })),
             problems: [...document.querySelectorAll('#qb-problems li')].map((l) => l.textContent), saveOff: document.querySelector('#qb-save').disabled, why: document.querySelector('#qb-save-why')?.textContent ?? '' }));
           if (!/^Prepared spells0 of 4/.test(got.counts) || got.chosen) throw new Error(`${cls}: counts say "${got.counts}"`);
           if (got.always.map((t) => t.id).join() !== always.join() || got.always.some((t) => t.box)) throw new Error(`${cls}: always prepared ${JSON.stringify(got.always)}, want ${always} with no box`);

@@ -429,7 +429,7 @@ export async function multiclass(browser, url, label, opts, touch) {
         await waitShown(page, '#sp-g-class-wizard'); await waitShown(page, '#sp-g-class-cleric');
         const heads = await page.$$eval('#qb-spells .sp-grp > h3 .ttl', (h) => h.map((x) => x.textContent));
         if (heads.slice(0, 3).join() !== 'Cantrips,Prepared spells · Cleric,Spellbook · Wizard' && heads.slice(0, 3).join() !== 'Cantrips,Spellbook · Wizard,Prepared spells · Cleric') throw new Error(`the groups are ${heads}`);
-        const own = await page.evaluate(() => ({ w: !!document.querySelector('#sp-g-class-wizard [data-row$="/burning-hands"]') && !document.querySelector('#sp-g-class-wizard [data-row$="/bless"]'), c: !!document.querySelector('#sp-g-class-cleric [data-row$="/bless"]') && !document.querySelector('#sp-g-class-cleric [data-row$="/burning-hands"]') }));
+        const own = await page.evaluate(() => ({ w: !!document.querySelector('#sp-g-class-wizard [data-sprow$="/burning-hands"]') && !document.querySelector('#sp-g-class-wizard [data-sprow$="/bless"]'), c: !!document.querySelector('#sp-g-class-cleric [data-sprow$="/bless"]') && !document.querySelector('#sp-g-class-cleric [data-sprow$="/burning-hands"]') }));
         if (!own.w || !own.c) throw new Error(`each group should hold its own class's list: ${JSON.stringify(own)}`);
         const count = (g) => page.textContent(`#sp-g-class-${g} > h3`);
         if (!/3 of \d+$/.test(await count('wizard')) || !/1 of \d+$/.test(await count('cleric'))) throw new Error(`the counts say ${await count('wizard')} and ${await count('cleric')}`);
