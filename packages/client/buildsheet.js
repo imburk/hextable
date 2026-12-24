@@ -10,6 +10,7 @@ import { trimRolls } from './shared/hitpoints.js';
 import { STANDARD_ARRAY, POINT_COST, POINT_BUDGET, BACKGROUNDS, ARRAY_BY_CLASS, DEFAULT_RULE, BELOW, cleanRule, ruleText, pointsSpent, pointsLeft, rollScores, rollScore, mayReroll, rerollWhy, rerollOpen, topThree, tableRule,
   standing, applyBackground, checkScores, scoresLine, dmLine, setText, dayText } from './shared/scores.js';
 import { keyedRng } from './shared/rng.js';
+import { suggestedScores } from './builddefaults.js';
 import { hide as scrollOff } from './scrolltip.js';
 import { initSpellCards, openSpellCard, markSpell } from './spellcard.js';
 import { el, accordion, pickRow, chip, groupHead, disclosure } from './pickui.js';
@@ -337,9 +338,10 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   document.body.append(panel);
   window.matchMedia('(min-width: 900px)').addEventListener?.('change', () => { if (!panel.hidden) build(); });       // the live sheet is a strip or a panel by the width
 
+  const tens = () => Object.fromEntries(ABILITIES.map((a) => [a, 10]));
   function fresh(cls = classIds[0]) {
     const c = CONTENT.classes[cls];
-    return { name: '', class: cls, subclass: undefined, level: 1, abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, abilText: null, hand: null, sc: freshScores(keepRead(RULE_KEY)),
+    return { name: '', class: cls, subclass: undefined, level: 1, abilities: suggestedScores(cls), own: false, abilText: null, hand: null, sc: freshScores(keepRead(RULE_KEY)),
       skills: [], skillAt: {}, expertise: [], choices: {}, feats: [], armour: null, shield: false, weapons: [], spells: [], also: [], color: DEFAULT_COLOR, keep: {}, c };
   }
   // The sheet the engine takes: choices only, nothing empty.
@@ -364,7 +366,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   }
   function fromSheet(s) {
     const ks = Array.isArray(s.classes) ? s.classes : [s], first = ks[0] ?? s, x = fresh(first.class);
-    Object.assign(x, { name: s.name ?? '', subclass: first.subclass, level: first.level, abilities: { ...x.abilities, ...s.abilities }, skills: [...(s.skills ?? [])],
+    Object.assign(x, { name: s.name ?? '', subclass: first.subclass, level: first.level, abilities: { ...tens(), ...s.abilities }, own: true, skills: [...(s.skills ?? [])],
       expertise: [...(s.expertise ?? [])], choices: { ...(s.choices ?? {}) }, feats: structuredClone(s.feats ?? []), armour: s.armour ?? null, shield: shieldHeld(s.shield), weapons: [...(s.weapons ?? [])],
       spells: [...(first.spells ?? [])], also: ks.slice(1).map((k) => ({ class: k.class, level: k.level, subclass: k.subclass, spells: [...(k.spells ?? [])] })), color: s.look?.color ?? DEFAULT_COLOR });
     x.keep = keptOf(s); x.sc = scoresDraft(s, keepRead(RULE_KEY)); x.hand = { ...x.abilities };
@@ -388,7 +390,8 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     try {
       if (!classIds.includes(saved.class)) return null;
       const x = Object.assign(fresh(saved.class), saved, { c: CONTENT.classes[saved.class] });
-      x.abilities = { ...fresh().abilities, ...saved.abilities };
+      x.abilities = { ...tens(), ...saved.abilities };
+      if (saved.own === undefined) x.own = true;       // a draft kept before the scores were suggested: what it holds is the player's
       x.shield = shieldHeld(x.shield);       // a draft keeps a table's own Shield by its id, as a sheet does
       for (const a of ABILITIES) if (!Number.isInteger(x.abilities[a])) x.abilities[a] = NaN;       // an empty box was kept as null
       if (typeof x.name !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(x.color)) return null;
@@ -532,8 +535,9 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const fields = [
       selectField('Class', `class${sfx}`, classIds.filter((id) => !held.includes(id)).map((id) => [id, CONTENT.classes[id].name]), k.class, (v) => {
         if (i === 0) {
-          const keepB = { name: b.name, color: b.color, abilities: b.abilities, abilText: b.abilText, hand: b.hand, sc: b.sc, level: b.level, also: b.also, keep: b.keep };   // a new class starts with no feats
+          const keepB = { name: b.name, color: b.color, abilities: b.abilities, own: b.own, abilText: b.abilText, hand: b.hand, sc: b.sc, level: b.level, also: b.also, keep: b.keep };   // a new class starts with no feats
           b = Object.assign(fresh(v), keepB);
+          placeSuggested();
         } else b.also[i - 1] = { class: v, level: k.level, subclass: undefined, spells: [] };
         if (b.also.length) prune();
         autoSubclass(); build();
@@ -543,6 +547,13 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const note = subclassNote(c, k.subclass);
     return { fields, note: note ? el('p', { class: 'note', id: `qb-subclass-note${sfx}`, text: note }) : null, c };
   }
+  // A class change places the new class's suggested scores, only while the player has not touched them (b.own).
+  function placeSuggested() {
+    if (b.own) return;
+    const next = suggestedScores(b.class);
+    if (b.hand) b.hand = { ...next };
+    if (b.sc.method === 'hand') { b.abilities = next; b.abilText = null; }
+  }
   // Swap the class in place `i` with the one in place `to`. The sheet is sent in this order and the engine says whether it may be (a class's skills, hit point rolls and the
   // training of the first class are checked by `validate`; a level-up refuses any change of order). Each class keeps its level, subclass and spells; the skills ticked stay ticked.
   function moveClass(i, to) {
@@ -550,6 +561,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     [list[i], list[to]] = [list[to], list[i]];
     const first = list[0];
     Object.assign(b, { class: first.class, level: first.level, subclass: first.subclass, spells: first.spells, c: CONTENT.classes[first.class], also: list.slice(1), skillAt: {} });
+    placeSuggested();
     moved = `${cname(list[to].class)} is now ${to === 0 ? 'the first class' : `class ${to + 1}`}.`;
     prune(); build();
     const keep = document.getElementById(`qb-class-${to < i ? 'up' : 'down'}-${to + 1}`) ?? document.getElementById(`qb-class-${to < i ? 'down' : 'up'}-${to + 1}`);
@@ -863,7 +875,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       const out = el('output', { class: 'qe-mod', id: `qb-mod-${a}`, text: signed(mod(b.abilities[a])) });
       const input = el('input', { id: `qb-abil-${a}`, type: 'text', inputMode: 'numeric', autocomplete: 'off', maxLength: 2, value: placeholder(a),
         oninput: (ev) => {
-          (b.abilText ??= {})[a] = ev.target.value;
+          (b.abilText ??= {})[a] = ev.target.value; b.own = true;
           const n = Number(ev.target.value.trim() === '' ? NaN : ev.target.value);
           b.abilities[a] = Number.isInteger(n) ? n : NaN; out.textContent = Number.isInteger(n) ? signed(mod(n)) : '–'; update();
         } });
@@ -902,6 +914,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       el('button', { type: 'button', id: `qb-method-${m}`, class: 'sc-method', 'aria-pressed': String(sc.method === m), text: name, onclick: () => setMethod(m) }))));
     if (sc.method === 'hand') {
       sec.append(handBoxes(c),
+        ...(b.own || mode === 'levelup' ? [] : [el('p', { class: 'note', id: 'qb-sc-suggested', text: `These are the scores the SRD suggests for a ${c.name} (15, 14, 13, 12, 10 and 8). Change any of them.` })]),
         el('p', { class: 'note', id: 'qb-sc-line', text: 'Enter each score as it stands after background. A feat chosen below that raises a score adds its points, and so do features that raise one (Primal Champion). Or choose a way above to make them; what you type here is kept.' }), ...(bonusLine ? [bonusLine] : []));
       return sec;
     }
