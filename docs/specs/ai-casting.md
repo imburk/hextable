@@ -277,7 +277,32 @@ Bless, Shield of Faith, Hold Person, Command, Sleep and the like need two things
   spell to it, the SRD entries filled in): an engine and content change with its own amendment, as CLAUDE.md
   requires.
 
-Until then a buff or control spell is never cast by the AI.
+**Amended by stage AC3 (#2131).** The two things it needed are settled. The target limit is data on main (`target.creature.types`; a creature of another type is an *invalid target* by
+the SRD's own rule: the cast and the slot are spent, nothing happens to it, and the caster's player is told no more than a made save tells). The value model is this. It is one table, `LASTING` in `ai.js`, and nothing else in the brain holds a number for it.
+
+| Number | Value | Why |
+|---|---|---|
+| `rounds` | 3 | How many rounds a lasting effect is counted for. **A guess**: most fights are decided in three or four rounds. |
+| `again` | 0.5 | The share of a condition left after each repeated save: the flat chance to fail (Decision 4). Three rounds are then 1 + 0.5 + 0.25 = 1.75 turns. |
+| `fragile` | 1 | Rounds counted for a condition that damage or a shake ends (Sleep, Hypnotic Pattern). **A guess**: somebody hits the sleeper. |
+| `lost` | 1 | The share of a foe's turn lost while it is Incapacitated, Paralyzed, Petrified, Stunned or Unconscious, or obeys a Command (`halt`). SRD: it takes no action. |
+| `dulled` | 0.35 | The share lost with Disadvantage on its attacks (Blinded, Frightened, Poisoned, Restrained): 1 - 0.65, by the factors of Decision 4. Its spells that ask for a save are not dulled, which is ignored. |
+| `opened` | 0.35 | What each able ally's turn gains against a creature that gives Advantage (Blinded, Paralyzed, Petrified, Restrained, Stunned, Unconscious): 1 - (1 - 0.65)^2 is 1.35 times 0.65. The critical hits of a neighbour are not counted. **A guess** that every ally turns on it. |
+| `pay` | 2 | A slot, or a use of so many a day, must be worth this many times the best free option, as a damage spell must (Decision 5 as amended). |
+| `nearly` | 0.5 | A lone foe at this share of its Hit Points or less is a fight nearly over. It is the one number players are told (Bloodied). **A guess** as to when a slot is wasted. |
+
+- **A buff** (Bless, Shield of Faith): a creature's turn is what its best attack action does (`turnWorth`). A bonus to attack rolls is worth, for each ally there and up and able to act, its average over 20, over 0.65,
+  times that ally's turn, times `rounds`. A bonus to Armor Class is worth the same share of one foe's turn, times the foes for each creature of its side (at most one). A bonus to saves is not counted, so Bless is worth a little more than its score.
+- **A condition** (Hold Person, Hold Monster, Command, Fear, Sleep, Hypnotic Pattern, Hideous Laughter, Color Spray, Blindness, Bane by its die): the foe's turn, times the share lost, times the rounds, plus `opened` for the allies' turns, all times 0.5
+  (the flat chance to fail a save, for every caster: a true save bonus is a number the caster cannot know, Decision 2). An area adds up the foes it catches and is never laid on its own side.
+- **What a foe's turn is worth.** A monster reads the heroes' attacks and damage spells, as the monster AI reads the true state. A party creature is not sent a monster's attacks, so it takes the foes together to be a match for its side: the
+  turns of its side added up, over the number of foes it knows of that can act. **A guess**, and it says nothing a player could not have known.
+- **What a target is.** A party creature reads a foe's type only from what players are sent: its stat block, or the block of the form it is in, and nothing for a homebrew one. A creature whose type the caster does not know is not aimed at.
+- **Concentration.** A Concentration spell is a candidate only while the caster concentrates on nothing (Decision 6). It never replaces one.
+- **A fight nearly over** (`nearly`; one foe left that can act): no slot and no use is spent on a buff or a condition. Where the table hides foes' health from players, a party creature cannot tell and does not hold back.
+- **Not twice.** A foe that cannot act, that has the condition, or that the same spell is on already is not counted, nor an ally the same spell is on.
+- **What still is not cast:** a spell that only charms (Charm Person, Dominate, Suggestion), a cast on itself alone (Blur, Mirror Image), and buffs the table has no number for (Haste, Aid, Heroism, Invisibility, Stoneskin, Slow, Faerie Fire, Banishment, Barkskin). They stay the DM's.
+- **Turning it off.** There is no table setting for casting alone: a stand-in casts only while the table has the character set aside, and a monster only while the DM's screen plays the monsters. Both hold as they did, and a companion that can't attack (`noAttack`) casts no spell with an attack roll.
 
 ### Decision 9: a burst around the target (Ice Knife; #1167, DEBT T151)
 A spell aimed at a creature whose steps include a `save` with `around` (Ice Knife: a ranged spell attack on one target, then a Dexterity save for the
