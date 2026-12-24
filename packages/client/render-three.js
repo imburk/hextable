@@ -10,7 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf, col as cellCol } from './shared/grid.js';
 import { footprint, ground, surfaces, under } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, TIER } from './labels.js';
+import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER } from './labels.js';
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { barriers, objectBlocks, objectSegment } from './shared/walls.js';
@@ -1733,7 +1733,9 @@ export class ThreeRenderer {
       const p = a && this.#project(C, a.x, a.y + (a.lift ?? 0) + 2.3 + k * 1.2, a.z);
       if (k >= 1 || !p) { f.el.remove(); return false; }
       f.el.style.visibility = 'visible'; f.el.style.opacity = String(Math.min(1, (1 - k) * 2.5));
-      f.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+      // #2098: a label with a badge ("Prone", "Dying") is not written over: the number rises from above it.
+      const top = a.at && a.box && !a.carry && a.el.querySelector('.marks b:not(.following)') ? a.at.y - a.box.h : null;
+      f.el.style.transform = `translate(${p.x}px, ${floatY(p.y, top, k)}px) translate(-50%, -100%)`;
       return true;
     });
   }

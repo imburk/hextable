@@ -11,7 +11,7 @@
 import { gridOf, col as cellCol } from './shared/grid.js';
 import { farUseRows, objectUses } from './objectuse.js';
 import { blockerFor, routedUses } from './objectstate.js';
-import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName } from './shared/engine.js';
+import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked, weaponKey } from './shared/imbue.js';
 import { attackRefusal, handsFull, isUnloaded, reloadRefusal } from './shared/weapons.js';
@@ -749,11 +749,13 @@ export function bonusRows(S, e, { mode = null, fly = null } = {}) {
 // A potion is given to the user or to a creature within `reach` (5 ft), so its row has `reach` and `targets` (`potionTargets`). Nothing here decides a rule: the engine's words are the reasons.
 const GEAR_WORDS = (def) => (def.wear === 'weapon' || def.wear === 'shield' ? { on: 'Wield', off: 'Put away', is: 'Held', not: 'Not held' } : { on: 'Wear', off: 'Take off', is: 'Worn', not: 'Not worn' });
 
-// Who a potion can be given to besides its drinker: creatures not dead within `reach` feet (the engine checks walls and height), in the fight if there is one.
+// Who a potion can be given to besides its drinker: allies (the drinker's side) not dead within `reach` feet (the engine checks walls and height), in the fight if there is one.
+// #2098: not a thing that is no creature, and not a construct that is no character (a flying sword has nothing to take a potion with; no data of the pack says which constructs have hands).
+const takesPotion = (x) => !x.object && !x.bond?.thing && (x.kind === 'pc' || creatureType(x) !== 'construct');
 export function potionTargets(S, e, reach) {
   if (!(reach > 0) || !e.pos) return [];
   const G = gridOf(S.map), fighting = !!S.encounter && inFight(S, e.id);
-  return Object.values(S.entities).filter((x) => x.id !== e.id && !x.dead && x.pos && G.dist(e.pos, x.pos) * FT <= reach && (!fighting || inFight(S, x.id)))
+  return Object.values(S.entities).filter((x) => x.id !== e.id && x.side === e.side && takesPotion(x) && !x.dead && x.pos && G.dist(e.pos, x.pos) * FT <= reach && (!fighting || inFight(S, x.id)))
     .sort((a, b) => G.dist(e.pos, a.pos) - G.dist(e.pos, b.pos) || a.name.localeCompare(b.name)).map((x) => ({ id: x.id, name: x.name, hp: x.hp, down: x.hp <= 0 }));
 }
 

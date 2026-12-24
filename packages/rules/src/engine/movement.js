@@ -278,6 +278,8 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
   const cell = () => (opts.tag ?? (opts.tick ? walked.length - 1 : undefined)), tagged = () => (cell() === undefined ? {} : { tick: cell() });
   const flush = () => { if (seg.length) { ev.push({ type: 'moved', id: e.id, path: seg, ...tagged() }); if (rider) ev.push({ type: 'moved', id: rider.id, path: seg.map((h) => ({ ...h })), ...tagged() }); } seg = []; };
   if (notice(s, e, ev, flush)) return null;
+  // #2098: out of a fight a Prone creature that walks stands up first (no movement is counted to pay for it); in a fight it stands by `stand` or at the start of its turn.
+  if (!fighting && e.cond.prone && up(e) && route(reach, tk).length) { delete e.cond.prone; ev.push({ type: 'stood', id: e.id }); }
   const range = Math.max(ENGAGE_RANGE, Math.floor((s.settings.engageRange ?? 10) / FT));
   // Movement is spent as the route goes. On squares it is what was left at the start less the
   // route's cost so far, one subtraction, so fractions of a foot never pile up; on hexes, step by

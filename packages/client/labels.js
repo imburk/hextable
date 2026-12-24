@@ -115,3 +115,8 @@ export function floatDelay(free, id, now, base = 0, gap = FLOAT_GAP) {
   free.set(id, at + gap);
   return at - now;
 }
+
+// #2098 (KT54 small thing 4): the damage number and the "Prone" badge of a faller were drawn on each other. Where a number (its foot at `y`, screen pixels) would be written over a label that carries a badge
+// (`top`: the label's upper edge, null for none), it stands just above the label instead, rising `FLOAT_RISE` pixels over its life (`k`, 0 to 1); never pushed higher than `FLOAT_MIN`, so it stays on the screen.
+export const FLOAT_RISE = 28, FLOAT_MIN = 32;
+export const floatY = (y, top, k) => (top === null || top === undefined ? y : Math.min(y, Math.max(FLOAT_MIN, top - 2 - k * FLOAT_RISE)));
