@@ -1941,5 +1941,21 @@
     ],
     "smoke": [],
     "why": "#2119: shops at a networked table: the per-player view of them, and the DM's `market` under the large action cap"
+  },
+  {
+    "when": [
+      "packages/client/shop.js",
+      "packages/client/shop.css",
+      "packages/rules/src/engine/trade.js",
+      "packages/rules/src/view-shops.js",
+      "packages/rules/src/market.js"
+    ],
+    "tests": [
+      "packages/client/test/shop.test.js"
+    ],
+    "smoke": [
+      "shop"
+    ],
+    "why": "#2120: the storefront lays what a player was sent out as a shop and asks the engine about it, so a change to the trade actions, the shop view or the money arithmetic shows there; the shop pass buys, sells, pays together, haggles and takes at a hosted table"
   }
 ]
