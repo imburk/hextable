@@ -11,6 +11,8 @@ const turnOf = (S) => (S?.encounter ? `${S.encounter.id ?? 0}:${S.encounter.roun
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // The words under a use's button: what it takes to get there.
+// A door kind of thing whose present state bars no step: it is a way, not a thing to tap.
+export const openDoor = (d, o) => d?.kind === 'door' && !d.states[o.state]?.blocks?.includes('move');
 export const reachWords = (plan) => (plan.kind === 'walk' ? `walk ${plan.cost} ft first${plan.provokers?.length ? `, ${plan.provokers.join(' and ')} may strike as you go` : ''}` : plan.kind === 'none' ? plan.words : '');
 
 // The page lends what the ordinary tap-to-move asks: `drop(e, h, opts)` the question of a way down or a pit, `question(e, h)` the whole of it (that, or an Opportunity Attack's, and whose hero it is), `gate(e)` the words
@@ -112,7 +114,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
     const G = gridOf(S.map), candidates = [];
     for (const o of S.map.objects ?? []) {
       const d = objectDef(o);
-      if (!d || d.kind === 'pile' || d.connects || !objectShown(S.map, o) || !standOf(S, o)) continue;
+      if (!d || d.kind === 'pile' || d.connects || openDoor(d, o) || !objectShown(S.map, o) || !standOf(S, o)) continue;       // #2103: a raised portcullis or an open door takes no tap meant for the way through it
       const pts = objectHexes(o, G).map((h) => screen({ q: h.q, r: h.r, z: standOf(S, o).z })).filter(Boolean);
       if (pts.length) candidates.push({ id: o.id, mid: { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length } });
     }
