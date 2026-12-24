@@ -122,6 +122,7 @@ async function shop(browser, url) {
       await run.do('the DM\'s own controls: a market from a file, a store opened from it hidden, shown by two taps, and closed after asking (#2123)', async () => {
         const has = (n) => wait(phone, (k) => window.hextable.state.shops.length === k, n, 10000), before = await state(phone, (S) => S.shops.length);
         const press = async (sel) => { await host.waitForTimeout(600); await click(sel); };       // a tap within half a second of the last is the second half of a double tap
+        await click('.sh-detail [data-sh="back"]'); await click('[data-sh="close"]'); await waitShown(host, '#shop', false);       // his storefront is still open from the steps above
         await openMenu(host, ['dm', 'scenes']); await waitShown(host, '#dm-shops');
         const file = (doc) => host.setInputFiles('#sd-file', { name: 'goods.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) });
         await file({ ...MARKET, id: 'desk-goods', stores: [{ id: 'smithy', name: 'Smithy', lists: ['nowhere'] }] }); await says(host, '.sd-said.bad', 'nowhere');
