@@ -1,4 +1,5 @@
 // The DM's shop controls' pure half (shops-dm.js; docs/specs/shops.md, Decision 8; #2123, part 1), on what the engine makes.
+import { CONTENT } from '../../rules/src/content/index.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -158,4 +159,11 @@ test('a package\'s coins and a shop\'s settings: only what was typed is changed'
 test('the page has the one place for it, on the DM\'s own screen', () => {
   const html = readFileSync(join(here, '../index.html'), 'utf8'), at = html.indexOf('id="dm-shops"');
   assert.ok(at > html.indexOf('id="dm-sec-scenes"') && at < html.indexOf('id="dm-sec-file"'));
+});
+test('a choice made for the goods picked before is never sent with others: a longsword is no base of an armour', () => {
+  const { s, shop } = stocked(), add = (f) => D.addLine(s, shop(0), f, 'own-test');
+  const armour = Object.values(CONTENT.items).find((d) => d.base?.armour === 'any').id, weapon = Object.values(CONTENT.items).find((d) => d.base?.weapon === 'any').id;
+  assert.equal(add({ item: weapon, base: 'longsword' }).why, '');
+  const wrong = add({ item: armour, base: 'longsword' });
+  assert.equal(wrong.action.add[0].base, undefined); assert.match(wrong.why, /needs a base/);
 });

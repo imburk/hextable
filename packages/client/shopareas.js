@@ -76,7 +76,7 @@ export function areasSeen(state, dm) {
   if (dm) return areasOf(map).map((a) => {
     const here = shops.filter((s) => s.kind === 'store' && s.at?.area === a.id), on = here.filter(isShown);
     const name = here.length ? [...on.map((s) => s.name), ...here.filter((s) => !isShown(s)).map((s) => (on.length ? `${s.name} (not shown)` : s.name))].join(', ') : a.name;
-    return { key: `a:${a.id}`, level: a.level, hexes: a.hexes, name, dashed: !on.length };
+    return { key: `a:${a.id}`, level: a.level, hexes: a.hexes, name, ...(on.length && on.length < here.length ? { shown: on.map((s) => s.name).join(', ') } : {}), dashed: !on.length };       // `shown`: the name for a DM who looks as the players do
   });
   const by = new Map();
   for (const s of shops) {
