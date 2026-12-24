@@ -1888,5 +1888,19 @@
       "lobbywait"
     ],
     "why": "#2109: the first-steps lines, the invite link, End turn's one question, the offers on the badge and the attack question that waits are pinned in app.js by these; scripts/smoke/firststeps.mjs runs under lobbywait, and every other pass starts with the lines and the question off (lib.mjs `oldHand`)"
+  },
+  {
+    "when": [
+      "README.md",
+      "docs/ROADMAP.md",
+      "docs/PATH-TO-0.2.md",
+      "packages/rules/src/content/srd52/**",
+      "packages/rules/src/content/maps/**"
+    ],
+    "tests": [
+      "packages/rules/test/readme-counts.test.js"
+    ],
+    "smoke": [],
+    "why": "#2113: the counts quoted in README, ROADMAP and PATH-TO-0.2 are checked against the content"
   }
 ]
