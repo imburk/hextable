@@ -61,3 +61,23 @@ test('lay(): upright it is where a pawn is; on its side or sunk it stays over it
   const top = at(B.lay(ooze, 0, 0, 0, 0, 1.45), [0, 1, 0]); assert.ok(top[1] < 0.5 && Math.abs(top[0]) < 1e-9);
   assert.equal(F.fallOf({ plan: 'humanoid' }), null, 'a person falls as a pawn does');
 });
+test('#2116: each plan has its own size to a tap: as wide as its plan reaches, as tall as its own top', () => {
+  for (const p of PLANS) assert.ok(F.PICK[p] >= 0.5 && F.PICK[p] <= F.REACH, `${p}: ${F.PICK[p]}`);
+  assert.ok(F.PICK.dragon > 0.5 && F.PICK.winged > 0.5 && F.PICK.humanoid === 0.5, 'wings are wider to a finger than a person');
+  for (const [id, m] of Object.entries(CONTENT.monsters)) {
+    const spec = planOf(id, look), b = F.makeFigure(spec, { size: m.size, side: 'foe' }, th), g = B.girth(m), { h } = box(b);
+    assert.ok(Math.abs(b.pick.r - F.PICK[spec.plan] * g) < 1e-9, `${id}: radius ${b.pick.r}`);
+    assert.ok(b.pick.h >= Math.min(h, 0.6 * g) - 1e-9 && b.pick.h <= Math.max(h, 0.6 * g) + 1e-9 && b.pick.h <= F.TOP * g + 1e-9, `${id}: ${b.pick.h} tall to a tap, ${h} drawn`);
+  }
+  // A dragon's wings reach past a pawn's 0.5: the old body missed them.
+  const red = F.makeFigure(planOf('adult-red-dragon', look), { size: 'medium', side: 'foe' }, th); assert.ok(box(red).r > 0.8 && red.pick.r >= 0.85 && red.pick.h > 1.7);
+});
+test('#2116: a rider sits on the back of its mount\'s shape, below the top of a pawn of that size', () => {
+  const top = Math.max(...th.pawn.profile.map(([, y]) => y));
+  for (const id of ['warhorse', 'riding-horse', 'pony', 'mule', 'camel', 'elephant', 'mammoth', 'giant-elk', 'dire-wolf', 'giant-lizard', 'giant-goat', 'griffon', 'hippogriff', 'pegasus', 'giant-eagle', 'young-red-dragon', 'giant-spider']) {
+    const m = CONTENT.monsters[id], g = B.girth(m), b = F.makeFigure(planOf(id, look), { size: m.size, side: 'foe' }, th), { h } = box(b);
+    assert.ok(b.seat > 0.3 * g && b.seat <= h + 1e-9 && b.seat < top * g, `${id}: seat ${b.seat.toFixed(2)} of ${h.toFixed(2)} drawn, a pawn ${(top * g).toFixed(2)}`);
+  }
+  const horse = F.makeFigure(planOf('warhorse', look), { size: 'large', side: 'foe' }, th);
+  assert.ok(Math.abs(horse.seat - 1.0 * B.girth({ size: 'large' })) < 0.05, `a warhorse's back is at ${horse.seat}`);
+});

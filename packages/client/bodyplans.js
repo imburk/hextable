@@ -42,19 +42,19 @@ const HAND = {
     crocodile: ['croc', 'moss', 'sand'], 'giant-crocodile': ['croc', 'moss', 'sand'], lizard: ['croc', 'green', 'yellow', { slim: 1 }], 'giant-lizard': ['croc', 'teal', 'yellow', { slim: 1 }], basilisk: ['croc', 'slate', 'leaf', { spines: 1, glow: 'leaf' }],
     frog: ['frog', 'leaf', 'yellow'], 'giant-frog': ['frog', 'leaf', 'yellow'], 'giant-toad': ['frog', 'umber', 'sand'], hezrou: ['frog', 'moss', 'pale', { spines: 1, glow: 'yellow' }],
     ankylosaurus: ['ankylo', 'tan', 'umber'], triceratops: ['tricera', 'moss', 'cream'], archelon: ['turtle', 'teal', 'umber'], 'dragon-turtle': ['turtle', 'green', 'bronze', { spines: 1, glow: 'yellow' }],
-    bulette: ['ankylo', 'slate', 'iron'], gorgon: ['bull', 'iron', 'gold', { glow: 'leaf' }],
+    bulette: ['ankylo', 'slate', 'iron'], lamia: ['lamia', 'sand', 'russet', { glow: 'yellow' }], gorgon: ['bull', 'iron', 'gold', { glow: 'leaf' }],
   },
   // Beasts and monsters that stand on two legs with no gear.
   biped: {
-    ape: ['ape', 'coal', 'grey'], 'giant-ape': ['ape', 'umber', 'tan'], baboon: ['ape', 'cloth', 'pink'], allosaurus: ['rex', 'moss', 'sand'], 'tyrannosaurus-rex': ['rex', 'brown', 'cream'], tarrasque: ['rex', 'umber', 'bone', { spines: 1, horns: 1, arms: 1, glow: 'orange' }],
+    ape: ['ape', 'coal', 'grey'], 'giant-ape': ['ape', 'umber', 'tan'], baboon: ['ape', 'cloth', 'pink'], allosaurus: ['rex', 'sand', 'russet', { arms: 1, crest: 1, stripes: 1 }], 'tyrannosaurus-rex': ['rex', 'brown', 'cream'], tarrasque: ['rex', 'umber', 'bone', { spines: 1, horns: 1, arms: 1, glow: 'orange' }],
     owlbear: ['owlbear', 'brown', 'cream'], werebear: ['were', 'brown', 'tan', { snout: 'bear' }], wereboar: ['were', 'umber', 'sand', { snout: 'boar' }], wererat: ['were', 'cloth', 'pink', { snout: 'rat' }], weretiger: ['were', 'orange', 'black', { snout: 'cat' }], werewolf: ['were', 'slate', 'ash', { snout: 'wolf' }],
     'gnoll-warrior': ['were', 'sand', 'umber', { snout: 'wolf', weapon: 'spear' }], 'minotaur-of-baphomet': ['were', 'umber', 'tan', { snout: 'bull', weapon: 'axe' }], 'minotaur-skeleton': ['were', 'bone', 'coal', { snout: 'bull', weapon: 'axe', glow: 'orange' }],
     rakshasa: ['were', 'orange', 'plum', { snout: 'cat', robe: 1 }], troll: ['troll', 'moss', 'umber'], 'troll-limb': ['limb', 'moss', 'umber'],
   },
   serpent: {
     'constrictor-snake': ['snake', 'tan', 'umber'], 'giant-constrictor-snake': ['snake', 'tan', 'umber'], 'venomous-snake': ['snake', 'leaf', 'yellow'], 'giant-venomous-snake': ['snake', 'leaf', 'yellow'], 'flying-snake': ['snake', 'teal', 'yellow', { wings: 'bat' }], couatl: ['snake', 'teal', 'gold', { wings: 'feather' }],
-    'spirit-naga': ['naga', 'coal', 'crimson', { glow: 'red' }], 'guardian-naga': ['naga', 'green', 'gold'], 'purple-worm': ['worm', 'violet', 'pink'], grick: ['worm', 'slate', 'sand'], remorhaz: ['worm', 'sky', 'lava', { legs: 1, glow: 'lava' }], behir: ['worm', 'blue', 'sky', { legs: 1, face: 'drake' }],
-    hydra: ['hydra', 'teal', 'sand'], lamia: ['torso', 'sand', 'tan', { arms: 2 }], marilith: ['torso', 'plum', 'skin', { arms: 6, glow: 'yellow' }], salamander: ['torso', 'red', 'lava', { arms: 2, weapon: 'spear', glow: 'lava' }],
+    'spirit-naga': ['naga', 'slate', 'crimson', { glow: 'red', mane: 1 }], 'guardian-naga': ['naga', 'green', 'gold'], 'purple-worm': ['worm', 'violet', 'pink'], grick: ['worm', 'slate', 'sand'], remorhaz: ['worm', 'sky', 'lava', { legs: 1, glow: 'lava' }], behir: ['worm', 'blue', 'sky', { legs: 1, face: 'drake' }],
+    hydra: ['hydra', 'teal', 'sand'], marilith: ['torso', 'plum', 'skin', { arms: 6, glow: 'yellow' }], salamander: ['torso', 'red', 'lava', { arms: 2, weapon: 'spear', glow: 'lava' }],
     medusa: ['torso', 'leaf', 'pale', { arms: 2, hair: 'snakes', glow: 'yellow' }],
   },
   crawler: {
@@ -64,7 +64,7 @@ const HAND = {
   },
   fish: {
     'reef-shark': ['shark', 'grey', 'white'], 'hunter-shark': ['shark', 'slate', 'white'], 'giant-shark': ['shark', 'slate', 'white'], 'killer-whale': ['shark', 'black', 'white'], piranha: ['shark', 'silver', 'red'], plesiosaurus: ['plesio', 'teal', 'cream'],
-    seahorse: ['seahorse', 'gold', 'orange'], 'giant-seahorse': ['seahorse', 'teal', 'yellow'], 'giant-octopus': ['octopus', 'russet', 'pink'], kraken: ['octopus', 'plum', 'pink', { glow: 'yellow' }], aboleth: ['eel', 'teal', 'pink', { glow: 'red' }],
+    seahorse: ['seahorse', 'gold', 'orange'], 'giant-seahorse': ['seahorse', 'teal', 'yellow'], 'giant-octopus': ['octopus', 'russet', 'pink'], kraken: ['octopus', 'plum', 'pink', { glow: 'yellow' }], aboleth: ['aboleth', 'teal', 'pink', { glow: 'red' }],
     'merfolk-skirmisher': ['mer', 'teal', 'skin', { weapon: 'spear' }], merrow: ['mer', 'moss', 'pale', { weapon: 'spear', glow: 'yellow' }],
   },
   swarm: {

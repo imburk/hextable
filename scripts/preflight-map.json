@@ -1902,5 +1902,44 @@
     ],
     "smoke": [],
     "why": "#2113: the counts quoted in README, ROADMAP and PATH-TO-0.2 are checked against the content"
+  },
+  {
+    "when": [
+      "packages/client/actionpanel.js",
+      "packages/client/tracker.js"
+    ],
+    "tests": [
+      "packages/client/test/renamed-foe.test.js"
+    ],
+    "smoke": [],
+    "why": "#2115: renamed-foe.test.js reads actionpanel.js as text (the card's line under a creature's name goes through `blockName`, so a renamed foe is not named for what it is); it copies the files to a temp folder, so preflight's import scan misses it"
+  },
+  {
+    "when": [
+      "packages/client/index.html",
+      "packages/client/style.css",
+      "packages/client/app.js",
+      "packages/client/frontpage.png"
+    ],
+    "tests": [
+      "packages/client/test/frontpage.test.js",
+      "packages/client/test/startscreen.test.js",
+      "packages/client/test/millstart.test.js"
+    ],
+    "smoke": [
+      "lobbywait"
+    ],
+    "why": "#2118: the front page's sentence, picture, Try it now, secondary Join and the seat-code link are pinned by reading index.html, style.css and app.js; lobbywait (firststeps.mjs) counts the pictures on the front page"
+  },
+  {
+    "when": [
+      "packages/server/src/tables.js",
+      "packages/rules/src/market.js"
+    ],
+    "tests": [
+      "packages/server/test/shops.test.js"
+    ],
+    "smoke": [],
+    "why": "#2119: shops at a networked table: the per-player view of them, and the DM's `market` under the large action cap"
   }
 ]

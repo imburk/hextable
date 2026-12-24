@@ -1,8 +1,9 @@
-// Shops at a networked table (docs/specs/shops.md, Decision 3; task P3): the per-player view the table server builds carries the shops
+// Shops at a networked table (docs/specs/shops.md, Decision 3; tasks P3 and P4): the per-player view the table server builds carries the shops
 // shown to that player, through patches, exactly as `view()` has them; a store not shown to a player never reaches them in any message.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createReceiver } from "../../rules/src/patch.js";
+import { lintMarket } from "../../rules/src/market.js";
 import { view } from "../../rules/src/view.js";
 import { createTables } from "../src/tables.js";
 
@@ -84,4 +85,73 @@ test("the DM's view of the market list stays true through import, undo and redo 
     assert.deepEqual(ver(), want, say);
     assert.deepEqual(dm.receiver.state, expected(), say);
   }
+});
+
+// P4: a market document from the DM is under the large cap. Without pictures the linter holds it to 128 KB, so its weight is a picture.
+const heavy = (chars) => {
+  const doc = structuredClone(MARKET);
+  doc.stores[0].special.push({ id: "lantern", name: "Lantern", price: "2 GP", kind: "gear", qty: 3 });
+  doc.assets = { "picture-1": { type: "image/png", data: "A".repeat(chars) } };
+  assert.deepEqual(lintMarket(doc), [], "the rules would take it: only the server's cap can refuse it");
+  return doc;
+};
+const TOO_LARGE = "That action is too large.";
+
+function seated() {
+  const tables = createTables({ seed: () => 5 });
+  const dm = client(tables), pat = client(tables);
+  dm.say({ t: "host", name: "Dana" });
+  const code = dm.last("welcome").code;
+  pat.say({ t: "join", code, name: "Pat" });
+  dm.say({ t: "approve", userId: pat.last("welcome").userId, ok: true });
+  pat.say({ t: "act", action: { type: "claim", entity: "fighter" } });
+  const state = () => tables.get(code).state;
+  // What the server answered: the refusal, or null. A refusal changes nothing.
+  const say = (c, action) => {
+    const n = c.got.length, was = JSON.stringify(state());
+    c.say({ t: "act", action });
+    const refusal = c.got.slice(n).find((m) => m.t === "error"), error = refusal ? refusal.error ?? refusal.message : null;
+    if (error !== null) assert.equal(JSON.stringify(state()), was, `${action.type} was refused and changed the game`);
+    return error;
+  };
+  return { dm, pat, state, say };
+}
+
+test("a 900 KB market from the DM is taken; from a player it is refused; over 1 MB it is refused from the DM too", () => {
+  const { dm, pat, state, say } = seated();
+  const doc = heavy(900 * 1024), size = (d) => JSON.stringify({ type: "market", add: d }).length;
+  assert.ok(size(doc) >= 900 * 1024 && size(doc) <= 1024 * 1024);
+  assert.equal(say(pat, { type: "market", add: doc }), TOO_LARGE);
+  const big = heavy(1024 * 1024);
+  assert.ok(size(big) > 1024 * 1024);
+  assert.equal(say(dm, { type: "market", add: big }), TOO_LARGE);
+  assert.equal(state().markets?.length ?? 0, 0);
+  assert.equal(say(dm, { type: "market", add: doc }), null);
+  assert.deepEqual(state().markets.map((m) => m.id), ["port-goods"]);
+  assert.ok(!("assets" in state().markets[0]), "pictures are dropped on import");
+});
+
+test("a player buys in a shown shop with his own role and no word from the DM; he cannot open, edit or import one", () => {
+  const { dm, pat, state, say } = seated();
+  assert.equal(say(dm, { type: "market", add: heavy(1024) }), null);
+  assert.equal(say(dm, { type: "openShop", kind: "store", market: "port-goods", template: "outfitter" }), null);
+  assert.equal(say(dm, { type: "showShop", shop: "s1", to: [pat.last("welcome").userId] }), null);
+  assert.equal(say(dm, { type: "give", actor: "fighter", coins: { gp: 5 } }), null);
+  assert.equal(say(dm, { type: "scene", scene: { title: "Market day", open: true } }), null);   // no map in play: being shown the store is enough
+
+  for (const action of [
+    { type: "openShop", kind: "store", name: "Mine" },
+    { type: "shopEdit", shop: "sh1", set: { markup: 10 } },
+    { type: "market", add: { ...structuredClone(MARKET), id: "mine" } },
+    { type: "market", remove: "port-goods" },
+  ]) assert.match(say(pat, action) ?? "", /Only the DM/, action.type);
+
+  const fighter = () => state().entities.fighter, lantern = () => pat.receiver.state.shops[0].lines.find((l) => l.id === "lantern");
+  const cp = () => Object.entries(fighter().coins).reduce((n, [k, v]) => n + v * { cp: 1, sp: 10, ep: 50, gp: 100, pp: 1000 }[k], 0);
+  const before = cp();
+  assert.equal(lantern().qty, 3);
+  assert.equal(say(pat, { type: "buy", actor: "fighter", shop: "sh1", line: "lantern" }), null);
+  assert.equal(cp(), before - 200);
+  assert.equal(lantern().qty, 2);
+  assert.ok(fighter().gear.includes("Lantern"));
 });
