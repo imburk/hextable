@@ -823,7 +823,7 @@ together: `haggle`, `settle`. The document: `lintMarket`, `migrateMarket`, `MARK
   value is marked up by `markup` percent, rounded up to a whole copper piece. An override's `price` may be a string like a cost or a whole number
   of copper pieces. A Spell Scroll is double its scribing cost and is not halved as a consumable; a consumable is halved rounding up.
 - `sellOffer(thing, shop, market, env)` returns `{ cp, cap, basis }` or `null`. Magic: `buys.magic` percent of the SRD value, whatever the markup or
-  a line's own price; `null` or an Artifact gives no offer. Otherwise a matching line (same pack id, or same name for named goods, and not `gone`)
+  a line's own price; `null` or an Artifact gives no offer. Otherwise a matching line (same pack id, or same name for named goods, and neither `gone` nor hidden)
   at its price before markup times `buys` for its kind (`weapon`, `armour`, `gear` use `equipment`; `trade` and `valuable` use `trade`); otherwise
   a weapon or armour of the pack at its cost times `buys.equipment`. Rounded **down**; an offer under 1 CP is no offer. `cap` is what a haggle may not
   lift it above: the value, or for a line the store's own price for it.
@@ -1069,7 +1069,21 @@ Tests: `packages/client/test/shop.test.js` and the smoke pass `shop` (`scripts/s
 - The detail gives a weight for weapons and armour only: the pack holds none for other goods.
 
 **Left out.** A swipe down to close (the close button and Escape do), and a tap on the shop's name to pan the map to it. What a shop pays (the markup a player is not
-sent, hidden lines, stacks, worn armour) is #2122. The shop area's outline on the map is P6a; opening, showing, importing and closing shops is P6.
+sent, hidden lines, stacks, worn armour) was settled by #2122, below. The shop area's outline on the map is P6a; opening, showing, importing and closing shops is P6.
+
+## Build notes: what a store pays, and what the DM's panel ran into (#2122)
+
+- **The offer is sent.** Each store in a player's view has `offers: { [creature]: { [sheet key or gear name]: copper } }` for the viewer's own characters (`offersTo`, `market.js`): the DM's
+  offer where there is one, else `sellOffer`. The markup is still not sent.
+- **Only shown goods move an offer.** `sellOffer` reads `shownLines`: a hidden line pays nobody, the DM's sale included.
+- **A stack** is a name in `gear` that nothing is called in full (`gearThing`): "Rope x3" of a pack item or a named line of the shop, or "4 Javelins" of a pack item only (a shop's "Arrows"
+  may price a bundle). One, several or all are sold; the offer and a DM's quote are for one. "20 Arrows" matches no pack item and gets no offer.
+- **Worn from the start.** The last suit or Shield of the sheet's own is refused while worn or held ("Take Chain Mail off first."); sold while carried or stowed, it leaves the sheet too.
+  Weapons of the sheet are not looked at.
+- **A sold-out special** (`qty` 0) no longer stops `shopEdit { add }`: only the lines being added are linted.
+- **A package's line is not hidden:** `revealGoods { hide }` refuses it. One hidden by an older build stays hidden and can be revealed.
+- **`shopChanged`** is sent only when what a player sees of the shelf differs, so a hidden line added, changed or removed tells nobody.
+- **A line whose item needs a damage type** is refused without one (`lintMarket`). A market already imported is not linted again.
 
 ## Build notes: P6 (the DM's shop controls; #2123)
 
@@ -1089,9 +1103,8 @@ sent, hidden lines, stacks, worn armour) is #2122. The shop area's outline on th
 - **Nothing is put before players by one tap.** In a shop they have been shown, showing a hidden line or bringing one back asks first, and a new line starts hidden unless the DM unticks it.
 - **A new line's id is random** (`own-` and eight letters): players are sent the ids of the lines they see, and one numbered after the name would tell of a hidden namesake.
 - **Not built:** choosing a store's lists or its keeper, a picture, and "My markets".
-- **Found in the engine, not changed here.** (1) Once a special of a store has sold out its own `qty` is 0, and every later `shopEdit { add }` there is refused ("qty must be a whole number
-  from 1 to 9999") until that line is removed. (2) `revealGoods { hide }` takes a package's line, after which `shopEdit { add }` is refused ("only a special can be hidden"). (3) Adding or changing a
-  hidden line sends players `shopChanged`, though nothing they see changed. (4) The linter lets a line by whose item needs a damage type and has none; the panel refuses it.
+- **Found in the engine here, fixed in #2122** (below). One workaround stays in the panel: a package's line is kept from players by `override { gone }`, the only way there is. The panel's
+  own refusal of a line without its damage type is gone (the linter says it).
 
 ## Build notes: P1, the SRD's prices as data (#563)
 

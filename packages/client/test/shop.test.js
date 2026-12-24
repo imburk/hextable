@@ -149,6 +149,15 @@ test('Sell: a weapon on a marked-up shelf has the coins the engine pays (sent wi
   assert.equal(SH.sellRows(b.v, b.shop, 'fighter', 'pat').find((r) => r.name === 'Longsword').priceText, '8 GP');
 });
 
+test('Sell: a stack is one row with how many, and one or all of it sells', () => {
+  const { s } = table();
+  s.entities.fighter.gear = ['Rope x3'];
+  const { v, shop } = seen(s), [row] = SH.sellRows(v, shop, 'fighter', 'pat'), all = SH.sellButton(v, shop, row, 'fighter', 'pat', 3);
+  assert.deepEqual([row.name, row.count, row.priceText, all.words, all.most], ['Rope', 3, '5 SP', 'Sell all 3 for 1 GP 5 SP', 3]);
+  assert.equal(ok(apply(s, all.action, PAT)).events.find((e) => e.type === 'sold').price, 150);
+  assert.deepEqual(s.entities.fighter.gear, []);
+});
+
 test('a loot package: its lines and coins, Take as the engine takes it, and the words of the log', () => {
   const { s } = table({ to: null });
   const id = ok(apply(s, { type: 'openShop', kind: 'loot', name: 'A strongbox' }, DM)).events[0].shop;
