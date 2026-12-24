@@ -467,7 +467,13 @@ async function panelPass(browser, url, label, opts) {
         if (touch) await waitShown(dm, '#drawer', false);
         // The view eases there a share of the way each frame (`stepCamera`, a frame's step at most 0.05 s), so how long it takes is a count of frames, not seconds: about 20 from the yard. With
         // three pages drawing in software GL a CI runner can draw under 4 frames a second, and 5 s was too short there (#2065: the goal was still easing, a hundredth of a cell away, when the wait gave up).
-        await wait(dm, () => !window.hextable.R.cam.goal, null, 15000);
+        // The camera eases once a drawn frame, and a slow runner draws few: this fails when it stops getting nearer for 15 s, not when it is slow (5 s and then 15 s in all were both too short, 23 and 24 Dec).
+        for (let near = Infinity, since = Date.now(); ;) {
+          const left = await dm.evaluate(() => { const c = window.hextable.R.cam, g = c.goal; return g ? Math.hypot(g.x - c.x, g.z - c.z, (g.y ?? c.y) - c.y) : 0; });
+          if (!left) break;
+          if (left < near - 1e-4) { near = left; since = Date.now(); } else if (Date.now() - since > 15000) throw new Error(`the camera stopped ${left.toFixed(2)} short of the room`);
+          await dm.waitForTimeout(100);
+        }
         await shot('5b-shown');
         if (await dm.evaluate(() => document.body.classList.contains('in-scene'))) throw new Error('the scene still covers the map');
         const at = await dm.evaluate(() => {
