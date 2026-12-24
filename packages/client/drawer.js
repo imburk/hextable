@@ -608,7 +608,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     if (bar && body.contains(bar) && isFlat(leafOf(path))) {    // flat: each bar opens or shuts its own section in place and the page keeps its scroll
       const at0 = leafOf(path), sec = bar.dataset.sec, set = openSet(at0);
       if (set.has(sec) && subOf(path) !== 'all') { set.delete(sec); unused(at0, sec); go(subOf(path) === sec ? [at0] : path, { focus: null }); }
-      else { oneHeavy(set, sec); used(at0, sec); noReveal = true; try { go([at0, sec], { focus: null }); } finally { noReveal = false; } }
+      else { oneHeavy(set, sec); noReveal = true; used(at0, sec); try { go([at0, sec], { focus: null }); } finally { noReveal = false; } }
       bar.focus({ preventScroll: true }); return;
     }
     if (bar && body.contains(bar) && leafOf(path) && ACC[leafOf(path)]) { const at0 = leafOf(path); if (subOf(path) !== bar.dataset.sec) scrolls.delete(`${at0}/${bar.dataset.sec}`); /* #1858: a section opened by its bar starts at its first row, not where it was left (a row half under the header) */ go(subOf(path) === bar.dataset.sec ? [at0] : [at0, bar.dataset.sec], { focus: null }); bar.focus({ preventScroll: true }); return; }

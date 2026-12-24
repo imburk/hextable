@@ -20,7 +20,7 @@ test('the click handler still ignores the click that ends a drag', () => {
 test('the DM tools section last used is kept through prefs and opened again, and shutting it forgets it', () => {
   assert.match(drawer, /prefs\.get\('hextable\.dmSection'\); if \(isFlat\('dm'\) && ACC\.dm\.includes\(last\)\) openSet\('dm'\)\.add\(last\)/);
   assert.match(drawer, /set\.delete\(sec\); unused\(at0, sec\)/);
-  assert.match(drawer, /oneHeavy\(set, sec\); used\(at0, sec\)/);
+  assert.match(drawer, /noReveal = true; used\(at0, sec\);/);
 });
 test('on a module map with places the Scenes and handouts section goes first, and back before Table file otherwise', () => {
   assert.match(drawer, /ap-tab\[data-part="places"\]/);

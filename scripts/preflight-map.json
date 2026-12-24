@@ -1627,6 +1627,16 @@
   },
   {
     "when": [
+      "packages/client/drawer.js"
+    ],
+    "tests": [
+      "packages/client/test/dmtools-flat.test.js"
+    ],
+    "smoke": [],
+    "why": "#2098: dmtools-flat.test.js reads drawer.js as text (the flat DM page, #2039's one heavy section at a time); a line added inside the bar's tap broke it in CI only"
+  },
+  {
+    "when": [
       "packages/client/menuplan.js",
       "packages/client/drawer.js",
       "packages/client/drawer.css",
